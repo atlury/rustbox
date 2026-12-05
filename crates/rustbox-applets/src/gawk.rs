@@ -721,26 +721,100 @@ impl BigUint {
         (root, !rem.is_zero())
     }
 
+    fn div_rem_u64_inplace(limbs: &mut Vec<u64>, d: u64) -> u64 {
+        let mut rem = 0u128;
+        let d128 = d as u128;
+        for limb in limbs.iter_mut().rev() {
+            let cur = (rem << 64) | (*limb as u128);
+            *limb = (cur / d128) as u64;
+            rem = cur % d128;
+        }
+        while limbs.last() == Some(&0) {
+            limbs.pop();
+        }
+        rem as u64
+    }
+
+    fn to_decimal_small(limbs: &[u64], pad_width: Option<usize>) -> Vec<u8> {
+        const RADIX: u64 = 10_000_000_000_000_000_000;
+        let mut cur = limbs.to_vec();
+        while cur.last() == Some(&0) {
+            cur.pop();
+        }
+        let mut chunks: Vec<u64> = Vec::with_capacity(cur.len() + 2);
+        while !cur.is_empty() {
+            chunks.push(Self::div_rem_u64_inplace(&mut cur, RADIX));
+        }
+        let mut body = Vec::with_capacity(chunks.len() * 19 + 4);
+        if let Some(top) = chunks.pop() {
+            let mut buf = [0u8; 20];
+            let mut p = 20usize;
+            let mut v = top;
+            loop {
+                p -= 1;
+                buf[p] = b'0' + (v % 10) as u8;
+                v /= 10;
+                if v == 0 {
+                    break;
+                }
+            }
+            body.extend_from_slice(&buf[p..]);
+            for &c in chunks.iter().rev() {
+                let mut cb = [b'0'; 19];
+                let mut v = c;
+                for idx in (0..19).rev() {
+                    cb[idx] = b'0' + (v % 10) as u8;
+                    v /= 10;
+                }
+                body.extend_from_slice(&cb);
+            }
+        } else {
+            body.push(b'0');
+        }
+        if let Some(w) = pad_width {
+            if body.len() < w {
+                let mut padded = vec![b'0'; w - body.len()];
+                padded.extend_from_slice(&body);
+                return padded;
+            }
+        }
+        body
+    }
+
+    fn to_decimal_dc(&self, pows: &[(usize, BigUint)], pad_width: Option<usize>) -> Vec<u8> {
+        if self.limbs.len() <= 32 {
+            return Self::to_decimal_small(&self.limbs, pad_width);
+        }
+        let Some((digits, pow)) = pows.iter().rev().find(|(_, p)| p.cmp_val(self) != core::cmp::Ordering::Greater) else {
+            return Self::to_decimal_small(&self.limbs, pad_width);
+        };
+        let (q, r) = self.div_rem(pow);
+        let q_pad = pad_width.map(|w| w.saturating_sub(*digits));
+        let mut out = q.to_decimal_dc(pows, q_pad);
+        let r_bytes = r.to_decimal_dc(pows, Some(*digits));
+        out.extend_from_slice(&r_bytes);
+        out
+    }
+
     fn to_decimal_bytes(&self) -> Vec<u8> {
         if self.is_zero() {
             return b"0".to_vec();
         }
-        if self.limbs.len() == 1 {
-            return format!("{}", self.limbs[0]).into_bytes();
+        if self.limbs.len() <= 32 {
+            return Self::to_decimal_small(&self.limbs, None);
         }
         const RADIX: u64 = 10_000_000_000_000_000_000;
-        let mut cur = self.clone();
-        let mut chunks: Vec<u64> = Vec::with_capacity(self.limbs.len() + 4);
-        while !cur.is_zero() {
-            let (q, r) = cur.div_rem_u64(RADIX);
-            chunks.push(r);
-            cur = q;
+        let mut pows: Vec<(usize, BigUint)> = vec![(19, Self::from_u64(RADIX))];
+        let target_bits = self.bit_len();
+        while let Some((d, p)) = pows.last() {
+            if p.bit_len() * 2 > target_bits + 64 {
+                break;
+            }
+            let next_p = p.mul(p);
+            let next_d = d * 2;
+            pows.push((next_d, next_p));
         }
-        let mut out = format!("{}", chunks.pop().unwrap()).into_bytes();
-        for &c in chunks.iter().rev() {
-            out.extend_from_slice(format!("{c:019}").as_bytes());
-        }
-        out
+        self.to_decimal_dc(&pows, None)
     }
 
     fn to_f64(&self) -> f64 {
@@ -3774,14 +3848,67 @@ impl AwkRegex {
 
 // --- Lexer ---
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CommentKind {
+    Eol,
+    Block,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Comment {
+    kind: CommentKind,
+    text: Vec<u8>,
+    next: Option<Box<Comment>>,
+}
+
+fn merge_comments(c1: &mut Comment, c2: Option<Comment>) {
+    if c1.next.is_none() && c2.is_none() {
+        return;
+    }
+    let mut buf = Vec::with_capacity(
+        c1.text.len()
+            + c1.next.as_ref().map_or(0, |n| 1 + n.text.len())
+            + c2.as_ref().map_or(0, |x| x.text.len() + x.next.as_ref().map_or(0, |n| 1 + n.text.len())),
+    );
+    buf.extend_from_slice(&c1.text);
+    if let Some(n1) = &c1.next {
+        buf.push(b'\n');
+        buf.extend_from_slice(&n1.text);
+    }
+    if let Some(c2) = c2 {
+        buf.extend_from_slice(&c2.text);
+        if let Some(n2) = &c2.next {
+            buf.push(b'\n');
+            buf.extend_from_slice(&n2.text);
+        }
+    }
+    c1.kind = CommentKind::Block;
+    c1.text = buf;
+    c1.next = None;
+}
+
+fn chain_or_merge_comments(c1: Option<Comment>, c2: Option<Comment>) -> Option<Comment> {
+    match (c1, c2) {
+        (Some(mut a), Some(b)) => {
+            if a.kind == CommentKind::Eol && a.next.is_none() {
+                a.next = Some(Box::new(b));
+            } else {
+                merge_comments(&mut a, Some(b));
+            }
+            Some(a)
+        }
+        (a, b) => a.or(b),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum TokKind {
     Ident(Vec<u8>),
     QualIdent { ns: Vec<u8>, sub: Vec<u8>, sep_count: u8 },
     Str(Vec<u8>),
     IntlStr(Vec<u8>),
-    Regex(Vec<u8>),
-    TypedRegex(Vec<u8>),
+    Regex(Vec<u8>, Vec<u8>),
+    TypedRegex(Vec<u8>, Vec<u8>),
     Num(Vec<u8>),
     At,
     AtLoad,
@@ -3862,10 +3989,9 @@ struct Tok {
     line: usize,
     col: usize,
     space_before: bool,
-    #[allow(dead_code)]
     start: usize,
-    #[allow(dead_code)]
     end: usize,
+    comment: Option<Comment>,
 }
 
 #[derive(Clone, Debug)]
@@ -4034,9 +4160,10 @@ fn scan_regex_bytes(
     start_after_slash: usize,
     line: &mut usize,
     line_start: &mut usize,
-) -> Result<(Vec<u8>, usize), Option<(usize, usize)>> {
+) -> Result<(Vec<u8>, Vec<u8>, usize), Option<(usize, usize)>> {
     let mut i = start_after_slash;
     let mut out = Vec::new();
+    let mut raw_pp = Vec::new();
     let mut in_brack = false;
     let mut b_index = 0usize;
     while i < src.len() {
@@ -4063,9 +4190,13 @@ fn scan_regex_bytes(
             }
             if nxt == b'/' {
                 out.push(b'/');
+                raw_pp.push(b'\\');
+                raw_pp.push(b'/');
             } else {
                 out.push(b'\\');
                 out.push(nxt);
+                raw_pp.push(b'\\');
+                raw_pp.push(nxt);
             }
             i += 2;
             continue;
@@ -4074,6 +4205,7 @@ fn scan_regex_bytes(
             in_brack = true;
             b_index = out.len();
             out.push(b);
+            raw_pp.push(b);
             i += 1;
             continue;
         }
@@ -4081,6 +4213,8 @@ fn scan_regex_bytes(
             let kind_ch = src[i + 1];
             out.push(b);
             out.push(kind_ch);
+            raw_pp.push(b);
+            raw_pp.push(kind_ch);
             i += 2;
             while i < src.len() {
                 if src[i] == 0 {
@@ -4092,10 +4226,13 @@ fn scan_regex_bytes(
                 if src[i] == kind_ch && src.get(i + 1) == Some(&b']') {
                     out.push(kind_ch);
                     out.push(b']');
+                    raw_pp.push(kind_ch);
+                    raw_pp.push(b']');
                     i += 2;
                     break;
                 }
                 out.push(src[i]);
+                raw_pp.push(src[i]);
                 i += 1;
             }
             continue;
@@ -4106,27 +4243,31 @@ fn scan_regex_bytes(
                 in_brack = false;
             }
             out.push(b);
+            raw_pp.push(b);
             i += 1;
             continue;
         }
         if b == b'/' && !in_brack {
-            return Ok((out, i + 1));
+            return Ok((out, raw_pp, i + 1));
         }
         if b == b'\n' {
             return Err(None);
         }
         out.push(b);
+        raw_pp.push(b);
         i += 1;
     }
     Err(None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn tokenize(
     src: &[u8],
     posix_mode: bool,
     traditional_mode: bool,
     lint_mode: bool,
     lint_old: bool,
+    collect_comments: bool,
     lint_st: &mut LexLintState,
     warns: &mut Vec<(usize, Vec<u8>)>,
 ) -> Result<Vec<Tok>, LexError> {
@@ -4137,6 +4278,7 @@ fn tokenize(
     let mut paren_cond_stack: Vec<bool> = Vec::new();
     let mut can_start_regex = true;
     let mut last_non_nl_kw_cond = false;
+    let mut at_line_start = true;
     let mut space_before = false;
 
     while i < src.len() {
@@ -4165,20 +4307,96 @@ fn tokenize(
             continue;
         }
         if b == b'#' {
-            while i < src.len() && src[i] != b'\n' {
-                if src[i] == 0 {
-                    return Err(LexError { line, col: i - line_start, is_nul: true, unterm: None });
+            if !collect_comments {
+                while i < src.len() && src[i] != b'\n' {
+                    if src[i] == 0 {
+                        return Err(LexError { line, col: i - line_start, is_nul: true, unterm: None });
+                    }
+                    i += 1;
                 }
-                i += 1;
+                continue;
             }
+            let st = i;
+            let c_line = line;
+            let c_kind = if at_line_start { CommentKind::Block } else { CommentKind::Eol };
+            let mut cbuf = Vec::new();
+            cbuf.push(b'#');
+            i += 1;
+            loop {
+                while i < src.len() && src[i] != b'\n' {
+                    let ch = src[i];
+                    if ch == 0 {
+                        return Err(LexError { line, col: i - line_start, is_nul: true, unterm: None });
+                    }
+                    if ch != b'\r' {
+                        cbuf.push(ch);
+                    }
+                    i += 1;
+                }
+                if c_kind == CommentKind::Eol {
+                    if i < src.len() && src[i] == b'\n' {
+                        cbuf.push(b'\n');
+                        i += 1;
+                        line += 1;
+                        line_start = i;
+                    }
+                    break;
+                }
+                if i < src.len() && src[i] == b'\n' {
+                    cbuf.push(b'\n');
+                    i += 1;
+                    line += 1;
+                    line_start = i;
+                    while i < src.len() {
+                        let ws = src[i];
+                        if ws == 0 {
+                            return Err(LexError { line, col: i - line_start, is_nul: true, unterm: None });
+                        }
+                        if ws == b'\n' {
+                            cbuf.push(b'\n');
+                            i += 1;
+                            line += 1;
+                            line_start = i;
+                        } else if matches!(ws, b' ' | b'\t' | b'\r' | 0x0b | 0x0c) {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    if i < src.len() && src[i] == b'#' {
+                        cbuf.push(b'#');
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                } else {
+                    break;
+                }
+            }
+            while cbuf.len() >= 2 && cbuf[cbuf.len() - 1] == b'\n' && cbuf[cbuf.len() - 2] == b'\n' {
+                cbuf.pop();
+            }
+            out.push(Tok {
+                kind: TokKind::Newline,
+                line: c_line,
+                col,
+                space_before,
+                start: st,
+                end: i,
+                comment: Some(Comment { kind: c_kind, text: cbuf, next: None }),
+            });
+            can_start_regex = true;
+            at_line_start = true;
+            space_before = false;
             continue;
         }
         if b == b'\n' {
-            out.push(Tok { kind: TokKind::Newline, line, col, space_before, start: i, end: i + 1 });
+            out.push(Tok { kind: TokKind::Newline, line, col, space_before, start: i, end: i + 1, comment: None });
             i += 1;
             line += 1;
             line_start = i;
             can_start_regex = true;
+            at_line_start = true;
             space_before = false;
             continue;
         }
@@ -4188,7 +4406,7 @@ fn tokenize(
                 let re_line = line;
                 let mut tmp_ls = line_start;
                 let mut tmp_ln = line;
-                let (re, end_i) = match scan_regex_bytes(src, i + 2, &mut tmp_ln, &mut tmp_ls) {
+                let (re, raw_pp, end_i) = match scan_regex_bytes(src, i + 2, &mut tmp_ln, &mut tmp_ls) {
                     Ok(v) => v,
                     Err(Some((nl, nc))) => {
                         return Err(LexError { line: nl, col: nc, is_nul: true, unterm: None });
@@ -4200,48 +4418,62 @@ fn tokenize(
                 line = tmp_ln;
                 line_start = tmp_ls;
                 i = end_i;
-                out.push(Tok { kind: TokKind::TypedRegex(re), line: re_line, col, space_before, start: st, end: i });
+                out.push(Tok {
+                    kind: TokKind::TypedRegex(re, raw_pp),
+                    line: re_line,
+                    col,
+                    space_before,
+                    start: st,
+                    end: i,
+                    comment: None,
+                });
                 can_start_regex = false;
                 last_non_nl_kw_cond = false;
+                at_line_start = false;
                 space_before = false;
                 continue;
             }
             if src[i..].starts_with(b"@load") && !src.get(i + 5).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                out.push(Tok { kind: TokKind::AtLoad, line, col, space_before, start: i, end: i + 5 });
+                out.push(Tok { kind: TokKind::AtLoad, line, col, space_before, start: i, end: i + 5, comment: None });
                 i += 5;
                 can_start_regex = false;
                 last_non_nl_kw_cond = false;
+                at_line_start = false;
                 space_before = false;
                 continue;
             }
             if src[i..].starts_with(b"@include") && !src.get(i + 8).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                out.push(Tok { kind: TokKind::AtInclude, line, col, space_before, start: i, end: i + 8 });
+                out.push(Tok { kind: TokKind::AtInclude, line, col, space_before, start: i, end: i + 8, comment: None });
                 i += 8;
                 can_start_regex = false;
                 last_non_nl_kw_cond = false;
+                at_line_start = false;
                 space_before = false;
                 continue;
             }
             if src[i..].starts_with(b"@nsinclude") && !src.get(i + 10).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                out.push(Tok { kind: TokKind::AtNsInclude, line, col, space_before, start: i, end: i + 10 });
+                out.push(Tok { kind: TokKind::AtNsInclude, line, col, space_before, start: i, end: i + 10, comment: None });
                 i += 10;
                 can_start_regex = false;
                 last_non_nl_kw_cond = false;
+                at_line_start = false;
                 space_before = false;
                 continue;
             }
             if src[i..].starts_with(b"@namespace") && !src.get(i + 10).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
-                out.push(Tok { kind: TokKind::AtNamespace, line, col, space_before, start: i, end: i + 10 });
+                out.push(Tok { kind: TokKind::AtNamespace, line, col, space_before, start: i, end: i + 10, comment: None });
                 i += 10;
                 can_start_regex = false;
                 last_non_nl_kw_cond = false;
+                at_line_start = false;
                 space_before = false;
                 continue;
             }
-            out.push(Tok { kind: TokKind::At, line, col, space_before, start: i, end: i + 1 });
+            out.push(Tok { kind: TokKind::At, line, col, space_before, start: i, end: i + 1, comment: None });
             i += 1;
             can_start_regex = false;
             last_non_nl_kw_cond = false;
+            at_line_start = false;
             space_before = false;
             continue;
         }
@@ -4250,7 +4482,7 @@ fn tokenize(
             let re_line = line;
             let mut tmp_ls = line_start;
             let mut tmp_ln = line;
-            let (re, end_i) = match scan_regex_bytes(src, i + 1, &mut tmp_ln, &mut tmp_ls) {
+            let (re, raw_pp, end_i) = match scan_regex_bytes(src, i + 1, &mut tmp_ln, &mut tmp_ls) {
                 Ok(v) => v,
                 Err(Some((nl, nc))) => {
                     return Err(LexError { line: nl, col: nc, is_nul: true, unterm: None });
@@ -4262,9 +4494,18 @@ fn tokenize(
             line = tmp_ln;
             line_start = tmp_ls;
             i = end_i;
-            out.push(Tok { kind: TokKind::Regex(re), line: re_line, col, space_before, start: st, end: i });
+            out.push(Tok {
+                kind: TokKind::Regex(re, raw_pp),
+                line: re_line,
+                col,
+                space_before,
+                start: st,
+                end: i,
+                comment: None,
+            });
             can_start_regex = false;
             last_non_nl_kw_cond = false;
+            at_line_start = false;
             space_before = false;
             continue;
         }
@@ -4280,9 +4521,10 @@ fn tokenize(
             let Ok(s) = parse_escaped_body(src, &mut i, true, posix_mode, lint_old, &mut line, &mut line_start, warns) else {
                 return Err(LexError { line: str_line, col, is_nul: false, unterm: Some(b"unterminated string") });
             };
-            out.push(Tok { kind: TokKind::IntlStr(s), line: str_line, col, space_before, start: st, end: i });
+            out.push(Tok { kind: TokKind::IntlStr(s), line: str_line, col, space_before, start: st, end: i, comment: None });
             can_start_regex = false;
             last_non_nl_kw_cond = false;
+            at_line_start = false;
             space_before = false;
             continue;
         }
@@ -4293,9 +4535,10 @@ fn tokenize(
             let Ok(s) = parse_escaped_body(src, &mut i, true, posix_mode, lint_old, &mut line, &mut line_start, warns) else {
                 return Err(LexError { line: str_line, col, is_nul: false, unterm: Some(b"unterminated string") });
             };
-            out.push(Tok { kind: TokKind::Str(s), line: str_line, col, space_before, start: st, end: i });
+            out.push(Tok { kind: TokKind::Str(s), line: str_line, col, space_before, start: st, end: i, comment: None });
             can_start_regex = false;
             last_non_nl_kw_cond = false;
+            at_line_start = false;
             space_before = false;
             continue;
         }
@@ -4346,9 +4589,10 @@ fn tokenize(
                     }
                 }
             }
-            out.push(Tok { kind: TokKind::Num(src[s..i].to_vec()), line, col, space_before, start: s, end: i });
+            out.push(Tok { kind: TokKind::Num(src[s..i].to_vec()), line, col, space_before, start: s, end: i, comment: None });
             can_start_regex = false;
             last_non_nl_kw_cond = false;
+            at_line_start = false;
             space_before = false;
             continue;
         }
@@ -4379,6 +4623,7 @@ fn tokenize(
                     i = j;
                     can_start_regex = false;
                     last_non_nl_kw_cond = false;
+                    at_line_start = false;
                     out.push(Tok {
                         kind: TokKind::QualIdent { ns, sub, sep_count: 2 },
                         line,
@@ -4386,6 +4631,7 @@ fn tokenize(
                         space_before,
                         start: s,
                         end: i,
+                        comment: None,
                     });
                     space_before = false;
                     continue;
@@ -4399,6 +4645,7 @@ fn tokenize(
                     i = j;
                     can_start_regex = false;
                     last_non_nl_kw_cond = false;
+                    at_line_start = false;
                     out.push(Tok {
                         kind: TokKind::QualIdent { ns, sub, sep_count: colons },
                         line,
@@ -4406,6 +4653,7 @@ fn tokenize(
                         space_before,
                         start: s,
                         end: i,
+                        comment: None,
                     });
                     space_before = false;
                     continue;
@@ -4440,7 +4688,8 @@ fn tokenize(
             };
             last_non_nl_kw_cond = matches!(kind, TokKind::KwIf | TokKind::KwWhile | TokKind::KwFor | TokKind::KwSwitch);
             can_start_regex = !matches!(kind, TokKind::Ident(_) | TokKind::KwGetline);
-            out.push(Tok { kind, line, col, space_before, start: s, end: i });
+            at_line_start = false;
+            out.push(Tok { kind, line, col, space_before, start: s, end: i, comment: None });
             space_before = false;
             continue;
         }
@@ -4549,7 +4798,8 @@ fn tokenize(
             }
         }
         last_non_nl_kw_cond = false;
-        out.push(Tok { kind, line, col, space_before, start: st, end: i });
+        at_line_start = false;
+        out.push(Tok { kind, line, col, space_before, start: st, end: i, comment: None });
         space_before = false;
     }
     Ok(out)
@@ -4757,23 +5007,26 @@ enum GetlineSource {
 enum Expr {
     Num(f64, Vec<u8>),
     Str(Vec<u8>),
-    Regex(Vec<u8>, usize, usize),       // (raw_pat, src_id, line)
-    TypedRegex(Vec<u8>, usize, usize),  // (raw_pat, src_id, line)
+    IntlStr(Vec<u8>),
+    Regex(Vec<u8>, Vec<u8>, usize, usize),       // (re_pat, raw_pp, src_id, line)
+    TypedRegex(Vec<u8>, Vec<u8>, usize, usize),  // (re_pat, raw_pp, src_id, line)
     Var(usize),
     Field(Box<Expr>),
     Idx(usize, Vec<Vec<Expr>>),
     Assign(Box<Expr>, Box<Expr>),
     OpAssign(Box<Expr>, u8, Box<Expr>),
     IncDec { target: Box<Expr>, inc: bool, post: bool },
-    Cond(Box<Expr>, Box<Expr>, Box<Expr>),
-    Or(Box<Expr>, Box<Expr>),
-    And(Box<Expr>, Box<Expr>),
+    Cond(Box<Expr>, Box<Expr>, Box<Expr>, Option<Comment>, Option<Comment>),
+    Or(Box<Expr>, Box<Expr>, Option<Comment>),
+    And(Box<Expr>, Box<Expr>, Option<Comment>),
     InArr(Vec<Expr>, Box<Expr>),
     Match(Box<Expr>, Box<Expr>, bool),
     Cmp(u8, Box<Expr>, Box<Expr>),
     Concat(Box<Expr>, Box<Expr>),
     Bin(u8, Box<Expr>, Box<Expr>),
     Unary(u8, Box<Expr>),
+    Parens(Box<Expr>),
+    ArgComment(Box<Expr>, Comment),
     Call(usize, Vec<Expr>, usize, usize), // (fn_sym, args, src_id, line)
     IndirectCall(Box<Expr>, Vec<Expr>, usize, usize),
     Getline { var: Option<Box<Expr>>, source: GetlineSource },
@@ -4790,9 +5043,9 @@ enum Redir {
 
 #[derive(Clone)]
 enum SwitchCasePat {
-    Default(usize),
-    Expr(Expr, usize),
-    Regex(Vec<u8>, usize, usize),
+    Default(usize, Option<Comment>, u32),
+    Expr(Expr, usize, Option<Comment>, u32),
+    Regex(Vec<u8>, Vec<u8>, usize, usize, Option<Comment>, u32),
 }
 
 #[derive(Clone)]
@@ -4804,17 +5057,58 @@ struct SwitchArm {
 #[derive(Clone)]
 enum Stmt {
     Empty,
+    Comment(Comment),
+    ProfStmt(u32, Box<Stmt>),
     AtLine(usize, usize, Box<Stmt>),
     Block(Vec<Stmt>),
     Expr(Expr),
     Print(Vec<Expr>, Redir),
     Printf(Vec<Expr>, Redir),
-    If(Expr, Box<Stmt>, Option<Box<Stmt>>),
-    While(Expr, Box<Stmt>),
-    DoWhile(Box<Stmt>, Expr),
-    For(Option<Box<Stmt>>, Option<Expr>, Option<Box<Stmt>>, Box<Stmt>),
-    ForIn(usize, Box<Expr>, Box<Stmt>),
-    Switch(Expr, Vec<SwitchArm>),
+    If {
+        cond: Expr,
+        then_b: Box<Stmt>,
+        else_b: Option<Box<Stmt>>,
+        if_cmnt: Option<Comment>,
+        else_cmnt: Option<Comment>,
+        prof: (u32, u32, u32),
+    },
+    While {
+        cond: Expr,
+        body: Box<Stmt>,
+        head_cmnt: Option<Comment>,
+        body_prof: u32,
+    },
+    DoWhile {
+        body: Box<Stmt>,
+        cond: Expr,
+        do_cmnt: Option<Comment>,
+        while_cmnt: Option<Comment>,
+        body_prof: u32,
+    },
+    For {
+        init: Option<Box<Stmt>>,
+        cond: Option<Expr>,
+        step: Option<Box<Stmt>>,
+        body: Box<Stmt>,
+        semi1_cmnt: Option<Comment>,
+        semi2_cmnt: Option<Comment>,
+        rparen_cmnt: Option<Comment>,
+        body_prof: u32,
+    },
+    ForIn {
+        var: usize,
+        arr: Box<Expr>,
+        body: Box<Stmt>,
+        rparen_cmnt: Option<Comment>,
+        body_prof: u32,
+    },
+    Switch {
+        discr: Expr,
+        arms: Vec<SwitchArm>,
+        head_cmnt: Option<Comment>,
+        rbrace_cmnt: Option<Comment>,
+        enter_prof: u32,
+    },
     Break,
     Continue,
     Next,
@@ -4822,6 +5116,12 @@ enum Stmt {
     Exit(Option<Expr>),
     Return(Option<Expr>),
     Delete(usize, Vec<Vec<Expr>>),
+}
+
+#[derive(Clone)]
+struct NsEntry {
+    name: Vec<u8>,
+    comment: Option<Comment>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -4840,7 +5140,14 @@ struct Rule {
     kind: RuleKind,
     pattern: Option<Expr>,
     range_end: Option<Expr>,
+    range_cmnt: Option<Comment>,
     body: Stmt,
+    pre_cmnt: Option<Comment>,
+    kw_cmnt: Option<Comment>,
+    ns_list: Vec<NsEntry>,
+    implicit_print: bool,
+    pat_prof: u32,
+    act_prof: u32,
 }
 
 #[derive(Clone)]
@@ -4853,6 +5160,9 @@ struct AwkFunc {
     params: Vec<usize>,
     param_lines: Vec<usize>,
     body: Stmt,
+    pre_cmnt: Option<Comment>,
+    ns_list: Vec<NsEntry>,
+    call_prof: u32,
 }
 
 enum TopItem {
@@ -4863,6 +5173,8 @@ enum TopItem {
 
 struct Program {
     loads: Vec<(Vec<u8>, usize, usize)>,
+    ext_loads: Vec<(Vec<u8>, Option<Comment>)>,
+    includes: Vec<(Vec<u8>, Option<Comment>)>,
     funcs: BTreeMap<usize, alloc::rc::Rc<AwkFunc>>,
     rules: Vec<Rule>,
     top_items: Vec<TopItem>,
@@ -4872,6 +5184,13 @@ struct Program {
     muldim_locs: Vec<(usize, usize)>, // (src_id, line)
     bare_length_locs: BTreeSet<(usize, usize)>,
     lex_warns: Vec<(usize, usize, Vec<u8>)>, // (src_id, line, msg)
+    outer_cmnt: Option<Comment>,
+    interblock_cmnt: Option<Comment>,
+    trailing_cmnt: Option<Comment>,
+    ns_chain: Vec<NsEntry>,
+    namespace_changed: bool,
+    has_top_item: bool,
+    next_prof_id: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -4901,6 +5220,9 @@ struct ParseCtx<'a> {
     traditional_mode: bool,
     lint_mode: bool,
     lint_old: bool,
+    collect_comments: bool,
+    has_profile: bool,
+    next_prof_id: u32,
     lex_lint: &'a mut LexLintState,
     ext_warned: &'a mut BTreeSet<Vec<u8>>,
     cur_ns: Vec<u8>,
@@ -4929,10 +5251,18 @@ struct Parser<'a, 'b> {
     cur_params: Vec<Vec<u8>>,
     global_syms: BTreeSet<usize>,
     global_var_order: Vec<usize>,
+    trailing_comment: Option<Comment>,
+}
+
+fn unwrap_arg_cmnt(mut e: &Expr) -> &Expr {
+    while let Expr::ArgComment(inner, _) = e {
+        e = inner;
+    }
+    e
 }
 
 fn is_lvalue_expr(e: &Expr) -> bool {
-    matches!(e, Expr::Var(_) | Expr::Idx(_, _) | Expr::Field(_))
+    matches!(unwrap_arg_cmnt(e), Expr::Var(_) | Expr::Idx(_, _) | Expr::Field(_))
 }
 
 impl<'a, 'b> Parser<'a, 'b> {
@@ -4947,9 +5277,70 @@ impl<'a, 'b> Parser<'a, 'b> {
             self.pos += 1;
         }
     }
-    fn skip_seps(&mut self) {
-        while matches!(self.peek_kind(), Some(TokKind::Newline | TokKind::Semi)) {
+    fn alloc_prof(&mut self) -> u32 {
+        if !self.ctx.has_profile {
+            0
+        } else {
+            let id = self.ctx.next_prof_id;
+            self.ctx.next_prof_id += 1;
+            id
+        }
+    }
+    fn take_opt_nls(&mut self) -> Option<Comment> {
+        let mut acc: Option<Comment> = None;
+        while let Some(tok) = self.peek().filter(|t| t.kind == TokKind::Newline) {
+            let c = tok.comment.clone();
             self.pos += 1;
+            acc = chain_or_merge_comments(acc, c);
+        }
+        acc
+    }
+    fn take_stmt_term(&mut self) -> Option<Comment> {
+        if matches!(self.peek_kind(), Some(TokKind::Newline)) {
+            self.take_opt_nls()
+        } else if matches!(self.peek_kind(), Some(TokKind::Semi)) {
+            self.pos += 1;
+            self.take_opt_nls()
+        } else {
+            None
+        }
+    }
+    fn take_comma_cmnt(&mut self) -> Option<Comment> {
+        let mut c = self.take_opt_nls();
+        if let Some(ref mut cm) = c {
+            merge_comments(cm, None);
+        }
+        c
+    }
+    fn push_comment_stmt(stmts: &mut Vec<Stmt>, mut c: Comment) {
+        if c.kind == CommentKind::Eol {
+            if let Some(next_box) = c.next.take() {
+                stmts.push(Stmt::Comment(c));
+                Self::push_comment_stmt(stmts, *next_box);
+                return;
+            }
+        }
+        stmts.push(Stmt::Comment(c));
+    }
+    fn append_comment_to_stmt(stmt: Stmt, cmnt: Comment) -> Stmt {
+        match stmt {
+            Stmt::AtLine(sid, ln, inner) => Stmt::AtLine(sid, ln, Box::new(Self::append_comment_to_stmt(*inner, cmnt))),
+            Stmt::Block(mut list) => {
+                Self::push_comment_stmt(&mut list, cmnt);
+                Stmt::Block(list)
+            }
+            other => {
+                let mut list = vec![other];
+                Self::push_comment_stmt(&mut list, cmnt);
+                Stmt::Block(list)
+            }
+        }
+    }
+    fn wrap_prof_stmt(id: u32, inner: Stmt) -> Stmt {
+        if id == 0 {
+            inner
+        } else {
+            Stmt::ProfStmt(id, Box::new(inner))
         }
     }
     fn err(&self) -> ParseErr {
@@ -5097,7 +5488,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                 ks.push(self.parse_expr()?);
                 if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                     self.pos += 1;
-                    self.skip_nls();
+                    if let Some(cm) = self.take_comma_cmnt() {
+                        if let Some(last) = ks.last_mut() {
+                            let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                            *last = Expr::ArgComment(Box::new(prev), cm);
+                        }
+                    }
                 } else {
                     break;
                 }
@@ -5113,7 +5509,29 @@ impl<'a, 'b> Parser<'a, 'b> {
 
     fn parse_program_into(&mut self, prog: &mut Program) -> Result<(), ParseErr> {
         loop {
-            self.skip_seps();
+            loop {
+                if let Some(mut c) = self.take_opt_nls() {
+                    if !prog.has_top_item {
+                        if let Some(ref mut oc) = prog.outer_cmnt {
+                            merge_comments(oc, Some(c));
+                        } else {
+                            if c.kind == CommentKind::Eol || c.next.is_some() {
+                                merge_comments(&mut c, None);
+                            }
+                            prog.outer_cmnt = Some(c);
+                        }
+                    } else if let Some(ref mut ic) = prog.interblock_cmnt {
+                        merge_comments(ic, Some(c));
+                    } else {
+                        prog.interblock_cmnt = Some(c);
+                    }
+                }
+                if matches!(self.peek_kind(), Some(TokKind::Semi)) {
+                    self.pos += 1;
+                    continue;
+                }
+                break;
+            }
             let Some(t) = self.peek().cloned() else {
                 break;
             };
@@ -5122,7 +5540,9 @@ impl<'a, 'b> Parser<'a, 'b> {
                     self.pos += 1;
                     if let Some(TokKind::Str(name)) = self.peek_kind().cloned() {
                         self.pos += 1;
-                        prog.loads.push((name, self.src_id, t.line));
+                        let cmnt = self.take_stmt_term();
+                        prog.loads.push((name.clone(), self.src_id, t.line));
+                        prog.ext_loads.push((name, cmnt));
                     } else {
                         return Err(self.err());
                     }
@@ -5145,6 +5565,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                         self.ctx.pre_errs.extend_from_slice(
                             format!("{sp}: {sname}:{}: error: namespace name `{ns_str}' must meet identifier naming rules\n", t.line).as_bytes(),
                         );
+                        let _ = self.take_stmt_term();
                     } else if is_std_awk_keyword(&ns_name)
                         || is_std_awk_builtin(&ns_name)
                         || is_gawkx_keyword(&ns_name)
@@ -5153,8 +5574,14 @@ impl<'a, 'b> Parser<'a, 'b> {
                         self.ctx.pre_errs.extend_from_slice(
                             format!("{sp}: {sname}:{}: error: using reserved identifier `{ns_str}' as a namespace is not allowed\n", t.line).as_bytes(),
                         );
-                    } else if !(self.ctx.posix_mode || self.ctx.traditional_mode) {
-                        self.ctx.cur_ns = ns_name;
+                        let _ = self.take_stmt_term();
+                    } else {
+                        let cmnt = self.take_stmt_term();
+                        if !(self.ctx.posix_mode || self.ctx.traditional_mode) {
+                            self.ctx.cur_ns = ns_name.clone();
+                            prog.namespace_changed = true;
+                            prog.ns_chain.push(NsEntry { name: ns_name, comment: cmnt });
+                        }
                     }
                 }
                 TokKind::AtInclude | TokKind::AtNsInclude => {
@@ -5180,6 +5607,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     };
                     self.pos += 1;
                     if inc_path.is_empty() {
+                        let _ = self.take_stmt_term();
                         if self.ctx.lint_mode {
                             prog.top_items.push(TopItem::Diag {
                                 is_err: false,
@@ -5195,6 +5623,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                         .filter(|nt| matches!(nt.kind, TokKind::Newline))
                         .map(|nt| nt.line + 1)
                         .unwrap_or(t.line);
+                    let inc_cmnt = self.take_stmt_term();
                     match resolve_awk_source(self.ctx.sys, &inc_path) {
                         Ok((_fs_path, fid, inc_bytes)) => {
                             if self.ctx.prog_file_ids.contains(&fid) {
@@ -5214,6 +5643,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                                     });
                                 }
                             } else {
+                                prog.includes.push((inc_path.clone(), inc_cmnt));
                                 let mut inc_warns = Vec::new();
                                 let inc_toks = match tokenize(
                                     &inc_bytes,
@@ -5221,6 +5651,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                                     self.ctx.traditional_mode,
                                     self.ctx.lint_mode,
                                     self.ctx.lint_old,
+                                    self.ctx.collect_comments,
                                     self.ctx.lex_lint,
                                     &mut inc_warns,
                                 ) {
@@ -5258,6 +5689,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                                     cur_params: Vec::new(),
                                     global_syms: BTreeSet::new(),
                                     global_var_order: Vec::new(),
+                                    trailing_comment: None,
                                 };
                                 let child_res = child.parse_program_into(prog);
                                 self.ctx.cur_ns = saved_ns;
@@ -5275,6 +5707,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     }
                 }
                 TokKind::KwFunction => {
+                    prog.has_top_item = true;
                     let is_short_func = t.end.saturating_sub(t.start) == 4;
                     let kw_line = t.line;
                     self.pos += 1;
@@ -5293,6 +5726,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     let mut params = Vec::new();
                     let mut raw_params = Vec::new();
                     let mut param_lines = Vec::new();
+                    let mut param_cmnt: Option<Comment> = None;
                     while !matches!(self.peek_kind(), Some(TokKind::RParen)) {
                         if let Some(ptok) = self.peek().cloned() {
                             if let TokKind::Ident(p) = ptok.kind {
@@ -5308,18 +5742,43 @@ impl<'a, 'b> Parser<'a, 'b> {
                         }
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                             self.pos += 1;
-                            self.skip_nls();
+                            if let Some(cm) = self.take_comma_cmnt() {
+                                if let Some(ref mut pc) = param_cmnt {
+                                    merge_comments(pc, Some(cm));
+                                } else {
+                                    param_cmnt = Some(cm);
+                                }
+                            }
                         } else {
                             break;
                         }
                     }
                     self.expect(&TokKind::RParen)?;
-                    self.skip_nls();
+                    let hdr_cmnt = self.take_opt_nls();
+                    let func_cmnt = match (param_cmnt, hdr_cmnt) {
+                        (Some(mut a), b) => {
+                            merge_comments(&mut a, b);
+                            Some(a)
+                        }
+                        (None, b) => b,
+                    };
+                    let mut pre_cmnt = prog.interblock_cmnt.take();
+                    match (&mut pre_cmnt, func_cmnt) {
+                        (Some(ic), fc) => merge_comments(ic, fc),
+                        (None, fc) => pre_cmnt = fc,
+                    }
+                    let ns_list = if prog.ns_chain.is_empty() {
+                        vec![NsEntry { name: self.ctx.cur_ns.clone(), comment: None }]
+                    } else {
+                        core::mem::take(&mut prog.ns_chain)
+                    };
+                    let call_prof = self.alloc_prof();
                     self.in_rule_scope = false;
                     self.cur_params = raw_params;
-                    let body_res = self.parse_block();
+                    let body_res = self.parse_action();
                     self.cur_params.clear();
-                    let body = body_res?;
+                    let (body, pending_after) = body_res?;
+                    prog.interblock_cmnt = pending_after;
                     if prog.funcs.contains_key(&fn_sym) {
                         let sname = self.src_name();
                         let sp = self.ctx.sp;
@@ -5342,20 +5801,27 @@ impl<'a, 'b> Parser<'a, 'b> {
                             params,
                             param_lines,
                             body,
+                            pre_cmnt,
+                            ns_list,
+                            call_prof,
                         }),
                     );
                 }
                 TokKind::KwBegin | TokKind::KwBeginFile | TokKind::KwEndFile | TokKind::KwEnd => {
+                    prog.has_top_item = true;
                     let kind = match t.kind {
                         TokKind::KwBegin => RuleKind::Begin,
                         TokKind::KwBeginFile => RuleKind::BeginFile,
                         TokKind::KwEndFile => RuleKind::EndFile,
                         _ => RuleKind::End,
                     };
+                    let pre_cmnt = prog.interblock_cmnt.take();
+                    let ns_list = core::mem::take(&mut prog.ns_chain);
                     self.pos += 1;
-                    self.skip_nls();
+                    let kw_cmnt = self.take_opt_nls();
                     self.in_rule_scope = true;
-                    let body = self.parse_block()?;
+                    let (body, pending_after) = self.parse_action()?;
+                    prog.interblock_cmnt = pending_after;
                     let idx = prog.rules.len();
                     prog.rules.push(Rule {
                         src_id: self.src_id,
@@ -5363,13 +5829,24 @@ impl<'a, 'b> Parser<'a, 'b> {
                         kind,
                         pattern: None,
                         range_end: None,
+                        range_cmnt: None,
                         body,
+                        pre_cmnt,
+                        kw_cmnt,
+                        ns_list,
+                        implicit_print: false,
+                        pat_prof: 0,
+                        act_prof: 0,
                     });
                     prog.top_items.push(TopItem::Rule(idx));
                 }
                 TokKind::LBrace => {
+                    prog.has_top_item = true;
+                    let ns_list = core::mem::take(&mut prog.ns_chain);
+                    let act_prof = self.alloc_prof();
                     self.in_rule_scope = true;
-                    let body = self.parse_block()?;
+                    let (body, pending_after) = self.parse_action()?;
+                    prog.interblock_cmnt = pending_after;
                     let idx = prog.rules.len();
                     prog.rules.push(Rule {
                         src_id: self.src_id,
@@ -5377,24 +5854,40 @@ impl<'a, 'b> Parser<'a, 'b> {
                         kind: RuleKind::Main,
                         pattern: None,
                         range_end: None,
+                        range_cmnt: None,
                         body,
+                        pre_cmnt: None,
+                        kw_cmnt: None,
+                        ns_list,
+                        implicit_print: false,
+                        pat_prof: 0,
+                        act_prof,
                     });
                     prog.top_items.push(TopItem::Rule(idx));
                 }
                 _ => {
+                    prog.has_top_item = true;
+                    let pre_cmnt = prog.interblock_cmnt.take();
+                    let ns_list = core::mem::take(&mut prog.ns_chain);
+                    let pat_prof = self.alloc_prof();
+                    let act_prof = self.alloc_prof();
                     self.in_rule_scope = true;
                     let pat = self.parse_expr()?;
-                    let range_end = if matches!(self.peek_kind(), Some(TokKind::Comma)) {
+                    let (range_end, range_cmnt) = if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                         self.pos += 1;
-                        self.skip_nls();
-                        Some(self.parse_expr()?)
+                        let rc = self.take_opt_nls();
+                        (Some(self.parse_expr()?), rc)
                     } else {
-                        None
+                        (None, None)
                     };
-                    let body = if matches!(self.peek_kind(), Some(TokKind::LBrace)) {
-                        self.parse_block()?
+                    let (body, implicit_print) = if matches!(self.peek_kind(), Some(TokKind::LBrace)) {
+                        let (b, pending_after) = self.parse_action()?;
+                        prog.interblock_cmnt = pending_after;
+                        (b, false)
                     } else if self.stmt_ends() {
-                        Stmt::AtLine(self.src_id, t.line, Box::new(Stmt::Print(Vec::new(), Redir::None)))
+                        let term_cmnt = self.take_stmt_term();
+                        prog.interblock_cmnt = term_cmnt;
+                        (Stmt::AtLine(self.src_id, t.line, Box::new(Stmt::Print(Vec::new(), Redir::None))), true)
                     } else {
                         return Err(self.err());
                     };
@@ -5405,7 +5898,14 @@ impl<'a, 'b> Parser<'a, 'b> {
                         kind: RuleKind::Main,
                         pattern: Some(pat),
                         range_end,
+                        range_cmnt,
                         body,
+                        pre_cmnt,
+                        kw_cmnt: None,
+                        ns_list,
+                        implicit_print,
+                        pat_prof,
+                        act_prof,
                     });
                     prog.top_items.push(TopItem::Rule(idx));
                 }
@@ -5423,19 +5923,61 @@ impl<'a, 'b> Parser<'a, 'b> {
         Ok(())
     }
 
-    fn parse_block(&mut self) -> Result<Stmt, ParseErr> {
+    fn parse_action(&mut self) -> Result<(Stmt, Option<Comment>), ParseErr> {
+        let (mut stmt, mut rbrace_cmnt) = self.parse_braced_block()?;
+        if let Some(tc) = self.trailing_comment.take() {
+            stmt = Self::append_comment_to_stmt(stmt, tc);
+        }
+        if matches!(self.peek_kind(), Some(TokKind::Semi)) {
+            self.pos += 1;
+            let semi_cmnt = self.take_opt_nls();
+            rbrace_cmnt = match (rbrace_cmnt, semi_cmnt) {
+                (Some(mut a), Some(b)) => {
+                    merge_comments(&mut a, Some(b));
+                    Some(a)
+                }
+                (a, b) => a.or(b),
+            };
+        }
+        Ok((stmt, rbrace_cmnt))
+    }
+
+    fn parse_braced_block(&mut self) -> Result<(Stmt, Option<Comment>), ParseErr> {
         self.expect(&TokKind::LBrace)?;
-        self.skip_seps();
+        let lbrace_cmnt = self.take_opt_nls();
         let mut stmts = Vec::new();
-        while !matches!(self.peek_kind(), Some(TokKind::RBrace)) {
+        if let Some(lc) = lbrace_cmnt {
+            Self::push_comment_stmt(&mut stmts, lc);
+        }
+        loop {
+            while matches!(self.peek_kind(), Some(TokKind::Newline)) {
+                if let Some(nlc) = self.take_opt_nls() {
+                    Self::push_comment_stmt(&mut stmts, nlc);
+                }
+            }
+            if matches!(self.peek_kind(), Some(TokKind::RBrace)) {
+                break;
+            }
             if self.peek().is_none() {
                 return Err(self.err());
             }
-            stmts.push(self.parse_stmt()?);
-            self.skip_seps();
+            let st = self.parse_stmt()?;
+            if !matches!(st, Stmt::Empty) {
+                stmts.push(st);
+            }
+            if let Some(tc) = self.trailing_comment.take() {
+                Self::push_comment_stmt(&mut stmts, tc);
+            }
         }
         self.expect(&TokKind::RBrace)?;
-        Ok(Stmt::Block(stmts))
+        let rbrace_cmnt = self.take_opt_nls();
+        Ok((Stmt::Block(stmts), rbrace_cmnt))
+    }
+
+    fn parse_block(&mut self) -> Result<Stmt, ParseErr> {
+        let (blk, rbrace_cmnt) = self.parse_braced_block()?;
+        self.trailing_comment = rbrace_cmnt;
+        Ok(blk)
     }
 
     fn parse_simple_stmt(&mut self) -> Result<Stmt, ParseErr> {
@@ -5501,7 +6043,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                             }
                             if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                                 self.pos += 1;
-                                self.skip_nls();
+                                if let Some(cm) = self.take_comma_cmnt() {
+                                    if let Some(last) = pargs.last_mut() {
+                                        let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                                        *last = Expr::ArgComment(Box::new(prev), cm);
+                                    }
+                                }
                             } else {
                                 break;
                             }
@@ -5519,7 +6066,11 @@ impl<'a, 'b> Parser<'a, 'b> {
                         }
                     }
                     if paren_ok {
-                        args = pargs;
+                        if pargs.len() == 1 {
+                            args = vec![Expr::Parens(Box::new(pargs.pop().unwrap()))];
+                        } else {
+                            args = pargs;
+                        }
                     } else {
                         self.pos = saved_pos;
                     }
@@ -5535,7 +6086,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                         args.push(self.parse_print_arg()?);
                         if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                             self.pos += 1;
-                            self.skip_nls();
+                            if let Some(cm) = self.take_comma_cmnt() {
+                                if let Some(last) = args.last_mut() {
+                                    let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                                    *last = Expr::ArgComment(Box::new(prev), cm);
+                                }
+                            }
                         } else {
                             break;
                         }
@@ -5598,8 +6154,63 @@ impl<'a, 'b> Parser<'a, 'b> {
         Ok(Stmt::AtLine(self.src_id, line, Box::new(inner)))
     }
 
+    fn parse_sub_stmt(&mut self) -> Result<Stmt, ParseErr> {
+        self.parse_stmt()
+    }
+
+    fn parse_if_stmt(&mut self) -> Result<Stmt, ParseErr> {
+        self.pos += 1;
+        let if_prof = self.alloc_prof();
+        self.expect(&TokKind::LParen)?;
+        let cond = self.parse_expr()?;
+        self.expect(&TokKind::RParen)?;
+        let then_prof = self.alloc_prof();
+        let if_cmnt = self.take_opt_nls();
+        let mut tb = self.parse_sub_stmt()?;
+        let save_pos = self.pos;
+        let mut between_cmnts: Option<Comment> = None;
+        while matches!(self.peek_kind(), Some(TokKind::Newline | TokKind::Semi)) {
+            if matches!(self.peek_kind(), Some(TokKind::Semi)) {
+                self.pos += 1;
+            } else if let Some(c) = self.take_opt_nls() {
+                between_cmnts = chain_or_merge_comments(between_cmnts, Some(c));
+            }
+        }
+        let mut else_prof = 0u32;
+        let mut else_cmnt = None;
+        let fb = if matches!(self.peek_kind(), Some(TokKind::KwElse)) {
+            if let Some(bc) = between_cmnts {
+                tb = Self::append_comment_to_stmt(tb, bc);
+            }
+            self.pos += 1;
+            else_prof = self.alloc_prof();
+            else_cmnt = self.take_opt_nls();
+            Some(Box::new(self.parse_sub_stmt()?))
+        } else {
+            self.pos = save_pos;
+            None
+        };
+        Ok(Stmt::If {
+            cond,
+            then_b: Box::new(tb),
+            else_b: fb,
+            if_cmnt,
+            else_cmnt,
+            prof: (if_prof, then_prof, else_prof),
+        })
+    }
+
     fn parse_stmt(&mut self) -> Result<Stmt, ParseErr> {
-        self.skip_nls();
+        let leading_nl = self.take_opt_nls();
+        if let Some(lc) = leading_nl {
+            let inner = self.parse_stmt()?;
+            let mut list = Vec::new();
+            Self::push_comment_stmt(&mut list, lc);
+            if !matches!(inner, Stmt::Empty) {
+                list.push(inner);
+            }
+            return Ok(Stmt::Block(list));
+        }
         let Some(tok) = self.peek().cloned() else {
             return Ok(Stmt::Empty);
         };
@@ -5608,46 +6219,67 @@ impl<'a, 'b> Parser<'a, 'b> {
             TokKind::LBrace => return self.parse_block(),
             TokKind::Semi => {
                 self.pos += 1;
+                if let Some(mut cm) = self.take_opt_nls() {
+                    merge_comments(&mut cm, None);
+                    cm.kind = CommentKind::Block;
+                    return Ok(Stmt::Comment(cm));
+                }
                 return Ok(Stmt::Empty);
             }
-            TokKind::KwIf => {
-                self.pos += 1;
-                self.expect(&TokKind::LParen)?;
-                let cond = self.parse_expr()?;
-                self.expect(&TokKind::RParen)?;
-                self.skip_nls();
-                let tb = self.parse_stmt()?;
-                let save_else = self.pos;
-                self.skip_seps();
-                let fb = if matches!(self.peek_kind(), Some(TokKind::KwElse)) {
-                    self.pos += 1;
-                    self.skip_nls();
-                    Some(Box::new(self.parse_stmt()?))
-                } else {
-                    self.pos = save_else;
-                    None
-                };
-                Stmt::If(cond, Box::new(tb), fb)
-            }
+            TokKind::KwIf => self.parse_if_stmt()?,
             TokKind::KwWhile => {
                 self.pos += 1;
                 self.expect(&TokKind::LParen)?;
                 let cond = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
-                self.skip_nls();
-                let body = self.parse_stmt()?;
-                Stmt::While(cond, Box::new(body))
+                let body_prof = self.alloc_prof();
+                let mut head_cmnt = self.take_opt_nls();
+                if let Some(ref mut c) = head_cmnt {
+                    merge_comments(c, None);
+                    c.kind = CommentKind::Block;
+                }
+                let body = self.parse_sub_stmt()?;
+                Stmt::While { cond, body: Box::new(body), head_cmnt, body_prof }
             }
             TokKind::KwDo => {
                 self.pos += 1;
-                self.skip_nls();
-                let body = self.parse_stmt()?;
-                self.skip_seps();
-                self.expect(&TokKind::KwWhile)?;
+                let do_cmnt = self.take_opt_nls();
+                let body_prof = self.alloc_prof();
+                let body = self.parse_sub_stmt()?;
+                let save_while = self.pos;
+                while matches!(self.peek_kind(), Some(TokKind::Newline | TokKind::Semi)) {
+                    self.pos += 1;
+                }
+                if !matches!(self.peek_kind(), Some(TokKind::KwWhile)) {
+                    self.pos = save_while;
+                    return Err(self.err());
+                }
+                self.pos += 1;
                 self.expect(&TokKind::LParen)?;
                 let cond = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
-                Stmt::DoWhile(Box::new(body), cond)
+                let while_cmnt = match self.peek().cloned() {
+                    Some(tok) if tok.kind == TokKind::Newline => {
+                        if let Some(ref c) = tok.comment {
+                            if c.kind == CommentKind::Eol && c.next.is_none() {
+                                self.pos += 1;
+                                tok.comment
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None,
+                };
+                Stmt::DoWhile {
+                    body: Box::new(body),
+                    cond,
+                    do_cmnt,
+                    while_cmnt,
+                    body_prof,
+                }
             }
             TokKind::KwFor => {
                 self.pos += 1;
@@ -5664,9 +6296,25 @@ impl<'a, 'b> Parser<'a, 'b> {
                     self.skip_nls();
                     let arr_expr = self.parse_variable()?;
                     self.expect(&TokKind::RParen)?;
-                    self.skip_nls();
-                    let body = self.parse_stmt()?;
-                    return Ok(Stmt::AtLine(self.src_id, line, Box::new(Stmt::ForIn(v, Box::new(arr_expr), Box::new(body)))));
+                    let body_prof = self.alloc_prof();
+                    let mut rparen_cmnt = self.take_opt_nls();
+                    if let Some(ref mut c) = rparen_cmnt {
+                        if c.next.is_some() {
+                            merge_comments(c, None);
+                        }
+                    }
+                    let body = self.parse_sub_stmt()?;
+                    return Ok(Stmt::AtLine(
+                        self.src_id,
+                        line,
+                        Box::new(Stmt::ForIn {
+                            var: v,
+                            arr: Box::new(arr_expr),
+                            body: Box::new(body),
+                            rparen_cmnt,
+                            body_prof,
+                        }),
+                    ));
                 }
                 let init = if !matches!(self.peek_kind(), Some(TokKind::Semi)) {
                     Some(Box::new(self.parse_simple_stmt()?))
@@ -5674,101 +6322,189 @@ impl<'a, 'b> Parser<'a, 'b> {
                     None
                 };
                 self.expect(&TokKind::Semi)?;
+                let mut semi1_cmnt = self.take_opt_nls();
+                if let Some(ref mut c) = semi1_cmnt {
+                    merge_comments(c, None);
+                }
                 let cond = if !matches!(self.peek_kind(), Some(TokKind::Semi)) {
                     Some(self.parse_expr()?)
                 } else {
                     None
                 };
                 self.expect(&TokKind::Semi)?;
+                let mut semi2_cmnt = self.take_opt_nls();
+                if let Some(ref mut c) = semi2_cmnt {
+                    merge_comments(c, None);
+                }
                 let step = if !matches!(self.peek_kind(), Some(TokKind::RParen)) {
                     Some(Box::new(self.parse_simple_stmt()?))
                 } else {
                     None
                 };
                 self.expect(&TokKind::RParen)?;
-                self.skip_nls();
-                let body = self.parse_stmt()?;
-                Stmt::For(init, cond, step, Box::new(body))
+                let body_prof = self.alloc_prof();
+                let rparen_cmnt = self.take_opt_nls();
+                let body = self.parse_sub_stmt()?;
+                Stmt::For {
+                    init,
+                    cond,
+                    step,
+                    body: Box::new(body),
+                    semi1_cmnt,
+                    semi2_cmnt,
+                    rparen_cmnt,
+                    body_prof,
+                }
             }
             TokKind::KwSwitch => {
+                let enter_prof = self.alloc_prof();
                 self.pos += 1;
                 self.expect(&TokKind::LParen)?;
                 let discr = self.parse_expr()?;
                 self.expect(&TokKind::RParen)?;
-                self.skip_nls();
+                let sw_cmnt = self.take_opt_nls();
                 self.expect(&TokKind::LBrace)?;
-                self.skip_seps();
+                let lb_cmnt = self.take_opt_nls();
+                let head_cmnt = match (sw_cmnt, lb_cmnt) {
+                    (Some(mut a), Some(b)) => {
+                        merge_comments(&mut a, Some(b));
+                        Some(a)
+                    }
+                    (a, b) => a.or(b),
+                };
                 let mut arms: Vec<SwitchArm> = Vec::new();
+                while matches!(self.peek_kind(), Some(TokKind::Newline | TokKind::Semi)) {
+                    if matches!(self.peek_kind(), Some(TokKind::Semi)) {
+                        self.pos += 1;
+                    } else {
+                        let _ = self.take_opt_nls();
+                    }
+                }
                 while !matches!(self.peek_kind(), Some(TokKind::RBrace)) {
                     if self.peek().is_none() {
                         return Err(self.err());
                     }
-                    let mut pats = Vec::new();
-                    while matches!(self.peek_kind(), Some(TokKind::KwCase | TokKind::KwDefault)) {
-                        match self.peek_kind().cloned() {
-                            Some(TokKind::KwCase) => {
-                                let cline = self.peek().map(|t| t.line).unwrap_or(line);
-                                self.pos += 1;
-                                self.skip_nls();
-                                let pat = match self.peek_kind().cloned() {
-                                    Some(TokKind::Regex(r)) => {
-                                        self.pos += 1;
-                                        SwitchCasePat::Regex(r, self.src_id, cline)
-                                    }
-                                    Some(TokKind::Slash | TokKind::DivAssign) => {
-                                        let r = self.scan_regex_here()?;
-                                        SwitchCasePat::Regex(r, self.src_id, cline)
-                                    }
-                                    _ => SwitchCasePat::Expr(self.parse_expr()?, cline),
-                                };
-                                self.expect(&TokKind::Colon)?;
-                                pats.push(pat);
-                                self.skip_seps();
+                    let pat = match self.peek_kind().cloned() {
+                        Some(TokKind::KwCase) => {
+                            let cline = self.peek().map(|t| t.line).unwrap_or(line);
+                            self.pos += 1;
+                            self.skip_nls();
+                            let cp = match self.peek_kind().cloned() {
+                                Some(TokKind::Regex(r, raw_pp)) => {
+                                    self.pos += 1;
+                                    let p = self.alloc_prof();
+                                    self.expect(&TokKind::Colon)?;
+                                    let cm = self.take_opt_nls();
+                                    SwitchCasePat::Regex(r, raw_pp, self.src_id, cline, cm, p)
+                                }
+                                Some(TokKind::Slash | TokKind::DivAssign) => {
+                                    let (r, raw_pp) = self.scan_regex_here()?;
+                                    let p = self.alloc_prof();
+                                    self.expect(&TokKind::Colon)?;
+                                    let cm = self.take_opt_nls();
+                                    SwitchCasePat::Regex(r, raw_pp, self.src_id, cline, cm, p)
+                                }
+                                _ => {
+                                    let e = self.parse_expr()?;
+                                    let p = self.alloc_prof();
+                                    self.expect(&TokKind::Colon)?;
+                                    let cm = self.take_opt_nls();
+                                    SwitchCasePat::Expr(e, cline, cm, p)
+                                }
+                            };
+                            cp
+                        }
+                        Some(TokKind::KwDefault) => {
+                            let dline = self.peek().map(|t| t.line).unwrap_or(line);
+                            self.pos += 1;
+                            let p = self.alloc_prof();
+                            self.expect(&TokKind::Colon)?;
+                            let cm = self.take_opt_nls();
+                            SwitchCasePat::Default(dline, cm, p)
+                        }
+                        _ => return Err(self.err()),
+                    };
+                    let mut stmts = Vec::new();
+                    loop {
+                        while matches!(self.peek_kind(), Some(TokKind::Newline)) {
+                            if let Some(c) = self.take_opt_nls() {
+                                Self::push_comment_stmt(&mut stmts, c);
                             }
-                            Some(TokKind::KwDefault) => {
-                                let dline = self.peek().map(|t| t.line).unwrap_or(line);
-                                self.pos += 1;
-                                self.expect(&TokKind::Colon)?;
-                                pats.push(SwitchCasePat::Default(dline));
-                                self.skip_seps();
-                            }
-                            _ => break,
+                        }
+                        if matches!(
+                            self.peek_kind(),
+                            None | Some(TokKind::KwCase | TokKind::KwDefault | TokKind::RBrace)
+                        ) {
+                            break;
+                        }
+                        let st = self.parse_stmt()?;
+                        if !matches!(st, Stmt::Empty) {
+                            stmts.push(st);
+                        }
+                        if let Some(tc) = self.trailing_comment.take() {
+                            Self::push_comment_stmt(&mut stmts, tc);
                         }
                     }
-                    if pats.is_empty() {
-                        return Err(self.err());
-                    }
-                    let mut stmts = Vec::new();
-                    while !matches!(
-                        self.peek_kind(),
-                        None | Some(TokKind::KwCase | TokKind::KwDefault | TokKind::RBrace)
-                    ) {
-                        stmts.push(self.parse_stmt()?);
-                        self.skip_seps();
-                    }
-                    arms.push(SwitchArm { pats, stmts });
+                    arms.push(SwitchArm { pats: vec![pat], stmts });
                 }
                 self.expect(&TokKind::RBrace)?;
-                Stmt::Switch(discr, arms)
+                let rbrace_cmnt = self.take_opt_nls();
+                Stmt::Switch { discr, arms, head_cmnt, rbrace_cmnt, enter_prof }
             }
-            TokKind::KwBreak => { self.pos += 1; Stmt::Break }
-            TokKind::KwContinue => { self.pos += 1; Stmt::Continue }
-            TokKind::KwNext => { self.pos += 1; Stmt::Next }
-            TokKind::KwNextfile => { self.pos += 1; Stmt::Nextfile }
+            TokKind::KwBreak => {
+                let p = self.alloc_prof();
+                self.pos += 1;
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Break)));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
+            }
+            TokKind::KwContinue => {
+                let p = self.alloc_prof();
+                self.pos += 1;
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Continue)));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
+            }
+            TokKind::KwNext => {
+                let p = self.alloc_prof();
+                self.pos += 1;
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Next)));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
+            }
+            TokKind::KwNextfile => {
+                let p = self.alloc_prof();
+                self.pos += 1;
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Nextfile)));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
+            }
             TokKind::KwExit => {
+                let p = self.alloc_prof();
                 self.pos += 1;
                 let e = if self.stmt_ends() { None } else { Some(self.parse_expr()?) };
-                Stmt::Exit(e)
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Exit(e))));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
             }
             TokKind::KwReturn => {
                 if self.in_rule_scope {
                     return Err(self.err_custom(tok.line, tok.col, b"`return' used outside function context"));
                 }
+                let p = self.alloc_prof();
                 self.pos += 1;
                 let e = if self.stmt_ends() { None } else { Some(self.parse_expr()?) };
-                Stmt::Return(e)
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, Stmt::AtLine(self.src_id, line, Box::new(Stmt::Return(e))));
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
             }
-            _ => return self.parse_simple_stmt(),
+            _ => {
+                let p = self.alloc_prof();
+                let simple = self.parse_simple_stmt()?;
+                let tc = self.take_stmt_term();
+                let s = Self::wrap_prof_stmt(p, simple);
+                return Ok(if let Some(c) = tc { Self::append_comment_to_stmt(s, c) } else { s });
+            }
         };
         Ok(Stmt::AtLine(self.src_id, line, Box::new(inner)))
     }
@@ -5844,15 +6580,15 @@ impl<'a, 'b> Parser<'a, 'b> {
         let e = self.parse_or(in_print)?;
         if matches!(self.peek_kind(), Some(TokKind::Question)) {
             self.pos += 1;
-            self.skip_nls();
+            let qm_cmnt = self.take_opt_nls();
             let t = self.parse_expr()?;
             self.expect(&TokKind::Colon)?;
-            self.skip_nls();
+            let colon_cmnt = self.take_opt_nls();
             let mut f = self.parse_cond(in_print)?;
             if self.peek_kind().and_then(Self::assign_op_byte).is_some() && is_lvalue_expr(&f) {
                 f = self.parse_assign_tail(f, in_print)?;
             }
-            return Ok(Expr::Cond(Box::new(e), Box::new(t), Box::new(f)));
+            return Ok(Expr::Cond(Box::new(e), Box::new(t), Box::new(f), qm_cmnt, colon_cmnt));
         }
         Ok(e)
     }
@@ -5861,14 +6597,14 @@ impl<'a, 'b> Parser<'a, 'b> {
         let mut l = self.parse_and(in_print)?;
         while matches!(self.peek_kind(), Some(TokKind::OrOr)) {
             self.pos += 1;
-            self.skip_nls();
+            let cmnt = self.take_opt_nls();
             let mut r = self.parse_and(in_print)?;
             if self.peek_kind().and_then(Self::assign_op_byte).is_some() && is_lvalue_expr(&r) {
                 r = self.parse_assign_tail(r, in_print)?;
-                l = Expr::Or(Box::new(l), Box::new(r));
+                l = Expr::Or(Box::new(l), Box::new(r), cmnt);
                 break;
             }
-            l = Expr::Or(Box::new(l), Box::new(r));
+            l = Expr::Or(Box::new(l), Box::new(r), cmnt);
         }
         Ok(l)
     }
@@ -5877,14 +6613,14 @@ impl<'a, 'b> Parser<'a, 'b> {
         let mut l = self.parse_in(in_print)?;
         while matches!(self.peek_kind(), Some(TokKind::AndAnd)) {
             self.pos += 1;
-            self.skip_nls();
+            let cmnt = self.take_opt_nls();
             let mut r = self.parse_in(in_print)?;
             if self.peek_kind().and_then(Self::assign_op_byte).is_some() && is_lvalue_expr(&r) {
                 r = self.parse_assign_tail(r, in_print)?;
-                l = Expr::And(Box::new(l), Box::new(r));
+                l = Expr::And(Box::new(l), Box::new(r), cmnt);
                 break;
             }
-            l = Expr::And(Box::new(l), Box::new(r));
+            l = Expr::And(Box::new(l), Box::new(r), cmnt);
         }
         Ok(l)
     }
@@ -5934,13 +6670,13 @@ impl<'a, 'b> Parser<'a, 'b> {
         Ok(Expr::Cmp(op, Box::new(l), Box::new(r)))
     }
 
-    fn scan_regex_here(&mut self) -> Result<Vec<u8>, ParseErr> {
+    fn scan_regex_here(&mut self) -> Result<(Vec<u8>, Vec<u8>), ParseErr> {
         let Some(t) = self.peek().cloned() else {
             return Err(self.err());
         };
         let mut ln = t.line;
         let mut ls = t.start.saturating_sub(t.col);
-        let Ok((re, end_byte)) = scan_regex_bytes(self.src, t.start + 1, &mut ln, &mut ls) else {
+        let Ok((re, raw_pp, end_byte)) = scan_regex_bytes(self.src, t.start + 1, &mut ln, &mut ls) else {
             return Err(ParseErr { line: t.line, col: t.col, custom: None, at_eof: false, fatal_exit: None });
         };
         while let Some(nt) = self.peek() {
@@ -5949,7 +6685,7 @@ impl<'a, 'b> Parser<'a, 'b> {
             }
             self.pos += 1;
         }
-        Ok(re)
+        Ok((re, raw_pp))
     }
 
     fn starts_expr(&self, allow_slash_regex: bool) -> bool {
@@ -5960,8 +6696,8 @@ impl<'a, 'b> Parser<'a, 'b> {
                     | TokKind::At
                     | TokKind::Str(_)
                     | TokKind::IntlStr(_)
-                    | TokKind::Regex(_)
-                    | TokKind::TypedRegex(_)
+                    | TokKind::Regex(_, _)
+                    | TokKind::TypedRegex(_, _)
                     | TokKind::Num(_)
                     | TokKind::LParen
                     | TokKind::Dollar
@@ -6156,19 +6892,19 @@ impl<'a, 'b> Parser<'a, 'b> {
                 let ln = self.peek().map(|t| t.line).unwrap_or(1);
                 self.pos += 1;
                 self.ctx.pot_entries.push((self.src_id, ln, s.clone(), None));
-                Ok(Expr::Str(s))
+                Ok(Expr::IntlStr(s))
             }
-            TokKind::Regex(r) => {
+            TokKind::Regex(r, raw_pp) => {
                 self.pos += 1;
-                Ok(Expr::Regex(r, self.src_id, call_line))
+                Ok(Expr::Regex(r, raw_pp, self.src_id, call_line))
             }
-            TokKind::TypedRegex(r) => {
+            TokKind::TypedRegex(r, raw_pp) => {
                 self.pos += 1;
-                Ok(Expr::TypedRegex(r, self.src_id, call_line))
+                Ok(Expr::TypedRegex(r, raw_pp, self.src_id, call_line))
             }
             TokKind::Slash | TokKind::DivAssign => {
-                let r = self.scan_regex_here()?;
-                Ok(Expr::Regex(r, self.src_id, call_line))
+                let (r, raw_pp) = self.scan_regex_here()?;
+                Ok(Expr::Regex(r, raw_pp, self.src_id, call_line))
             }
             TokKind::Dollar => {
                 self.pos += 1;
@@ -6189,12 +6925,17 @@ impl<'a, 'b> Parser<'a, 'b> {
                 let mut items = vec![self.parse_expr()?];
                 while matches!(self.peek_kind(), Some(TokKind::Comma)) {
                     self.pos += 1;
-                    self.skip_nls();
+                    if let Some(cm) = self.take_comma_cmnt() {
+                        if let Some(last) = items.last_mut() {
+                            let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                            *last = Expr::ArgComment(Box::new(prev), cm);
+                        }
+                    }
                     items.push(self.parse_expr()?);
                 }
                 self.expect(&TokKind::RParen)?;
                 if items.len() == 1 {
-                    Ok(items.pop().unwrap())
+                    Ok(Expr::Parens(Box::new(items.pop().unwrap())))
                 } else if matches!(self.peek_kind(), Some(TokKind::KwIn)) {
                     self.pos += 1;
                     let arr_expr = self.parse_variable()?;
@@ -6238,7 +6979,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                     args.push(self.parse_expr()?);
                     if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                         self.pos += 1;
-                        self.skip_nls();
+                        if let Some(cm) = self.take_comma_cmnt() {
+                            if let Some(last) = args.last_mut() {
+                                let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                                *last = Expr::ArgComment(Box::new(prev), cm);
+                            }
+                        }
                     } else {
                         break;
                     }
@@ -6257,7 +7003,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                             args.push(self.parse_expr()?);
                             if matches!(self.peek_kind(), Some(TokKind::Comma)) {
                                 self.pos += 1;
-                                self.skip_nls();
+                                if let Some(cm) = self.take_comma_cmnt() {
+                                    if let Some(last) = args.last_mut() {
+                                        let prev = core::mem::replace(last, Expr::Str(Vec::new()));
+                                        *last = Expr::ArgComment(Box::new(prev), cm);
+                                    }
+                                }
                             } else {
                                 break;
                             }
@@ -6291,6 +7042,53 @@ impl<'a, 'b> Parser<'a, 'b> {
     }
 }
 
+fn expr_blocks_assign_concat(e: &Expr, target_sym: usize) -> bool {
+    match e {
+        Expr::Var(s) | Expr::Idx(s, _) => *s == target_sym,
+        Expr::Call(_, args, _, _) => {
+            // awkgram.y:5993 stops Op_assign_concat optimization on Op_func_call (user calls; keep check conservative)
+            args.iter().any(|a| expr_blocks_assign_concat(a, target_sym))
+        }
+        Expr::IndirectCall(t, args, _, _) => {
+            expr_blocks_assign_concat(t, target_sym)
+                || args.iter().any(|a| expr_blocks_assign_concat(a, target_sym))
+        }
+        Expr::Field(x) | Expr::Unary(_, x) | Expr::Parens(x) | Expr::ArgComment(x, _) => {
+            expr_blocks_assign_concat(x, target_sym)
+        }
+        Expr::Bin(_, l, r)
+        | Expr::Cmp(_, l, r)
+        | Expr::Match(l, r, _)
+        | Expr::Concat(l, r)
+        | Expr::Assign(l, r)
+        | Expr::OpAssign(l, _, r)
+        | Expr::Or(l, r, _)
+        | Expr::And(l, r, _) => {
+            expr_blocks_assign_concat(l, target_sym) || expr_blocks_assign_concat(r, target_sym)
+        }
+        Expr::Cond(c, t, f, _, _) => {
+            expr_blocks_assign_concat(c, target_sym)
+                || expr_blocks_assign_concat(t, target_sym)
+                || expr_blocks_assign_concat(f, target_sym)
+        }
+        Expr::InArr(ks, arr_e) => {
+            ks.iter().any(|k| expr_blocks_assign_concat(k, target_sym))
+                || expr_blocks_assign_concat(arr_e, target_sym)
+        }
+        Expr::IncDec { target, .. } => expr_blocks_assign_concat(target, target_sym),
+        Expr::Getline { var, source } => {
+            var.as_deref().is_some_and(|v| expr_blocks_assign_concat(v, target_sym))
+                || match source {
+                    GetlineSource::Current => false,
+                    GetlineSource::File(x)
+                    | GetlineSource::Pipe(x)
+                    | GetlineSource::TwoWay(x) => expr_blocks_assign_concat(x, target_sym),
+                }
+        }
+        _ => false,
+    }
+}
+
 fn check_calls_in_expr(e: &Expr, params: &[usize], funcs: &BTreeMap<usize, alloc::rc::Rc<AwkFunc>>) -> Option<(usize, usize, usize)> {
     match e {
         Expr::Call(sym, args, src_id, ln) => {
@@ -6315,7 +7113,9 @@ fn check_calls_in_expr(e: &Expr, params: &[usize], funcs: &BTreeMap<usize, alloc
             }
             None
         }
-        Expr::Field(x) | Expr::Unary(_, x) => check_calls_in_expr(x, params, funcs),
+        Expr::Field(x) | Expr::Unary(_, x) | Expr::Parens(x) | Expr::ArgComment(x, _) => {
+            check_calls_in_expr(x, params, funcs)
+        }
         Expr::Idx(_, steps) => {
             for ks in steps {
                 for k in ks {
@@ -6336,14 +7136,14 @@ fn check_calls_in_expr(e: &Expr, params: &[usize], funcs: &BTreeMap<usize, alloc
         }
         Expr::Assign(a, b)
         | Expr::OpAssign(a, _, b)
-        | Expr::Or(a, b)
-        | Expr::And(a, b)
+        | Expr::Or(a, b, _)
+        | Expr::And(a, b, _)
         | Expr::Match(a, b, _)
         | Expr::Cmp(_, a, b)
         | Expr::Concat(a, b)
         | Expr::Bin(_, a, b) => check_calls_in_expr(a, params, funcs).or_else(|| check_calls_in_expr(b, params, funcs)),
         Expr::IncDec { target, .. } => check_calls_in_expr(target, params, funcs),
-        Expr::Cond(a, b, c) => check_calls_in_expr(a, params, funcs)
+        Expr::Cond(a, b, c, _, _) => check_calls_in_expr(a, params, funcs)
             .or_else(|| check_calls_in_expr(b, params, funcs))
             .or_else(|| check_calls_in_expr(c, params, funcs)),
         Expr::Getline { var, source } => {
@@ -6363,8 +7163,8 @@ fn check_calls_in_expr(e: &Expr, params: &[usize], funcs: &BTreeMap<usize, alloc
 
 fn check_calls_in_stmt(s: &Stmt, params: &[usize], funcs: &BTreeMap<usize, alloc::rc::Rc<AwkFunc>>) -> Option<(usize, usize, usize)> {
     match s {
-        Stmt::Empty | Stmt::Break | Stmt::Continue | Stmt::Next | Stmt::Nextfile => None,
-        Stmt::AtLine(_, _, inner) => check_calls_in_stmt(inner, params, funcs),
+        Stmt::Empty | Stmt::Comment(_) | Stmt::Break | Stmt::Continue | Stmt::Next | Stmt::Nextfile => None,
+        Stmt::AtLine(_, _, inner) | Stmt::ProfStmt(_, inner) => check_calls_in_stmt(inner, params, funcs),
         Stmt::Block(list) => {
             for st in list {
                 if let Some(hit) = check_calls_in_stmt(st, params, funcs) {
@@ -6385,26 +7185,28 @@ fn check_calls_in_stmt(s: &Stmt, params: &[usize], funcs: &BTreeMap<usize, alloc
                 Redir::Trunc(e, _) | Redir::Append(e) | Redir::Pipe(e) | Redir::TwoWay(e) => check_calls_in_expr(e, params, funcs),
             }
         }
-        Stmt::If(c, tb, fb) => check_calls_in_expr(c, params, funcs)
+        Stmt::If { cond: c, then_b: tb, else_b: fb, .. } => check_calls_in_expr(c, params, funcs)
             .or_else(|| check_calls_in_stmt(tb, params, funcs))
             .or_else(|| fb.as_ref().and_then(|f| check_calls_in_stmt(f, params, funcs))),
-        Stmt::While(c, b) | Stmt::DoWhile(b, c) => {
+        Stmt::While { cond: c, body: b, .. } | Stmt::DoWhile { body: b, cond: c, .. } => {
             check_calls_in_expr(c, params, funcs).or_else(|| check_calls_in_stmt(b, params, funcs))
         }
-        Stmt::For(i, c, st, b) => i
+        Stmt::For { init: i, cond: c, step: st, body: b, .. } => i
             .as_ref()
             .and_then(|sub| check_calls_in_stmt(sub, params, funcs))
             .or_else(|| c.as_ref().and_then(|e| check_calls_in_expr(e, params, funcs)))
             .or_else(|| st.as_ref().and_then(|sub| check_calls_in_stmt(sub, params, funcs)))
             .or_else(|| check_calls_in_stmt(b, params, funcs)),
-        Stmt::ForIn(_, arr_e, b) => check_calls_in_expr(arr_e, params, funcs).or_else(|| check_calls_in_stmt(b, params, funcs)),
-        Stmt::Switch(d, arms) => {
+        Stmt::ForIn { arr: arr_e, body: b, .. } => {
+            check_calls_in_expr(arr_e, params, funcs).or_else(|| check_calls_in_stmt(b, params, funcs))
+        }
+        Stmt::Switch { discr: d, arms, .. } => {
             if let Some(hit) = check_calls_in_expr(d, params, funcs) {
                 return Some(hit);
             }
             for arm in arms {
                 for p in &arm.pats {
-                    if let SwitchCasePat::Expr(e, _) = p {
+                    if let SwitchCasePat::Expr(e, _, _, _) = p {
                         if let Some(hit) = check_calls_in_expr(e, params, funcs) {
                             return Some(hit);
                         }
@@ -6435,7 +7237,9 @@ fn check_calls_in_stmt(s: &Stmt, params: &[usize], funcs: &BTreeMap<usize, alloc
 fn eval_const_zero(e: &Expr) -> bool {
     match e {
         Expr::Num(f, _) => *f == 0.0,
-        Expr::Unary(b'+', inner) | Expr::Unary(b'-', inner) => eval_const_zero(inner),
+        Expr::Unary(b'+', inner) | Expr::Unary(b'-', inner) | Expr::Parens(inner) | Expr::ArgComment(inner, _) => {
+            eval_const_zero(inner)
+        }
         Expr::Bin(b'-', l, r) => matches!((l.as_ref(), r.as_ref()), (Expr::Num(a, _), Expr::Num(b, _)) if a == b),
         _ => false,
     }
@@ -6449,13 +7253,18 @@ fn expr_has_side_effect(e: &Expr) -> bool {
         | Expr::Call(_, _, _, _)
         | Expr::IndirectCall(_, _, _, _)
         | Expr::Getline { .. }
-        | Expr::Cond(_, _, _) => true,
-        Expr::Num(_, _) | Expr::Str(_) | Expr::Regex(_, _, _) | Expr::TypedRegex(_, _, _) | Expr::Var(_) => false,
-        Expr::Field(x) | Expr::Unary(_, x) => expr_has_side_effect(x),
+        | Expr::Cond(_, _, _, _, _) => true,
+        Expr::Num(_, _)
+        | Expr::Str(_)
+        | Expr::IntlStr(_)
+        | Expr::Regex(_, _, _, _)
+        | Expr::TypedRegex(_, _, _, _)
+        | Expr::Var(_) => false,
+        Expr::Field(x) | Expr::Unary(_, x) | Expr::Parens(x) | Expr::ArgComment(x, _) => expr_has_side_effect(x),
         Expr::Idx(_, steps) => steps.iter().any(|ks| ks.iter().any(expr_has_side_effect)),
         Expr::InArr(ks, arr_e) => ks.iter().any(expr_has_side_effect) || expr_has_side_effect(arr_e),
-        Expr::Or(l, r)
-        | Expr::And(l, r)
+        Expr::Or(l, r, _)
+        | Expr::And(l, r, _)
         | Expr::Match(l, r, _)
         | Expr::Cmp(_, l, r)
         | Expr::Concat(l, r)
@@ -6472,7 +7281,8 @@ struct FDesc {
 
 fn switch_const_case_val(e: &Expr) -> Option<Vec<u8>> {
     match e {
-        Expr::Str(b) => Some(b.clone()),
+        Expr::Str(b) | Expr::IntlStr(b) => Some(b.clone()),
+        Expr::Parens(inner) | Expr::ArgComment(inner, _) => switch_const_case_val(inner),
         Expr::Num(f, _) => Some(format_awk_num(*f, b"%.6g")),
         Expr::Unary(b'-', inner) => match inner.as_ref() {
             Expr::Num(f, _) => Some(format_awk_num(-*f, b"%.6g")),
@@ -6490,10 +7300,18 @@ fn unwrap_stmt_loc<'a>(s: &'a Stmt, default_sid: usize, default_ln: usize) -> (u
     let mut cur = s;
     let mut sid = default_sid;
     let mut ln = default_ln;
-    while let Stmt::AtLine(nsid, nln, inner) = cur {
-        sid = *nsid;
-        ln = *nln;
-        cur = inner;
+    loop {
+        match cur {
+            Stmt::AtLine(nsid, nln, inner) => {
+                sid = *nsid;
+                ln = *nln;
+                cur = inner;
+            }
+            Stmt::ProfStmt(_, inner) => {
+                cur = inner;
+            }
+            _ => break,
+        }
     }
     (sid, ln, cur)
 }
@@ -6501,8 +7319,8 @@ fn unwrap_stmt_loc<'a>(s: &'a Stmt, default_sid: usize, default_ln: usize) -> (u
 fn stmt_body_allows_break_cont(s: &Stmt, cur_brk: bool, cur_cont: bool) -> (bool, bool) {
     let (_, _, inner) = unwrap_stmt_loc(s, 0, 0);
     match inner {
-        Stmt::While(_, _) | Stmt::For(_, _, _, _) | Stmt::ForIn(_, _, _) => (true, true),
-        Stmt::Switch(_, _) => (true, cur_cont),
+        Stmt::While { .. } | Stmt::For { .. } | Stmt::ForIn { .. } => (true, true),
+        Stmt::Switch { .. } => (true, cur_cont),
         _ => (cur_brk, cur_cont),
     }
 }
@@ -6659,8 +7477,8 @@ impl<'a> CompileAudit<'a> {
 
     fn audit_expr(&mut self, e: &Expr, src_id: usize, cur_line: usize, params: &[usize], rule_ctx: Option<RuleKind>) {
         match e {
-            Expr::Num(_, _) | Expr::Str(_) => {}
-            Expr::Regex(pat, r_src, r_line) | Expr::TypedRegex(pat, r_src, r_line) => {
+            Expr::Num(_, _) | Expr::Str(_) | Expr::IntlStr(_) => {}
+            Expr::Regex(pat, _, r_src, r_line) | Expr::TypedRegex(pat, _, r_src, r_line) => {
                 self.audit_regex(pat, *r_src, *r_line);
             }
             Expr::Var(sym) => {
@@ -6702,10 +7520,12 @@ impl<'a> CompileAudit<'a> {
                     self.audit_expr(a, *c_src, *c_line, params, rule_ctx);
                 }
             }
-            Expr::Field(x) | Expr::Unary(_, x) => self.audit_expr(x, src_id, cur_line, params, rule_ctx),
+            Expr::Field(x) | Expr::Unary(_, x) | Expr::Parens(x) | Expr::ArgComment(x, _) => {
+                self.audit_expr(x, src_id, cur_line, params, rule_ctx);
+            }
             Expr::Assign(a, b) => {
                 self.audit_expr(a, src_id, cur_line, params, rule_ctx);
-                if self.lint_mode && matches!(b.as_ref(), Expr::Regex(_, _, _)) {
+                if self.lint_mode && matches!(unwrap_arg_cmnt(b), Expr::Regex(_, _, _, _)) {
                     self.push_warn_at(src_id, cur_line, "regular expression on right of assignment");
                 }
                 self.audit_expr(b, src_id, cur_line, params, rule_ctx);
@@ -6718,24 +7538,24 @@ impl<'a> CompileAudit<'a> {
                 self.audit_expr(b, src_id, cur_line, params, rule_ctx);
             }
             Expr::IncDec { target, .. } => self.audit_expr(target, src_id, cur_line, params, rule_ctx),
-            Expr::Cond(c, t, f) => {
+            Expr::Cond(c, t, f, _, _) => {
                 self.audit_expr(c, src_id, cur_line, params, rule_ctx);
                 self.audit_expr(t, src_id, cur_line, params, rule_ctx);
                 self.audit_expr(f, src_id, cur_line, params, rule_ctx);
             }
-            Expr::Or(l, r) | Expr::And(l, r) | Expr::Concat(l, r) => {
+            Expr::Or(l, r, _) | Expr::And(l, r, _) | Expr::Concat(l, r) => {
                 self.audit_expr(l, src_id, cur_line, params, rule_ctx);
                 self.audit_expr(r, src_id, cur_line, params, rule_ctx);
             }
             Expr::Cmp(_, l, r) => {
                 self.audit_expr(l, src_id, cur_line, params, rule_ctx);
-                if self.lint_mode && matches!(r.as_ref(), Expr::Regex(_, _, _)) {
+                if self.lint_mode && matches!(unwrap_arg_cmnt(r), Expr::Regex(_, _, _, _)) {
                     self.push_warn_at(src_id, cur_line, "regular expression on right of comparison");
                 }
                 self.audit_expr(r, src_id, cur_line, params, rule_ctx);
             }
             Expr::Match(l, r, _) => {
-                if self.lint_mode && matches!(l.as_ref(), Expr::Regex(_, _, _)) {
+                if self.lint_mode && matches!(unwrap_arg_cmnt(l), Expr::Regex(_, _, _, _)) {
                     self.push_warn_at(src_id, cur_line, "regular expression on left of `~' or `!~' operator");
                 }
                 self.audit_expr(l, src_id, cur_line, params, rule_ctx);
@@ -6795,7 +7615,7 @@ impl<'a> CompileAudit<'a> {
                     }
                 }
                 if nm == b"match"
-                    && matches!(args.first(), Some(Expr::Regex(_, _, _)))
+                    && args.first().is_some_and(|a0| matches!(unwrap_arg_cmnt(a0), Expr::Regex(_, _, _, _)))
                     && !self.match_warned
                 {
                     self.match_warned = true;
@@ -6806,7 +7626,7 @@ impl<'a> CompileAudit<'a> {
                 }
                 for (arg_idx, a) in args.iter().enumerate() {
                     if self.lint_mode {
-                        if let Expr::Regex(_, r_src, r_line) = a {
+                        if let Expr::Regex(_, _, r_src, r_line) = unwrap_arg_cmnt(a) {
                             let accepts_re = (matches!(nm, b"sub" | b"gsub" | b"gensub") && arg_idx == 0)
                                 || (nm == b"match" && arg_idx <= 1)
                                 || (nm == b"split" && arg_idx == 2)
@@ -6885,16 +7705,17 @@ impl<'a> CompileAudit<'a> {
     ) {
         let brk_ok = loop_depth > 0 || switch_depth > 0;
         let cont_ok = loop_depth > 0;
-        if let Some(first) = list.first() {
+        let non_cmnt: Vec<&Stmt> = list.iter().filter(|s| !matches!(s, Stmt::Comment(_))).collect();
+        if let Some(&first) = non_cmnt.first() {
             let (fsid, fln, _) = unwrap_stmt_loc(first, src_id, cur_line);
             self.flush_lex_warns_up_to(fsid, fln);
             self.lex_check_break_continue(first, src_id, cur_line, brk_ok, cont_ok);
         }
-        for (idx, st) in list.iter().enumerate() {
+        for (idx, &st) in non_cmnt.iter().enumerate() {
             let (st_sid, st_ln, inner) = unwrap_stmt_loc(st, src_id, cur_line);
             self.flush_lex_warns_up_to(st_sid, st_ln);
             if matches!(inner, Stmt::Break | Stmt::Continue) {
-                if let Some(nxt) = list.get(idx + 1) {
+                if let Some(&nxt) = non_cmnt.get(idx + 1) {
                     let (nsid, nln, _) = unwrap_stmt_loc(nxt, st_sid, st_ln);
                     self.flush_lex_warns_up_to(nsid, nln);
                     self.lex_check_break_continue(nxt, st_sid, st_ln, brk_ok, cont_ok);
@@ -6902,7 +7723,7 @@ impl<'a> CompileAudit<'a> {
                 self.lex_check_break_continue(st, src_id, cur_line, brk_ok, cont_ok);
             } else {
                 self.audit_stmt(st, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
-                if let Some(nxt) = list.get(idx + 1) {
+                if let Some(&nxt) = non_cmnt.get(idx + 1) {
                     let (peek_brk, peek_cont) = stmt_body_allows_break_cont(inner, brk_ok, cont_ok);
                     let (nsid, nln, _) = unwrap_stmt_loc(nxt, st_sid, st_ln);
                     self.flush_lex_warns_up_to(nsid, nln);
@@ -6923,7 +7744,7 @@ impl<'a> CompileAudit<'a> {
         switch_depth: usize,
     ) {
         match s {
-            Stmt::Empty => {}
+            Stmt::Empty | Stmt::Comment(_) => {}
             Stmt::Break => {
                 if loop_depth == 0 && switch_depth == 0 {
                     self.push_err_at(src_id, cur_line, "`break' is not allowed outside a loop or switch");
@@ -6951,6 +7772,9 @@ impl<'a> CompileAudit<'a> {
             Stmt::AtLine(sid, ln, inner) => {
                 self.flush_lex_warns_up_to(*sid, *ln);
                 self.audit_stmt(inner, *sid, *ln, params, rule_ctx, loop_depth, switch_depth);
+            }
+            Stmt::ProfStmt(_, inner) => {
+                self.audit_stmt(inner, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
             }
             Stmt::Block(list) => {
                 self.audit_stmt_list(list, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
@@ -6991,25 +7815,25 @@ impl<'a> CompileAudit<'a> {
                     }
                 }
             }
-            Stmt::If(c, tb, fb) => {
+            Stmt::If { cond: c, then_b: tb, else_b: fb, .. } => {
                 self.audit_expr(c, src_id, cur_line, params, rule_ctx);
                 self.audit_stmt(tb, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
                 if let Some(f) = fb {
                     self.audit_stmt(f, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
                 }
             }
-            Stmt::While(c, b) => {
+            Stmt::While { cond: c, body: b, .. } => {
                 self.audit_expr(c, src_id, cur_line, params, rule_ctx);
                 self.audit_stmt(b, src_id, cur_line, params, rule_ctx, loop_depth + 1, switch_depth);
             }
-            Stmt::DoWhile(b, c) => {
+            Stmt::DoWhile { body: b, cond: c, .. } => {
                 if self.lint_old && self.old_kw_warned.insert(b"do") {
                     self.push_warn_at(src_id, cur_line, "`do' is not supported in old awk");
                 }
                 self.audit_stmt(b, src_id, cur_line, params, rule_ctx, loop_depth + 1, switch_depth);
                 self.audit_expr(c, src_id, cur_line, params, rule_ctx);
             }
-            Stmt::For(i, c, st, b) => {
+            Stmt::For { init: i, cond: c, step: st, body: b, .. } => {
                 if let Some(sub) = i {
                     self.audit_stmt(sub, src_id, cur_line, params, rule_ctx, loop_depth, switch_depth);
                 }
@@ -7021,7 +7845,7 @@ impl<'a> CompileAudit<'a> {
                 }
                 self.audit_stmt(b, src_id, cur_line, params, rule_ctx, loop_depth + 1, switch_depth);
             }
-            Stmt::ForIn(_, arr_e, b) => {
+            Stmt::ForIn { arr: arr_e, body: b, .. } => {
                 if let Expr::Var(arr) = arr_e.as_ref() {
                     if self.funcs.contains_key(arr) && !params.contains(arr) {
                         let sname = self.src_label(src_id);
@@ -7040,7 +7864,7 @@ impl<'a> CompileAudit<'a> {
                 }
                 self.audit_stmt(b, src_id, cur_line, params, rule_ctx, loop_depth + 1, switch_depth);
             }
-            Stmt::Switch(discr, arms) => {
+            Stmt::Switch { discr, arms, .. } => {
                 if self.lint_mode && self.ext_warned.insert(b"switch".to_vec()) {
                     self.push_warn_at(src_id, cur_line, "`switch' is a gawk extension");
                 }
@@ -7048,18 +7872,18 @@ impl<'a> CompileAudit<'a> {
                 for arm in arms {
                     for pat in &arm.pats {
                         match pat {
-                            SwitchCasePat::Default(dline) => {
+                            SwitchCasePat::Default(dline, _, _) => {
                                 if self.lint_mode && self.ext_warned.insert(b"default".to_vec()) {
                                     self.push_warn_at(src_id, *dline, "`default' is a gawk extension");
                                 }
                             }
-                            SwitchCasePat::Expr(e, cline) => {
+                            SwitchCasePat::Expr(e, cline, _, _) => {
                                 if self.lint_mode && self.ext_warned.insert(b"case".to_vec()) {
                                     self.push_warn_at(src_id, *cline, "`case' is a gawk extension");
                                 }
                                 self.audit_expr(e, src_id, *cline, params, rule_ctx);
                             }
-                            SwitchCasePat::Regex(pat, r_src, r_ln) => {
+                            SwitchCasePat::Regex(pat, _, r_src, r_ln, _, _) => {
                                 if self.lint_mode && self.ext_warned.insert(b"case".to_vec()) {
                                     self.push_warn_at(*r_src, *r_ln, "`case' is a gawk extension");
                                 }
@@ -7074,14 +7898,14 @@ impl<'a> CompileAudit<'a> {
                 for arm in arms.iter().rev() {
                     for pat in arm.pats.iter().rev() {
                         match pat {
-                            SwitchCasePat::Default(dline) => {
+                            SwitchCasePat::Default(dline, _, _) => {
                                 if seen_default {
                                     self.push_err_at(src_id, *dline, "duplicate `default' detected in switch body");
                                 } else {
                                     seen_default = true;
                                 }
                             }
-                            SwitchCasePat::Expr(ce, cline) => {
+                            SwitchCasePat::Expr(ce, cline, _, _) => {
                                 if let Some(cval) = switch_const_case_val(ce) {
                                     if seen_cases.contains(&cval) {
                                         let cv = String::from_utf8_lossy(&cval);
@@ -7095,7 +7919,7 @@ impl<'a> CompileAudit<'a> {
                                     }
                                 }
                             }
-                            SwitchCasePat::Regex(_, _, _) => {}
+                            SwitchCasePat::Regex(_, _, _, _, _, _) => {}
                         }
                     }
                 }
@@ -9546,6 +10370,7 @@ struct Vm<'a> {
     nf_dirty: bool,
     builtin_symtab_slots: [Option<SlotRef>; SYM_BUILTIN_SCALAR_END],
     assign_var_syms: BTreeSet<usize>,
+    prof_counts: Vec<u64>,
     fatal_err: Option<Vec<u8>>,
     exiting: Option<Option<i32>>,
 }
@@ -10153,7 +10978,7 @@ impl<'a> Vm<'a> {
             let body = &v[2..v.len() - 1];
             let mut ln = 1usize;
             let mut ls = 0usize;
-            if let Ok((re, end_p)) = scan_regex_bytes(v, 2, &mut ln, &mut ls) {
+            if let Ok((re, _, end_p)) = scan_regex_bytes(v, 2, &mut ln, &mut ls) {
                 if end_p == v.len() {
                     return Val::typed_regex(re);
                 }
@@ -11476,8 +12301,17 @@ impl<'a> Vm<'a> {
         Some((cur_slot, cur_label, last_created))
     }
 
+    #[inline]
+    fn bump_prof(&mut self, id: u32) {
+        if id != 0 {
+            if let Some(slot) = self.prof_counts.get_mut(id as usize) {
+                *slot += 1;
+            }
+        }
+    }
+
     fn resolve_target_array(&mut self, e: &Expr) -> Option<(SlotRef, Vec<u8>)> {
-        match e {
+        match unwrap_arg_cmnt(e) {
             Expr::Var(sym) => {
                 let sym = *sym;
                 if sym < SYM_BUILTIN_SCALAR_END {
@@ -11892,7 +12726,7 @@ impl<'a> Vm<'a> {
     }
 
     fn eval_lval_mode(&mut self, e: &Expr, for_lhs_assign: bool) -> Option<LVal> {
-        match e {
+        match unwrap_arg_cmnt(e) {
             Expr::Var(sym) => Some(LVal::Var(*sym)),
             Expr::Idx(sym, steps) => {
                 let (slot, label, _) = self.resolve_subscript_slot(*sym, steps, for_lhs_assign)?;
@@ -12031,7 +12865,7 @@ impl<'a> Vm<'a> {
         if self.is_aborted() {
             return Val::uninit();
         }
-        if let Expr::Idx(sym, steps) = e {
+        if let Expr::Idx(sym, steps) = unwrap_arg_cmnt(e) {
             if let Some((slot, label, created)) = self.resolve_subscript_slot(*sym, steps, false) {
                 if self.is_aborted() {
                     return Val::uninit();
@@ -12051,7 +12885,7 @@ impl<'a> Vm<'a> {
         if self.is_aborted() {
             return Val::uninit();
         }
-        if let Expr::Idx(sym, steps) = e {
+        if let Expr::Idx(sym, steps) = unwrap_arg_cmnt(e) {
             let Some((slot, label, created)) = self.resolve_subscript_slot(*sym, steps, false) else {
                 return Val::uninit();
             };
@@ -12078,9 +12912,10 @@ impl<'a> Vm<'a> {
                 }
                 Val::num(*f)
             }
-            Expr::Str(s) => Val::str_bytes(s.clone()),
-            Expr::Regex(r, _, _) | Expr::TypedRegex(r, _, _) => {
-                if matches!(e, Expr::TypedRegex(_, _, _)) {
+            Expr::Str(s) | Expr::IntlStr(s) => Val::str_bytes(s.clone()),
+            Expr::Parens(inner) | Expr::ArgComment(inner, _) => self.eval(inner),
+            Expr::Regex(r, _, _, _) | Expr::TypedRegex(r, _, _, _) => {
+                if matches!(e, Expr::TypedRegex(_, _, _, _)) {
                     return Val::typed_regex(r.clone());
                 }
                 let hay = self.raw_rec.clone();
@@ -12175,21 +13010,21 @@ impl<'a> Vm<'a> {
                 self.write_lval(&lv, nv.clone());
                 if *post { Val::num(cnum) } else { nv }
             }
-            Expr::Cond(c, t, f) => {
+            Expr::Cond(c, t, f, _, _) => {
                 let cv = self.eval(c);
                 if self.is_aborted() {
                     return Val::uninit();
                 }
                 if cv.is_true() { self.eval(t) } else { self.eval(f) }
             }
-            Expr::Or(l, r) => {
+            Expr::Or(l, r, _) => {
                 let lv = self.eval(l);
                 if self.is_aborted() {
                     return Val::uninit();
                 }
                 Val::num(if lv.is_true() || self.eval(r).is_true() { 1.0 } else { 0.0 })
             }
-            Expr::And(l, r) => {
+            Expr::And(l, r, _) => {
                 let lv = self.eval(l);
                 if self.is_aborted() {
                     return Val::uninit();
@@ -12226,9 +13061,10 @@ impl<'a> Vm<'a> {
             Expr::Match(l, r, neg) => {
                 let lval = self.eval(l);
                 let lv = self.val_str(&lval, &self.ofmt);
-                let is_lit = matches!(r.as_ref(), Expr::Regex(_, _, _) | Expr::TypedRegex(_, _, _));
-                let pat = match r.as_ref() {
-                    Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _) => p.clone(),
+                let r_unw = unwrap_arg_cmnt(r);
+                let is_lit = matches!(r_unw, Expr::Regex(_, _, _, _) | Expr::TypedRegex(_, _, _, _));
+                let pat = match r_unw {
+                    Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _) => p.clone(),
                     other => {
                         let rv = self.eval(other);
                         self.val_str(&rv, &self.ofmt)
@@ -12608,6 +13444,7 @@ impl<'a> Vm<'a> {
         let Some(f) = self.funcs.get(&fn_sym).cloned() else {
             return Val::num(0.0);
         };
+        self.bump_prof(f.call_prof);
         let prev_active = core::mem::replace(&mut self.active_params, f.params.clone());
         let mut saved_map: Vec<(usize, SlotRef, Vec<Vec<u8>>, bool)> = Vec::with_capacity(f.params.len());
         for (idx, &p_sym) in f.params.iter().enumerate() {
@@ -13108,7 +13945,7 @@ impl<'a> Vm<'a> {
         if let Some(ref dst_slot) = dst_slot_opt {
             let skip_symtab_var = !self.traditional_mode
                 && alloc::rc::Rc::ptr_eq(&src_slot, &self.slots[SYM_SYMTAB])
-                && matches!(arg_exprs.get(1), Some(Expr::Var(_)));
+                && matches!(arg_exprs.get(1).map(unwrap_arg_cmnt), Some(Expr::Var(_)));
             if !skip_symtab_var && Self::slot_contains_descendant(&src_slot, dst_slot) {
                 let lp = self.loc_prefix();
                 self.set_fatal(
@@ -13210,9 +14047,10 @@ impl<'a> Vm<'a> {
             });
 
         if let Some(f) = user_fn {
+            self.bump_prof(f.call_prof);
             if arg_exprs.len() > f.params.len() {
                 for extra in &arg_exprs[f.params.len()..] {
-                    match extra {
+                    match unwrap_arg_cmnt(extra) {
                         Expr::Var(_) => {}
                         Expr::Idx(sym, steps) => {
                             let _ = self.resolve_subscript_slot(*sym, steps, false);
@@ -13238,7 +14076,7 @@ impl<'a> Vm<'a> {
             // (p_sym, target_slot, new_origins, is_untyped_alias)
             let mut new_bindings: Vec<(usize, SlotRef, Vec<Vec<u8>>, bool)> = Vec::with_capacity(f.params.len());
             for (idx, &p_sym) in f.params.iter().enumerate() {
-                let arg_e = arg_exprs.get(idx);
+                let arg_e = arg_exprs.get(idx).map(unwrap_arg_cmnt);
                 match arg_e {
                     Some(Expr::Var(arg_sym)) if *arg_sym >= SYM_BUILTIN_SCALAR_END => {
                         let arg_slot = self.slots[*arg_sym].clone();
@@ -13449,8 +14287,8 @@ impl<'a> Vm<'a> {
         match bname {
             b"sub" | b"gsub" => {
                 let global = bname == b"gsub";
-                let (pat, is_lit) = match arg_exprs.first() {
-                    Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true),
+                let (pat, is_lit) = match arg_exprs.first().map(unwrap_arg_cmnt) {
+                    Some(Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _)) => (p.clone(), true),
                     Some(e) => {
                         let ev = self.eval(e);
                         let is_re = ev.is_regex;
@@ -13499,8 +14337,8 @@ impl<'a> Vm<'a> {
                 return Val::num(cnt as f64);
             }
             b"gensub" => {
-                let (pat, is_lit) = match arg_exprs.first() {
-                    Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true),
+                let (pat, is_lit) = match arg_exprs.first().map(unwrap_arg_cmnt) {
+                    Some(Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _)) => (p.clone(), true),
                     Some(e) => {
                         let ev = self.eval(e);
                         let is_re = ev.is_regex;
@@ -13612,8 +14450,8 @@ impl<'a> Vm<'a> {
                     }
                     (ps, ss)
                 } else {
-                    let (sep, is_regex_sep, is_lit) = match arg_exprs.get(2) {
-                        Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true, true),
+                    let (sep, is_regex_sep, is_lit) = match arg_exprs.get(2).map(unwrap_arg_cmnt) {
+                        Some(Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _)) => (p.clone(), true, true),
                         Some(e) => {
                             let ev = self.eval(e);
                             let is_re = ev.is_regex;
@@ -13699,8 +14537,8 @@ impl<'a> Vm<'a> {
                     }
                     seps_slot_opt = Some(ss);
                 }
-                let (pat, is_lit) = match arg_exprs.get(2) {
-                    Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true),
+                let (pat, is_lit) = match arg_exprs.get(2).map(unwrap_arg_cmnt) {
+                    Some(Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _)) => (p.clone(), true),
                     Some(e) => {
                         let ev = self.eval(e);
                         let is_re = ev.is_regex;
@@ -13752,8 +14590,8 @@ impl<'a> Vm<'a> {
             b"match" => {
                 let sv = arg_exprs.first().map(|e| self.eval(e)).unwrap_or_else(Val::uninit);
                 let s = self.val_str(&sv, &self.ofmt);
-                let (pat, is_lit) = match arg_exprs.get(1) {
-                    Some(Expr::Regex(p, _, _) | Expr::TypedRegex(p, _, _)) => (p.clone(), true),
+                let (pat, is_lit) = match arg_exprs.get(1).map(unwrap_arg_cmnt) {
+                    Some(Expr::Regex(p, _, _, _) | Expr::TypedRegex(p, _, _, _)) => (p.clone(), true),
                     Some(e) => {
                         let ev = self.eval(e);
                         let is_re = ev.is_regex;
@@ -13841,7 +14679,7 @@ impl<'a> Vm<'a> {
                 return Val::num(0.0);
             }
             b"isarray" => {
-                let is_arr = match arg_exprs.first() {
+                let is_arr = match arg_exprs.first().map(unwrap_arg_cmnt) {
                     Some(Expr::Var(vsym)) if *vsym >= SYM_BUILTIN_SCALAR_END => {
                         matches!(&*self.slots[*vsym].borrow(), SymSlot::Array(_))
                     }
@@ -13873,7 +14711,7 @@ impl<'a> Vm<'a> {
                     }
                     None => None,
                 };
-                let slot_to_check: Option<SlotRef> = match arg_exprs.first() {
+                let slot_to_check: Option<SlotRef> = match arg_exprs.first().map(unwrap_arg_cmnt) {
                     Some(Expr::Var(vsym)) if *vsym >= SYM_BUILTIN_SCALAR_END => {
                         if !self.traditional_mode && *vsym == SYM_SYMTAB {
                             self.sync_builtins_to_symtab();
@@ -13940,7 +14778,7 @@ impl<'a> Vm<'a> {
                 return Val::bool_val(b);
             }
             b"length" => {
-                match arg_exprs.first() {
+                match arg_exprs.first().map(unwrap_arg_cmnt) {
                     Some(Expr::Var(vsym)) if *vsym >= SYM_BUILTIN_SCALAR_END => {
                         if !self.traditional_mode && *vsym == SYM_SYMTAB {
                             self.sync_builtins_to_symtab();
@@ -14879,7 +15717,11 @@ impl<'a> Vm<'a> {
             return jmp;
         }
         match stmt {
-            Stmt::Empty => Flow::None,
+            Stmt::Empty | Stmt::Comment(_) => Flow::None,
+            Stmt::ProfStmt(id, inner) => {
+                self.bump_prof(*id);
+                self.exec(inner)
+            }
             Stmt::AtLine(sid, ln, inner) => {
                 let prev_src = self.cur_src;
                 let prev_ln = self.cur_line;
@@ -14990,20 +15832,23 @@ impl<'a> Vm<'a> {
                 }
                 Flow::None
             }
-            Stmt::If(c, tb, fb) => {
+            Stmt::If { cond: c, then_b: tb, else_b: fb, prof: (if_p, then_p, else_p), .. } => {
+                self.bump_prof(*if_p);
                 let cond_true = self.eval(c).is_true();
                 if self.fatal_err.is_some() { return Flow::Exit(Some(2)); }
                 if let Some(ec) = self.exiting { return Flow::Exit(ec); }
                 if let Some(jmp) = self.pending_jump.take() { return jmp; }
                 if cond_true {
+                    self.bump_prof(*then_p);
                     self.exec(tb)
                 } else if let Some(else_s) = fb {
+                    self.bump_prof(*else_p);
                     self.exec(else_s)
                 } else {
                     Flow::None
                 }
             }
-            Stmt::While(c, body) => {
+            Stmt::While { cond: c, body, body_prof, .. } => {
                 while {
                     let cond_true = self.eval(c).is_true();
                     if self.fatal_err.is_some() { return Flow::Exit(Some(2)); }
@@ -15011,6 +15856,7 @@ impl<'a> Vm<'a> {
                     if let Some(jmp) = self.pending_jump.take() { return jmp; }
                     cond_true
                 } {
+                    self.bump_prof(*body_prof);
                     match self.exec(body) {
                         Flow::None | Flow::Continue => {}
                         Flow::Break => break,
@@ -15019,8 +15865,9 @@ impl<'a> Vm<'a> {
                 }
                 Flow::None
             }
-            Stmt::DoWhile(body, c) => {
+            Stmt::DoWhile { body, cond: c, body_prof, .. } => {
                 loop {
+                    self.bump_prof(*body_prof);
                     match self.exec(body) {
                         Flow::None | Flow::Continue => {}
                         Flow::Break => break,
@@ -15036,7 +15883,7 @@ impl<'a> Vm<'a> {
                 }
                 Flow::None
             }
-            Stmt::For(init, cond, step, body) => {
+            Stmt::For { init, cond, step, body, body_prof, .. } => {
                 if let Some(is) = init {
                     match self.exec(is) {
                         Flow::None => {}
@@ -15056,6 +15903,7 @@ impl<'a> Vm<'a> {
                             break;
                         }
                     }
+                    self.bump_prof(*body_prof);
                     match self.exec(body) {
                         Flow::None | Flow::Continue => {}
                         Flow::Break => break,
@@ -15073,7 +15921,7 @@ impl<'a> Vm<'a> {
                 }
                 Flow::None
             }
-            Stmt::ForIn(var, arr_expr, body) => {
+            Stmt::ForIn { var, arr: arr_expr, body, body_prof, .. } => {
                 let Some((arr_slot, _)) = self.resolve_target_array(arr_expr) else {
                     return Flow::Exit(Some(2));
                 };
@@ -15105,6 +15953,7 @@ impl<'a> Vm<'a> {
                     }
                 }
                 for (k, _) in entries {
+                    self.bump_prof(*body_prof);
                     self.set_var(*var, Val::str_bytes(k));
                     if self.fatal_err.is_some() {
                         return Flow::Exit(Some(2));
@@ -15117,7 +15966,8 @@ impl<'a> Vm<'a> {
                 }
                 Flow::None
             }
-            Stmt::Switch(discr, arms) => {
+            Stmt::Switch { discr, arms, enter_prof, .. } => {
+                self.bump_prof(*enter_prof);
                 let dv = self.eval(discr);
                 if self.fatal_err.is_some() {
                     return Flow::Exit(Some(2));
@@ -15133,12 +15983,12 @@ impl<'a> Vm<'a> {
                 'arm_search: for (ai, arm) in arms.iter().enumerate() {
                     for pat in &arm.pats {
                         match pat {
-                            SwitchCasePat::Default(_) => {
+                            SwitchCasePat::Default(_, _, _) => {
                                 if default_arm.is_none() {
                                     default_arm = Some(ai);
                                 }
                             }
-                            SwitchCasePat::Regex(rp, _, _) => {
+                            SwitchCasePat::Regex(rp, _, _, _, _, _) => {
                                 let ds = dv.as_str(&self.ofmt);
                                 if self.regex_hit(&ds, rp, true).is_some() {
                                     matched_arm = Some(ai);
@@ -15148,7 +15998,7 @@ impl<'a> Vm<'a> {
                                     return Flow::Exit(Some(2));
                                 }
                             }
-                            SwitchCasePat::Expr(ce, _) => {
+                            SwitchCasePat::Expr(ce, _, _, _) => {
                                 let cv = self.eval(ce);
                                 if self.fatal_err.is_some() {
                                     return Flow::Exit(Some(2));
@@ -15179,6 +16029,14 @@ impl<'a> Vm<'a> {
                 }
                 if let Some(start_idx) = matched_arm.or(default_arm) {
                     'fallthrough: for arm in &arms[start_idx..] {
+                        if let Some(pat) = arm.pats.first() {
+                            let prof_id = match pat {
+                                SwitchCasePat::Default(_, _, p)
+                                | SwitchCasePat::Expr(_, _, _, p)
+                                | SwitchCasePat::Regex(_, _, _, _, _, p) => *p,
+                            };
+                            self.bump_prof(prof_id);
+                        }
                         for s in &arm.stmts {
                             match self.exec(s) {
                                 Flow::None => {}
@@ -15866,6 +16724,1368 @@ fn pma_encode_state(vm: &Vm<'_>) -> Vec<u8> {
     out
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PpKind {
+    Push,
+    Field,
+    IncDec,
+    Pow,
+    UnaryMinus,
+    UnaryPlus,
+    UnaryNot,
+    MulDivMod,
+    AddSub,
+    Concat,
+    Cmp,
+    Match,
+    Getline,
+    InArr,
+    And,
+    Or,
+    Cond,
+    Assign,
+    Parens,
+    IndirectCall,
+    SubBuiltin,
+}
+
+impl PpKind {
+    fn prec_level(self) -> u8 {
+        match self {
+            PpKind::Push => 16,
+            PpKind::Field => 15,
+            PpKind::IncDec => 14,
+            PpKind::Pow => 13,
+            PpKind::UnaryMinus | PpKind::UnaryPlus | PpKind::UnaryNot => 12,
+            PpKind::MulDivMod => 11,
+            PpKind::AddSub => 10,
+            PpKind::Concat => 9,
+            PpKind::Cmp => 8,
+            PpKind::Match => 7,
+            PpKind::Getline => 6,
+            PpKind::InArr => 5,
+            PpKind::And => 4,
+            PpKind::Or => 3,
+            PpKind::Cond => 2,
+            PpKind::Assign => 1,
+            PpKind::Parens | PpKind::IndirectCall | PpKind::SubBuiltin => 0,
+        }
+    }
+
+    fn is_scalar(self) -> bool {
+        matches!(
+            self,
+            PpKind::Push
+                | PpKind::Field
+                | PpKind::IncDec
+                | PpKind::UnaryMinus
+                | PpKind::UnaryPlus
+                | PpKind::UnaryNot
+        )
+    }
+
+    fn is_binary(self) -> bool {
+        matches!(
+            self,
+            PpKind::Pow
+                | PpKind::MulDivMod
+                | PpKind::AddSub
+                | PpKind::Concat
+                | PpKind::Cmp
+                | PpKind::Match
+                | PpKind::Getline
+                | PpKind::InArr
+                | PpKind::And
+                | PpKind::Or
+                | PpKind::Cond
+                | PpKind::Assign
+        )
+    }
+}
+
+struct PpNode {
+    text: Vec<u8>,
+    kind: PpKind,
+    comment: Option<Comment>,
+}
+
+impl PpNode {
+    fn parenthesize(&mut self) {
+        if self.text.first() == Some(&b'(') {
+            return;
+        }
+        let mut p = Vec::with_capacity(self.text.len() + 2);
+        p.push(b'(');
+        p.extend_from_slice(&self.text);
+        p.push(b')');
+        self.text = p;
+    }
+}
+
+struct PrettyPrinter<'a> {
+    out: Vec<u8>,
+    syms: &'a SymTable,
+    do_profile: bool,
+    prof_counts: &'a [u64],
+    namespace_changed: bool,
+    cur_ns: Vec<u8>,
+    cur_params: Vec<usize>,
+    indent_level: usize,
+    at_start: bool,
+    rule_seen: [bool; 5],
+}
+
+impl<'a> PrettyPrinter<'a> {
+    fn new(syms: &'a SymTable, do_profile: bool, prof_counts: &'a [u64], namespace_changed: bool) -> Self {
+        Self {
+            out: Vec::new(),
+            syms,
+            do_profile,
+            prof_counts,
+            namespace_changed,
+            cur_ns: b"awk".to_vec(),
+            cur_params: Vec::new(),
+            indent_level: 0,
+            at_start: true,
+            rule_seen: [false; 5],
+        }
+    }
+
+    #[inline]
+    fn count(&self, id: u32) -> u64 {
+        if id == 0 {
+            0
+        } else {
+            self.prof_counts.get(id as usize).copied().unwrap_or(0)
+        }
+    }
+
+    fn indent(&mut self, count: u64) {
+        if self.do_profile {
+            if count == 0 {
+                self.out.push(b'\t');
+            } else {
+                self.out.extend_from_slice(format!("{count:6}  ").as_bytes());
+            }
+        }
+        for _ in 0..self.indent_level {
+            self.out.push(b'\t');
+        }
+    }
+
+    fn push_tabs(buf: &mut Vec<u8>, n: usize) {
+        for _ in 0..n {
+            buf.push(b'\t');
+        }
+    }
+
+    fn print_comment(&mut self, cmnt: &Comment, in_arg: isize) {
+        if cmnt.kind == CommentKind::Block {
+            if !self.at_start && self.indent_level == 0 {
+                self.out.push(b'\n');
+            } else {
+                self.at_start = false;
+            }
+        }
+        if in_arg >= 0 {
+            self.indent(in_arg as u64);
+        }
+        let mut after_newline = false;
+        for &b in &cmnt.text {
+            if after_newline && in_arg >= 0 {
+                self.indent(in_arg as u64);
+            }
+            self.out.push(b);
+            after_newline = b == b'\n';
+        }
+        if let Some(ref next_c) = cmnt.next {
+            let next_in = if cmnt.kind == CommentKind::Eol { in_arg + 1 } else { in_arg };
+            self.print_comment(next_c, next_in);
+        }
+    }
+
+    fn adjust_namespace(&self, canonical: &[u8], is_param: bool) -> Vec<u8> {
+        if is_param {
+            return canonical.to_vec();
+        }
+        if !canonical.contains(&b':') {
+            if self.cur_ns != b"awk" && !is_all_upper_ident(canonical) {
+                let mut buf = Vec::with_capacity(5 + canonical.len());
+                buf.extend_from_slice(b"awk::");
+                buf.extend_from_slice(canonical);
+                return buf;
+            }
+            return canonical.to_vec();
+        }
+        let nlen = self.cur_ns.len();
+        if canonical.starts_with(&self.cur_ns) && canonical.get(nlen..nlen + 2) == Some(b"::") {
+            return canonical[nlen + 2..].to_vec();
+        }
+        canonical.to_vec()
+    }
+
+    fn pp_namespace(&mut self, name: &[u8], comment: Option<&Comment>) {
+        if !self.namespace_changed || self.cur_ns == name {
+            return;
+        }
+        self.cur_ns = name.to_vec();
+        if !self.at_start {
+            self.out.push(b'\n');
+        }
+        if self.do_profile {
+            self.indent(0);
+        }
+        self.out.extend_from_slice(b"@namespace \"");
+        self.out.extend_from_slice(name);
+        self.out.push(b'"');
+        if let Some(c) = comment {
+            self.out.push(b'\t');
+            self.print_comment(c, 0);
+        } else {
+            self.out.push(b'\n');
+        }
+        self.at_start = false;
+    }
+
+    fn pp_namespace_list(&mut self, ns_list: &[NsEntry]) {
+        for ns in ns_list {
+            self.pp_namespace(&ns.name, ns.comment.as_ref());
+        }
+    }
+
+    fn pp_list_nodes(&self, items: &[Expr], paren: Option<(u8, u8)>, delim: &[u8]) -> Vec<u8> {
+        let mut nodes: Vec<PpNode> = items.iter().map(|e| self.pp_expr(e)).collect();
+        let mut out = Vec::new();
+        if let Some((lp, _)) = paren {
+            out.push(lp);
+        }
+        let n = nodes.len();
+        for (idx, mut r) in nodes.drain(..).enumerate() {
+            out.extend_from_slice(&r.text);
+            if idx + 1 < n && !delim.is_empty() {
+                out.extend_from_slice(delim);
+            }
+            if let Some(cm) = r.comment.take() {
+                out.extend_from_slice(&cm.text);
+                Self::push_tabs(&mut out, self.indent_level + 1);
+            }
+        }
+        if let Some((_, rp)) = paren {
+            out.push(rp);
+        }
+        out
+    }
+
+    fn flatten_concat<'b>(&self, e: &'b Expr, out: &mut Vec<PpNode>) {
+        match e {
+            Expr::Concat(l, r) => {
+                self.flatten_concat(l, out);
+                self.flatten_concat(r, out);
+            }
+            other => out.push(self.pp_expr(other)),
+        }
+    }
+
+    fn is_unary_minus_text(s: &[u8]) -> bool {
+        s.first() == Some(&b'-') && s.get(1) != Some(&b'-')
+    }
+
+    fn pp_concat_node(&self, l: &Expr, r: &Expr) -> PpNode {
+        let mut items = Vec::new();
+        self.flatten_concat(l, &mut items);
+        self.flatten_concat(r, &mut items);
+        let n = items.len();
+        let mut out = Vec::new();
+        for i in 0..n.saturating_sub(1) {
+            let cur = &items[i];
+            let nxt = &items[i + 1];
+            let wrap = if cur.text.first() == Some(&b'(') {
+                false
+            } else if i >= 1 && Self::is_unary_minus_text(&cur.text) {
+                true
+            } else if cur.kind.is_scalar() && nxt.kind.is_scalar() {
+                false
+            } else {
+                cur.kind.prec_level() <= nxt.kind.prec_level() || nxt.kind.is_scalar()
+            };
+            if wrap {
+                out.push(b'(');
+                out.extend_from_slice(&cur.text);
+                out.push(b')');
+            } else {
+                out.extend_from_slice(&cur.text);
+            }
+            out.push(b' ');
+        }
+        if n >= 2 {
+            let last = &items[n - 1];
+            let prev = &items[n - 2];
+            let wrap = last.text.first() != Some(&b'(')
+                && (Self::is_unary_minus_text(&last.text)
+                    || (prev.kind.prec_level() >= last.kind.prec_level() && !last.kind.is_scalar()));
+            if wrap {
+                out.push(b'(');
+                out.extend_from_slice(&last.text);
+                out.push(b')');
+            } else {
+                out.extend_from_slice(&last.text);
+            }
+        } else if let Some(only) = items.first() {
+            out.extend_from_slice(&only.text);
+        }
+        PpNode { text: out, kind: PpKind::Concat, comment: None }
+    }
+
+    fn pp_expr(&self, e: &Expr) -> PpNode {
+        match e {
+            Expr::Num(_, raw) => PpNode { text: raw.clone(), kind: PpKind::Push, comment: None },
+            Expr::Str(s) => PpNode { text: pp_string_bytes(s, b'"'), kind: PpKind::Push, comment: None },
+            Expr::IntlStr(s) => {
+                let mut text = Vec::with_capacity(s.len() + 3);
+                text.push(b'_');
+                text.extend_from_slice(&pp_string_bytes(s, b'"'));
+                PpNode { text, kind: PpKind::Push, comment: None }
+            }
+            Expr::Regex(_, raw_pp, _, _) => {
+                PpNode { text: pp_string_bytes(raw_pp, b'/'), kind: PpKind::Push, comment: None }
+            }
+            Expr::TypedRegex(_, raw_pp, _, _) => {
+                let mut text = Vec::with_capacity(raw_pp.len() + 3);
+                text.push(b'@');
+                text.extend_from_slice(&pp_string_bytes(raw_pp, b'/'));
+                PpNode { text, kind: PpKind::Push, comment: None }
+            }
+            Expr::Var(sym) => {
+                let is_param = self.cur_params.contains(sym);
+                let nm = self.adjust_namespace(self.syms.name(*sym), is_param);
+                PpNode { text: nm, kind: PpKind::Push, comment: None }
+            }
+            Expr::Idx(sym, steps) => {
+                let is_param = self.cur_params.contains(sym);
+                let mut text = self.adjust_namespace(self.syms.name(*sym), is_param);
+                for ks in steps {
+                    text.push(b'[');
+                    text.extend_from_slice(&self.pp_list_nodes(ks, None, b", "));
+                    text.push(b']');
+                }
+                PpNode { text, kind: PpKind::Push, comment: None }
+            }
+            Expr::Field(inner) => {
+                let mut child = self.pp_expr(inner);
+                if child.kind.is_binary() {
+                    child.parenthesize();
+                }
+                let mut text = Vec::with_capacity(1 + child.text.len());
+                text.push(b'$');
+                text.extend_from_slice(&child.text);
+                PpNode { text, kind: PpKind::Field, comment: None }
+            }
+            Expr::IncDec { target, inc, post } => {
+                let t = self.pp_expr(target);
+                let op = if *inc { b"++".as_slice() } else { b"--".as_slice() };
+                let mut text = Vec::with_capacity(t.text.len() + 2);
+                if *post {
+                    text.extend_from_slice(&t.text);
+                    text.extend_from_slice(op);
+                } else {
+                    text.extend_from_slice(op);
+                    text.extend_from_slice(&t.text);
+                }
+                PpNode { text, kind: PpKind::IncDec, comment: None }
+            }
+            Expr::Unary(op, inner) => {
+                let mut child = self.pp_expr(inner);
+                let kind = match op {
+                    b'-' => PpKind::UnaryMinus,
+                    b'+' => PpKind::UnaryPlus,
+                    _ => PpKind::UnaryNot,
+                };
+                if child.kind.is_binary()
+                    || (child.kind == kind && matches!(op, b'-' | b'+'))
+                {
+                    child.parenthesize();
+                }
+                let op_bytes: &[u8] = match op {
+                    b'-' => b"-",
+                    b'+' => b"+",
+                    _ => b"! ",
+                };
+                let mut text = Vec::with_capacity(op_bytes.len() + child.text.len());
+                text.extend_from_slice(op_bytes);
+                text.extend_from_slice(&child.text);
+                PpNode { text, kind, comment: None }
+            }
+            Expr::Bin(op, l, r) => {
+                let (kind, op_str) = match op {
+                    b'^' => (PpKind::Pow, b" ^ ".as_slice()),
+                    b'*' => (PpKind::MulDivMod, b" * ".as_slice()),
+                    b'/' => (PpKind::MulDivMod, b" / ".as_slice()),
+                    b'%' => (PpKind::MulDivMod, b" % ".as_slice()),
+                    b'+' => (PpKind::AddSub, b" + ".as_slice()),
+                    _ => (PpKind::AddSub, b" - ".as_slice()),
+                };
+                let mut ln = self.pp_expr(l);
+                let mut rn = self.pp_expr(r);
+                let p = kind.prec_level();
+                if ln.kind.prec_level() < p {
+                    ln.parenthesize();
+                }
+                if rn.kind.prec_level() < p {
+                    rn.parenthesize();
+                }
+                let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
+                text.extend_from_slice(&ln.text);
+                text.extend_from_slice(op_str);
+                text.extend_from_slice(&rn.text);
+                PpNode { text, kind, comment: None }
+            }
+            Expr::Concat(l, r) => self.pp_concat_node(l, r),
+            Expr::Cmp(op, l, r) => {
+                let op_str = match op {
+                    b'=' => b" == ".as_slice(),
+                    b'!' => b" != ".as_slice(),
+                    b'<' => b" < ".as_slice(),
+                    b'[' => b" <= ".as_slice(),
+                    b'>' => b" > ".as_slice(),
+                    _ => b" >= ".as_slice(),
+                };
+                let mut ln = self.pp_expr(l);
+                let mut rn = self.pp_expr(r);
+                let p = PpKind::Cmp.prec_level();
+                if ln.kind.prec_level() < p {
+                    ln.parenthesize();
+                }
+                if rn.kind.prec_level() < p {
+                    rn.parenthesize();
+                }
+                let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
+                text.extend_from_slice(&ln.text);
+                text.extend_from_slice(op_str);
+                text.extend_from_slice(&rn.text);
+                PpNode { text, kind: PpKind::Cmp, comment: None }
+            }
+            Expr::Match(l, r, neg) => {
+                let mut ln = self.pp_expr(l);
+                let mut rn = self.pp_expr(r);
+                if ln.kind.is_binary() {
+                    ln.parenthesize();
+                }
+                if rn.kind.is_binary() {
+                    rn.parenthesize();
+                }
+                let op_str = if *neg { b" !~ ".as_slice() } else { b" ~ ".as_slice() };
+                let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
+                text.extend_from_slice(&ln.text);
+                text.extend_from_slice(op_str);
+                text.extend_from_slice(&rn.text);
+                PpNode { text, kind: PpKind::Match, comment: None }
+            }
+            Expr::Getline { var, source } => {
+                let mut g = b"getline".to_vec();
+                if let Some(v) = var {
+                    g.push(b' ');
+                    g.extend_from_slice(&self.pp_expr(v).text);
+                }
+                let text = match source {
+                    GetlineSource::Current => g,
+                    GetlineSource::File(e) => {
+                        let mut rn = self.pp_expr(e);
+                        if rn.kind.is_binary() {
+                            rn.parenthesize();
+                        }
+                        g.extend_from_slice(b" < ");
+                        g.extend_from_slice(&rn.text);
+                        g
+                    }
+                    GetlineSource::Pipe(e) | GetlineSource::TwoWay(e) => {
+                        let mut cn = self.pp_expr(e);
+                        if cn.kind.is_binary() {
+                            cn.parenthesize();
+                        }
+                        let op = if matches!(source, GetlineSource::TwoWay(_)) {
+                            b" |& ".as_slice()
+                        } else {
+                            b" | ".as_slice()
+                        };
+                        let mut res = Vec::with_capacity(cn.text.len() + op.len() + g.len());
+                        res.extend_from_slice(&cn.text);
+                        res.extend_from_slice(op);
+                        res.extend_from_slice(&g);
+                        res
+                    }
+                };
+                PpNode { text, kind: PpKind::Getline, comment: None }
+            }
+            Expr::InArr(ks, arr_e) => {
+                let arr_s = self.pp_expr(arr_e).text;
+                let sub = if ks.len() > 1 {
+                    self.pp_list_nodes(ks, Some((b'(', b')')), b", ")
+                } else if let Some(k0) = ks.first() {
+                    let mut kn = self.pp_expr(k0);
+                    if kn.kind.prec_level() < PpKind::InArr.prec_level() {
+                        kn.parenthesize();
+                    }
+                    kn.text
+                } else {
+                    Vec::new()
+                };
+                let mut text = Vec::with_capacity(sub.len() + 4 + arr_s.len());
+                text.extend_from_slice(&sub);
+                text.extend_from_slice(b" in ");
+                text.extend_from_slice(&arr_s);
+                PpNode { text, kind: PpKind::InArr, comment: None }
+            }
+            Expr::And(l, r, cm) | Expr::Or(l, r, cm) => {
+                let is_and = matches!(e, Expr::And(_, _, _));
+                let (kind, op_str) = if is_and {
+                    (PpKind::And, b" && ".as_slice())
+                } else {
+                    (PpKind::Or, b" || ".as_slice())
+                };
+                let mut ln = self.pp_expr(l);
+                let mut rn = self.pp_expr(r);
+                let p = kind.prec_level();
+                if ln.kind.prec_level() < p {
+                    ln.parenthesize();
+                }
+                if rn.kind.prec_level() < p {
+                    rn.parenthesize();
+                }
+                let mut text = Vec::new();
+                text.extend_from_slice(&ln.text);
+                text.extend_from_slice(op_str);
+                if let Some(c) = cm {
+                    text.extend_from_slice(&c.text);
+                    Self::push_tabs(&mut text, self.indent_level + 1);
+                    text.push(b' ');
+                }
+                text.extend_from_slice(&rn.text);
+                PpNode { text, kind, comment: None }
+            }
+            Expr::Cond(c, t, f, qm_cmnt, col_cmnt) => {
+                let cn = self.pp_expr(c);
+                let tn = self.pp_expr(t);
+                let fn_ = self.pp_expr(f);
+                let mut text = Vec::new();
+                text.extend_from_slice(&cn.text);
+                text.extend_from_slice(b" ? ");
+                if let Some(qc) = qm_cmnt {
+                    text.extend_from_slice(&qc.text);
+                    Self::push_tabs(&mut text, self.indent_level + 1);
+                    text.extend_from_slice(b"   ");
+                }
+                text.extend_from_slice(&tn.text);
+                text.extend_from_slice(b" : ");
+                if let Some(cc) = col_cmnt {
+                    text.extend_from_slice(&cc.text);
+                    Self::push_tabs(&mut text, self.indent_level + 1);
+                    text.extend_from_slice(b"   ");
+                }
+                text.extend_from_slice(&fn_.text);
+                PpNode { text, kind: PpKind::Cond, comment: None }
+            }
+            Expr::Assign(lhs, rhs) | Expr::OpAssign(lhs, _, rhs) => {
+                let op_str = match e {
+                    Expr::Assign(_, _) => b" = ".as_slice(),
+                    Expr::OpAssign(_, ch, _) => match ch {
+                        b'+' => b" += ".as_slice(),
+                        b'-' => b" -= ".as_slice(),
+                        b'*' => b" *= ".as_slice(),
+                        b'/' => b" /= ".as_slice(),
+                        b'%' => b" %= ".as_slice(),
+                        b'^' => b" ^= ".as_slice(),
+                        _ => b" = ".as_slice(),
+                    },
+                    _ => b" = ",
+                };
+                let rn = self.pp_expr(rhs);
+                if let Expr::Field(fidx) = unwrap_arg_cmnt(lhs) {
+                    let mut fn_ = self.pp_expr(fidx);
+                    if fn_.kind.is_binary() {
+                        fn_.parenthesize();
+                    }
+                    let mut text = Vec::with_capacity(1 + fn_.text.len() + op_str.len() + rn.text.len());
+                    text.push(b'$');
+                    text.extend_from_slice(&fn_.text);
+                    text.extend_from_slice(op_str);
+                    text.extend_from_slice(&rn.text);
+                    return PpNode { text, kind: PpKind::Assign, comment: None };
+                }
+                let ln = self.pp_expr(lhs);
+                let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
+                text.extend_from_slice(&ln.text);
+                text.extend_from_slice(op_str);
+                text.extend_from_slice(&rn.text);
+                PpNode { text, kind: PpKind::Assign, comment: None }
+            }
+            Expr::Parens(inner) => {
+                let inner_n = self.pp_expr(inner);
+                let mut text = Vec::with_capacity(inner_n.text.len() + 2);
+                text.push(b'(');
+                text.extend_from_slice(&inner_n.text);
+                text.push(b')');
+                PpNode { text, kind: PpKind::Parens, comment: None }
+            }
+            Expr::ArgComment(inner, cmnt) => {
+                let mut inner_n = self.pp_expr(inner);
+                inner_n.comment = Some(cmnt.clone());
+                inner_n
+            }
+            Expr::Call(sym, args, _, _) => {
+                let raw_nm = self.syms.name(*sym);
+                let is_param = self.cur_params.contains(sym);
+                let fname = if !is_param
+                    && (is_std_awk_builtin(raw_nm)
+                        || is_gawkx_builtin(raw_nm)
+                        || matches!(raw_nm, b"ord" | b"chr" | b"intdiv"))
+                {
+                    if self.cur_ns != b"awk" && is_gawkx_builtin(raw_nm) && !matches!(raw_nm, b"sub" | b"gsub" | b"gensub") {
+                        let mut b = Vec::with_capacity(5 + raw_nm.len());
+                        b.extend_from_slice(b"awk::");
+                        b.extend_from_slice(raw_nm);
+                        b
+                    } else {
+                        raw_nm.to_vec()
+                    }
+                } else {
+                    self.adjust_namespace(raw_nm, is_param)
+                };
+                let mut text = fname;
+                if args.is_empty() {
+                    text.extend_from_slice(b"()");
+                } else {
+                    text.extend_from_slice(&self.pp_list_nodes(args, Some((b'(', b')')), b", "));
+                }
+                let kind = if !is_param && matches!(raw_nm, b"sub" | b"gsub" | b"gensub") {
+                    PpKind::SubBuiltin
+                } else {
+                    PpKind::Push
+                };
+                PpNode { text, kind, comment: None }
+            }
+            Expr::IndirectCall(target, args, _, _) => {
+                let t = self.pp_expr(target);
+                let mut text = Vec::with_capacity(1 + t.text.len() + 2);
+                text.push(b'@');
+                text.extend_from_slice(&t.text);
+                if args.is_empty() {
+                    text.extend_from_slice(b"()");
+                } else {
+                    text.extend_from_slice(&self.pp_list_nodes(args, Some((b'(', b')')), b", "));
+                }
+                PpNode { text, kind: PpKind::IndirectCall, comment: None }
+            }
+        }
+    }
+
+    fn unwrap_stmt_prof<'b>(mut s: &'b Stmt) -> (u32, &'b Stmt) {
+        let mut prof = 0u32;
+        loop {
+            match s {
+                Stmt::AtLine(_, _, inner) => s = inner,
+                Stmt::ProfStmt(id, inner) => {
+                    if *id != 0 {
+                        prof = *id;
+                    }
+                    s = inner;
+                }
+                _ => return (prof, s),
+            }
+        }
+    }
+
+    fn block_slice<'b>(s: &'b Stmt) -> (&'b [Stmt], bool) {
+        let (_, inner) = Self::unwrap_stmt_prof(s);
+        match inner {
+            Stmt::Block(vec) => (vec.as_slice(), true),
+            Stmt::Empty => (&[], false),
+            _ => (core::slice::from_ref(s), false),
+        }
+    }
+
+    fn end_line_with_next(&mut self, next_stmt: Option<&Stmt>) -> bool {
+        if let Some(Stmt::Comment(c)) = next_stmt {
+            if c.kind == CommentKind::Eol {
+                self.out.push(b'\t');
+                self.print_comment(c, -1);
+                return true;
+            }
+        }
+        self.out.push(b'\n');
+        false
+    }
+
+    fn emit_open_brace_and_body(&mut self, body: &Stmt, extra_lead: Option<&Comment>) {
+        let (slice, _) = Self::block_slice(body);
+        let mut start = 0usize;
+        if let Some(c) = extra_lead {
+            if c.kind == CommentKind::Eol && c.next.is_none() {
+                self.out.push(b'\t');
+                self.print_comment(c, -1);
+            } else {
+                self.out.push(b'\n');
+            }
+        } else if let Some(Stmt::Comment(c)) = slice.first() {
+            if c.kind == CommentKind::Eol {
+                self.out.push(b'\t');
+                self.print_comment(c, -1);
+                start = 1;
+            } else {
+                self.out.push(b'\n');
+            }
+        } else {
+            self.out.push(b'\n');
+        }
+        self.indent_level += 1;
+        if let Some(c) = extra_lead {
+            if c.kind != CommentKind::Eol || c.next.is_some() {
+                self.print_comment(c, self.indent_level as isize);
+            }
+        }
+        self.pprint_stmts(&slice[start..], false);
+        self.indent_level -= 1;
+    }
+
+    fn pp_if_stmt(
+        &mut self,
+        cond: &Expr,
+        then_b: &Stmt,
+        else_b: &Option<Box<Stmt>>,
+        if_cmnt: Option<&Comment>,
+        else_cmnt: Option<&Comment>,
+        prof: (u32, u32, u32),
+        in_else_if: bool,
+        next_stmt: Option<&Stmt>,
+    ) -> bool {
+        if !in_else_if {
+            self.indent(self.count(prof.0));
+        }
+        let cond_n = self.pp_expr(cond);
+        self.out.extend_from_slice(b"if (");
+        self.out.extend_from_slice(&cond_n.text);
+        self.out.extend_from_slice(b") {");
+        if self.do_profile && self.count(prof.1) > 0 {
+            self.out.extend_from_slice(format!(" # {}", self.count(prof.1)).as_bytes());
+        }
+        let (then_slice, _) = Self::block_slice(then_b);
+        let mut tstart = 0usize;
+        if let Some(Stmt::Comment(c)) = then_slice.first() {
+            if c.kind == CommentKind::Eol {
+                self.out.push(b'\t');
+                self.print_comment(c, -1);
+                tstart = 1;
+            } else {
+                self.out.push(b'\n');
+            }
+        } else {
+            self.out.push(b'\n');
+        }
+        self.indent_level += 1;
+        if let Some(ic) = if_cmnt {
+            self.print_comment(ic, self.indent_level as isize);
+        }
+        self.pprint_stmts(&then_slice[tstart..], false);
+        self.indent_level -= 1;
+        if let Some(eb) = else_b {
+            self.indent(self.count(prof.2));
+            let (_, mut e_inner) = Self::unwrap_stmt_prof(eb);
+            if let Stmt::Block(v) = e_inner {
+                if v.len() == 1 {
+                    e_inner = Self::unwrap_stmt_prof(&v[0]).1;
+                }
+            }
+            if else_cmnt.is_none() {
+                if let Stmt::If {
+                    cond: ec,
+                    then_b: et,
+                    else_b: ee,
+                    if_cmnt: eic,
+                    else_cmnt: eec,
+                    prof: ep,
+                } = e_inner
+                {
+                    self.out.extend_from_slice(b"} else ");
+                    return self.pp_if_stmt(ec, et, ee, eic.as_ref(), eec.as_ref(), *ep, true, next_stmt);
+                }
+            }
+            self.out.extend_from_slice(b"} else {");
+            let (else_slice, _) = Self::block_slice(eb);
+            let mut estart = 0usize;
+            if let Some(Stmt::Comment(c)) = else_slice.first() {
+                if c.kind == CommentKind::Eol {
+                    self.out.push(b'\t');
+                    self.print_comment(c, -1);
+                    estart = 1;
+                } else {
+                    self.out.push(b'\n');
+                }
+            } else {
+                self.out.push(b'\n');
+            }
+            self.indent_level += 1;
+            if let Some(ec) = else_cmnt {
+                self.print_comment(ec, self.indent_level as isize);
+            }
+            self.pprint_stmts(&else_slice[estart..], false);
+            self.indent_level -= 1;
+            self.indent(0);
+            self.out.push(b'}');
+            self.end_line_with_next(next_stmt)
+        } else {
+            self.indent(0);
+            self.out.push(b'}');
+            if matches!(next_stmt, Some(Stmt::Comment(c)) if c.kind == CommentKind::Eol) {
+                false
+            } else {
+                self.out.push(b'\n');
+                false
+            }
+        }
+    }
+
+    fn pprint_stmts(&mut self, stmts: &[Stmt], in_for_header: bool) {
+        let mut idx = 0usize;
+        while idx < stmts.len() {
+            let s = &stmts[idx];
+            let next_s = stmts.get(idx + 1);
+            let (prof_id, inner) = Self::unwrap_stmt_prof(s);
+            let mut consumed_next = false;
+            match inner {
+                Stmt::Empty => {}
+                Stmt::Comment(c) => {
+                    self.print_comment(c, 0);
+                }
+                Stmt::Block(sub) => {
+                    self.pprint_stmts(sub, in_for_header);
+                }
+                Stmt::Expr(e) => {
+                    if !in_for_header {
+                        self.indent(self.count(prof_id));
+                    }
+                    let assign_concat_text = if let Expr::Assign(lhs, rhs) = e {
+                        if let (Expr::Var(sym), Expr::Concat(cl, cr)) = (lhs.as_ref(), rhs.as_ref()) {
+                            if matches!(cl.as_ref(), Expr::Var(sym2) if sym2 == sym)
+                                && !matches!(cr.as_ref(), Expr::Concat(_, _))
+                                && !expr_blocks_assign_concat(cr, *sym)
+                            {
+                                let vnm = self.adjust_namespace(self.syms.name(*sym), self.cur_params.contains(sym));
+                                let rn = self.pp_expr(cr);
+                                let mut buf = Vec::with_capacity(vnm.len() * 2 + 4 + rn.text.len());
+                                buf.extend_from_slice(&vnm);
+                                buf.extend_from_slice(b" = ");
+                                buf.extend_from_slice(&vnm);
+                                buf.push(b' ');
+                                buf.extend_from_slice(&rn.text);
+                                Some(buf)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+                    if let Some(txt) = assign_concat_text {
+                        self.out.extend_from_slice(&txt);
+                    } else {
+                        let n = self.pp_expr(e);
+                        self.out.extend_from_slice(&n.text);
+                    }
+                    if !in_for_header {
+                        consumed_next = self.end_line_with_next(next_s);
+                    }
+                }
+                Stmt::Print(args, redir) | Stmt::Printf(args, redir) => {
+                    if !in_for_header {
+                        self.indent(self.count(prof_id));
+                    }
+                    let is_printf = matches!(inner, Stmt::Printf(_, _));
+                    let kw = if is_printf { b"printf".as_slice() } else { b"print".as_slice() };
+                    self.out.extend_from_slice(kw);
+                    if args.is_empty() && !is_printf {
+                        // plain `print` or `print > redir`
+                    } else if !matches!(redir, Redir::None) {
+                        if args.len() == 1 {
+                            let a0 = self.pp_expr(&args[0]).text;
+                            if a0.first() == Some(&b'(') && a0.last() == Some(&b')') {
+                                self.out.extend_from_slice(&a0);
+                            } else {
+                                self.out.push(b'(');
+                                self.out.extend_from_slice(&a0);
+                                self.out.push(b')');
+                            }
+                        } else if !args.is_empty() {
+                            self.out.extend_from_slice(&self.pp_list_nodes(args, Some((b'(', b')')), b", "));
+                        }
+                    } else if !args.is_empty() {
+                        self.out.push(b' ');
+                        self.out.extend_from_slice(&self.pp_list_nodes(args, None, b", "));
+                    }
+                    match redir {
+                        Redir::None => {}
+                        Redir::Trunc(e, _) | Redir::Append(e) | Redir::Pipe(e) | Redir::TwoWay(e) => {
+                            let rstr = match redir {
+                                Redir::Trunc(_, _) => b" > ".as_slice(),
+                                Redir::Append(_) => b" >> ".as_slice(),
+                                Redir::Pipe(_) => b" | ".as_slice(),
+                                Redir::TwoWay(_) => b" |& ".as_slice(),
+                                Redir::None => b"".as_slice(),
+                            };
+                            let mut rn = self.pp_expr(e);
+                            if rn.kind.is_binary() {
+                                rn.parenthesize();
+                            }
+                            self.out.extend_from_slice(rstr);
+                            self.out.extend_from_slice(&rn.text);
+                        }
+                    }
+                    if !in_for_header {
+                        consumed_next = self.end_line_with_next(next_s);
+                    }
+                }
+                Stmt::Delete(sym, steps) => {
+                    if !in_for_header {
+                        self.indent(self.count(prof_id));
+                    }
+                    let is_param = self.cur_params.contains(sym);
+                    let arr_nm = self.adjust_namespace(self.syms.name(*sym), is_param);
+                    self.out.extend_from_slice(b"delete ");
+                    self.out.extend_from_slice(&arr_nm);
+                    if !steps.is_empty() {
+                        for ks in steps {
+                            self.out.push(b'[');
+                            self.out.extend_from_slice(&self.pp_list_nodes(ks, None, b", "));
+                            self.out.push(b']');
+                        }
+                    }
+                    if !in_for_header {
+                        consumed_next = self.end_line_with_next(next_s);
+                    }
+                }
+                Stmt::Break | Stmt::Continue | Stmt::Next | Stmt::Nextfile => {
+                    self.indent(self.count(prof_id));
+                    let kw = match inner {
+                        Stmt::Break => b"break".as_slice(),
+                        Stmt::Continue => b"continue".as_slice(),
+                        Stmt::Next => b"next".as_slice(),
+                        _ => b"nextfile".as_slice(),
+                    };
+                    self.out.extend_from_slice(kw);
+                    consumed_next = self.end_line_with_next(next_s);
+                }
+                Stmt::Exit(opt_e) | Stmt::Return(opt_e) => {
+                    self.indent(self.count(prof_id));
+                    let kw = if matches!(inner, Stmt::Exit(_)) { b"exit".as_slice() } else { b"return".as_slice() };
+                    self.out.extend_from_slice(kw);
+                    if let Some(ex) = opt_e {
+                        let mut vn = self.pp_expr(ex);
+                        if vn.kind.is_binary() {
+                            vn.parenthesize();
+                        }
+                        if !vn.text.is_empty() {
+                            self.out.push(b' ');
+                            self.out.extend_from_slice(&vn.text);
+                        }
+                    }
+                    consumed_next = self.end_line_with_next(next_s);
+                }
+                Stmt::If { cond, then_b, else_b, if_cmnt, else_cmnt, prof } => {
+                    consumed_next = self.pp_if_stmt(
+                        cond,
+                        then_b,
+                        else_b,
+                        if_cmnt.as_ref(),
+                        else_cmnt.as_ref(),
+                        *prof,
+                        false,
+                        next_s,
+                    );
+                }
+                Stmt::While { cond, body, head_cmnt, body_prof } => {
+                    let bcount = self.count(*body_prof);
+                    self.indent(bcount);
+                    let cn = self.pp_expr(cond);
+                    self.out.extend_from_slice(b"while (");
+                    self.out.extend_from_slice(&cn.text);
+                    self.out.extend_from_slice(b") {");
+                    self.emit_open_brace_and_body(body, head_cmnt.as_ref());
+                    self.indent(0);
+                    self.out.push(b'}');
+                    consumed_next = self.end_line_with_next(next_s);
+                }
+                Stmt::DoWhile { body, cond, do_cmnt, while_cmnt, body_prof } => {
+                    let bcount = self.count(*body_prof);
+                    self.indent(bcount);
+                    self.out.extend_from_slice(b"do {");
+                    self.emit_open_brace_and_body(body, do_cmnt.as_ref());
+                    self.indent(0);
+                    let cn = self.pp_expr(cond);
+                    self.out.extend_from_slice(b"} while (");
+                    self.out.extend_from_slice(&cn.text);
+                    self.out.push(b')');
+                    if let Some(wc) = while_cmnt {
+                        self.out.push(b'\t');
+                        self.out.extend_from_slice(&wc.text);
+                    } else {
+                        consumed_next = self.end_line_with_next(next_s);
+                    }
+                }
+                Stmt::For { init, cond, step, body, semi1_cmnt, semi2_cmnt, rparen_cmnt, body_prof } => {
+                    let bcount = self.count(*body_prof);
+                    self.indent(bcount);
+                    self.out.extend_from_slice(b"for (");
+                    if init.is_none() && cond.is_none() && step.is_none() && semi1_cmnt.is_none() && semi2_cmnt.is_none() {
+                        self.out.extend_from_slice(b";;");
+                    } else {
+                        if let Some(init_s) = init {
+                            self.pprint_stmts(core::slice::from_ref(init_s.as_ref()), true);
+                        }
+                        self.out.extend_from_slice(b"; ");
+                        if let Some(c1) = semi1_cmnt {
+                            self.print_comment(c1, 0);
+                            self.indent(bcount);
+                            self.indent(1);
+                        }
+                        if let Some(ce) = cond {
+                            let cn = self.pp_expr(ce);
+                            self.out.extend_from_slice(&cn.text);
+                        }
+                        self.out.extend_from_slice(b"; ");
+                        if let Some(c2) = semi2_cmnt {
+                            self.print_comment(c2, 0);
+                            self.indent(bcount);
+                            self.indent(1);
+                        }
+                        if let Some(step_s) = step {
+                            self.pprint_stmts(core::slice::from_ref(step_s.as_ref()), true);
+                        }
+                    }
+                    self.out.extend_from_slice(b") {");
+                    self.emit_open_brace_and_body(body, rparen_cmnt.as_ref());
+                    self.indent(0);
+                    self.out.push(b'}');
+                    consumed_next = self.end_line_with_next(next_s);
+                }
+                Stmt::ForIn { var, arr, body, rparen_cmnt, body_prof } => {
+                    let bcount = self.count(*body_prof);
+                    self.indent(bcount);
+                    let item = self.adjust_namespace(self.syms.name(*var), self.cur_params.contains(var));
+                    let arr_s = self.pp_expr(arr).text;
+                    self.out.extend_from_slice(b"for (");
+                    self.out.extend_from_slice(&item);
+                    self.out.extend_from_slice(b" in ");
+                    self.out.extend_from_slice(&arr_s);
+                    self.out.extend_from_slice(b") {");
+                    self.emit_open_brace_and_body(body, rparen_cmnt.as_ref());
+                    self.indent(0);
+                    self.out.push(b'}');
+                    consumed_next = self.end_line_with_next(next_s);
+                }
+                Stmt::Switch { discr, arms, head_cmnt, rbrace_cmnt, enter_prof } => {
+                    self.indent(self.count(*enter_prof));
+                    let dn = self.pp_expr(discr);
+                    self.out.extend_from_slice(b"switch (");
+                    self.out.extend_from_slice(&dn.text);
+                    self.out.extend_from_slice(b") {");
+                    if let Some(hc) = head_cmnt {
+                        self.print_comment(hc, 0);
+                    } else {
+                        self.out.push(b'\n');
+                    }
+                    for arm in arms {
+                        for pat in &arm.pats {
+                            let (pat_prof, pat_cmnt) = match pat {
+                                SwitchCasePat::Default(_, cm, p) => (*p, cm.as_ref()),
+                                SwitchCasePat::Expr(_, _, cm, p) => (*p, cm.as_ref()),
+                                SwitchCasePat::Regex(_, _, _, _, cm, p) => (*p, cm.as_ref()),
+                            };
+                            self.indent(self.count(pat_prof));
+                            match pat {
+                                SwitchCasePat::Default(_, _, _) => {
+                                    self.out.extend_from_slice(b"default:");
+                                }
+                                SwitchCasePat::Expr(ce, _, _, _) => {
+                                    let cn = self.pp_expr(ce);
+                                    self.out.extend_from_slice(b"case ");
+                                    self.out.extend_from_slice(&cn.text);
+                                    self.out.push(b':');
+                                }
+                                SwitchCasePat::Regex(_, raw_pp, _, _, _, _) => {
+                                    self.out.extend_from_slice(b"case ");
+                                    self.out.extend_from_slice(&pp_string_bytes(raw_pp, b'/'));
+                                    self.out.push(b':');
+                                }
+                            }
+                            self.indent_level += 1;
+                            if let Some(cm) = pat_cmnt {
+                                if cm.kind == CommentKind::Eol {
+                                    self.out.push(b'\t');
+                                    self.out.extend_from_slice(&cm.text);
+                                    if let Some(ref nx) = cm.next {
+                                        self.print_comment(nx, self.indent_level as isize);
+                                    }
+                                } else {
+                                    self.out.push(b'\n');
+                                    self.print_comment(cm, self.indent_level as isize);
+                                }
+                            } else {
+                                self.out.push(b'\n');
+                            }
+                            self.pprint_stmts(&arm.stmts, false);
+                            self.indent_level -= 1;
+                        }
+                    }
+                    self.indent(0);
+                    self.out.extend_from_slice(b"}\n");
+                    if let Some(rc) = rbrace_cmnt {
+                        self.print_comment(rc, 0);
+                    }
+                }
+                Stmt::AtLine(_, _, _) | Stmt::ProfStmt(_, _) => {}
+            }
+            idx += if consumed_next { 2 } else { 1 };
+        }
+    }
+
+    fn rule_kind_name(k: RuleKind) -> (&'static str, usize) {
+        match k {
+            RuleKind::Begin => ("BEGIN", 0),
+            RuleKind::BeginFile => ("BEGINFILE", 1),
+            RuleKind::Main => ("Rule", 2),
+            RuleKind::EndFile => ("ENDFILE", 3),
+            RuleKind::End => ("END", 4),
+        }
+    }
+
+    fn pp_rule(&mut self, r: &Rule) {
+        if r.kind != RuleKind::Main {
+            if let Some(ref pc) = r.pre_cmnt {
+                self.print_comment(pc, 0);
+            }
+            self.pp_namespace_list(&r.ns_list);
+            if let Some(ref kc) = r.kw_cmnt {
+                if kc.kind == CommentKind::Block {
+                    self.print_comment(kc, -1);
+                }
+            }
+            let (rname, ridx) = Self::rule_kind_name(r.kind);
+            if self.do_profile {
+                if !self.rule_seen[ridx] {
+                    self.rule_seen[ridx] = true;
+                    self.out.extend_from_slice(format!("\t# {rname} rule(s)\n\n").as_bytes());
+                }
+                self.indent(0);
+            } else if !self.at_start {
+                self.out.push(b'\n');
+            } else {
+                self.at_start = false;
+            }
+            self.out.extend_from_slice(format!("{rname} {{").as_bytes());
+            let kw_eol = r.kw_cmnt.as_ref().filter(|c| c.kind == CommentKind::Eol);
+            self.emit_open_brace_and_body(&r.body, kw_eol);
+            if self.do_profile {
+                self.indent(0);
+            }
+            self.out.extend_from_slice(b"}\n");
+        } else {
+            self.pp_namespace_list(&r.ns_list);
+            if self.do_profile && !self.rule_seen[2] {
+                self.rule_seen[2] = true;
+                self.out.extend_from_slice(b"\t# Rule(s)\n\n");
+            }
+            if !self.at_start {
+                self.out.push(b'\n');
+            } else {
+                self.at_start = false;
+            }
+            if let Some(ref pat) = r.pattern {
+                self.indent(self.count(r.pat_prof));
+                if let Some(ref pc) = r.pre_cmnt {
+                    self.print_comment(pc, 0);
+                }
+                if let Some(ref rc) = r.range_cmnt {
+                    self.print_comment(rc, 0);
+                }
+                let ps = self.pp_expr(pat).text;
+                self.out.extend_from_slice(&ps);
+                if let Some(ref re) = r.range_end {
+                    let rs = self.pp_expr(re).text;
+                    self.out.extend_from_slice(b", ");
+                    self.out.extend_from_slice(&rs);
+                }
+                self.out.extend_from_slice(b" {");
+                if self.do_profile && self.count(r.act_prof) > 0 {
+                    self.out.extend_from_slice(format!(" # {}", self.count(r.act_prof)).as_bytes());
+                }
+                if r.implicit_print {
+                    self.out.push(b'\n');
+                    self.indent_level += 1;
+                    self.indent(self.count(r.act_prof));
+                    self.out.extend_from_slice(b"print\n");
+                    self.indent_level -= 1;
+                } else {
+                    self.emit_open_brace_and_body(&r.body, None);
+                }
+                if self.do_profile {
+                    self.indent(0);
+                }
+                self.out.extend_from_slice(b"}\n");
+            } else {
+                if let Some(ref pc) = r.pre_cmnt {
+                    self.print_comment(pc, 0);
+                }
+                self.indent(self.count(r.act_prof));
+                self.out.push(b'{');
+                self.emit_open_brace_and_body(&r.body, None);
+                if self.do_profile {
+                    self.indent(0);
+                }
+                self.out.extend_from_slice(b"}\n");
+            }
+        }
+    }
+
+    fn pp_func(&mut self, f: &AwkFunc, is_first: bool) {
+        if is_first && self.do_profile {
+            self.out.extend_from_slice(b"\n\t# Functions, listed alphabetically\n");
+        }
+        self.pp_namespace_list(&f.ns_list);
+        self.out.push(b'\n');
+        if let Some(ref pc) = f.pre_cmnt {
+            self.print_comment(pc, -1);
+        }
+        self.indent(self.count(f.call_prof));
+        let disp_name = self.adjust_namespace(&f.name, false);
+        self.out.extend_from_slice(b"function ");
+        self.out.extend_from_slice(&disp_name);
+        self.out.push(b'(');
+        for (idx, &psym) in f.params.iter().enumerate() {
+            if idx > 0 {
+                self.out.extend_from_slice(b", ");
+            }
+            self.out.extend_from_slice(self.syms.name(psym));
+        }
+        self.out.extend_from_slice(b")\n");
+        if self.do_profile {
+            self.indent(0);
+        }
+        self.out.extend_from_slice(b"{\n");
+        self.cur_params = f.params.clone();
+        self.indent_level += 1;
+        let (slice, _) = Self::block_slice(&f.body);
+        self.pprint_stmts(slice, false);
+        self.indent_level -= 1;
+        self.cur_params.clear();
+        if self.do_profile {
+            self.indent(0);
+        }
+        self.out.extend_from_slice(b"}\n");
+        self.at_start = false;
+    }
+
+    fn dump_all(
+        mut self,
+        sys: &mut dyn Sys,
+        ext_loads: &[(Vec<u8>, Option<Comment>)],
+        includes: &[(Vec<u8>, Option<Comment>)],
+        outer_cmnt: Option<&Comment>,
+        trailing_cmnt: Option<&Comment>,
+        rules: &[&Rule],
+        funcs: &BTreeMap<usize, alloc::rc::Rc<AwkFunc>>,
+    ) -> Vec<u8> {
+        if self.do_profile {
+            let ts = sys.clock_realtime_sec().unwrap_or(0);
+            let ctime = crate::date::format_timestamp_with_tz(ts, 0, b"%a %b %e %H:%M:%S %Y\n", sys);
+            self.out.extend_from_slice(b"\t# gawk profile, created ");
+            self.out.extend_from_slice(&ctime);
+            self.out.push(b'\n');
+        }
+        if !ext_loads.is_empty() {
+            if self.do_profile {
+                self.out.extend_from_slice(b"\t# Loaded extensions (-l and/or @load)\n\n");
+            }
+            for (ext, cmnt) in ext_loads {
+                if self.do_profile {
+                    self.out.push(b'\t');
+                }
+                self.out.extend_from_slice(b"@load \"");
+                self.out.extend_from_slice(ext);
+                self.out.push(b'"');
+                if let Some(c) = cmnt {
+                    self.out.push(b'\t');
+                    self.print_comment(c, (self.indent_level + 1) as isize);
+                } else {
+                    self.out.push(b'\n');
+                }
+            }
+            self.at_start = false;
+        }
+        if let Some(oc) = outer_cmnt {
+            self.print_comment(oc, 0);
+        }
+        for r in rules {
+            self.pp_rule(r);
+        }
+        if let Some(tc) = trailing_cmnt {
+            self.print_comment(tc, 0);
+        }
+        if !self.do_profile && !includes.is_empty() {
+            self.out.extend_from_slice(b"\n# Included files (-i and/or @include and/or @nsinclude)\n\n");
+            for (inc, cmnt) in includes {
+                self.out.extend_from_slice(b"# @include \"");
+                self.out.extend_from_slice(inc);
+                self.out.push(b'"');
+                if let Some(c) = cmnt {
+                    self.out.push(b'\t');
+                    self.print_comment(c, (self.indent_level + 1) as isize);
+                } else {
+                    self.out.push(b'\n');
+                }
+            }
+            self.at_start = false;
+        }
+        if !funcs.is_empty() {
+            let mut sorted: Vec<&AwkFunc> = funcs.values().map(|rc| rc.as_ref()).collect();
+            sorted.sort_by(|a, b| {
+                let a_ns = a.name.contains(&b':');
+                let b_ns = b.name.contains(&b':');
+                a_ns.cmp(&b_ns).then_with(|| a.name.cmp(&b.name))
+            });
+            for (idx, f) in sorted.iter().enumerate() {
+                self.pp_func(f, idx == 0);
+            }
+        }
+        self.out
+    }
+}
+
+fn emit_prof_output(
+    sys: &mut dyn Sys,
+    sp_str: &str,
+    stdout_buf: &mut Vec<u8>,
+    prof_file: &[u8],
+    pp_bytes: &[u8],
+) {
+    if prof_file == b"-" || prof_file == b"/dev/stdout" {
+        stdout_buf.extend_from_slice(pp_bytes);
+    } else if prof_file == b"/dev/stderr" {
+        emit_stderr(sys, pp_bytes);
+    } else if let Err(errno) = write_file_all(sys, prof_file, pp_bytes) {
+        let mut ebuf = Vec::new();
+        append_strerror(&mut ebuf, errno);
+        let msg1 = format!(
+            "{sp_str}: warning: could not open `{}' for writing: ",
+            String::from_utf8_lossy(prof_file)
+        );
+        let mut full = msg1.into_bytes();
+        full.extend_from_slice(&ebuf);
+        full.extend_from_slice(format!("\n{sp_str}: warning: sending profile to standard error\n").as_bytes());
+        emit_stderr(sys, &full);
+        emit_stderr(sys, pp_bytes);
+    }
+}
+
 pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let prog = args.first().copied().unwrap_or(b"gawk");
     let short_prog = prog
@@ -15909,6 +18129,8 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut disallow_var_assigns = false;
     let mut pretty_print_only = false;
     let mut has_profile = false;
+    let mut pretty_file: Option<Vec<u8>> = None;
+    let mut profile_file: Option<Vec<u8>> = None;
     let mut gen_pot_mode = false;
     let mut dump_vars_file: Option<Vec<u8>> = None;
     let mut end_opts = false;
@@ -15979,10 +18201,10 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 || a.starts_with(b"--debug")
                 || a == b"-o"
                 || a.starts_with(b"-o")
-                || a.starts_with(b"--pretty-print")
+                || a.starts_with(b"--pre")
                 || a == b"-p"
                 || a.starts_with(b"-p")
-                || a.starts_with(b"--profile"))
+                || a.starts_with(b"--pro"))
         {
             if a == b"-d" || a == b"--dump-variables" {
                 dump_vars_file = Some(b"awkvars.out".to_vec());
@@ -15990,10 +18212,42 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 dump_vars_file = Some(if r.is_empty() { b"awkvars.out".to_vec() } else { r.to_vec() });
             } else if let Some(r) = a.strip_prefix(b"-d") {
                 dump_vars_file = Some(r.to_vec());
-            } else if a == b"-o" || a.starts_with(b"-o") || a.starts_with(b"--pretty-print") {
+            } else if a == b"-o" {
+                pretty_file = Some(b"awkprof.out".to_vec());
                 pretty_print_only = true;
-            } else if a == b"-p" || a.starts_with(b"-p") || a.starts_with(b"--profile") {
+            } else if let Some(r) = a.strip_prefix(b"-o") {
+                pretty_file = Some(if r.is_empty() { b"awkprof.out".to_vec() } else { r.to_vec() });
+                pretty_print_only = true;
+            } else if let Some(eq) = a.iter().position(|&b| b == b'=') {
+                let opt = &a[..eq];
+                let val = &a[eq + 1..];
+                if b"--pretty-print".starts_with(opt) && opt.len() >= 5 {
+                    pretty_file = Some(if val.is_empty() { b"awkprof.out".to_vec() } else { val.to_vec() });
+                    pretty_print_only = true;
+                } else if b"--profile".starts_with(opt) && opt.len() >= 5 {
+                    profile_file = Some(if val.is_empty() { b"awkprof.out".to_vec() } else { val.to_vec() });
+                    has_profile = true;
+                } else {
+                    let text = format_usage(&sp_str);
+                    emit_stderr(sys, text.as_bytes());
+                    return 1;
+                }
+            } else if b"--pretty-print".starts_with(a) && a.len() >= 5 {
+                pretty_file = Some(b"awkprof.out".to_vec());
+                pretty_print_only = true;
+            } else if a == b"-p" {
+                profile_file = Some(b"awkprof.out".to_vec());
                 has_profile = true;
+            } else if let Some(r) = a.strip_prefix(b"-p") {
+                profile_file = Some(if r.is_empty() { b"awkprof.out".to_vec() } else { r.to_vec() });
+                has_profile = true;
+            } else if b"--profile".starts_with(a) && a.len() >= 5 {
+                profile_file = Some(b"awkprof.out".to_vec());
+                has_profile = true;
+            } else if !(a == b"-D" || a.starts_with(b"-D") || a.starts_with(b"--debug")) {
+                let text = format_usage(&sp_str);
+                emit_stderr(sys, text.as_bytes());
+                return 1;
             }
         } else if !end_opts
             && (a == b"-l"
@@ -16278,9 +18532,22 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
+    if pretty_file.is_some() && profile_file.is_some() {
+        emit_stderr(
+            sys,
+            format!("{sp_str}: warning: `--profile' overrides `--pretty-print'\n").as_bytes(),
+        );
+        pretty_print_only = false;
+    }
+    let _pretty_print_mode = has_profile || pretty_print_only;
+    let collect_comments = pretty_print_only && !has_profile;
+    let out_prof_file = profile_file.or(pretty_file);
+
     let mut syms = SymTable::new();
     let mut program = Program {
-        loads: cmd_loads.into_iter().map(|nm| (nm, 0usize, 1usize)).collect(),
+        loads: cmd_loads.iter().map(|nm| (nm.clone(), 0usize, 1usize)).collect(),
+        ext_loads: cmd_loads.into_iter().map(|nm| (nm, None)).collect(),
+        includes: Vec::new(),
         funcs: BTreeMap::new(),
         rules: Vec::new(),
         top_items: Vec::new(),
@@ -16290,9 +18557,17 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         muldim_locs: Vec::new(),
         bare_length_locs: BTreeSet::new(),
         lex_warns: Vec::new(),
+        outer_cmnt: None,
+        interblock_cmnt: None,
+        trailing_cmnt: None,
+        ns_chain: Vec::new(),
+        namespace_changed: false,
+        has_top_item: false,
+        next_prof_id: 1,
     };
     let mut lex_lint = LexLintState::default();
     let mut ext_warned: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut cur_ns = b"awk".to_vec();
 
     let mut pot_entries: Vec<(usize, usize, Vec<u8>, Option<Vec<u8>>)> = Vec::new();
 
@@ -16356,6 +18631,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             }
                             continue;
                         }
+                        program.includes.push((inc.clone(), None));
                         (inc.clone(), true, d)
                     }
                     Err(errno) => {
@@ -16385,6 +18661,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             traditional_mode,
             lint_mode,
             lint_old,
+            collect_comments,
             &mut lex_lint,
             &mut lex_warns,
         ) {
@@ -16437,6 +18714,11 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             .any(|nx| matches!(nx, CliSrc::File(_) | CliSrc::Include(_)));
 
         let parse_res = {
+            let unit_ns = if matches!(cs, CliSrc::Include(_)) {
+                b"awk".to_vec()
+            } else {
+                cur_ns.clone()
+            };
             let mut ctx = ParseCtx {
                 sys,
                 syms: &mut syms,
@@ -16449,9 +18731,12 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 traditional_mode,
                 lint_mode,
                 lint_old,
+                collect_comments,
+                has_profile,
+                next_prof_id: program.next_prof_id,
                 lex_lint: &mut lex_lint,
                 ext_warned: &mut ext_warned,
-                cur_ns: b"awk".to_vec(),
+                cur_ns: unit_ns,
                 pre_errs: Vec::new(),
                 pre_warns: Vec::new(),
                 pot_entries: &mut pot_entries,
@@ -16469,8 +18754,13 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 cur_params: Vec::new(),
                 global_syms: BTreeSet::new(),
                 global_var_order: Vec::new(),
+                trailing_comment: None,
             };
             let r = p.parse_program_into(&mut program);
+            program.next_prof_id = ctx.next_prof_id;
+            if !matches!(cs, CliSrc::Include(_)) {
+                cur_ns = ctx.cur_ns.clone();
+            }
             parse_warns_into(&ctx.pre_warns, &mut parse_warn_bytes);
             parse_errs_into(&ctx.pre_errs, &mut parse_err_bytes);
             r
@@ -16559,6 +18849,9 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             emit_stderr(sys, &msg);
             return 1;
         }
+    }
+    if let Some(ic) = program.interblock_cmnt.take() {
+        program.trailing_cmnt = Some(ic);
     }
     if !parse_warn_bytes.is_empty() {
         emit_stderr(sys, &parse_warn_bytes);
@@ -16666,25 +18959,27 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             );
             return 2;
         }
-        let mut found = false;
-        if !awklib.is_empty() {
-            for dir in awklib.split(|&b| b == b':') {
-                let mut cand = dir.to_vec();
-                cand.push(b'/');
-                cand.extend_from_slice(ext);
-                cand.extend_from_slice(b".so");
-                if sys.stat(&cand, true).is_ok() {
-                    found = true;
-                    break;
+        if !pretty_print_only || has_profile {
+            let mut found = false;
+            if !awklib.is_empty() {
+                for dir in awklib.split(|&b| b == b':') {
+                    let mut cand = dir.to_vec();
+                    cand.push(b'/');
+                    cand.extend_from_slice(ext);
+                    cand.extend_from_slice(b".so");
+                    if sys.stat(&cand, true).is_ok() {
+                        found = true;
+                        break;
+                    }
                 }
             }
-        }
-        if !found {
-            let mut msg = format!("{sp_str}: cmd. line:1: error: cannot open shared library `").into_bytes();
-            msg.extend_from_slice(ext);
-            msg.extend_from_slice(b"' for reading: No such file or directory\n");
-            emit_stderr(sys, &msg);
-            return 1;
+            if !found {
+                let mut msg = format!("{sp_str}: cmd. line:1: error: cannot open shared library `").into_bytes();
+                msg.extend_from_slice(ext);
+                msg.extend_from_slice(b"' for reading: No such file or directory\n");
+                emit_stderr(sys, &msg);
+                return 1;
+            }
         }
         if ext == b"ordchr" {
             ordchr_enabled = true;
@@ -16694,8 +18989,47 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     if pretty_print_only && !has_profile {
+        if let Some(ref pfile) = out_prof_file {
+            let mut rules_ordered: Vec<&Rule> = Vec::with_capacity(program.rules.len());
+            for rk in [RuleKind::Begin, RuleKind::BeginFile, RuleKind::Main, RuleKind::EndFile, RuleKind::End] {
+                for r in &program.rules {
+                    if r.kind == rk {
+                        rules_ordered.push(r);
+                    }
+                }
+            }
+            let empty_counts: [u64; 0] = [];
+            let pp = PrettyPrinter::new(&syms, false, &empty_counts, program.namespace_changed).dump_all(
+                sys,
+                &program.ext_loads,
+                &program.includes,
+                program.outer_cmnt.as_ref(),
+                program.trailing_cmnt.as_ref(),
+                &rules_ordered,
+                &program.funcs,
+            );
+            let mut out_buf = Vec::new();
+            emit_prof_output(sys, &sp_str, &mut out_buf, pfile, &pp);
+            if !out_buf.is_empty() {
+                if let Err(c) = write_stdout_checked(sys, prog, &out_buf, 1) {
+                    return c;
+                }
+            }
+            return finish_stdout(sys, prog, 0, 1);
+        }
         return 0;
     }
+
+    let prof_ext_loads = program.ext_loads;
+    let prof_includes = program.includes;
+    let prof_outer_cmnt = program.outer_cmnt;
+    let prof_trailing_cmnt = program.trailing_cmnt;
+    let prof_ns_changed = program.namespace_changed;
+    let prof_counts = if has_profile {
+        vec![0u64; program.next_prof_id as usize]
+    } else {
+        Vec::new()
+    };
 
     let pma_path = sys.env_var(b"GAWK_PERSIST_FILE").filter(|v| !v.is_empty());
 
@@ -16839,6 +19173,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         nf_dirty: false,
         builtin_symtab_slots: core::array::from_fn(|_| None),
         assign_var_syms: BTreeSet::new(),
+        prof_counts,
         fatal_err: None,
         exiting: None,
     };
@@ -16932,6 +19267,9 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             for (ri, r) in main_rules.iter().enumerate() {
                 vm.cur_src = r.src_id;
                 vm.cur_line = r.line;
+                if r.pattern.is_some() {
+                    vm.bump_prof(r.pat_prof);
+                }
                 let matched = if let Some(ref end_pat) = r.range_end {
                     if !range_active[ri] {
                         let start_hit = r.pattern.as_ref().is_none_or(|p| vm.eval(p).is_true());
@@ -16997,6 +19335,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                 }
                 if matched {
+                    vm.bump_prof(r.act_prof);
                     match vm.exec(&r.body) {
                         Flow::Next => break,
                         Flow::Nextfile => {
@@ -17073,6 +19412,33 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     vm.close_all_streams(true);
+
+    if has_profile {
+        if let Some(ref pfile) = out_prof_file {
+            let mut rules_ordered: Vec<&Rule> = Vec::with_capacity(
+                begin_rules.len()
+                    + vm.beginfile_rules.len()
+                    + main_rules.len()
+                    + vm.endfile_rules.len()
+                    + end_rules.len(),
+            );
+            rules_ordered.extend(begin_rules.iter());
+            rules_ordered.extend(vm.beginfile_rules.iter());
+            rules_ordered.extend(main_rules.iter());
+            rules_ordered.extend(vm.endfile_rules.iter());
+            rules_ordered.extend(end_rules.iter());
+            let pp = PrettyPrinter::new(&vm.syms, true, &vm.prof_counts, prof_ns_changed).dump_all(
+                vm.sys,
+                &prof_ext_loads,
+                &prof_includes,
+                prof_outer_cmnt.as_ref(),
+                prof_trailing_cmnt.as_ref(),
+                &rules_ordered,
+                &vm.funcs,
+            );
+            emit_prof_output(vm.sys, &sp_str, &mut vm.stdout_buf, pfile, &pp);
+        }
+    }
 
     if let Some(ref ppath) = pma_path {
         let pma_bytes = pma_encode_state(&vm);
@@ -17769,5 +20135,47 @@ mod tests {
         let (rc_l, _, err_l) = run_awk(b"{ 1 ? $1 : $2 }", b"a b\n", &[b"--lint"]);
         assert_eq!(rc_l, 0);
         assert!(!String::from_utf8_lossy(&err_l).contains("statement has no effect"));
+    }
+
+    #[test]
+    fn pretty_print_profile_comments_and_fast_bignum_dec() {
+        let mut sys = MockSys::default();
+        let rc = run_gawk(
+            &mut sys,
+            &[
+                b"gawk",
+                b"--pretty-print=-",
+                b"# header\n@namespace \"foo\"\nBEGIN {\n\tfor (i = 1;\n\t# c1\n\ti <= 3; i++) print i\n\tprintf(\"\\n\")\n\tprintf(\"hi\\n\") > \"/dev/stderr\"\n}\nfunction z() { return 1 }\nfunction awk::a() { return 2 }\n",
+            ],
+        );
+        assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&sys.stderr));
+        let pp = String::from_utf8_lossy(&sys.stdout);
+        assert!(pp.contains("# header\n\n@namespace \"foo\"\n\nBEGIN {\n"));
+        assert!(pp.contains("printf (\"\\n\")"));
+        assert!(pp.contains("printf(\"hi\\n\") > \"/dev/stderr\""));
+        let a_pos = pp.find("function awk::a()").expect("awk::a present");
+        let z_pos = pp.find("function z()").expect("foo::z present");
+        assert!(a_pos < z_pos, "awk namespace functions must sort before non-awk namespaces");
+
+        let mut sys_p = MockSys::default();
+        sys_p.stdin = b"alpha\nbeta\n".to_vec();
+        let rc_p = run_gawk(
+            &mut sys_p,
+            &[b"gawk", b"-p-", b"NR == 1\n{ if ($1 == \"alpha\") x++; else y++ }\n"],
+        );
+        assert_eq!(rc_p, 0, "stderr: {}", String::from_utf8_lossy(&sys_p.stderr));
+        let ps = String::from_utf8_lossy(&sys_p.stdout);
+        assert!(ps.contains("# gawk profile, created "));
+        assert!(ps.contains("     2  NR == 1 { # 1\n     1  \tprint\n\t}"));
+        assert!(ps.contains("     2  \tif ($1 == \"alpha\") { # 1\n     1  \t\tx++\n     1  \t} else {\n     1  \t\ty++\n\t\t}"));
+
+        // Large divide-and-conquer BigUint::to_decimal_bytes check: 2^12000 decimal exact round-trip via BigInt::pow.
+        let (rc_b, out_b, _) = run_awk(
+            b"BEGIN { PREC = 8192; x = 2 ^ 1200; s = sprintf(\"%d\", x); y = 2 ^ 4096; sy = sprintf(\"%d\", y); print length(s), substr(s, 1, 10), length(sy), substr(sy, 1, 10) }",
+            b"",
+            &[b"-M"],
+        );
+        assert_eq!(rc_b, 0);
+        assert_eq!(out_b, b"362 1721847945 1234 1044388881\n");
     }
 }
