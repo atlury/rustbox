@@ -17,25 +17,27 @@ use crate::wave30_catalog::{
 };
 use ext2fs::{
     BG_BLOCK_UNINIT, BG_INODE_UNINIT, BG_INODE_ZEROED, COMPAT_DIR_INDEX, COMPAT_EXT_ATTR,
-    COMPAT_HAS_JOURNAL, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2, E2UNDO_FEATURE_COMPAT_FS_OFFSET,
-    E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE, E2UNDO_MAX_EXTENT_BLOCKS, E2UNDO_MIN_BLOCK_SIZE,
-    E2UNDO_STATE_FINISHED, EXT2_DYNAMIC_REV, EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC,
-    EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_ET_MAGIC_E2IMAGE, EXT2_FLAGS_SIGNED_HASH,
-    EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV, EXT2_GRP_QUOTA_INO, EXT2_JOURNAL_INO,
-    EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_USR_QUOTA_INO, EXT2_VALID_FS,
-    EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, EXT4_MMP_MAGIC, EXT4_MMP_SEQ_CLEAN,
-    EXT4_MMP_SEQ_FSCK, Ext2Fs, FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT,
-    INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS, INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG,
-    INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV, INCOMPAT_META_BG, INCOMPAT_MMP, Inode,
-    JBD2_MAGIC_NUMBER, JBD2_SUPERBLOCK_V2, KEYBLOCK_MAGIC, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
+    COMPAT_HAS_JOURNAL, COMPAT_ORPHAN_FILE, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2,
+    E2UNDO_FEATURE_COMPAT_FS_OFFSET, E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE,
+    E2UNDO_MAX_EXTENT_BLOCKS, E2UNDO_MIN_BLOCK_SIZE, E2UNDO_STATE_FINISHED, EXT2_DYNAMIC_REV,
+    EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS,
+    EXT2_ET_MAGIC_E2IMAGE, EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV,
+    EXT2_GRP_QUOTA_INO, EXT2_JOURNAL_INO, EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC,
+    EXT2_USR_QUOTA_INO, EXT2_VALID_FS, EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL,
+    EXT4_MMP_MAGIC, EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, EXT4_ORPHAN_BLOCK_MAGIC, Ext2Fs,
+    FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS,
+    INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG, INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV,
+    INCOMPAT_META_BG, INCOMPAT_MMP, INCOMPAT_RECOVER, Inode, JBD2_MAGIC_NUMBER,
+    JBD2_SUPERBLOCK_V2, KEYBLOCK_MAGIC, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
     RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM, RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM,
-    RO_COMPAT_PROJECT, RO_COMPAT_QUOTA, RO_COMPAT_SPARSE_SUPER, S_IFBLK, S_IFCHR, S_IFDIR,
+    RO_COMPAT_PROJECT, RO_COMPAT_QUOTA, RO_COMPAT_SPARSE_SUPER, RSZ_FLAG_DISABLE_64BIT,
+    RSZ_FLAG_ENABLE_64BIT, RSZ_FLAG_PERCENT_COMPLETE, ResizeOpts, S_IFBLK, S_IFCHR, S_IFDIR,
     S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, UndoRecorder,
-    apply_feature_list, check_and_fix_padding_bits, crc32c_le, create_internal_journal,
-    device_size_bytes, estimate_min_blocks, format_uuid, freefrag_report, fsck_fs_with_undo,
-    has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact,
-    pwrite_exact_undo, r16, r32, r64, resize_fs_ext, set_bit, set_bits_to_end, test_bit, w16, w32,
-    w32be, w64,
+    adjust_new_size, apply_feature_list, calculate_minimum_resize_size, check_and_fix_padding_bits,
+    crc32c_le, create_internal_journal, device_size_bytes, format_uuid, freefrag_report,
+    fsck_fs_with_undo, has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact,
+    pwrite_exact_undo, r16, r32, r64, resize_fs_with_opts, set_bit, set_bits_to_end, test_bit,
+    w16, w32, w32be, w64,
 };
 use rustbox_core::diag::short_program_name;
 use rustbox_core::e2fs_magic::ext2_group_count;
@@ -1265,7 +1267,6 @@ fn join_path(dir: &[u8], name: &[u8]) -> Vec<u8> {
 
 const COMPAT_IMAGIC_INODES_E2: u32 = 0x0002;
 const COMPAT_FAST_COMMIT: u32 = 0x0400;
-const COMPAT_ORPHAN_FILE: u32 = 0x1000;
 
 const INCOMPAT_COMPRESSION_E2: u32 = 0x0001;
 const INCOMPAT_RECOVER_E2: u32 = 0x0004;
@@ -1884,6 +1885,11 @@ fn dump_superblock_info_full(sb: &SuperBlock) -> Vec<u8> {
             format!("MMP update interval:      {}\n", sb.mmp_update_interval()).as_bytes(),
         );
     }
+    if sb.has_compat(COMPAT_ORPHAN_FILE) {
+        out.extend_from_slice(
+            format!("Orphan file inode:        {}\n", sb.orphan_file_inum()).as_bytes(),
+        );
+    }
     out
 }
 
@@ -1953,7 +1959,7 @@ fn dump_info_full(
             let gdt_s = if let Some((oblk, ocnt)) = old_desc {
                 format!("{oblk}-{}", oblk + ocnt - 1)
             } else if let Some(nblk) = new_desc {
-                format!("{nblk}-{nblk}")
+                format!("{nblk}")
             } else {
                 alloc::string::String::from("-1")
             };
@@ -1996,9 +2002,28 @@ fn dump_info_full(
     if fs.sb.has_incompat(INCOMPAT_MMP) && fs.sb.mmp_block() != 0 {
         out.extend_from_slice(&format_mmp_block_info(fs));
     }
-    if !header_only {
-        out.push(b'\n');
+    if let Ok(bad_ino) = fs.read_inode(ext2fs::EXT2_BAD_INO) {
+        if let Ok((exts, _)) = fs.collect_inode_blocks(&bad_ino) {
+            let mut bad_list = Vec::new();
+            for ex in exts {
+                for k in 0..ex.actual_len() as u64 {
+                    bad_list.push(ex.ee_start + k);
+                }
+            }
+            if !bad_list.is_empty() {
+                out.extend_from_slice(b"Bad blocks:");
+                for (i, blk) in bad_list.iter().enumerate() {
+                    if i == 0 {
+                        out.extend_from_slice(format!(" {blk}").as_bytes());
+                    } else {
+                        out.extend_from_slice(format!(", {blk}").as_bytes());
+                    }
+                }
+                out.push(b'\n');
+            }
+        }
     }
+    out.push(b'\n');
     if header_only {
         return Ok(out);
     }
@@ -2254,41 +2279,73 @@ fn recompute_fs_checksums(fs: &mut Ext2Fs<'_>) -> bool {
         let ipg = fs.sb.inodes_per_group() as usize;
         let inodes_count = fs.sb.inodes_count();
         for g in 0..ng {
-            let mut bbm = vec![0u8; bsize];
-            if fs.read_block(fs.groups[g].block_bitmap, &mut bbm).is_ok() {
-                fs.groups[g].block_bitmap_csum = crc32c_le(seed, &bbm[..bbm_len]);
-            }
-            let mut ibm = vec![0u8; bsize];
-            if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_ok() {
-                fs.groups[g].inode_bitmap_csum = crc32c_le(seed, &ibm[..ibm_len]);
-            }
-            let base_ino = g * ipg + 1;
-            for bit in 0..ipg {
-                let ino = (base_ino + bit) as u32;
-                if ino > inodes_count {
-                    break;
+            let block_uninit = (fs.groups[g].flags & BG_BLOCK_UNINIT) != 0;
+            let inode_uninit = (fs.groups[g].flags & BG_INODE_UNINIT) != 0;
+            if !block_uninit {
+                let mut bbm = vec![0u8; bsize];
+                if fs.read_block(fs.groups[g].block_bitmap, &mut bbm).is_ok() {
+                    fs.groups[g].block_bitmap_csum = crc32c_le(seed, &bbm[..bbm_len]);
                 }
-                if (ibm[bit >> 3] & (1u8 << (bit & 7))) != 0 {
-                    if let Ok(iv) = fs.read_inode(ino) {
-                        if iv.file_acl != 0 {
-                            let mut ea_blk = vec![0u8; bsize];
-                            if fs.read_block(iv.file_acl, &mut ea_blk).is_ok()
-                                && r32(&ea_blk, 0) == ext2fs::EXT2_EXT_ATTR_MAGIC
-                            {
-                                w32(&mut ea_blk, 0x10, 0);
-                                let crc = crc32c_le(seed, &iv.file_acl.to_le_bytes());
-                                let crc = crc32c_le(crc, &ea_blk);
-                                w32(&mut ea_blk, 0x10, crc);
-                                let _ = fs.write_block(iv.file_acl, &ea_blk);
+            } else {
+                fs.groups[g].block_bitmap_csum = 0;
+            }
+            if !inode_uninit {
+                let mut ibm = vec![0u8; bsize];
+                if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_ok() {
+                    fs.groups[g].inode_bitmap_csum = crc32c_le(seed, &ibm[..ibm_len]);
+                    let base_ino = g * ipg + 1;
+                    for bit in 0..ipg {
+                        let ino = (base_ino + bit) as u32;
+                        if ino > inodes_count {
+                            break;
+                        }
+                        if (ibm[bit >> 3] & (1u8 << (bit & 7))) != 0 {
+                            if let Ok(iv) = fs.read_inode(ino) {
+                                if iv.file_acl != 0 {
+                                    let mut ea_blk = vec![0u8; bsize];
+                                    if fs.read_block(iv.file_acl, &mut ea_blk).is_ok()
+                                        && r32(&ea_blk, 0) == ext2fs::EXT2_EXT_ATTR_MAGIC
+                                    {
+                                        w32(&mut ea_blk, 0x10, 0);
+                                        let crc = crc32c_le(seed, &iv.file_acl.to_le_bytes());
+                                        let crc = crc32c_le(crc, &ea_blk);
+                                        w32(&mut ea_blk, 0x10, crc);
+                                        let _ = fs.write_block(iv.file_acl, &ea_blk);
+                                    }
+                                }
+                                if (iv.flags & EXT4_EXTENTS_FL) != 0 {
+                                    recompute_extent_tree_csums(fs, ino, &iv, true);
+                                }
+                                if iv.is_dir() && fs.rewrite_dir_csums(ino, true, false).unwrap_or(false) {
+                                    dir_fsck_needed = true;
+                                }
+                                let _ = fs.write_inode(ino, &iv);
                             }
                         }
-                        if (iv.flags & EXT4_EXTENTS_FL) != 0 {
-                            recompute_extent_tree_csums(fs, ino, &iv, true);
+                    }
+                }
+            } else {
+                fs.groups[g].inode_bitmap_csum = 0;
+            }
+        }
+        if fs.sb.has_compat(COMPAT_ORPHAN_FILE) && fs.sb.orphan_file_inum() != 0 {
+            let o_ino = fs.sb.orphan_file_inum();
+            if let Ok(o_iv) = fs.read_inode(o_ino) {
+                if let Ok((exts, _)) = fs.collect_inode_blocks(&o_iv) {
+                    let tail = bsize.saturating_sub(8);
+                    for ex in exts {
+                        for k in 0..ex.actual_len() as u64 {
+                            let blk = ex.ee_start + k;
+                            let mut obuf = vec![0u8; bsize];
+                            if fs.read_block(blk, &mut obuf).is_ok()
+                                && bsize >= 8
+                                && r32(&obuf, tail) == EXT4_ORPHAN_BLOCK_MAGIC
+                            {
+                                let csum = fs.orphan_file_block_csum(o_ino, o_iv.generation, blk, &obuf);
+                                w32(&mut obuf, tail + 4, csum);
+                                let _ = fs.write_block(blk, &obuf);
+                            }
                         }
-                        if iv.is_dir() && fs.rewrite_dir_csums(ino, true, false).unwrap_or(false) {
-                            dir_fsck_needed = true;
-                        }
-                        let _ = fs.write_inode(ino, &iv);
                     }
                 }
             }
@@ -2317,6 +2374,9 @@ fn strip_fs_checksums(fs: &mut Ext2Fs<'_>) {
     for g in 0..ng {
         fs.groups[g].block_bitmap_csum = 0;
         fs.groups[g].inode_bitmap_csum = 0;
+        if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 {
+            continue;
+        }
         let mut ibm = vec![0u8; bsize];
         if fs.read_block(fs.groups[g].inode_bitmap, &mut ibm).is_err() {
             continue;
@@ -4541,19 +4601,18 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     } else {
         0u32
     };
-    let bpg = if (ro_compat & RO_COMPAT_BIGALLOC) != 0 {
-        let cpg = opts.blocks_per_group.unwrap_or((bsize * 8) as u32);
-        cpg.saturating_mul(cr as u32)
+    let mut bpg = if (ro_compat & RO_COMPAT_BIGALLOC) != 0 {
+        let cpg_init = opts.blocks_per_group.unwrap_or((bsize * 8) as u32);
+        cpg_init.saturating_mul(cr as u32)
     } else {
         opts.blocks_per_group.unwrap_or((bsize * 8) as u32)
     };
-    let cpg = (bpg as u64 / cr) as u32;
+    let mut cpg: u32;
 
     let reserved_ratio = ext
         .reserved_ratio
         .unwrap_or_else(|| profile.get_f64(&fs_types, "reserved_ratio", 5.0));
 
-    let ipb = (bsize / inode_size as usize) as u32;
     let sparse = (ro_compat & RO_COMPAT_SPARSE_SUPER) != 0;
     let mut has_meta_bg = (incompat & INCOMPAT_META_BG) != 0;
     let first_meta_bg = if has_meta_bg {
@@ -4575,6 +4634,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let mut rsv_gdt;
     loop {
         has_meta_bg = (incompat & INCOMPAT_META_BG) != 0;
+        cpg = (bpg as u64 / cr) as u32;
         gcount = ext2_group_count(blocks_count as usize, first_data_block as usize, bpg as usize);
         if gcount == 0 {
             return Err((22, b"Zero block groups".to_vec()));
@@ -4583,23 +4643,34 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             .num_inodes
             .unwrap_or((((blocks_count * bsize as u64) / bpi as u64) as u32).max(16));
         ipg = target_inos.div_ceil(gcount as u32);
-        ipg = ipg.div_ceil(ipb) * ipb;
-        ipg = (ipg + 7) & !7;
-        if ipg < 8 {
-            ipg = 8;
+        if ipg > (bsize as u32) * 8 && (ro_compat & RO_COMPAT_BIGALLOC) == 0 && bpg >= 256 {
+            bpg -= 8;
+            continue;
         }
-        ipg = ipg.div_ceil(ipb) * ipb;
-        ipg = (ipg + 7) & !7;
-        inodes_count = ipg * gcount as u32;
-        if inodes_count < 12 {
-            ipg += 8;
-            ipg = ipg.div_ceil(ipb) * ipb;
-            ipg = (ipg + 7) & !7;
+        loop {
+            itable_blocks = ((ipg as usize) * (inode_size as usize)).div_ceil(bsize);
+            ipg = ((itable_blocks * bsize) / (inode_size as usize)) as u32;
+            if ipg < 8 {
+                ipg = 8;
+            }
+            ipg &= !7;
+            itable_blocks = ((ipg as usize) * (inode_size as usize)).div_ceil(bsize);
+            if (ipg as u64) * (gcount as u64) > u32::MAX as u64 {
+                ipg = ipg.saturating_sub(1);
+                continue;
+            }
             inodes_count = ipg * gcount as u32;
+            if inodes_count < 12 {
+                ipg += 8;
+                continue;
+            }
+            break;
+        }
+        if ipg > (bsize as u32) * 8 {
+            return Err((22, b"Too many inodes per group".to_vec()));
         }
 
         gdt_blocks = (gcount * desc_size).div_ceil(bsize);
-        itable_blocks = (ipg as usize).div_ceil(ipb as usize);
         rsv_gdt = if (compat & COMPAT_RESIZE_INODE) != 0 && !has_meta_bg {
             calc_reserved_gdt_blocks(blocks_count, first_data_block, bpg, gdt_blocks, desc_size, bsize)
         } else {
@@ -4856,12 +4927,13 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
 
     let find_free_range_in = |bms: &[Vec<u8>],
                               start_blk: u64,
-                              last_blk: u64,
+                              finish_blk: u64,
                               len_blks: usize|
      -> Option<u64> {
         let len_blks = len_blks as u64;
-        let mut cur = start_blk.max(first_data_block as u64);
-        while cur + len_blks - 1 <= last_blk {
+        let start = start_blk.max(first_data_block as u64);
+        let mut cur = start;
+        while (cur < finish_blk || cur == start) && cur + len_blks <= blocks_count {
             let mut ok = true;
             let mut k = 0u64;
             while k < len_blks {
@@ -4921,7 +4993,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         let last_start = first_data_block as u64 + last_grp as u64 * bpg as u64;
         let flex_end = last_start + (blocks_count - last_start).min(bpg as u64) - 1;
         if prev_blk != 0 && prev_blk < blocks_count {
-            let lim = (prev_blk + size as u64).min(blocks_count - 1);
+            let lim = prev_blk.saturating_add(size as u64).min(blocks_count);
             if let Some(b) = find_free_range_in(bms, prev_blk, lim, elem_size) {
                 return Some(b);
             }
@@ -5289,6 +5361,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             groups,
             dirty_sb: true,
             dirty_gdt: true,
+            skip_gdt_csum_update: false,
             is_image_file: false,
             image_block_bmaps: None,
             image_inode_bmaps: None,
@@ -5443,6 +5516,18 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     if fs.sb.has_ro_compat(RO_COMPAT_QUOTA | RO_COMPAT_PROJECT) {
         fs.write_quota_inodes(now)
             .map_err(|e| (e, b"Create quota inodes failed".to_vec()))?;
+    }
+
+    if fs.sb.has_compat(COMPAT_ORPHAN_FILE) {
+        if !fs.sb.has_compat(COMPAT_HAS_JOURNAL) {
+            return Err((
+                22,
+                b"cannot set orphan_file feature without a journal.".to_vec(),
+            ));
+        }
+        let oblks = fs.default_orphan_file_blocks();
+        fs.create_orphan_file(oblks, now)
+            .map_err(|e| (e, b"Create orphan file failed".to_vec()))?;
     }
 
         if let Err(e) = mk_hugefiles_e2(&mut fs, &profile, &fs_types, opts.quiet, opts.verbose, &mut summary) {
@@ -6086,7 +6171,8 @@ fn fsck_enhanced(
         no: !allow_fix,
         force: opts.force,
         verbose: true,
-        optimize_dirs: opts.optimize_dirs,
+        optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
+        fixes_only: opts.fixes_only,
         superblock: sb_use,
         blocksize: bsz_use,
         pre_fixed: sb_fixed || pre_fixed,
@@ -6162,6 +6248,13 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     match ch {
                         b'b' => opts.superblock = parse_u64(val),
                         b'B' => opts.blocksize = parse_u64(val).map(|v| v as usize),
+                        b'E' => {
+                            for tok in val.split(|&c| c == b',') {
+                                if tok == b"fixes_only" {
+                                    opts.fixes_only = true;
+                                }
+                            }
+                        }
                         b'N' => display_dev = Some(val),
                         b'z' => undo_file = Some(val),
                         _ => {}
@@ -6188,6 +6281,13 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
+    if sys.env_var(b"E2FSCK_FIXES_ONLY").is_some() {
+        opts.fixes_only = true;
+    }
+    if opts.optimize_dirs && opts.fixes_only {
+        err_bytes(sys, b"The -D and -E fixes_only options are incompatible.\n");
+        return 8;
+    }
     if opts.no && (opts.yes || opts.preen) {
         err_bytes(sys, b"The -n and -p/-y options are incompatible.\n");
         return 16;
@@ -9617,6 +9717,185 @@ fn debugfs_exec_cmd(
             }
             out_bytes(fs.sys, &out);
         }
+        b"set_bg" | b"set_block_group" => {
+            if args.first().map(|a| a.as_slice()) == Some(b"-l") {
+                out_bytes(
+                    fs.sys,
+                    b"block_bitmap\ninode_bitmap\ninode_table\nfree_blocks_count\n\
+                      free_inodes_count\nused_dirs_count\nflags\nexclude_bitmap\n\
+                      block_bitmap_csum\ninode_bitmap_csum\nitable_unused\nchecksum\n",
+                );
+                return (false, 0);
+            }
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            if args.len() != 3 {
+                err_bytes(fs.sys, b"Usage: set_bg <group> <field> <value>\n");
+                return (false, 1);
+            }
+            let Some(bg_u) = parse_u64(&args[0]) else {
+                err_bytes(fs.sys, b"set_bg: invalid group number\n");
+                return (false, 1);
+            };
+            let bg = bg_u as usize;
+            if bg >= fs.groups.len() {
+                err_bytes(fs.sys, b"set_bg: group number out of range\n");
+                return (false, 1);
+            }
+            let Some(val_i) = parse_i64_hex(&args[2]) else {
+                err_bytes(fs.sys, b"set_bg: invalid value\n");
+                return (false, 1);
+            };
+            if val_i < 0 {
+                err_bytes(fs.sys, b"set_bg: invalid value\n");
+                return (false, 1);
+            }
+            let val = val_i as u64;
+            let field = args[1].strip_prefix(b"bg_").unwrap_or(&args[1]);
+            let is_64 = fs.sb.desc_size() >= 64;
+            let max_limit: Option<u64> = match field {
+                b"block_bitmap" | b"inode_bitmap" | b"inode_table" | b"exclude_bitmap" => {
+                    Some(if is_64 { u64::MAX } else { u32::MAX as u64 })
+                }
+                b"block_bitmap_lo" | b"inode_bitmap_lo" | b"inode_table_lo"
+                | b"exclude_bitmap_lo" => Some(u32::MAX as u64),
+                b"block_bitmap_hi" | b"inode_bitmap_hi" | b"inode_table_hi"
+                | b"exclude_bitmap_hi" if is_64 => Some(u32::MAX as u64),
+                b"free_blocks_count" | b"free_inodes_count" | b"used_dirs_count"
+                | b"itable_unused" | b"block_bitmap_csum" | b"inode_bitmap_csum" => {
+                    Some(if is_64 { u32::MAX as u64 } else { u16::MAX as u64 })
+                }
+                b"free_blocks_count_lo"
+                | b"free_inodes_count_lo"
+                | b"used_dirs_count_lo"
+                | b"itable_unused_lo"
+                | b"block_bitmap_csum_lo"
+                | b"inode_bitmap_csum_lo"
+                | b"flags"
+                | b"checksum" => Some(u16::MAX as u64),
+                b"free_blocks_count_hi"
+                | b"free_inodes_count_hi"
+                | b"used_dirs_count_hi"
+                | b"itable_unused_hi"
+                | b"block_bitmap_csum_hi"
+                | b"inode_bitmap_csum_hi" if is_64 => Some(u16::MAX as u64),
+                _ => None,
+            };
+            let Some(limit) = max_limit else {
+                err_bytes(fs.sys, b"Unknown block group field\n");
+                return (false, 1);
+            };
+            if val > limit {
+                err_bytes(
+                    fs.sys,
+                    format!(
+                        "Value '{}' exceeds field {} maximum {limit}.\n",
+                        String_lossy(&args[2]),
+                        String_lossy(field)
+                    )
+                    .as_bytes(),
+                );
+                return (false, 1);
+            }
+            let gd = &mut fs.groups[bg];
+            match field {
+                b"block_bitmap" => gd.block_bitmap = val,
+                b"block_bitmap_lo" => {
+                    gd.block_bitmap = (gd.block_bitmap & !0xFFFF_FFFF) | (val & 0xFFFF_FFFF);
+                }
+                b"block_bitmap_hi" => {
+                    gd.block_bitmap =
+                        (gd.block_bitmap & 0xFFFF_FFFF) | ((val & 0xFFFF_FFFF) << 32);
+                }
+                b"inode_bitmap" => gd.inode_bitmap = val,
+                b"inode_bitmap_lo" => {
+                    gd.inode_bitmap = (gd.inode_bitmap & !0xFFFF_FFFF) | (val & 0xFFFF_FFFF);
+                }
+                b"inode_bitmap_hi" => {
+                    gd.inode_bitmap =
+                        (gd.inode_bitmap & 0xFFFF_FFFF) | ((val & 0xFFFF_FFFF) << 32);
+                }
+                b"inode_table" => gd.inode_table = val,
+                b"inode_table_lo" => {
+                    gd.inode_table = (gd.inode_table & !0xFFFF_FFFF) | (val & 0xFFFF_FFFF);
+                }
+                b"inode_table_hi" => {
+                    gd.inode_table = (gd.inode_table & 0xFFFF_FFFF) | ((val & 0xFFFF_FFFF) << 32);
+                }
+                b"free_blocks_count" => gd.free_blocks_count = val as u32,
+                b"free_blocks_count_lo" => {
+                    gd.free_blocks_count =
+                        (gd.free_blocks_count & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"free_blocks_count_hi" => {
+                    gd.free_blocks_count =
+                        (gd.free_blocks_count & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"free_inodes_count" => gd.free_inodes_count = val as u32,
+                b"free_inodes_count_lo" => {
+                    gd.free_inodes_count =
+                        (gd.free_inodes_count & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"free_inodes_count_hi" => {
+                    gd.free_inodes_count =
+                        (gd.free_inodes_count & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"used_dirs_count" => gd.used_dirs_count = val as u32,
+                b"used_dirs_count_lo" => {
+                    gd.used_dirs_count = (gd.used_dirs_count & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"used_dirs_count_hi" => {
+                    gd.used_dirs_count =
+                        (gd.used_dirs_count & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"flags" => gd.flags = val as u16,
+                b"exclude_bitmap" => gd.exclude_bitmap = val,
+                b"exclude_bitmap_lo" => {
+                    gd.exclude_bitmap = (gd.exclude_bitmap & !0xFFFF_FFFF) | (val & 0xFFFF_FFFF);
+                }
+                b"exclude_bitmap_hi" => {
+                    gd.exclude_bitmap =
+                        (gd.exclude_bitmap & 0xFFFF_FFFF) | ((val & 0xFFFF_FFFF) << 32);
+                }
+                b"block_bitmap_csum" => gd.block_bitmap_csum = val as u32,
+                b"block_bitmap_csum_lo" => {
+                    gd.block_bitmap_csum =
+                        (gd.block_bitmap_csum & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"block_bitmap_csum_hi" => {
+                    gd.block_bitmap_csum =
+                        (gd.block_bitmap_csum & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"inode_bitmap_csum" => gd.inode_bitmap_csum = val as u32,
+                b"inode_bitmap_csum_lo" => {
+                    gd.inode_bitmap_csum =
+                        (gd.inode_bitmap_csum & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"inode_bitmap_csum_hi" => {
+                    gd.inode_bitmap_csum =
+                        (gd.inode_bitmap_csum & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"itable_unused" => gd.itable_unused = val as u32,
+                b"itable_unused_lo" => {
+                    gd.itable_unused = (gd.itable_unused & !0xFFFF) | ((val as u32) & 0xFFFF);
+                }
+                b"itable_unused_hi" => {
+                    gd.itable_unused =
+                        (gd.itable_unused & 0xFFFF) | (((val as u32) & 0xFFFF) << 16);
+                }
+                b"checksum" => gd.checksum = val as u16,
+                _ => {
+                    err_bytes(fs.sys, b"Unknown block group field\n");
+                    return (false, 1);
+                }
+            }
+            fs.dirty_gdt = true;
+            fs.dirty_sb = true;
+            fs.skip_gdt_csum_update = true;
+            let _ = fs.flush();
+        }
         b"sif" | b"set_inode_field" => {
             if !fs.rw {
                 err_bytes(fs.sys, b"Filesystem opened read-only\n");
@@ -10654,11 +10933,139 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 // ---- resize2fs ----
 
+struct ResizeProgressState {
+    label_shown: bool,
+    cur_x: usize,
+}
+
+impl ResizeProgressState {
+    fn new() -> Self {
+        Self {
+            label_shown: false,
+            cur_x: 0,
+        }
+    }
+
+    fn update(&mut self, sys: &mut dyn Sys, pass: u32, cur: u64, max: u64) {
+        if max == 0 {
+            return;
+        }
+        if cur == 0 {
+            if self.label_shown {
+                out_bytes(sys, b"\n");
+                self.label_shown = false;
+            }
+            let label = match pass {
+                1 => "Extending the inode table",
+                2 => "Relocating blocks",
+                3 => "Scanning inode table",
+                4 => "Updating inode references",
+                5 => "Moving inode table",
+                _ => "Unknown pass?!?",
+            };
+            let pad_len = 30usize.saturating_sub(label.len());
+            let mut hdr = format!("Begin pass {pass} (max = {max})\n{label}").into_bytes();
+            hdr.resize(hdr.len() + pad_len, b' ');
+            hdr.extend_from_slice(&[b'-'; 40]);
+            hdr.extend_from_slice(&[0x08u8; 40]);
+            out_bytes(sys, &hdr);
+            self.label_shown = true;
+            self.cur_x = 0;
+        }
+        if self.label_shown && cur > 0 {
+            let level = ((40u128 * (cur as u128)) / (max as u128)) as usize;
+            let level = level.min(40);
+            if level > self.cur_x {
+                let xbuf = vec![b'X'; level - self.cur_x];
+                out_bytes(sys, &xbuf);
+                self.cur_x = level;
+            }
+        }
+        if cur >= max && self.label_shown {
+            out_bytes(sys, b"\n");
+            self.label_shown = false;
+            self.cur_x = 0;
+        }
+    }
+
+    fn finish(&mut self, sys: &mut dyn Sys) {
+        if self.label_shown {
+            out_bytes(sys, b"\n");
+            self.label_shown = false;
+            self.cur_x = 0;
+        }
+    }
+}
+
+fn determine_fs_stride(fs: &Ext2Fs<'_>) -> u32 {
+    let existing = fs.sb.raid_stride() as u32;
+    if existing != 0 {
+        return existing;
+    }
+    let flexbg_size = if fs.sb.log_groups_per_flex() > 0 {
+        1usize << (fs.sb.log_groups_per_flex() as usize).min(20)
+    } else {
+        1
+    };
+    let bpg = fs.sb.blocks_per_group() as i64;
+    let ng = fs.groups.len();
+    let mut prev_has_sb = false;
+    let mut sum = 0i64;
+    let mut num = 0i64;
+
+    for g in 0..ng {
+        let has_sb = fs.sb.bg_has_super(g);
+        if g == 0 || has_sb != prev_has_sb {
+            prev_has_sb = has_sb;
+            continue;
+        }
+        let b_stride =
+            fs.groups[g].block_bitmap as i64 - fs.groups[g - 1].block_bitmap as i64 - bpg;
+        let i_stride =
+            fs.groups[g].inode_bitmap as i64 - fs.groups[g - 1].inode_bitmap as i64 - bpg;
+        if b_stride != i_stride || b_stride < 0 || (flexbg_size > 1 && (g % flexbg_size) == 0) {
+            prev_has_sb = has_sb;
+            continue;
+        }
+        sum += b_stride;
+        num += 1;
+        prev_has_sb = has_sb;
+    }
+
+    if ng > 12 && num < 3 {
+        sum = 0;
+    }
+    if num > 0 { (sum / num) as u32 } else { 0 }
+}
+
+fn check_resize_clean(fs: &Ext2Fs<'_>, print_min_size: bool) -> bool {
+    let st = fs.sb.state();
+    if (st & EXT2_ERROR_FS) != 0 || (st & EXT2_VALID_FS) == 0 {
+        return false;
+    }
+    if !print_min_size && fs.sb.lastcheck() < fs.sb.mtime() {
+        return false;
+    }
+    if fs.sb.free_blocks_count() > fs.sb.blocks_count()
+        || fs.sb.free_inodes_count() > fs.sb.inodes_count()
+    {
+        return false;
+    }
+    if r32(&fs.sb.raw, 0xE8) != 0 || fs.sb.has_incompat(INCOMPAT_RECOVER) {
+        return false;
+    }
+    true
+}
+
 fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    err_bytes(sys, b"resize2fs 1.47.4 (6-Mar-2025)\n");
+
     let mut min_only = false;
     let mut print_min = false;
-    let mut enable_64bit = false;
-    let mut disable_64bit = false;
+    let mut force = false;
+    let mut flush = false;
+    let mut flags: u32 = 0;
+    let mut use_stride: Option<i64> = None;
     let mut undo_file: Option<&[u8]> = None;
     let mut pos: Vec<&[u8]> = Vec::new();
     let mut i = 0usize;
@@ -10676,9 +11083,11 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             match ch {
                 b'M' => min_only = true,
                 b'P' => print_min = true,
-                b'b' => enable_64bit = true,
-                b's' => disable_64bit = true,
-                b'f' | b'F' | b'p' => {}
+                b'f' => force = true,
+                b'F' => flush = true,
+                b'p' => flags |= RSZ_FLAG_PERCENT_COMPLETE,
+                b'b' => flags |= RSZ_FLAG_ENABLE_64BIT,
+                b's' => flags |= RSZ_FLAG_DISABLE_64BIT,
                 b'd' | b'S' | b'z' => {
                     let val = if !chars.is_empty() {
                         let v = chars;
@@ -10691,16 +11100,24 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         err_bytes(sys, b"resize2fs: option requires an argument\n");
                         return 1;
                     };
-                    if ch == b'z' {
+                    if ch == b'd' {
+                        if let Some(df) = parse_u64(val) {
+                            flags |= (df as u32) & 0x3F;
+                        }
+                    } else if ch == b'S' {
+                        if let Some(sv) = parse_i64_hex(val) {
+                            use_stride = Some(sv);
+                        }
+                    } else if ch == b'z' {
                         undo_file = Some(val);
                     }
                 }
                 b'h' => {
-                    err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] [-d debug_flags] [-S RAID-stride] [-z undo_file] device [size]\n");
+                    err_bytes(sys, b"Usage: resize2fs [-d debug_flags] [-f] [-F] [-M] [-P] [-p] device [-b|-s|new_size] [-S RAID-stride] [-z undo_file]\n\n");
                     return 0;
                 }
                 _ => {
-                    err_bytes(sys, b"resize2fs: invalid option\n");
+                    err_bytes(sys, b"Usage: resize2fs [-d debug_flags] [-f] [-F] [-M] [-P] [-p] device [-b|-s|new_size] [-S RAID-stride] [-z undo_file]\n\n");
                     return 1;
                 }
             }
@@ -10708,57 +11125,189 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
-    if enable_64bit && disable_64bit {
+    let Some(dev) = pos.first().copied() else {
+        err_bytes(sys, b"Usage: resize2fs [-d debug_flags] [-f] [-F] [-M] [-P] [-p] device [-b|-s|new_size] [-S RAID-stride] [-z undo_file]\n\n");
+        return 1;
+    };
+    if pos.len() > 2 {
+        err_bytes(sys, b"Usage: resize2fs [-d debug_flags] [-f] [-F] [-M] [-P] [-p] device [-b|-s|new_size] [-S RAID-stride] [-z undo_file]\n\n");
+        return 1;
+    }
+
+    if (flags & RSZ_FLAG_ENABLE_64BIT) != 0 && (flags & RSZ_FLAG_DISABLE_64BIT) != 0 {
         err_bytes(sys, b"Cannot set and unset 64bit feature.\n");
         return 1;
     }
 
-    let Some(dev) = pos.first().copied() else {
-        err_bytes(sys, b"Usage: resize2fs [-fFpPMbs] [-d debug_flags] [-S RAID-stride] [-z undo_file] device [size]\n");
+    let dev_s = String_lossy(dev);
+    let fd = if print_min {
+        sys.open_file_read(dev)
+    } else {
+        sys.open_file_rdwr(dev)
+    };
+    let Ok(fd) = fd else {
+        err_bytes(sys, format!("resize2fs: Permission denied while opening {dev_s}\n").as_bytes());
         return 1;
     };
 
-    if print_min {
-        let Ok(fd) = sys.open_file_read(dev) else {
-            err_bytes(sys, b"resize2fs: cannot open device\n");
-            return 1;
-        };
-        let rc = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-            Ok(mut fs) => match estimate_min_blocks(&mut fs) {
-                Ok(min_b) => {
-                    out_bytes(
-                        fs.sys,
-                        format!("Estimated minimum size of the filesystem: {min_b}\n").as_bytes(),
-                    );
-                    0
-                }
-                Err(_) => 1,
-            },
-            Err(_) => 1,
-        };
-        let _ = sys.close_fd(fd);
-        return rc;
+    if flush {
+        let _ = sys.fsync_fd(fd, false);
     }
 
-    let Ok(fd) = sys.open_file_rdwr(dev) else {
-        err_bytes(sys, b"resize2fs: cannot open device\n");
-        return 1;
-    };
-    let (bsize, cur_blocks, has_extents, has_64bit) = match Ext2Fs::open(sys, fd, false, None, None, 0) {
-        Ok(fs) => (
-            fs.block_size(),
-            fs.sb.blocks_count(),
-            fs.sb.has_incompat(INCOMPAT_EXTENTS),
-            fs.sb.has_incompat(INCOMPAT_64BIT),
-        ),
+    let mut st_opt = sys.fstat_fd(fd).ok();
+    let fs = match Ext2Fs::open(sys, fd, false, None, None, 0) {
+        Ok(f) => f,
         Err(_) => {
             let _ = sys.close_fd(fd);
-            err_bytes(sys, b"resize2fs: Bad magic number in super-block\n");
+            err_bytes(
+                sys,
+                format!("resize2fs: Bad magic number in super-block while trying to open {dev_s}\nCouldn't find valid filesystem superblock.\n").as_bytes(),
+            );
             return 1;
         }
     };
 
-    if enable_64bit || disable_64bit {
+    if !force && !check_resize_clean(&fs, print_min) {
+        let _ = fs.sys.close_fd(fd);
+        err_bytes(sys, format!("Please run 'e2fsck -f {dev_s}' first.\n\n").as_bytes());
+        return 1;
+    }
+
+    let min_size = calculate_minimum_resize_size(&fs);
+    if print_min {
+        out_bytes(
+            fs.sys,
+            format!("Estimated minimum size of the filesystem: {min_size}\n").as_bytes(),
+        );
+        let _ = fs.sys.close_fd(fd);
+        return 0;
+    }
+
+    let bsize = fs.block_size();
+    let k = bsize >> 10;
+    let cur_blocks = fs.sb.blocks_count();
+    let has_64bit = fs.sb.has_incompat(INCOMPAT_64BIT);
+    let has_extents = fs.sb.has_incompat(INCOMPAT_EXTENTS);
+    let has_bigalloc = fs.sb.has_ro_compat(RO_COMPAT_BIGALLOC);
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let has_meta_bg = fs.sb.has_incompat(INCOMPAT_META_BG);
+    let fdb = fs.sb.first_data_block() as u64;
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let dpb = (bsize / fs.sb.desc_size()).max(1);
+
+    let max_dev_bytes = device_size_bytes(fs.sys, fd).unwrap_or(0);
+    let mut max_size = max_dev_bytes / bsize as u64;
+
+    let mut new_size = if min_only {
+        min_size
+    } else if let Some(sz_arg) = pos.get(1) {
+        let Some(nb) = parse_size_blocks(sz_arg, bsize) else {
+            let sz_s = String_lossy(sz_arg);
+            let _ = fs.sys.close_fd(fd);
+            err_bytes(sys, format!("resize2fs: Invalid new size: {sz_s}\n\n").as_bytes());
+            return 1;
+        };
+        if nb == 0 {
+            let sz_s = String_lossy(sz_arg);
+            let _ = fs.sys.close_fd(fd);
+            err_bytes(sys, format!("resize2fs: Invalid new size: {sz_s}\n\n").as_bytes());
+            return 1;
+        }
+        nb
+    } else {
+        let mut sz = max_size;
+        if 4096 > bsize {
+            let factor = (4096 / bsize) as u64;
+            sz &= !(factor - 1);
+        }
+        sz
+    };
+
+    if (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) != 0 {
+        new_size = cur_blocks;
+    }
+
+    if !has_64bit {
+        if new_size == (1u64 << 32) {
+            new_size -= 1;
+        } else if new_size > (1u64 << 32) {
+            let _ = fs.sys.close_fd(fd);
+            err_bytes(sys, b"resize2fs: New size too large to be expressed in 32 bits\n\n");
+            return 1;
+        }
+    }
+
+    if has_bigalloc {
+        new_size &= !((1u64 << cr_bits) - 1);
+    }
+
+    if !has_meta_bg && new_size > fdb {
+        let new_gc = (new_size - fdb).div_ceil(bpg);
+        let new_desc_blocks = (new_gc as usize).div_ceil(dpb) as u64;
+        if new_desc_blocks + fdb > bpg {
+            let _ = fs.sys.close_fd(fd);
+            err_bytes(
+                sys,
+                b"resize2fs: New size results in too many block group descriptors.\n",
+            );
+            return 1;
+        }
+    }
+
+    if !force && new_size < min_size {
+        let _ = fs.sys.close_fd(fd);
+        err_bytes(
+            sys,
+            format!("resize2fs: New size smaller than minimum ({min_size})\n").as_bytes(),
+        );
+        return 1;
+    }
+
+    let stride_val = if let Some(s) = use_stride {
+        if s < 0 || s as u64 >= bpg {
+            let _ = fs.sys.close_fd(fd);
+            err_bytes(sys, b"resize2fs: Invalid stride length\n");
+            return 1;
+        }
+        Some(s as u32)
+    } else {
+        Some(determine_fs_stride(&fs))
+    };
+
+    let sb_snapshot = fs.sb.clone();
+    drop(fs);
+
+    let new_file_size = new_size.saturating_mul(bsize as u64);
+    let is_reg = |s: &rustbox_sys::FileStat| (s.mode & (S_IFMT as u32)) == (S_IFREG as u32);
+    let orig_file_size: u64 = st_opt
+        .as_ref()
+        .filter(|s| is_reg(s))
+        .map(|s| s.size.max(0) as u64)
+        .unwrap_or(0);
+    if orig_file_size > 0 && new_file_size > orig_file_size && (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) == 0 {
+        if let Some(off) = new_file_size.checked_sub(1) {
+            if off <= i64::MAX as u64 && pwrite_exact(sys, fd, b"\0", off).is_ok() {
+                max_size = new_size;
+            }
+        }
+    } else if st_opt.as_ref().is_some_and(|s| !is_reg(s)) {
+        st_opt = None;
+    }
+
+    if !force && new_size > max_size && (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) == 0 {
+        let _ = sys.close_fd(fd);
+        err_bytes(
+            sys,
+            format!(
+                "The containing partition (or device) is only {max_size} ({k}k) blocks.\n\
+                 You requested a new size of {new_size} blocks.\n\n"
+            )
+            .as_bytes(),
+        );
+        return 1;
+    }
+
+    if (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) != 0 {
         if cur_blocks >= (1u64 << 32) {
             let _ = sys.close_fd(fd);
             err_bytes(
@@ -10767,7 +11316,7 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             );
             return 1;
         }
-        if enable_64bit && !has_extents {
+        if (flags & RSZ_FLAG_ENABLE_64BIT) != 0 && !has_extents {
             let _ = sys.close_fd(fd);
             err_bytes(
                 sys,
@@ -10775,16 +11324,49 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             );
             return 1;
         }
-        if enable_64bit && has_64bit {
+    } else {
+        new_size = adjust_new_size(&sb_snapshot, new_size);
+        if new_size == cur_blocks {
             let _ = sys.close_fd(fd);
-            err_bytes(sys, b"The filesystem is already 64-bit.\n");
+            err_bytes(
+                sys,
+                format!("The filesystem is already {new_size} ({k}k) blocks long.  Nothing to do!\n\n")
+                    .as_bytes(),
+            );
             return 0;
         }
-        if disable_64bit && !has_64bit {
-            let _ = sys.close_fd(fd);
-            err_bytes(sys, b"The filesystem is already 32-bit.\n");
-            return 0;
-        }
+    }
+
+    if (flags & RSZ_FLAG_ENABLE_64BIT) != 0 && has_64bit {
+        let _ = sys.close_fd(fd);
+        err_bytes(sys, b"The filesystem is already 64-bit.\n");
+        return 0;
+    }
+    if (flags & RSZ_FLAG_DISABLE_64BIT) != 0 && !has_64bit {
+        let _ = sys.close_fd(fd);
+        err_bytes(sys, b"The filesystem is already 32-bit.\n");
+        return 0;
+    }
+
+    if !force && has_bigalloc {
+        let _ = sys.close_fd(fd);
+        err_bytes(
+            sys,
+            b"\nResizing bigalloc file systems has not been fully tested.  Proceed at\n\
+              your own risk!  Use the force option if you want to go ahead anyway.\n\n",
+        );
+        return 1;
+    }
+
+    if (flags & RSZ_FLAG_ENABLE_64BIT) != 0 {
+        out_bytes(sys, b"Converting the filesystem to 64-bit.\n");
+    } else if (flags & RSZ_FLAG_DISABLE_64BIT) != 0 {
+        out_bytes(sys, b"Converting the filesystem to 32-bit.\n");
+    } else {
+        out_bytes(
+            sys,
+            format!("Resizing the filesystem on {dev_s} to {new_size} ({k}k) blocks.\n").as_bytes(),
+        );
     }
 
     let mut undo: Option<UndoRecorder> = if undo_file.is_some() {
@@ -10799,88 +11381,52 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         None
     };
 
-    let target_blocks = if enable_64bit || disable_64bit {
-        Some(cur_blocks)
-    } else if min_only {
-        None
-    } else if let Some(sz_arg) = pos.get(1) {
-        let Some(nb) = parse_size_blocks(sz_arg, bsize) else {
-            if let Some(ref mut u) = undo {
-                let _ = u.finish(sys, fd, false);
-            }
-            let _ = sys.close_fd(fd);
-            err_bytes(sys, b"resize2fs: Invalid new size\n");
-            return 1;
-        };
-        Some(nb)
-    } else {
-        let dev_bytes = device_size_bytes(sys, fd).unwrap_or(0);
-        Some(dev_bytes / bsize as u64)
+    let mut prog = ResizeProgressState::new();
+    let mut prog_cb = |s: &mut dyn Sys, pass: u32, cur: u64, max: u64| {
+        prog.update(s, pass, cur, max);
     };
-
-    let toggle_64bit = if enable_64bit {
-        Some(true)
-    } else if disable_64bit {
-        Some(false)
-    } else {
-        None
+    let opts = ResizeOpts {
+        flags,
+        stride: stride_val,
+        undo: undo.as_mut(),
+        progress: Some(&mut prog_cb),
     };
+    let res = resize_fs_with_opts(&mut *sys, fd, Some(new_size), false, opts);
+    prog.finish(&mut *sys);
 
-    let res = resize_fs_ext(
-        &mut *sys,
-        fd,
-        target_blocks,
-        min_only,
-        toggle_64bit,
-        undo.as_mut(),
-    );
     if let Some(ref mut u) = undo {
         let _ = u.finish(sys, fd, res.is_ok());
     }
-    let _ = sys.close_fd(fd);
     match res {
         Ok(final_b) => {
-            let k = bsize >> 10;
-            let dev_s = String_lossy(dev);
-            if enable_64bit {
-                out_bytes(
-                    sys,
-                    format!(
-                        "Converting the filesystem to 64-bit.\n\
-                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
-                    )
-                    .as_bytes(),
-                );
-            } else if disable_64bit {
-                out_bytes(
-                    sys,
-                    format!(
-                        "Converting the filesystem to 32-bit.\n\
-                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
-                    )
-                    .as_bytes(),
-                );
-            } else if final_b == cur_blocks && target_blocks == Some(cur_blocks) {
-                out_bytes(
-                    sys,
-                    format!("The filesystem is already {final_b} ({k}k) blocks long.  Nothing to do!\n\n")
-                        .as_bytes(),
-                );
-            } else {
-                out_bytes(
-                    sys,
-                    format!(
-                        "Resizing the filesystem on {dev_s} to {final_b} ({k}k) blocks.\n\
-                         The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n"
-                    )
-                    .as_bytes(),
-                );
+            if st_opt.is_some()
+                && (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) == 0
+            {
+                let final_bytes = final_b.saturating_mul(bsize as u64);
+                if orig_file_size > final_bytes {
+                    let _ = sys.ftruncate_fd(fd, final_bytes as i64);
+                }
             }
+            let _ = sys.close_fd(fd);
+            out_bytes(
+                sys,
+                format!("The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n")
+                    .as_bytes(),
+            );
             0
         }
         Err((_, msg)) => {
+            let _ = sys.close_fd(fd);
             err_bytes(sys, &msg);
             err_bytes(sys, b"\n");
+            err_bytes(
+                sys,
+                format!(
+                    "Please run 'e2fsck -fy {dev_s}' to fix the filesystem\n\
+                     after the aborted resize operation.\n"
+                )
+                .as_bytes(),
+            );
             1
         }
     }
@@ -13449,5 +13995,201 @@ mod tests {
 
         assert_eq!(run_tune2fs(b"tune2fs", &[b"-Q", b"^prjquota", b"/t.img"], &mut sys), 0);
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/t.img"], &mut sys), 0);
+    }
+
+    #[test]
+    fn resize2fs_grow_gdt_and_reloc_mock() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-b", b"1024", b"-g", b"256", b"-O", b"^resize_inode,^flex_bg", b"/grow_reloc.img", b"1024"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(
+            run_resize2fs(b"resize2fs", &[b"-p", b"/grow_reloc.img", b"10000"], &mut sys),
+            0
+        );
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/grow_reloc.img"], &mut sys), 0);
+        assert_eq!(
+            run_resize2fs(b"resize2fs", &[b"-p", b"/grow_reloc.img", b"20000"], &mut sys),
+            0
+        );
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/grow_reloc.img"], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(
+            run_resize2fs(b"resize2fs", &[b"-p", b"/grow_reloc.img", b"30000"], &mut sys),
+            0
+        );
+        assert!(contains_bytes(&sys.stdout, b"Begin pass 1"), "{}", String_lossy(&sys.stdout));
+        assert!(contains_bytes(&sys.stdout, b"Begin pass 5"), "{}", String_lossy(&sys.stdout));
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/grow_reloc.img"], &mut sys), 0);
+
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-b", b"1024", b"-g", b"256", b"-O", b"resize_inode", b"/grow_rsv.img", b"1024"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(
+            run_resize2fs(b"resize2fs", &[b"/grow_rsv.img", b"10000"], &mut sys),
+            0
+        );
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/grow_rsv.img"], &mut sys), 0);
+    }
+
+    #[test]
+    fn resize2fs_shrink_inline_xattr_and_32_64_mock() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-b", b"1024", b"-g", b"256", b"/shrink.img", b"4096"],
+                &mut sys,
+            ),
+            0
+        );
+        sys.files.insert(b"/src.bin".to_vec(), vec![0xABu8; 4096]);
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[
+                    b"-w",
+                    b"-R",
+                    b"mkdir d1; write /src.bin /d1/big; ea_set /d1/big user.name propervalue",
+                    b"/shrink.img",
+                ],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(
+            run_resize2fs(b"resize2fs", &[b"-M", b"/shrink.img"], &mut sys),
+            0
+        );
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/shrink.img"], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(
+            run_debugfs(b"debugfs", &[b"-R", b"ea_get /d1/big user.name", b"/shrink.img"], &mut sys),
+            0
+        );
+        assert_eq!(sys.stdout, b"user.name (11) = \"propervalue\"\n\n");
+
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-b", b"1024", b"-g", b"256", b"-O", b"extents,^64bit", b"/conv.img", b"4096"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(run_resize2fs(b"resize2fs", &[b"-b", b"/conv.img"], &mut sys), 0);
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/conv.img"], &mut sys), 0);
+        assert_eq!(run_resize2fs(b"resize2fs", &[b"-s", b"/conv.img"], &mut sys), 0);
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/conv.img"], &mut sys), 0);
+    }
+
+    #[test]
+    fn resize2fs_orphan_file_and_debugfs_set_bg_mock() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-O", b"orphan_file,metadata_csum,^64bit,^resize_inode", b"-m", b"0", b"/orph.img", b"16M"],
+                &mut sys,
+            ),
+            0
+        );
+        sys.stdout.clear();
+        assert_eq!(run_dumpe2fs(b"dumpe2fs", &[b"-h", b"/orph.img"], &mut sys), 0);
+        assert!(contains_bytes(&sys.stdout, b"Orphan file inode:"));
+
+        assert_eq!(run_resize2fs(b"resize2fs", &[b"/orph.img", b"24M"], &mut sys), 0);
+        sys.stdout.clear();
+        sys.stderr.clear();
+        let rc_orph = run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/orph.img"], &mut sys);
+        assert_eq!(
+            rc_orph,
+            0,
+            "stdout={} stderr={}",
+            String_lossy(&sys.stdout),
+            String_lossy(&sys.stderr)
+        );
+
+        // 32-bit descriptor rejects > 65535 for free_blocks_count
+        sys.stderr.clear();
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[b"-w", b"-R", b"set_bg 1 free_blocks_count 65536", b"/orph.img"],
+                &mut sys,
+            ),
+            1
+        );
+        assert!(contains_bytes(&sys.stderr, b"exceeds field free_blocks_count maximum 65535"));
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[b"-w", b"-R", b"set_bg 1 free_blocks_count 8192", b"/orph.img"],
+                &mut sys,
+            ),
+            0
+        );
+        sys.stdout.clear();
+        assert_eq!(run_resize2fs(b"resize2fs", &[b"-P", b"/orph.img"], &mut sys), 0);
+        assert!(contains_bytes(&sys.stdout, b"Estimated minimum size of the filesystem:"));
+    }
+
+    #[test]
+    fn bigalloc_multicluster_and_e2fsck_fixes_only_uuid_mock() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-t", b"ext4", b"-O", b"bigalloc", b"/ba.img", b"64M"],
+                &mut sys,
+            ),
+            0
+        );
+        let payload: Vec<u8> = (0..(128 * 1024 + 512)).map(|i| ((i * 131 + 17) & 0xFF) as u8).collect();
+        sys.files.insert(b"/ba_src".to_vec(), payload.clone());
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[b"-w", b"-R", b"mkdir d; write /ba_src /d/f", b"/ba.img"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[b"-R", b"dump /d/f /ba_out", b"/ba.img"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(sys.files.get(b"/ba_out".as_slice()), Some(&payload));
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/ba.img"], &mut sys), 0);
+
+        // Null-UUID generation without metadata_csum
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-t", b"ext2", b"-U", b"clear", b"/nuuid.img", b"2048"],
+                &mut sys,
+            ),
+            0
+        );
+        sys.stdout.clear();
+        assert_eq!(
+            run_e2fsck(b"e2fsck", &[b"-f", b"-y", b"-E", b"fixes_only", b"/nuuid.img"], &mut sys),
+            0
+        );
+        assert!(contains_bytes(&sys.stdout, b"Filesystem did not have a UUID; generating one."));
     }
 }
