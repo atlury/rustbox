@@ -118,6 +118,7 @@ pub const RO_COMPAT_QUOTA: u32 = 0x0100;
 pub const RO_COMPAT_BIGALLOC: u32 = 0x0200;
 pub const RO_COMPAT_METADATA_CSUM: u32 = 0x0400;
 pub const RO_COMPAT_PROJECT: u32 = 0x2000;
+pub const RO_COMPAT_SHARED_BLOCKS: u32 = 0x4000;
 pub const RO_COMPAT_ORPHAN_PRESENT: u32 = 0x10000;
 
 pub const EXT4_ORPHAN_BLOCK_MAGIC: u32 = 0x0b10_ca04;
@@ -171,6 +172,10 @@ pub const EXT2_ET_GDESC_BAD_BLOCK_MAP: i32 = 1008;
 pub const EXT2_ET_GDESC_BAD_INODE_MAP: i32 = 1009;
 pub const EXT2_ET_GDESC_BAD_INODE_TABLE: i32 = 1010;
 pub const EXT2_ET_UNEXPECTED_BLOCK_SIZE: i32 = 1011;
+pub const EXT2_ET_BAD_IND_BLOCK: i32 = 1012;
+pub const EXT2_ET_BAD_DIND_BLOCK: i32 = 1013;
+pub const EXT2_ET_BAD_TIND_BLOCK: i32 = 1014;
+pub const EXT2_ET_INLINE_DATA_CANT_ITERATE: i32 = 1015;
 
 pub fn ext2_err_msg(code: i32) -> &'static str {
     match code {
@@ -185,6 +190,10 @@ pub fn ext2_err_msg(code: i32) -> &'static str {
         EXT2_ET_GDESC_BAD_INODE_MAP => "Corrupt group descriptor: bad block for inode bitmap",
         EXT2_ET_GDESC_BAD_INODE_TABLE => "Corrupt group descriptor: bad block for inode table",
         EXT2_ET_UNEXPECTED_BLOCK_SIZE => "Attempt to read block from filesystem resulted in short read",
+        EXT2_ET_BAD_IND_BLOCK => "Illegal indirect block found",
+        EXT2_ET_BAD_DIND_BLOCK => "Illegal doubly indirect block found",
+        EXT2_ET_BAD_TIND_BLOCK => "Illegal triply indirect block found",
+        EXT2_ET_INLINE_DATA_CANT_ITERATE => "Cannot iterate data blocks of an inode containing inline data",
         28 => "Could not allocate block in ext2 filesystem",
         30 => "Attempt to write to filesystem opened read-only",
         5 => "Input/output error",
@@ -1904,6 +1913,8 @@ pub enum PromptKind {
     ClearFlag,
     ClearHtree,
     Unlink,
+    Clone,
+    Delete,
     Null,
 }
 
@@ -1927,6 +1938,8 @@ impl PromptKind {
             Self::ClearFlag => "Clear flag",
             Self::ClearHtree => "Clear HTree index",
             Self::Unlink => "Unlink",
+            Self::Clone => "Clone multiply-claimed blocks",
+            Self::Delete => "Delete file",
             Self::Null => "",
         }
     }
@@ -1950,6 +1963,8 @@ impl PromptKind {
             Self::ClearFlag => "CLEARED",
             Self::ClearHtree => "HTREE INDEX CLEARED",
             Self::Unlink => "UNLINKED",
+            Self::Clone => "CLONED",
+            Self::Delete => "DELETED",
             Self::Null => "",
         }
     }
@@ -2529,12 +2544,27 @@ impl ExtentNode {
         inode: &mut Inode,
         goal: u64,
     ) -> Result<(), i32> {
+        self.split_root_if_full_with_alloc(fs, inode, goal, &mut |f, g| {
+            f.alloc_block_from_goal(g, true)
+        })
+    }
+
+    fn split_root_if_full_with_alloc<F>(
+        &mut self,
+        fs: &mut Ext2Fs<'_>,
+        inode: &mut Inode,
+        goal: u64,
+        alloc: &mut F,
+    ) -> Result<(), i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, u64) -> Result<u64, i32>,
+    {
         if self.blk.is_some() || self.len() < self.max_entries {
             return Ok(());
         }
         let bsize = fs.block_size();
         let disk_max = (bsize - 16) / 12;
-        let new_blk = fs.alloc_block_from_goal(goal, true)?;
+        let new_blk = alloc(fs, goal)?;
         let add_sects = fs.sb.cluster_ratio() * ((bsize / 512) as u64);
         inode.blocks_512 += add_sects;
         let old_depth = self.depth;
@@ -2551,6 +2581,34 @@ impl ExtentNode {
         Ok(())
     }
 
+    fn merge_leaf_vec_at(v: &mut Vec<ExtentLeaf>, mut idx: usize) {
+        let can_merge = |a: &ExtentLeaf, b: &ExtentLeaf| -> bool {
+            let uninit = a.is_uninit();
+            if uninit != b.is_uninit() {
+                return false;
+            }
+            let alen = a.actual_len();
+            let blen = b.actual_len();
+            let max_len = if uninit { 32767 } else { 32768 };
+            a.ee_block + alen == b.ee_block
+                && a.ee_start + (alen as u64) == b.ee_start
+                && alen + blen <= max_len
+        };
+        if idx > 0 && idx < v.len() && can_merge(&v[idx - 1], &v[idx]) {
+            let flag = if v[idx - 1].is_uninit() { 0x8000 } else { 0 };
+            let tot = v[idx - 1].actual_len() + v[idx].actual_len();
+            v[idx - 1].ee_len = (tot as u16) | flag;
+            v.remove(idx);
+            idx -= 1;
+        }
+        if idx + 1 < v.len() && can_merge(&v[idx], &v[idx + 1]) {
+            let flag = if v[idx].is_uninit() { 0x8000 } else { 0 };
+            let tot = v[idx].actual_len() + v[idx + 1].actual_len();
+            v[idx].ee_len = (tot as u16) | flag;
+            v.remove(idx + 1);
+        }
+    }
+
     fn insert_leaf(
         &mut self,
         fs: &mut Ext2Fs<'_>,
@@ -2558,22 +2616,74 @@ impl ExtentNode {
         inode: &mut Inode,
         leaf: ExtentLeaf,
     ) -> Result<(), i32> {
+        self.insert_leaf_with_alloc(fs, ino, inode, leaf, false, &mut |f, g| {
+            f.alloc_block_from_goal(g, true)
+        })
+    }
+
+    fn insert_leaf_with_alloc<F>(
+        &mut self,
+        fs: &mut Ext2Fs<'_>,
+        ino: u32,
+        inode: &mut Inode,
+        leaf: ExtentLeaf,
+        merge: bool,
+        alloc: &mut F,
+    ) -> Result<(), i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, u64) -> Result<u64, i32>,
+    {
         if self.blk.is_none() && self.depth == 0 && self.len() >= self.max_entries {
+            if merge {
+                let mut merged_into_root = false;
+                if let ExtPayload::Leaf(ref mut v) = self.payload {
+                    let pos = v.partition_point(|e| e.ee_block < leaf.ee_block);
+                    let prev_ok = pos > 0 && {
+                        let p = &v[pos - 1];
+                        p.is_uninit() == leaf.is_uninit()
+                            && p.ee_block + p.actual_len() == leaf.ee_block
+                            && p.ee_start + (p.actual_len() as u64) == leaf.ee_start
+                            && p.actual_len() + leaf.actual_len()
+                                <= if p.is_uninit() { 32767 } else { 32768 }
+                    };
+                    let next_ok = pos < v.len() && {
+                        let n = &v[pos];
+                        n.is_uninit() == leaf.is_uninit()
+                            && leaf.ee_block + leaf.actual_len() == n.ee_block
+                            && leaf.ee_start + (leaf.actual_len() as u64) == n.ee_start
+                            && leaf.actual_len() + n.actual_len()
+                                <= if n.is_uninit() { 32767 } else { 32768 }
+                    };
+                    if prev_ok || next_ok {
+                        v.insert(pos, leaf);
+                        Self::merge_leaf_vec_at(v, pos);
+                        merged_into_root = true;
+                    }
+                }
+                if merged_into_root {
+                    return Ok(());
+                }
+            }
             let split_goal = self.node_split_goal(fs, ino, inode);
-            self.split_root_if_full(fs, inode, split_goal)?;
+            self.split_root_if_full_with_alloc(fs, inode, split_goal, alloc)?;
         }
-        self.insert_leaf_rec(fs, ino, inode, leaf, true)?;
+        self.insert_leaf_rec_with_alloc(fs, ino, inode, leaf, true, merge, alloc)?;
         Ok(())
     }
 
-    fn insert_leaf_rec(
+    fn insert_leaf_rec_with_alloc<F>(
         &mut self,
         fs: &mut Ext2Fs<'_>,
         ino: u32,
         inode: &mut Inode,
         leaf: ExtentLeaf,
         at_right_edge: bool,
-    ) -> Result<Option<(u32, u64, ExtentNode)>, i32> {
+        merge: bool,
+        alloc: &mut F,
+    ) -> Result<Option<(u32, u64, ExtentNode)>, i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, u64) -> Result<u64, i32>,
+    {
         let bsize = fs.block_size();
         let disk_max = (bsize - 16) / 12;
         let add_sects = fs.sb.cluster_ratio() * ((bsize / 512) as u64);
@@ -2586,6 +2696,9 @@ impl ExtentNode {
             ExtPayload::Leaf(v) => {
                 let pos = v.partition_point(|e| e.ee_block < leaf.ee_block);
                 v.insert(pos, leaf);
+                if merge {
+                    Self::merge_leaf_vec_at(v, pos);
+                }
                 if self.blk.is_some() && v.len() > self.max_entries {
                     let tocopy = if at_right_edge && pos == v.len() - 1 {
                         2.min(v.len() - 1)
@@ -2596,7 +2709,7 @@ impl ExtentNode {
                     let right_v = v.split_off(split_at);
                     let r_lblk = right_v[0].ee_block;
                     let g = pre_goal.unwrap_or_else(|| fs.find_inode_goal(ino, inode, 0));
-                    let new_blk = fs.alloc_block_from_goal(g, true)?;
+                    let new_blk = alloc(fs, g)?;
                     inode.blocks_512 += add_sects;
                     let right_node = ExtentNode {
                         blk: Some(new_blk),
@@ -2611,7 +2724,7 @@ impl ExtentNode {
             ExtPayload::Index(v) => {
                 if v.is_empty() {
                     let g = fs.find_inode_goal(ino, inode, 0);
-                    let new_blk = fs.alloc_block_from_goal(g, true)?;
+                    let new_blk = alloc(fs, g)?;
                     inode.blocks_512 += add_sects;
                     let child = ExtentNode {
                         blk: Some(new_blk),
@@ -2633,14 +2746,14 @@ impl ExtentNode {
                 let child_at_right = at_right_edge && idx == v.len() - 1;
                 let res = v[idx]
                     .2
-                    .insert_leaf_rec(fs, ino, inode, leaf, child_at_right)?;
+                    .insert_leaf_rec_with_alloc(fs, ino, inode, leaf, child_at_right, merge, alloc)?;
                 if let Some(k) = v[idx].2.first_lblk() {
                     v[idx].0 = k;
                 }
                 if let Some((rk, rb, rn)) = res {
                     if self.blk.is_none() && v.len() >= self.max_entries {
                         let split_goal = pre_goal.unwrap_or_else(|| fs.find_inode_goal(ino, inode, 0));
-                        self.split_root_if_full(fs, inode, split_goal)?;
+                        self.split_root_if_full_with_alloc(fs, inode, split_goal, alloc)?;
                         if let ExtPayload::Index(ref mut root_v) = self.payload {
                             if let ExtPayload::Index(ref mut child_v) = root_v[0].2.payload {
                                 child_v.insert(idx + 1, (rk, rb, rn));
@@ -2658,7 +2771,7 @@ impl ExtentNode {
                         let right_v = v.split_off(split_at);
                         let r_lblk = right_v[0].0;
                         let g = pre_goal.unwrap_or_else(|| fs.find_inode_goal(ino, inode, 0));
-                        let new_blk = fs.alloc_block_from_goal(g, true)?;
+                        let new_blk = alloc(fs, g)?;
                         inode.blocks_512 += add_sects;
                         let right_node = ExtentNode {
                             blk: Some(new_blk),
@@ -2675,17 +2788,24 @@ impl ExtentNode {
     }
 
     fn replace_leaf_by_lblk(&mut self, orig_lblk: u32, updated: ExtentLeaf) -> bool {
+        self.replace_leaf_by_lblk_opt(orig_lblk, updated, false)
+    }
+
+    fn replace_leaf_by_lblk_opt(&mut self, orig_lblk: u32, updated: ExtentLeaf, merge: bool) -> bool {
         match &mut self.payload {
             ExtPayload::Leaf(v) => {
-                if let Some(ex) = v.iter_mut().find(|e| e.ee_block == orig_lblk) {
-                    *ex = updated;
+                if let Some(pos) = v.iter().position(|e| e.ee_block == orig_lblk) {
+                    v[pos] = updated;
+                    if merge {
+                        Self::merge_leaf_vec_at(v, pos);
+                    }
                     return true;
                 }
                 false
             }
             ExtPayload::Index(v) => {
                 for (k, _, c) in v.iter_mut() {
-                    if c.replace_leaf_by_lblk(orig_lblk, updated) {
+                    if c.replace_leaf_by_lblk_opt(orig_lblk, updated, merge) {
                         if let Some(nk) = c.first_lblk() {
                             *k = nk;
                         }
@@ -5454,15 +5574,18 @@ impl<'a> Ext2Fs<'a> {
         }
         let cmask = cr - 1;
         let lblk_base = lblk & !cmask;
-        let lblk_end = lblk_base + cmask;
-        for ex in exts {
-            let ex_start = ex.ee_block as u64;
-            let ex_end = ex_start + ex.actual_len() as u64 - 1;
-            if ex_end >= lblk_base && ex_start <= lblk_end {
-                let sample_lblk = ex_start.max(lblk_base);
-                let sample_pblk = ex.ee_start + (sample_lblk - ex_start);
-                let p_base = sample_pblk & !cmask;
-                return p_base + (lblk & cmask);
+        for i in 0..cr {
+            let probe = lblk_base + i;
+            if probe == lblk {
+                continue;
+            }
+            for ex in exts {
+                let ex_start = ex.ee_block as u64;
+                let ex_end = ex_start + ex.actual_len() as u64;
+                if probe >= ex_start && probe < ex_end {
+                    let pblock = ex.ee_start + (probe - ex_start);
+                    return pblock.saturating_sub(i) + (lblk - lblk_base);
+                }
             }
         }
         0
@@ -5475,7 +5598,7 @@ impl<'a> Ext2Fs<'a> {
     }
 
     fn map_cluster_block(&mut self, inode: &Inode, lblk: u64) -> Result<u64, i32> {
-        if self.sb.cluster_ratio() <= 1 {
+        if self.sb.cluster_ratio() <= 1 || !inode.uses_extents() {
             return Ok(0);
         }
         let (exts, _) = self.collect_inode_blocks(inode)?;
@@ -13073,6 +13196,7 @@ pub struct FsckOpts {
     pub prog_name: Vec<u8>,
     pub mmp_cmp: Option<Vec<u8>>,
     pub ea_ver: u8,
+    pub unshare_blocks: bool,
 }
 
 pub fn fmt_unix_time(ts: u32) -> alloc::string::String {
@@ -15409,6 +15533,210 @@ fn check_valid_symlink(fs: &mut Ext2Fs<'_>, _ino: u32, inode: &Inode) -> bool {
     len < buflen && (len as u64) == inode.size
 }
 
+#[derive(Default)]
+struct Pass1DupState {
+    block_dup_map: BTreeSet<u64>,
+    block_metadata_map: BTreeSet<u64>,
+    restart_later: bool,
+}
+
+fn check_if_fs_cluster(meta_map: &BTreeSet<u64>, cr_bits: u32, cluster: u64) -> bool {
+    let base = cluster << cr_bits;
+    let cr = 1u64 << cr_bits;
+    for i in 0..cr {
+        if meta_map.contains(&(base + i)) {
+            return true;
+        }
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
+fn test_dup_blk(
+    prompt: &FsckPrompt,
+    sys: &mut dyn Sys,
+    log: &mut Vec<u8>,
+    block_dup_map: &BTreeSet<u64>,
+    fdb: u64,
+    blocks_count: u64,
+    cr_bits: u32,
+    blk: u64,
+) -> bool {
+    let c = blk >> cr_bits;
+    let min_c = fdb >> cr_bits;
+    let max_c = blocks_count.saturating_sub(1) >> cr_bits;
+    if c < min_c || c > max_c {
+        prompt.emit_err(
+            sys,
+            log,
+            format!(
+                "Illegal block number passed to ext2fs_test_block_bitmap #{c} for multiply claimed block map\n"
+            )
+            .as_bytes(),
+        );
+        return false;
+    }
+    block_dup_map.contains(&c)
+}
+
+fn mark_block_used_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &FsckPrompt,
+    log: &mut Vec<u8>,
+    opts: &FsckOpts,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
+    blk: u64,
+) {
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let c = blk >> cr_bits;
+    let min_c = fdb >> cr_bits;
+    let max_c = blocks_count.saturating_sub(1) >> cr_bits;
+    if blk < fdb || blk >= blocks_count || c < min_c || c > max_c {
+        prompt.emit_err(
+            fs.sys,
+            log,
+            format!(
+                "Illegal block number passed to ext2fs_test_block_bitmap #{c} for in-use block map\n"
+            )
+            .as_bytes(),
+        );
+        prompt.emit_err(
+            fs.sys,
+            log,
+            format!(
+                "Illegal block number passed to ext2fs_mark_block_bitmap #{c} for in-use block map\n"
+            )
+            .as_bytes(),
+        );
+        return;
+    }
+    let cg = ((blk - fdb) / bpg) as usize;
+    let idx = (((blk - fdb) % bpg) >> cr_bits) as usize;
+    if test_seen_blk(seen_blocks, fs, cg, idx) {
+        if fs.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS) && !opts.unshare_blocks {
+            return;
+        }
+        dup_state.block_dup_map.insert(c);
+    } else {
+        mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn mark_blocks_used_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &FsckPrompt,
+    log: &mut Vec<u8>,
+    opts: &FsckOpts,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
+    blk: u64,
+    num: u64,
+) {
+    if num == 0 {
+        return;
+    }
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let cr = 1u64 << cr_bits;
+    let start_c = blk >> cr_bits;
+    let end_c = blk.saturating_add(num).saturating_add(cr - 1) >> cr_bits;
+    let num_c = end_c.saturating_sub(start_c);
+    let min_c = fdb >> cr_bits;
+    let max_c = blocks_count.saturating_sub(1) >> cr_bits;
+    if blk < fdb
+        || start_c < min_c
+        || start_c > max_c
+        || start_c.saturating_add(num_c.saturating_sub(1)) > max_c
+    {
+        prompt.emit_err(
+            fs.sys,
+            log,
+            format!(
+                "Illegal block number passed to ext2fs_test_block_bitmap #{start_c} for in-use block map\n"
+            )
+            .as_bytes(),
+        );
+        prompt.emit_err(
+            fs.sys,
+            log,
+            format!(
+                "Illegal block number passed to ext2fs_mark_block_bitmap #{start_c} for in-use block map\n"
+            )
+            .as_bytes(),
+        );
+        return;
+    }
+    let mut all_clear = true;
+    let mut rem_c = num_c;
+    let mut cur = (start_c << cr_bits).max(fdb);
+    while rem_c > 0 {
+        let cg = ((cur - fdb) / bpg) as usize;
+        let cs = (((cur - fdb) % bpg) >> cr_bits) as usize;
+        let g_cl_rem = (((bpg - ((cur - fdb) % bpg)) + cr - 1) >> cr_bits).max(1);
+        let take_c = rem_c.min(g_cl_rem) as usize;
+        if cg >= seen_blocks.len() || !test_seen_blk_range_clear(seen_blocks, fs, cg, cs, cs + take_c)
+        {
+            all_clear = false;
+            break;
+        }
+        cur += (take_c as u64) << cr_bits;
+        rem_c -= take_c as u64;
+    }
+    if all_clear {
+        let mut rem_c = num_c;
+        let mut cur = (start_c << cr_bits).max(fdb);
+        while rem_c > 0 {
+            let cg = ((cur - fdb) / bpg) as usize;
+            let cs = (((cur - fdb) % bpg) >> cr_bits) as usize;
+            let g_cl_rem = (((bpg - ((cur - fdb) % bpg)) + cr - 1) >> cr_bits).max(1);
+            let take_c = rem_c.min(g_cl_rem) as usize;
+            if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
+                let _ = set_bit_range_count_new(bm, cs, cs + take_c);
+            }
+            cur += (take_c as u64) << cr_bits;
+            rem_c -= take_c as u64;
+        }
+    } else {
+        let mut off = 0u64;
+        while off < num {
+            mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk + off);
+            off += cr;
+        }
+    }
+}
+
+fn has_unaligned_cluster_map(
+    cr_bits: u32,
+    last_pblk: u64,
+    last_lblk: i64,
+    pblk: u64,
+    lblk: u64,
+) -> bool {
+    if cr_bits == 0 {
+        return false;
+    }
+    let cmask = (1u64 << cr_bits) - 1;
+    if (lblk & cmask) != (pblk & cmask) {
+        return true;
+    }
+    if last_pblk != 0
+        && (lblk & cmask) != 0
+        && last_lblk >= 0
+        && (lblk >> cr_bits) == ((last_lblk as u64) >> cr_bits)
+        && (pblk >> cr_bits) != (last_pblk >> cr_bits)
+    {
+        return true;
+    }
+    false
+}
+
 struct Pass1ExtentState {
     counts: Vec<usize>,
     maxes: Vec<usize>,
@@ -15419,7 +15747,8 @@ struct Pass1ExtentState {
     inode_modified: bool,
     pctx_ext: (u64, u64, u64),
     is_frag: bool,
-    prev_pblk: Option<u64>,
+    prev_pblk: u64,
+    num_clusters: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -15431,6 +15760,8 @@ fn scan_extent_node_pass1(
     problems_fixed: &mut bool,
     was_changed: &mut bool,
     opts: &FsckOpts,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
     ino: u32,
     inode: &mut Inode,
     inode_dirty: &mut bool,
@@ -15445,13 +15776,15 @@ fn scan_extent_node_pass1(
     node_end_blk: u64,
     eof_lblk: u64,
     force_rebuild: bool,
+    try_repairs: bool,
     state: &mut Pass1ExtentState,
     dblist: &mut Vec<DbEntry>,
 ) -> Result<(), i32> {
     let bsize = fs.block_size();
     let fdb = fs.sb.first_data_block() as u64;
     let blocks_count = fs.sb.blocks_count();
-    let cr = fs.sb.cluster_ratio();
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let cr = 1u64 << cr_bits;
     let spb = (bsize / 512) as u64;
     let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
     let toobig_limit = 1u64 << (21usize.saturating_sub(fs.sb.log_block_size() as usize));
@@ -15564,30 +15897,39 @@ fn scan_extent_node_pass1(
         }
 
         if let Some((msg, kind, preen_ok, latch)) = problem {
-            let ans = prompt.fix_problem(
-                fs.sys,
-                log,
-                &msg,
-                Some(kind),
-                preen_ok,
-                false,
-                false,
-                latch,
-                fs_valid,
-                problems_fixed,
-            );
-            if ans && !prompt.opt_no {
-                delete_entry(buf, &mut entries, i);
-                node_dirty = true;
-                failed_csum = false;
+            if try_repairs {
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &msg,
+                    Some(kind),
+                    preen_ok,
+                    false,
+                    false,
+                    latch,
+                    fs_valid,
+                    problems_fixed,
+                );
+                if ans {
+                    if opts.invalid_bitmaps_pre {
+                        dup_state.restart_later = true;
+                        i += 1;
+                        continue;
+                    }
+                    if !prompt.opt_no {
+                        delete_entry(buf, &mut entries, i);
+                        node_dirty = true;
+                        failed_csum = false;
+                        continue;
+                    }
+                }
+                i += 1;
                 continue;
             }
-            i += 1;
-            continue;
         }
 
         if is_leaf {
-            if is_dir && is_uninit {
+            if try_repairs && is_dir && is_uninit {
                 let ans = prompt.fix_problem(
                     fs.sys,
                     log,
@@ -15607,7 +15949,7 @@ fn scan_extent_node_pass1(
                     failed_csum = false;
                 }
             }
-            if is_dir && (state.last_block + 1) < (e_lblk as i64) {
+            if try_repairs && is_dir && (state.last_block + 1) < (e_lblk as i64) {
                 let mut new_lblk = (state.last_block + 1) as u64;
                 if cr > 1 {
                     new_lblk = ((new_lblk + cr - 1) & !(cr - 1)) | (e_pblk & (cr - 1));
@@ -15634,6 +15976,9 @@ fn scan_extent_node_pass1(
                     failed_csum = false;
                 }
             }
+            if state.prev_pblk != 0 && state.prev_pblk + 1 != e_pblk {
+                state.is_frag = true;
+            }
             if is_dir {
                 while {
                     state.last_db_block += 1;
@@ -15656,13 +16001,46 @@ fn scan_extent_node_pass1(
                     state.last_db_block = (e_lblk + e_len - 1) as i64;
                 }
             }
-            if let Some(pp) = state.prev_pblk {
-                if pp + 1 != e_pblk {
-                    state.is_frag = true;
+            if has_unaligned_cluster_map(cr_bits, state.prev_pblk, state.last_block, e_pblk, e_lblk) {
+                for k in 0..e_len {
+                    let lb = e_lblk + k;
+                    let pb = e_pblk + k;
+                    prompt.emit(
+                        fs.sys,
+                        log,
+                        format!(
+                            "Inode {ino} logical block {lb} (physical block {pb}) violates cluster allocation rules.\nWill fix in pass 1B.\n"
+                        )
+                        .as_bytes(),
+                    );
+                    mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, pb);
+                    mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, pb);
                 }
             }
+            let mark_start = if cr_bits > 0
+                && state.prev_pblk != 0
+                && (e_pblk >> cr_bits) == (state.prev_pblk >> cr_bits)
+            {
+                ((e_pblk >> cr_bits) + 1) << cr_bits
+            } else {
+                (e_pblk >> cr_bits) << cr_bits
+            };
+            if mark_start < e_pblk.saturating_add(e_len) {
+                let rem = e_pblk + e_len - mark_start;
+                mark_blocks_used_pass1(
+                    fs,
+                    prompt,
+                    log,
+                    opts,
+                    seen_blocks,
+                    dup_state,
+                    mark_start,
+                    rem,
+                );
+                state.num_clusters += rem.div_ceil(cr);
+            }
             if e_len > 0 {
-                state.prev_pblk = Some(e_pblk + e_len - 1);
+                state.prev_pblk = e_pblk + e_len - 1;
             }
             state.last_block = last_lblk as i64;
             start_block = last_lblk;
@@ -15671,6 +16049,22 @@ fn scan_extent_node_pass1(
             }
             i += 1;
         } else {
+            let mut next_try_repairs = try_repairs;
+            if ino != EXT2_RESIZE_INO
+                && e_pblk < blocks_count
+                && dup_state.block_metadata_map.contains(&e_pblk)
+            {
+                next_try_repairs = false;
+                prompt.emit(
+                    fs.sys,
+                    log,
+                    format!("Inode {ino} block {e_pblk} conflicts with critical metadata, skipping block checks.\n")
+                        .as_bytes(),
+                );
+                if !prompt.opt_no {
+                    dup_state.restart_later = true;
+                }
+            }
             let mut cbuf = vec![0u8; bsize];
             let read_ok = fs.read_block(e_pblk, &mut cbuf).is_ok();
             let hdr_ok = if read_ok {
@@ -15688,6 +16082,9 @@ fn scan_extent_node_pass1(
                 false
             };
             if !hdr_ok {
+                if !next_try_repairs {
+                    return Ok(());
+                }
                 let ans = prompt.fix_problem(
                     fs.sys,
                     log,
@@ -15710,7 +16107,7 @@ fn scan_extent_node_pass1(
                 continue;
             }
             let c_first_lblk = r32(&cbuf, 12) as u64;
-            if c_first_lblk != e_lblk {
+            if next_try_repairs && c_first_lblk != e_lblk {
                 let ans = prompt.fix_problem(
                     fs.sys,
                     log,
@@ -15739,6 +16136,8 @@ fn scan_extent_node_pass1(
                 problems_fixed,
                 was_changed,
                 opts,
+                seen_blocks,
+                dup_state,
                 ino,
                 inode,
                 inode_dirty,
@@ -15753,11 +16152,12 @@ fn scan_extent_node_pass1(
                 child_end_blk,
                 eof_lblk,
                 force_rebuild,
+                next_try_repairs,
                 state,
                 dblist,
             )?;
             let rem_child = r16(&cbuf, 2) as usize;
-            if rem_child == 0 && !prompt.opt_no {
+            if next_try_repairs && rem_child == 0 && !prompt.opt_no {
                 if !opts.invalid_bitmaps_pre {
                     let _ = fs.free_block(e_pblk);
                 }
@@ -15769,11 +16169,13 @@ fn scan_extent_node_pass1(
                 continue;
             }
             let post_first = r32(&cbuf, 12);
-            if post_first as u64 != e_lblk && !prompt.opt_no {
+            if next_try_repairs && post_first as u64 != e_lblk && !prompt.opt_no {
                 w32(buf, off, post_first);
                 node_dirty = true;
                 failed_csum = false;
             }
+            mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, e_pblk);
+            state.num_clusters += 1;
             i += 1;
         }
     }
@@ -15787,7 +16189,7 @@ fn scan_extent_node_pass1(
         }
     }
 
-    if !buf_is_root && entries > 0 && failed_csum {
+    if try_repairs && !buf_is_root && entries > 0 && failed_csum {
         let (lp, ll, llen) = state.pctx_ext;
         let ans = prompt.fix_problem(
             fs.sys,
@@ -15806,7 +16208,7 @@ fn scan_extent_node_pass1(
         }
     }
 
-    if node_dirty && !prompt.opt_no {
+    if node_dirty && !prompt.opt_no && (buf_is_root || try_repairs) {
         if buf_is_root {
             let mut root_arr = [0u8; 60];
             let n = buf.len().min(60);
@@ -15924,6 +16326,43 @@ fn clear_seen_blk(
             clear_bit(bm, idx);
         }
     }
+}
+
+fn alloc_blk_from_seen(
+    seen: &mut [Option<Vec<u8>>],
+    fs: &mut Ext2Fs<'_>,
+    goal_start: u64,
+) -> Option<u64> {
+    let ng = fs.groups.len();
+    if ng == 0 {
+        return None;
+    }
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let start_g = if goal_start >= fdb && goal_start < blocks_count {
+        ((goal_start - fdb) / bpg) as usize
+    } else {
+        0
+    };
+    for off_g in 0..ng {
+        let g = (start_g + off_g) % ng;
+        let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+        let start_c = if off_g == 0 && goal_start >= fs.group_first_block(g) {
+            ((goal_start - fs.group_first_block(g)) >> cr_bits) as usize
+        } else {
+            0
+        };
+        for c in start_c..g_cl {
+            if !test_seen_blk(seen, fs, g, c) {
+                let b = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
+                mark_seen_blk(seen, fs, fdb, blocks_count, bpg, cr_bits, b);
+                return Some(b);
+            }
+        }
+    }
+    None
 }
 
 fn e2fsck_read_bb_inode_list(
@@ -16160,6 +16599,1458 @@ fn finish_inode_loop(
         fs.write_inode_raw(ino, &fixed_raw)?;
         *was_changed = true;
     }
+    Ok(())
+}
+
+fn alloc_stats_sub_one_cluster(fs: &mut Ext2Fs<'_>, b: u64) {
+    let cr = fs.sb.cluster_ratio();
+    let is_64 = fs.sb.has_incompat(INCOMPAT_64BIT);
+    if let Some(dg) = fs.group_of_block(b) {
+        let cur = fs.groups[dg].free_blocks_count;
+        fs.groups[dg].free_blocks_count = if is_64 {
+            cur.wrapping_sub(1)
+        } else {
+            (cur as u16).wrapping_sub(1) as u32
+        };
+        fs.groups[dg].flags &= !BG_BLOCK_UNINIT;
+    }
+    let tf = if is_64 {
+        fs.sb.free_blocks_count().wrapping_sub(cr)
+    } else {
+        (fs.sb.free_blocks_count() as u32).wrapping_sub(cr as u32) as u64
+    };
+    fs.sb.set_free_blocks_count(tf);
+    fs.dirty_gdt = true;
+    fs.dirty_sb = true;
+}
+
+fn alloc_ext_meta_from_seen(
+    fs: &mut Ext2Fs<'_>,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    goal: u64,
+) -> Result<u64, i32> {
+    let b = alloc_blk_from_seen(seen_blocks, fs, goal).ok_or(28)?;
+    let _ = fs.set_block_bitmap_only(b, true);
+    alloc_stats_sub_one_cluster(fs, b);
+    let _ = fs.zero_block(b);
+    Ok(b)
+}
+
+fn extent_remap_single_block(
+    fs: &mut Ext2Fs<'_>,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    ino: u32,
+    inode: &mut Inode,
+    lblk: u64,
+    new_pblk: u64,
+    uninit: bool,
+) -> Result<(), i32> {
+    let mut tree = ExtentNode::load(fs, inode)?;
+    let lblk32 = lblk as u32;
+    let mut leaves = Vec::new();
+    tree.collect_leaves(&mut leaves);
+    let covering = leaves
+        .iter()
+        .find(|ex| lblk32 >= ex.ee_block && lblk32 < ex.ee_block + ex.actual_len())
+        .copied();
+    let new_ex = ExtentLeaf {
+        ee_block: lblk32,
+        ee_len: if uninit { 0x8001 } else { 1 },
+        ee_start: new_pblk,
+    };
+    let mut alloc = |f: &mut Ext2Fs<'_>, goal: u64| alloc_ext_meta_from_seen(f, seen_blocks, goal);
+    if let Some(ex) = covering {
+        let len = ex.actual_len();
+        let flag = if ex.is_uninit() { 0x8000 } else { 0 };
+        if len == 1 {
+            tree.replace_leaf_by_lblk_opt(ex.ee_block, new_ex, true);
+        } else if lblk32 == ex.ee_block {
+            let right = ExtentLeaf {
+                ee_block: ex.ee_block + 1,
+                ee_len: ((len - 1) as u16) | flag,
+                ee_start: ex.ee_start + 1,
+            };
+            tree.replace_leaf_by_lblk(ex.ee_block, right);
+            tree.insert_leaf_with_alloc(fs, ino, inode, new_ex, true, &mut alloc)?;
+        } else if lblk32 == ex.ee_block + len - 1 {
+            let left = ExtentLeaf {
+                ee_block: ex.ee_block,
+                ee_len: ((len - 1) as u16) | flag,
+                ee_start: ex.ee_start,
+            };
+            tree.replace_leaf_by_lblk(ex.ee_block, left);
+            tree.insert_leaf_with_alloc(fs, ino, inode, new_ex, true, &mut alloc)?;
+        } else {
+            let left_len = lblk32 - ex.ee_block;
+            let right_len = len - left_len - 1;
+            let left = ExtentLeaf {
+                ee_block: ex.ee_block,
+                ee_len: (left_len as u16) | flag,
+                ee_start: ex.ee_start,
+            };
+            let right = ExtentLeaf {
+                ee_block: lblk32 + 1,
+                ee_len: (right_len as u16) | flag,
+                ee_start: ex.ee_start + left_len as u64 + 1,
+            };
+            tree.replace_leaf_by_lblk(ex.ee_block, left);
+            tree.insert_leaf_with_alloc(fs, ino, inode, new_ex, true, &mut alloc)?;
+            tree.insert_leaf_with_alloc(fs, ino, inode, right, true, &mut alloc)?;
+        }
+    } else {
+        tree.insert_leaf_with_alloc(fs, ino, inode, new_ex, true, &mut alloc)?;
+    }
+    tree.save(fs, ino, inode)?;
+    fs.write_inode(ino, inode)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IterAct {
+    Continue,
+    Changed,
+    Abort,
+}
+
+fn ext_node_max_lblk(node: &ExtentNode) -> Option<u64> {
+    match &node.payload {
+        ExtPayload::Leaf(v) => v.last().map(|ex| ex.ee_block as u64 + ex.actual_len() as u64 - 1),
+        ExtPayload::Index(v) => {
+            for (_, _, c) in v.iter().rev() {
+                if let Some(m) = ext_node_max_lblk(c) {
+                    return Some(m);
+                }
+            }
+            None
+        }
+    }
+}
+
+enum ExtStep1b {
+    Index {
+        depth: usize,
+        parent_blk: Option<u64>,
+        entry_idx: usize,
+        key: u32,
+        pblk: u64,
+    },
+    Leaf {
+        lblk: u32,
+        pblk: u64,
+        len: u32,
+        uninit: bool,
+    },
+}
+
+fn find_next_ext_step(
+    node: &ExtentNode,
+    cursor_lblk: u64,
+    visited_idx: &BTreeSet<(usize, u32)>,
+) -> Option<ExtStep1b> {
+    match &node.payload {
+        ExtPayload::Leaf(v) => {
+            for ex in v {
+                let start = ex.ee_block as u64;
+                let end = start + ex.actual_len() as u64;
+                if end > cursor_lblk {
+                    let off = cursor_lblk.saturating_sub(start);
+                    return Some(ExtStep1b::Leaf {
+                        lblk: (start + off) as u32,
+                        pblk: ex.ee_start + off,
+                        len: (end - (start + off)) as u32,
+                        uninit: ex.is_uninit(),
+                    });
+                }
+            }
+            None
+        }
+        ExtPayload::Index(v) => {
+            let d = node.depth as usize;
+            for (i, &(key, child_blk, ref child)) in v.iter().enumerate() {
+                let Some(max_l) = ext_node_max_lblk(child) else {
+                    if !visited_idx.contains(&(d, key)) && (key as u64) >= cursor_lblk {
+                        return Some(ExtStep1b::Index {
+                            depth: d,
+                            parent_blk: node.blk,
+                            entry_idx: i,
+                            key,
+                            pblk: child_blk,
+                        });
+                    }
+                    continue;
+                };
+                if max_l < cursor_lblk {
+                    continue;
+                }
+                if !visited_idx.contains(&(d, key)) {
+                    return Some(ExtStep1b::Index {
+                        depth: d,
+                        parent_blk: node.blk,
+                        entry_idx: i,
+                        key,
+                        pblk: child_blk,
+                    });
+                }
+                if let Some(step) = find_next_ext_step(child, cursor_lblk, visited_idx) {
+                    return Some(step);
+                }
+            }
+            None
+        }
+    }
+}
+
+fn iterate_inode_blocks_1b<F>(
+    fs: &mut Ext2Fs<'_>,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    ino: u32,
+    inode: &mut Inode,
+    read_only: bool,
+    mut cb: F,
+) -> Result<(), i32>
+where
+    F: FnMut(&mut Ext2Fs<'_>, &mut [Option<Vec<u8>>], &Inode, &mut u64, i64) -> IterAct,
+{
+    if fs.sb.has_incompat(INCOMPAT_INLINE_DATA) && (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+        return Err(EXT2_ET_INLINE_DATA_CANT_ITERATE);
+    }
+    let bsize = fs.block_size();
+    let ptrs = bsize / 4;
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+
+    if fs.sb.has_incompat(INCOMPAT_EXTENTS) && (inode.flags & EXT4_EXTENTS_FL) != 0 {
+        let mut cursor_lblk = 0u64;
+        let mut visited_idx: BTreeSet<(usize, u32)> = BTreeSet::new();
+        let mut tree = ExtentNode::load(fs, inode)?;
+        'ext_loop: loop {
+            let Some(step) = find_next_ext_step(&tree, cursor_lblk, &visited_idx) else {
+                break;
+            };
+            match step {
+                ExtStep1b::Index {
+                    depth,
+                    parent_blk,
+                    entry_idx,
+                    key,
+                    mut pblk,
+                } => {
+                    visited_idx.insert((depth, key));
+                    let act = cb(fs, seen_blocks, inode, &mut pblk, -1);
+                    if act == IterAct::Changed && !read_only {
+                        if let Some(pb) = parent_blk {
+                            let mut buf = vec![0u8; bsize];
+                            fs.read_block(pb, &mut buf)?;
+                            let off = 12 + entry_idx * 12;
+                            w32(&mut buf, off + 4, pblk as u32);
+                            w16(&mut buf, off + 8, (pblk >> 32) as u16);
+                            fs.update_extent_block_csum(&mut buf, ino, inode.generation);
+                            fs.write_block(pb, &buf)?;
+                        } else {
+                            let mut root = inode.inline_bytes();
+                            let off = 12 + entry_idx * 12;
+                            w32(&mut root, off + 4, pblk as u32);
+                            w16(&mut root, off + 8, (pblk >> 32) as u16);
+                            inode.set_inline_bytes(&root);
+                            fs.write_inode(ino, inode)?;
+                        }
+                        tree = ExtentNode::load(fs, inode)?;
+                    }
+                    if act == IterAct::Abort {
+                        break 'ext_loop;
+                    }
+                }
+                ExtStep1b::Leaf {
+                    lblk,
+                    mut pblk,
+                    len,
+                    uninit,
+                } => {
+                    for j in 0..len {
+                        let cur_lblk = lblk as u64 + j as u64;
+                        let mut cur_pblk = pblk;
+                        pblk += 1;
+                        let act = cb(fs, seen_blocks, inode, &mut cur_pblk, cur_lblk as i64);
+                        cursor_lblk = cur_lblk + 1;
+                        if act == IterAct::Changed && !read_only {
+                            extent_remap_single_block(
+                                fs,
+                                seen_blocks,
+                                ino,
+                                inode,
+                                cur_lblk,
+                                cur_pblk,
+                                uninit,
+                            )?;
+                            if j + 1 < len {
+                                tree = ExtentNode::load(fs, inode)?;
+                            }
+                        }
+                        if act == IterAct::Abort {
+                            break 'ext_loop;
+                        }
+                        if act == IterAct::Changed && !read_only {
+                            // Continue within or reload seamlessly on next iteration
+                            if j + 1 == len {
+                                tree = ExtentNode::load(fs, inode)?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    let mut bcount = 0i64;
+    let mut inode_dirty = false;
+    let mut aborted = false;
+
+    for i in 0..12usize {
+        if inode.block[i] != 0 {
+            let mut blk = inode.block[i] as u64;
+            let act = cb(fs, seen_blocks, inode, &mut blk, bcount);
+            if !read_only && blk as u32 != inode.block[i] {
+                inode.block[i] = blk as u32;
+                inode_dirty = true;
+            }
+            if act == IterAct::Abort {
+                aborted = true;
+                break;
+            }
+        }
+        bcount += 1;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_ind_1b<F>(
+        fs: &mut Ext2Fs<'_>,
+        seen_blocks: &mut [Option<Vec<u8>>],
+        inode: &Inode,
+        ind_slot: &mut u32,
+        bcount: &mut i64,
+        fdb: u64,
+        blocks_count: u64,
+        ptrs: usize,
+        bsize: usize,
+        read_only: bool,
+        inode_dirty: &mut bool,
+        aborted: &mut bool,
+        cb: &mut F,
+    ) -> Result<(), i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, &mut [Option<Vec<u8>>], &Inode, &mut u64, i64) -> IterAct,
+    {
+        let mut blk = *ind_slot as u64;
+        if blk == 0 {
+            *bcount += ptrs as i64;
+            return Ok(());
+        }
+        let act = cb(fs, seen_blocks, inode, &mut blk, -1);
+        if !read_only && blk as u32 != *ind_slot {
+            *ind_slot = blk as u32;
+            *inode_dirty = true;
+        }
+        if act == IterAct::Abort {
+            *aborted = true;
+            return Ok(());
+        }
+        if blk < fdb || blk >= blocks_count {
+            return Err(EXT2_ET_BAD_IND_BLOCK);
+        }
+        let mut buf = vec![0u8; bsize];
+        fs.read_block(blk, &mut buf)?;
+        let mut dirty = false;
+        for i in 0..ptrs {
+            let cur = r32(&buf, i * 4) as u64;
+            if cur != 0 {
+                let mut nb = cur;
+                let a = cb(fs, seen_blocks, inode, &mut nb, *bcount);
+                if !read_only && nb as u32 != cur as u32 {
+                    w32(&mut buf, i * 4, nb as u32);
+                    dirty = true;
+                }
+                if a == IterAct::Abort {
+                    *aborted = true;
+                    break;
+                }
+            }
+            *bcount += 1;
+        }
+        if dirty && !read_only {
+            fs.write_block(blk, &buf)?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_dind_1b<F>(
+        fs: &mut Ext2Fs<'_>,
+        seen_blocks: &mut [Option<Vec<u8>>],
+        inode: &Inode,
+        dind_slot: &mut u32,
+        bcount: &mut i64,
+        fdb: u64,
+        blocks_count: u64,
+        ptrs: usize,
+        bsize: usize,
+        read_only: bool,
+        inode_dirty: &mut bool,
+        aborted: &mut bool,
+        cb: &mut F,
+    ) -> Result<(), i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, &mut [Option<Vec<u8>>], &Inode, &mut u64, i64) -> IterAct,
+    {
+        let mut blk = *dind_slot as u64;
+        if blk == 0 {
+            *bcount += (ptrs * ptrs) as i64;
+            return Ok(());
+        }
+        let act = cb(fs, seen_blocks, inode, &mut blk, -2);
+        if !read_only && blk as u32 != *dind_slot {
+            *dind_slot = blk as u32;
+            *inode_dirty = true;
+        }
+        if act == IterAct::Abort {
+            *aborted = true;
+            return Ok(());
+        }
+        if blk < fdb || blk >= blocks_count {
+            return Err(EXT2_ET_BAD_DIND_BLOCK);
+        }
+        let mut buf = vec![0u8; bsize];
+        fs.read_block(blk, &mut buf)?;
+        let mut dirty = false;
+        let mut pending_err: Option<i32> = None;
+        for i in 0..ptrs {
+            let mut slot = r32(&buf, i * 4);
+            if slot != 0 {
+                let mut child_dirty = false;
+                if let Err(e) = walk_ind_1b(
+                    fs,
+                    seen_blocks,
+                    inode,
+                    &mut slot,
+                    bcount,
+                    fdb,
+                    blocks_count,
+                    ptrs,
+                    bsize,
+                    read_only,
+                    &mut child_dirty,
+                    aborted,
+                    cb,
+                ) {
+                    pending_err = Some(e);
+                    if !read_only && child_dirty {
+                        w32(&mut buf, i * 4, slot);
+                        dirty = true;
+                    }
+                    break;
+                }
+                if !read_only && child_dirty {
+                    w32(&mut buf, i * 4, slot);
+                    dirty = true;
+                }
+                if *aborted {
+                    break;
+                }
+            } else {
+                *bcount += ptrs as i64;
+            }
+        }
+        if dirty && !read_only {
+            fs.write_block(blk, &buf)?;
+            return Ok(());
+        }
+        if let Some(e) = pending_err {
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn walk_tind_1b<F>(
+        fs: &mut Ext2Fs<'_>,
+        seen_blocks: &mut [Option<Vec<u8>>],
+        inode: &Inode,
+        tind_slot: &mut u32,
+        bcount: &mut i64,
+        fdb: u64,
+        blocks_count: u64,
+        ptrs: usize,
+        bsize: usize,
+        read_only: bool,
+        inode_dirty: &mut bool,
+        aborted: &mut bool,
+        cb: &mut F,
+    ) -> Result<(), i32>
+    where
+        F: FnMut(&mut Ext2Fs<'_>, &mut [Option<Vec<u8>>], &Inode, &mut u64, i64) -> IterAct,
+    {
+        let mut blk = *tind_slot as u64;
+        if blk == 0 {
+            return Ok(());
+        }
+        let act = cb(fs, seen_blocks, inode, &mut blk, -3);
+        if !read_only && blk as u32 != *tind_slot {
+            *tind_slot = blk as u32;
+            *inode_dirty = true;
+        }
+        if act == IterAct::Abort {
+            *aborted = true;
+            return Ok(());
+        }
+        if blk < fdb || blk >= blocks_count {
+            return Err(EXT2_ET_BAD_TIND_BLOCK);
+        }
+        let mut buf = vec![0u8; bsize];
+        fs.read_block(blk, &mut buf)?;
+        let mut dirty = false;
+        let mut pending_err: Option<i32> = None;
+        for i in 0..ptrs {
+            let mut slot = r32(&buf, i * 4);
+            if slot != 0 {
+                let mut child_dirty = false;
+                if let Err(e) = walk_dind_1b(
+                    fs,
+                    seen_blocks,
+                    inode,
+                    &mut slot,
+                    bcount,
+                    fdb,
+                    blocks_count,
+                    ptrs,
+                    bsize,
+                    read_only,
+                    &mut child_dirty,
+                    aborted,
+                    cb,
+                ) {
+                    pending_err = Some(e);
+                    if !read_only && child_dirty {
+                        w32(&mut buf, i * 4, slot);
+                        dirty = true;
+                    }
+                    break;
+                }
+                if !read_only && child_dirty {
+                    w32(&mut buf, i * 4, slot);
+                    dirty = true;
+                }
+                if *aborted {
+                    break;
+                }
+            } else {
+                *bcount += (ptrs * ptrs) as i64;
+            }
+        }
+        if dirty && !read_only {
+            fs.write_block(blk, &buf)?;
+            return Ok(());
+        }
+        if let Some(e) = pending_err {
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    let mut ret_err: Option<i32> = None;
+    if !aborted {
+        let mut slot = inode.block[12];
+        let res = walk_ind_1b(
+            fs,
+            seen_blocks,
+            inode,
+            &mut slot,
+            &mut bcount,
+            fdb,
+            blocks_count,
+            ptrs,
+            bsize,
+            read_only,
+            &mut inode_dirty,
+            &mut aborted,
+            &mut cb,
+        );
+        inode.block[12] = slot;
+        if let Err(e) = res {
+            ret_err = Some(e);
+        }
+    }
+    if !aborted && ret_err.is_none() {
+        let mut slot = inode.block[13];
+        let res = walk_dind_1b(
+            fs,
+            seen_blocks,
+            inode,
+            &mut slot,
+            &mut bcount,
+            fdb,
+            blocks_count,
+            ptrs,
+            bsize,
+            read_only,
+            &mut inode_dirty,
+            &mut aborted,
+            &mut cb,
+        );
+        inode.block[13] = slot;
+        if let Err(e) = res {
+            ret_err = Some(e);
+        }
+    }
+    if !aborted && ret_err.is_none() {
+        let mut slot = inode.block[14];
+        let res = walk_tind_1b(
+            fs,
+            seen_blocks,
+            inode,
+            &mut slot,
+            &mut bcount,
+            fdb,
+            blocks_count,
+            ptrs,
+            bsize,
+            read_only,
+            &mut inode_dirty,
+            &mut aborted,
+            &mut cb,
+        );
+        inode.block[14] = slot;
+        if let Err(e) = res {
+            ret_err = Some(e);
+        }
+    }
+    if inode_dirty && !read_only {
+        fs.write_inode(ino, inode)?;
+    }
+    if let Some(e) = ret_err {
+        return Err(e);
+    }
+    Ok(())
+}
+
+struct DupInode {
+    dir: u32,
+    num_dupblocks: u32,
+    cluster_list: Vec<u64>,
+    inode: Inode,
+}
+
+struct DupCluster {
+    num_bad: i32,
+    inode_list: Vec<u32>,
+}
+
+fn add_dupe_1b(
+    dup_state: &Pass1DupState,
+    ino_dict: &mut BTreeMap<u32, DupInode>,
+    clstr_dict: &mut BTreeMap<u64, DupCluster>,
+    dup_inode_founddir: &mut u32,
+    cr_bits: u32,
+    ino: u32,
+    cluster: u64,
+    inode: &Inode,
+) {
+    let dc = clstr_dict.entry(cluster).or_insert_with(|| DupCluster {
+        num_bad: if check_if_fs_cluster(&dup_state.block_metadata_map, cr_bits, cluster) {
+            1
+        } else {
+            0
+        },
+        inode_list: Vec::new(),
+    });
+    dc.num_bad += 1;
+    dc.inode_list.insert(0, ino);
+
+    let di = ino_dict.entry(ino).or_insert_with(|| {
+        let dir = if ino == EXT2_ROOT_INO {
+            *dup_inode_founddir += 1;
+            EXT2_ROOT_INO
+        } else {
+            0
+        };
+        DupInode {
+            dir,
+            num_dupblocks: 0,
+            cluster_list: Vec::new(),
+            inode: inode.clone(),
+        }
+    });
+    di.cluster_list.insert(0, cluster);
+    di.num_dupblocks += 1;
+}
+
+fn decrement_badcount_1d(
+    dup_state: &mut Pass1DupState,
+    cr_bits: u32,
+    clstr_dict: &mut BTreeMap<u64, DupCluster>,
+    blk: u64,
+) {
+    let c = blk >> cr_bits;
+    if let Some(dc) = clstr_dict.get_mut(&c) {
+        dc.num_bad -= 1;
+        if dc.num_bad <= 0 || (dc.num_bad == 1 && !dup_state.block_metadata_map.contains(&blk)) {
+            if check_if_fs_cluster(&dup_state.block_metadata_map, cr_bits, c) {
+                return;
+            }
+            dup_state.block_dup_map.remove(&c);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_pass1_dupblocks(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    was_changed: &mut bool,
+    opts: &FsckOpts,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    seen_inodes: &mut [Option<Vec<u8>>],
+    active_inodes: &mut BTreeSet<u32>,
+    active_ino_list: &mut Vec<u32>,
+    is_dir_inode: &mut BTreeSet<u32>,
+    is_reg_inode: &mut BTreeSet<u32>,
+    inode_bad_map: &mut BTreeSet<u32>,
+    bad_file_acl_inodes: &mut BTreeSet<u32>,
+    bad_symlinks: &mut BTreeSet<u32>,
+    dir_list_inos: &mut Vec<u32>,
+    grp_used_dirs: &mut [u32],
+    ea_state: &mut Pass1EaState,
+    dblist: &mut [DbEntry],
+    dup_state: &mut Pass1DupState,
+    invalid_it: &[bool],
+    now_sec: u32,
+) -> Result<(), i32> {
+    let bsize = fs.block_size();
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let ipg = fs.sb.inodes_per_group();
+    let inodes_count = fs.sb.inodes_count();
+    let first_ino = fs.sb.first_ino();
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let cr = 1u64 << cr_bits;
+    let has_xattr = fs.sb.has_compat(COMPAT_EXT_ATTR);
+    let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+    let has_ft = fs.sb.has_incompat(INCOMPAT_FILETYPE);
+    let inlinedata_fs = fs.sb.has_incompat(INCOMPAT_INLINE_DATA);
+
+    let mut ino_dict: BTreeMap<u32, DupInode> = BTreeMap::new();
+    let mut clstr_dict: BTreeMap<u64, DupCluster> = BTreeMap::new();
+    let mut inode_dup_map: BTreeSet<u32> = BTreeSet::new();
+    let mut dup_inode_count = 0u32;
+    let mut dup_inode_founddir = 0u32;
+
+    // Pass 1B: Rescanning for multiply-claimed blocks
+    if !opts.preen {
+        prompt.emit(
+            fs.sys,
+            log,
+            b"\nRunning additional passes to resolve blocks claimed by more than one inode...\nPass 1B: Rescanning for multiply-claimed blocks\n",
+        );
+    }
+
+    for ino in 1..=inodes_count {
+        let Some((g, off)) = fs.group_of_inode(ino) else {
+            continue;
+        };
+        if invalid_it.get(g).copied().unwrap_or(false) {
+            continue;
+        }
+        if ino != EXT2_BAD_INO
+            && !seen_inodes[g]
+                .as_ref()
+                .is_some_and(|bm| test_bit(bm, off))
+        {
+            continue;
+        }
+        let Ok(iv) = fs.read_inode(ino) else {
+            continue;
+        };
+        let mut cur_cluster = u64::MAX;
+        let mut phys_cluster = u64::MAX;
+        let mut last_blk = 0u64;
+        let mut range_start = 0u64;
+        let mut range_end = 0u64;
+        let mut dup_blocks = 0u32;
+        let mut header_emitted = false;
+
+        let mut on_1b_blk = |f: &mut Ext2Fs<'_>, blk: u64, blockcnt: i64| {
+            if blk == 0 {
+                return;
+            }
+            let lc = (blockcnt >> cr_bits) as u64;
+            let pc = blk >> cr_bits;
+            if test_dup_blk(
+                prompt,
+                f.sys,
+                log,
+                &dup_state.block_dup_map,
+                fdb,
+                blocks_count,
+                cr_bits,
+                blk,
+            ) {
+                if ino != EXT2_BAD_INO {
+                    if last_blk + 1 != blk {
+                        if last_blk != 0 {
+                            let seg = if range_start == range_end {
+                                format!(" {range_start}")
+                            } else {
+                                format!(" {range_start}--{range_end}")
+                            };
+                            if !header_emitted {
+                                prompt.emit(
+                                    f.sys,
+                                    log,
+                                    format!("Multiply-claimed block(s) in inode {ino}:").as_bytes(),
+                                );
+                                header_emitted = true;
+                            }
+                            prompt.emit(f.sys, log, seg.as_bytes());
+                        }
+                        range_start = blk;
+                    }
+                    range_end = blk;
+                    last_blk = blk;
+                }
+                dup_blocks += 1;
+                inode_dup_map.insert(ino);
+                if blockcnt < 0 || lc != cur_cluster || pc != phys_cluster {
+                    add_dupe_1b(
+                        dup_state,
+                        &mut ino_dict,
+                        &mut clstr_dict,
+                        &mut dup_inode_founddir,
+                        cr_bits,
+                        ino,
+                        pc,
+                        &iv,
+                    );
+                }
+            }
+            cur_cluster = lc;
+            phys_cluster = pc;
+        };
+
+        let mut iv_scan = iv.clone();
+        let iter_res = if iv.has_valid_blocks(&fs.sb) || ino == EXT2_BAD_INO {
+            iterate_inode_blocks_1b(fs, seen_blocks, ino, &mut iv_scan, true, |f, _, _, blk, bcnt| {
+                on_1b_blk(f, *blk, bcnt);
+                IterAct::Continue
+            })
+        } else {
+            Ok(())
+        };
+        if has_xattr && iv.effective_file_acl(&fs.sb) != 0 {
+            let acl_blk = iv.effective_file_acl(&fs.sb);
+            on_1b_blk(fs, acl_blk, -4);
+        }
+        if dup_blocks > 0 {
+            if ino != EXT2_BAD_INO {
+                if !header_emitted {
+                    prompt.emit(
+                        fs.sys,
+                        log,
+                        format!("Multiply-claimed block(s) in inode {ino}:").as_bytes(),
+                    );
+                }
+                let tail = if range_start == range_end {
+                    format!(" {range_start}\n")
+                } else {
+                    format!(" {range_start}--{range_end}\n")
+                };
+                prompt.emit(fs.sys, log, tail.as_bytes());
+            }
+            if ino >= first_ino || ino == EXT2_ROOT_INO {
+                dup_inode_count += 1;
+            }
+        }
+        if let Err(e) = iter_res {
+            let msg = ext2_err_msg(e);
+            prompt.emit(
+                fs.sys,
+                log,
+                format!("Error while iterating over blocks in inode {ino} (pass1b): {msg}\n")
+                    .as_bytes(),
+            );
+        }
+    }
+
+    // Pass 1C: Scanning directories for inodes with multiply-claimed blocks
+    if !opts.preen {
+        prompt.emit(
+            fs.sys,
+            log,
+            b"Pass 1C: Scanning directories for inodes with multiply-claimed blocks\n",
+        );
+    }
+    let mut rem_dirs = dup_inode_count.saturating_sub(dup_inode_founddir);
+    if rem_dirs > 0 {
+        'pass1c_dirs: for db in dblist.iter() {
+            let dir_ino = db.ino;
+            let mut entries = Vec::new();
+            if db.blk == 0 {
+                if let Ok(div) = fs.read_inode(dir_ino) {
+                    if inlinedata_fs && (div.flags & EXT4_INLINE_DATA_FL) != 0 {
+                        if let Ok(buf) = inline_data_get_buf(fs, &div) {
+                            if db.blockcnt == 0 && buf.len() >= 4 {
+                                let p_ino = r32(&buf, 0);
+                                let _ = p_ino;
+                                Ext2Fs::parse_dirent_slice(&buf[4..], buf.len() - 4, has_ft, &mut entries);
+                            }
+                        }
+                    }
+                }
+            } else {
+                let mut dbuf = vec![0u8; bsize];
+                if fs.read_block(db.blk, &mut dbuf).is_ok() {
+                    let limit = if has_mcsum { bsize.saturating_sub(12) } else { bsize };
+                    Ext2Fs::parse_dirent_slice(&dbuf, limit, has_ft, &mut entries);
+                }
+            }
+            for de in entries {
+                if de.inode == 0 || de.name == b"." || de.name == b".." {
+                    continue;
+                }
+                if de.inode < first_ino || de.inode > inodes_count || !inode_dup_map.contains(&de.inode) {
+                    continue;
+                }
+                if let Some(di) = ino_dict.get_mut(&de.inode) {
+                    if di.dir == 0 {
+                        di.dir = dir_ino;
+                        rem_dirs -= 1;
+                        if rem_dirs == 0 {
+                            break 'pass1c_dirs;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 1D: Reconciling multiply-claimed blocks
+    if !opts.preen {
+        prompt.emit(fs.sys, log, b"Pass 1D: Reconciling multiply-claimed blocks\n");
+    }
+    prompt.emit(
+        fs.sys,
+        log,
+        format!("(There are {dup_inode_count} inodes containing multiply-claimed blocks.)\n\n")
+            .as_bytes(),
+    );
+
+    let ino_keys: Vec<u32> = ino_dict.keys().copied().collect();
+    for ino in ino_keys {
+        if ino == EXT2_BAD_INO || ino == EXT2_RESIZE_INO {
+            continue;
+        }
+        let (p_dir, p_num_dup, p_mtime, p_clusters) = {
+            let p = &ino_dict[&ino];
+            (p.dir, p.num_dupblocks, p.inode.mtime, p.cluster_list.clone())
+        };
+        let mut shared: Vec<u32> = Vec::new();
+        let mut file_ok = true;
+        let mut meta_data = false;
+        for &c in &p_clusters {
+            let Some(q) = clstr_dict.get(&c) else {
+                continue;
+            };
+            if q.num_bad > 1 {
+                file_ok = false;
+            }
+            if check_if_fs_cluster(&dup_state.block_metadata_map, cr_bits, c) {
+                file_ok = false;
+                meta_data = true;
+            }
+            for &r_ino in &q.inode_list {
+                if r_ino != ino && !shared.contains(&r_ino) {
+                    shared.push(r_ino);
+                }
+            }
+        }
+        let n_shared = if meta_data { shared.len() + 1 } else { shared.len() };
+        let qname = e2fsck_pathname(fs, p_dir, ino);
+        let mtime_s = fmt_unix_time(p_mtime);
+        prompt.emit(
+            fs.sys,
+            log,
+            format!(
+                "File {qname} (inode #{ino}, mod time {mtime_s}) \n  has {p_num_dup} multiply-claimed block(s), shared with {n_shared} file(s):\n"
+            )
+            .as_bytes(),
+        );
+        if meta_data {
+            prompt.emit(fs.sys, log, b"\t<filesystem metadata>\n");
+        }
+        for &s_ino in &shared {
+            let (t_dir, t_mtime) = {
+                let t = &ino_dict[&s_ino];
+                (t.dir, t.inode.mtime)
+            };
+            let tq = e2fsck_pathname(fs, t_dir, s_ino);
+            let tms = fmt_unix_time(t_mtime);
+            prompt.emit(
+                fs.sys,
+                log,
+                format!("\t{tq} (inode #{s_ino}, mod time {tms})\n").as_bytes(),
+            );
+        }
+        if file_ok && n_shared != 0 {
+            prompt.emit(
+                fs.sys,
+                log,
+                b"Multiply-claimed blocks already reassigned or cloned.\n\n",
+            );
+            continue;
+        }
+
+        let try_clone = opts.unshare_blocks
+            || prompt.fix_problem(
+                fs.sys,
+                log,
+                "",
+                Some(PromptKind::Clone),
+                false,
+                true,
+                false,
+                None,
+                fs_valid,
+                problems_fixed,
+            );
+        if try_clone {
+            // clone_file (pass1b.c:781-1018)
+            let mut cs_err = 0i32;
+            let mut cs_dup_cluster = u64::MAX;
+            let mut cs_alloc_block = 0u64;
+            let mut cs_save_blocknr = 0u64;
+            let mut cs_has_save = false;
+            let is_dir = is_dir_inode.contains(&ino);
+            let mut dp_inode = ino_dict[&ino].inode.clone();
+            let mut clone_buf = vec![0u8; bsize];
+            let should_write = !(fs.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS)
+                && opts.unshare_blocks
+                && prompt.opt_no);
+
+            let clone_one_blk = |f: &mut Ext2Fs<'_>,
+                                 sblks: &mut [Option<Vec<u8>>],
+                                 cur_inode: &Inode,
+                                 blk_nr: &mut u64,
+                                 blockcnt: i64|
+             -> IterAct {
+                if cs_has_save {
+                    decrement_badcount_1d(dup_state, cr_bits, &mut clstr_dict, cs_save_blocknr);
+                    cs_has_save = false;
+                }
+                if *blk_nr == 0 {
+                    return IterAct::Continue;
+                }
+                let c = (blockcnt >> cr_bits) as u64;
+                let mut new_block = if c == cs_dup_cluster && cs_alloc_block != 0 {
+                    cs_alloc_block
+                } else if test_dup_blk(
+                    prompt,
+                    f.sys,
+                    log,
+                    &dup_state.block_dup_map,
+                    fdb,
+                    blocks_count,
+                    cr_bits,
+                    *blk_nr,
+                ) {
+                    let old_pc = *blk_nr >> cr_bits;
+                    if !clstr_dict.contains_key(&old_pc) {
+                        return IterAct::Continue;
+                    }
+                    cs_dup_cluster = c;
+                    let mut cand = if blockcnt >= 0 {
+                        f.map_cluster_block(cur_inode, blockcnt as u64).unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    if cand == 0 || (cand >> cr_bits) == old_pc {
+                        cand = match alloc_blk_from_seen(sblks, f, 0) {
+                            Some(b) => b,
+                            None => {
+                                cs_err = 28;
+                                return IterAct::Abort;
+                            }
+                        };
+                        if f.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS) && should_write {
+                            let _ = f.set_block_bitmap_only(cand, true);
+                            alloc_stats_sub_one_cluster(f, cand);
+                        }
+                    }
+                    cs_alloc_block = cand;
+                    cand
+                } else {
+                    return IterAct::Continue;
+                };
+
+                let cmask = cr - 1;
+                new_block = (new_block & !cmask) + ((blockcnt as u64) & cmask);
+                if is_dir && blockcnt >= 0 {
+                    for db in dblist.iter_mut() {
+                        if db.ino == ino && db.blockcnt == blockcnt as u64 {
+                            db.blk = new_block;
+                        }
+                    }
+                }
+                if let Err(e) = f.read_block(*blk_nr, &mut clone_buf) {
+                    cs_err = e;
+                    return IterAct::Abort;
+                }
+                if should_write {
+                    if let Err(e) = f.write_block(new_block, &clone_buf) {
+                        cs_err = e;
+                        return IterAct::Abort;
+                    }
+                }
+                let is_meta =
+                    check_if_fs_cluster(&dup_state.block_metadata_map, cr_bits, *blk_nr >> cr_bits);
+                cs_has_save = !is_meta;
+                cs_save_blocknr = *blk_nr;
+                *blk_nr = new_block;
+                mark_seen_blk(sblks, f, fdb, blocks_count, bpg, cr_bits, new_block);
+                if should_write {
+                    let _ = f.set_block_bitmap_only(new_block, true);
+                    *was_changed = true;
+                    IterAct::Changed
+                } else {
+                    IterAct::Continue
+                }
+            };
+
+            let iter_res = if dp_inode.has_valid_blocks(&fs.sb) {
+                iterate_inode_blocks_1b(fs, seen_blocks, ino, &mut dp_inode, !should_write, clone_one_blk)
+            } else {
+                Ok(())
+            };
+            if cs_has_save {
+                if iter_res.is_ok() {
+                    decrement_badcount_1d(dup_state, cr_bits, &mut clstr_dict, cs_save_blocknr);
+                }
+                cs_has_save = false;
+            }
+            if should_write {
+                *was_changed = true;
+            }
+            let clone_res = if let Err(e) = iter_res {
+                let msg = ext2_err_msg(e);
+                prompt.emit(
+                    fs.sys,
+                    log,
+                    format!("Error while iterating over blocks in inode {ino} (clone_file): {msg}\n")
+                        .as_bytes(),
+                );
+                Err(e)
+            } else if cs_err != 0 {
+                let msg = ext2_err_msg(cs_err);
+                prompt.emit_err(
+                    fs.sys,
+                    log,
+                    format!("clone_file: {msg} returned from clone_file_block\n").as_bytes(),
+                );
+                Err(cs_err)
+            } else {
+                if let Ok(latest) = fs.read_inode(ino) {
+                    dp_inode = latest;
+                }
+                let old_acl = dp_inode.effective_file_acl(&fs.sb);
+                if has_xattr && old_acl != 0 {
+                    if cs_has_save {
+                        decrement_badcount_1d(dup_state, cr_bits, &mut clstr_dict, cs_save_blocknr);
+                        cs_has_save = false;
+                    }
+                    // Handle EA cloning
+                    if test_dup_blk(
+                        prompt,
+                        fs.sys,
+                        log,
+                        &dup_state.block_dup_map,
+                        fdb,
+                        blocks_count,
+                        cr_bits,
+                        old_acl,
+                    ) {
+                        if let Some(nb) = alloc_blk_from_seen(seen_blocks, fs, 0) {
+                            let mut ea_buf = vec![0u8; bsize];
+                            if fs.read_block(old_acl, &mut ea_buf).is_ok()
+                                && (!should_write || fs.write_block(nb, &ea_buf).is_ok())
+                            {
+                                let is_meta = check_if_fs_cluster(
+                                    &dup_state.block_metadata_map,
+                                    cr_bits,
+                                    old_acl >> cr_bits,
+                                );
+                                if !is_meta {
+                                    decrement_badcount_1d(
+                                        dup_state,
+                                        cr_bits,
+                                        &mut clstr_dict,
+                                        old_acl,
+                                    );
+                                }
+                                if fs.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS) && should_write {
+                                    let _ = fs.set_block_bitmap_only(nb, true);
+                                    alloc_stats_sub_one_cluster(fs, nb);
+                                }
+                                let new_acl = nb;
+                                if should_write {
+                                    let _ = fs.set_block_bitmap_only(new_acl, true);
+                                    dp_inode.file_acl = new_acl;
+                                    let _ = fs.write_inode(ino, &dp_inode);
+                                    *was_changed = true;
+                                    let old_c = old_acl >> cr_bits;
+                                    let others = clstr_dict
+                                        .get(&old_c)
+                                        .map(|d| d.inode_list.clone())
+                                        .unwrap_or_default();
+                                    for o_ino in others {
+                                        if o_ino == ino {
+                                            continue;
+                                        }
+                                        if let Some(di) = ino_dict.get_mut(&o_ino) {
+                                            if di.inode.effective_file_acl(&fs.sb) == old_acl {
+                                                di.inode.file_acl = new_acl;
+                                                let _ = fs.write_inode(o_ino, &di.inode);
+                                                decrement_badcount_1d(
+                                                    dup_state,
+                                                    cr_bits,
+                                                    &mut clstr_dict,
+                                                    old_acl,
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            cs_err = 28;
+                        }
+                    }
+                    let _ = cs_has_save;
+                }
+                if cs_err != 0 {
+                    Err(cs_err)
+                } else {
+                    Ok(())
+                }
+            };
+            match clone_res {
+                Ok(()) => continue,
+                Err(e) => {
+                    let msg = ext2_err_msg(e);
+                    prompt.emit(fs.sys, log, format!("Couldn't clone file: {msg}\n").as_bytes());
+                }
+            }
+        }
+
+        let can_delete = !opts.unshare_blocks
+            && prompt.fix_problem(
+                fs.sys,
+                log,
+                "",
+                Some(PromptKind::Delete),
+                false,
+                false,
+                false,
+                None,
+                fs_valid,
+                problems_fixed,
+            )
+            && !prompt.opt_no;
+        if can_delete {
+            let mut del_iv = ino_dict[&ino].inode.clone();
+            let was_dir = is_dir_inode.contains(&ino);
+            let mut cur_cluster = u64::MAX;
+            #[allow(clippy::too_many_arguments)]
+            fn delete_one_blk_1d(
+                f: &mut Ext2Fs<'_>,
+                prompt: &FsckPrompt,
+                log: &mut Vec<u8>,
+                sblks: &mut [Option<Vec<u8>>],
+                dup_state: &mut Pass1DupState,
+                clstr_dict: &mut BTreeMap<u64, DupCluster>,
+                cur_cluster: &mut u64,
+                fdb: u64,
+                blocks_count: u64,
+                bpg: u64,
+                cr_bits: u32,
+                cr: u64,
+                blk: u64,
+                blockcnt: i64,
+            ) {
+                if blk == 0 {
+                    return;
+                }
+                let c = blk >> cr_bits;
+                let lc = (blockcnt >> cr_bits) as u64;
+                if test_dup_blk(
+                    prompt,
+                    f.sys,
+                    log,
+                    &dup_state.block_dup_map,
+                    fdb,
+                    blocks_count,
+                    cr_bits,
+                    blk,
+                ) {
+                    if clstr_dict.contains_key(&c) && lc != *cur_cluster {
+                        decrement_badcount_1d(dup_state, cr_bits, clstr_dict, blk);
+                    }
+                } else if (blk % cr) == 0 && !dup_state.block_metadata_map.contains(&blk) {
+                    if blk >= fdb && blk < blocks_count {
+                        let cg = ((blk - fdb) / bpg) as usize;
+                        let idx = (((blk - fdb) % bpg) >> cr_bits) as usize;
+                        clear_seen_blk(sblks, f, cg, idx);
+                        let _ = f.set_block_bitmap_only(blk, false);
+                        if let Some(dg) = f.group_of_block(blk) {
+                            f.groups[dg].free_blocks_count =
+                                f.groups[dg].free_blocks_count.saturating_add(1);
+                            f.groups[dg].flags &= !BG_BLOCK_UNINIT;
+                        }
+                        let tf = f.sb.free_blocks_count().saturating_add(cr);
+                        f.sb.set_free_blocks_count(tf);
+                        f.dirty_gdt = true;
+                        f.dirty_sb = true;
+                    }
+                }
+                *cur_cluster = lc;
+            }
+            let del_res = if del_iv.has_valid_blocks(&fs.sb) {
+                iterate_inode_blocks_1b(fs, seen_blocks, ino, &mut del_iv, true, |f, sblks, _, b, bc| {
+                    delete_one_blk_1d(
+                        f,
+                        prompt,
+                        log,
+                        sblks,
+                        dup_state,
+                        &mut clstr_dict,
+                        &mut cur_cluster,
+                        fdb,
+                        blocks_count,
+                        bpg,
+                        cr_bits,
+                        cr,
+                        *b,
+                        bc,
+                    );
+                    IterAct::Continue
+                })
+            } else {
+                Ok(())
+            };
+            if let Err(e) = del_res {
+                let msg = ext2_err_msg(e);
+                prompt.emit(
+                    fs.sys,
+                    log,
+                    format!("Error while iterating over blocks in inode {ino} (delete_file): {msg}\n")
+                        .as_bytes(),
+                );
+            }
+            inode_bad_map.remove(&ino);
+            is_reg_inode.remove(&ino);
+            if is_dir_inode.remove(&ino) {
+                if let Some((g, _)) = fs.group_of_inode(ino) {
+                    grp_used_dirs[g] = grp_used_dirs[g].saturating_sub(1);
+                }
+                dir_list_inos.retain(|&x| x != ino);
+            }
+            active_inodes.remove(&ino);
+            active_ino_list.retain(|&x| x != ino);
+            bad_file_acl_inodes.remove(&ino);
+            bad_symlinks.remove(&ino);
+            ea_state.ea_quota_inodes_by_ino.remove(&ino);
+            if let Some((g, off)) = fs.group_of_inode(ino) {
+                clear_bit(ensure_seen_ino(seen_inodes, g, bsize, ipg as usize), off);
+            }
+            let _ = fs.free_inode_alloc_stats(ino, was_dir);
+
+            if let Ok(mut latest) = fs.read_inode(ino) {
+                latest.flags = 0;
+                latest.links_count = 0;
+                if ino >= first_ino {
+                    latest.dtime = now_sec;
+                } else {
+                    latest.block = [0u32; 15];
+                }
+                if ino == EXT2_BAD_INO {
+                    latest = Inode::default();
+                }
+                let acl_blk = latest.effective_file_acl(&fs.sb);
+                if has_xattr && acl_blk != 0 && acl_blk >= fdb && acl_blk < blocks_count {
+                    let mut ea_buf = vec![0u8; bsize];
+                    let mut count = 1u32;
+                    if fs.read_block(acl_blk, &mut ea_buf).is_ok()
+                        && r32(&ea_buf, 0) == EXT2_EXT_ATTR_MAGIC
+                    {
+                        let cur_ref = r32(&ea_buf, 4);
+                        count = cur_ref.saturating_sub(1);
+                        w32(&mut ea_buf, 4, count);
+                        if has_mcsum {
+                            let crc = ea_block_csum_calc(fs, acl_blk, &ea_buf);
+                            w32(&mut ea_buf, 0x10, crc);
+                        }
+                        let _ = fs.write_block(acl_blk, &ea_buf);
+                    }
+                    if count == 0
+                        || test_dup_blk(
+                            prompt,
+                            fs.sys,
+                            log,
+                            &dup_state.block_dup_map,
+                            fdb,
+                            blocks_count,
+                            cr_bits,
+                            acl_blk,
+                        )
+                    {
+                        delete_one_blk_1d(
+                            fs,
+                            prompt,
+                            log,
+                            seen_blocks,
+                            dup_state,
+                            &mut clstr_dict,
+                            &mut cur_cluster,
+                            fdb,
+                            blocks_count,
+                            bpg,
+                            cr_bits,
+                            cr,
+                            acl_blk,
+                            -4,
+                        );
+                        latest.file_acl = 0;
+                    }
+                }
+                let _ = fs.write_inode(ino, &latest);
+            }
+            *was_changed = true;
+            *problems_fixed = true;
+        } else {
+            *fs_valid = false;
+        }
+    }
+
+    if fs.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS)
+        && opts.unshare_blocks
+        && dup_state.block_dup_map.is_empty()
+        && !prompt.opt_no
+    {
+        let rc = fs.sb.feature_ro_compat() & !RO_COMPAT_SHARED_BLOCKS;
+        fs.sb.set_feature_ro_compat(rc);
+        fs.dirty_sb = true;
+        *was_changed = true;
+    }
+
     Ok(())
 }
 
@@ -16990,7 +18881,6 @@ fn process_bad_block_inode_pass1(
 
 struct NonExtentScanOut {
     blk_cnt: u64,
-    ino_clusters: Vec<u64>,
     last_block: i64,
     is_frag: bool,
     inode_dirty: bool,
@@ -17004,7 +18894,9 @@ fn process_non_extent_blocks_pass1(
     log: &mut Vec<u8>,
     fs_valid: &mut bool,
     problems_fixed: &mut bool,
+    opts: &FsckOpts,
     seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
     dblist: &mut Vec<DbEntry>,
     ino: u32,
     inode: &mut Inode,
@@ -17014,7 +18906,6 @@ fn process_non_extent_blocks_pass1(
     let ptrs = bsize / 4;
     let fdb = fs.sb.first_data_block() as u64;
     let blocks_count = fs.sb.blocks_count();
-    let bpg = fs.sb.blocks_per_group() as u64;
     let cr_bits = fs.sb.cluster_ratio_bits();
     let cr = 1u64 << cr_bits;
     let is_dir = inode.is_dir();
@@ -17032,11 +18923,11 @@ fn process_non_extent_blocks_pass1(
 
     let mut num_illegal_blocks = 0usize;
     let mut suppress = false;
-    let mut prev_pblk: Option<u64> = None;
+    let mut prev_pblk: u64 = 0;
+    let mut prev_lblk: i64 = -1;
     let mut last_db_block = -1i64;
     let mut out = NonExtentScanOut {
         blk_cnt: ea_blk_cnt,
-        ino_clusters: Vec::new(),
         last_block: -1,
         is_frag: false,
         inode_dirty: false,
@@ -17049,10 +18940,12 @@ fn process_non_extent_blocks_pass1(
                           fs_valid: &mut bool,
                           problems_fixed: &mut bool,
                           seen_blocks: &mut [Option<Vec<u8>>],
+                          dup_state: &mut Pass1DupState,
                           dblist: &mut Vec<DbEntry>,
                           last_db_block: &mut i64,
                           out: &mut NonExtentScanOut,
                           slot: &mut u32,
+                          ref_block: u64,
                           bcount: i64|
      -> bool {
         let blk = *slot as u64;
@@ -17067,7 +18960,7 @@ fn process_non_extent_blocks_pass1(
         if blk == 0 {
             return false;
         }
-        if prev_pblk.is_some_and(|pp| pp + 1 != blk) && ino != EXT2_RESIZE_INO {
+        if prev_pblk != 0 && prev_pblk + 1 != blk && ino != EXT2_RESIZE_INO {
             out.is_frag = true;
         }
         let mut prob: Option<PbProblem> = None;
@@ -17086,8 +18979,31 @@ fn process_non_extent_blocks_pass1(
             prob = Some(PbProblem::IllegalBlockNum);
         }
 
+        if bcount < 0
+            && ino != EXT2_RESIZE_INO
+            && blk < blocks_count
+            && dup_state.block_metadata_map.contains(&blk)
+        {
+            prompt.emit(
+                fs.sys,
+                log,
+                format!("Inode {ino} block {blk} conflicts with critical metadata, skipping block checks.\n")
+                    .as_bytes(),
+            );
+            if !prompt.opt_no {
+                dup_state.restart_later = true;
+            }
+        }
+
         if let Some(pb) = prob {
             num_illegal_blocks += 1;
+            if ino != EXT2_RESIZE_INO
+                && ref_block != 0
+                && dup_state.block_metadata_map.contains(&ref_block)
+            {
+                *slot = 0;
+                return false;
+            }
             if !suppress && num_illegal_blocks.is_multiple_of(12) {
                 if prompt.fix_problem(
                     fs.sys,
@@ -17214,51 +19130,36 @@ fn process_non_extent_blocks_pass1(
         }
 
         if ino == EXT2_RESIZE_INO {
-            out.blk_cnt += cr;
             if bcount == -2 {
-                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
+                mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk);
             }
-            if bcount >= 0 && bcount > out.last_block {
+            out.blk_cnt += cr;
+        } else if !(cr_bits > 0
+            && prev_pblk != 0
+            && (blk >> cr_bits) == (prev_pblk >> cr_bits)
+            && (blk & (cr - 1)) == ((bcount as u64) & (cr - 1)))
+        {
+            mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk);
+            out.blk_cnt += cr;
+        } else if has_unaligned_cluster_map(cr_bits, prev_pblk, prev_lblk, blk, bcount as u64) {
+            prompt.emit(
+                fs.sys,
+                log,
+                format!(
+                    "Inode {ino} logical block {bcount} (physical block {blk}) violates cluster allocation rules.\nWill fix in pass 1B.\n"
+                )
+                .as_bytes(),
+            );
+            mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk);
+            mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk);
+        }
+        if bcount >= 0 {
+            prev_lblk = bcount;
+            if bcount > out.last_block {
                 out.last_block = bcount;
             }
-            return false;
         }
-
-        prev_pblk = Some(blk);
-        if bcount >= 0 && bcount > out.last_block {
-            out.last_block = bcount;
-        }
-        let cg = ((blk - fdb) / bpg) as usize;
-        let idx = (((blk - fdb) % bpg) >> cr_bits) as usize;
-        if cr == 1 {
-            out.blk_cnt += 1;
-            if !test_seen_blk(seen_blocks, fs, cg, idx) {
-                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
-            } else if bcount >= 0 {
-                prompt.emit(
-                    fs.sys,
-                    log,
-                    format!("Duplicate or metadata block {blk} in inode {ino}\n").as_bytes(),
-                );
-                *fs_valid = false;
-            }
-        } else {
-            let clust = (blk - fdb) >> cr_bits;
-            if !out.ino_clusters.contains(&clust) {
-                out.ino_clusters.push(clust);
-                out.blk_cnt += cr;
-                if !test_seen_blk(seen_blocks, fs, cg, idx) {
-                    mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
-                } else if bcount >= 0 {
-                    prompt.emit(
-                        fs.sys,
-                        log,
-                        format!("Duplicate or metadata block {blk} in inode {ino}\n").as_bytes(),
-                    );
-                    *fs_valid = false;
-                }
-            }
-        }
+        prev_pblk = blk;
         if is_dir && bcount >= 0 {
             while {
                 *last_db_block += 1;
@@ -17287,10 +19188,12 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dup_state,
             dblist,
             &mut last_db_block,
             &mut out,
             &mut inode.block[i],
+            0,
             i as i64,
         ) {
             out.inode_dirty = true;
@@ -17305,6 +19208,7 @@ fn process_non_extent_blocks_pass1(
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     fn walk_ne_ind(
         ind_slot: &mut u32,
+        ref_block: u64,
         base_bcount: i64,
         bsize: usize,
         ptrs: usize,
@@ -17314,6 +19218,7 @@ fn process_non_extent_blocks_pass1(
         fs_valid: &mut bool,
         problems_fixed: &mut bool,
         seen_blocks: &mut [Option<Vec<u8>>],
+        dup_state: &mut Pass1DupState,
         dblist: &mut Vec<DbEntry>,
         last_db_block: &mut i64,
         out: &mut NonExtentScanOut,
@@ -17324,10 +19229,12 @@ fn process_non_extent_blocks_pass1(
             &mut bool,
             &mut bool,
             &mut [Option<Vec<u8>>],
+            &mut Pass1DupState,
             &mut Vec<DbEntry>,
             &mut i64,
             &mut NonExtentScanOut,
             &mut u32,
+            u64,
             i64,
         ) -> bool,
     ) -> Result<bool, i32> {
@@ -17338,10 +19245,12 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dup_state,
             dblist,
             last_db_block,
             out,
             ind_slot,
+            ref_block,
             -1,
         );
         if out.clear_and_restart || *ind_slot == 0 {
@@ -17363,10 +19272,12 @@ fn process_non_extent_blocks_pass1(
                     fs_valid,
                     problems_fixed,
                     seen_blocks,
+                    dup_state,
                     dblist,
                     last_db_block,
                     out,
                     &mut v,
+                    ind_blk,
                     base_bcount + j as i64,
                 )
             {
@@ -17387,6 +19298,7 @@ fn process_non_extent_blocks_pass1(
         let mut s12 = inode.block[12];
         if walk_ne_ind(
             &mut s12,
+            0,
             12,
             bsize,
             ptrs,
@@ -17396,6 +19308,7 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dup_state,
             dblist,
             &mut last_db_block,
             &mut out,
@@ -17420,10 +19333,12 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dup_state,
             dblist,
             &mut last_db_block,
             &mut out,
             &mut s13,
+            0,
             -2,
         ) {
             inode.block[13] = s13;
@@ -17444,6 +19359,7 @@ fn process_non_extent_blocks_pass1(
                     if v != 0
                         && walk_ne_ind(
                             &mut v,
+                            dind_blk,
                             base + (i * ptrs) as i64,
                             bsize,
                             ptrs,
@@ -17453,6 +19369,7 @@ fn process_non_extent_blocks_pass1(
                             fs_valid,
                             problems_fixed,
                             seen_blocks,
+                            dup_state,
                             dblist,
                             &mut last_db_block,
                             &mut out,
@@ -17484,10 +19401,12 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dup_state,
             dblist,
             &mut last_db_block,
             &mut out,
             &mut s14,
+            0,
             -3,
         ) {
             inode.block[14] = s14;
@@ -17513,10 +19432,12 @@ fn process_non_extent_blocks_pass1(
                             fs_valid,
                             problems_fixed,
                             seen_blocks,
+                            dup_state,
                             dblist,
                             &mut last_db_block,
                             &mut out,
                             &mut dind_slot,
+                            tind_blk,
                             -2,
                         ) {
                             w32(&mut tbuf, k * 4, dind_slot);
@@ -17537,6 +19458,7 @@ fn process_non_extent_blocks_pass1(
                                     if v != 0
                                         && walk_ne_ind(
                                             &mut v,
+                                            dind_blk,
                                             base + (k * ptrs * ptrs + i * ptrs) as i64,
                                             bsize,
                                             ptrs,
@@ -17546,6 +19468,7 @@ fn process_non_extent_blocks_pass1(
                                             fs_valid,
                                             problems_fixed,
                                             seen_blocks,
+                                            dup_state,
                                             dblist,
                                             &mut last_db_block,
                                             &mut out,
@@ -18344,6 +20267,7 @@ fn check_ext_attr_pass1(
     was_changed: &mut bool,
     opts: &FsckOpts,
     seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
     inode_bad_map: &mut BTreeSet<u32>,
     bad_file_acl_inodes: &mut BTreeSet<u32>,
     ea_state: &mut Pass1EaState,
@@ -18352,7 +20276,6 @@ fn check_ext_attr_pass1(
 ) -> Result<EaQuota, i32> {
     let fdb = fs.sb.first_data_block() as u64;
     let blocks_count = fs.sb.blocks_count();
-    let bpg = fs.sb.blocks_per_group() as u64;
     let cr_bits = fs.sb.cluster_ratio_bits();
     let cr = 1u64 << cr_bits;
     let bsize = fs.block_size();
@@ -18704,7 +20627,7 @@ fn check_ext_attr_pass1(
     if rem_ref != 0 {
         ea_state.refcount.insert(blk, rem_ref);
     }
-    mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
+    mark_block_used_pass1(fs, prompt, log, opts, seen_blocks, dup_state, blk);
     ea_state.block_ea_map.insert(blk);
     Ok(EaQuota {
         blocks: quota_blocks,
@@ -18931,6 +20854,7 @@ fn check_inode_blocks_pass1(
     was_changed: &mut bool,
     opts: &FsckOpts,
     seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
     seen_inodes: &mut [Option<Vec<u8>>],
     active_inodes: &mut BTreeSet<u32>,
     active_ino_list: &mut Vec<u32>,
@@ -18955,15 +20879,13 @@ fn check_inode_blocks_pass1(
 ) -> Result<CheckBlocksOutcome, i32> {
     let bsize = fs.block_size();
     let spb = (bsize / 512) as u64;
-    let fdb = fs.sb.first_data_block() as u64;
-    let blocks_count = fs.sb.blocks_count();
-    let bpg = fs.sb.blocks_per_group() as u64;
     let ipg = fs.sb.inodes_per_group() as usize;
     let cr_bits = fs.sb.cluster_ratio_bits();
     let cr = 1u64 << cr_bits;
     let first_ino = fs.sb.first_ino();
     let extent_fs = fs.sb.has_incompat(INCOMPAT_EXTENTS);
     let inlinedata_fs = fs.sb.has_incompat(INCOMPAT_INLINE_DATA);
+    let pb_is_dir = inode.is_dir();
 
     let clear_inode_state = |fs: &mut Ext2Fs<'_>,
                              seen_inodes: &mut [Option<Vec<u8>>],
@@ -18977,37 +20899,41 @@ fn check_inode_blocks_pass1(
                              dir_list_inos: &mut Vec<u32>,
                              grp_used_dirs: &mut [u32],
                              ea_state: &mut Pass1EaState,
-                             was_dir: bool| -> Result<(), i32> {
-        let mut z = Inode::default();
+                             inode: &mut Inode| -> Result<(), i32> {
+        inode.flags = 0;
+        inode.links_count = 0;
         if ino >= first_ino {
-            z.dtime = now_sec;
+            inode.dtime = now_sec;
+        } else {
+            inode.block = [0u32; 15];
         }
-        fs.write_inode(ino, &z)?;
+        if ino == EXT2_BAD_INO {
+            *inode = Inode::default();
+        }
+        fs.write_inode(ino, inode)?;
         if let Some((g, off)) = fs.group_of_inode(ino) {
             if ino >= first_ino || ino == EXT2_ROOT_INO {
                 clear_bit(ensure_seen_ino(seen_inodes, g, bsize, ipg), off);
             }
-            if was_dir {
+            if is_dir_inode.remove(&ino) {
                 grp_used_dirs[g] = grp_used_dirs[g].saturating_sub(1);
+                dir_list_inos.retain(|&x| x != ino);
             }
+        } else if is_dir_inode.remove(&ino) {
+            dir_list_inos.retain(|&x| x != ino);
         }
         active_inodes.remove(&ino);
         active_ino_list.retain(|&x| x != ino);
-        is_dir_inode.remove(&ino);
         is_reg_inode.remove(&ino);
         inode_bad_map.remove(&ino);
         bad_file_acl_inodes.remove(&ino);
         bad_symlinks.remove(&ino);
         ea_state.ea_quota_inodes_by_ino.remove(&ino);
-        if was_dir {
-            dir_list_inos.retain(|&x| x != ino);
-        }
         Ok(())
     };
 
     let mut inode_dirty = false;
-    let mut ino_clusters: Vec<u64> = Vec::new();
-    let eff_acl = inode.effective_file_acl(&fs.sb);
+    let mut cleared_in_pass1 = false;
     let ea_block_quota = check_ext_attr_pass1(
         fs,
         prompt,
@@ -19017,15 +20943,13 @@ fn check_inode_blocks_pass1(
         was_changed,
         opts,
         seen_blocks,
+        dup_state,
         inode_bad_map,
         bad_file_acl_inodes,
         ea_state,
         ino,
         inode,
     )?;
-    if ea_block_quota.blocks > 0 && eff_acl >= fdb && eff_acl < blocks_count && cr > 1 {
-        ino_clusters.push((eff_acl - fdb) >> cr_bits);
-    }
     let total_ea_inodes = ea_ibody_quota.inodes + ea_block_quota.inodes;
     if total_ea_inodes > 0 {
         ea_state.ea_quota_inodes_by_ino.insert(ino, total_ea_inodes);
@@ -19072,7 +20996,6 @@ fn check_inode_blocks_pass1(
                     problems_fixed,
                 );
                 if ans && !prompt.opt_no {
-                    let was_dir = inode.is_dir();
                     clear_inode_state(
                         fs,
                         seen_inodes,
@@ -19086,243 +21009,128 @@ fn check_inode_blocks_pass1(
                         dir_list_inos,
                         grp_used_dirs,
                         ea_state,
-                        was_dir,
+                        inode,
                     )?;
                     *was_changed = true;
-                    return Ok(CheckBlocksOutcome::Cleared);
+                    cleared_in_pass1 = true;
                 }
-                return Ok(CheckBlocksOutcome::Done);
-            }
-
-            let root_depth = r16(&root_buf, 6) as usize;
-            if ino == EXT2_ROOT_INO || ino >= first_ino {
-                extent_depth_count[root_depth.min(5)] += 1;
-            }
-            let extents_per_block = (bsize - 12) / 12;
-            let allowed_max_depth =
-                1 + ((31 - 2) / (extents_per_block as u32).max(2).ilog2() as usize);
-            let mut force_rebuild = false;
-            if root_depth > allowed_max_depth {
-                let ans = prompt.fix_problem(
-                    fs.sys,
+            } else {
+                let root_depth = r16(&root_buf, 6) as usize;
+                if ino == EXT2_ROOT_INO || ino >= first_ino {
+                    extent_depth_count[root_depth.min(5)] += 1;
+                }
+                let extents_per_block = (bsize - 12) / 12;
+                let allowed_max_depth =
+                    1 + ((31 - 2) / (extents_per_block as u32).max(2).ilog2() as usize);
+                let mut force_rebuild = false;
+                if root_depth > allowed_max_depth {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        &format!("Inode {ino} extent tree could be more shallow ({root_depth}; could be <= {allowed_max_depth})\n"),
+                        Some(PromptKind::Fix),
+                        true,
+                        true,
+                        opts.preen,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    if ans && !prompt.opt_no {
+                        force_rebuild = true;
+                    }
+                }
+                let node_end_blk = inode.size.div_ceil(bsize as u64);
+                let eof_lblk = node_end_blk.wrapping_sub(1);
+                let mut ext_state = Pass1ExtentState {
+                    counts: vec![0usize; root_depth + 1],
+                    maxes: vec![0usize; root_depth + 1],
+                    next_lblock: 0,
+                    last_block: -1,
+                    last_init_lblock: -1,
+                    last_db_block: -1,
+                    inode_modified: false,
+                    pctx_ext: (0, 0, 0),
+                    is_frag: false,
+                    prev_pblk: 0,
+                    num_clusters: 0,
+                };
+                scan_extent_node_pass1(
+                    fs,
+                    prompt,
                     log,
-                    &format!("Inode {ino} extent tree could be more shallow ({root_depth}; could be <= {allowed_max_depth})\n"),
-                    Some(PromptKind::Fix),
-                    true,
-                    true,
-                    opts.preen,
-                    None,
                     fs_valid,
                     problems_fixed,
-                );
-                if ans && !prompt.opt_no {
-                    force_rebuild = true;
-                }
-            }
-            let node_end_blk = inode.size.div_ceil(bsize as u64);
-            let eof_lblk = node_end_blk.wrapping_sub(1);
-            let mut ext_state = Pass1ExtentState {
-                counts: vec![0usize; root_depth + 1],
-                maxes: vec![0usize; root_depth + 1],
-                next_lblock: 0,
-                last_block: -1,
-                last_init_lblock: -1,
-                last_db_block: -1,
-                inode_modified: false,
-                pctx_ext: (0, 0, 0),
-                is_frag: false,
-                prev_pblk: None,
-            };
-            scan_extent_node_pass1(
-                fs,
-                prompt,
-                log,
-                fs_valid,
-                problems_fixed,
-                was_changed,
-                opts,
-                ino,
-                inode,
-                &mut inode_dirty,
-                &mut root_buf,
-                true,
-                0,
-                0,
-                root_depth,
-                0,
-                false,
-                0,
-                node_end_blk,
-                eof_lblk,
-                force_rebuild,
-                &mut ext_state,
-                dblist,
-            )?;
-            pass1_last_block = ext_state.last_block;
-            pass1_last_init_lblock = ext_state.last_init_lblock;
+                    was_changed,
+                    opts,
+                    seen_blocks,
+                    dup_state,
+                    ino,
+                    inode,
+                    &mut inode_dirty,
+                    &mut root_buf,
+                    true,
+                    0,
+                    0,
+                    root_depth,
+                    0,
+                    false,
+                    0,
+                    node_end_blk,
+                    eof_lblk,
+                    force_rebuild,
+                    true,
+                    &mut ext_state,
+                    dblist,
+                )?;
+                pass1_last_block = ext_state.last_block;
+                pass1_last_init_lblock = ext_state.last_init_lblock;
 
-            let will_rehash_dir = inode.is_dir()
-                && (opts.optimize_dirs
-                    || (fs.sb.has_compat(COMPAT_DIR_INDEX)
-                        && (inode.flags & EXT4_INDEX_FL) == 0
-                        && (inode.size / (bsize as u64)) >= 3));
-            if !will_rehash_dir {
-                if force_rebuild || (opts.convert_bmap && (inode.is_reg() || inode.is_dir())) {
-                    pass1e_inos.push(ino);
-                } else if !opts.fixes_only && root_depth > 0 {
-                    let mut trig: Option<(usize, &str)> = None;
-                    for lvl in 0..=root_depth {
-                        if ext_state.maxes[lvl].saturating_sub(ext_state.counts[lvl])
-                            > extents_per_block
-                        {
-                            trig = Some((lvl, "narrower"));
-                            break;
-                        }
-                        if (0..lvl).any(|j| ext_state.counts[lvl] < ext_state.maxes[j]) {
-                            trig = Some((lvl, "shorter"));
-                            break;
-                        }
-                    }
-                    if let Some((lvl, word)) = trig {
-                        let mut dummy_fixed = false;
-                        let ans = prompt.fix_problem(
-                            fs.sys,
-                            log,
-                            &format!("Inode {ino} extent tree (at level {lvl}) could be {word}.  "),
-                            Some(PromptKind::Optimize),
-                            true,
-                            false,
-                            opts.preen,
-                            None,
-                            fs_valid,
-                            &mut dummy_fixed,
-                        );
-                        if ans && !prompt.opt_no {
-                            pass1e_inos.push(ino);
-                        }
-                    }
-                }
-            }
-            prompt.latched.remove(&LatchId::TooBig);
-
-            if let Ok((exts, metas)) = fs.collect_inode_blocks(inode) {
-                let mut prev_pblk: Option<u64> = None;
-                for ex in exts {
-                    let len = ex.actual_len() as u64;
-                    let ex_start = ex.ee_start;
-                    let ex_end = ex_start + len;
-                    if cr == 1 && len > 64 && ex_start >= fdb && ex_end <= blocks_count {
-                        let mut rem = len;
-                        let mut cur = ex_start;
-                        let mut can_fast = true;
-                        while rem > 0 {
-                            let cg = ((cur - fdb) / bpg) as usize;
-                            let cs = ((cur - fdb) % bpg) as usize;
-                            let g_rem = (bpg as usize - cs) as u64;
-                            let take = rem.min(g_rem) as usize;
-                            if cg >= seen_blocks.len()
-                                || !test_seen_blk_range_clear(seen_blocks, fs, cg, cs, cs + take)
+                let will_rehash_dir = inode.is_dir()
+                    && (opts.optimize_dirs
+                        || (fs.sb.has_compat(COMPAT_DIR_INDEX)
+                            && (inode.flags & EXT4_INDEX_FL) == 0
+                            && (inode.size / (bsize as u64)) >= 3));
+                if !will_rehash_dir {
+                    if force_rebuild || (opts.convert_bmap && (inode.is_reg() || inode.is_dir())) {
+                        pass1e_inos.push(ino);
+                    } else if !opts.fixes_only && root_depth > 0 {
+                        let mut trig: Option<(usize, &str)> = None;
+                        for lvl in 0..=root_depth {
+                            if ext_state.maxes[lvl].saturating_sub(ext_state.counts[lvl])
+                                > extents_per_block
                             {
-                                can_fast = false;
+                                trig = Some((lvl, "narrower"));
                                 break;
                             }
-                            cur += take as u64;
-                            rem -= take as u64;
-                        }
-                        if can_fast {
-                            if prev_pblk.is_some_and(|pp| ex_start != pp + 1) {
-                                is_frag = true;
+                            if (0..lvl).any(|j| ext_state.counts[lvl] < ext_state.maxes[j]) {
+                                trig = Some((lvl, "shorter"));
+                                break;
                             }
-                            prev_pblk = Some(ex_end - 1);
-                            let mut rem = len;
-                            let mut cur = ex_start;
-                            while rem > 0 {
-                                let cg = ((cur - fdb) / bpg) as usize;
-                                let cs = ((cur - fdb) % bpg) as usize;
-                                let g_rem = (bpg as usize - cs) as u64;
-                                let take = rem.min(g_rem) as usize;
-                                if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
-                                    let _ = set_bit_range_count_new(bm, cs, cs + take);
-                                }
-                                blk_cnt += take as u64;
-                                cur += take as u64;
-                                rem -= take as u64;
-                            }
-                            continue;
                         }
-                    }
-                    for k in 0..len {
-                        let pblk = ex_start + k;
-                        if pblk < fdb || pblk >= blocks_count {
-                            continue;
-                        }
-                        if prev_pblk.is_some_and(|pp| pblk != pp + 1) {
-                            is_frag = true;
-                        }
-                        prev_pblk = Some(pblk);
-                        let cg = ((pblk - fdb) / bpg) as usize;
-                        let idx = (((pblk - fdb) % bpg) >> cr_bits) as usize;
-                        if cr == 1 {
-                            blk_cnt += 1;
-                            if test_seen_blk(seen_blocks, fs, cg, idx) {
-                                prompt.emit(
-                                    fs.sys,
-                                    log,
-                                    format!("Duplicate or metadata block {pblk} in inode {ino}\n")
-                                        .as_bytes(),
-                                );
-                                *fs_valid = false;
-                            } else if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
-                                set_bit(bm, idx);
-                            }
-                        } else {
-                            let pclust = (pblk - fdb) >> cr_bits;
-                            if !ino_clusters.contains(&pclust) {
-                                ino_clusters.push(pclust);
-                                blk_cnt += cr;
-                                if test_seen_blk(seen_blocks, fs, cg, idx) {
-                                    prompt.emit(
-                                        fs.sys,
-                                        log,
-                                        format!("Duplicate or metadata block {pblk} in inode {ino}\n")
-                                            .as_bytes(),
-                                    );
-                                    *fs_valid = false;
-                                } else if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
-                                    set_bit(bm, idx);
-                                }
+                        if let Some((lvl, word)) = trig {
+                            let mut dummy_fixed = false;
+                            let ans = prompt.fix_problem(
+                                fs.sys,
+                                log,
+                                &format!("Inode {ino} extent tree (at level {lvl}) could be {word}.  "),
+                                Some(PromptKind::Optimize),
+                                true,
+                                false,
+                                opts.preen,
+                                None,
+                                fs_valid,
+                                &mut dummy_fixed,
+                            );
+                            if ans && !prompt.opt_no {
+                                pass1e_inos.push(ino);
                             }
                         }
                     }
                 }
-                for m in metas {
-                    if m < fdb || m >= blocks_count {
-                        prompt.emit(
-                            fs.sys,
-                            log,
-                            format!("Inode {ino} has illegal metadata block {m}\n").as_bytes(),
-                        );
-                        *fs_valid = false;
-                        continue;
-                    }
-                    let cg = ((m - fdb) / bpg) as usize;
-                    let idx = (((m - fdb) % bpg) >> cr_bits) as usize;
-                    if cr == 1 {
-                        blk_cnt += 1;
-                        if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
-                            set_bit(bm, idx);
-                        }
-                    } else {
-                        let mclust = (m - fdb) >> cr_bits;
-                        if !ino_clusters.contains(&mclust) {
-                            ino_clusters.push(mclust);
-                            blk_cnt += cr;
-                            if let Ok(bm) = ensure_seen_blk(seen_blocks, fs, cg) {
-                                set_bit(bm, idx);
-                            }
-                        }
-                    }
-                }
+                prompt.latched.remove(&LatchId::TooBig);
+                blk_cnt += ext_state.num_clusters * cr;
+                is_frag = ext_state.is_frag;
             }
         } else {
             let out = process_non_extent_blocks_pass1(
@@ -19331,7 +21139,9 @@ fn check_inode_blocks_pass1(
                 log,
                 fs_valid,
                 problems_fixed,
+                opts,
                 seen_blocks,
+                dup_state,
                 dblist,
                 ino,
                 inode,
@@ -19350,7 +21160,6 @@ fn check_inode_blocks_pass1(
             non_ext_frag_counted = true;
             if out.clear_and_restart {
                 if !prompt.opt_no {
-                    let was_dir = inode.is_dir();
                     clear_inode_state(
                         fs,
                         seen_inodes,
@@ -19364,7 +21173,7 @@ fn check_inode_blocks_pass1(
                         dir_list_inos,
                         grp_used_dirs,
                         ea_state,
-                        was_dir,
+                        inode,
                     )?;
                     *was_changed = true;
                 }
@@ -19437,7 +21246,7 @@ fn check_inode_blocks_pass1(
         }
     }
 
-    if blk_cnt == 0 && inode.is_dir() && (inode.flags & EXT4_INLINE_DATA_FL) == 0 {
+    if blk_cnt == 0 && pb_is_dir && (inode.flags & EXT4_INLINE_DATA_FL) == 0 {
         let ans = prompt.fix_problem(
             fs.sys,
             log,
@@ -19466,7 +21275,7 @@ fn check_inode_blocks_pass1(
                     dir_list_inos,
                     grp_used_dirs,
                     ea_state,
-                    true,
+                    inode,
                 )?;
                 *was_changed = true;
             }
@@ -19476,7 +21285,7 @@ fn check_inode_blocks_pass1(
 
     let mut bad_size = 0u32;
     let mut expected_inline_sz: Option<u64> = None;
-    if inode.is_dir() {
+    if pb_is_dir {
         if (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
             if inlinedata_fs {
                 let sz = inline_data_total_size(fs, inode).unwrap_or(0) as u64;
@@ -19589,11 +21398,45 @@ fn check_inode_blocks_pass1(
         }
     }
 
+    let ea_sectors = if inode.effective_file_acl(&fs.sb) != 0 {
+        cr * spb
+    } else {
+        0
+    };
+    let data_blocks_512 = inode.effective_blocks_512(&fs.sb).saturating_sub(ea_sectors);
+    if !cleared_in_pass1
+        && cr_bits > 0
+        && (inode.is_reg() || inode.is_dir())
+        && data_blocks_512 > 0
+        && (ino == EXT2_ROOT_INO || ino >= first_ino)
+        && (inode.flags & (EXT4_EXTENTS_FL | EXT4_INLINE_DATA_FL)) == 0
+    {
+        let ans = prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Inode {ino} on bigalloc filesystem cannot be block mapped.  "),
+            Some(PromptKind::Fix),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        );
+        if ans && !prompt.opt_no && extent_fs && !pass1e_inos.contains(&ino) {
+            pass1e_inos.push(ino);
+        }
+    }
+
     if inode_dirty && !prompt.opt_no {
         fs.write_inode(ino, inode)?;
         *was_changed = true;
     }
-    Ok(CheckBlocksOutcome::Done)
+    Ok(if cleared_in_pass1 {
+        CheckBlocksOutcome::Cleared
+    } else {
+        CheckBlocksOutcome::Done
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -19607,6 +21450,7 @@ fn drain_inodes_pass1(
     was_changed: &mut bool,
     opts: &FsckOpts,
     seen_blocks: &mut [Option<Vec<u8>>],
+    dup_state: &mut Pass1DupState,
     seen_inodes: &mut [Option<Vec<u8>>],
     active_inodes: &mut BTreeSet<u32>,
     active_ino_list: &mut Vec<u32>,
@@ -19642,6 +21486,7 @@ fn drain_inodes_pass1(
             was_changed,
             opts,
             seen_blocks,
+            dup_state,
             seen_inodes,
             active_inodes,
             active_ino_list,
@@ -19936,7 +21781,39 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     }
     let meta_seen_blocks = seen_blocks.clone();
 
-    let _has_meta_bg = fs.sb.has_incompat(INCOMPAT_META_BG);
+    let has_meta_bg = fs.sb.has_incompat(INCOMPAT_META_BG);
+    let rsv_gdt_blocks = fs.sb.reserved_gdt_blocks() as u64;
+    let mut dup_state = Pass1DupState::default();
+    for g in 0..ng {
+        let (sblk, old_desc, new_desc, _) = fs.sb.super_and_bgd_loc(g);
+        if let Some(b) = sblk {
+            dup_state.block_metadata_map.insert(b);
+        }
+        if let Some(b) = new_desc {
+            dup_state.block_metadata_map.insert(b);
+        }
+        if let Some((ob, oc)) = old_desc {
+            let end = ob + oc + if !has_meta_bg { rsv_gdt_blocks } else { 0 };
+            for b in ob..end {
+                dup_state.block_metadata_map.insert(b);
+            }
+        }
+        if !invalid_it[g] && fs.groups[g].inode_table != 0 {
+            let it = fs.groups[g].inode_table;
+            for k in 0..it_blocks as u64 {
+                dup_state.block_metadata_map.insert(it + k);
+            }
+        }
+        if !invalid_bbm[g] && fs.groups[g].block_bitmap != 0 {
+            dup_state.block_metadata_map.insert(fs.groups[g].block_bitmap);
+        }
+        if !invalid_ibm[g] && fs.groups[g].inode_bitmap != 0 {
+            dup_state.block_metadata_map.insert(fs.groups[g].inode_bitmap);
+        }
+    }
+    if fs.sb.has_incompat(INCOMPAT_MMP) && fs.sb.mmp_block() != 0 {
+        dup_state.block_metadata_map.insert(fs.sb.mmp_block());
+    }
     let mut active_inodes: BTreeSet<u32> = BTreeSet::new();
     let mut active_ino_list: Vec<u32> = Vec::new();
     let mut is_dir_inode: BTreeSet<u32> = BTreeSet::new();
@@ -20501,6 +22378,44 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 }
             }
 
+            if extent_fs
+                && (inode.flags & EXT4_EXTENTS_FL) == 0
+                && (inode.links_count != 0
+                    || ino_u32 == EXT2_BAD_INO
+                    || ino_u32 == EXT2_ROOT_INO
+                    || ino_u32 == EXT2_JOURNAL_INO)
+                && (inode.is_reg() || inode.is_dir())
+            {
+                let eb = inode.inline_bytes();
+                let eh_magic = r16(&eb, 0);
+                let eh_entries = r16(&eb, 2);
+                let eh_max = r16(&eb, 4);
+                let eh_depth = r16(&eb, 6);
+                if eh_magic == EXT3_EXT_MAGIC
+                    && eh_max == 4
+                    && eh_entries <= 4
+                    && eh_depth < 32
+                    && prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!("Inode {ino} missing EXTENT_FL, but is in extents format\n"),
+                        Some(PromptKind::Fix),
+                        true,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    )
+                    && !prompt.opt_no
+                {
+                    inode.flags |= EXT4_EXTENTS_FL;
+                    fs.write_inode(ino_u32, &inode)?;
+                    was_changed = true;
+                    failed_csum = false;
+                }
+            }
+
             if ino_u32 == EXT2_BAD_INO {
                 if (failed_csum
                     || inode.mode != 0
@@ -20640,6 +22555,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut was_changed,
                         opts,
                         &mut seen_blocks,
+                        &mut dup_state,
                         &mut seen_inodes,
                         &mut active_inodes,
                         &mut active_ino_list,
@@ -20770,6 +22686,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut was_changed,
                         opts,
                         &mut seen_blocks,
+                        &mut dup_state,
                         &mut seen_inodes,
                         &mut active_inodes,
                         &mut active_ino_list,
@@ -20894,6 +22811,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut was_changed,
                     opts,
                     &mut seen_blocks,
+                    &mut dup_state,
                     &mut seen_inodes,
                     &mut active_inodes,
                     &mut active_ino_list,
@@ -21361,6 +23279,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut was_changed,
                         opts,
                         &mut seen_blocks,
+                        &mut dup_state,
                         &mut seen_inodes,
                         &mut active_inodes,
                         &mut active_ino_list,
@@ -21428,6 +23347,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut was_changed,
                         opts,
                         &mut seen_blocks,
+                        &mut dup_state,
                         &mut seen_inodes,
                         &mut active_inodes,
                         &mut active_ino_list,
@@ -21463,6 +23383,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut was_changed,
                     opts,
                     &mut seen_blocks,
+                    &mut dup_state,
                     &mut seen_inodes,
                     &mut active_inodes,
                     &mut active_ino_list,
@@ -21518,6 +23439,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         &mut was_changed,
         opts,
         &mut seen_blocks,
+        &mut dup_state,
         &mut seen_inodes,
         &mut active_inodes,
         &mut active_ino_list,
@@ -21567,111 +23489,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     ea_state.ea_block_quota_blocks.clear();
     ea_state.ea_block_quota_inodes.clear();
     ea_state.block_ea_map.clear();
-    dblist.sort_by(|a, b| {
-        a.blk
-            .cmp(&b.blk)
-            .then_with(|| a.ino.cmp(&b.ino))
-            .then_with(|| a.blockcnt.cmp(&b.blockcnt))
-    });
     let fragmented = frag_files + frag_dirs;
-
-    if !pass1e_inos.is_empty() && !prompt.opt_no {
-        if opts.verbose {
-            prompt.emit(fs.sys, &mut log, b"Pass 1E: Optimizing extent trees\n");
-        }
-        for opt_ino in pass1e_inos {
-            if let Ok(mut iv) = fs.read_inode(opt_ino) {
-                if let Ok((leaves, old_metas)) = fs.collect_inode_blocks(&iv) {
-                    let mut merged: Vec<ExtentLeaf> = Vec::with_capacity(leaves.len());
-                    for lf in leaves {
-                        if let Some(prev) = merged.last_mut() {
-                            if !prev.is_uninit()
-                                && !lf.is_uninit()
-                                && lf.ee_block == prev.ee_block + prev.actual_len()
-                                && lf.ee_start == prev.ee_start + prev.actual_len() as u64
-                                && prev.actual_len() + lf.actual_len() <= 32768
-                            {
-                                prev.ee_len = (prev.actual_len() + lf.actual_len()) as u16;
-                                continue;
-                            }
-                        }
-                        merged.push(lf);
-                    }
-                    let mut data_clusters = Vec::new();
-                    for lf in &merged {
-                        for k in 0..lf.actual_len() as u64 {
-                            let b = lf.ee_start + k;
-                            if b >= fdb && b < blocks_count {
-                                let c = (b - fdb) >> cr_bits;
-                                if !data_clusters.contains(&c) {
-                                    data_clusters.push(c);
-                                }
-                            }
-                        }
-                    }
-                    let mut freed_mclusts = Vec::new();
-                    for m in old_metas {
-                        if m >= fdb && m < blocks_count {
-                            let mc = (m - fdb) >> cr_bits;
-                            if !data_clusters.contains(&mc) && !freed_mclusts.contains(&mc) {
-                                freed_mclusts.push(mc);
-                                let g = ((m - fdb) / bpg) as usize;
-                                let idx = (((m - fdb) % bpg) >> cr_bits) as usize;
-                                clear_seen_blk(&mut seen_blocks, fs, g, idx);
-                                let _ = fs.free_block(m);
-                                iv.blocks_512 = iv.blocks_512.saturating_sub(cr * spb);
-                            }
-                        }
-                    }
-                    let save_ea = iv.file_acl;
-                    iv.init_extent_root();
-                    iv.file_acl = save_ea;
-                    if let Ok(mut new_tree) = ExtentNode::load(fs, &iv) {
-                        for lf in merged {
-                            let _ = new_tree.insert_leaf(fs, opt_ino, &mut iv, lf);
-                        }
-                        let _ = new_tree.save(fs, opt_ino, &mut iv);
-                        let _ = fs.write_inode(opt_ino, &iv);
-                        was_changed = true;
-                        if let Ok((_, new_metas)) = fs.collect_inode_blocks(&iv) {
-                            for nm in new_metas {
-                                mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, nm);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     let allow_fix_now = !prompt.opt_no;
-    let alloc_from_seen =
-        |seen: &mut [Option<Vec<u8>>], fs: &mut Ext2Fs<'_>, goal_start: u64| -> Option<u64> {
-            let start_g = if goal_start >= fdb && goal_start < blocks_count {
-                ((goal_start - fdb) / bpg) as usize
-            } else {
-                0
-            };
-            for off_g in 0..ng {
-                let g = (start_g + off_g) % ng;
-                let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
-                let start_c = if off_g == 0 && goal_start >= fs.group_first_block(g) {
-                    ((goal_start - fs.group_first_block(g)) >> cr_bits) as usize
-                } else {
-                    0
-                };
-                for c in start_c..g_cl {
-                    if !test_seen_blk(seen, fs, g, c) {
-                        let b = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
-                        mark_seen_blk(seen, fs, fdb, blocks_count, bpg, cr_bits, b);
-                        return Some(b);
-                    }
-                }
-            }
-            None
-        };
     let mut root_repair_blk: Option<u64> = if allow_fix_now && !active_inodes.contains(&EXT2_ROOT_INO) {
-        alloc_from_seen(&mut seen_blocks, fs, fdb)
+        alloc_blk_from_seen(&mut seen_blocks, fs, fdb)
     } else {
         None
     };
@@ -21683,7 +23504,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 .flatten()
                 .is_none());
     let mut pass1_lnf_repair_blk: Option<u64> = if need_lnf_reserve {
-        alloc_from_seen(&mut seen_blocks, fs, fdb)
+        alloc_blk_from_seen(&mut seen_blocks, fs, fdb)
     } else {
         None
     };
@@ -21769,7 +23590,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         let gdt_blks = fs.sb.gdt_blocks();
         let rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
         let goal = sb_blk + gdt_blks as u64 + rsv_gdt as u64 + 2 + it_blocks as u64;
-        if let Some(dindir_blk) = alloc_from_seen(&mut seen_blocks, fs, goal) {
+        if let Some(dindir_blk) = alloc_blk_from_seen(&mut seen_blocks, fs, goal) {
             if opts.invalid_bitmaps_pre {
                 let _ = fs.set_block_bitmap_only(dindir_blk, true);
             }
@@ -21859,6 +23680,136 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         }
     }
 
+    if !dup_state.block_dup_map.is_empty() {
+        if opts.preen {
+            prompt.emit(
+                fs.sys,
+                &mut log,
+                format!("{label_s}: Duplicate or bad block in use!\n").as_bytes(),
+            );
+            prompt.preen_halted = true;
+            return Ok(finish_preen_halt(fs, log));
+        }
+        run_pass1_dupblocks(
+            fs,
+            &mut prompt,
+            &mut log,
+            &mut fs_valid,
+            &mut problems_fixed,
+            &mut was_changed,
+            opts,
+            &mut seen_blocks,
+            &mut seen_inodes,
+            &mut active_inodes,
+            &mut active_ino_list,
+            &mut is_dir_inode,
+            &mut is_reg_inode,
+            &mut inode_bad_map,
+            &mut bad_file_acl_inodes,
+            &mut bad_symlinks,
+            &mut dir_list_inos,
+            &mut grp_used_dirs,
+            &mut ea_state,
+            &mut dblist,
+            &mut dup_state,
+            &invalid_it,
+            now_sec,
+        )?;
+    } else if opts.unshare_blocks
+        && fs.sb.has_ro_compat(RO_COMPAT_SHARED_BLOCKS)
+        && !prompt.opt_no
+    {
+        let rc = fs.sb.feature_ro_compat() & !RO_COMPAT_SHARED_BLOCKS;
+        fs.sb.set_feature_ro_compat(rc);
+        fs.dirty_sb = true;
+        was_changed = true;
+    }
+
+    // Pass 1E: Optimizing extent trees (runs after Pass 1B-1D, extents.c:590-623)
+    if fs.sb.has_incompat(INCOMPAT_EXTENTS)
+        && fs_valid
+        && !opts.invalid_bitmaps_pre
+        && !pass1e_inos.is_empty()
+        && !prompt.opt_no
+    {
+        let mut header_printed = false;
+        for opt_ino in pass1e_inos {
+            if !active_inodes.contains(&opt_ino) {
+                continue;
+            }
+            if let Ok(mut iv) = fs.read_inode(opt_ino) {
+                if (iv.flags & EXT4_INLINE_DATA_FL) != 0 || iv.links_count == 0 {
+                    continue;
+                }
+                if !header_printed && opts.verbose && !opts.preen {
+                    prompt.emit(fs.sys, &mut log, b"Pass 1E: Optimizing extent trees\n");
+                    header_printed = true;
+                }
+                if let Ok((leaves, old_metas)) = fs.collect_inode_blocks(&iv) {
+                    let mut merged: Vec<ExtentLeaf> = Vec::with_capacity(leaves.len());
+                    for lf in leaves {
+                        if let Some(prev) = merged.last_mut() {
+                            if !prev.is_uninit()
+                                && !lf.is_uninit()
+                                && lf.ee_block == prev.ee_block + prev.actual_len()
+                                && lf.ee_start == prev.ee_start + prev.actual_len() as u64
+                                && prev.actual_len() + lf.actual_len() <= 32768
+                            {
+                                prev.ee_len = (prev.actual_len() + lf.actual_len()) as u16;
+                                continue;
+                            }
+                        }
+                        merged.push(lf);
+                    }
+                    let mut data_clusters = Vec::new();
+                    for lf in &merged {
+                        for k in 0..lf.actual_len() as u64 {
+                            let b = lf.ee_start + k;
+                            if b >= fdb && b < blocks_count {
+                                let c = (b - fdb) >> cr_bits;
+                                if !data_clusters.contains(&c) {
+                                    data_clusters.push(c);
+                                }
+                            }
+                        }
+                    }
+                    let mut freed_mclusts = Vec::new();
+                    for m in old_metas {
+                        if m >= fdb && m < blocks_count {
+                            let mc = (m - fdb) >> cr_bits;
+                            if !data_clusters.contains(&mc) && !freed_mclusts.contains(&mc) {
+                                freed_mclusts.push(mc);
+                                let g = ((m - fdb) / bpg) as usize;
+                                let idx = (((m - fdb) % bpg) >> cr_bits) as usize;
+                                clear_seen_blk(&mut seen_blocks, fs, g, idx);
+                                let _ = fs.free_block(m);
+                                iv.blocks_512 = iv.blocks_512.saturating_sub(cr * spb);
+                            }
+                        }
+                    }
+                    let save_ea = iv.file_acl;
+                    iv.init_extent_root();
+                    iv.file_acl = save_ea;
+                    if let Ok(mut new_tree) = ExtentNode::load(fs, &iv) {
+                        let mut alloc_ext =
+                            |f: &mut Ext2Fs<'_>, goal: u64| alloc_ext_meta_from_seen(f, &mut seen_blocks, goal);
+                        for lf in merged {
+                            let _ = new_tree.insert_leaf_with_alloc(fs, opt_ino, &mut iv, lf, true, &mut alloc_ext);
+                        }
+                        let _ = new_tree.save(fs, opt_ino, &mut iv);
+                        let _ = fs.write_inode(opt_ino, &iv);
+                        was_changed = true;
+                        if let Ok((_, new_metas)) = fs.collect_inode_blocks(&iv) {
+                            for nm in new_metas {
+                                mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, nm);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Pass 2: Check directory structure
     if opts.verbose {
         prompt.emit(fs.sys, &mut log, b"Pass 2: Checking directory structure\n");
@@ -21868,6 +23819,13 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             (a.blockcnt != 0)
                 .cmp(&(b.blockcnt != 0))
                 .then_with(|| a.blk.cmp(&b.blk))
+                .then_with(|| a.ino.cmp(&b.ino))
+                .then_with(|| a.blockcnt.cmp(&b.blockcnt))
+        });
+    } else {
+        dblist.sort_by(|a, b| {
+            a.blk
+                .cmp(&b.blk)
                 .then_with(|| a.ino.cmp(&b.ino))
                 .then_with(|| a.blockcnt.cmp(&b.blockcnt))
         });
@@ -21883,7 +23841,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let p2_grp_q = fs.sb.grp_quota_inum();
     let p2_prj_q = fs.sb.prj_quota_inum();
     let p2_orph_q = fs.sb.orphan_file_inum();
-    let mut pass2_restart = false;
+    let mut pass2_restart = dup_state.restart_later;
 
     for db_idx in 0..dblist.len() {
         let mut db = dblist[db_idx];
@@ -21929,7 +23887,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             let mut blk = fs.map_cluster_block(&dir_inode, db.blockcnt).unwrap_or(0);
             if blk == 0 {
                 let goal = fs.find_inode_goal(dir_ino, &dir_inode, db.blockcnt);
-                blk = match alloc_from_seen(&mut seen_blocks, fs, goal) {
+                blk = match alloc_blk_from_seen(&mut seen_blocks, fs, goal) {
                     Some(b) => b,
                     None => {
                         let _ = prompt.fix_problem(
@@ -23562,6 +25520,12 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     if prompt.preen_halted {
         return Ok(finish_preen_halt(fs, log));
     }
+    if pass2_restart && restart_count <= 8 {
+        fs.skip_gdt_csum_update = false;
+        let _ = fs.flush();
+        prompt.emit(fs.sys, &mut log, b"Restarting e2fsck from the beginning...\n");
+        continue 'restart_passes;
+    }
 
     // Post-dblist HTree consistency verification (pass2.c:92-123, 206-279)
     let dx_inos: Vec<u32> = htree_state.dx_dirs.keys().copied().collect();
@@ -23732,12 +25696,6 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
         }
     }
-    if pass2_restart && restart_count <= 2 {
-        fs.skip_gdt_csum_update = false;
-        let _ = fs.flush();
-        prompt.emit(fs.sys, &mut log, b"Restarting e2fsck from the beginning...\n");
-        continue 'restart_passes;
-    }
 
     // Pass 3: Check directory connectivity
     if opts.verbose {
@@ -23766,7 +25724,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         if ans && !prompt.opt_no {
             let rblk = root_repair_blk
                 .take()
-                .or_else(|| alloc_from_seen(&mut seen_blocks, fs, fdb))
+                .or_else(|| alloc_blk_from_seen(&mut seen_blocks, fs, fdb))
                 .unwrap_or(0);
             if rblk != 0 {
                 mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, rblk);
@@ -23855,7 +25813,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                    seen_blocks: &mut [Option<Vec<u8>>],
                                    goal: u64|
              -> Result<u64, i32> {
-                let b = alloc_from_seen(seen_blocks, fs, goal).ok_or(28)?;
+                let b = alloc_blk_from_seen(seen_blocks, fs, goal).ok_or(28)?;
                 mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, b);
                 let _ = fs.set_block_bitmap_only(b, true);
                 if let Some(bg) = fs.group_of_block(b) {
@@ -24056,7 +26014,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
             let Some(lblk) = pass1_lnf_repair_blk
                 .take()
-                .or_else(|| alloc_from_seen(seen_blocks, fs, fdb))
+                .or_else(|| alloc_blk_from_seen(seen_blocks, fs, fdb))
             else {
                 let use_root = prompt.fix_problem(
                     fs.sys,

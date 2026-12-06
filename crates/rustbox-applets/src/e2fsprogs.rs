@@ -6766,6 +6766,7 @@ fn fsck_enhanced(
             prog_name: prog.to_vec(),
             mmp_cmp: fs.mmp_cmp.clone(),
             ea_ver: opts.ea_ver,
+            unshare_blocks: opts.unshare_blocks,
         };
         let rep = fsck_fs_on_open(&mut fs, &inner_opts)?;
         if rep.restart_from_pass0 {
@@ -6846,6 +6847,9 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                                     opts.ea_ver = 1;
                                 } else if tok == b"ea_ver=2" {
                                     opts.ea_ver = 2;
+                                } else if tok == b"unshare_blocks" {
+                                    opts.unshare_blocks = true;
+                                    opts.force = true;
                                 }
                             }
                         }
@@ -11010,15 +11014,24 @@ fn debugfs_exec_cmd(
                         | b"crtime"
                         | b"i_crtime"
                 );
-                if is_time_field && (val == b"now" || val.starts_with(b"@")) {
+                if is_time_field {
+                    let now_sec = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
                     let sec = if val == b"now" {
-                        fs.sys.clock_realtime_sec().unwrap_or(0)
-                    } else {
-                        let Some(s) = val.strip_prefix(b"@").and_then(parse_i64_hex) else {
+                        now_sec as i64
+                    } else if let Some(rest) = val.strip_prefix(b"@") {
+                        let Some(s) = parse_i64_hex(rest) else {
                             err_bytes(fs.sys, b"set_inode_field: invalid value\n");
                             return (false, 1);
                         };
                         s
+                    } else if let Some(Some(s)) = parse_debugfs_time(val, now_sec) {
+                        s as i64
+                    } else {
+                        let Some(v) = parsed else {
+                            err_bytes(fs.sys, b"set_inode_field: invalid value\n");
+                            return (false, 1);
+                        };
+                        v
                     };
                     let large_inode = fs.sb.inode_size() > 128;
                     let lo = (sec as u64 & 0xFFFF_FFFF) as u32;
