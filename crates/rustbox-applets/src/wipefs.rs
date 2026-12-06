@@ -72,7 +72,7 @@ fn scan_all_signatures(
     type_filter: &[Vec<u8>],
     offsets_filter: &[u64],
 ) -> Vec<WipeDesc> {
-    let read_at = |off: u64, buf: &mut [u8]| -> usize {
+    let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
         if sys.lseek_set(fd, off as i64).is_err() {
             return 0;
         }
@@ -88,7 +88,7 @@ fn scan_all_signatures(
     };
 
     let mut descs = Vec::new();
-    let sbs = probe_superblocks(dev_size, &[], read_at);
+    let sbs = probe_superblocks(dev_size, &[], &mut read_at);
     for sb in sbs {
         if !type_filter.is_empty() && !type_filter.iter().any(|t| t.as_slice() == sb.fs_type) {
             continue;
@@ -107,20 +107,16 @@ fn scan_all_signatures(
         });
     }
 
-    if let Some(pt) = probe_partition_table(dev_size, 512, &[], None, |off, buf| {
-        if sys.lseek_set(fd, off as i64).is_err() {
-            return 0;
+    let mut hidden: Vec<(u64, u64)> = Vec::new();
+    for _ in 0..8 {
+        let Some(pt) = probe_partition_table(dev_size, 512, &hidden, None, |off, buf| read_at(off, buf)) else {
+            break;
+        };
+        if !pt.magic_bytes.is_empty() {
+            hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
+        } else {
+            break;
         }
-        let mut got = 0usize;
-        while got < buf.len() {
-            match sys.read_fd(fd, &mut buf[got..]) {
-                Ok(0) => break,
-                Ok(n) => got += n,
-                Err(_) => break,
-            }
-        }
-        got
-    }) {
         let keep_t = type_filter.is_empty() || type_filter.iter().any(|t| t.as_slice() == pt.scheme);
         let keep_o = offsets_filter.is_empty() || offsets_filter.contains(&pt.magic_offset);
         if keep_t && keep_o {

@@ -97,6 +97,13 @@ fn in_range(nr: u32, lower: i32, upper: i32) -> bool {
     true
 }
 
+fn is_right_col(col: &[u8]) -> bool {
+    matches!(
+        col,
+        b"NR" | b"START" | b"END" | b"SECTORS" | b"SIZE" | b"TYPE"
+    )
+}
+
 fn col_value(p: &PartEntry, scheme: &[u8], ssz: u64, bytes_mode: bool, col: &[u8]) -> Vec<u8> {
     match col {
         b"NR" => format!("{}", p.nr).into_bytes(),
@@ -435,7 +442,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                         out.push(b'\n');
                     }
-                } else {
+                } else if raw {
                     if !noheadings {
                         for (idx, c) in cols.iter().enumerate() {
                             if idx > 0 {
@@ -451,8 +458,71 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 out.push(b' ');
                             }
                             let val = col_value(p, pt.scheme, ssz, bytes_mode, c);
-                            if raw || !val.is_empty() {
+                            if !val.is_empty() {
                                 out.extend_from_slice(&val);
+                            }
+                        }
+                        out.push(b'\n');
+                    }
+                } else {
+                    let rows: Vec<Vec<Vec<u8>>> = selected
+                        .iter()
+                        .map(|p| cols.iter().map(|c| col_value(p, pt.scheme, ssz, bytes_mode, c)).collect())
+                        .collect();
+                    let widths: Vec<usize> = (0..cols.len())
+                        .map(|ci| {
+                            let hlen = if noheadings { 0 } else { cols[ci].len() };
+                            let rmax = rows
+                                .iter()
+                                .map(|r| core::str::from_utf8(&r[ci]).map(|s| s.chars().count()).unwrap_or(r[ci].len()))
+                                .max()
+                                .unwrap_or(0);
+                            hlen.max(rmax)
+                        })
+                        .collect();
+                    if !noheadings {
+                        for (ci, c) in cols.iter().enumerate() {
+                            if ci > 0 {
+                                out.push(b' ');
+                            }
+                            let right = is_right_col(c);
+                            let pad = widths[ci].saturating_sub(c.len());
+                            if right {
+                                for _ in 0..pad {
+                                    out.push(b' ');
+                                }
+                                out.extend_from_slice(c);
+                            } else if ci + 1 == cols.len() {
+                                out.extend_from_slice(c);
+                            } else {
+                                out.extend_from_slice(c);
+                                for _ in 0..pad {
+                                    out.push(b' ');
+                                }
+                            }
+                        }
+                        out.push(b'\n');
+                    }
+                    for row in &rows {
+                        for (ci, val) in row.iter().enumerate() {
+                            if ci > 0 {
+                                out.push(b' ');
+                            }
+                            let right = is_right_col(&cols[ci]);
+                            let vlen = core::str::from_utf8(val).map(|s| s.chars().count()).unwrap_or(val.len());
+                            let pad = widths[ci].saturating_sub(vlen);
+                            if ci + 1 == cols.len() && (!right || val.is_empty()) {
+                                out.extend_from_slice(val);
+                            } else if right {
+                                for _ in 0..pad {
+                                    out.push(b' ');
+                                }
+                                out.extend_from_slice(val);
+                            } else {
+                                out.extend_from_slice(val);
+                                for _ in 0..pad {
+                                    out.push(b' ');
+                                }
                             }
                         }
                         out.push(b'\n');

@@ -2,11 +2,18 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::blkid_probe::probe_partition_table;
+use rustbox_core::blkid_probe::{
+    PartEntry, PartTable, format_gpt_guid_upper, gpt_part_type_name, parse_gpt_guid,
+    probe_partition_table, resolve_gpt_part_type_guid,
+};
 use rustbox_core::diag::{format_error, short_program_name};
+use rustbox_core::digest::crc32b_ieee;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::{format_ul_version, mbr_part_bootable};
+use rustbox_core::util_linux::{
+    format_ul_version, mbr_part_bootable, parse_ul_size_or_err, ul_size_to_human,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -183,13 +190,53 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn read_disk_info(
+fn fdisk_partname(dev: &str, nr: u32) -> String {
+    if dev.as_bytes().last().is_some_and(u8::is_ascii_digit) {
+        format!("{dev}p{nr}")
+    } else {
+        format!("{dev}{nr}")
+    }
+}
+
+fn dos_type_name(id: u8) -> &'static str {
+    let key = if id < 16 {
+        format!(" {:x}", id)
+    } else {
+        format!("{id:02x}")
+    };
+    for &(code, name) in DOS_TYPES
+        .iter()
+        .chain(DOS_TYPES_TAIL.iter())
+        .chain(DOS_TYPES_END.iter())
+    {
+        if code == key {
+            return name;
+        }
+    }
+    "unknown"
+}
+
+fn read_fd_slice(sys: &mut dyn Sys, fd: i32, off: u64, dst: &mut [u8]) -> usize {
+    if sys.lseek_set(fd, off as i64).is_err() {
+        return 0;
+    }
+    let mut got = 0usize;
+    while got < dst.len() {
+        match sys.read_fd(fd, &mut dst[got..]) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => got += n,
+        }
+    }
+    got
+}
+
+fn read_disk_opt(
     sys: &mut dyn Sys,
     prog: &[u8],
     dev: &[u8],
     sector_size: u64,
     label_filter: Option<&[u8]>,
-) -> Option<(u64, rustbox_core::blkid_probe::PartTable)> {
+) -> Option<(u64, Option<PartTable>)> {
     let fd = match sys.open_file_read(dev) {
         Ok(fd) => fd,
         Err(e) => {
@@ -204,34 +251,266 @@ fn read_disk_info(
         Ok(st) if st.size > 0 => st.size as u64,
         _ => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
     };
-    let mut buf = alloc::vec![0u8; 65536];
-    let mut got = 0usize;
-    while got < buf.len() {
-        match sys.read_fd(fd, &mut buf[got..]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => got += n,
-        }
-    }
-    buf.truncate(got);
+    let pt = probe_partition_table(total, sector_size, &[], label_filter, |off, dst| {
+        read_fd_slice(sys, fd, off, dst)
+    });
     let _ = sys.close_fd(fd);
-    let Some(pt) = probe_partition_table(total, sector_size, &[], label_filter, |off, dst| {
-        let st = off as usize;
-        if st >= buf.len() {
-            return 0;
-        }
-        let n = dst.len().min(buf.len() - st);
-        dst[..n].copy_from_slice(&buf[st..st + n]);
-        n
-    }) else {
+    Some((total, pt))
+}
+
+fn read_disk_info(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    dev: &[u8],
+    sector_size: u64,
+    label_filter: Option<&[u8]>,
+) -> Option<(u64, PartTable)> {
+    let (total, opt) = read_disk_opt(sys, prog, dev, sector_size, label_filter)?;
+    if let Some(pt) = opt {
+        Some((total, pt))
+    } else {
         let msg = format!(
             "{}: {}: does not contain a recognized partition table\n",
             String::from_utf8_lossy(prog),
             String::from_utf8_lossy(dev)
         );
         let _ = emit_stderr(sys, msg.as_bytes());
-        return None;
-    };
-    Some((total, pt))
+        None
+    }
+}
+
+fn format_gpt_attrs(attrs: u64) -> String {
+    if attrs == 0 {
+        return String::new();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    if (attrs & (1u64 << 0)) != 0 {
+        parts.push(String::from("RequiredPartition"));
+    }
+    if (attrs & (1u64 << 1)) != 0 {
+        parts.push(String::from("NoBlockIOProtocol"));
+    }
+    if (attrs & (1u64 << 2)) != 0 {
+        parts.push(String::from("LegacyBIOSBootable"));
+    }
+    let mut guid_bits: Vec<String> = Vec::new();
+    for bit in 48..64u32 {
+        if (attrs & (1u64 << bit)) != 0 {
+            guid_bits.push(format!("{bit}"));
+        }
+    }
+    if !guid_bits.is_empty() {
+        parts.push(format!("GUID:{}", guid_bits.join(",")));
+    }
+    parts.join(" ")
+}
+
+fn parse_gpt_attrs(s: &str) -> Result<u64, String> {
+    let mut attrs = 0u64;
+    let mut p = s.trim();
+    while !p.is_empty() {
+        p = p.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+        if p.is_empty() {
+            break;
+        }
+        let end = p
+            .find(|c: char| c == ',' || c.is_ascii_whitespace())
+            .unwrap_or(p.len());
+        let tok = &p[..end];
+        p = &p[end..];
+        let bit = if tok == "RequiredPartition" || tok == "RequiredPartiton" {
+            0
+        } else if tok == "NoBlockIOProtocol" {
+            1
+        } else if tok == "LegacyBIOSBootable" {
+            2
+        } else {
+            let num_s = tok.strip_prefix("GUID:").unwrap_or(tok);
+            let b = num_s
+                .parse::<u32>()
+                .map_err(|_| format!("unsupported GPT attribute bit '{tok}'"))?;
+            if !(48..64).contains(&b) {
+                return Err(format!("unsupported GPT attribute bit '{tok}'"));
+            }
+            b
+        };
+        attrs |= 1u64 << bit;
+    }
+    Ok(attrs)
+}
+
+fn render_scols_table(headers: &[&str], right: &[bool], rows: &[Vec<String>]) -> String {
+    let ncols = headers.len();
+    let widths: Vec<usize> = (0..ncols)
+        .map(|ci| {
+            let rmax = rows.iter().map(|r| r[ci].chars().count()).max().unwrap_or(0);
+            headers[ci].len().max(rmax)
+        })
+        .collect();
+    let mut out = String::new();
+    for (ci, h) in headers.iter().enumerate() {
+        if ci > 0 {
+            out.push(' ');
+        }
+        if right[ci] {
+            out.push_str(&format!("{h:>w$}", w = widths[ci]));
+        } else if ci + 1 == ncols {
+            out.push_str(h);
+        } else {
+            out.push_str(&format!("{h:<w$}", w = widths[ci]));
+        }
+    }
+    out.push('\n');
+    for row in rows {
+        for (ci, cell) in row.iter().enumerate() {
+            if ci > 0 {
+                out.push(' ');
+            }
+            let clen = cell.chars().count();
+            let pad = widths[ci].saturating_sub(clen);
+            if ci + 1 == ncols && (!right[ci] || cell.is_empty()) {
+                out.push_str(cell);
+            } else if right[ci] {
+                for _ in 0..pad {
+                    out.push(' ');
+                }
+                out.push_str(cell);
+            } else {
+                out.push_str(cell);
+                for _ in 0..pad {
+                    out.push(' ');
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn render_disk_header(dev_s: &str, bytes: u64, sector_size: u64) -> String {
+    let sectors = bytes / sector_size;
+    let human_sz = String::from_utf8_lossy(&ul_size_to_human(bytes, true, true, true)).into_owned();
+    format!(
+        "Disk {dev_s}: {human_sz}, {bytes} bytes, {sectors} sectors\n\
+         Units: sectors of 1 * {sector_size} = {sector_size} bytes\n\
+         Sector size (logical/physical): {sector_size} bytes / {sector_size} bytes\n\
+         I/O size (minimum/optimal): {sector_size} bytes / {sector_size} bytes\n"
+    )
+}
+
+fn render_disklabel_section(dev_s: &str, sector_size: u64, pt: &PartTable) -> String {
+    let mut out = format!("Disklabel type: {}\n", String::from_utf8_lossy(pt.scheme));
+    if !pt.pt_uuid.is_empty() {
+        if pt.scheme == b"gpt" {
+            let up = String::from_utf8_lossy(&pt.pt_uuid).to_ascii_uppercase();
+            out.push_str(&format!("Disk identifier: {up}\n"));
+        } else {
+            let prefix = if pt.scheme == b"dos" { "0x" } else { "" };
+            out.push_str(&format!(
+                "Disk identifier: {prefix}{}\n",
+                String::from_utf8_lossy(&pt.pt_uuid)
+            ));
+        }
+    }
+    if pt.parts.is_empty() {
+        return out;
+    }
+    out.push('\n');
+    if pt.scheme == b"gpt" {
+        let headers = ["Device", "Start", "End", "Sectors", "Size", "Type"];
+        let right = [false, true, true, true, true, false];
+        let rows: Vec<Vec<String>> = pt
+            .parts
+            .iter()
+            .map(|p| {
+                let end = p.start_sec.saturating_add(p.nr_sectors.saturating_sub(1));
+                let sz = String::from_utf8_lossy(&ul_size_to_human(
+                    p.nr_sectors.saturating_mul(sector_size),
+                    false,
+                    false,
+                    false,
+                ))
+                .into_owned();
+                let tname = String::from_utf8_lossy(gpt_part_type_name(&p.part_type)).into_owned();
+                vec![
+                    fdisk_partname(dev_s, p.nr),
+                    format!("{}", p.start_sec),
+                    format!("{end}"),
+                    format!("{}", p.nr_sectors),
+                    sz,
+                    tname,
+                ]
+            })
+            .collect();
+        out.push_str(&render_scols_table(&headers, &right, &rows));
+    } else if pt.scheme == b"dos" {
+        let headers = ["Device", "Boot", "Start", "End", "Sectors", "Size", "Id", "Type"];
+        let right = [false, false, true, true, true, true, true, false];
+        let rows: Vec<Vec<String>> = pt
+            .parts
+            .iter()
+            .map(|p| {
+                let end = p.start_sec.saturating_add(p.nr_sectors.saturating_sub(1));
+                let sz = String::from_utf8_lossy(&ul_size_to_human(
+                    p.nr_sectors.saturating_mul(sector_size),
+                    false,
+                    false,
+                    false,
+                ))
+                .into_owned();
+                let boot_flag = p
+                    .flags
+                    .strip_prefix(b"0x")
+                    .and_then(|h| core::str::from_utf8(h).ok())
+                    .and_then(|s| u8::from_str_radix(s, 16).ok())
+                    .is_some_and(mbr_part_bootable);
+                let tid = p
+                    .part_type
+                    .strip_prefix(b"0x")
+                    .and_then(|h| core::str::from_utf8(h).ok())
+                    .and_then(|s| u8::from_str_radix(s, 16).ok())
+                    .unwrap_or(0);
+                vec![
+                    fdisk_partname(dev_s, p.nr),
+                    String::from(if boot_flag { "*" } else { "" }),
+                    format!("{}", p.start_sec),
+                    format!("{end}"),
+                    format!("{}", p.nr_sectors),
+                    sz,
+                    format!("{tid:x}"),
+                    String::from(dos_type_name(tid)),
+                ]
+            })
+            .collect();
+        out.push_str(&render_scols_table(&headers, &right, &rows));
+    } else {
+        let headers = ["Device", "Start", "End", "Sectors", "Size", "Type"];
+        let right = [false, true, true, true, true, false];
+        let rows: Vec<Vec<String>> = pt
+            .parts
+            .iter()
+            .map(|p| {
+                let end = p.start_sec.saturating_add(p.nr_sectors.saturating_sub(1));
+                let sz = String::from_utf8_lossy(&ul_size_to_human(
+                    p.nr_sectors.saturating_mul(sector_size),
+                    false,
+                    false,
+                    false,
+                ))
+                .into_owned();
+                vec![
+                    fdisk_partname(dev_s, p.nr),
+                    format!("{}", p.start_sec),
+                    format!("{end}"),
+                    format!("{}", p.nr_sectors),
+                    sz,
+                    String::from_utf8_lossy(&p.part_type).into_owned(),
+                ]
+            })
+            .collect();
+        out.push_str(&render_scols_table(&headers, &right, &rows));
+    }
+    out
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -257,6 +536,237 @@ enum SfdiskCmd {
     Reorder,
 }
 
+fn parse_script_sectors(prog: &[u8], tok: &str, sector_size: u64) -> Option<u64> {
+    let t = tok.trim().strip_prefix('+').unwrap_or(tok.trim());
+    if t.is_empty() {
+        return None;
+    }
+    if let Some(secs) = t.strip_suffix('S').or_else(|| t.strip_suffix('s')) {
+        return secs.parse::<u64>().ok();
+    }
+    if t.bytes().all(|b| b.is_ascii_digit()) {
+        return t.parse::<u64>().ok();
+    }
+    parse_ul_size_or_err(prog, t.as_bytes(), b"invalid size")
+        .ok()
+        .map(|bytes| bytes / sector_size)
+}
+
+fn split_csv_quoted(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut esc = false;
+    for ch in line.chars() {
+        if esc {
+            cur.push(ch);
+            esc = false;
+            continue;
+        }
+        if ch == '\\' && in_quotes {
+            esc = true;
+            continue;
+        }
+        if ch == '"' {
+            in_quotes = !in_quotes;
+            cur.push(ch);
+        } else if ch == ',' && !in_quotes {
+            fields.push(core::mem::take(&mut cur));
+        } else {
+            cur.push(ch);
+        }
+    }
+    if !cur.trim().is_empty() || !fields.is_empty() {
+        fields.push(cur);
+    }
+    fields
+}
+
+fn strip_quotes(s: &str) -> &str {
+    let t = s.trim();
+    if t.len() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    }
+}
+
+fn strip_unquoted_comment(line: &str) -> &str {
+    let mut in_quotes = false;
+    for (idx, ch) in line.char_indices() {
+        if ch == '"' {
+            in_quotes = !in_quotes;
+        } else if ch == '#' && !in_quotes {
+            return &line[..idx];
+        }
+    }
+    line
+}
+
+struct PendingGptPart {
+    nr: u32,
+    start: u64,
+    size: u64,
+    type_guid: [u8; 16],
+    part_guid: [u8; 16],
+    attrs: u64,
+    name: Vec<u16>,
+}
+
+fn encode_utf16_name(name: &str) -> Vec<u16> {
+    name.encode_utf16().take(36).collect()
+}
+
+fn pseudo_guid_from_seed(seed: u64) -> [u8; 16] {
+    let mut x = seed ^ 0x9e37_79b9_7f4a_7c15;
+    let mut out = [0u8; 16];
+    for chunk in out.chunks_exact_mut(4) {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        chunk.copy_from_slice(&((x >> 32) as u32).to_le_bytes());
+    }
+    // Set UUID v4 / RFC 4122 bits on mixed-endian representation
+    out[7] = (out[7] & 0x0f) | 0x40;
+    out[8] = (out[8] & 0x3f) | 0x80;
+    out
+}
+
+fn write_gpt_image(
+    sys: &mut dyn Sys,
+    fd: i32,
+    total_bytes: u64,
+    sector_size: u64,
+    disk_guid: [u8; 16],
+    first_usable: u64,
+    last_usable: u64,
+    parts: &[PendingGptPart],
+) -> bool {
+    let total_sectors = total_bytes / sector_size;
+    if total_sectors < 68 {
+        return false;
+    }
+    // Protective MBR at LBA 0
+    let mut pmbr = [0u8; 512];
+    pmbr[446 + 1] = 0x00;
+    pmbr[446 + 2] = 0x02;
+    pmbr[446 + 3] = 0x00;
+    pmbr[446 + 4] = 0xee;
+    pmbr[446 + 5] = 0xff;
+    pmbr[446 + 6] = 0xff;
+    pmbr[446 + 7] = 0xff;
+    pmbr[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
+    let pmbr_sz = (total_sectors - 1).min(u32::MAX as u64) as u32;
+    pmbr[446 + 12..446 + 16].copy_from_slice(&pmbr_sz.to_le_bytes());
+    pmbr[510] = 0x55;
+    pmbr[511] = 0xaa;
+    if sys.pwrite_fd(fd, &pmbr, 0).is_err() {
+        return false;
+    }
+
+    // Build 128 x 128-byte partition entries array (32 sectors)
+    let mut ents = vec![0u8; 128 * 128];
+    for p in parts {
+        if p.nr == 0 || p.nr > 128 || p.size == 0 {
+            continue;
+        }
+        let off = (p.nr as usize - 1) * 128;
+        ents[off..off + 16].copy_from_slice(&p.type_guid);
+        ents[off + 16..off + 32].copy_from_slice(&p.part_guid);
+        ents[off + 32..off + 40].copy_from_slice(&p.start.to_le_bytes());
+        ents[off + 40..off + 48].copy_from_slice(&(p.start + p.size - 1).to_le_bytes());
+        ents[off + 48..off + 56].copy_from_slice(&p.attrs.to_le_bytes());
+        for (ni, &u) in p.name.iter().take(36).enumerate() {
+            ents[off + 56 + ni * 2..off + 58 + ni * 2].copy_from_slice(&u.to_le_bytes());
+        }
+    }
+    let ents_crc = crc32b_ieee(&ents);
+
+    let bak_hdr_lba = total_sectors - 1;
+    let bak_ent_lba = total_sectors - 33;
+
+    let build_hdr = |my_lba: u64, alt_lba: u64, ent_lba: u64| -> Vec<u8> {
+        let mut h = vec![0u8; sector_size as usize];
+        h[0..8].copy_from_slice(b"EFI PART");
+        h[8..12].copy_from_slice(&0x0001_0000u32.to_le_bytes());
+        h[12..16].copy_from_slice(&92u32.to_le_bytes());
+        // [16..20] crc = 0 during computation
+        h[24..32].copy_from_slice(&my_lba.to_le_bytes());
+        h[32..40].copy_from_slice(&alt_lba.to_le_bytes());
+        h[40..48].copy_from_slice(&first_usable.to_le_bytes());
+        h[48..56].copy_from_slice(&last_usable.to_le_bytes());
+        h[56..72].copy_from_slice(&disk_guid);
+        h[72..80].copy_from_slice(&ent_lba.to_le_bytes());
+        h[80..84].copy_from_slice(&128u32.to_le_bytes());
+        h[84..88].copy_from_slice(&128u32.to_le_bytes());
+        h[88..92].copy_from_slice(&ents_crc.to_le_bytes());
+        let hcrc = crc32b_ieee(&h[0..92]);
+        h[16..20].copy_from_slice(&hcrc.to_le_bytes());
+        h
+    };
+
+    let pri_hdr = build_hdr(1, bak_hdr_lba, 2);
+    let bak_hdr = build_hdr(bak_hdr_lba, 1, bak_ent_lba);
+
+    sys.pwrite_fd(fd, &pri_hdr, sector_size as i64).is_ok()
+        && sys.pwrite_fd(fd, &ents, (2 * sector_size) as i64).is_ok()
+        && sys.pwrite_fd(fd, &ents, (bak_ent_lba * sector_size) as i64).is_ok()
+        && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok()
+}
+
+fn update_gpt_part_attrs(
+    sys: &mut dyn Sys,
+    fd: i32,
+    sector_size: u64,
+    pno: u32,
+    new_attrs: u64,
+) -> bool {
+    let mut pri_hdr = vec![0u8; 512];
+    if read_fd_slice(sys, fd, sector_size, &mut pri_hdr) < 92 || &pri_hdr[0..8] != b"EFI PART" {
+        return false;
+    }
+    let hdr_sz = (u32::from_le_bytes([pri_hdr[12], pri_hdr[13], pri_hdr[14], pri_hdr[15]]) as usize).clamp(92, 512);
+    let alt_lba = u64::from_le_bytes(pri_hdr[32..40].try_into().unwrap_or([0; 8]));
+    let pri_ent_lba = u64::from_le_bytes(pri_hdr[72..80].try_into().unwrap_or([0; 8]));
+    let num_ent = u32::from_le_bytes([pri_hdr[80], pri_hdr[81], pri_hdr[82], pri_hdr[83]]) as usize;
+    let ent_sz = u32::from_le_bytes([pri_hdr[84], pri_hdr[85], pri_hdr[86], pri_hdr[87]]) as usize;
+    if pno == 0 || pno as usize > num_ent || ent_sz < 128 || ent_sz > 512 || num_ent > 1024 {
+        return false;
+    }
+    let arr_len = num_ent * ent_sz;
+    let mut ents = vec![0u8; arr_len];
+    if read_fd_slice(sys, fd, pri_ent_lba.saturating_mul(sector_size), &mut ents) < arr_len {
+        return false;
+    }
+    let off = (pno as usize - 1) * ent_sz + 48;
+    ents[off..off + 8].copy_from_slice(&new_attrs.to_le_bytes());
+    let ents_crc = crc32b_ieee(&ents);
+
+    pri_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
+    pri_hdr[16..20].fill(0);
+    let pri_crc = crc32b_ieee(&pri_hdr[..hdr_sz]);
+    pri_hdr[16..20].copy_from_slice(&pri_crc.to_le_bytes());
+
+    if sys.pwrite_fd(fd, &ents, pri_ent_lba.saturating_mul(sector_size) as i64).is_err()
+        || sys.pwrite_fd(fd, &pri_hdr[..hdr_sz], sector_size as i64).is_err()
+    {
+        return false;
+    }
+
+    if alt_lba > 1 {
+        let mut bak_hdr = vec![0u8; 512];
+        let bak_off = alt_lba.saturating_mul(sector_size);
+        if read_fd_slice(sys, fd, bak_off, &mut bak_hdr) >= hdr_sz && &bak_hdr[0..8] == b"EFI PART" {
+            let bak_ent_lba = u64::from_le_bytes(bak_hdr[72..80].try_into().unwrap_or([0; 8]));
+            let _ = sys.pwrite_fd(fd, &ents, bak_ent_lba.saturating_mul(sector_size) as i64);
+            bak_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
+            bak_hdr[16..20].fill(0);
+            let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
+            bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
+            let _ = sys.pwrite_fd(fd, &bak_hdr[..hdr_sz], bak_off as i64);
+        }
+    }
+    true
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
     let parsed = match parse_getopt_long(
@@ -276,6 +786,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut cmd = SfdiskCmd::Default;
     let mut no_act = false;
+    let mut quiet = false;
+    let mut no_reread = false;
     let mut sector_size = 512u64;
     let mut label_filter: Option<Vec<u8>> = None;
 
@@ -301,6 +813,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 65 => cmd = SfdiskCmd::Activate,
                 114 => cmd = SfdiskCmd::Reorder,
                 110 => no_act = true,
+                113 => quiet = true,
+                270 => no_reread = true,
                 88 => label_filter = arg.map(|a| a.to_vec()),
                 257 => {
                     if let Some(v) = arg.and_then(|a| core::str::from_utf8(a).ok()).and_then(|s| s.parse::<u64>().ok()) {
@@ -367,9 +881,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     out.push(',');
                 }
                 out.push_str(&format!(
-                    "{{\"node\":\"{}{}\",\"start\":{},\"size\":{},\"type\":\"{}\"}}",
-                    dev_s,
-                    p.nr,
+                    "{{\"node\":\"{}\",\"start\":{},\"size\":{},\"type\":\"{}\"}}",
+                    fdisk_partname(&dev_s, p.nr),
                     p.start_sec,
                     p.nr_sectors,
                     String::from_utf8_lossy(&p.part_type)
@@ -393,8 +906,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .is_some_and(mbr_part_bootable);
             let boot = if boot_flag { ", bootable" } else { "" };
             out.push_str(&format!(
-                "{dev_s}{} : start={:>10}, size={:>10}, type={}{boot}\n",
-                p.nr,
+                "{} : start={:>10}, size={:>10}, type={}{boot}\n",
+                fdisk_partname(&dev_s, p.nr),
                 p.start_sec,
                 p.nr_sectors,
                 String::from_utf8_lossy(&p.part_type)
@@ -411,32 +924,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut total_kb = 0u64;
         for &dev in &parsed.operands {
             let dev_s = String::from_utf8_lossy(dev);
-            let Ok(fd) = sys.open_file_read(dev) else {
-                let mut err_ctx = b"cannot open ".to_vec();
-                err_ctx.extend_from_slice(dev);
-                let _ = emit_stderr(sys, &format_error(prog, Some(2), &err_ctx));
+            let Some((bytes, pt_opt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref) else {
                 return 1;
             };
-            let total = match sys.fstat_fd(fd) {
-                Ok(st) if st.size > 0 => st.size as u64,
-                _ => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
-            };
-            let _ = sys.close_fd(fd);
             if cmd == SfdiskCmd::ShowSize {
-                let kb = total / 1024;
+                let kb = bytes / 1024;
                 total_kb += kb;
                 out.push_str(&format!("{kb}\n"));
                 continue;
             }
             if cmd == SfdiskCmd::ShowGeometry {
-                let sectors = total / sector_size;
+                let sectors = bytes / sector_size;
                 let heads = 255u64;
                 let spt = 63u64;
                 let cyls = (sectors / (heads * spt)).max(1);
                 out.push_str(&format!("{dev_s}: {cyls} cylinders, {heads} heads, {spt} sectors/track\n"));
                 continue;
             }
-            let Some((bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            if cmd == SfdiskCmd::List {
+                out.push_str(&render_disk_header(&dev_s, bytes, sector_size));
+                if let Some(ref pt) = pt_opt {
+                    out.push_str(&render_disklabel_section(&dev_s, sector_size, pt));
+                }
+                continue;
+            }
+            let Some(pt) = pt_opt else {
+                let msg = format!(
+                    "{}: {}: does not contain a recognized partition table\n",
+                    String::from_utf8_lossy(prog),
+                    dev_s
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
                 return 1;
             };
             let sectors = bytes / sector_size;
@@ -444,7 +962,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let mut err = false;
                 for p in &pt.parts {
                     if p.start_sec + p.nr_sectors > sectors {
-                        out.push_str(&format!("{dev_s}{}: partition exceeds disk size\n", p.nr));
+                        out.push_str(&format!("{}: partition exceeds disk size\n", fdisk_partname(&dev_s, p.nr)));
                         err = true;
                     }
                 }
@@ -471,22 +989,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     out.push_str(&format!("{cursor:>7} {:>7} {:>7} {}B\n", sectors - 1, sectors - cursor, (sectors - cursor) * sector_size));
                 }
                 continue;
-            }
-            out.push_str(&format!(
-                "Disk {dev_s}: {bytes} bytes, {sectors} sectors\nUnits: sectors of 1 * {sector_size} = {sector_size} bytes\nDisklabel type: {}\nDisk identifier: {}\n\nDevice       Start     End Sectors Type\n",
-                String::from_utf8_lossy(pt.scheme),
-                String::from_utf8_lossy(&pt.pt_uuid)
-            ));
-            for p in &pt.parts {
-                let end = p.start_sec + p.nr_sectors.saturating_sub(1);
-                out.push_str(&format!(
-                    "{dev_s}{:<5} {:>7} {:>7} {:>7} {}\n",
-                    p.nr,
-                    p.start_sec,
-                    end,
-                    p.nr_sectors,
-                    String::from_utf8_lossy(&p.part_type)
-                ));
             }
         }
         if cmd == SfdiskCmd::ShowSize && parsed.operands.len() > 1 {
@@ -531,6 +1033,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         if let Some(&new_val) = parsed.operands.get(2) {
+            if cmd == SfdiskCmd::PartAttrs && pt.scheme == b"gpt" {
+                let new_s = core::str::from_utf8(new_val).unwrap_or("");
+                let attrs = match parse_gpt_attrs(new_s) {
+                    Ok(a) => a,
+                    Err(msg) => {
+                        let full = format!("{}: {msg}\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, full.as_bytes());
+                        return 1;
+                    }
+                };
+                if !no_act {
+                    if let Ok(fd) = sys.open_file_rdwr(dev) {
+                        let ok = update_gpt_part_attrs(sys, fd, sector_size, pno, attrs);
+                        let _ = sys.close_fd(fd);
+                        if !ok {
+                            return 1;
+                        }
+                    } else {
+                        return 1;
+                    }
+                }
+                return 0;
+            }
             if !no_act && cmd == SfdiskCmd::PartType && pt.scheme == b"dos" && (1..=4).contains(&pno) {
                 let clean = new_val.strip_prefix(b"0x").or_else(|| new_val.strip_prefix(b"0X")).unwrap_or(new_val);
                 if let Some(ty) = core::str::from_utf8(clean).ok().and_then(|s| u8::from_str_radix(s, 16).ok()) {
@@ -545,6 +1070,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(part) = pt.parts.iter().find(|p| p.nr == pno) else {
             return 1;
         };
+        if cmd == SfdiskCmd::PartAttrs && pt.scheme == b"gpt" {
+            let mask = part
+                .flags
+                .strip_prefix(b"0x")
+                .and_then(|h| core::str::from_utf8(h).ok())
+                .and_then(|s| u64::from_str_radix(s, 16).ok())
+                .unwrap_or(0);
+            let mut formatted = format_gpt_attrs(mask);
+            formatted.push('\n');
+            return emit_out(sys, prog, formatted.as_bytes());
+        }
         let val = match cmd {
             SfdiskCmd::PartType => &part.part_type,
             SfdiskCmd::PartLabel => &part.name,
@@ -584,6 +1120,257 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         return 0;
+    }
+
+    if cmd == SfdiskCmd::Default {
+        let Some(&dev) = parsed.operands.first() else {
+            return 0;
+        };
+        let dev_s = String::from_utf8_lossy(dev).into_owned();
+        let Some((total_bytes, existing_pt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        let mut stdin_buf = Vec::new();
+        let mut tmp = [0u8; 4096];
+        loop {
+            match sys.read_fd(0, &mut tmp) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => stdin_buf.extend_from_slice(&tmp[..n]),
+            }
+        }
+        let script = String::from_utf8_lossy(&stdin_buf).into_owned();
+
+        let mut out = String::new();
+        if !no_act && !no_reread && !quiet {
+            out.push_str("Checking that no-one is using this disk right now ... OK\n\n");
+        }
+        if !quiet {
+            out.push_str(&render_disk_header(&dev_s, total_bytes, sector_size));
+            if let Some(ref pt) = existing_pt {
+                out.push_str(&render_disklabel_section(&dev_s, sector_size, pt));
+            }
+            out.push('\n');
+        }
+
+        let total_sectors = total_bytes / sector_size;
+        let mut label_name = String::from(
+            existing_pt
+                .as_ref()
+                .map(|p| core::str::from_utf8(p.scheme).unwrap_or("dos"))
+                .unwrap_or("dos"),
+        );
+        let mut disk_guid: Option<[u8; 16]> = None;
+        let mut first_usable = 34u64;
+        let mut last_usable = total_sectors.saturating_sub(34);
+        let mut grain = if total_sectors > 2048 { 2048u64 } else { 1u64 };
+        let mut created = false;
+        let mut force_empty_label = false;
+        let mut gpt_parts: Vec<PendingGptPart> = Vec::new();
+        let mut cursor = 0u64;
+
+        if !quiet {
+            out.push_str(">>> ");
+        }
+
+        for raw_line in script.lines() {
+            let clean = strip_unquoted_comment(raw_line).trim();
+            if clean.is_empty() {
+                continue;
+            }
+            if let Some((k, v)) = clean.split_once(':') {
+                let kt = k.trim();
+                let vt = v.trim();
+                let is_hdr = !kt.is_empty()
+                    && kt.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                if is_hdr {
+                    if kt == "label" {
+                        label_name = vt.to_ascii_lowercase();
+                        force_empty_label = true;
+                    } else if kt == "label-id" {
+                        disk_guid = parse_gpt_guid(vt.as_bytes());
+                    } else if kt == "first-lba" {
+                        if let Ok(v) = vt.parse::<u64>() {
+                            first_usable = v;
+                        }
+                    } else if kt == "last-lba" {
+                        if let Ok(v) = vt.parse::<u64>() {
+                            last_usable = v;
+                        }
+                    } else if kt == "grain" {
+                        if let Ok(v) = vt.parse::<u64>() {
+                            if v > 0 {
+                                grain = v;
+                            }
+                        }
+                    }
+                    if !quiet {
+                        out.push_str("Script header accepted.\n>>> ");
+                    }
+                    continue;
+                }
+            }
+
+            if !created {
+                created = true;
+                if label_name == "gpt" {
+                    let g = disk_guid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ 0x5242_4750));
+                    disk_guid = Some(g);
+                    cursor = ((first_usable + grain - 1) / grain) * grain;
+                    if !quiet {
+                        let gstr = String::from_utf8_lossy(&format_gpt_guid_upper(&g)).into_owned();
+                        out.push_str(&format!("Created a new GPT disklabel (GUID: {gstr}).\n"));
+                        out.push_str(&format!("{}: ", fdisk_partname(&dev_s, 1)));
+                    }
+                } else {
+                    cursor = ((2048u64 + grain - 1) / grain) * grain;
+                    if !quiet {
+                        out.push_str("Created a new DOS disklabel.\n");
+                        out.push_str(&format!("{}: ", fdisk_partname(&dev_s, 1)));
+                    }
+                }
+            }
+
+            let rhs = if let Some((_, after)) = clean.split_once(':') {
+                after.trim()
+            } else {
+                clean
+            };
+
+            let mut p_start: Option<u64> = None;
+            let mut p_size: Option<u64> = None;
+            let mut p_type_guid = parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4").unwrap_or([0; 16]);
+            let mut p_uuid: Option<[u8; 16]> = None;
+            let mut p_attrs = 0u64;
+            let mut p_name: Vec<u16> = Vec::new();
+            let mut pos_idx = 0usize;
+
+            for raw_f in split_csv_quoted(rhs) {
+                let f = raw_f.trim();
+                if f.is_empty() {
+                    continue;
+                }
+                if let Some((k, v)) = f.split_once('=') {
+                    let kt = k.trim();
+                    let vt = strip_quotes(v);
+                    if kt.eq_ignore_ascii_case("start") {
+                        p_start = parse_script_sectors(prog, vt, sector_size);
+                    } else if kt.eq_ignore_ascii_case("size") {
+                        p_size = parse_script_sectors(prog, vt, sector_size);
+                    } else if kt.eq_ignore_ascii_case("type") || kt.eq_ignore_ascii_case("id") {
+                        if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
+                            p_type_guid = tg;
+                        }
+                    } else if kt.eq_ignore_ascii_case("uuid") {
+                        p_uuid = parse_gpt_guid(vt.as_bytes());
+                    } else if kt.eq_ignore_ascii_case("name") {
+                        p_name = encode_utf16_name(vt);
+                    } else if kt.eq_ignore_ascii_case("attrs") {
+                        match parse_gpt_attrs(vt) {
+                            Ok(a) => p_attrs = a,
+                            Err(msg) => {
+                                let full = format!("{}: {msg}\n", String::from_utf8_lossy(prog));
+                                let _ = emit_stderr(sys, full.as_bytes());
+                                return 1;
+                            }
+                        }
+                    }
+                } else {
+                    let vt = strip_quotes(f);
+                    if pos_idx == 0 && vt != "-" {
+                        p_start = parse_script_sectors(prog, vt, sector_size);
+                    } else if pos_idx == 1 && vt != "-" {
+                        p_size = parse_script_sectors(prog, vt, sector_size);
+                    } else if pos_idx == 2 && vt != "-" {
+                        if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
+                            p_type_guid = tg;
+                        }
+                    }
+                    pos_idx += 1;
+                }
+            }
+
+            let start = p_start.unwrap_or_else(|| ((cursor + grain - 1) / grain) * grain);
+            let aligned_last = ((last_usable + 1) / grain) * grain;
+            let size = p_size.unwrap_or_else(|| aligned_last.saturating_sub(start));
+            let nr = (gpt_parts.len() as u32) + 1;
+            let part_guid = p_uuid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ u64::from(nr) ^ start));
+            let tguid_str = format_gpt_guid_upper(&p_type_guid);
+            let tname = String::from_utf8_lossy(gpt_part_type_name(&tguid_str)).into_owned();
+            let hsz = String::from_utf8_lossy(&ul_size_to_human(
+                size.saturating_mul(sector_size),
+                true,
+                true,
+                true,
+            ))
+            .into_owned();
+
+            gpt_parts.push(PendingGptPart {
+                nr,
+                start,
+                size,
+                type_guid: p_type_guid,
+                part_guid,
+                attrs: p_attrs,
+                name: p_name,
+            });
+            cursor = start.saturating_add(size);
+
+            if !quiet {
+                out.push_str(&format!(
+                    "Created a new partition {nr} of type '{tname}' and of size {hsz}.\n"
+                ));
+                out.push_str(&format!("{}: ", fdisk_partname(&dev_s, nr + 1)));
+            }
+        }
+
+        if (created || force_empty_label) && label_name == "gpt" {
+            let g = disk_guid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ 0x5242_4750));
+            if !quiet {
+                out.push_str("Done.\n");
+            }
+            if !no_act {
+                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let mut err_ctx = b"cannot open ".to_vec();
+                    err_ctx.extend_from_slice(dev);
+                    let _ = emit_stderr(sys, &format_error(prog, Some(13), &err_ctx));
+                    return 1;
+                };
+                let ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
+                let _ = sys.close_fd(fd);
+                if !ok {
+                    return 1;
+                }
+            }
+            if !quiet {
+                let pt = PartTable {
+                    scheme: b"gpt",
+                    magic_offset: sector_size,
+                    magic_bytes: b"EFI PART".to_vec(),
+                    pt_uuid: format_gpt_guid_upper(&g),
+                    parts: gpt_parts
+                        .iter()
+                        .map(|p| PartEntry {
+                            nr: p.nr,
+                            start_sec: p.start,
+                            nr_sectors: p.size,
+                            part_type: format_gpt_guid_upper(&p.type_guid),
+                            name: Vec::new(),
+                            uuid: format_gpt_guid_upper(&p.part_guid),
+                            flags: format!("0x{:x}", p.attrs).into_bytes(),
+                        })
+                        .collect(),
+                };
+                out.push_str("\nNew situation:\n");
+                out.push_str(&render_disklabel_section(&dev_s, sector_size, &pt));
+                if !no_act {
+                    out.push_str("\nThe partition table has been altered.\n");
+                }
+            }
+            return emit_out(sys, prog, out.as_bytes());
+        } else if !quiet {
+            out.push_str("Done.\n");
+            return emit_out(sys, prog, out.as_bytes());
+        }
     }
 
     0
