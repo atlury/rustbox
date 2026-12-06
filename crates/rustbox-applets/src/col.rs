@@ -371,7 +371,7 @@ fn process_char(
     let ch = char::from_u32(st.ch).unwrap_or('?');
     let is_graph = !ch.is_control() && !ch.is_whitespace();
     if !is_graph {
-        if ch.is_whitespace() {
+        if ch.is_whitespace() && !ch.is_control() {
             st.cur_col += 1;
             return;
         }

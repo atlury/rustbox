@@ -138,10 +138,9 @@ fn format_addr(addr_bytes: &[u8]) -> String {
 }
 
 fn format_padded_col(out: &mut Vec<u8>, bytes: &[u8], width: usize) {
-    let take = bytes.len().min(width);
-    out.extend_from_slice(&bytes[..take]);
-    if take < width {
-        out.resize(out.len() + (width - take), b' ');
+    out.extend_from_slice(bytes);
+    if bytes.len() < width {
+        out.resize(out.len() + (width - bytes.len()), b' ');
     }
 }
 

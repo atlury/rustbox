@@ -112,7 +112,36 @@ impl ColcrtState {
         col
     }
 
-    fn process_bytes(&mut self, data: &[u8], out: &mut Vec<u8>) {
+    fn next_char_byte(data: &[u8], pos: &mut usize) -> Result<Option<u8>, ()> {
+        if *pos >= data.len() {
+            return Ok(None);
+        }
+        let c = data[*pos];
+        *pos += 1;
+        if c < 0x80 {
+            return Ok(Some(c));
+        }
+        let start = *pos - 1;
+        let seq_len = if (c & 0xe0) == 0xc0 && c >= 0xc2 {
+            2usize
+        } else if (c & 0xf0) == 0xe0 {
+            3
+        } else if (c & 0xf8) == 0xf0 && c <= 0xf4 {
+            4
+        } else {
+            return Err(());
+        };
+        if start + seq_len > data.len() {
+            return Err(());
+        }
+        if core::str::from_utf8(&data[start..start + seq_len]).is_err() {
+            return Err(());
+        }
+        *pos += seq_len - 1;
+        Ok(Some(0x80))
+    }
+
+    fn process_bytes(&mut self, data: &[u8], out: &mut Vec<u8>) -> Result<(), ()> {
         self.line[..OUTPUT_COLS].fill(0);
         self.line_under[..OUTPUT_COLS].fill(b' ');
         self.print_nl = true;
@@ -125,27 +154,28 @@ impl ColcrtState {
         loop {
             if (col as usize) > OUTPUT_COLS - 1 {
                 self.output_lines(col as usize, out);
-                while pos < data.len() {
-                    let ch = data[pos];
-                    pos += 1;
+                let mut saw_nl = false;
+                while let Some(ch) = Self::next_char_byte(data, &mut pos)? {
                     if ch == b'\n' {
+                        saw_nl = true;
                         break;
                     }
                 }
-                if pos >= data.len() && (data.is_empty() || *data.last().unwrap_or(&0) != b'\n') {
-                    return;
+                if pos >= data.len() && !saw_nl {
+                    return Ok(());
                 }
                 col = 0;
                 continue;
             }
 
-            if pos >= data.len() {
+            let Some(c) = Self::next_char_byte(data, &mut pos)? else {
                 self.print_nl = false;
                 self.output_lines(col as usize, out);
-                return;
+                return Ok(());
+            };
+            if c >= 0x80 {
+                continue;
             }
-            let c = data[pos];
-            pos += 1;
 
             match c {
                 0o33 => {
@@ -281,7 +311,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         };
-        state.process_bytes(&data, &mut out);
+        if state.process_bytes(&data, &mut out).is_err() {
+            let _ = write_stdout_checked(sys, program_name, &out, 1);
+            emit_stderr(sys, &format_ul_warn(program_name, b"fgetwc() failed", 84));
+            return 1;
+        }
     } else {
         for &path in &parsed.operands {
             let data = match sys.read_file(path) {
@@ -293,7 +327,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             };
-            state.process_bytes(&data, &mut out);
+            if state.process_bytes(&data, &mut out).is_err() {
+                let _ = write_stdout_checked(sys, program_name, &out, 1);
+                emit_stderr(sys, &format_ul_warn(program_name, b"fgetwc() failed", 84));
+                return 1;
+            }
         }
     }
 

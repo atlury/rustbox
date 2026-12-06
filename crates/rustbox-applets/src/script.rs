@@ -95,12 +95,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut log_in: Option<Vec<u8>> = None;
     let mut log_out: Option<Vec<u8>> = None;
+    let mut log_io: Option<Vec<u8>> = None;
+    let mut log_timing: Option<Vec<u8>> = None;
+    let mut fmt_mode: Option<bool> = None;
     let mut append = false;
+    let mut force = false;
     let mut command: Option<Vec<u8>> = None;
     let mut ret_child = false;
     let mut flush = false;
-    let mut echo = true;
+    let mut echo_mode: u8 = 0; // 0=auto, 1=always, 2=never
     let mut output_limit: Option<u64> = None;
     let mut quiet = false;
 
@@ -115,15 +120,40 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return emit_out(sys, prog, &v);
             }
             OptEvent::Option { val, arg } => match val {
-                79 | 66 => log_out = arg.map(|a| a.to_vec()),
+                73 => log_in = arg.map(|a| a.to_vec()),
+                79 => log_out = arg.map(|a| a.to_vec()),
+                66 => log_io = arg.map(|a| a.to_vec()),
+                84 => log_timing = arg.map(|a| a.to_vec()),
+                116 => {
+                    log_timing = Some(
+                        arg.filter(|a| !a.is_empty())
+                            .map(|a| a.to_vec())
+                            .unwrap_or_else(|| b"/dev/stderr".to_vec()),
+                    );
+                }
+                109 => match arg.unwrap_or(b"") {
+                    b"classic" => fmt_mode = Some(false),
+                    b"advanced" => fmt_mode = Some(true),
+                    other => {
+                        let msg = format!(
+                            "{}: unsupported logging format: '{}'\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(other)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                },
                 97 => append = true,
+                256 => force = true,
                 99 => command = arg.map(|a| a.to_vec()),
                 101 => ret_child = true,
                 102 => flush = true,
                 113 => quiet = true,
                 69 => match arg.unwrap_or(b"") {
-                    b"auto" | b"always" => echo = true,
-                    b"never" => echo = false,
+                    b"auto" => echo_mode = 0,
+                    b"always" => echo_mode = 1,
+                    b"never" => echo_mode = 2,
                     other => {
                         let msg = format!(
                             "{}: unsupported echo mode: '{}'\n",
@@ -154,29 +184,136 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let out_path: Vec<u8> = match log_out {
-        Some(p) => p,
-        None => parsed
-            .operands
-            .first()
-            .map(|p| p.to_vec())
-            .unwrap_or_else(|| b"typescript".to_vec()),
+    let is_tty = sys.is_tty(0);
+    let echo = match echo_mode {
+        1 => true,
+        2 => false,
+        _ => is_tty,
     };
 
-    let out_fd = match sys.open_write_target(&out_path, append) {
-        Ok(fd) => fd,
-        Err(e) => {
-            let msg = format_error(prog, Some(e), &out_path);
-            let _ = emit_stderr(sys, &msg);
-            return 1;
-        }
+    let (out_path, in_path): (Option<Vec<u8>>, Option<Vec<u8>>) = if let Some(ref bio) = log_io {
+        (Some(bio.clone()), Some(bio.clone()))
+    } else if log_out.is_none() && log_in.is_none() {
+        let p = match parsed.operands.first() {
+            Some(op) => op.to_vec(),
+            None => {
+                let def = b"typescript".to_vec();
+                if !force {
+                    if let Ok(st) = sys.stat(&def, false) {
+                        if (st.mode & 0o170000) == 0o120000 || st.nlink > 1 {
+                            let msg = format!(
+                                "{}: output file `typescript' is a link\nUse --force if you really want to use it.\nProgram not started.\n",
+                                String::from_utf8_lossy(prog)
+                            );
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        }
+                    }
+                }
+                def
+            }
+        };
+        (Some(p), None)
+    } else {
+        (log_out, log_in)
     };
+
+    let out_fd = match out_path {
+        Some(ref p) => match sys.open_write_target(p, append) {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                let msg = format_error(prog, Some(e), p);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        },
+        None => None,
+    };
+
+    let in_fd = if log_io.is_some() {
+        out_fd
+    } else if let Some(ref p) = in_path {
+        match sys.open_write_target(p, append) {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                if let Some(ofd) = out_fd {
+                    let _ = sys.close_fd(ofd);
+                }
+                let msg = format_error(prog, Some(e), p);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
+
+    let timing_fd = match log_timing {
+        Some(ref p) => match sys.open_write_target(p, append) {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                if let Some(ifd) = in_fd {
+                    if Some(ifd) != out_fd {
+                        let _ = sys.close_fd(ifd);
+                    }
+                }
+                if let Some(ofd) = out_fd {
+                    let _ = sys.close_fd(ofd);
+                }
+                let msg = format_error(prog, Some(e), p);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        },
+        None => None,
+    };
+
+    let now_sec = sys
+        .env_var(b"SCRIPT_TEST_SECOND_SINCE_EPOCH")
+        .and_then(|v| core::str::from_utf8(&v).ok()?.trim().parse::<i64>().ok())
+        .unwrap_or_else(|| sys.clock_realtime_sec().unwrap_or(0));
+    let iso_full = rustbox_core::util_linux::format_utc_iso_usec(now_sec, 0, b' ');
+    let iso_s = core::str::from_utf8(&iso_full).unwrap_or("1970-01-01 00:00:00");
+    let ts_str = iso_s.split(',').next().unwrap_or(iso_s);
+    let mut hdr_info = Vec::new();
+    if let Some(ref cmd) = command {
+        hdr_info.push(format!("COMMAND=\"{}\"", String::from_utf8_lossy(cmd)));
+    }
+    if !is_tty {
+        hdr_info.push(String::from("<not executed on terminal>"));
+    }
+    let header_line = format!("Script started on {ts_str}+00:00 [{}]\n", hdr_info.join(" "));
+    if let Some(ofd) = out_fd {
+        let _ = sys.write_fd(ofd, header_line.as_bytes());
+    }
+    if let Some(ifd) = in_fd {
+        if Some(ifd) != out_fd {
+            let _ = sys.write_fd(ifd, header_line.as_bytes());
+        }
+    }
+
+    let timing_multi = fmt_mode.unwrap_or(in_fd.is_some());
+    if let Some(tfd) = timing_fd {
+        if timing_multi {
+            let hline = format!("H 0.000000 START_TIME {ts_str}+00:00\n");
+            let _ = sys.write_fd(tfd, hline.as_bytes());
+        }
+    }
 
     if !quiet {
-        let msg = format!(
-            "Script started, output log file is '{}'.\n",
-            String::from_utf8_lossy(&out_path)
-        );
+        let mut msg = String::from("Script started");
+        if let Some(ref o) = out_path {
+            msg.push_str(&format!(", output log file is '{}'", String::from_utf8_lossy(o)));
+        }
+        if log_io.is_none() {
+            if let Some(ref i) = in_path {
+                msg.push_str(&format!(", input log file is '{}'", String::from_utf8_lossy(i)));
+            }
+        }
+        if let Some(ref t) = log_timing {
+            msg.push_str(&format!(", timing file is '{}'", String::from_utf8_lossy(t)));
+        }
+        msg.push_str(".\n");
         let _ = emit_out(sys, prog, msg.as_bytes());
     }
 
@@ -185,16 +322,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| b"/bin/sh".to_vec());
 
-    let pty_res = sys.run_pty_script(
+    let pty_res = sys.run_pty_script_ext(
         &shell,
         command.as_deref(),
         dashdash_cmd,
         echo,
-        Some(out_fd),
+        out_fd,
+        in_fd,
+        timing_fd,
+        timing_multi,
         output_limit,
         flush,
     );
-    let _ = sys.close_fd(out_fd);
+
+    let done_code = match &pty_res {
+        Ok((c, _)) => *c,
+        Err(_) => 1,
+    };
+    let footer_line = format!("\nScript done on {ts_str}+00:00 [COMMAND_EXIT_CODE=\"{done_code}\"]\n");
+    if let Some(ofd) = out_fd {
+        let _ = sys.write_fd(ofd, footer_line.as_bytes());
+        let _ = sys.close_fd(ofd);
+    }
+    if let Some(ifd) = in_fd {
+        if Some(ifd) != out_fd {
+            let _ = sys.write_fd(ifd, footer_line.as_bytes());
+            let _ = sys.close_fd(ifd);
+        }
+    }
+    if let Some(tfd) = timing_fd {
+        let _ = sys.close_fd(tfd);
+    }
 
     match pty_res {
         Ok((child_code, _limit_hit)) => {

@@ -118,7 +118,7 @@ fn json_escape(s: &str) -> String {
     out
 }
 
-fn parse_proc_locks(sys: &dyn Sys) -> Vec<LockEntry> {
+fn parse_proc_locks(sys: &dyn Sys, target_pid: Option<i32>) -> Vec<LockEntry> {
     let mut locks = Vec::new();
     let Ok(raw) = sys.read_file(b"/proc/locks") else {
         return locks;
@@ -174,8 +174,93 @@ fn parse_proc_locks(sys: &dyn Sys) -> Vec<LockEntry> {
         });
     }
 
+    if locks.iter().any(|l| l.pid <= 0) {
+        let mut pids: Vec<i32> = Vec::new();
+        if let Some(tp) = target_pid {
+            if tp > 0 {
+                pids.push(tp);
+            }
+        } else if let Ok(ents) = sys.read_dir(b"/proc") {
+            for (name, _) in ents {
+                if let Ok(s) = core::str::from_utf8(&name) {
+                    if s.bytes().all(|b| b.is_ascii_digit()) {
+                        if let Ok(p) = s.parse::<i32>() {
+                            pids.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        for pid in pids {
+            if !locks.iter().any(|l| l.pid <= 0) {
+                break;
+            }
+            let fdinfo_dir = format!("/proc/{pid}/fdinfo");
+            let Ok(fds) = sys.read_dir(fdinfo_dir.as_bytes()) else {
+                continue;
+            };
+            for (fd_ent, _) in fds {
+                let Ok(fd_str) = core::str::from_utf8(&fd_ent) else { continue };
+                if !fd_str.bytes().all(|b| b.is_ascii_digit()) {
+                    continue;
+                }
+                let fi_path = format!("/proc/{pid}/fdinfo/{fd_str}");
+                let Ok(fi_raw) = sys.read_file(fi_path.as_bytes()) else { continue };
+                let Ok(fi_txt) = core::str::from_utf8(&fi_raw) else { continue };
+                for line in fi_txt.lines() {
+                    let Some(rest) = line.strip_prefix("lock:\t") else { continue };
+                    let toks: Vec<&str> = rest.split_ascii_whitespace().collect();
+                    if toks.len() < 8 {
+                        continue;
+                    }
+                    let mut idx = 1usize;
+                    if toks.get(idx) == Some(&"->") {
+                        idx += 1;
+                    }
+                    if idx + 6 >= toks.len() {
+                        continue;
+                    }
+                    let kind = toks[idx];
+                    let mode = toks[idx + 2];
+                    let mut di = toks[idx + 4].split(':');
+                    let maj = di.next().and_then(|s| u32::from_str_radix(s, 16).ok()).unwrap_or(0);
+                    let min = di.next().and_then(|s| u32::from_str_radix(s, 16).ok()).unwrap_or(0);
+                    let inode = di.next().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
+                    let start = toks[idx + 5].parse::<u64>().unwrap_or(0);
+                    let end = if toks[idx + 6] == "EOF" {
+                        0
+                    } else {
+                        toks[idx + 6].parse::<u64>().unwrap_or(0)
+                    };
+                    for l in &mut locks {
+                        if l.pid <= 0
+                            && l.inode == inode
+                            && l.maj == maj
+                            && l.min == min
+                            && l.start == start
+                            && l.end == end
+                            && l.kind == kind
+                            && l.mode == mode
+                        {
+                            l.pid = pid;
+                            l.cmdname = read_cmd_name(sys, pid);
+                            let link_p = format!("/proc/{pid}/fd/{fd_str}");
+                            if let Ok(target) = sys.readlink(link_p.as_bytes()) {
+                                l.path = core::str::from_utf8(&target).unwrap_or("").into();
+                                if let Ok(st) = sys.stat(&target, true) {
+                                    l.size = st.size.max(0) as u64;
+                                }
+                            }
+                            l.holders.push(format!("{pid},{},{fd_str}", l.cmdname));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     for l in &mut locks {
-        if l.pid <= 0 || l.inode == 0 {
+        if l.pid <= 0 || l.inode == 0 || !l.path.is_empty() {
             continue;
         }
         let fd_dir = format!("/proc/{}/fd", l.pid);
@@ -330,7 +415,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let all_locks = parse_proc_locks(sys);
+    let all_locks = parse_proc_locks(sys, target_pid);
     let filtered: Vec<&LockEntry> = all_locks
         .iter()
         .filter(|l| {

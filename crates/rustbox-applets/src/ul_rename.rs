@@ -176,6 +176,10 @@ fn do_file(
     mut interactive: bool,
     sys: &mut dyn Sys,
 ) -> i32 {
+    let mut s = s;
+    while s.len() > 1 && s.ends_with(b"/") {
+        s = &s[..s.len() - 1];
+    }
     if let Err(errno) = sys.faccessat_nofollow(s) {
         let mut msg = s.to_vec();
         msg.extend_from_slice(b": not accessible");
@@ -241,6 +245,10 @@ fn do_symlink(
     mut interactive: bool,
     sys: &mut dyn Sys,
 ) -> i32 {
+    let mut s = s;
+    while s.len() > 1 && s.ends_with(b"/") {
+        s = &s[..s.len() - 1];
+    }
     if let Err(errno) = sys.faccessat_nofollow(s) {
         let mut msg = s.to_vec();
         msg.extend_from_slice(b": not accessible");

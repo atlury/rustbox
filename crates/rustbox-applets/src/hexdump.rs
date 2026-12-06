@@ -59,6 +59,16 @@ enum PrFlags {
 }
 
 #[derive(Clone)]
+struct ColorCond {
+    invert: bool,
+    seq: &'static [u8],
+    str_val: Option<Vec<u8>>,
+    val: Option<i64>,
+    offt: Option<u64>,
+    range: usize,
+}
+
+#[derive(Clone)]
 struct Pr {
     flags: PrFlags,
     bcnt: usize,
@@ -72,6 +82,7 @@ struct Pr {
     prefix: Vec<u8>,
     suffix: Vec<u8>,
     nospace_trailing: usize,
+    colorlist: Vec<ColorCond>,
 }
 
 struct Fu {
@@ -117,7 +128,195 @@ fn unescape_quoted(s: &[u8]) -> Vec<u8> {
     out
 }
 
-fn compile_fmt_str(prog: &[u8], raw_fmt: &[u8], explicit_bcnt: usize) -> Result<Vec<Pr>, Vec<u8>> {
+fn color_seq_from_name(name: &[u8]) -> Option<&'static [u8]> {
+    match name {
+        b"black" => Some(b"\x1b[30m"),
+        b"blink" => Some(b"\x1b[5m"),
+        b"blue" => Some(b"\x1b[34m"),
+        b"bold" => Some(b"\x1b[1m"),
+        b"brown" => Some(b"\x1b[33m"),
+        b"cyan" => Some(b"\x1b[36m"),
+        b"darkgray" => Some(b"\x1b[1;30m"),
+        b"gray" | b"lightgray" => Some(b"\x1b[37m"),
+        b"green" => Some(b"\x1b[32m"),
+        b"halfbright" => Some(b"\x1b[2m"),
+        b"lightblue" => Some(b"\x1b[1;34m"),
+        b"lightcyan" => Some(b"\x1b[1;36m"),
+        b"lightgreen" => Some(b"\x1b[1;32m"),
+        b"lightmagenta" => Some(b"\x1b[1;35m"),
+        b"lightred" => Some(b"\x1b[1;31m"),
+        b"magenta" => Some(b"\x1b[35m"),
+        b"red" => Some(b"\x1b[31m"),
+        b"reset" => Some(b"\x1b[0m"),
+        b"reverse" => Some(b"\x1b[7m"),
+        b"white" => Some(b"\x1b[1;37m"),
+        b"yellow" => Some(b"\x1b[1;33m"),
+        _ => None,
+    }
+}
+
+fn parse_color_conds(prog: &[u8], raw: &[u8], bcnt: usize) -> Result<Vec<ColorCond>, Vec<u8>> {
+    let mut conds = Vec::new();
+    let mut rem = raw;
+    while !rem.is_empty() {
+        let invert = if rem.starts_with(b"!") {
+            rem = &rem[1..];
+            true
+        } else {
+            false
+        };
+        let cname_len = rem
+            .iter()
+            .position(|&b| matches!(b, b':' | b'@' | b','))
+            .unwrap_or(rem.len());
+        let cname = &rem[..cname_len];
+        let Some(seq) = color_seq_from_name(cname) else {
+            return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+        };
+        rem = &rem[cname_len..];
+
+        let mut str_val: Option<Vec<u8>> = None;
+        let mut val: Option<i64> = None;
+        if rem.starts_with(b":") {
+            rem = &rem[1..];
+            if rem.starts_with(b"0") {
+                if rem.len() >= 2 && (rem[1] == b'x' || rem[1] == b'X') {
+                    let hstart = 2usize;
+                    let mut hend = hstart;
+                    while hend < rem.len() && rem[hend].is_ascii_hexdigit() {
+                        hend += 1;
+                    }
+                    if hend == hstart {
+                        return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                    }
+                    let Ok(s) = core::str::from_utf8(&rem[hstart..hend]) else {
+                        return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                    };
+                    let Ok(uv) = u64::from_str_radix(s, 16) else {
+                        return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                    };
+                    val = Some(uv as i64);
+                    rem = &rem[hend..];
+                } else {
+                    let mut oend = 0usize;
+                    while oend < rem.len() && matches!(rem[oend], b'0'..=b'7') {
+                        oend += 1;
+                    }
+                    let Ok(s) = core::str::from_utf8(&rem[..oend]) else {
+                        return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                    };
+                    let Ok(uv) = u64::from_str_radix(s, 8) else {
+                        return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                    };
+                    val = Some(uv as i64);
+                    rem = &rem[oend..];
+                }
+            } else {
+                let item_end = rem.iter().position(|&b| b == b',').unwrap_or(rem.len());
+                let item = &rem[..item_end];
+                let str_len = match item.iter().rposition(|&b| b == b'@') {
+                    Some(at_pos) if at_pos + 1 < item.len() => at_pos,
+                    Some(at_pos) => at_pos + 1,
+                    None => item.len(),
+                };
+                str_val = Some(item[..str_len].to_vec());
+                rem = &rem[str_len..];
+            }
+        }
+
+        let mut range = bcnt;
+        let mut offt_opt: Option<u64> = None;
+        if rem.starts_with(b"@") {
+            rem = &rem[1..];
+            let mut dend = 0usize;
+            while dend < rem.len() && rem[dend].is_ascii_digit() {
+                dend += 1;
+            }
+            if dend == 0 {
+                return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+            }
+            let Ok(mut offt) = core::str::from_utf8(&rem[..dend]).ok().unwrap_or("").parse::<u64>() else {
+                return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+            };
+            rem = &rem[dend..];
+            if rem.starts_with(b"-") {
+                rem = &rem[1..];
+                let mut eend = 0usize;
+                while eend < rem.len() && rem[eend].is_ascii_digit() {
+                    eend += 1;
+                }
+                if eend == 0 {
+                    return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                }
+                let Ok(end_offt) = core::str::from_utf8(&rem[..eend]).ok().unwrap_or("").parse::<u64>() else {
+                    return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+                };
+                rem = &rem[eend..];
+                if end_offt < offt {
+                    return Err(format!(
+                        "{}: bad byte count for conversion character _L\n",
+                        String::from_utf8_lossy(prog)
+                    )
+                    .into_bytes());
+                }
+                range = (end_offt - offt + 1) as usize;
+                while bcnt > 0 && range > bcnt {
+                    if let Some(ref s) = str_val {
+                        if s.len() != bcnt {
+                            return Err(format!(
+                                "{}: bad byte count for conversion character _L\n",
+                                String::from_utf8_lossy(prog)
+                            )
+                            .into_bytes());
+                        }
+                    }
+                    conds.push(ColorCond {
+                        invert,
+                        seq,
+                        str_val: str_val.clone(),
+                        val,
+                        offt: Some(offt),
+                        range: bcnt,
+                    });
+                    offt += bcnt as u64;
+                    range -= bcnt;
+                }
+            }
+            offt_opt = Some(offt);
+        }
+
+        if let Some(ref s) = str_val {
+            if s.len() != range {
+                return Err(format!(
+                    "{}: bad byte count for conversion character _L\n",
+                    String::from_utf8_lossy(prog)
+                )
+                .into_bytes());
+            }
+        }
+        conds.push(ColorCond {
+            invert,
+            seq,
+            str_val,
+            val,
+            offt: offt_opt,
+            range,
+        });
+        if rem.starts_with(b",") {
+            rem = &rem[1..];
+        } else if !rem.is_empty() {
+            return Err(format!("{}: bad format\n", String::from_utf8_lossy(prog)).into_bytes());
+        }
+    }
+    Ok(conds)
+}
+
+fn compile_fmt_str(
+    prog: &[u8],
+    raw_fmt: &[u8],
+    explicit_bcnt: usize,
+    colors_wanted: bool,
+) -> Result<Vec<Pr>, Vec<u8>> {
     let fmt = unescape_quoted(raw_fmt);
     let mut prs = Vec::new();
     let mut i = 0usize;
@@ -257,6 +456,20 @@ fn compile_fmt_str(prog: &[u8], raw_fmt: &[u8], explicit_bcnt: usize) -> Result<
             }
         }
         i += 1;
+        let mut colorlist = Vec::new();
+        if i + 1 < fmt.len() && fmt[i] == b'_' && fmt[i + 1] == b'L' {
+            if fmt.get(i + 2) != Some(&b'[') {
+                return Err(format!("{}: bad conversion character\n", String::from_utf8_lossy(prog)).into_bytes());
+            }
+            let Some(close_rel) = fmt[i + 3..].iter().position(|&b| b == b']') else {
+                return Err(format!("{}: bad conversion character\n", String::from_utf8_lossy(prog)).into_bytes());
+            };
+            let inner = &fmt[i + 3..i + 3 + close_rel];
+            if colors_wanted {
+                colorlist = parse_color_conds(prog, inner, bcnt)?;
+            }
+            i = i + 3 + close_rel + 1;
+        }
         let mut suffix = Vec::new();
         while i < fmt.len() && fmt[i] != b'%' {
             suffix.push(fmt[i]);
@@ -275,6 +488,7 @@ fn compile_fmt_str(prog: &[u8], raw_fmt: &[u8], explicit_bcnt: usize) -> Result<
             prefix: core::mem::take(&mut prefix),
             suffix,
             nospace_trailing: 0,
+            colorlist,
         });
     }
 
@@ -292,12 +506,13 @@ fn compile_fmt_str(prog: &[u8], raw_fmt: &[u8], explicit_bcnt: usize) -> Result<
             prefix,
             suffix: Vec::new(),
             nospace_trailing: 0,
+            colorlist: Vec::new(),
         });
     }
     Ok(prs)
 }
 
-fn add_fmt(prog: &[u8], spec: &[u8], fss: &mut Vec<Fs>) -> Result<(), Vec<u8>> {
+fn add_fmt(prog: &[u8], spec: &[u8], fss: &mut Vec<Fs>, colors_wanted: bool) -> Result<(), Vec<u8>> {
     let mut fus = Vec::new();
     let mut i = 0usize;
     while i < spec.len() {
@@ -352,7 +567,7 @@ fn add_fmt(prog: &[u8], spec: &[u8], fss: &mut Vec<Fs>) -> Result<(), Vec<u8>> {
         }
         let raw_fmt = &spec[start..i];
         i += 1;
-        let prs = compile_fmt_str(prog, raw_fmt, bcnt)?;
+        let prs = compile_fmt_str(prog, raw_fmt, bcnt, colors_wanted)?;
         let fu_bcnt = if bcnt > 0 {
             bcnt
         } else {
@@ -486,6 +701,43 @@ fn emit_pr_suffix(out: &mut Vec<u8>, pr: &Pr, last_rep: bool) {
     out.extend_from_slice(&pr.suffix[..end]);
 }
 
+fn eval_color_cond<'a>(pr: &'a Pr, unit: &[u8], cur_abs: u64) -> Option<&'a [u8]> {
+    for clr in &pr.colorlist {
+        let offt = clr.offt.unwrap_or(cur_abs);
+        if offt < cur_abs || offt + (clr.range as u64) > cur_abs + (pr.bcnt as u64) {
+            continue;
+        }
+        let rel = (offt - cur_abs) as usize;
+        let mut matched = false;
+        if let Some(ref s) = clr.str_val {
+            if !matches!(pr.flags, PrFlags::Address(_) | PrFlags::EAddress(_))
+                && rel + clr.range <= unit.len()
+                && &unit[rel..rel + clr.range] == s.as_slice()
+            {
+                matched = true;
+            }
+        } else if let Some(target_v) = clr.val {
+            if matches!(pr.flags, PrFlags::Address(_) | PrFlags::EAddress(_)) {
+                if (cur_abs as i64) == target_v {
+                    matched = true;
+                }
+            } else if clr.range <= 8 && rel + clr.range <= unit.len() {
+                let mut raw8 = [0u8; 8];
+                raw8[..clr.range].copy_from_slice(&unit[rel..rel + clr.range]);
+                if i64::from_le_bytes(raw8) == target_v {
+                    matched = true;
+                }
+            }
+        } else {
+            return Some(clr.seq);
+        }
+        if matched ^ clr.invert {
+            return Some(clr.seq);
+        }
+    }
+    None
+}
+
 fn render_block(
     fss: &[Fs],
     block: &[u8],
@@ -511,6 +763,16 @@ fn render_block(
                         emit_pr_suffix(out, pr, last_rep);
                         cursor += pr.bcnt;
                         continue;
+                    }
+                    let unit = if pr.bcnt > 0 {
+                        let end = (cursor + pr.bcnt).min(block.len());
+                        &block[cursor..end]
+                    } else {
+                        &[]
+                    };
+                    let color = eval_color_cond(pr, unit, cur_abs);
+                    if let Some(seq) = color {
+                        out.extend_from_slice(seq);
                     }
                     out.extend_from_slice(&pr.prefix);
                     match pr.flags {
@@ -592,6 +854,9 @@ fn render_block(
                         }
                         PrFlags::Text => {}
                     }
+                    if color.is_some() {
+                        out.extend_from_slice(b"\x1b[0m");
+                    }
                     emit_pr_suffix(out, pr, last_rep);
                     cursor += pr.bcnt;
                 }
@@ -607,9 +872,16 @@ fn render_end_address(fss: &[Fs], eaddress: u64, out: &mut Vec<u8>) {
         }
         for fu in &fs.fus {
             for pr in &fu.prs {
+                let color = eval_color_cond(pr, &[], eaddress);
+                if let Some(seq) = color {
+                    out.extend_from_slice(seq);
+                }
                 out.extend_from_slice(&pr.prefix);
                 if let PrFlags::EAddress(base) = pr.flags {
                     out.extend_from_slice(format_uint(eaddress, pr, base).as_bytes());
+                }
+                if color.is_some() {
+                    out.extend_from_slice(b"\x1b[0m");
                 }
                 out.extend_from_slice(&pr.suffix);
             }
@@ -634,6 +906,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut colors_wanted = sys.is_tty(1);
+    for ev in &parsed.events {
+        if let OptEvent::Option { val, arg } = ev {
+            if *val == b'L' as i32 {
+                colors_wanted = match arg.as_deref() {
+                    None | Some(b"auto") => sys.is_tty(1),
+                    Some(b"always") => true,
+                    Some(b"never") => false,
+                    Some(m) => {
+                        let msg = format!(
+                            "{}: unsupported color mode: {}\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(m)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                };
+            }
+        }
+    }
+
     let mut fss: Vec<Fs> = Vec::new();
     let mut skip = 0u64;
     let mut limit: Option<u64> = None;
@@ -651,49 +945,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, arg } => match val as u8 {
                 b'b' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 "%03o " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 "%03o " "\n""#, &mut fss, colors_wanted);
                 }
                 b'X' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 " %02x " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 " %02x " "\n""#, &mut fss, colors_wanted);
                 }
                 b'c' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 "%3_c " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 16/1 "%3_c " "\n""#, &mut fss, colors_wanted);
                 }
                 b'C' => {
-                    let _ = add_fmt(prog, br#""%08.8_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%08.8_ax  " 8/1 "%02x " "  " 8/1 "%02x " "#, &mut fss);
-                    let _ = add_fmt(prog, br#""  |" 16/1 "%_p" "|\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%08.8_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%08.8_ax  " 8/1 "%02x " "  " 8/1 "%02x " "#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""  |" 16/1 "%_p" "|\n""#, &mut fss, colors_wanted);
                 }
                 b'd' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "  %05u " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "  %05u " "\n""#, &mut fss, colors_wanted);
                 }
                 b'o' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 " %06o " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 " %06o " "\n""#, &mut fss, colors_wanted);
                 }
                 b'x' => {
-                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "   %04x " "\n""#, &mut fss);
+                    let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+                    let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "   %04x " "\n""#, &mut fss, colors_wanted);
                 }
-                b'L' => {
-                    if let Some(m) = arg {
-                        if !matches!(m, b"auto" | b"always" | b"never") {
-                            let msg = format!(
-                                "{}: unsupported color mode: {}\n",
-                                String::from_utf8_lossy(prog),
-                                String::from_utf8_lossy(m)
-                            );
-                            let _ = emit_stderr(sys, msg.as_bytes());
-                            return 1;
-                        }
-                    }
-                }
+                b'L' => {}
                 b'e' => {
-                    if let Err(err) = add_fmt(prog, arg.unwrap_or(b""), &mut fss) {
+                    if let Err(err) = add_fmt(prog, arg.unwrap_or(b""), &mut fss, colors_wanted) {
                         let _ = emit_stderr(sys, &err);
                         return 1;
                     }
@@ -713,7 +995,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if trimmed.is_empty() || trimmed.starts_with(b"#") {
                             continue;
                         }
-                        if let Err(err) = add_fmt(prog, trimmed, &mut fss) {
+                        if let Err(err) = add_fmt(prog, trimmed, &mut fss, colors_wanted) {
                             let _ = emit_stderr(sys, &err);
                             return 1;
                         }
@@ -748,8 +1030,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if fss.is_empty() {
-        let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss);
-        let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "%04x " "\n""#, &mut fss);
+        let _ = add_fmt(prog, br#""%07.7_Ax\n""#, &mut fss, colors_wanted);
+        let _ = add_fmt(prog, br#""%07.7_ax " 8/2 "%04x " "\n""#, &mut fss, colors_wanted);
     }
 
     let blocksize = fss
@@ -795,25 +1077,87 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mut input = Vec::new();
+    let mut data = Vec::new();
     let mut exit_code = 0i32;
-    if parsed.operands.is_empty() {
-        let mut tmp = [0u8; 8192];
-        loop {
-            match sys.read_stdin(&mut tmp) {
-                Ok(0) => break,
-                Ok(n) => input.extend_from_slice(&tmp[..n]),
-                Err(e) => {
-                    let msg = format_error(prog, Some(e), b"stdin");
-                    let _ = emit_stderr(sys, &msg);
-                    return 1;
+    let mut rem_skip = skip;
+    let mut rem_limit = limit;
+    let mut buf = [0u8; 65536];
+
+    let read_stream = |sys: &mut dyn Sys,
+                       fd_opt: Option<i32>,
+                       rem_skip: &mut u64,
+                       rem_limit: &mut Option<u64>,
+                       dst: &mut Vec<u8>,
+                       buf: &mut [u8]|
+     -> Result<(), i32> {
+        if *rem_skip > 0 {
+            if let Some(fd) = fd_opt {
+                if let Ok(st) = sys.fstat_fd(fd) {
+                    if (st.mode & 0o170000) == 0o100000 && st.size >= 0 {
+                        let fsz = st.size as u64;
+                        if *rem_skip >= fsz {
+                            *rem_skip -= fsz;
+                            return Ok(());
+                        }
+                    }
+                }
+                if sys.lseek_set(fd, *rem_skip as i64).is_ok() {
+                    *rem_skip = 0;
                 }
             }
         }
+        loop {
+            if let Some(0) = *rem_limit {
+                break;
+            }
+            let max_chunk = if *rem_skip > 0 {
+                (*rem_skip).min(buf.len() as u64) as usize
+            } else {
+                rem_limit.map_or(buf.len(), |r| r.min(buf.len() as u64) as usize)
+            };
+            if max_chunk == 0 {
+                break;
+            }
+            let n = match fd_opt {
+                Some(fd) => sys.read_fd(fd, &mut buf[..max_chunk]),
+                None => sys.read_stdin(&mut buf[..max_chunk]),
+            }?;
+            if n == 0 {
+                break;
+            }
+            if *rem_skip > 0 {
+                *rem_skip -= n as u64;
+            } else {
+                dst.extend_from_slice(&buf[..n]);
+                if let Some(ref mut r) = *rem_limit {
+                    *r -= n as u64;
+                }
+            }
+        }
+        Ok(())
+    };
+
+    if parsed.operands.is_empty() {
+        if let Err(e) = read_stream(sys, None, &mut rem_skip, &mut rem_limit, &mut data, &mut buf) {
+            let msg = format_error(prog, Some(e), b"stdin");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
     } else {
         for path in &parsed.operands {
-            match sys.read_file(path) {
-                Ok(mut d) => input.append(&mut d),
+            if let Some(0) = rem_limit {
+                break;
+            }
+            match sys.open_ro_flags(path, false) {
+                Ok(fd) => {
+                    let r = read_stream(sys, Some(fd), &mut rem_skip, &mut rem_limit, &mut data, &mut buf);
+                    let _ = sys.close_fd(fd);
+                    if let Err(e) = r {
+                        let msg = format_error(prog, Some(e), path);
+                        let _ = emit_stderr(sys, &msg);
+                        exit_code = 1;
+                    }
+                }
                 Err(e) => {
                     let msg = format_error(prog, Some(e), path);
                     let _ = emit_stderr(sys, &msg);
@@ -823,15 +1167,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let start = (skip as usize).min(input.len());
-    let sliced = &input[start..];
-    let take_len = limit.map_or(sliced.len(), |l| (l as usize).min(sliced.len()));
-    let data = &sliced[..take_len];
     if data.is_empty() {
         return exit_code;
     }
 
-    let base_addr = start as u64;
+    let base_addr = skip;
     let eaddress = base_addr + data.len() as u64;
     let mut out = Vec::new();
     let mut prev_block: Option<&[u8]> = None;
@@ -851,6 +1191,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             dup_printed = false;
             prev_block = if is_full { Some(chunk) } else { None };
             render_block(&fss, chunk, base_addr + offset as u64, eaddress, &mut out);
+        }
+        if out.len() >= 32768 {
+            if emit_out(sys, prog, &out) != 0 {
+                return 1;
+            }
+            out.clear();
         }
         offset = end;
     }

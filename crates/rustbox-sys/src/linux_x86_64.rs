@@ -6822,9 +6822,38 @@ impl Sys for LinuxX86_64Sys {
         max_bytes: Option<u64>,
         flush: bool,
     ) -> Result<(i32, bool), (&'static [u8], i32)> {
+        self.run_pty_script_ext(
+            shell,
+            command,
+            exec_argv,
+            echo,
+            out_fd,
+            None,
+            None,
+            false,
+            max_bytes,
+            flush,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_pty_script_ext(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        exec_argv: Option<&[&[u8]]>,
+        echo: bool,
+        out_fd: Option<i32>,
+        in_fd: Option<i32>,
+        timing_fd: Option<i32>,
+        timing_multi: bool,
+        max_bytes: Option<u64>,
+        flush: bool,
+    ) -> Result<(i32, bool), (&'static [u8], i32)> {
         const TIOCSPTLCK: usize = 0x4004_5431;
         const TIOCGPTN: usize = 0x8004_5430;
         const ECHO_FLAG: u32 = 0o10;
+        const ICANON_FLAG: u32 = 0o2;
         const SIGTERM: usize = 15;
 
         let master = cvt(unsafe {
@@ -6893,9 +6922,9 @@ impl Sys for LinuxX86_64Sys {
         let child = match cvt(unsafe { syscall0(SYS_FORK) }) {
             Ok(0) => {
                 let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
-                if let Some(ofd) = out_fd {
-                    if ofd > 2 {
-                        let _ = unsafe { syscall1(SYS_CLOSE, ofd as isize as usize) };
+                for extra in [out_fd, in_fd, timing_fd].into_iter().flatten() {
+                    if extra > 2 {
+                        let _ = unsafe { syscall1(SYS_CLOSE, extra as isize as usize) };
                     }
                 }
                 let _ = unsafe { syscall0(SYS_SETSID) };
@@ -6942,7 +6971,60 @@ impl Sys for LinuxX86_64Sys {
         let mut buf = [0u8; 4096];
         let mut written_bytes = 0u64;
         let mut limit_exceeded = false;
-        let mut stdin_open = command.is_none() && exec_argv.is_none();
+        let mut stdin_open = true;
+        let mut last_timing = clock_gettime_ts(1).unwrap_or((0, 0));
+
+        let emit_timing_line = |last: &mut (i64, i64), stream_id: u8, nbytes: usize| {
+            let Some(tfd) = timing_fd else {
+                return;
+            };
+            let should_emit = if timing_multi {
+                (stream_id == b'I' && in_fd.is_some()) || (stream_id == b'O' && out_fd.is_some())
+            } else {
+                stream_id == b'O' && out_fd.is_some()
+            };
+            if !should_emit {
+                return;
+            }
+            let now = clock_gettime_ts(1).unwrap_or(*last);
+            let mut dsec = now.0 - last.0;
+            let mut dnsec = now.1 - last.1;
+            if dnsec < 0 {
+                dsec -= 1;
+                dnsec += 1_000_000_000;
+            }
+            if dsec < 0 {
+                dsec = 0;
+                dnsec = 0;
+            }
+            *last = now;
+            let dusec = dnsec / 1000;
+            let line = if timing_multi {
+                format!("{} {}.{:06} {}\n", stream_id as char, dsec, dusec, nbytes)
+            } else {
+                format!("{}.{:06} {}\n", dsec, dusec, nbytes)
+            };
+            let _ = write_all_fd(tfd, line.as_bytes());
+            if flush {
+                let _ = unsafe { syscall1(SYS_FSYNC, tfd as isize as usize) };
+            }
+        };
+
+        let send_eof_if_canon = |master_fd: i32| {
+            let mut send_veof = false;
+            let mut eof_ch = 0x04u8;
+            if let Ok(tio) = self.tcgetattr_fd(master_fd) {
+                if (tio.c_lflag & ICANON_FLAG) != 0 {
+                    send_veof = true;
+                    if tio.c_cc[4] != 0 {
+                        eof_ch = tio.c_cc[4];
+                    }
+                }
+            }
+            if send_veof {
+                let _ = write_all_fd(master_fd, &[eof_ch]);
+            }
+        };
 
         loop {
             let mut pfds = [
@@ -6954,43 +7036,65 @@ impl Sys for LinuxX86_64Sys {
                 Ok(0) => continue,
                 Ok(_) => {
                     if stdin_open && pfds[1].revents != 0 {
-                        match cvt(unsafe { syscall3(SYS_READ, 0, buf.as_mut_ptr() as usize, buf.len()) }) {
-                            Ok(0) | Err(_) => {
-                                stdin_open = false;
-                            }
-                            Ok(n) => {
-                                let _ = write_all_fd(master, &buf[..n]);
-                            }
-                        }
-                    }
-                    if pfds[0].revents != 0 {
-                        match cvt(unsafe {
-                            syscall3(SYS_READ, master as isize as usize, buf.as_mut_ptr() as usize, buf.len())
-                        }) {
-                            Ok(0) | Err(_) => break,
-                            Ok(n) => {
-                                let chunk = &buf[..n];
-                                let _ = write_all_fd(1, chunk);
-                                if let Some(ofd) = out_fd {
-                                    if let Some(limit) = max_bytes {
-                                        let next_total = written_bytes.saturating_add(chunk.len() as u64);
-                                        if next_total > limit {
-                                            let rem = (limit - written_bytes) as usize;
-                                            if rem > 0 {
-                                                let _ = write_all_fd(ofd, &chunk[..rem]);
-                                            }
-                                            limit_exceeded = true;
-                                            let _ = unsafe { syscall2(SYS_KILL, child as isize as usize, SIGTERM) };
-                                            break;
+                        if (pfds[1].revents & POLLIN) != 0 {
+                            match cvt(unsafe {
+                                syscall3(SYS_READ, 0, buf.as_mut_ptr() as usize, buf.len())
+                            }) {
+                                Ok(0) | Err(_) => {
+                                    stdin_open = false;
+                                    send_eof_if_canon(master);
+                                }
+                                Ok(n) => {
+                                    let chunk = &buf[..n];
+                                    let _ = write_all_fd(master, chunk);
+                                    if let Some(ifd) = in_fd {
+                                        let _ = write_all_fd(ifd, chunk);
+                                        if flush {
+                                            let _ = unsafe { syscall1(SYS_FSYNC, ifd as isize as usize) };
                                         }
-                                        written_bytes = next_total;
-                                    }
-                                    let _ = write_all_fd(ofd, chunk);
-                                    if flush {
-                                        let _ = unsafe { syscall1(SYS_FSYNC, ofd as isize as usize) };
+                                        emit_timing_line(&mut last_timing, b'I', n);
                                     }
                                 }
                             }
+                        } else {
+                            stdin_open = false;
+                            send_eof_if_canon(master);
+                        }
+                    }
+                    if pfds[0].revents != 0 {
+                        if (pfds[0].revents & POLLIN) != 0 {
+                            match cvt(unsafe {
+                                syscall3(SYS_READ, master as isize as usize, buf.as_mut_ptr() as usize, buf.len())
+                            }) {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => {
+                                    let chunk = &buf[..n];
+                                    let _ = write_all_fd(1, chunk);
+                                    if let Some(ofd) = out_fd {
+                                        if let Some(limit) = max_bytes {
+                                            let next_total = written_bytes.saturating_add(chunk.len() as u64);
+                                            if next_total > limit {
+                                                let rem = (limit - written_bytes) as usize;
+                                                if rem > 0 {
+                                                    let _ = write_all_fd(ofd, &chunk[..rem]);
+                                                    emit_timing_line(&mut last_timing, b'O', rem);
+                                                }
+                                                limit_exceeded = true;
+                                                let _ = unsafe { syscall2(SYS_KILL, child as isize as usize, SIGTERM) };
+                                                break;
+                                            }
+                                            written_bytes = next_total;
+                                        }
+                                        let _ = write_all_fd(ofd, chunk);
+                                        if flush {
+                                            let _ = unsafe { syscall1(SYS_FSYNC, ofd as isize as usize) };
+                                        }
+                                        emit_timing_line(&mut last_timing, b'O', chunk.len());
+                                    }
+                                }
+                            }
+                        } else if (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL)) != 0 {
+                            break;
                         }
                     }
                 }
@@ -8585,6 +8689,463 @@ impl Sys for LinuxX86_64Sys {
 
     fn fork_process(&mut self) -> Result<i32, i32> {
         cvt(unsafe { syscall0(SYS_FORK) }).map(|v| v as i32)
+    }
+
+    fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> {
+        const O_PATH_FLAG: usize = 0o1000_0000;
+        let c_path = to_c_path(path)?;
+        cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_PATH_FLAG | O_CLOEXEC,
+                0,
+            )
+        })
+        .map(|fd| fd as i32)
+    }
+
+    fn landlock_apply(
+        &mut self,
+        handled_fs: u64,
+        rules: &[(i32, u64)],
+    ) -> Result<(), (&'static [u8], i32)> {
+        const SYS_LANDLOCK_CREATE_RULESET: usize = 444;
+        const SYS_LANDLOCK_ADD_RULE: usize = 445;
+        const SYS_LANDLOCK_RESTRICT_SELF: usize = 446;
+        const LANDLOCK_CREATE_RULESET_VERSION: usize = 1;
+        const LANDLOCK_RULE_PATH_BENEATH: usize = 1;
+        const SYS_PRCTL: usize = 157;
+        const PR_SET_NO_NEW_PRIVS: usize = 38;
+
+        if handled_fs == 0 {
+            return Ok(());
+        }
+        let abi = cvt(unsafe {
+            syscall3(SYS_LANDLOCK_CREATE_RULESET, 0, 0, LANDLOCK_CREATE_RULESET_VERSION)
+        })
+        .unwrap_or(1);
+        let mut abi_mask = 0x1fffu64;
+        if abi >= 2 {
+            abi_mask |= 1u64 << 13;
+        }
+        if abi >= 3 {
+            abi_mask |= 1u64 << 14;
+        }
+        if abi >= 5 {
+            abi_mask |= 1u64 << 15;
+        }
+
+        #[repr(C)]
+        struct LandlockRulesetAttr {
+            handled_access_fs: u64,
+        }
+        let ruleset_attr = LandlockRulesetAttr {
+            handled_access_fs: handled_fs & abi_mask,
+        };
+        let rs_fd = cvt(unsafe {
+            syscall3(
+                SYS_LANDLOCK_CREATE_RULESET,
+                (&ruleset_attr as *const LandlockRulesetAttr) as usize,
+                core::mem::size_of::<LandlockRulesetAttr>(),
+                0,
+            )
+        })
+        .map_err(|e| (&b"landlock_create_ruleset failed"[..], e))? as i32;
+
+        #[repr(C, packed)]
+        struct LandlockPathBeneathAttr {
+            allowed_access: u64,
+            parent_fd: i32,
+        }
+        for &(parent_fd, allowed) in rules {
+            let rule_attr = LandlockPathBeneathAttr {
+                allowed_access: allowed & abi_mask,
+                parent_fd,
+            };
+            if let Err(e) = cvt(unsafe {
+                syscall4(
+                    SYS_LANDLOCK_ADD_RULE,
+                    rs_fd as isize as usize,
+                    LANDLOCK_RULE_PATH_BENEATH,
+                    (&rule_attr as *const LandlockPathBeneathAttr) as usize,
+                    0,
+                )
+            }) {
+                let _ = unsafe { syscall1(SYS_CLOSE, rs_fd as isize as usize) };
+                return Err((b"adding landlock rule failed", e));
+            }
+        }
+
+        if let Err(e) = cvt(unsafe { syscall5(SYS_PRCTL, PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, rs_fd as isize as usize) };
+            return Err((b"disallow granting new privileges for landlock failed", e));
+        }
+        if let Err(e) = cvt(unsafe {
+            syscall2(SYS_LANDLOCK_RESTRICT_SELF, rs_fd as isize as usize, 0)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, rs_fd as isize as usize) };
+            return Err((b"landlock_restrict_self failed", e));
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, rs_fd as isize as usize) };
+        Ok(())
+    }
+
+    fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
+        const SYS_PRCTL: usize = 157;
+        const SYS_SECCOMP: usize = 317;
+        const PR_GET_SECCOMP: usize = 21;
+        const PR_SET_SECCOMP: usize = 22;
+        const PR_SET_NO_NEW_PRIVS: usize = 38;
+        const SECCOMP_MODE_FILTER: usize = 2;
+        const SECCOMP_SET_MODE_FILTER: usize = 1;
+        const SECCOMP_FILTER_FLAG_SPEC_ALLOW: usize = 4;
+
+        if bpf_insns.len() % 8 != 0 {
+            return Err((b"invalid filter", EINVAL));
+        }
+        if let Err(22) = cvt(unsafe { syscall1(SYS_PRCTL, PR_GET_SECCOMP) }) {
+            return Err((b"Seccomp non-functional", 22));
+        }
+        if let Err(e) = cvt(unsafe { syscall5(SYS_PRCTL, PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }) {
+            return Err((b"Could not run prctl(PR_SET_NO_NEW_PRIVS)", e));
+        }
+        #[repr(C)]
+        struct SockFprog {
+            len: u16,
+            filter: *const u8,
+        }
+        let prog = SockFprog {
+            len: (bpf_insns.len() / 8) as u16,
+            filter: bpf_insns.as_ptr(),
+        };
+        let prog_ptr = (&prog as *const SockFprog) as usize;
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_SECCOMP, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_SPEC_ALLOW, prog_ptr)
+        }) {
+            if let Err(e2) = cvt(unsafe {
+                syscall3(SYS_SECCOMP, SECCOMP_SET_MODE_FILTER, 0, prog_ptr)
+            }) {
+                if cvt(unsafe { syscall3(SYS_PRCTL, PR_SET_SECCOMP, SECCOMP_MODE_FILTER, prog_ptr) }).is_err() {
+                    return Err((b"Could not load seccomp filter", if e2 != 0 { e2 } else { e }));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn uuidd_serve_daemon(
+        &mut self,
+        socket_path: &[u8],
+        pidfile_path: Option<&[u8]>,
+        timeout_secs: u32,
+        daemonize: bool,
+        _quiet: bool,
+        _debug: bool,
+    ) -> Result<(), (&'static [u8], i32)> {
+        const SYS_READ: usize = 0;
+        const SYS_SOCKET: usize = 41;
+        const SYS_ACCEPT4: usize = 288;
+        const SYS_BIND: usize = 49;
+        const SYS_LISTEN: usize = 50;
+        const SYS_SIGNALFD4: usize = 289;
+        const SYS_RT_SIGPROCMASK: usize = 14;
+        const SFD_CLOEXEC: usize = 0o200_0000;
+        const SOCK_CLOEXEC: usize = 0o200_0000;
+        const GREGORIAN_OFFSET: u64 = 0x01B2_1DD2_1381_4000;
+
+        if socket_path.len() >= 108 {
+            return Err((b"socket path too long", 36));
+        }
+        if self.unix_stream_call_uuidd(socket_path, &[0], 64).is_ok() {
+            return Err((b"uuidd daemon is already running", 17));
+        }
+
+        let pid_fd = if let Some(pp) = pidfile_path {
+            let cp = to_c_path(pp).map_err(|e| (&b"pidfile"[..], e))?;
+            Some(
+                cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        cp.as_ptr() as usize,
+                        O_RDWR | O_CREAT | O_CLOEXEC,
+                        0o664,
+                    )
+                })
+                .map_err(|e| (&b"cannot open pidfile"[..], e))? as i32,
+            )
+        } else {
+            None
+        };
+
+        if let Ok(cp) = to_c_path(socket_path) {
+            let _ = unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, cp.as_ptr() as usize, 0) };
+        }
+        let s = cvt(unsafe { syscall3(SYS_SOCKET, 1, 1 | SOCK_CLOEXEC, 0) })
+            .map_err(|e| (&b"socket"[..], e))? as i32;
+        let mut addr = [0u8; 110];
+        addr[0..2].copy_from_slice(&1u16.to_ne_bytes());
+        addr[2..2 + socket_path.len()].copy_from_slice(socket_path);
+        if let Err(e) = cvt(unsafe {
+            syscall3(SYS_BIND, s as isize as usize, addr.as_ptr() as usize, 2 + socket_path.len() + 1)
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+            if let Some(pfd) = pid_fd {
+                let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+            }
+            return Err((b"couldn't bind unix socket", e));
+        }
+        if let Err(e) = cvt(unsafe { syscall2(SYS_LISTEN, s as isize as usize, 128) }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+            if let Some(pfd) = pid_fd {
+                let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+            }
+            return Err((b"couldn't listen on unix socket", e));
+        }
+
+        if daemonize {
+            match cvt(unsafe { syscall0(SYS_FORK) }) {
+                Ok(0) => {
+                    let _ = unsafe { syscall0(SYS_SETSID) };
+                    if let Ok(null_fd) = cvt(unsafe {
+                        syscall4(SYS_OPENAT, AT_FDCWD as usize, b"/dev/null\0".as_ptr() as usize, O_RDWR, 0)
+                    }) {
+                        let nfd = null_fd as i32;
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 0) };
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 1) };
+                        let _ = unsafe { syscall2(SYS_DUP2, nfd as isize as usize, 2) };
+                        if nfd > 2 {
+                            let _ = unsafe { syscall1(SYS_CLOSE, nfd as isize as usize) };
+                        }
+                    }
+                }
+                Ok(_) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    if let Some(pfd) = pid_fd {
+                        let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+                    }
+                    return Ok(());
+                }
+                Err(e) => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+                    if let Some(pfd) = pid_fd {
+                        let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+                    }
+                    return Err((b"fork", e));
+                }
+            }
+        }
+
+        let my_pid = self.getpid();
+        if let Some(pfd) = pid_fd {
+            let line = format!("{my_pid:8}\n");
+            let _ = unsafe { syscall2(SYS_FTRUNCATE, pfd as isize as usize, 0) };
+            let _ = write_all_fd(pfd, line.as_bytes());
+            let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+        }
+
+        let sigmask: u64 = (1u64 << 0) // SIGHUP
+            | (1u64 << 1) // SIGINT
+            | (1u64 << 12) // SIGPIPE
+            | (1u64 << 13) // SIGALRM
+            | (1u64 << 14); // SIGTERM
+        let _ = unsafe {
+            syscall4(SYS_RT_SIGPROCMASK, 0, (&sigmask as *const u64) as usize, 0, 8)
+        };
+        let sigfd = cvt(unsafe {
+            syscall4(
+                SYS_SIGNALFD4,
+                (-1isize) as usize,
+                (&sigmask as *const u64) as usize,
+                8,
+                SFD_CLOEXEC,
+            )
+        })
+        .unwrap_or(usize::MAX) as i32;
+
+        let mut urandom_seed = [0u8; 8];
+        let _ = self.getrandom(&mut urandom_seed);
+        let mut node = [urandom_seed[0], urandom_seed[1], urandom_seed[2], urandom_seed[3], urandom_seed[4], urandom_seed[5]];
+        node[0] |= 0x01;
+        let clock_seq = u16::from_le_bytes([urandom_seed[6], urandom_seed[7]]) & 0x3fff;
+        let mut last_ticks = 0u64;
+
+        let next_v1_uuid = |node: &[u8; 6], clock_seq: u16, last_ticks: &mut u64, count: u64| -> [u8; 16] {
+            let (sec, nsec) = clock_gettime_ts(0).unwrap_or((1_700_000_000, 0));
+            let now_ticks = (sec.max(0) as u64)
+                .saturating_mul(10_000_000)
+                .saturating_add((nsec.max(0) as u64) / 100)
+                .saturating_add(GREGORIAN_OFFSET);
+            let start = if now_ticks > *last_ticks { now_ticks } else { *last_ticks + 1 };
+            *last_ticks = start.saturating_add(count.saturating_sub(1));
+            let t_low = (start & 0xffff_ffff) as u32;
+            let t_mid = ((start >> 32) & 0xffff) as u16;
+            let t_hi = (((start >> 48) & 0x0fff) as u16) | 0x1000;
+            let cseq = clock_seq | 0x8000;
+            let mut uu = [0u8; 16];
+            uu[0..4].copy_from_slice(&t_low.to_be_bytes());
+            uu[4..6].copy_from_slice(&t_mid.to_be_bytes());
+            uu[6..8].copy_from_slice(&t_hi.to_be_bytes());
+            uu[8..10].copy_from_slice(&cseq.to_be_bytes());
+            uu[10..16].copy_from_slice(node);
+            uu
+        };
+
+        let gen_v4_uuid = |sys: &mut LinuxX86_64Sys| -> [u8; 16] {
+            let mut uu = [0u8; 16];
+            let _ = sys.getrandom(&mut uu);
+            uu[6] = (uu[6] & 0x0f) | 0x40;
+            uu[8] = (uu[8] & 0x3f) | 0x80;
+            uu
+        };
+
+        #[repr(C)]
+        struct PollFd {
+            fd: i32,
+            events: i16,
+            revents: i16,
+        }
+        let ts_timeout = Timespec {
+            tv_sec: i64::from(timeout_secs),
+            tv_nsec: 0,
+        };
+        let mut reply_buf = vec![0u8; 4096];
+
+        loop {
+            let mut pfds = [
+                PollFd { fd: sigfd, events: POLLIN, revents: 0 },
+                PollFd { fd: s, events: POLLIN, revents: 0 },
+            ];
+            let tsp = if timeout_secs > 0 {
+                (&ts_timeout as *const Timespec) as usize
+            } else {
+                0
+            };
+            let pr = cvt(unsafe { syscall5(SYS_PPOLL, pfds.as_mut_ptr() as usize, 2, tsp, 0, 8) });
+            match pr {
+                Ok(0) => break,
+                Err(e) if e == EINTR || e == EAGAIN => continue,
+                Err(_) => break,
+                Ok(_) => {}
+            }
+            if pfds[0].revents != 0 {
+                let mut siginfo = [0u8; 128];
+                if let Ok(128) = cvt(unsafe {
+                    syscall3(SYS_READ, sigfd as isize as usize, siginfo.as_mut_ptr() as usize, 128)
+                }) {
+                    let signo = u32::from_ne_bytes([siginfo[0], siginfo[1], siginfo[2], siginfo[3]]);
+                    if signo != 13 {
+                        break;
+                    }
+                }
+            }
+            if pfds[1].revents == 0 {
+                continue;
+            }
+            let ns = match cvt(unsafe {
+                syscall4(SYS_ACCEPT4, s as isize as usize, 0, 0, SOCK_CLOEXEC)
+            }) {
+                Ok(fd) => fd as i32,
+                Err(_) => continue,
+            };
+
+            let mut op: u8 = 0;
+            let got_op = cvt(unsafe {
+                syscall3(SYS_READ, ns as isize as usize, (&mut op as *mut u8) as usize, 1)
+            });
+            if got_op != Ok(1) {
+                let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+                continue;
+            }
+            let mut num: i32 = 1;
+            if op == 4 || op == 5 {
+                let mut nbuf = [0u8; 4];
+                let mut off = 0usize;
+                while off < 4 {
+                    match cvt(unsafe {
+                        syscall3(SYS_READ, ns as isize as usize, nbuf[off..].as_mut_ptr() as usize, 4 - off)
+                    }) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => off += n,
+                    }
+                }
+                if off < 4 {
+                    let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+                    continue;
+                }
+                num = i32::from_ne_bytes(nbuf);
+            }
+
+            let reply_len: usize = match op {
+                0 => {
+                    let msg = format!("{my_pid}\0");
+                    let n = msg.len();
+                    reply_buf[..n].copy_from_slice(msg.as_bytes());
+                    n
+                }
+                1 => {
+                    reply_buf[..2].copy_from_slice(b"5\0");
+                    2
+                }
+                2 => {
+                    let uu = next_v1_uuid(&node, clock_seq, &mut last_ticks, 1);
+                    reply_buf[..16].copy_from_slice(&uu);
+                    16
+                }
+                3 => {
+                    let uu = gen_v4_uuid(self);
+                    reply_buf[..16].copy_from_slice(&uu);
+                    16
+                }
+                4 => {
+                    let count = if num < 1 { 1 } else { num as u64 };
+                    let uu = next_v1_uuid(&node, clock_seq, &mut last_ticks, count);
+                    reply_buf[..16].copy_from_slice(&uu);
+                    reply_buf[16..20].copy_from_slice(&num.to_ne_bytes());
+                    20
+                }
+                5 => {
+                    let max_n = ((reply_buf.len() - 4) / 16) as i32;
+                    let n = num.clamp(1, max_n);
+                    reply_buf[..4].copy_from_slice(&n.to_ne_bytes());
+                    for k in 0..(n as usize) {
+                        let uu = gen_v4_uuid(self);
+                        reply_buf[4 + k * 16..4 + (k + 1) * 16].copy_from_slice(&uu);
+                    }
+                    4 + (n as usize) * 16
+                }
+                _ => {
+                    let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+                    continue;
+                }
+            };
+
+            let rlen_i32 = reply_len as i32;
+            let _ = write_all_fd(ns, &rlen_i32.to_ne_bytes());
+            let _ = write_all_fd(ns, &reply_buf[..reply_len]);
+            let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+        if sigfd >= 0 {
+            let _ = unsafe { syscall1(SYS_CLOSE, sigfd as isize as usize) };
+        }
+        if let Ok(cp) = to_c_path(socket_path) {
+            let _ = unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, cp.as_ptr() as usize, 0) };
+        }
+        if let Some(pp) = pidfile_path {
+            if let Ok(cp) = to_c_path(pp) {
+                let _ = unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, cp.as_ptr() as usize, 0) };
+            }
+        }
+        if daemonize {
+            unsafe { syscall1(SYS_EXIT_GROUP, 0) };
+            loop {}
+        }
+        Ok(())
     }
 }
 

@@ -371,6 +371,87 @@ where
         }
     }
 
+    // bcache & bcachefs superblocks
+    {
+        const BCACHE_MAGIC: [u8; 16] = [
+            0xc6, 0x85, 0x73, 0xf6, 0x4e, 0x1a, 0x45, 0xca,
+            0x82, 0x65, 0xf5, 0x7f, 0x48, 0xba, 0x6d, 0x81,
+        ];
+        const BCACHEFS_MAGIC: [u8; 16] = [
+            0xc6, 0x85, 0x73, 0xf6, 0x66, 0xce, 0x90, 0xa9,
+            0xd9, 0x6a, 0x60, 0xcf, 0x80, 0x3d, 0xf7, 0xef,
+        ];
+        let mut sb_offs = Vec::new();
+        sb_offs.push(0x1000u64);
+        if size >= 0x200000 + 256 {
+            sb_offs.push(0x200000u64);
+        }
+        if size >= 0x100000 + 0x1000 {
+            let tail_off = size - 0x100000;
+            if !sb_offs.contains(&tail_off) {
+                sb_offs.push(tail_off);
+            }
+        }
+        for sb_off in sb_offs {
+            let mut sb = [0u8; 128];
+            if read_exact_at(&mut read_at, sb_off, &mut sb) < 128 {
+                continue;
+            }
+            let magic = &sb[0x18..0x28];
+            let mag_off = sb_off + 0x18;
+            if magic == BCACHEFS_MAGIC || (sb_off == 0x1000 && magic == BCACHE_MAGIC && size >= 131_072) {
+                let offset_sectors = u64::from_le_bytes([
+                    sb[0x68], sb[0x69], sb[0x6a], sb[0x6b], sb[0x6c], sb[0x6d], sb[0x6e], sb[0x6f],
+                ]);
+                let nr_devices = sb[0x7b];
+                let dev_idx = sb[0x7a];
+                if magic == BCACHEFS_MAGIC
+                    && offset_sectors == sb_off / 512
+                    && nr_devices != 0
+                    && dev_idx < nr_devices
+                    && !is_hidden(hidden, mag_off, 16)
+                {
+                    let mut u = [0u8; 16];
+                    u.copy_from_slice(&sb[0x38..0x48]);
+                    let ver = u16::from_le_bytes([sb[0x10], sb[0x11]]);
+                    let bsz = u64::from(u16::from_le_bytes([sb[0x78], sb[0x79]])) * 512;
+                    out.push(SuperblockSig {
+                        usage: b"filesystem",
+                        fs_type: b"bcachefs",
+                        magic_offset: mag_off,
+                        magic_bytes: magic.to_vec(),
+                        label: trim_cstr(&sb[0x48..0x68]),
+                        uuid: format_uuid_bytes(&u),
+                        version: format!("{}.{}", ver >> 10, ver & 0x3ff).into_bytes(),
+                        sec_type: Vec::new(),
+                        block_size: bsz,
+                    });
+                    continue;
+                }
+            }
+            if sb_off == 0x1000 && magic == BCACHE_MAGIC && size >= 8192 {
+                let off_sec = u64::from_le_bytes([
+                    sb[8], sb[9], sb[10], sb[11], sb[12], sb[13], sb[14], sb[15],
+                ]);
+                if off_sec == 8 && !is_hidden(hidden, mag_off, 16) {
+                    let mut u = [0u8; 16];
+                    u.copy_from_slice(&sb[0x28..0x38]);
+                    out.push(SuperblockSig {
+                        usage: b"other",
+                        fs_type: b"bcache",
+                        magic_offset: mag_off,
+                        magic_bytes: magic.to_vec(),
+                        label: trim_cstr(&sb[0x48..0x68]),
+                        uuid: format_uuid_bytes(&u),
+                        version: Vec::new(),
+                        sec_type: Vec::new(),
+                        block_size: 512,
+                    });
+                }
+            }
+        }
+    }
+
     out
 }
 

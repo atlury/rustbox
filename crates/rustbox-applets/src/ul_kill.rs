@@ -230,8 +230,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
 
     let mut sig: i32 = 15; // SIGTERM
+    let mut sig_set = false;
     let mut all_users = false;
     let mut print_pid_only = false;
+    let mut show_state = false;
     let mut queue_val: Option<i32> = None;
     let mut targets: Vec<&[u8]> = Vec::new();
     let mut do_list = false;
@@ -288,6 +290,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             i += 1;
             continue;
         }
+        if a == b"-d" || a == b"--show-process-state" {
+            show_state = true;
+            i += 1;
+            continue;
+        }
+        if let Some(v) = a.strip_prefix(b"--show-process-state=") {
+            show_state = true;
+            targets.push(v);
+            i += 1;
+            continue;
+        }
         if a == b"-s" || a == b"--signal" {
             if i + 1 >= args.len() {
                 emit_stderr(sys, &format_ul_warnx(prog, b"option requires an argument -- 's'"));
@@ -305,6 +318,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             };
             sig = n;
+            sig_set = true;
             i += 1;
             continue;
         }
@@ -320,6 +334,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             };
             sig = n;
+            sig_set = true;
             i += 1;
             continue;
         }
@@ -338,9 +353,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             continue;
         }
         if a.starts_with(b"-") && !a.starts_with(b"--") {
+            if sig_set {
+                targets.push(a);
+                i += 1;
+                after_dd = true;
+                continue;
+            }
             let spec = &a[1..];
             if let Some(n) = signame_to_num(spec) {
                 sig = n;
+                sig_set = true;
                 i += 1;
                 continue;
             }
@@ -409,13 +431,105 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
+    if show_state {
+        const SIGFIELDS: [(&str, &str); 5] = [
+            ("SigPnd:\t", "Pending (thread)"),
+            ("ShdPnd:\t", "Pending (process)"),
+            ("SigBlk:\t", "Blocked"),
+            ("SigIgn:\t", "Ignored"),
+            ("SigCgt:\t", "Caught"),
+        ];
+        let mut out = String::new();
+        for t in &targets {
+            let Some(pid) = core::str::from_utf8(t).ok().and_then(|s| s.parse::<i32>().ok()) else {
+                let m = format!("invalid PID argument: '{}'", String::from_utf8_lossy(t));
+                emit_stderr(sys, &format_ul_warnx(prog, m.as_bytes()));
+                return 1;
+            };
+            let status_path = format!("/proc/{pid}/status");
+            let data = match sys.read_file(status_path.as_bytes()) {
+                Ok(d) => d,
+                Err(e) => {
+                    let m = format!("cannot open /proc/{pid}/status");
+                    emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), e));
+                    return 1;
+                }
+            };
+            let txt = String::from_utf8_lossy(&data);
+            for line in txt.lines() {
+                for &(key, label) in &SIGFIELDS {
+                    if let Some(val) = line.strip_prefix(key) {
+                        let trimmed = val.trim();
+                        if let Ok(sigmask) = u64::from_str_radix(trimmed, 16) {
+                            if sigmask != 0 {
+                                out.push_str(label);
+                                out.push_str(": ");
+                                for bit in 0..64u64 {
+                                    if (sigmask & (1u64 << bit)) != 0 {
+                                        let nm = print_signal_name((bit + 1) as i32);
+                                        out.push_str(nm.trim_end_matches('\n'));
+                                        out.push(' ');
+                                    }
+                                }
+                                out.push('\n');
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return emit_out(sys, prog, out.as_bytes());
+    }
+
+    let parse_pid_ino = |raw: &[u8]| -> Option<(i32, Option<u64>)> {
+        let s = core::str::from_utf8(raw).ok()?;
+        if let Some((p, i_s)) = s.split_once(':') {
+            let pid = p.parse::<i32>().ok()?;
+            let ino = i_s.parse::<u64>().ok()?;
+            Some((pid, Some(ino)))
+        } else {
+            Some((s.parse::<i32>().ok()?, None))
+        }
+    };
+
     let mut rc = 0;
     for t in targets {
-        let parsed_pid = core::str::from_utf8(t).ok().and_then(|s| s.parse::<i32>().ok());
-        if let Some(pid) = parsed_pid {
+        if let Some((pid, pidfd_ino)) = parse_pid_ino(t) {
             if print_pid_only {
                 let line = format!("{pid}\n");
                 let _ = emit_out(sys, prog, line.as_bytes());
+            } else if let Some(expected_ino) = pidfd_ino.filter(|&v| v > 0) {
+                const PID_FS_MAGIC: u64 = 0x5049_4446;
+                let pfd = match sys.pidfd_open_pid(pid) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        let m = format!("failed to obtain a valid file descriptor for PID {pid}");
+                        emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), e));
+                        return 1;
+                    }
+                };
+                match sys.fstatfs_type(pfd) {
+                    Ok(PID_FS_MAGIC) => {}
+                    _ => {
+                        let _ = sys.close_fd(pfd);
+                        let m = format!("failed to obtain a valid file descriptor for PID {pid}");
+                        emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), 95));
+                        return 1;
+                    }
+                }
+                let ok_ino = sys.fstat_fd(pfd).map(|st| st.ino == expected_ino).unwrap_or(false);
+                if !ok_ino {
+                    let _ = sys.close_fd(pfd);
+                    let m = format!("failed to obtain a valid file descriptor for PID {pid}");
+                    emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), 3));
+                    return 1;
+                }
+                let sres = sys.pidfd_send_sig(pfd, sig, queue_val);
+                let _ = sys.close_fd(pfd);
+                if let Err(e) = sres {
+                    emit_stderr(sys, &format_ul_warn(prog, b"pidfd_send_signal() failed", e));
+                    return 1;
+                }
             } else {
                 let res = match queue_val {
                     Some(v) => sys.kill_sigqueue(pid, sig, v),

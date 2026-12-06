@@ -310,7 +310,7 @@ fn do_shm(sys: &dyn Sys, mode: OutputMode, human: bool) -> String {
             out.push_str(&format!("{:<10} {:<10} {:<10} {:<10} {:<10} {:<10}\n", "shmid", "perms", "cuid", "cgid", "uid", "gid"));
         }
         OutputMode::Pid => {
-            out.push_str("\n------ Shared Memory Segment PIDs --------\n");
+            out.push_str("\n------ Shared Memory Creator/Last-op PIDs --------\n");
             out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "shmid", "owner", "cpid", "lpid"));
         }
         OutputMode::Outstanding => {
@@ -397,10 +397,10 @@ fn do_sem(sys: &dyn Sys, mode: Option<OutputMode>) -> String {
         }
         Some(OutputMode::Time) => {
             out.push_str("\n------ Semaphore Operation/Change Times --------\n");
-            out.push_str(&format!("{:<10} {:<10} {:<26} {:<26}\n", "semid", "owner", "last-op", "last-changed"));
+            out.push_str(&format!("{:<8} {:<10} {:<26} {:<26}\n", "semid", "owner", "last-op", "last-changed"));
             for s in read_sem(sys) {
                 let owner = lookup_user(sys, s.uid);
-                out.push_str(&format!("{:<10} {:<10} {:<26} {:<26}\n", s.id, owner, format_time_short(s.otime), format_time_short(s.ctime)));
+                out.push_str(&format!("{:<8} {:<10} {:<26} {:<26}\n", s.id, owner, format_time_short(s.otime), format_time_short(s.ctime)));
             }
             out
         }
@@ -412,11 +412,7 @@ fn do_sem(sys: &dyn Sys, mode: Option<OutputMode>) -> String {
             }
             out
         }
-        Some(OutputMode::Pid) => {
-            out.push_str("\n------ Semaphore Arrays PIDs --------\n");
-            out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "semid", "owner", "pid", "value"));
-            out
-        }
+        Some(OutputMode::Pid) => out,
         Some(OutputMode::Outstanding) => {
             out.push_str("\n------ Semaphore Arrays --------\n");
             out.push_str(&format!("{:<10} {:<10} {:<10} {:<10}\n", "semid", "owner", "perms", "nsems"));
@@ -475,10 +471,10 @@ fn do_msg(sys: &dyn Sys, mode: Option<OutputMode>, human: bool) -> String {
         }
         Some(OutputMode::Time) => {
             out.push_str("\n------ Message Queues Send/Recv/Change Times --------\n");
-            out.push_str(&format!("{:<10} {:<10} {:<20} {:<20} {:<20}\n", "msqid", "owner", "send", "recv", "change"));
+            out.push_str(&format!("{:<8} {:<10} {:<20} {:<20} {:<20}\n", "msqid", "owner", "send", "recv", "change"));
             for m in read_msg(sys) {
                 let owner = lookup_user(sys, m.uid);
-                out.push_str(&format!("{:<10} {:<10} {:<20} {:<20} {:<20}\n", m.id, owner, format_time_short(m.stime), format_time_short(m.rtime), format_time_short(m.ctime)));
+                out.push_str(&format!("{:<8} {:<10} {:<20} {:<20} {:<20}\n", m.id, owner, format_time_short(m.stime), format_time_short(m.rtime), format_time_short(m.ctime)));
             }
             out
         }
@@ -631,6 +627,48 @@ att_time={}\ndet_time={}\nchange_time={}\n\n",
                     s.size, s.lpid, s.cpid, s.nattch,
                     format_time_short(s.atime), format_time_short(s.dtime), format_time_short(s.ctime)
                 );
+                return if write_stdout_checked(sys, program_name, out.as_bytes(), 1).is_err() { 1 } else { 0 };
+            }
+            emit_stderr(sys, b"id not found\n");
+            return 0;
+        }
+        if msg && !shm && !sem {
+            let list = read_msg(sys);
+            if let Some(m) = list.into_iter().find(|e| e.id == id) {
+                let qbytes = read_sysctl_u64(sys, b"/proc/sys/kernel/msgmnb").unwrap_or(16384);
+                let out = format!(
+                    "\nMessage Queue msqid={id}\n\
+uid={}\tgid={}\tcuid={}\tcgid={}\tmode={:#o}\n\
+cbytes={}\tqbytes={}\tqnum={}\tlspid={}\tlrpid={}\n\
+send_time={}\nrcv_time={}\nchange_time={}\n\n",
+                    m.uid, m.gid, m.cuid, m.cgid, m.mode,
+                    m.cbytes, qbytes, m.qnum, m.lspid, m.lrpid,
+                    format_time_short(m.stime), format_time_short(m.rtime), format_time_short(m.ctime)
+                );
+                return if write_stdout_checked(sys, program_name, out.as_bytes(), 1).is_err() { 1 } else { 0 };
+            }
+            emit_stderr(sys, b"id not found\n");
+            return 0;
+        }
+        if sem && !shm && !msg {
+            let list = read_sem(sys);
+            if let Some(s) = list.into_iter().find(|e| e.id == id) {
+                let mut out = format!(
+                    "\nSemaphore Array semid={id}\n\
+uid={}\t gid={}\t cuid={}\t cgid={}\n\
+mode={:#o}, access_perms={:#o}\n\
+nsems = {}\n\
+otime = {}\nctime = {}\n\
+{:<10} {:<10} {:<10} {:<10} {:<10}\n",
+                    s.uid, s.gid, s.cuid, s.cgid, s.mode, s.mode & 0o777,
+                    s.nsems,
+                    format_time_short(s.otime), format_time_short(s.ctime),
+                    "semnum", "value", "ncount", "zcount", "pid"
+                );
+                for idx in 0..s.nsems {
+                    out.push_str(&format!("{:<10} {:<10} {:<10} {:<10} {:<10}\n", idx, 0, 0, 0, 0));
+                }
+                out.push('\n');
                 return if write_stdout_checked(sys, program_name, out.as_bytes(), 1).is_err() { 1 } else { 0 };
             }
             emit_stderr(sys, b"id not found\n");

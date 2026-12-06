@@ -476,6 +476,53 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut pdeathsig: Option<i32> = None;
     let mut securebits: Option<i32> = None;
     let mut reset_env = false;
+    let mut landlock_fs: u64 = 0;
+    let mut landlock_rules: Vec<(i32, u64)> = Vec::new();
+    let mut seccomp_filter: Option<Vec<u8>> = None;
+
+    const LANDLOCK_FS_TABLE: [(u64, &str); 16] = [
+        (1 << 0, "execute"),
+        (1 << 1, "write-file"),
+        (1 << 2, "read-file"),
+        (1 << 3, "read-dir"),
+        (1 << 4, "remove-dir"),
+        (1 << 5, "remove-file"),
+        (1 << 6, "make-char"),
+        (1 << 7, "make-dir"),
+        (1 << 8, "make-reg"),
+        (1 << 9, "make-sock"),
+        (1 << 10, "make-fifo"),
+        (1 << 11, "make-block"),
+        (1 << 12, "make-sym"),
+        (1 << 13, "refer"),
+        (1 << 14, "truncate"),
+        (1 << 15, "ioctl-dev"),
+    ];
+    let parse_landlock_fs_access = |list: &[u8]| -> Result<u64, Vec<u8>> {
+        if list.is_empty() {
+            return Ok(0xffff);
+        }
+        let mut mask = 0u64;
+        for tok in list.split(|&b| b == b',') {
+            if tok.is_empty() {
+                return Err(format_ul_warnx(
+                    program_name,
+                    format!("could not parse landlock fs access: {}", core::str::from_utf8(list).unwrap_or("")).as_bytes(),
+                ));
+            }
+            let Some(&(bit, _)) = LANDLOCK_FS_TABLE
+                .iter()
+                .find(|&&(_, name)| name.as_bytes().starts_with(tok))
+            else {
+                return Err(format_ul_warnx(
+                    program_name,
+                    format!("could not parse landlock fs access: {}", core::str::from_utf8(list).unwrap_or("")).as_bytes(),
+                ));
+            };
+            mask |= bit;
+        }
+        Ok(mask)
+    };
 
     let max_cap = cap_last(sys);
 
@@ -621,6 +668,77 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if add { cur |= bit; } else { cur &= !bit; }
                     }
                     securebits = Some(cur | SECBIT_KEEP_CAPS);
+                } else if v == OPT_LAND_ACC {
+                    let s = arg.as_deref().unwrap_or(b"");
+                    if s == b"fs" {
+                        landlock_fs |= 0xffff;
+                    } else if let Some(rest) = s.strip_prefix(b"fs:") {
+                        match parse_landlock_fs_access(rest) {
+                            Ok(m) => landlock_fs |= m,
+                            Err(e) => {
+                                emit_stderr(sys, &e);
+                                return 1;
+                            }
+                        }
+                    } else {
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(
+                                program_name,
+                                format!("invalid landlock access: {}", core::str::from_utf8(s).unwrap_or("")).as_bytes(),
+                            ),
+                        );
+                        return 1;
+                    }
+                } else if v == OPT_LAND_RULE {
+                    let s = arg.as_deref().unwrap_or(b"");
+                    let Some(rest) = s.strip_prefix(b"path-beneath:") else {
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(
+                                program_name,
+                                format!("invalid landlock rule: {}", core::str::from_utf8(s).unwrap_or("")).as_bytes(),
+                            ),
+                        );
+                        return 1;
+                    };
+                    let Some(colon) = rest.iter().position(|&b| b == b':') else {
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(
+                                program_name,
+                                format!("invalid landlock rule: {}", core::str::from_utf8(s).unwrap_or("")).as_bytes(),
+                            ),
+                        );
+                        return 1;
+                    };
+                    let acc_s = &rest[..colon];
+                    let path_s = &rest[colon + 1..];
+                    let allowed = match parse_landlock_fs_access(acc_s) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            emit_stderr(sys, &e);
+                            return 1;
+                        }
+                    };
+                    let pfd = match sys.open_path_cloexec(path_s) {
+                        Ok(fd) => fd,
+                        Err(e) => {
+                            let msg = format!(
+                                "could not open file for landlock: {}",
+                                core::str::from_utf8(path_s).unwrap_or("")
+                            );
+                            emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
+                            return 1;
+                        }
+                    };
+                    landlock_rules.push((pfd, allowed));
+                } else if v == OPT_SECCOMP {
+                    if seccomp_filter.is_some() {
+                        emit_stderr(sys, &format_ul_warnx(program_name, b"duplicate --seccomp-filter option"));
+                        return 1;
+                    }
+                    seccomp_filter = Some(arg.as_deref().unwrap_or(b"").to_vec());
                 } else if v == OPT_RESET_ENV {
                     reset_env = true;
                 }
@@ -734,6 +852,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     } else if let Some(ref gs) = new_groups {
         if let Err(e) = sys.setgroups(gs) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if let Some(ref sf) = seccomp_filter {
+        let bytes = match sys.read_file(sf) {
+            Ok(d) => d,
+            Err(e) => {
+                let msg = format!("cannot open {}", core::str::from_utf8(sf).unwrap_or(""));
+                emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
+                return SETPRIV_EXIT_PRIVERR;
+            }
+        };
+        if let Err((m, e)) = sys.seccomp_apply_filter(&bytes) {
+            emit_stderr(sys, &format_ul_warn(program_name, m, e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if landlock_fs != 0 {
+        let lres = sys.landlock_apply(landlock_fs, &landlock_rules);
+        for (pfd, _) in landlock_rules {
+            let _ = sys.close_fd(pfd);
+        }
+        if let Err((m, e)) = lres {
+            emit_stderr(sys, &format_ul_warn(program_name, m, e));
             return SETPRIV_EXIT_PRIVERR;
         }
     }

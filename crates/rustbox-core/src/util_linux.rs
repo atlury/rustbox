@@ -951,8 +951,9 @@ pub fn uuid_extract_unix_usec(uu: &[u8; 16]) -> Option<(i64, u32)> {
             let time_hi = u64::from(u16::from_be_bytes([uu[6], uu[7]]) & 0x0fff);
             let ticks = (time_hi << 48) | (time_mid << 32) | time_low;
             let unix_ticks = ticks.wrapping_sub(GREGORIAN_OFFSET) as i64;
-            let sec = unix_ticks.div_euclid(10_000_000);
-            let usec = (unix_ticks.rem_euclid(10_000_000) / 10) as u32;
+            let sec = unix_ticks / 10_000_000;
+            let usec_signed = ((unix_ticks % 10_000_000) / 10) as i32;
+            let usec = (usec_signed.wrapping_mul(1000) as u32) / 1000;
             Some((sec, usec))
         }
         6 => {
@@ -961,8 +962,9 @@ pub fn uuid_extract_unix_usec(uu: &[u8; 16]) -> Option<(i64, u32)> {
             let time_low = u64::from(u16::from_be_bytes([uu[6], uu[7]]) & 0x0fff);
             let ticks = (time_high << 28) | (time_mid << 12) | time_low;
             let unix_ticks = ticks.wrapping_sub(GREGORIAN_OFFSET) as i64;
-            let sec = unix_ticks.div_euclid(10_000_000);
-            let usec = (unix_ticks.rem_euclid(10_000_000) / 10) as u32;
+            let sec = unix_ticks / 10_000_000;
+            let usec_signed = ((unix_ticks % 10_000_000) / 10) as i32;
+            let usec = (usec_signed.wrapping_mul(1000) as u32) / 1000;
             Some((sec, usec))
         }
         7 => {
@@ -1538,5 +1540,11 @@ mod tests {
         assert_eq!(cpumask_create(&w, 64), b"eec2");
         assert_eq!(cpulist_create(&w, 64), b"1,6,7,9-11,13-15");
         assert_eq!(cpumask_parse(b"0xeec2", 64).unwrap(), w);
+        let pre_epoch_v1 = [
+            0xbf, 0x2e, 0xb1, 0x10, 0xd7, 0x88, 0x10, 0x03, 0xaa, 0x59, 0xce, 0x1e, 0x9e, 0x29, 0x36, 0x41,
+        ];
+        let (sec, usec) = uuid_extract_unix_usec(&pre_epoch_v1).unwrap();
+        assert_eq!(sec, -12_111_152_074);
+        assert_eq!(usec, 3_611_398);
     }
 }

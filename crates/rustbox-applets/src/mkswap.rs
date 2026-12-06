@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
@@ -510,6 +511,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if !quiet && lbl.len() > 15 {
             emit_stderr(sys, &format_ul_warnx(program_name, b"Label was truncated."));
         }
+    }
+    if !quiet {
+        let lbl_part = if opt_label.is_some() {
+            let end = hdr[28..44].iter().position(|&b| b == 0).unwrap_or(16);
+            format!("LABEL={}, ", String::from_utf8_lossy(&hdr[28..28 + end]))
+        } else {
+            String::from("no label, ")
+        };
+        let ustr = rustbox_core::util_linux::uuid_unparse_lower(&uuid);
+        let us = core::str::from_utf8(&ustr).unwrap_or("");
+        let msg = format!("{lbl_part}UUID={us}\n");
+        let _ = write_stdout_checked(sys, program_name, msg.as_bytes(), 1);
     }
     page[pagesize - 10..pagesize].copy_from_slice(b"SWAPSPACE2");
 

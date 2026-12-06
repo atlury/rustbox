@@ -266,7 +266,9 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut dyn Sys) -> i
         }
 
         let is_double_dash = arg.starts_with(b"--");
-        if is_double_dash || (ctl.alternative && arg.len() > 1) {
+        let single_short_match =
+            !is_double_dash && arg.len() == 2 && find_short(&ctl.optstr, arg[1]).is_some();
+        if is_double_dash || (ctl.alternative && arg.len() > 1 && !single_short_match) {
             let prefix_len = if is_double_dash { 2 } else { 1 };
             let rest = &arg[prefix_len..];
             let (name, inline) = match rest.iter().position(|&b| b == b'=') {

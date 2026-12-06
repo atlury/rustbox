@@ -188,6 +188,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut all = false;
+    let mut backup_dir: Option<Vec<u8>> = None;
     let mut force = false;
     let mut noact = false;
     let mut quiet = false;
@@ -257,6 +258,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             cols.push(p.to_vec());
                         }
                     }
+                } else if v == b'b' as i32 {
+                    if let Some(dir) = arg.as_deref().filter(|s| !s.is_empty()) {
+                        backup_dir = Some(dir.to_vec());
+                    } else if let Some(home) = sys.env_var(b"HOME").filter(|s| !s.is_empty()) {
+                        backup_dir = Some(home);
+                    } else {
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(
+                                program_name,
+                                b"failed to create a signature backup, $HOME undefined",
+                            ),
+                        );
+                        return 1;
+                    }
                 } else if v == b'f' as i32 {
                     force = true;
                 } else if v == b'i' as i32 {
@@ -284,6 +300,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         msg.extend_from_slice(&format_ul_try_help(program_name));
         emit_stderr(sys, &msg);
         return 1;
+    }
+
+    if backup_dir.is_some() && !all && offsets.is_empty() {
+        emit_stderr(
+            sys,
+            &format_ul_warnx(program_name, b"The --backup option is meaningless in this context"),
+        );
     }
 
     if !all && offsets.is_empty() {
@@ -363,6 +386,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let sz = dev_size_of(sys, fd);
         let found = scan_all_signatures(sys, fd, sz, &types_filter, &offsets);
         for d in &found {
+            if let Some(ref bdir) = backup_dir {
+                let base = rustbox_core::diag::short_program_name(dev);
+                let bak_path = format!(
+                    "{}/wipefs-{}-0x{:08x}.bak",
+                    core::str::from_utf8(bdir).unwrap_or(""),
+                    core::str::from_utf8(base).unwrap_or(""),
+                    d.offset
+                );
+                let bfd = match sys.open_write_target(bak_path.as_bytes(), false) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        let msg = format!("failed to create backup file {bak_path}");
+                        emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                };
+                if let Err(e) = sys.write_fd(bfd, &d.magic) {
+                    let msg = format!("failed to write backup file {bak_path}");
+                    emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
+                    let _ = sys.close_fd(bfd);
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                let _ = sys.close_fd(bfd);
+            }
             if !noact && d.len > 0 {
                 let zeros = vec![0u8; d.len];
                 if sys.lseek_set(fd, d.offset as i64).is_err() || sys.write_fd(fd, &zeros).is_err() {

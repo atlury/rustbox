@@ -1033,6 +1033,57 @@ pub trait Sys {
         let ents = self.read_dir(path)?;
         Ok(ents.into_iter().map(|(n, dt)| (0, n, dt)).collect())
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_pty_script_ext(
+        &mut self,
+        shell: &[u8],
+        command: Option<&[u8]>,
+        exec_argv: Option<&[&[u8]]>,
+        echo: bool,
+        out_fd: Option<i32>,
+        in_fd: Option<i32>,
+        timing_fd: Option<i32>,
+        timing_multi: bool,
+        max_bytes: Option<u64>,
+        flush: bool,
+    ) -> Result<(i32, bool), (&'static [u8], i32)> {
+        let _ = (in_fd, timing_fd, timing_multi);
+        self.run_pty_script(shell, command, exec_argv, echo, out_fd, max_bytes, flush)
+    }
+
+    fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> {
+        let _ = path;
+        Err(38)
+    }
+
+    fn landlock_apply(
+        &mut self,
+        handled_fs: u64,
+        rules: &[(i32, u64)],
+    ) -> Result<(), (&'static [u8], i32)> {
+        let _ = (handled_fs, rules);
+        Err((b"landlock_create_ruleset failed", 38))
+    }
+
+    fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
+        let _ = bpf_insns;
+        Err((b"Seccomp non-functional", 38))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn uuidd_serve_daemon(
+        &mut self,
+        socket_path: &[u8],
+        pidfile_path: Option<&[u8]>,
+        timeout_secs: u32,
+        daemonize: bool,
+        quiet: bool,
+        debug: bool,
+    ) -> Result<(), (&'static [u8], i32)> {
+        let _ = (socket_path, pidfile_path, timeout_secs, daemonize, quiet, debug);
+        Err((b"uuidd daemon", 38))
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

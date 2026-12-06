@@ -183,6 +183,49 @@ fn parse_utmpx(rec: &[u8]) -> Utmpx {
     }
 }
 
+fn format_ipv6_rfc5952(bytes: [u8; 16]) -> String {
+    let mut segs = [0u16; 8];
+    for i in 0..8 {
+        segs[i] = u16::from_be_bytes([bytes[i * 2], bytes[i * 2 + 1]]);
+    }
+    let mut best_start = None;
+    let mut best_len = 1usize;
+    let mut i = 0usize;
+    while i < 8 {
+        if segs[i] == 0 {
+            let start = i;
+            while i < 8 && segs[i] == 0 {
+                i += 1;
+            }
+            let len = i - start;
+            if len > best_len {
+                best_len = len;
+                best_start = Some(start);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    let mut out = String::new();
+    let mut idx = 0usize;
+    while idx < 8 {
+        if best_start == Some(idx) {
+            out.push_str("::");
+            idx += best_len;
+            if idx >= 8 {
+                break;
+            }
+        } else {
+            if idx > 0 && !out.ends_with("::") {
+                out.push(':');
+            }
+            out.push_str(&format!("{:x}", segs[idx]));
+            idx += 1;
+        }
+    }
+    out
+}
+
 fn format_ip(u: &Utmpx) -> Option<String> {
     if u.ut_addr_v6 == [0, 0, 0, 0] {
         return None;
@@ -191,7 +234,109 @@ fn format_ip(u: &Utmpx) -> Option<String> {
         let b = u.ut_addr_v6[0].to_le_bytes();
         return Some(format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]));
     }
-    None
+    let mut raw = [0u8; 16];
+    for (idx, word) in u.ut_addr_v6.iter().enumerate() {
+        raw[idx * 4..(idx + 1) * 4].copy_from_slice(&word.to_le_bytes());
+    }
+    Some(format_ipv6_rfc5952(raw))
+}
+
+fn resolve_ptr_hostname(sys: &mut dyn Sys, u: &Utmpx) -> Option<String> {
+    use rustbox_core::dns::{
+        DnsAnswer, IpAddr, QTYPE_PTR, decode_dns_response, encode_dns_query, parse_ipv4,
+        parse_ipv6, parse_resolv_conf,
+    };
+    use rustbox_sys::{SockAddrIn4, SockAddrIn6};
+
+    if u.ut_addr_v6 == [0, 0, 0, 0] {
+        return None;
+    }
+    let target_ip = if u.ut_addr_v6[1] == 0 && u.ut_addr_v6[2] == 0 && u.ut_addr_v6[3] == 0 {
+        IpAddr::V4(u.ut_addr_v6[0].to_le_bytes())
+    } else {
+        let mut raw = [0u8; 16];
+        for (idx, word) in u.ut_addr_v6.iter().enumerate() {
+            raw[idx * 4..(idx + 1) * 4].copy_from_slice(&word.to_le_bytes());
+        }
+        IpAddr::V6(raw)
+    };
+
+    if let Ok(hosts) = sys.read_file(b"/etc/hosts") {
+        for raw_line in hosts.split(|&b| b == b'\n') {
+            let line = match raw_line.iter().position(|&b| b == b'#') {
+                Some(p) => &raw_line[..p],
+                None => raw_line,
+            };
+            let mut toks = line
+                .split(|&b| b == b' ' || b == b'\t')
+                .filter(|s| !s.is_empty());
+            let Some(ip_tok) = toks.next() else { continue };
+            let parsed = parse_ipv4(ip_tok)
+                .map(IpAddr::V4)
+                .or_else(|| parse_ipv6(ip_tok).map(IpAddr::V6));
+            if parsed == Some(target_ip) {
+                if let Some(host_tok) = toks.next() {
+                    return Some(String::from_utf8_lossy(host_tok).into_owned());
+                }
+            }
+        }
+    }
+
+    let qname = match target_ip {
+        IpAddr::V4(b) => format!("{}.{}.{}.{}.in-addr.arpa", b[3], b[2], b[1], b[0]),
+        IpAddr::V6(b) => {
+            let mut s = String::with_capacity(72);
+            for byte in b.iter().rev() {
+                s.push_str(&format!("{:x}.{:x}.", byte & 0x0f, byte >> 4));
+            }
+            s.push_str("ip6.arpa");
+            s
+        }
+    };
+    let conf = sys
+        .read_file(b"/etc/resolv.conf")
+        .map(|d| parse_resolv_conf(&d))
+        .unwrap_or_default();
+    if let Ok(pkt) = encode_dns_query(0x554c, qname.as_bytes(), QTYPE_PTR) {
+        for ns in conf.nameservers {
+            let fd = match ns {
+                IpAddr::V4(_) => sys.net_socket(2, 2, 0),
+                IpAddr::V6(_) => sys.net_socket(10, 2, 0),
+            };
+            let Ok(fd) = fd else { continue };
+            let send_res = match ns {
+                IpAddr::V4(ip) => sys.net_sendto_v4(fd, &pkt, 0, SockAddrIn4 { ip, port: 53 }),
+                IpAddr::V6(ip) => sys.net_sendto_v6(
+                    fd,
+                    &pkt,
+                    0,
+                    SockAddrIn6 {
+                        ip,
+                        port: 53,
+                        flowinfo: 0,
+                        scope_id: 0,
+                    },
+                ),
+            };
+            if send_res.is_ok() {
+                let mut rbuf = [0u8; 1500];
+                let recv = sys.net_recvfrom(fd, &mut rbuf, 0, 1500);
+                let _ = sys.close_fd(fd);
+                if let Ok((n, _, _)) = recv {
+                    if let Ok(ans) = decode_dns_response(&rbuf[..n], 0x554c) {
+                        for a in ans {
+                            if let DnsAnswer::Ptr(name) = a {
+                                return Some(String::from_utf8_lossy(&name).into_owned());
+                            }
+                        }
+                    }
+                }
+            } else {
+                let _ = sys.close_fd(fd);
+            }
+        }
+    }
+    format_ip(u)
 }
 
 fn get_boot_time_sec(sys: &dyn Sys, now_sec: i64) -> i64 {
@@ -255,6 +400,7 @@ struct LastCtl<'a> {
     showhost: bool,
     altlist: bool,
     useip: bool,
+    usedns: bool,
     fullnames: bool,
     name_len: usize,
     domain_len: usize,
@@ -267,7 +413,14 @@ struct LastCtl<'a> {
     recsdone: i32,
 }
 
-fn list_record(ctl: &mut LastCtl<'_>, p: &Utmpx, logout_time: i64, what: u8, out_buf: &mut Vec<u8>) -> bool {
+fn list_record(
+    ctl: &mut LastCtl<'_>,
+    p: &Utmpx,
+    logout_time: i64,
+    what: u8,
+    out_buf: &mut Vec<u8>,
+    sys: &mut dyn Sys,
+) -> bool {
     let mut utline_bytes = p.ut_line.clone();
     if utline_bytes.starts_with(b"ftp") && utline_bytes.get(3).is_some_and(|b| b.is_ascii_digit()) {
         utline_bytes.truncate(3);
@@ -374,6 +527,8 @@ fn list_record(ctl: &mut LastCtl<'_>, p: &Utmpx, logout_time: i64, what: u8, out
     let utline_s = trunc_field(&utline_bytes, 12, true);
     let domain_raw = if ctl.useip {
         format_ip(p).unwrap_or_else(|| String::from_utf8_lossy(&p.ut_host).into_owned())
+    } else if ctl.usedns {
+        resolve_ptr_hostname(sys, p).unwrap_or_else(|| String::from_utf8_lossy(&p.ut_host).into_owned())
     } else {
         String::from_utf8_lossy(&p.ut_host).into_owned()
     };
@@ -448,6 +603,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut maxrecs: Option<i32> = None;
     let mut files: Vec<Vec<u8>> = Vec::new();
     let mut useip = false;
+    let mut usedns = false;
     let mut altlist = false;
     let mut time_fmt = TimeFmt::Short;
     let mut seen_f = false;
@@ -492,7 +648,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 x if x == b'f' as i32 => files.push(arg.as_deref().unwrap_or(b"").to_vec()),
-                x if x == b'd' as i32 => {}
+                x if x == b'd' as i32 => usedns = true,
                 x if x == b'i' as i32 => useip = true,
                 x if x == b'a' as i32 => altlist = true,
                 x if x == b'F' as i32 => {
@@ -594,6 +750,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             showhost,
             altlist,
             useip,
+            usedns,
             fullnames,
             name_len,
             domain_len,
@@ -631,7 +788,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             if is_lastb {
-                quit = list_record(&mut ctl, &u, u.tv_sec, R_NORMAL, &mut out_buf);
+                quit = list_record(&mut ctl, &u, u.tv_sec, R_NORMAL, &mut out_buf, sys);
                 continue;
             }
 
@@ -669,7 +826,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 SHUTDOWN_TIME => {
                     if extended {
                         u.ut_line = b"system down".to_vec();
-                        quit = list_record(&mut ctl, &u, lastboot, R_NORMAL, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastboot, R_NORMAL, &mut out_buf, sys);
                     }
                     lastdown = u.tv_sec;
                     lastrch = u.tv_sec;
@@ -682,15 +839,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         } else {
                             b"old time".to_vec()
                         };
-                        quit = list_record(&mut ctl, &u, lastdown, R_TIMECHANGE, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastdown, R_TIMECHANGE, &mut out_buf, sys);
                     }
                 }
                 BOOT_TIME => {
                     u.ut_line = b"system boot".to_vec();
                     if lastdown > lastboot && lastdown != ctl.currentdate {
-                        quit = list_record(&mut ctl, &u, lastboot, R_REBOOT_CRASH, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastboot, R_REBOOT_CRASH, &mut out_buf, sys);
                     } else {
-                        quit = list_record(&mut ctl, &u, lastdown, R_REBOOT, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastdown, R_REBOOT, &mut out_buf, sys);
                     }
                     lastboot = u.tv_sec;
                     down = true;
@@ -699,7 +856,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let x = (u.ut_pid & 255) as u8;
                     if extended {
                         u.ut_line = format!("(to lvl {})", x as char).into_bytes();
-                        quit = list_record(&mut ctl, &u, lastrch, R_NORMAL, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastrch, R_NORMAL, &mut out_buf, sys);
                     }
                     if x == b'0' || x == b'6' {
                         lastdown = u.tv_sec;
@@ -714,7 +871,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     while i < ulist.len() {
                         if ulist[i].ut_line == u.ut_line {
                             if !c_matched {
-                                quit = list_record(&mut ctl, &u, ulist[i].tv_sec, R_NORMAL, &mut out_buf);
+                                quit = list_record(&mut ctl, &u, ulist[i].tv_sec, R_NORMAL, &mut out_buf, sys);
                                 c_matched = true;
                             }
                             ulist.remove(i);
@@ -728,7 +885,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         } else {
                             whydown
                         };
-                        quit = list_record(&mut ctl, &u, lastboot, what, &mut out_buf);
+                        quit = list_record(&mut ctl, &u, lastboot, what, &mut out_buf, sys);
                     }
                     fallthrough_dead = true;
                 }

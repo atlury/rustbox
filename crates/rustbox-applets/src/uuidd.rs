@@ -94,6 +94,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut socket_path: Vec<u8> = UUIDD_SOCKET_PATH.to_vec();
+    let mut pidfile_path: Option<Vec<u8>> = None;
+    let mut no_pid = false;
+    let mut no_fork = false;
+    let mut timeout_secs: u32 = 0;
     let mut do_kill = false;
     let mut do_type: Option<u8> = None;
     let mut num_uuids: i32 = 0;
@@ -125,12 +129,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let ver = format_ul_version(program_name);
                     return if write_stdout_checked(sys, program_name, &ver, 1).is_err() { 1 } else { 0 };
                 }
+                x if x == b'p' as i32 => pidfile_path = Some(arg.as_deref().unwrap_or(b"").to_vec()),
+                x if x == b'P' as i32 => no_pid = true,
+                x if x == b'F' as i32 => no_fork = true,
                 x if x == b's' as i32 => socket_path = arg.as_deref().unwrap_or(b"").to_vec(),
                 x if x == b'T' as i32 => {
                     let a = arg.as_deref().unwrap_or(b"");
-                    if let Err(e) = parse_ul_u64_or_err(program_name, a, b"failed to parse --timeout") {
-                        emit_stderr(sys, &e);
-                        return 1;
+                    match parse_ul_u64_or_err(program_name, a, b"failed to parse --timeout") {
+                        Ok(v) => timeout_secs = v.min(u64::from(u32::MAX)) as u32,
+                        Err(e) => {
+                            emit_stderr(sys, &e);
+                            return 1;
+                        }
                     }
                 }
                 x if x == b'k' as i32 => do_kill = true,
@@ -184,30 +194,74 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         req.push(op);
         if num_uuids > 0 {
-            req.extend_from_slice(&num_uuids.to_le_bytes());
+            req.extend_from_slice(&num_uuids.to_ne_bytes());
         }
-        let max_reply = 64usize;
+        let max_reply = 4096usize;
         match sys.unix_stream_call_uuidd(&socket_path, &req, max_reply) {
             Ok(reply) => {
-                if reply.len() >= 20 {
-                    let mut uu = [0u8; 16];
-                    uu.copy_from_slice(&reply[4..20]);
-                    let _ = (uuid_variant_code(uu[8]), uuid_version_nibble(uu[6]));
-                    if !quiet {
-                        let mut line = format_uuid_lower(&uu);
-                        line.push(b'\n');
-                        if write_stdout_checked(sys, program_name, &line, 1).is_err() {
-                            return 1;
+                if !quiet {
+                    let mut out = Vec::new();
+                    if op == OP_BULK_RANDOM_UUID {
+                        if reply.len() >= 4 {
+                            let n = i32::from_ne_bytes([reply[0], reply[1], reply[2], reply[3]])
+                                .max(0) as usize;
+                            out.extend_from_slice(b"List of UUIDs:\n");
+                            for k in 0..n {
+                                let off = 4 + k * 16;
+                                if off + 16 > reply.len() {
+                                    break;
+                                }
+                                let mut uu = [0u8; 16];
+                                uu.copy_from_slice(&reply[off..off + 16]);
+                                let _ = (uuid_variant_code(uu[8]), uuid_version_nibble(uu[6]));
+                                out.push(b'\t');
+                                out.extend_from_slice(&format_uuid_lower(&uu));
+                                out.push(b'\n');
+                            }
                         }
+                    } else if op == OP_BULK_TIME_UUID {
+                        if reply.len() >= 20 {
+                            let mut base = [0u8; 16];
+                            base.copy_from_slice(&reply[0..16]);
+                            let n = i32::from_ne_bytes([reply[16], reply[17], reply[18], reply[19]])
+                                .max(0) as usize;
+                            let t_low = u64::from(u32::from_be_bytes([base[0], base[1], base[2], base[3]]));
+                            let t_mid = u64::from(u16::from_be_bytes([base[4], base[5]]));
+                            let hi_ver = u16::from_be_bytes([base[6], base[7]]);
+                            let t_hi = u64::from(hi_ver & 0x0fff);
+                            let ver = hi_ver & 0xf000;
+                            let base_ticks = (t_hi << 48) | (t_mid << 32) | t_low;
+                            out.extend_from_slice(b"List of UUIDs:\n");
+                            for k in 0..n {
+                                let tk = base_ticks.wrapping_add(k as u64);
+                                let mut uu = base;
+                                uu[0..4].copy_from_slice(&((tk & 0xffff_ffff) as u32).to_be_bytes());
+                                uu[4..6].copy_from_slice(&(((tk >> 32) & 0xffff) as u16).to_be_bytes());
+                                uu[6..8].copy_from_slice(&((((tk >> 48) & 0x0fff) as u16) | ver).to_be_bytes());
+                                out.push(b'\t');
+                                out.extend_from_slice(&format_uuid_lower(&uu));
+                                out.push(b'\n');
+                            }
+                        }
+                    } else if reply.len() >= 16 {
+                        let mut uu = [0u8; 16];
+                        uu.copy_from_slice(&reply[0..16]);
+                        let _ = (uuid_variant_code(uu[8]), uuid_version_nibble(uu[6]));
+                        out.extend_from_slice(&format_uuid_lower(&uu));
+                        out.push(b'\n');
+                    }
+                    if !out.is_empty() && write_stdout_checked(sys, program_name, &out, 1).is_err() {
+                        return 1;
                     }
                 }
                 return 0;
             }
             Err((stage, errno)) => {
-                let mut msg = b"error calling uuidd daemon (".to_vec();
-                msg.extend_from_slice(stage);
-                msg.push(b')');
-                emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
+                let msg = format!(
+                    "error calling uuidd daemon ({})",
+                    core::str::from_utf8(stage).unwrap_or("connect")
+                );
+                emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), errno));
                 return 1;
             }
         }
@@ -215,10 +269,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if do_kill {
         let req = [OP_GETPID];
-        match sys.unix_stream_call_uuidd(&socket_path, &req, 16) {
+        match sys.unix_stream_call_uuidd(&socket_path, &req, 64) {
             Ok(reply) => {
-                if reply.len() >= 4 {
-                    let pid = i32::from_le_bytes([reply[0], reply[1], reply[2], reply[3]]);
+                let end = reply.iter().position(|&b| b == 0).unwrap_or(reply.len());
+                if let Some(pid) = core::str::from_utf8(&reply[..end])
+                    .ok()
+                    .and_then(|s| s.trim().parse::<i32>().ok())
+                {
                     if pid > 0 {
                         let _ = sys.kill_signal(pid, 15);
                         if !quiet {
@@ -229,16 +286,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 return 0;
             }
-            Err((_stage, errno)) => {
+            Err((stage, errno)) => {
                 if errno == 2 || errno == 111 {
                     return 0;
                 }
-                emit_stderr(sys, &format_ul_warn(program_name, b"error calling uuidd daemon", errno));
+                let msg = format!(
+                    "error calling uuidd daemon ({})",
+                    core::str::from_utf8(stage).unwrap_or("connect")
+                );
+                emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), errno));
                 return 1;
             }
         }
     }
 
-    let _ = (OP_GET_OP, debug);
-    0
+    let _ = OP_GET_OP;
+    let pfile = if no_pid { None } else { pidfile_path.as_deref() };
+    match sys.uuidd_serve_daemon(&socket_path, pfile, timeout_secs, !debug && !no_fork, quiet, debug) {
+        Ok(()) => 0,
+        Err((msg, errno)) => {
+            if !quiet {
+                if errno == 17 {
+                    emit_stderr(sys, &format_ul_warnx(program_name, msg));
+                } else {
+                    emit_stderr(sys, &format_ul_warn(program_name, msg, errno));
+                }
+            }
+            1
+        }
+    }
 }
