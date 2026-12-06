@@ -133,9 +133,11 @@ pub const INCOMPAT_EXTENTS: u32 = 0x0040;
 pub const INCOMPAT_64BIT: u32 = 0x0080;
 pub const INCOMPAT_MMP: u32 = 0x0100;
 pub const INCOMPAT_FLEX_BG: u32 = 0x0200;
+pub const INCOMPAT_EA_INODE: u32 = 0x0400;
 pub const INCOMPAT_CSUM_SEED: u32 = 0x2000;
 pub const INCOMPAT_LARGEDIR: u32 = 0x4000;
 pub const INCOMPAT_INLINE_DATA: u32 = 0x8000;
+pub const INCOMPAT_ENCRYPT: u32 = 0x1_0000;
 pub const INCOMPAT_CASEFOLD: u32 = 0x2_0000;
 
 pub const EXT2_EXT_ATTR_MAGIC: u32 = 0xEA02_0000;
@@ -145,13 +147,15 @@ pub const EXT2_FLAGS_TEST_FILESYS: u32 = 0x0004;
 pub const EXT2_IMMUTABLE_FL: u32 = 0x0000_0010;
 pub const EXT2_APPEND_FL: u32 = 0x0000_0020;
 pub const EXT4_ENCRYPT_FL: u32 = 0x0000_0800;
+pub const EXT4_INDEX_FL: u32 = 0x0000_1000;
+pub const EXT2_IMAGIC_FL: u32 = 0x0000_2000;
 pub const EXT4_HUGE_FILE_FL: u32 = 0x0004_0000;
 pub const EXT4_EXTENTS_FL: u32 = 0x0008_0000;
 pub const EXT4_VERITY_FL: u32 = 0x0010_0000;
 pub const EXT4_EA_INODE_FL: u32 = 0x0020_0000;
 pub const EXT4_INLINE_DATA_FL: u32 = 0x1000_0000;
-pub const EXT4_INDEX_FL: u32 = 0x0000_1000;
 pub const EXT4_CASEFOLD_FL: u32 = 0x4000_0000;
+pub const EXT2_LINK_MAX: u16 = 65000;
 
 pub const EXT2_OS_LINUX: u32 = 0;
 pub const EXT2_OS_HURD: u32 = 1;
@@ -320,6 +324,7 @@ pub fn pread_exact(sys: &mut dyn Sys, fd: i32, buf: &mut [u8], offset: u64) -> R
     Ok(())
 }
 
+
 /// Reads up to `buf.len()` bytes starting at `offset`, stopping cleanly on EOF.
 pub fn pread_upto(sys: &mut dyn Sys, fd: i32, buf: &mut [u8], offset: u64) -> Result<usize, i32> {
     let mut done = 0usize;
@@ -344,6 +349,7 @@ pub fn pwrite_exact(sys: &mut dyn Sys, fd: i32, data: &[u8], offset: u64) -> Res
     }
     Ok(())
 }
+
 
 pub const E2UNDO_MAGIC: &[u8; 8] = b"E2UNDO02";
 pub const KEYBLOCK_MAGIC: u32 = 0xCADE_CADE;
@@ -1884,6 +1890,7 @@ pub enum PromptKind {
     Optimize,
     Split,
     ClearFlag,
+    Unlink,
     Null,
 }
 
@@ -1905,6 +1912,7 @@ impl PromptKind {
             Self::Optimize => "Optimize",
             Self::Split => "Split",
             Self::ClearFlag => "Clear flag",
+            Self::Unlink => "Unlink",
             Self::Null => "",
         }
     }
@@ -1926,6 +1934,7 @@ impl PromptKind {
             Self::Optimize => "WILL OPTIMIZE",
             Self::Split => "SPLIT",
             Self::ClearFlag => "CLEARED",
+            Self::Unlink => "UNLINKED",
             Self::Null => "",
         }
     }
@@ -6196,6 +6205,8 @@ impl<'a> Ext2Fs<'a> {
             6 => Some(b"security."),
             7 => Some(b"system."),
             8 => Some(b"system.richacl"),
+            9 => Some(b""),
+            10 => Some(b"gnu."),
             _ => None,
         }
     }
@@ -6215,6 +6226,10 @@ impl<'a> Ext2Fs<'a> {
             Some((8, b""))
         } else if let Some(rest) = full.strip_prefix(b"system.") {
             Some((7, rest))
+        } else if let Some(rest) = full.strip_prefix(b"gnu.") {
+            Some((10, rest))
+        } else if full == b"c" {
+            Some((9, b"c"))
         } else {
             None
         }
@@ -7083,27 +7098,54 @@ impl<'a> Ext2Fs<'a> {
                     goal_blk = pblk.saturating_add(1);
                 }
             } else if blocks.len() < old_pblks.len() {
+                let fdb = this.sb.first_data_block() as u64;
+                let cr = this.sb.cluster_ratio();
+                let cr_bits = this.sb.cluster_ratio_bits();
+                let spb = (bsize / 512) as u64;
+                let orig_blocks_512 = inode.blocks_512;
+                let mut kept_clusters: BTreeSet<u64> = BTreeSet::new();
+                for &p in &old_pblks[..common] {
+                    if p >= fdb {
+                        kept_clusters.insert((p - fdb) >> cr_bits);
+                    }
+                }
+                let mut freed_clusters: BTreeSet<u64> = BTreeSet::new();
                 let (_, tree_meta) = this.collect_inode_blocks(inode).unwrap_or_default();
                 for &mb in &tree_meta {
-                    if mb != inode.file_acl {
-                        let _ = this.free_block(mb);
+                    if mb != inode.file_acl && mb >= fdb {
+                        let c = (mb - fdb) >> cr_bits;
+                        if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
+                            let _ = this.free_block(mb);
+                        }
                     }
                 }
                 for &p in &old_pblks[blocks.len()..] {
-                    let _ = this.free_block(p);
+                    if p >= fdb {
+                        let c = (p - fdb) >> cr_bits;
+                        if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
+                            let _ = this.free_block(p);
+                        }
+                    }
                 }
-                let spb = (bsize / 512) as u64;
-                let ea_secs = if inode.file_acl != 0 { spb } else { 0 };
                 inode.block = [0u32; 15];
-                inode.blocks_512 = ea_secs;
+                inode.blocks_512 = 0;
                 if this.sb.has_incompat(INCOMPAT_EXTENTS) {
                     inode.flags |= EXT4_EXTENTS_FL;
                     inode.init_extent_root();
+                    let mut new_meta = 0u64;
+                    for (lblk, &pblk) in old_pblks[..common].iter().enumerate() {
+                        new_meta += this.extent_insert(dir_ino, inode, lblk as u32, pblk)?;
+                    }
+                    inode.blocks_512 = orig_blocks_512
+                        .saturating_sub((freed_clusters.len() as u64) * cr * spb)
+                        .saturating_add(new_meta * cr * spb);
                 } else {
                     inode.flags &= !EXT4_EXTENTS_FL;
-                }
-                for (lblk, &pblk) in old_pblks[..common].iter().enumerate() {
-                    this.inode_map_block(dir_ino, inode, lblk as u64, pblk)?;
+                    let ea_secs = if inode.file_acl != 0 { cr * spb } else { 0 };
+                    inode.blocks_512 = ea_secs;
+                    for (lblk, &pblk) in old_pblks[..common].iter().enumerate() {
+                        this.inode_map_block(dir_ino, inode, lblk as u64, pblk)?;
+                    }
                 }
             }
             inode.size = (blocks.len() * bsize) as u64;
@@ -10374,6 +10416,120 @@ impl<'a> Ext2Fs<'a> {
         false
     }
 
+    pub fn dir_try_add_entry_no_expand(
+        &mut self,
+        dir_ino: u32,
+        name: &[u8],
+        child_ino: u32,
+        file_type: u8,
+    ) -> Result<bool, i32> {
+        if !self.rw {
+            return Err(30);
+        }
+        if name.is_empty() || name.len() > 255 {
+            return Err(22);
+        }
+        if self.dir_lookup(dir_ino, name)?.is_some() {
+            return Err(17);
+        }
+        let mut dir_inode = self.read_inode(dir_ino)?;
+        if !dir_inode.is_dir() {
+            return Err(20);
+        }
+        let bsize = self.block_size();
+        let has_csum = self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+        let has_ft = self.sb.has_incompat(INCOMPAT_FILETYPE);
+        let ft = if has_ft { file_type } else { 0 };
+        let usable = if has_csum { bsize - 12 } else { bsize };
+
+        if (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+            let mut ib = dir_inode.inline_bytes();
+            if Self::insert_dirent_in_slice(&mut ib[4..60], 56, child_ino, ft, name) {
+                dir_inode.set_inline_bytes(&ib);
+                self.write_inode(dir_ino, &dir_inode)?;
+                return Ok(true);
+            }
+            let mut eas = self.ea_read_all(&dir_inode, false);
+            if let Some(pos) = eas.iter().position(|(k, _)| k.as_slice() == b"system.data") {
+                let slen = eas[pos].1.len();
+                if Self::insert_dirent_in_slice(&mut eas[pos].1, slen, child_ino, ft, name) {
+                    self.ea_write_all(dir_ino, &mut dir_inode, &eas)?;
+                    return Ok(true);
+                }
+            }
+            return Ok(false);
+        }
+
+        if (dir_inode.flags & EXT4_INDEX_FL) != 0 {
+            let mut blk_buf = vec![0u8; bsize];
+            let p0 = self.inode_bmap(&dir_inode, 0)?;
+            if p0 != 0 && self.read_block(p0, &mut blk_buf).is_ok() {
+                let hash_ver = blk_buf[28];
+                let indir = blk_buf[30];
+                let (hash, _) = self.dirhash_with_version(hash_ver, name);
+                let mut cl_off = 32usize;
+                let mut lvl = 0u8;
+                let cur_lblk: Option<u32> = loop {
+                    if cl_off + 8 > bsize {
+                        break None;
+                    }
+                    let limit = r16(&blk_buf, cl_off) as usize;
+                    let count = r16(&blk_buf, cl_off + 2) as usize;
+                    if count == 0 || count > limit || cl_off + count * 8 > bsize {
+                        break None;
+                    }
+                    let mut chosen = r32(&blk_buf, cl_off + 4) & 0x0fff_ffff;
+                    for idx in 1..count {
+                        let e_off = cl_off + idx * 8;
+                        let eh = r32(&blk_buf, e_off);
+                        if eh <= hash {
+                            chosen = r32(&blk_buf, e_off + 4) & 0x0fff_ffff;
+                        } else {
+                            break;
+                        }
+                    }
+                    if lvl >= indir {
+                        break Some(chosen);
+                    }
+                    lvl += 1;
+                    let pnext = self.inode_bmap(&dir_inode, chosen as u64)?;
+                    if pnext == 0 || self.read_block(pnext, &mut blk_buf).is_err() {
+                        break None;
+                    }
+                    cl_off = 8;
+                };
+                if let Some(leaf_lblk) = cur_lblk {
+                    let pleaf = self.inode_bmap(&dir_inode, leaf_lblk as u64)?;
+                    if pleaf != 0 {
+                        self.read_block(pleaf, &mut blk_buf)?;
+                        if Self::insert_dirent_in_slice(&mut blk_buf, usable, child_ino, ft, name) {
+                            self.update_dir_block_csum(&mut blk_buf, dir_ino, dir_inode.generation);
+                            self.write_block(pleaf, &blk_buf)?;
+                            return Ok(true);
+                        }
+                    }
+                    return Ok(false);
+                }
+            }
+        }
+
+        let nblks = (dir_inode.size as usize).div_ceil(bsize);
+        let mut blk_buf = vec![0u8; bsize];
+        for lblk in 0..nblks {
+            let pblk = self.inode_bmap(&dir_inode, lblk as u64)?;
+            if pblk == 0 {
+                continue;
+            }
+            self.read_block(pblk, &mut blk_buf)?;
+            if Self::insert_dirent_in_slice(&mut blk_buf, usable, child_ino, ft, name) {
+                self.update_dir_block_csum(&mut blk_buf, dir_ino, dir_inode.generation);
+                self.write_block(pblk, &blk_buf)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn expand_inline_dir(&mut self, dir_ino: u32, dir_inode: &mut Inode) -> Result<(), i32> {
         let ib = dir_inode.inline_bytes();
         let parent_ino = r32(&ib, 0);
@@ -11527,6 +11683,7 @@ fn populate_from_host_dir(
     Ok(())
 }
 
+
 pub fn apply_feature_list(
     features: &[Vec<u8>],
     compat: &mut u32,
@@ -11553,24 +11710,34 @@ pub fn apply_feature_list(
             };
             match lower_name.as_slice() {
                 b"dir_prealloc" => set_or_clr(compat, COMPAT_DIR_PREALLOC),
+                b"imagic_inodes" => set_or_clr(compat, COMPAT_IMAGIC_INODES),
                 b"has_journal" => set_or_clr(compat, COMPAT_HAS_JOURNAL),
                 b"ext_attr" => set_or_clr(compat, COMPAT_EXT_ATTR),
                 b"resize_inode" => set_or_clr(compat, COMPAT_RESIZE_INODE),
                 b"dir_index" => set_or_clr(compat, COMPAT_DIR_INDEX),
+                b"sparse_super2" => set_or_clr(compat, COMPAT_SPARSE_SUPER2),
                 b"filetype" => set_or_clr(incompat, INCOMPAT_FILETYPE),
                 b"meta_bg" => set_or_clr(incompat, INCOMPAT_META_BG),
                 b"extent" | b"extents" => set_or_clr(incompat, INCOMPAT_EXTENTS),
                 b"64bit" => set_or_clr(incompat, INCOMPAT_64BIT),
                 b"mmp" => set_or_clr(incompat, INCOMPAT_MMP),
                 b"flex_bg" => set_or_clr(incompat, INCOMPAT_FLEX_BG),
+                b"ea_inode" => set_or_clr(incompat, INCOMPAT_EA_INODE),
+                b"large_dir" | b"largedir" => set_or_clr(incompat, INCOMPAT_LARGEDIR),
+                b"inline_data" => set_or_clr(incompat, INCOMPAT_INLINE_DATA),
+                b"encrypt" => set_or_clr(incompat, INCOMPAT_ENCRYPT),
                 b"metadata_csum_seed" | b"csum_seed" => set_or_clr(incompat, INCOMPAT_CSUM_SEED),
+                b"casefold" => set_or_clr(incompat, INCOMPAT_CASEFOLD),
                 b"sparse_super" => set_or_clr(ro_compat, RO_COMPAT_SPARSE_SUPER),
                 b"large_file" => set_or_clr(ro_compat, RO_COMPAT_LARGE_FILE),
                 b"huge_file" => set_or_clr(ro_compat, RO_COMPAT_HUGE_FILE),
                 b"uninit_bg" | b"gdt_csum" => set_or_clr(ro_compat, RO_COMPAT_GDT_CSUM),
                 b"dir_nlink" => set_or_clr(ro_compat, RO_COMPAT_DIR_NLINK),
                 b"extra_isize" => set_or_clr(ro_compat, RO_COMPAT_EXTRA_ISIZE),
+                b"quota" => set_or_clr(ro_compat, RO_COMPAT_QUOTA),
+                b"bigalloc" => set_or_clr(ro_compat, RO_COMPAT_BIGALLOC),
                 b"metadata_csum" => set_or_clr(ro_compat, RO_COMPAT_METADATA_CSUM),
+                b"project" => set_or_clr(ro_compat, RO_COMPAT_PROJECT),
                 b"none" => {
                     *compat = 0;
                     *incompat = 0;
@@ -11582,6 +11749,7 @@ pub fn apply_feature_list(
     }
     Ok(())
 }
+
 
 pub fn format_fs(sys: &mut dyn Sys, fd: i32, opts: &FormatOpts) -> Result<Vec<u8>, (i32, Vec<u8>)> {
     let dev_bytes = device_size_bytes(sys, fd).unwrap_or(0);
@@ -12088,6 +12256,7 @@ pub fn create_internal_journal(fs: &mut Ext2Fs<'_>, jblks: u32) -> Result<(), i3
     Ok(())
 }
 
+
 // ---- 5-Pass Fsck ----
 
 #[derive(Clone, Default)]
@@ -12278,6 +12447,7 @@ pub fn e2fsck_check_mmp(
     }
     Ok(())
 }
+
 
 pub struct SuperCheckOutcome {
     pub abort: bool,
@@ -14315,7 +14485,8 @@ pub fn e2fsck_pathname(fs: &mut Ext2Fs<'_>, dir: u32, ino: u32) -> alloc::string
     if dir == 0 && (ino as usize) < SPECIAL.len() {
         return alloc::string::String::from(SPECIAL[ino as usize]);
     }
-    get_pathname_int(fs, dir, ino, 32).unwrap_or_else(|_| alloc::string::String::from("???"))
+    let search_ino = if dir == ino { 0 } else { ino };
+    get_pathname_int(fs, dir, search_ino, 32).unwrap_or_else(|_| alloc::string::String::from("???"))
 }
 
 fn check_device_inode(inode: &Inode) -> bool {
@@ -14343,16 +14514,9 @@ fn check_valid_symlink(fs: &mut Ext2Fs<'_>, _ino: u32, inode: &Inode) -> bool {
         if (inode.flags & EXT4_EXTENTS_FL) != 0 {
             return false;
         }
-        if inode.inline_tail.len() < 4 || r32(&inode.inline_tail, 0) != EXT2_EXT_ATTR_MAGIC {
-            return false;
-        }
-        let eas = fs.ea_read_all(inode, false);
-        let ea_len = eas
-            .iter()
-            .find(|(k, _)| k.as_slice() == b"system.data")
-            .map(|(_, v)| v.len())
-            .unwrap_or(0);
-        return inode.size == (60 + ea_len) as u64;
+        return inline_data_total_size(fs, inode)
+            .map(|sz| inode.size == sz as u64)
+            .unwrap_or(false);
     } else if inode.is_fast_symlink_canonical() {
         if (inode.flags & EXT4_EXTENTS_FL) != 0 {
             return false;
@@ -14409,11 +14573,14 @@ struct Pass1ExtentState {
     next_lblock: u64,
     last_block: i64,
     last_init_lblock: i64,
+    last_db_block: i64,
+    inode_modified: bool,
     pctx_ext: (u64, u64, u64),
     is_frag: bool,
     prev_pblk: Option<u64>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_extent_node_pass1(
     fs: &mut Ext2Fs<'_>,
     prompt: &mut FsckPrompt,
@@ -14437,6 +14604,7 @@ fn scan_extent_node_pass1(
     eof_lblk: u64,
     force_rebuild: bool,
     state: &mut Pass1ExtentState,
+    dblist: &mut Vec<DbEntry>,
 ) -> Result<(), i32> {
     let bsize = fs.block_size();
     let fdb = fs.sb.first_data_block() as u64;
@@ -14597,6 +14765,55 @@ fn scan_extent_node_pass1(
                     failed_csum = false;
                 }
             }
+            if is_dir && (state.last_block + 1) < (e_lblk as i64) {
+                let mut new_lblk = (state.last_block + 1) as u64;
+                if cr > 1 {
+                    new_lblk = ((new_lblk + cr - 1) & !(cr - 1)) | (e_pblk & (cr - 1));
+                }
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &format!("Directory inode {ino} block {e_lblk} should be at block {new_lblk}.  "),
+                    Some(PromptKind::Fix),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+                if ans && !prompt.opt_no {
+                    w32(buf, off, new_lblk as u32);
+                    e_lblk = new_lblk;
+                    last_lblk = e_lblk.wrapping_add(e_len).wrapping_sub(1);
+                    state.next_lblock = e_lblk + e_len;
+                    node_dirty = true;
+                    state.inode_modified = true;
+                    failed_csum = false;
+                }
+            }
+            if is_dir {
+                while {
+                    state.last_db_block += 1;
+                    state.last_db_block < e_lblk as i64
+                } {
+                    dblist.push(DbEntry {
+                        ino,
+                        blk: 0,
+                        blockcnt: state.last_db_block as u64,
+                    });
+                }
+                for k in 0..e_len {
+                    dblist.push(DbEntry {
+                        ino,
+                        blk: e_pblk + k,
+                        blockcnt: e_lblk + k,
+                    });
+                }
+                if e_len > 0 {
+                    state.last_db_block = (e_lblk + e_len - 1) as i64;
+                }
+            }
             if let Some(pp) = state.prev_pblk {
                 if pp + 1 != e_pblk {
                     state.is_frag = true;
@@ -14695,6 +14912,7 @@ fn scan_extent_node_pass1(
                 eof_lblk,
                 force_rebuild,
                 state,
+                dblist,
             )?;
             let rem_child = r16(&cbuf, 2) as usize;
             if rem_child == 0 && !prompt.opt_no {
@@ -14762,6 +14980,7 @@ fn scan_extent_node_pass1(
     Ok(())
 }
 
+
 fn e2fsck_ext2_max_size(bsize: usize) -> u64 {
     let bpp = (bsize / 4) as u64;
     let blks = 12u64
@@ -14790,6 +15009,7 @@ fn ensure_seen_blk_unit(
     let _ = ensure_seen_blk(seen, fs, g)?;
     Ok(())
 }
+
 
 fn ensure_seen_ino<'b>(
     seen: &'b mut [Option<Vec<u8>>],
@@ -15101,6 +15321,274 @@ fn finish_inode_loop(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct DbEntry {
+    ino: u32,
+    blk: u64,
+    blockcnt: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EncPolicy {
+    None,
+    Unrecognized,
+    Id(u32),
+}
+
+fn scan_ea_buf_for_sysdata(buf: &[u8], start_off: usize, value_base: usize) -> Result<Option<Vec<u8>>, ()> {
+    if buf.len() < start_off + 4 || r32(buf, 0) != EXT2_EXT_ATTR_MAGIC {
+        return Ok(None);
+    }
+    let mut off = start_off;
+    let mut sysdata: Option<Vec<u8>> = None;
+    while off + 16 <= buf.len() && r32(buf, off) != 0 {
+        let nlen = buf[off] as usize;
+        let nidx = buf[off + 1];
+        let voff = r16(buf, off + 2) as usize;
+        let vinum = r32(buf, off + 4);
+        let vsz = r32(buf, off + 8) as usize;
+        let rec_len = (16 + nlen + 3) & !3;
+        if off + rec_len > buf.len() || off + 16 + nlen > buf.len() {
+            return Err(());
+        }
+        if vsz > 0 && vinum == 0 && value_base + voff + vsz > buf.len() {
+            return Err(());
+        }
+        if nidx == 7 && &buf[off + 16..off + 16 + nlen] == b"data" {
+            if vsz == 0 {
+                sysdata = Some(Vec::new());
+            } else if vinum == 0 {
+                sysdata = Some(buf[value_base + voff..value_base + voff + vsz].to_vec());
+            } else {
+                return Err(());
+            }
+        }
+        off += rec_len;
+    }
+    Ok(sysdata)
+}
+
+fn get_inline_data_ea_bytes(fs: &mut Ext2Fs<'_>, iv: &Inode) -> Result<Vec<u8>, ()> {
+    let isz = fs.sb.inode_size();
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let mut sysdata: Option<Vec<u8>> = None;
+    if iv.extra_isize >= 2 && isz > 128 + iv.extra_isize as usize + 4 {
+        if (iv.extra_isize & 3) != 0 || (iv.extra_isize as usize) > isz - 128 {
+            return Err(());
+        }
+        if iv.inline_tail.len() >= 4 && r32(&iv.inline_tail, 0) == EXT2_EXT_ATTR_MAGIC {
+            if let Some(v) = scan_ea_buf_for_sysdata(&iv.inline_tail, 4, 4)? {
+                sysdata = Some(v);
+            }
+        }
+    }
+    let acl = iv.effective_file_acl(&fs.sb);
+    if acl != 0 {
+        if !fs.sb.has_compat(COMPAT_EXT_ATTR) || acl < fdb || acl >= blocks_count {
+            return Err(());
+        }
+        let bsize = fs.block_size();
+        let mut eablk = vec![0u8; bsize];
+        fs.read_block(acl, &mut eablk).map_err(|_| ())?;
+        if r32(&eablk, 0) != EXT2_EXT_ATTR_MAGIC {
+            return Err(());
+        }
+        if let Some(v) = scan_ea_buf_for_sysdata(&eablk, 0x20, 0)? {
+            sysdata = Some(v);
+        }
+    }
+    sysdata.ok_or(())
+}
+
+fn inline_data_total_size(fs: &mut Ext2Fs<'_>, iv: &Inode) -> Result<usize, ()> {
+    if (iv.flags & EXT4_INLINE_DATA_FL) == 0 {
+        return Err(());
+    }
+    get_inline_data_ea_bytes(fs, iv).map(|v| 60 + v.len())
+}
+
+fn inline_data_get_buf(fs: &mut Ext2Fs<'_>, iv: &Inode) -> Result<Vec<u8>, ()> {
+    let ea = get_inline_data_ea_bytes(fs, iv)?;
+    let mut out = Vec::with_capacity(60 + ea.len());
+    out.extend_from_slice(&iv.inline_bytes());
+    out.extend_from_slice(&ea);
+    Ok(out)
+}
+
+fn inline_data_set_buf(fs: &mut Ext2Fs<'_>, ino: u32, data: &[u8]) -> Result<(), i32> {
+    let mut iv = fs.read_inode(ino)?;
+    let mut ib60 = [0u8; 60];
+    let copy_n = data.len().min(60);
+    ib60[..copy_n].copy_from_slice(&data[..copy_n]);
+    iv.set_inline_bytes(&ib60);
+    let ea_val = if data.len() > 60 {
+        data[60..].to_vec()
+    } else {
+        Vec::new()
+    };
+    let mut eas = fs.ea_read_all(&iv, false);
+    if let Some(pos) = eas.iter().position(|(k, _)| k.as_slice() == b"system.data") {
+        eas[pos].1 = ea_val;
+    } else {
+        eas.insert(0, (b"system.data".to_vec(), ea_val));
+    }
+    fs.ea_write_all(ino, &mut iv, &eas)
+}
+
+fn fscrypt_context_policy_bytes(xattr: &[u8]) -> Result<Option<Vec<u8>>, ()> {
+    if xattr.is_empty() {
+        return Err(());
+    }
+    match xattr[0] {
+        0 => Err(()),
+        1 => {
+            if xattr.len() != 28 {
+                Err(())
+            } else {
+                Ok(Some(xattr[..12].to_vec()))
+            }
+        }
+        2 => {
+            if xattr.len() != 40 {
+                Err(())
+            } else {
+                Ok(Some(xattr[..24].to_vec()))
+            }
+        }
+        _ => Ok(None),
+    }
+}
+
+fn inode_type_desc(mode: u16) -> alloc::string::String {
+    match mode & S_IFMT {
+        S_IFREG => alloc::string::String::from("regular file"),
+        S_IFDIR => alloc::string::String::from("directory"),
+        S_IFCHR => alloc::string::String::from("character device"),
+        S_IFBLK => alloc::string::String::from("block device"),
+        S_IFIFO => alloc::string::String::from("named pipe"),
+        S_IFLNK => alloc::string::String::from("symbolic link"),
+        S_IFSOCK => alloc::string::String::from("socket"),
+        _ => format!("unknown file type with mode 0{:o}", mode),
+    }
+}
+
+fn check_is_really_dir_pass1(
+    fs: &mut Ext2Fs<'_>,
+    ino: u32,
+    inode: &Inode,
+    seen_blocks: &[Option<Vec<u8>>],
+    inlinedata_fs: bool,
+    extent_fs: bool,
+) -> bool {
+    if inode.is_dir() || inode.is_reg() || inode.is_symlink() || inode.block[0] == 0 {
+        return false;
+    }
+    let bsize = fs.block_size();
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let inodes_count = fs.sb.inodes_count() as u32;
+    let first_ino = fs.sb.first_ino();
+
+    if inlinedata_fs && (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+        let Ok(sz) = inline_data_total_size(fs, inode) else {
+            return false;
+        };
+        if (sz & 3) != 0 {
+            return false;
+        }
+        let ib = inode.inline_bytes();
+        let dotdot = r32(&ib, 0);
+        let de_ino = r32(&ib, 4);
+        let raw_rl = r16(&ib, 8);
+        let rlen2 = if raw_rl == 0 || (raw_rl == 0xFFFF && bsize == 65536) {
+            bsize
+        } else {
+            raw_rl as usize
+        };
+        return dotdot <= inodes_count
+            && (dotdot >= first_ino || dotdot == EXT2_ROOT_INO)
+            && de_ino <= inodes_count
+            && (de_ino >= first_ino || de_ino == 0)
+            && rlen2 <= 56;
+    }
+
+    let mut not_device = false;
+    let blk = if extent_fs && (inode.flags & EXT4_EXTENTS_FL) != 0 {
+        let Ok(b) = fs.inode_bmap(inode, 0) else {
+            return false;
+        };
+        if b == 0 {
+            return false;
+        }
+        not_device = true;
+        b
+    } else {
+        for (i, &slot) in inode.block.iter().enumerate() {
+            if slot == 0 {
+                continue;
+            }
+            if i >= 4 {
+                not_device = true;
+            }
+            let b = slot as u64;
+            if b < fdb || b >= blocks_count {
+                return false;
+            }
+            let cg = ((b - fdb) / bpg) as usize;
+            let idx = (((b - fdb) % bpg) >> cr_bits) as usize;
+            if test_seen_blk(seen_blocks, fs, cg, idx) {
+                return false;
+            }
+        }
+        inode.block[0] as u64
+    };
+
+    let fmt = inode.mode & S_IFMT;
+    if (fmt == S_IFCHR || fmt == S_IFBLK) && inode.links_count == 1 && !not_device {
+        return false;
+    }
+
+    let mut buf = vec![0u8; bsize];
+    if fs.read_block(blk, &mut buf).is_err() {
+        return false;
+    }
+    let de0_ino = r32(&buf, 0);
+    let raw_rlen0 = r16(&buf, 4);
+    let rlen0 = if raw_rlen0 == 0 || (raw_rlen0 == 0xFFFF && bsize == 65536) {
+        bsize
+    } else {
+        raw_rlen0 as usize
+    };
+    let nlen0 = buf[6];
+    if nlen0 != 1
+        || buf[8] != b'.'
+        || de0_ino != ino
+        || rlen0 < 12
+        || (rlen0 & 3) != 0
+        || rlen0 >= bsize.saturating_sub(12)
+    {
+        return false;
+    }
+    if rlen0 + 12 > bsize {
+        return false;
+    }
+    let raw_rlen1 = r16(&buf, rlen0 + 4);
+    let rlen1 = if raw_rlen1 == 0 || (raw_rlen1 == 0xFFFF && bsize == 65536) {
+        bsize
+    } else {
+        raw_rlen1 as usize
+    };
+    let nlen1 = buf[rlen0 + 6];
+    nlen1 == 2
+        && buf[rlen0 + 8] == b'.'
+        && buf[rlen0 + 9] == b'.'
+        && rlen1 >= 12
+        && (rlen1 & 3) == 0
+}
+
 fn format_blk_desc(bcount: i64) -> alloc::string::String {
     match bcount {
         -1 => alloc::string::String::from("indirect block"),
@@ -15316,6 +15804,7 @@ fn process_bad_block_inode_pass1(
                     fs_valid,
                     problems_fixed,
                 ) {
+                    mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
                     invalid_bbm[ig] = true;
                     fs.groups[ig].block_bitmap = 0;
                 }
@@ -15334,6 +15823,7 @@ fn process_bad_block_inode_pass1(
                     fs_valid,
                     problems_fixed,
                 ) {
+                    mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
                     invalid_ibm[ig] = true;
                     fs.groups[ig].inode_bitmap = 0;
                 }
@@ -15630,6 +16120,7 @@ fn process_bad_block_inode_pass1(
     Ok(())
 }
 
+
 struct NonExtentScanOut {
     blk_cnt: u64,
     ino_clusters: Vec<u64>,
@@ -15639,6 +16130,7 @@ struct NonExtentScanOut {
     clear_and_restart: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn process_non_extent_blocks_pass1(
     fs: &mut Ext2Fs<'_>,
     prompt: &mut FsckPrompt,
@@ -15646,6 +16138,7 @@ fn process_non_extent_blocks_pass1(
     fs_valid: &mut bool,
     problems_fixed: &mut bool,
     seen_blocks: &mut [Option<Vec<u8>>],
+    dblist: &mut Vec<DbEntry>,
     ino: u32,
     inode: &mut Inode,
     ea_blk_cnt: u64,
@@ -15673,6 +16166,7 @@ fn process_non_extent_blocks_pass1(
     let mut num_illegal_blocks = 0usize;
     let mut suppress = false;
     let mut prev_pblk: Option<u64> = None;
+    let mut last_db_block = -1i64;
     let mut out = NonExtentScanOut {
         blk_cnt: ea_blk_cnt,
         ino_clusters: Vec::new(),
@@ -15688,11 +16182,21 @@ fn process_non_extent_blocks_pass1(
                           fs_valid: &mut bool,
                           problems_fixed: &mut bool,
                           seen_blocks: &mut [Option<Vec<u8>>],
+                          dblist: &mut Vec<DbEntry>,
+                          last_db_block: &mut i64,
                           out: &mut NonExtentScanOut,
                           slot: &mut u32,
                           bcount: i64|
      -> bool {
         let blk = *slot as u64;
+        if is_dir && bcount == 0 && blk == 0 {
+            dblist.push(DbEntry {
+                ino,
+                blk: 0,
+                blockcnt: 0,
+            });
+            *last_db_block += 1;
+        }
         if blk == 0 {
             return false;
         }
@@ -15817,8 +16321,26 @@ fn process_non_extent_blocks_pass1(
                     problems_fixed,
                 ),
             };
+            let toobig_dir_fixed = matches!(pb, PbProblem::ToobigDir);
             if ans && !prompt.opt_no {
                 *slot = 0;
+                if !toobig_dir_fixed && is_dir && bcount >= 0 {
+                    while {
+                        *last_db_block += 1;
+                        *last_db_block < bcount
+                    } {
+                        dblist.push(DbEntry {
+                            ino,
+                            blk: 0,
+                            blockcnt: *last_db_block as u64,
+                        });
+                    }
+                    dblist.push(DbEntry {
+                        ino,
+                        blk: 0,
+                        blockcnt: bcount as u64,
+                    });
+                }
                 return true;
             }
             return false;
@@ -15870,6 +16392,23 @@ fn process_non_extent_blocks_pass1(
                 }
             }
         }
+        if is_dir && bcount >= 0 {
+            while {
+                *last_db_block += 1;
+                *last_db_block < bcount
+            } {
+                dblist.push(DbEntry {
+                    ino,
+                    blk: 0,
+                    blockcnt: *last_db_block as u64,
+                });
+            }
+            dblist.push(DbEntry {
+                ino,
+                blk,
+                blockcnt: bcount as u64,
+            });
+        }
         false
     };
 
@@ -15881,6 +16420,8 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dblist,
+            &mut last_db_block,
             &mut out,
             &mut inode.block[i],
             i as i64,
@@ -15906,6 +16447,8 @@ fn process_non_extent_blocks_pass1(
         fs_valid: &mut bool,
         problems_fixed: &mut bool,
         seen_blocks: &mut [Option<Vec<u8>>],
+        dblist: &mut Vec<DbEntry>,
+        last_db_block: &mut i64,
         out: &mut NonExtentScanOut,
         visit_slot: &mut dyn FnMut(
             &mut Ext2Fs<'_>,
@@ -15914,6 +16457,8 @@ fn process_non_extent_blocks_pass1(
             &mut bool,
             &mut bool,
             &mut [Option<Vec<u8>>],
+            &mut Vec<DbEntry>,
+            &mut i64,
             &mut NonExtentScanOut,
             &mut u32,
             i64,
@@ -15926,6 +16471,8 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dblist,
+            last_db_block,
             out,
             ind_slot,
             -1,
@@ -15949,6 +16496,8 @@ fn process_non_extent_blocks_pass1(
                     fs_valid,
                     problems_fixed,
                     seen_blocks,
+                    dblist,
+                    last_db_block,
                     out,
                     &mut v,
                     base_bcount + j as i64,
@@ -15980,6 +16529,8 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dblist,
+            &mut last_db_block,
             &mut out,
             &mut visit_slot,
         )? {
@@ -16002,6 +16553,8 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dblist,
+            &mut last_db_block,
             &mut out,
             &mut s13,
             -2,
@@ -16033,6 +16586,8 @@ fn process_non_extent_blocks_pass1(
                             fs_valid,
                             problems_fixed,
                             seen_blocks,
+                            dblist,
+                            &mut last_db_block,
                             &mut out,
                             &mut visit_slot,
                         )?
@@ -16062,6 +16617,8 @@ fn process_non_extent_blocks_pass1(
             fs_valid,
             problems_fixed,
             seen_blocks,
+            dblist,
+            &mut last_db_block,
             &mut out,
             &mut s14,
             -3,
@@ -16089,6 +16646,8 @@ fn process_non_extent_blocks_pass1(
                             fs_valid,
                             problems_fixed,
                             seen_blocks,
+                            dblist,
+                            &mut last_db_block,
                             &mut out,
                             &mut dind_slot,
                             -2,
@@ -16120,6 +16679,8 @@ fn process_non_extent_blocks_pass1(
                                             fs_valid,
                                             problems_fixed,
                                             seen_blocks,
+                                            dblist,
+                                            &mut last_db_block,
                                             &mut out,
                                             &mut visit_slot,
                                         )?
@@ -16241,6 +16802,7 @@ fn deallocate_inode_pass2(
     inode_bad_map.remove(&ino);
     Ok(())
 }
+
 
 fn e2fsck_process_bad_inode(
     fs: &mut Ext2Fs<'_>,
@@ -16534,6 +17096,7 @@ fn check_inode_blocks_pass1(
     extent_depth_count: &mut [u32; 6],
     frag_files: &mut usize,
     frag_dirs: &mut usize,
+    dblist: &mut Vec<DbEntry>,
     now_sec: u32,
     ino: u32,
     inode: &mut Inode,
@@ -16612,7 +17175,20 @@ fn check_inode_blocks_pass1(
     let mut non_ext_frag_counted = false;
 
     if inlinedata_fs && (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
-        // Inline data inodes have no data/indirect block tree.
+        if inode.is_dir() {
+            dblist.push(DbEntry {
+                ino,
+                blk: 0,
+                blockcnt: 0,
+            });
+            if inline_data_total_size(fs, inode).is_ok_and(|sz| sz > 60) {
+                dblist.push(DbEntry {
+                    ino,
+                    blk: 0,
+                    blockcnt: 1,
+                });
+            }
+        }
     } else if inode.has_valid_blocks(&fs.sb) {
         if extent_fs && (inode.flags & EXT4_EXTENTS_FL) != 0 {
             let mut root_buf = inode.inline_bytes();
@@ -16687,6 +17263,8 @@ fn check_inode_blocks_pass1(
                 next_lblock: 0,
                 last_block: -1,
                 last_init_lblock: -1,
+                last_db_block: -1,
+                inode_modified: false,
                 pctx_ext: (0, 0, 0),
                 is_frag: false,
                 prev_pblk: None,
@@ -16714,6 +17292,7 @@ fn check_inode_blocks_pass1(
                 eof_lblk,
                 force_rebuild,
                 &mut ext_state,
+                dblist,
             )?;
             pass1_last_block = ext_state.last_block;
             pass1_last_init_lblock = ext_state.last_init_lblock;
@@ -16889,6 +17468,7 @@ fn check_inode_blocks_pass1(
                 fs_valid,
                 problems_fixed,
                 seen_blocks,
+                dblist,
                 ino,
                 inode,
                 ea_blk_cnt,
@@ -16997,17 +17577,24 @@ fn check_inode_blocks_pass1(
     }
 
     let mut bad_size = 0u32;
+    let mut expected_inline_sz: Option<u64> = None;
     if inode.is_dir() {
-        if (inode.flags & EXT4_INLINE_DATA_FL) == 0 {
-            if (inode.size & (bsize as u64 - 1)) != 0 {
-                bad_size = 5;
-            } else {
-                let nblock = (inode.size / bsize as u64) as i64;
-                if nblock > pass1_last_block + 1 {
-                    bad_size = 1;
-                } else if (pass1_last_block + 1) - nblock > (fs.sb.raw[0xCD] as i64) {
-                    bad_size = 2;
+        if (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+            if inlinedata_fs {
+                let sz = inline_data_total_size(fs, inode).unwrap_or(0) as u64;
+                if sz != inode.size {
+                    bad_size = 7;
+                    expected_inline_sz = Some(sz);
                 }
+            }
+        } else if (inode.size & (bsize as u64 - 1)) != 0 {
+            bad_size = 5;
+        } else {
+            let nblock = (inode.size / bsize as u64) as i64;
+            if nblock > pass1_last_block + 1 {
+                bad_size = 1;
+            } else if (pass1_last_block + 1) - nblock > (fs.sb.raw[0xCD] as i64) {
+                bad_size = 2;
             }
         }
     } else if pass1_last_init_lblock >= 0
@@ -17031,7 +17618,8 @@ fn check_inode_blocks_pass1(
     }
 
     if bad_size != 0 && !inode.is_symlink() {
-        let expected_size = ((pass1_last_block + 1).max(0) as u64).saturating_mul(bsize as u64);
+        let expected_size = expected_inline_sz
+            .unwrap_or_else(|| ((pass1_last_block + 1).max(0) as u64).saturating_mul(bsize as u64));
         let ans = prompt.fix_problem(
             fs.sys,
             log,
@@ -17049,6 +17637,10 @@ fn check_inode_blocks_pass1(
         );
         if ans && !prompt.opt_no {
             inode.size = expected_size;
+            if expected_size == 0 && (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+                inode.block = [0u32; 15];
+                inode.flags &= !EXT4_INLINE_DATA_FL;
+            }
             if inode.is_reg()
                 && expected_size >= 0x8000_0000
                 && !fs.sb.has_ro_compat(RO_COMPAT_LARGE_FILE)
@@ -17131,6 +17723,7 @@ fn drain_inodes_pass1(
     extent_depth_count: &mut [u32; 6],
     frag_files: &mut usize,
     frag_dirs: &mut usize,
+    dblist: &mut Vec<DbEntry>,
     now_sec: u32,
 ) -> Result<bool, i32> {
     if inodes_to_process.is_empty() {
@@ -17163,6 +17756,7 @@ fn drain_inodes_pass1(
             extent_depth_count,
             frag_files,
             frag_dirs,
+            dblist,
             now_sec,
             q_ino,
             &mut q_iv,
@@ -17398,6 +17992,15 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         return Ok(finish_preen_halt(fs, log));
     }
 
+    for g in 0..ng {
+        if invalid_bbm[g] && old_bbm[g] >= fdb && old_bbm[g] < blocks_count {
+            mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, old_bbm[g]);
+        }
+        if invalid_ibm[g] && old_ibm[g] >= fdb && old_ibm[g] < blocks_count {
+            mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, old_ibm[g]);
+        }
+    }
+
     // Mark foreign-group metadata & MMP blocks in seen_blocks lazily (after mark_table_blocks)
     for g in 0..ng {
         let g_start = fs.group_first_block(g);
@@ -17436,9 +18039,13 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let mut is_dir_inode: BTreeSet<u32> = BTreeSet::new();
     let mut is_reg_inode: BTreeSet<u32> = BTreeSet::new();
     let mut inode_bad_map: BTreeSet<u32> = BTreeSet::new();
-    let mut actual_links: BTreeMap<u32, u16> = BTreeMap::new();
+    let mut actual_links: BTreeMap<u32, u32> = BTreeMap::new();
     let mut grp_used_dirs = vec![0u32; ng];
     let mut dir_list_inos = Vec::new();
+    let mut dblist: Vec<DbEntry> = Vec::new();
+    let mut imagic_inodes: BTreeSet<u32> = BTreeSet::new();
+    let mut enc_policies: Vec<Vec<u8>> = Vec::new();
+    let mut inode_enc_policy: BTreeMap<u32, EncPolicy> = BTreeMap::new();
     let mut bad_file_acl_inodes: BTreeSet<u32> = BTreeSet::new();
     let mut bad_symlinks: BTreeSet<u32> = BTreeSet::new();
     let mut bb_inodes: BTreeSet<u32> = BTreeSet::new();
@@ -17461,6 +18068,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let orphan_ino_pass1 = fs.sb.orphan_file_inum();
     let mut extent_fs = fs.sb.has_incompat(INCOMPAT_EXTENTS);
     let mut inlinedata_fs = fs.sb.has_incompat(INCOMPAT_INLINE_DATA);
+    let imagic_fs = fs.sb.has_compat(COMPAT_IMAGIC_INODES);
     let casefold_fs = fs.sb.has_incompat(INCOMPAT_CASEFOLD);
     for g in 0..ng {
         if g > 0 && (fs.groups[g].flags & BG_INODE_UNINIT) != 0 {
@@ -17712,16 +18320,135 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
 
             if (inode.flags & EXT4_INLINE_DATA_FL) != 0
+                && (inode.flags & EXT4_EXTENTS_FL) != 0
+                && ino_u32 >= first_ino
+                && inode.links_count != 0
+                && (extent_fs || inlinedata_fs)
+            {
+                let ifmt = inode.mode & S_IFMT;
+                if matches!(ifmt, S_IFCHR | S_IFBLK | S_IFIFO | S_IFSOCK) {
+                    if prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Special (device/socket/fifo) file (inode {ino}) has extents\nor inline-data flag set.  "
+                        ),
+                        Some(PromptKind::Clear),
+                        true,
+                        false,
+                        true,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    ) && !prompt.opt_no
+                    {
+                        inode.flags &= !(EXT4_EXTENTS_FL | EXT4_INLINE_DATA_FL);
+                        fs.write_inode(ino_u32, &inode)?;
+                        was_changed = true;
+                        failed_csum = false;
+                    }
+                } else {
+                    let rb = inode.inline_bytes();
+                    let valid_ext_hdr = r16(&rb, 0) == EXT3_EXT_MAGIC
+                        && r16(&rb, 4) == 4
+                        && r16(&rb, 2) <= 4
+                        && r16(&rb, 6) <= 5;
+                    let max_inline_ea = if isize > 128 && inode.extra_isize as usize <= isize - 128 {
+                        isize - (128 + inode.extra_isize as usize)
+                    } else {
+                        0
+                    };
+                    if valid_ext_hdr {
+                        if prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!("Inode {ino} has extent header but inline data flag is set.\n"),
+                            Some(PromptKind::Fix),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        ) && !prompt.opt_no
+                        {
+                            inode.flags &= !EXT4_INLINE_DATA_FL;
+                            fs.write_inode(ino_u32, &inode)?;
+                            was_changed = true;
+                            failed_csum = false;
+                        }
+                    } else if inode.size < (60 + max_inline_ea) as u64 {
+                        if prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!("Inode {ino} seems to have inline data but extent flag is set.\n"),
+                            Some(PromptKind::Fix),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        ) && !prompt.opt_no
+                        {
+                            inode.flags &= !EXT4_EXTENTS_FL;
+                            fs.write_inode(ino_u32, &inode)?;
+                            was_changed = true;
+                            failed_csum = false;
+                        }
+                    } else if inode.block.iter().all(|&b| (b as u64) < blocks_count) {
+                        if prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!(
+                                "Inode {ino} seems to have block map but inline data and extent flags set.\n"
+                            ),
+                            Some(PromptKind::Fix),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        ) && !prompt.opt_no
+                        {
+                            inode.flags &= !(EXT4_EXTENTS_FL | EXT4_INLINE_DATA_FL);
+                            fs.write_inode(ino_u32, &inode)?;
+                            was_changed = true;
+                            failed_csum = false;
+                        }
+                    } else if prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Inode {ino} has inline data and extent flags set but i_block contains junk.\n"
+                        ),
+                        Some(PromptKind::ClearInode),
+                        false,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    ) {
+                        if !prompt.opt_no {
+                            let mut z = Inode::default();
+                            z.dtime = now_sec;
+                            fs.write_inode(ino_u32, &z)?;
+                            clear_bit(ensure_seen_ino(&mut seen_inodes, g, bsize, ipg), off);
+                            was_changed = true;
+                        }
+                        continue;
+                    }
+                }
+            }
+
+            if (inode.flags & EXT4_INLINE_DATA_FL) != 0
                 && !inlinedata_fs
                 && ino_u32 >= first_ino
+                && inode.links_count != 0
             {
-                let has_sysdata = isize > 128
-                    && inode.extra_isize >= 4
-                    && (inode.extra_isize as usize) <= isize - 128
-                    && fs
-                        .ea_read_all(&inode, false)
-                        .iter()
-                        .any(|(k, _)| k.as_slice() == b"system.data");
+                let has_sysdata = get_inline_data_ea_bytes(fs, &inode).is_ok();
                 if has_sysdata
                     && prompt.fix_problem(
                         fs.sys,
@@ -17765,6 +18492,36 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     was_changed = true;
                     continue;
                 }
+            }
+
+            if (inode.flags & EXT4_INLINE_DATA_FL) != 0
+                && inlinedata_fs
+                && ino_u32 >= first_ino
+                && inode.links_count != 0
+                && get_inline_data_ea_bytes(fs, &inode).is_err()
+                && prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!(
+                        "Inode {ino} has INLINE_DATA_FL flag but extended attribute not found.  "
+                    ),
+                    Some(PromptKind::Truncate),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                )
+                && !prompt.opt_no
+            {
+                inode.size = 0;
+                inode.raw_size_hi = 0;
+                inode.flags &= !EXT4_INLINE_DATA_FL;
+                inode.block = [0u32; 15];
+                fs.write_inode(ino_u32, &inode)?;
+                was_changed = true;
+                failed_csum = false;
             }
 
             if (inode.flags & EXT4_EXTENTS_FL) != 0
@@ -17984,6 +18741,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut extent_depth_count,
                         &mut frag_files,
                         &mut frag_dirs,
+                        &mut dblist,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -18110,6 +18868,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut extent_depth_count,
                         &mut frag_files,
                         &mut frag_dirs,
+                        &mut dblist,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -18230,6 +18989,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut extent_depth_count,
                     &mut frag_files,
                     &mut frag_dirs,
+                    &mut dblist,
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -18305,6 +19065,29 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
             if !fs.sb.has_ro_compat(RO_COMPAT_HUGE_FILE) && (inode.blocks_512 >> 32) != 0 {
                 inode_bad_map.insert(ino_u32);
+            }
+
+            if (inode.flags & EXT2_IMAGIC_FL) != 0 {
+                if imagic_fs {
+                    imagic_inodes.insert(ino_u32);
+                } else if prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Inode {ino} has imagic flag set.  "),
+                    Some(PromptKind::Clear),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                ) && !prompt.opt_no
+                {
+                    inode.flags &= !EXT2_IMAGIC_FL;
+                    fs.write_inode(ino_u32, &inode)?;
+                    was_changed = true;
+                    failed_csum = false;
+                }
             }
 
             // check_inode_extra_space (pass1.c:630-699)
@@ -18385,6 +19168,35 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 }
             }
 
+            if check_is_really_dir_pass1(
+                fs,
+                ino_u32,
+                &inode,
+                &seen_blocks,
+                inlinedata_fs,
+                extent_fs,
+            ) {
+                let idesc = inode_type_desc(inode.mode);
+                if prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Inode {ino} is a {idesc} but it looks like it is really a directory.\n"),
+                    Some(PromptKind::Fix),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                ) && !prompt.opt_no
+                {
+                    inode.mode = (inode.mode & 0o07777) | S_IFDIR;
+                    fs.write_inode(ino_u32, &inode)?;
+                    was_changed = true;
+                    failed_csum = false;
+                }
+            }
+
             if extent_fs
                 && (inode.flags & EXT4_EXTENTS_FL) != 0
                 && inode.is_symlink()
@@ -18404,6 +19216,76 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 );
                 if ans && !prompt.opt_no {
                     inode.flags &= !EXT4_EXTENTS_FL;
+                    fs.write_inode(ino_u32, &inode)?;
+                    was_changed = true;
+                    failed_csum = false;
+                }
+            }
+
+            if (inode.flags & EXT4_ENCRYPT_FL) != 0 {
+                let eas = fs.ea_read_all(&inode, false);
+                if let Some((_, val)) = eas.iter().find(|(k, _)| k.as_slice() == b"c") {
+                    match fscrypt_context_policy_bytes(val) {
+                        Err(()) => {
+                            if prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Encrypted inode {ino} has corrupt encryption extended attribute.\n"
+                                ),
+                                Some(PromptKind::ClearInode),
+                                false,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            ) {
+                                if !prompt.opt_no {
+                                    let mut z = Inode::default();
+                                    z.dtime = now_sec;
+                                    fs.write_inode(ino_u32, &z)?;
+                                    clear_bit(
+                                        ensure_seen_ino(&mut seen_inodes, g, bsize, ipg),
+                                        off,
+                                    );
+                                    active_inodes.remove(&ino_u32);
+                                    active_ino_list.retain(|&x| x != ino_u32);
+                                    was_changed = true;
+                                }
+                                continue;
+                            }
+                        }
+                        Ok(None) => {
+                            inode_enc_policy.insert(ino_u32, EncPolicy::Unrecognized);
+                        }
+                        Ok(Some(pbytes)) => {
+                            let pid = if let Some(pos) =
+                                enc_policies.iter().position(|ep| ep == &pbytes)
+                            {
+                                pos as u32
+                            } else {
+                                let id = enc_policies.len() as u32;
+                                enc_policies.push(pbytes);
+                                id
+                            };
+                            inode_enc_policy.insert(ino_u32, EncPolicy::Id(pid));
+                        }
+                    }
+                } else if prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Inode {ino} has encrypt flag but no encryption extended attribute.\n"),
+                    Some(PromptKind::ClearFlag),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                ) && !prompt.opt_no
+                {
+                    inode.flags &= !EXT4_ENCRYPT_FL;
                     fs.write_inode(ino_u32, &inode)?;
                     was_changed = true;
                     failed_csum = false;
@@ -18544,6 +19426,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut extent_depth_count,
                         &mut frag_files,
                         &mut frag_dirs,
+                        &mut dblist,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -18607,6 +19490,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut extent_depth_count,
                         &mut frag_files,
                         &mut frag_dirs,
+                        &mut dblist,
                         now_sec,
                     )?
                 {
@@ -18639,6 +19523,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut extent_depth_count,
                     &mut frag_files,
                     &mut frag_dirs,
+                    &mut dblist,
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -18690,6 +19575,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         &mut extent_depth_count,
         &mut frag_files,
         &mut frag_dirs,
+        &mut dblist,
         now_sec,
     )? {
         fs.skip_gdt_csum_update = false;
@@ -18697,6 +19583,12 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         prompt.emit(fs.sys, &mut log, b"Restarting e2fsck from the beginning...\n");
         continue 'restart_passes;
     }
+    dblist.sort_by(|a, b| {
+        a.blk
+            .cmp(&b.blk)
+            .then_with(|| a.ino.cmp(&b.ino))
+            .then_with(|| a.blockcnt.cmp(&b.blockcnt))
+    });
     let fragmented = frag_files + frag_dirs;
 
     if !pass1e_inos.is_empty() && !prompt.opt_no {
@@ -18960,76 +19852,237 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     if opts.verbose {
         prompt.emit(fs.sys, &mut log, b"Pass 2: Checking directory structure\n");
     }
+    if fs.sb.has_compat(COMPAT_DIR_INDEX) {
+        dblist.sort_by(|a, b| {
+            (a.blockcnt != 0)
+                .cmp(&(b.blockcnt != 0))
+                .then_with(|| a.blk.cmp(&b.blk))
+                .then_with(|| a.ino.cmp(&b.ino))
+                .then_with(|| a.blockcnt.cmp(&b.blockcnt))
+        });
+    }
     let mut dir_dotdot: BTreeMap<u32, u32> = BTreeMap::new();
     let mut dir_parent: BTreeMap<u32, u32> = BTreeMap::new();
     dir_parent.insert(EXT2_ROOT_INO, EXT2_ROOT_INO);
     let mut pass2_rehash_dirs: BTreeSet<u32> = BTreeSet::new();
     let has_ft = fs.sb.has_incompat(INCOMPAT_FILETYPE);
     let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+    let largedir_fs = fs.sb.has_incompat(INCOMPAT_LARGEDIR);
+    let p2_usr_q = fs.sb.usr_quota_inum();
+    let p2_grp_q = fs.sb.grp_quota_inum();
+    let p2_prj_q = fs.sb.prj_quota_inum();
+    let p2_orph_q = fs.sb.orphan_file_inum();
     let mut pass2_restart = false;
-    for &dir_ino in &dir_list_inos {
-        let dir_inode = fs.read_inode(dir_ino)?;
-        if (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 {
-            if let Ok(ents) = fs.dir_list(dir_ino) {
-                for ent in ents {
-                    let rec_ino = ent.inode;
-                    if (rec_ino as usize) > inodes_count || !active_inodes.contains(&rec_ino) {
-                        continue;
-                    }
-                    if ent.name != b"."
-                        && ent.name != b".."
-                        && inode_bad_map.contains(&rec_ino)
-                        && e2fsck_process_bad_inode(
-                            fs,
-                            &mut prompt,
-                            &mut log,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                            &mut was_changed,
-                            &mut seen_inodes,
-                            &mut seen_blocks,
-                            &mut active_inodes,
-                            &mut active_ino_list,
-                            &mut is_dir_inode,
-                            &mut is_reg_inode,
-                            &mut inode_bad_map,
-                            &mut grp_used_dirs,
-                            opts.invalid_bitmaps_pre,
-                            dir_ino,
-                            rec_ino,
-                            now_sec,
-                        )?
-                    {
-                        continue;
-                    }
-                    if ent.name == b"." {
-                        let e = actual_links.entry(dir_ino).or_insert(0);
-                        *e = e.saturating_add(1);
-                    } else if ent.name == b".." {
-                        dir_dotdot.insert(dir_ino, rec_ino);
-                        let e = actual_links.entry(rec_ino).or_insert(0);
-                        *e = e.saturating_add(1);
-                    } else {
-                        if is_dir_inode.contains(&rec_ino) && rec_ino != EXT2_ROOT_INO {
-                            dir_parent.entry(rec_ino).or_insert(dir_ino);
-                        }
-                        let e = actual_links.entry(rec_ino).or_insert(0);
-                        *e = e.saturating_add(1);
-                    }
-                }
-            }
+
+    for db_idx in 0..dblist.len() {
+        let mut db = dblist[db_idx];
+        let dir_ino = db.ino;
+        let lblk = db.blockcnt as usize;
+        if !active_inodes.contains(&dir_ino) {
             continue;
         }
-        let nblks = (dir_inode.size as usize).div_ceil(bsize);
-        let is_dx = (dir_inode.flags & EXT4_INDEX_FL) != 0;
+        let mut dir_inode = fs.read_inode(dir_ino)?;
+        let mut inline_size: usize = if inlinedata_fs && (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+            match inline_data_total_size(fs, &dir_inode) {
+                Ok(sz) => sz,
+                Err(()) => continue,
+            }
+        } else {
+            0
+        };
+
+        if db.blk == 0 && largedir_fs && !inlinedata_fs {
+            continue;
+        }
+
+        if db.blk == 0 && inline_size == 0 {
+            let ans = prompt.fix_problem(
+                fs.sys,
+                &mut log,
+                &format!("Directory inode {dir_ino} has an unallocated block #{lblk}.  "),
+                Some(PromptKind::Allocate),
+                false,
+                false,
+                false,
+                None,
+                &mut fs_valid,
+                &mut problems_fixed,
+            );
+            if prompt.preen_halted {
+                return Ok(finish_preen_halt(fs, log));
+            }
+            if !ans || prompt.opt_no {
+                continue;
+            }
+            dir_inode = fs.read_inode(dir_ino)?;
+            let mut blk = fs.map_cluster_block(&dir_inode, db.blockcnt).unwrap_or(0);
+            if blk == 0 {
+                let goal = fs.find_inode_goal(dir_ino, &dir_inode, db.blockcnt);
+                blk = match alloc_from_seen(&mut seen_blocks, fs, goal) {
+                    Some(b) => b,
+                    None => {
+                        let _ = prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!(
+                                "Error allocating new directory block for inode {dir_ino} (ext2fs_new_block): No space left on device\n"
+                            ),
+                            None,
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        );
+                        continue;
+                    }
+                };
+            }
+            mark_seen_blk(&mut seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
+            let _ = fs.set_block_bitmap_only(blk, true);
+            let mut new_blk = if lblk == 0 {
+                fs.init_dir_block_data(dir_ino, EXT2_ROOT_INO, dir_inode.generation)
+            } else {
+                let mut nb = vec![0u8; bsize];
+                let usable = if has_mcsum { bsize - 12 } else { bsize };
+                w16(&mut nb, 4, usable as u16);
+                if has_mcsum && bsize >= 12 {
+                    w32(&mut nb, usable, 0);
+                    w16(&mut nb, usable + 4, 12);
+                    w16(&mut nb, usable + 6, 0xDE00);
+                    fs.update_dir_block_csum(&mut nb, dir_ino, dir_inode.generation);
+                }
+                nb
+            };
+            if lblk == 0 && has_mcsum {
+                fs.update_dir_block_csum(&mut new_blk, dir_ino, dir_inode.generation);
+            }
+            fs.write_block(blk, &new_blk)?;
+            let min_sz = (db.blockcnt + 1) * (bsize as u64);
+            if dir_inode.size < min_sz {
+                dir_inode.size = min_sz;
+            }
+            if dir_inode.uses_extents() {
+                dir_inode.blocks_512 += cr * spb;
+                fs.set_bmap_extent(dir_ino, &mut dir_inode, db.blockcnt, blk, false)?;
+            } else {
+                fs.inode_map_block(dir_ino, &mut dir_inode, db.blockcnt, blk)?;
+            }
+            fs.write_inode(dir_ino, &dir_inode)?;
+            db.blk = blk;
+            dblist[db_idx].blk = blk;
+            was_changed = true;
+        }
+
+        let pblk = db.blk;
+        let mut full_ibuf = vec![0u8; bsize];
         let mut blk_buf = vec![0u8; bsize];
-        'dir_blks: for lblk in 0..nblks {
-            let pblk = fs.inode_bmap(&dir_inode, lblk as u64)?;
+        let mut is_dx_int = false;
+        let mut de_csum_size = 0usize;
+        let mut failed_csum = false;
+        let max_block_size: usize;
+
+        if inline_size > 0 {
+            if let Ok(ib) = inline_data_get_buf(fs, &dir_inode) {
+                let n = ib.len().min(bsize);
+                full_ibuf[..n].copy_from_slice(&ib[..n]);
+            }
+            if (inline_size & 3) != 0 || (inline_size > 60 && inline_size < 72) {
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Inline directory inode {dir_ino} size ({inline_size}) must be a multiple of 4.\n"),
+                    Some(PromptKind::Fix),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                if prompt.preen_halted {
+                    return Ok(finish_preen_halt(fs, log));
+                }
+                if ans && !prompt.opt_no {
+                    let old_size = inline_size;
+                    let mut new_size = if old_size > 60 && old_size < 72 {
+                        60
+                    } else {
+                        old_size + (4 - (old_size & 3))
+                    };
+                    if new_size > old_size && new_size <= bsize {
+                        full_ibuf[old_size..new_size].fill(0);
+                    }
+                    if let Err(err) = inline_data_set_buf(fs, dir_ino, &full_ibuf[..new_size.min(bsize)]) {
+                        if err == 28 && new_size >= 4 {
+                            new_size -= 4;
+                            if inline_data_set_buf(fs, dir_ino, &full_ibuf[..new_size.min(bsize)]).is_err() {
+                                let ans_f = prompt.fix_problem(
+                                    fs.sys,
+                                    &mut log,
+                                    &format!("Fixing size of inline directory inode {dir_ino} failed.\n"),
+                                    Some(PromptKind::Fix),
+                                    false,
+                                    false,
+                                    false,
+                                    None,
+                                    &mut fs_valid,
+                                    &mut problems_fixed,
+                                );
+                                if ans_f {
+                                    new_size = 0;
+                                }
+                            }
+                        } else {
+                            let ans_f = prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!("Fixing size of inline directory inode {dir_ino} failed.\n"),
+                                Some(PromptKind::Fix),
+                                false,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            );
+                            if ans_f {
+                                new_size = 0;
+                            }
+                        }
+                    }
+                    let mut di = fs.read_inode(dir_ino)?;
+                    di.size = new_size as u64;
+                    if new_size == 0 {
+                        di.flags &= !EXT4_INLINE_DATA_FL;
+                    }
+                    fs.write_inode(dir_ino, &di)?;
+                    dir_inode = di;
+                    inline_size = new_size;
+                    was_changed = true;
+                }
+            }
+            if inline_size == 0 {
+                continue;
+            }
+            if lblk > 0 {
+                if inline_size <= 60 {
+                    continue;
+                }
+                max_block_size = (inline_size - 60).min(bsize);
+                blk_buf[..max_block_size].copy_from_slice(&full_ibuf[60..60 + max_block_size]);
+            } else {
+                max_block_size = 60;
+                blk_buf[..60].copy_from_slice(&full_ibuf[..60]);
+            }
+        } else {
             if pblk == 0 || pblk < fdb || pblk >= blocks_count {
                 continue;
             }
             fs.read_block(pblk, &mut blk_buf)?;
-            let is_dx_int = is_dx
+            let is_dx = (dir_inode.flags & EXT4_INDEX_FL) != 0;
+            is_dx_int = is_dx
                 && (lblk == 0
                     || (r32(&blk_buf, 0) == 0
                         && r16(&blk_buf, 4) as usize == bsize
@@ -19037,8 +20090,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             if lblk > 0 && is_dx_int {
                 continue;
             }
-            let mut de_csum_size = if has_mcsum && !is_dx_int { 12usize } else { 0usize };
-            let mut failed_csum = false;
+            de_csum_size = if has_mcsum && !is_dx_int { 12usize } else { 0usize };
             if has_mcsum && !is_dx_int {
                 let (_has_tail, csum_ok) =
                     verify_single_dir_leaf_csum(fs, dir_ino, dir_inode.generation, &blk_buf);
@@ -19068,36 +20120,59 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     failed_csum = false;
                 }
             }
-            let max_block_size = if is_dx_int {
+            max_block_size = if is_dx_int {
                 bsize
             } else {
                 bsize.saturating_sub(de_csum_size)
             };
-            let mut dot_state: usize = if lblk == 0 { 0 } else { 2 };
-            let mut off = 0usize;
-            let mut prev_off: Option<usize> = None;
-            let mut last_valid_off: Option<usize> = None;
-            let mut last_valid_rec: usize = 0;
-            let mut salvaged_end = false;
-            let mut dirty_blk = false;
-            let mut aborted_blk = false;
-            while off < max_block_size {
-                let mut rec_ino = r32(&blk_buf, off);
-                let mut rec_len = if max_block_size - off < 8 {
-                    12usize
+        }
+
+        let dir_policy = inode_enc_policy
+            .get(&dir_ino)
+            .copied()
+            .unwrap_or(EncPolicy::None);
+        let min_dir_len = 12usize;
+        let mut dot_state: usize = if lblk == 0 { 0 } else { 2 };
+        let mut off = 0usize;
+        let mut prev_off: Option<usize> = None;
+        let mut last_valid_off: Option<usize> = None;
+        let mut last_valid_rec: usize = 0;
+        let mut salvaged_end = false;
+        let mut dirty_blk = false;
+        let mut aborted_blk = false;
+
+        while off < max_block_size {
+            let is_synth = inline_size > 0 && dot_state <= 1;
+            let mut rec_ino: u32;
+            let mut name_len: usize;
+            let mut ftype: u8;
+
+            if !is_synth {
+                let rec_ino_hdr = if max_block_size - off >= 4 {
+                    r32(&blk_buf, off)
+                } else {
+                    0
+                };
+                let rec_len_hdr = if max_block_size - off < 8 {
+                    min_dir_len
                 } else {
                     r16(&blk_buf, off + 4) as usize
                 };
-                let mut name_len = blk_buf[off + 6] as usize;
-                let min_rec = (8 + name_len + 3) & !3;
-                let mut corrupt = off + rec_len > max_block_size
-                    || rec_len < 8
-                    || (rec_len & 3) != 0
-                    || min_rec > rec_len;
+                let name_len_hdr = if max_block_size - off < 8 {
+                    0
+                } else {
+                    blk_buf[off + 6] as usize
+                };
+                let min_rec = (8 + name_len_hdr + 3) & !3;
+                let mut corrupt = off + rec_len_hdr > max_block_size
+                    || rec_len_hdr < min_dir_len
+                    || (rec_len_hdr & 3) != 0
+                    || min_rec > rec_len_hdr;
                 if corrupt
+                    && inline_size == 0
                     && off == 0
-                    && rec_len == bsize
-                    && rec_ino == 0
+                    && rec_len_hdr == bsize
+                    && rec_ino_hdr == 0
                     && pass2_rehash_dirs.contains(&dir_ino)
                 {
                     corrupt = false;
@@ -19126,31 +20201,47 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         break;
                     }
                     if !prompt.opt_no {
-                        let left = max_block_size as isize - off as isize - rec_len as isize;
-                        if prev_off.is_some()
-                            && rec_len >= 8
-                            && (rec_len & 3) == 0
-                            && (rec_len as isize + left > 8)
-                            && (min_rec as isize <= rec_len as isize + left)
-                            && (rec_ino as usize) <= inodes_count
-                            && !blk_buf[off + 8..off + 8 + name_len].contains(&0)
+                        let (s_rec_len, s_name_len) = if max_block_size - off < 8 {
+                            (max_block_size - off, 0usize)
+                        } else {
+                            (r16(&blk_buf, off + 4) as usize, blk_buf[off + 6] as usize)
+                        };
+                        let left = max_block_size as isize - off as isize - s_rec_len as isize;
+                        let s_min_rec = (8 + s_name_len + 3) & !3;
+                        if left >= min_dir_len as isize && s_rec_len == 8 {
+                            let l = left as usize;
+                            blk_buf.copy_within(off + 8..off + 8 + l, off);
+                            blk_buf[off + l..off + 8 + l].fill(0);
+                        } else if left < 0
+                            && (s_rec_len as isize + left) > 8
+                            && (s_min_rec as isize) <= (s_rec_len as isize + left)
+                            && (rec_ino_hdr as usize) <= inodes_count
+                            && !blk_buf[off + 8..(off + 8 + s_name_len).min(max_block_size)]
+                                .contains(&0)
                         {
-                            w16(&mut blk_buf, off + 4, (rec_len as isize + left) as u16);
+                            w16(&mut blk_buf, off + 4, (s_rec_len as isize + left) as u16);
                         } else if let Some(poff) = prev_off {
-                            if rec_len >= 8 && (rec_len & 3) == 0 && off + rec_len <= max_block_size {
+                            if s_rec_len > 0 && (s_rec_len & 3) == 0 && off + s_rec_len <= max_block_size
+                            {
                                 let plen = r16(&blk_buf, poff + 4) as usize;
-                                w16(&mut blk_buf, poff + 4, (plen + rec_len) as u16);
+                                w16(&mut blk_buf, poff + 4, (plen + s_rec_len) as u16);
                                 last_valid_off = Some(poff);
-                                last_valid_rec = plen + rec_len;
-                                off += rec_len;
+                                last_valid_rec = plen + s_rec_len;
+                                off += s_rec_len;
                             } else {
                                 let plen = r16(&blk_buf, poff + 4) as usize;
                                 let nplen = plen + max_block_size - off;
                                 w16(&mut blk_buf, poff + 4, nplen as u16);
-                                last_valid_off = Some(off);
-                                last_valid_rec = rec_len;
-                                salvaged_end = true;
-                                off = bsize;
+                                if inline_size == 0 {
+                                    last_valid_off = Some(off);
+                                    last_valid_rec = rec_len_hdr;
+                                    salvaged_end = true;
+                                    off = bsize;
+                                } else {
+                                    last_valid_off = Some(poff);
+                                    last_valid_rec = nplen;
+                                    off = max_block_size;
+                                }
                             }
                         } else {
                             w16(&mut blk_buf, off + 4, (max_block_size - off) as u16);
@@ -19160,12 +20251,18 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         }
                         dirty_blk = true;
                         was_changed = true;
+                        if prompt.preen_halted {
+                            return Ok(finish_preen_halt(fs, log));
+                        }
                         continue;
                     }
                     aborted_blk = true;
                     break;
                 }
 
+                rec_ino = r32(&blk_buf, off);
+                let mut rec_len = r16(&blk_buf, off + 4) as usize;
+                name_len = blk_buf[off + 6] as usize;
                 if dot_state == 0 {
                     let name_slice = &blk_buf[off + 8..off + 8 + name_len];
                     let mut created_dot = false;
@@ -19216,6 +20313,29 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                             if rec_len < 12 {
                                 w16(&mut blk_buf, off + 4, 12);
                             }
+                            w32(&mut blk_buf, off, dir_ino);
+                            blk_buf[off + 6] = 1;
+                            blk_buf[off + 7] = if has_ft { EXT2_FT_DIR } else { 0 };
+                            blk_buf[off + 8] = b'.';
+                            blk_buf[off + 9] = 0;
+                            dirty_blk = true;
+                            was_changed = true;
+                            created_dot = true;
+                        }
+                    } else if blk_buf[off + 9] != 0 {
+                        let ans = prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!("'.' directory entry in directory inode {dir_ino} is not NULL terminated\n"),
+                            Some(PromptKind::Fix),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        );
+                        if ans && !prompt.opt_no {
                             w32(&mut blk_buf, off, dir_ino);
                             blk_buf[off + 6] = 1;
                             blk_buf[off + 7] = if has_ft { EXT2_FT_DIR } else { 0 };
@@ -19338,134 +20458,262 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                             dirty_blk = true;
                             was_changed = true;
                         }
+                    } else if blk_buf[off + 10] != 0 {
+                        dd_problem = true;
+                        let ans = prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!("'..' directory entry in directory inode {dir_ino} is not NULL terminated\n"),
+                            Some(PromptKind::Fix),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        );
+                        if ans && !prompt.opt_no {
+                            w32(&mut blk_buf, off, EXT2_ROOT_INO);
+                            blk_buf[off + 6] = 2;
+                            blk_buf[off + 7] = if has_ft { EXT2_FT_DIR } else { 0 };
+                            blk_buf[off + 8] = b'.';
+                            blk_buf[off + 9] = b'.';
+                            blk_buf[off + 10] = 0;
+                            dirty_blk = true;
+                            was_changed = true;
+                        }
                     }
                     if !dd_problem {
                         dir_dotdot.insert(dir_ino, rec_ino);
                     }
                 }
-
                 rec_ino = r32(&blk_buf, off);
                 rec_len = r16(&blk_buf, off + 4) as usize;
                 name_len = blk_buf[off + 6] as usize;
-                let ftype = blk_buf[off + 7];
+                ftype = blk_buf[off + 7];
                 last_valid_off = Some(off);
                 last_valid_rec = rec_len;
-
-                if rec_ino != 0 {
-                    let name_copy = blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec();
-                    let safe_name = safe_str(&name_copy);
-                    let mut entry_cleared = false;
-                    if rec_ino < EXT2_ROOT_INO || (rec_ino as usize) > inodes_count {
-                        let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                        let ans = prompt.fix_problem(
-                            fs.sys,
-                            &mut log,
-                            &format!(
-                                "Entry '{safe_name}' in {dir_p} ({dir_ino}) has invalid inode #: {rec_ino}.\n"
-                            ),
-                            Some(PromptKind::Clear),
-                            false,
-                            false,
-                            false,
-                            None,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                        );
-                        if ans && !prompt.opt_no {
-                            w32(&mut blk_buf, off, 0);
-                            dirty_blk = true;
-                            was_changed = true;
-                        } else {
-                            fs_valid = false;
-                        }
-                        entry_cleared = true;
-                    } else if dot_state > 1 && name_len == 0 {
-                        let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                        let ans = prompt.fix_problem(
-                            fs.sys,
-                            &mut log,
-                            &format!(
-                                "Entry '{safe_name}' in {dir_p} ({dir_ino}) has a zero-length name.\n"
-                            ),
-                            Some(PromptKind::Clear),
-                            false,
-                            false,
-                            false,
-                            None,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                        );
-                        if ans && !prompt.opt_no {
-                            w32(&mut blk_buf, off, 0);
-                            dirty_blk = true;
-                            was_changed = true;
-                        } else {
-                            fs_valid = false;
-                        }
-                        entry_cleared = true;
-                    } else if bb_inodes.contains(&rec_ino) {
-                        let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                        let ans = prompt.fix_problem(
-                            fs.sys,
-                            &mut log,
-                            &format!(
-                                "Entry '{safe_name}' in {dir_p} ({dir_ino}) points to inode ({rec_ino}) located in a bad block.\n"
-                            ),
-                            Some(PromptKind::Clear),
-                            false,
-                            false,
-                            false,
-                            None,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                        );
-                        if ans && !prompt.opt_no {
-                            w32(&mut blk_buf, off, 0);
-                            dirty_blk = true;
-                            was_changed = true;
-                        } else {
-                            fs_valid = false;
-                        }
-                        entry_cleared = true;
+            } else if dot_state == 0 {
+                rec_ino = dir_ino;
+                name_len = 1;
+                ftype = if has_ft { EXT2_FT_DIR } else { 0 };
+            } else {
+                rec_ino = r32(&blk_buf, 0);
+                name_len = 2;
+                ftype = if has_ft { EXT2_FT_DIR } else { 0 };
+                if rec_ino == 0 {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!("Missing '..' in directory inode {dir_ino}.\n"),
+                        Some(PromptKind::Fix),
+                        false,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    );
+                    if ans && !prompt.opt_no {
+                        w32(&mut blk_buf, 0, EXT2_ROOT_INO);
+                        rec_ino = EXT2_ROOT_INO;
+                        dirty_blk = true;
+                        was_changed = true;
                     }
+                } else {
+                    dir_dotdot.insert(dir_ino, rec_ino);
+                }
+            }
 
-                    if !entry_cleared && inode_bad_map.contains(&rec_ino) {
-                        if e2fsck_process_bad_inode(
-                            fs,
-                            &mut prompt,
-                            &mut log,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                            &mut was_changed,
-                            &mut seen_inodes,
-                            &mut seen_blocks,
-                            &mut active_inodes,
-                            &mut active_ino_list,
-                            &mut is_dir_inode,
-                            &mut is_reg_inode,
-                            &mut inode_bad_map,
-                            &mut grp_used_dirs,
-                            opts.invalid_bitmaps_pre,
-                            dir_ino,
-                            rec_ino,
-                            now_sec,
-                        )? {
+            if dot_state > 1 && rec_ino == dir_ino {
+                let name_copy = blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec();
+                let safe_name = safe_str(&name_copy);
+                let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) is a link to '.'  "),
+                    Some(PromptKind::Clear),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                if ans && !prompt.opt_no {
+                    w32(&mut blk_buf, off, 0);
+                    dirty_blk = true;
+                    was_changed = true;
+                    rec_ino = 0;
+                } else {
+                    fs_valid = false;
+                }
+            }
+
+            if rec_ino != 0 {
+                let name_copy = if is_synth {
+                    if dot_state == 0 { b".".to_vec() } else { b"..".to_vec() }
+                } else {
+                    blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec()
+                };
+                let safe_name = safe_str(&name_copy);
+                let mut entry_cleared = false;
+
+                enum P2Prob {
+                    BadIno,
+                    BbInode,
+                    DupDot,
+                    DupDotDot,
+                    LinkRoot,
+                    NullName,
+                }
+                let bad_ino = (rec_ino != EXT2_ROOT_INO && rec_ino < first_ino)
+                    || (rec_ino as usize) > inodes_count
+                    || (p2_usr_q != 0 && rec_ino == p2_usr_q)
+                    || (p2_grp_q != 0 && rec_ino == p2_grp_q)
+                    || (p2_prj_q != 0 && rec_ino == p2_prj_q)
+                    || (p2_orph_q != 0 && rec_ino == p2_orph_q);
+                let prob = if bad_ino {
+                    Some(P2Prob::BadIno)
+                } else if bb_inodes.contains(&rec_ino) {
+                    Some(P2Prob::BbInode)
+                } else if dot_state > 1 && name_copy.as_slice() == b"." {
+                    Some(P2Prob::DupDot)
+                } else if dot_state > 1 && name_copy.as_slice() == b".." {
+                    Some(P2Prob::DupDotDot)
+                } else if dot_state > 1 && rec_ino == EXT2_ROOT_INO {
+                    Some(P2Prob::LinkRoot)
+                } else if dot_state > 1 && name_len == 0 {
+                    Some(P2Prob::NullName)
+                } else {
+                    None
+                };
+
+                if let Some(p) = prob {
+                    let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                    let (msg, kind) = match p {
+                        P2Prob::BadIno => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) has invalid inode #: {rec_ino}.\n"),
+                            PromptKind::Clear,
+                        ),
+                        P2Prob::BbInode => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) points to inode ({rec_ino}) located in a bad block.\n"),
+                            PromptKind::Clear,
+                        ),
+                        P2Prob::DupDot => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) is duplicate '.' entry.\n"),
+                            PromptKind::Fix,
+                        ),
+                        P2Prob::DupDotDot => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) is duplicate '..' entry.\n"),
+                            PromptKind::Fix,
+                        ),
+                        P2Prob::LinkRoot => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) is a link to the root inode.\n"),
+                            PromptKind::Clear,
+                        ),
+                        P2Prob::NullName => (
+                            format!("Entry '{safe_name}' in {dir_p} ({dir_ino}) has a zero-length name.\n"),
+                            PromptKind::Clear,
+                        ),
+                    };
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &msg,
+                        Some(kind),
+                        false,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    );
+                    if ans && !prompt.opt_no {
+                        if !is_synth {
                             w32(&mut blk_buf, off, 0);
                             dirty_blk = true;
-                            was_changed = true;
+                        }
+                        was_changed = true;
+                        entry_cleared = true;
+                    } else {
+                        fs_valid = false;
+                        if matches!(p, P2Prob::BadIno) {
                             entry_cleared = true;
                         }
                     }
+                }
 
-                    if !entry_cleared {
-                        if let Some((rg, _)) = fs.group_of_inode(rec_ino) {
-                            if (fs.groups[rg].flags & BG_INODE_UNINIT) != 0 {
+                if !entry_cleared && inode_bad_map.contains(&rec_ino) {
+                    if e2fsck_process_bad_inode(
+                        fs,
+                        &mut prompt,
+                        &mut log,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                        &mut was_changed,
+                        &mut seen_inodes,
+                        &mut seen_blocks,
+                        &mut active_inodes,
+                        &mut active_ino_list,
+                        &mut is_dir_inode,
+                        &mut is_reg_inode,
+                        &mut inode_bad_map,
+                        &mut grp_used_dirs,
+                        opts.invalid_bitmaps_pre,
+                        dir_ino,
+                        rec_ino,
+                        now_sec,
+                    )? {
+                        if !is_synth {
+                            w32(&mut blk_buf, off, 0);
+                            dirty_blk = true;
+                        }
+                        was_changed = true;
+                        entry_cleared = true;
+                    }
+                }
+
+                if !entry_cleared {
+                    if let Some((rg, _)) = fs.group_of_inode(rec_ino) {
+                        if (fs.groups[rg].flags & BG_INODE_UNINIT) != 0 {
+                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                            let ans = prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Entry '{safe_name}' in {dir_p} ({dir_ino}) references inode {rec_ino} in group {rg} where _INODE_UNINIT is set.\n"
+                                ),
+                                Some(PromptKind::Fix),
+                                true,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            );
+                            if ans && !prompt.opt_no {
+                                fs.groups[rg].flags &= !BG_INODE_UNINIT;
+                                fs.dirty_gdt = true;
+                                fs.dirty_sb = true;
+                                was_changed = true;
+                                pass2_restart = true;
+                            } else {
+                                fs_valid = false;
+                            }
+                        } else if (fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM) || has_mcsum)
+                            && (fs.groups[rg].itable_unused as usize) <= ipg
+                        {
+                            let first_unused_in_g =
+                                rg * ipg + 1 + ipg - (fs.groups[rg].itable_unused as usize);
+                            if (rec_ino as usize) >= first_unused_in_g {
                                 let dir_p = e2fsck_pathname(fs, dir_ino, 0);
                                 let ans = prompt.fix_problem(
                                     fs.sys,
                                     &mut log,
                                     &format!(
-                                        "Entry '{safe_name}' in {dir_p} ({dir_ino}) references inode {rec_ino} in group {rg} where _INODE_UNINIT is set.\n"
+                                        "Entry '{safe_name}' in {dir_p} ({dir_ino}) references inode {rec_ino} found in group {rg}'s unused inodes area.\n"
                                     ),
                                     Some(PromptKind::Fix),
                                     true,
@@ -19476,7 +20724,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                     &mut problems_fixed,
                                 );
                                 if ans && !prompt.opt_no {
-                                    fs.groups[rg].flags &= !BG_INODE_UNINIT;
+                                    fs.groups[rg].itable_unused = 0;
                                     fs.dirty_gdt = true;
                                     fs.dirty_sb = true;
                                     was_changed = true;
@@ -19484,72 +20732,40 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                 } else {
                                     fs_valid = false;
                                 }
-                            } else if (fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM) || has_mcsum)
-                                && (fs.groups[rg].itable_unused as usize) <= ipg
-                            {
-                                let first_unused_in_g =
-                                    rg * ipg + 1 + ipg - (fs.groups[rg].itable_unused as usize);
-                                if (rec_ino as usize) >= first_unused_in_g {
-                                    let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                                    let ans = prompt.fix_problem(
-                                        fs.sys,
-                                        &mut log,
-                                        &format!(
-                                            "Entry '{safe_name}' in {dir_p} ({dir_ino}) references inode {rec_ino} found in group {rg}'s unused inodes area.\n"
-                                        ),
-                                        Some(PromptKind::Fix),
-                                        true,
-                                        false,
-                                        false,
-                                        None,
-                                        &mut fs_valid,
-                                        &mut problems_fixed,
-                                    );
-                                    if ans && !prompt.opt_no {
-                                        fs.groups[rg].itable_unused = 0;
-                                        fs.dirty_gdt = true;
-                                        fs.dirty_sb = true;
-                                        was_changed = true;
-                                        pass2_restart = true;
-                                    } else {
-                                        fs_valid = false;
-                                    }
-                                }
                             }
                         }
+                    }
 
-                        let mut cleared_unused = false;
-                        if !pass2_restart && !active_inodes.contains(&rec_ino) {
-                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                            let ans = prompt.fix_problem(
-                                fs.sys,
-                                &mut log,
-                                &format!(
-                                    "Entry '{safe_name}' in {dir_p} ({dir_ino}) has deleted/unused inode {rec_ino}.  "
-                                ),
-                                Some(PromptKind::Clear),
-                                true,
-                                false,
-                                false,
-                                None,
-                                &mut fs_valid,
-                                &mut problems_fixed,
-                            );
-                            if ans && !prompt.opt_no {
+                    if !pass2_restart && !active_inodes.contains(&rec_ino) {
+                        let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                        let ans = prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!(
+                                "Entry '{safe_name}' in {dir_p} ({dir_ino}) has deleted/unused inode {rec_ino}.  "
+                            ),
+                            Some(PromptKind::Clear),
+                            true,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        );
+                        if ans && !prompt.opt_no {
+                            if !is_synth {
                                 w32(&mut blk_buf, off, 0);
-                                if dot_state == 1 {
-                                    dir_dotdot.insert(dir_ino, 0);
-                                }
                                 dirty_blk = true;
-                                was_changed = true;
-                                cleared_unused = true;
-                            } else {
-                                fs_valid = false;
                             }
+                            was_changed = true;
+                            entry_cleared = true;
+                        } else {
+                            fs_valid = false;
                         }
+                    }
 
-                        if !cleared_unused {
-                            // check_filetype applies to ALL entries including '.' and '..' (pass2.c:1619)
+                    if !entry_cleared {
+                        if !is_synth {
                             if has_ft {
                                 let expected_ft = if is_dir_inode.contains(&rec_ino) {
                                     EXT2_FT_DIR
@@ -19579,6 +20795,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                         );
                                         if ans && !prompt.opt_no {
                                             blk_buf[off + 7] = expected_ft;
+                                            ftype = expected_ft;
                                             dirty_blk = true;
                                             was_changed = true;
                                         }
@@ -19598,6 +20815,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                             &mut problems_fixed,
                                         );
                                         blk_buf[off + 7] = expected_ft;
+                                        ftype = expected_ft;
                                         dirty_blk = true;
                                         was_changed = true;
                                     }
@@ -19620,57 +20838,244 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                 );
                                 if ans && !prompt.opt_no {
                                     blk_buf[off + 7] = 0;
+                                    ftype = 0;
                                     dirty_blk = true;
                                     was_changed = true;
                                 }
                             }
-                            if dot_state > 1 && is_dir_inode.contains(&rec_ino) {
-                                dir_parent.entry(rec_ino).or_insert(dir_ino);
+                        }
+
+                        if dir_policy != EncPolicy::None {
+                            if dot_state > 1 {
+                                if name_len < 16 {
+                                    let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                    let ans = prompt.fix_problem(
+                                        fs.sys,
+                                        &mut log,
+                                        &format!(
+                                            "Encrypted entry '{safe_name}' in {dir_p} ({dir_ino}) is too short.\n"
+                                        ),
+                                        Some(PromptKind::Clear),
+                                        false,
+                                        false,
+                                        false,
+                                        None,
+                                        &mut fs_valid,
+                                        &mut problems_fixed,
+                                    );
+                                    if ans && !prompt.opt_no {
+                                        if !is_synth {
+                                            w32(&mut blk_buf, off, 0);
+                                            dirty_blk = true;
+                                        }
+                                        was_changed = true;
+                                        entry_cleared = true;
+                                    } else {
+                                        fs_valid = false;
+                                    }
+                                }
+                                if !entry_cleared {
+                                    let file_policy = inode_enc_policy
+                                        .get(&rec_ino)
+                                        .copied()
+                                        .unwrap_or(EncPolicy::None);
+                                    if file_policy != dir_policy {
+                                        if file_policy == EncPolicy::None {
+                                            let needs_enc = if ftype != 0 {
+                                                matches!(
+                                                    ftype,
+                                                    EXT2_FT_REG_FILE | EXT2_FT_DIR | EXT2_FT_SYMLINK
+                                                )
+                                            } else {
+                                                is_reg_inode.contains(&rec_ino)
+                                                    || is_dir_inode.contains(&rec_ino)
+                                                    || fs
+                                                        .read_inode(rec_ino)
+                                                        .map(|iv| iv.is_symlink())
+                                                        .unwrap_or(false)
+                                            };
+                                            if needs_enc {
+                                                let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                                let ans = prompt.fix_problem(
+                                                    fs.sys,
+                                                    &mut log,
+                                                    &format!(
+                                                        "Encrypted entry '{safe_name}' in {dir_p} ({dir_ino}) references unencrypted inode {rec_ino}.\n"
+                                                    ),
+                                                    Some(PromptKind::Clear),
+                                                    false,
+                                                    false,
+                                                    false,
+                                                    None,
+                                                    &mut fs_valid,
+                                                    &mut problems_fixed,
+                                                );
+                                                if ans && !prompt.opt_no {
+                                                    if !is_synth {
+                                                        w32(&mut blk_buf, off, 0);
+                                                        dirty_blk = true;
+                                                    }
+                                                    was_changed = true;
+                                                    entry_cleared = true;
+                                                } else {
+                                                    fs_valid = false;
+                                                }
+                                            }
+                                        } else {
+                                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                            let ans = prompt.fix_problem(
+                                                fs.sys,
+                                                &mut log,
+                                                &format!(
+                                                    "Encrypted entry '{safe_name}' in {dir_p} ({dir_ino}) references inode {rec_ino}, which has a different encryption policy.\n"
+                                                ),
+                                                Some(PromptKind::Clear),
+                                                false,
+                                                false,
+                                                false,
+                                                None,
+                                                &mut fs_valid,
+                                                &mut problems_fixed,
+                                            );
+                                            if ans && !prompt.opt_no {
+                                                if !is_synth {
+                                                    w32(&mut blk_buf, off, 0);
+                                                    dirty_blk = true;
+                                                }
+                                                was_changed = true;
+                                                entry_cleared = true;
+                                            } else {
+                                                fs_valid = false;
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                        } else if !is_synth && name_copy.iter().any(|&b| b == b'/' || b == 0) {
+                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                            let ans = prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Entry '{safe_name}' in {dir_p} ({dir_ino}) has illegal characters in its name.\n"
+                                ),
+                                Some(PromptKind::Fix),
+                                false,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            );
+                            if ans && !prompt.opt_no {
+                                for i in 0..name_len {
+                                    if blk_buf[off + 8 + i] == b'/' || blk_buf[off + 8 + i] == 0 {
+                                        blk_buf[off + 8 + i] = b'.';
+                                    }
+                                }
+                                dirty_blk = true;
+                                was_changed = true;
+                            }
+                        }
+
+                        if !entry_cleared && dot_state > 1 && is_dir_inode.contains(&rec_ino) {
+                            if let Some(&subdir_parent) = dir_parent.get(&rec_ino) {
+                                let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                let target_p = e2fsck_pathname(fs, subdir_parent, rec_ino);
+                                let ans = prompt.fix_problem(
+                                    fs.sys,
+                                    &mut log,
+                                    &format!(
+                                        "Entry '{safe_name}' in {dir_p} ({dir_ino}) is a link to directory {target_p} ({rec_ino}).\n"
+                                    ),
+                                    Some(PromptKind::Clear),
+                                    false,
+                                    false,
+                                    false,
+                                    None,
+                                    &mut fs_valid,
+                                    &mut problems_fixed,
+                                );
+                                if ans && !prompt.opt_no {
+                                    if !is_synth {
+                                        w32(&mut blk_buf, off, 0);
+                                        dirty_blk = true;
+                                    }
+                                    was_changed = true;
+                                    entry_cleared = true;
+                                }
+                            } else {
+                                dir_parent.insert(rec_ino, dir_ino);
+                            }
+                        }
+
+                        if !entry_cleared {
                             let e = actual_links.entry(rec_ino).or_insert(0);
                             *e = e.saturating_add(1);
                         }
                     }
                 }
+            }
+
+            if !is_synth {
+                let cur_rlen = r16(&blk_buf, off + 4) as usize;
+                last_valid_off = Some(off);
+                last_valid_rec = cur_rlen;
                 prev_off = Some(off);
-                off += rec_len;
-                dot_state += 1;
-                if prompt.preen_halted {
-                    return Ok(finish_preen_halt(fs, log));
+                off += cur_rlen;
+            } else if dot_state == 1 {
+                off = 4;
+                prev_off = None;
+            }
+            dot_state += 1;
+            if prompt.preen_halted {
+                return Ok(finish_preen_halt(fs, log));
+            }
+        }
+
+        if !aborted_blk && off != max_block_size {
+            if let Some(loff) = last_valid_off {
+                let orig_rec = last_valid_rec;
+                let fixed_rec = if salvaged_end {
+                    orig_rec + off - max_block_size
+                } else {
+                    orig_rec + max_block_size - off
+                };
+                let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                let lname_len = blk_buf[loff + 6] as usize;
+                let lname = safe_str(&blk_buf[loff + 8..(loff + 8 + lname_len).min(bsize)]);
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!(
+                        "Entry '{lname}' in {dir_p} ({dir_ino}) has rec_len of {orig_rec}, should be {fixed_rec}.\n"
+                    ),
+                    Some(PromptKind::Fix),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                if ans && !prompt.opt_no {
+                    w16(&mut blk_buf, loff + 4, fixed_rec as u16);
+                    dirty_blk = true;
+                    was_changed = true;
                 }
             }
-            if !aborted_blk && off != max_block_size {
-                if let Some(loff) = last_valid_off {
-                    let orig_rec = last_valid_rec;
-                    let fixed_rec = if salvaged_end {
-                        orig_rec + off - max_block_size
-                    } else {
-                        orig_rec + max_block_size - off
-                    };
-                    let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                    let lname_len = blk_buf[loff + 6] as usize;
-                    let lname = safe_str(&blk_buf[loff + 8..(loff + 8 + lname_len).min(bsize)]);
-                    let ans = prompt.fix_problem(
-                        fs.sys,
-                        &mut log,
-                        &format!(
-                            "Entry '{lname}' in {dir_p} ({dir_ino}) has rec_len of {orig_rec}, should be {fixed_rec}.\n"
-                        ),
-                        Some(PromptKind::Fix),
-                        false,
-                        false,
-                        false,
-                        None,
-                        &mut fs_valid,
-                        &mut problems_fixed,
-                    );
-                    if ans && !prompt.opt_no {
-                        w16(&mut blk_buf, loff + 4, fixed_rec as u16);
-                        dirty_blk = true;
-                        was_changed = true;
-                    }
+        }
+        if inline_size > 0 {
+            if dirty_blk && !prompt.opt_no {
+                if lblk > 0 {
+                    full_ibuf[60..60 + max_block_size].copy_from_slice(&blk_buf[..max_block_size]);
+                } else {
+                    full_ibuf[..60].copy_from_slice(&blk_buf[..60]);
                 }
+                let _ = inline_data_set_buf(fs, dir_ino, &full_ibuf[..inline_size.min(bsize)]);
+                was_changed = true;
             }
+        } else {
             if !aborted_blk && !dirty_blk && failed_csum {
                 let ans = prompt.fix_problem(
                     fs.sys,
@@ -19722,12 +21127,9 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     fs.write_block(pblk, &blk_buf)?;
                 }
             }
-            if prompt.preen_halted {
-                return Ok(finish_preen_halt(fs, log));
-            }
-            if aborted_blk {
-                continue 'dir_blks;
-            }
+        }
+        if prompt.preen_halted {
+            return Ok(finish_preen_halt(fs, log));
         }
     }
     if prompt.preen_halted {
@@ -19744,6 +21146,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     if opts.verbose {
         prompt.emit(fs.sys, &mut log, b"Pass 3: Checking directory connectivity\n");
     }
+    let mut cached_lpf_ino: Option<u32> = None;
+    let mut bad_lost_and_found = false;
+    let mut pass3_restart = false;
+
     if !active_inodes.contains(&EXT2_ROOT_INO) {
         let ans = prompt.fix_problem(
             fs.sys,
@@ -19803,17 +21209,158 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         clear_seen_blk(&mut seen_blocks, fs, g, c);
     }
 
+    let adjust_link_count = |fs: &mut Ext2Fs<'_>,
+                             actual_links: &mut BTreeMap<u32, u32>,
+                             ino: u32,
+                             delta: i32|
+     -> bool {
+        if ino == 0 {
+            return true;
+        }
+        if (ino as usize) > inodes_count {
+            return false;
+        }
+        let Ok(mut iv) = fs.read_inode(ino) else {
+            return false;
+        };
+        if delta > 0 {
+            let e = actual_links.entry(ino).or_insert(0);
+            *e = e.saturating_add(1);
+            if iv.links_count != u16::MAX {
+                iv.links_count = iv.links_count.saturating_add(1);
+                let _ = fs.write_inode(ino, &iv);
+            }
+        } else if delta < 0 {
+            if let Some(e) = actual_links.get_mut(&ino) {
+                *e = e.saturating_sub(1);
+            }
+            if iv.links_count > 0 {
+                iv.links_count = iv.links_count.saturating_sub(1);
+                let _ = fs.write_inode(ino, &iv);
+            }
+        }
+        true
+    };
+
+    let fsck_expand_dir =
+        |fs: &mut Ext2Fs<'_>, seen_blocks: &mut [Option<Vec<u8>>], dir_ino: u32| -> Result<(), i32> {
+            let mut dir_iv = fs.read_inode(dir_ino)?;
+            if !dir_iv.is_dir() {
+                return Err(20);
+            }
+            let nblks = (dir_iv.size as usize).div_ceil(bsize);
+            let last_blk = if nblks > 0 {
+                fs.inode_bmap(&dir_iv, (nblks - 1) as u64).unwrap_or(fdb)
+            } else {
+                fdb
+            };
+            let alloc_blk_stats = |fs: &mut Ext2Fs<'_>,
+                                   seen_blocks: &mut [Option<Vec<u8>>],
+                                   goal: u64|
+             -> Result<u64, i32> {
+                let b = alloc_from_seen(seen_blocks, fs, goal).ok_or(28)?;
+                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, b);
+                let _ = fs.set_block_bitmap_only(b, true);
+                if let Some(bg) = fs.group_of_block(b) {
+                    fs.groups[bg].free_blocks_count =
+                        fs.groups[bg].free_blocks_count.saturating_sub(1);
+                    fs.groups[bg].flags &= !BG_BLOCK_UNINIT;
+                }
+                let sb_fb = fs.sb.free_blocks_count().saturating_sub(cr);
+                fs.sb.set_free_blocks_count(sb_fb);
+                fs.dirty_gdt = true;
+                fs.dirty_sb = true;
+                Ok(b)
+            };
+
+            let (new_blk, new_clusters): (u64, u64) = if nblks > 0
+                && cr > 1
+                && last_blk >= fdb
+                && ((last_blk - fdb) >> cr_bits) == ((last_blk + 1 - fdb) >> cr_bits)
+            {
+                let b = last_blk + 1;
+                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, b);
+                let _ = fs.set_block_bitmap_only(b, true);
+                (b, 0)
+            } else {
+                let goal = fdb + (((last_blk.saturating_sub(fdb)) >> cr_bits) << cr_bits);
+                (alloc_blk_stats(fs, seen_blocks, goal)?, 1)
+            };
+
+            let usable = if has_mcsum { bsize - 12 } else { bsize };
+            let mut nb = vec![0u8; bsize];
+            w16(&mut nb, 4, usable as u16);
+            if has_mcsum && bsize >= 12 {
+                w32(&mut nb, usable, 0);
+                w16(&mut nb, usable + 4, 12);
+                w16(&mut nb, usable + 6, 0xDE00);
+                fs.update_dir_block_csum(&mut nb, dir_ino, dir_iv.generation);
+            }
+            fs.write_block(new_blk, &nb)?;
+
+            let lblk = nblks as u64;
+            if dir_iv.uses_extents() {
+                let added = fs.extent_insert(dir_ino, &mut dir_iv, lblk as u32, new_blk)?;
+                if added > 0 {
+                    if let Ok((_, metas)) = fs.collect_inode_blocks(&dir_iv) {
+                        for m in metas {
+                            if m >= fdb && m < blocks_count {
+                                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, m);
+                            }
+                        }
+                    }
+                }
+                dir_iv.blocks_512 += (new_clusters + added) * cr * spb;
+            } else if lblk < 12 {
+                dir_iv.block[lblk as usize] = new_blk as u32;
+                dir_iv.blocks_512 += new_clusters * cr * spb;
+            } else {
+                let ptrs = (bsize / 4) as u64;
+                let rel = lblk - 12;
+                let zero_buf = vec![0u8; bsize];
+                let goal_ind = fdb + (((new_blk.saturating_sub(fdb)) >> cr_bits) << cr_bits);
+                if rel < ptrs {
+                    if dir_iv.block[12] == 0 {
+                        let ind = alloc_blk_stats(fs, seen_blocks, goal_ind)?;
+                        fs.write_block(ind, &zero_buf)?;
+                        dir_iv.block[12] = ind as u32;
+                        dir_iv.blocks_512 += cr * spb;
+                    }
+                    let ind = dir_iv.block[12] as u64;
+                    let mut ibuf = vec![0u8; bsize];
+                    fs.read_block(ind, &mut ibuf)?;
+                    w32(&mut ibuf, rel as usize * 4, new_blk as u32);
+                    fs.write_block(ind, &ibuf)?;
+                    dir_iv.blocks_512 += new_clusters * cr * spb;
+                } else {
+                    fs.inode_map_block(dir_ino, &mut dir_iv, lblk, new_blk)?;
+                    if let Ok((_, metas)) = fs.collect_inode_blocks(&dir_iv) {
+                        for m in metas {
+                            if m >= fdb && m < blocks_count {
+                                mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, m);
+                            }
+                        }
+                    }
+                }
+            }
+            dir_iv.size = ((nblks + 1) * bsize) as u64;
+            fs.write_inode(dir_ino, &dir_iv)?;
+            Ok(())
+        };
+
     let ensure_lost_and_found =
         |fs: &mut Ext2Fs<'_>,
          prompt: &mut FsckPrompt,
          seen_inodes: &mut [Option<Vec<u8>>],
          seen_blocks: &mut [Option<Vec<u8>>],
          pass1_lnf_repair_blk: &mut Option<u64>,
+         cached_lpf_ino: &mut Option<u32>,
+         pass3_restart: &mut bool,
          active_inodes: &mut BTreeSet<u32>,
          active_ino_list: &mut Vec<u32>,
          is_dir_inode: &mut BTreeSet<u32>,
          grp_used_dirs: &mut [u32],
-         actual_links: &mut BTreeMap<u32, u16>,
+         actual_links: &mut BTreeMap<u32, u32>,
          dir_dotdot: &mut BTreeMap<u32, u32>,
          dir_parent: &mut BTreeMap<u32, u32>,
          dir_list_inos: &mut Vec<u32>,
@@ -19822,11 +21369,78 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
          problems_fixed: &mut bool,
          was_changed: &mut bool|
          -> Result<Option<u32>, i32> {
-            if let Ok(Some(e)) = fs.dir_lookup(EXT2_ROOT_INO, b"lost+found") {
-                return Ok(Some(e.inode));
+            if let Some(ino) = *cached_lpf_ino {
+                return Ok(Some(ino));
             }
             if !active_inodes.contains(&EXT2_ROOT_INO) {
                 return Ok(None);
+            }
+            if let Ok(Some(e)) = fs.dir_lookup(EXT2_ROOT_INO, b"lost+found") {
+                let iv = fs.read_inode(e.inode)?;
+                let do_unlink = if (iv.flags & EXT4_INLINE_DATA_FL) != 0 {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        "/lost+found has inline data\n",
+                        Some(PromptKind::Clear),
+                        false,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    if !ans || prompt.opt_no {
+                        return Ok(None);
+                    }
+                    true
+                } else if (iv.flags & EXT4_ENCRYPT_FL) != 0 {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        "/lost+found is encrypted\n",
+                        Some(PromptKind::Clear),
+                        false,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    if !ans || prompt.opt_no {
+                        return Ok(None);
+                    }
+                    true
+                } else if iv.is_dir() {
+                    *cached_lpf_ino = Some(e.inode);
+                    return Ok(Some(e.inode));
+                } else {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        &format!("/lost+found is not a directory (ino={})\n", e.inode),
+                        Some(PromptKind::Unlink),
+                        false,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    if !ans || prompt.opt_no {
+                        return Ok(None);
+                    }
+                    true
+                };
+                if do_unlink {
+                    let _ = fs.dir_remove_entry(EXT2_ROOT_INO, b"lost+found");
+                    dir_parent.remove(&e.inode);
+                    let _ = adjust_link_count(fs, actual_links, e.inode, -1);
+                    if iv.is_dir() {
+                        *pass3_restart = true;
+                    }
+                    *was_changed = true;
+                }
             }
             let ans = prompt.fix_problem(
                 fs.sys,
@@ -19843,10 +21457,39 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             if !ans || prompt.opt_no {
                 return Ok(None);
             }
-            let lblk = pass1_lnf_repair_blk
+            let Some(lblk) = pass1_lnf_repair_blk
                 .take()
                 .or_else(|| alloc_from_seen(seen_blocks, fs, fdb))
-                .ok_or(28)?;
+            else {
+                let use_root = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "Cannot allocate space for /lost+found.\nPlace lost files in root directory instead",
+                    Some(PromptKind::Null),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+                if use_root && !prompt.opt_no {
+                    let _ = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        "Insufficient space to recover lost files!\nMove data off the filesystem and re-run e2fsck.\n\n",
+                        None,
+                        true,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    *cached_lpf_ino = Some(EXT2_ROOT_INO);
+                }
+                return Ok(None);
+            };
             mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, lblk);
             let _ = fs.set_block_bitmap_only(lblk, true);
             if let Some(bg) = fs.group_of_block(lblk) {
@@ -19875,14 +21518,48 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 }
             }
             if chosen_ino == 0 {
-                return Err(28);
+                let use_root = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "Cannot allocate space for /lost+found.\nPlace lost files in root directory instead",
+                    Some(PromptKind::Null),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+                if use_root && !prompt.opt_no {
+                    let _ = prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        "Insufficient space to recover lost files!\nMove data off the filesystem and re-run e2fsck.\n\n",
+                        None,
+                        true,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    );
+                    *cached_lpf_ino = Some(EXT2_ROOT_INO);
+                }
+                fs.dirty_gdt = true;
+                fs.dirty_sb = true;
+                *was_changed = true;
+                return Ok(None);
             }
             let _ = fs.set_inode_bitmap_only(chosen_ino, true);
-            if let Some((lg, _)) = fs.group_of_inode(chosen_ino) {
+            if let Some((lg, roff)) = fs.group_of_inode(chosen_ino) {
                 fs.groups[lg].free_inodes_count =
                     fs.groups[lg].free_inodes_count.saturating_sub(1);
                 fs.groups[lg].used_dirs_count += 1;
                 fs.groups[lg].flags &= !BG_INODE_UNINIT;
+                let rem_unused = ipg.saturating_sub(roff + 1) as u32;
+                if fs.groups[lg].itable_unused > rem_unused {
+                    fs.groups[lg].itable_unused = rem_unused;
+                }
                 grp_used_dirs[lg] += 1;
             }
             let sb_fi = fs.sb.free_inodes_count().saturating_sub(1);
@@ -19905,7 +21582,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             let dir_data = fs.init_dir_block_data(chosen_ino, EXT2_ROOT_INO, 0);
             fs.write_block(lblk, &dir_data)?;
             let ft = if has_ft { EXT2_FT_DIR } else { 0 };
-            fs.dir_add_entry(EXT2_ROOT_INO, b"lost+found", chosen_ino, ft)?;
+            if !fs.dir_try_add_entry_no_expand(EXT2_ROOT_INO, b"lost+found", chosen_ino, ft)? {
+                fsck_expand_dir(fs, seen_blocks, EXT2_ROOT_INO)?;
+                let _ = fs.dir_try_add_entry_no_expand(EXT2_ROOT_INO, b"lost+found", chosen_ino, ft)?;
+            }
             if let Ok(mut root_iv) = fs.read_inode(EXT2_ROOT_INO) {
                 root_iv.links_count = root_iv.links_count.saturating_add(1);
                 let _ = fs.write_inode(EXT2_ROOT_INO, &root_iv);
@@ -19919,50 +21599,163 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             dir_dotdot.insert(chosen_ino, EXT2_ROOT_INO);
             dir_parent.insert(chosen_ino, EXT2_ROOT_INO);
             dir_list_inos.push(chosen_ino);
+            *cached_lpf_ino = Some(chosen_ino);
             *was_changed = true;
             Ok(Some(chosen_ino))
         };
 
-    let adjust_link_count = |fs: &mut Ext2Fs<'_>,
-                             active_inodes: &BTreeSet<u32>,
-                             actual_links: &mut BTreeMap<u32, u16>,
-                             ino: u32,
-                             delta: i32| {
-        if ino == 0 || (ino as usize) > inodes_count || !active_inodes.contains(&ino) {
-            return;
-        }
-        let Ok(mut iv) = fs.read_inode(ino) else {
-            return;
+    let reconnect_file =
+        |fs: &mut Ext2Fs<'_>,
+         prompt: &mut FsckPrompt,
+         seen_inodes: &mut [Option<Vec<u8>>],
+         seen_blocks: &mut [Option<Vec<u8>>],
+         pass1_lnf_repair_blk: &mut Option<u64>,
+         cached_lpf_ino: &mut Option<u32>,
+         bad_lost_and_found: &mut bool,
+         pass3_restart: &mut bool,
+         active_inodes: &mut BTreeSet<u32>,
+         active_ino_list: &mut Vec<u32>,
+         is_dir_inode: &mut BTreeSet<u32>,
+         grp_used_dirs: &mut [u32],
+         actual_links: &mut BTreeMap<u32, u32>,
+         dir_dotdot: &mut BTreeMap<u32, u32>,
+         dir_parent: &mut BTreeMap<u32, u32>,
+         dir_list_inos: &mut Vec<u32>,
+         log: &mut Vec<u8>,
+         fs_valid: &mut bool,
+         problems_fixed: &mut bool,
+         was_changed: &mut bool,
+         target_ino: u32,
+         ft: u8|
+         -> Result<bool, i32> {
+            if !*bad_lost_and_found && cached_lpf_ino.is_none() {
+                if ensure_lost_and_found(
+                    fs,
+                    prompt,
+                    seen_inodes,
+                    seen_blocks,
+                    pass1_lnf_repair_blk,
+                    cached_lpf_ino,
+                    pass3_restart,
+                    active_inodes,
+                    active_ino_list,
+                    is_dir_inode,
+                    grp_used_dirs,
+                    actual_links,
+                    dir_dotdot,
+                    dir_parent,
+                    dir_list_inos,
+                    log,
+                    fs_valid,
+                    problems_fixed,
+                    was_changed,
+                )?
+                .is_none()
+                    && cached_lpf_ino.is_none()
+                {
+                    *bad_lost_and_found = true;
+                }
+            }
+            if *bad_lost_and_found || cached_lpf_ino.is_none() {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "Bad or non-existent /lost+found.  Cannot reconnect.\n",
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+                return Ok(false);
+            }
+            let lpf_ino = cached_lpf_ino.unwrap();
+            let name = format!("#{target_ino}").into_bytes();
+            let added = match fs.dir_try_add_entry_no_expand(lpf_ino, &name, target_ino, ft) {
+                Ok(b) => b,
+                Err(_) => return Ok(false),
+            };
+            if !added {
+                let ans = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "No room in lost+found directory.  ",
+                    Some(PromptKind::Expand),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+                if !ans || prompt.opt_no {
+                    return Ok(false);
+                }
+                if fsck_expand_dir(fs, seen_blocks, lpf_ino).is_err() {
+                    return Ok(false);
+                }
+                if !matches!(
+                    fs.dir_try_add_entry_no_expand(lpf_ino, &name, target_ino, ft),
+                    Ok(true)
+                ) {
+                    return Ok(false);
+                }
+            }
+            let _ = adjust_link_count(fs, actual_links, target_ino, 1);
+            *was_changed = true;
+            Ok(true)
         };
-        if delta > 0 {
-            let e = actual_links.entry(ino).or_insert(0);
-            *e = e.saturating_add(1);
-            if iv.links_count != u16::MAX {
-                iv.links_count = iv.links_count.saturating_add(1);
-                let _ = fs.write_inode(ino, &iv);
-            }
-        } else if delta < 0 {
-            if let Some(e) = actual_links.get_mut(&ino) {
-                *e = e.saturating_sub(1);
-            }
-            if iv.links_count > 0 {
-                iv.links_count = iv.links_count.saturating_sub(1);
-                let _ = fs.write_inode(ino, &iv);
-            }
-        }
-    };
 
     let fix_dotdot_entry = |fs: &mut Ext2Fs<'_>,
-                            active_inodes: &BTreeSet<u32>,
-                            actual_links: &mut BTreeMap<u32, u16>,
+                            prompt: &mut FsckPrompt,
+                            log: &mut Vec<u8>,
+                            fs_valid: &mut bool,
+                            problems_fixed: &mut bool,
+                            actual_links: &mut BTreeMap<u32, u32>,
                             dir_dotdot: &mut BTreeMap<u32, u32>,
                             dir_ino: u32,
                             new_parent: u32| {
-        let Ok(dir_iv) = fs.read_inode(dir_ino) else {
+        let Ok(mut dir_iv) = fs.read_inode(dir_ino) else {
             return;
         };
         let target_ft = if has_ft { EXT2_FT_DIR } else { 0 };
         if (dir_iv.flags & EXT4_INLINE_DATA_FL) != 0 {
+            let mut ib = dir_iv.inline_bytes();
+            let old_rino = r32(&ib, 0);
+            if !adjust_link_count(fs, actual_links, old_rino, -1) {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "Error while adjusting inode count on inode 0\n",
+                    None,
+                    true,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+            }
+            if !adjust_link_count(fs, actual_links, new_parent, 1) {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    "Error while adjusting inode count on inode 0\n",
+                    None,
+                    true,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                );
+            }
+            w32(&mut ib, 0, new_parent);
+            dir_iv.set_inline_bytes(&ib);
+            let _ = fs.write_inode(dir_ino, &dir_iv);
+            dir_dotdot.insert(dir_ino, new_parent);
             return;
         }
         let nblks = (dir_iv.size as usize).div_ceil(bsize);
@@ -19983,8 +21776,34 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     break;
                 }
                 if nlen == 2 && off + 10 <= bsize && &blk[off + 8..off + 10] == b".." {
-                    adjust_link_count(fs, active_inodes, actual_links, rino, -1);
-                    adjust_link_count(fs, active_inodes, actual_links, new_parent, 1);
+                    if !adjust_link_count(fs, actual_links, rino, -1) {
+                        let _ = prompt.fix_problem(
+                            fs.sys,
+                            log,
+                            "Error while adjusting inode count on inode 0\n",
+                            None,
+                            true,
+                            false,
+                            false,
+                            None,
+                            fs_valid,
+                            problems_fixed,
+                        );
+                    }
+                    if !adjust_link_count(fs, actual_links, new_parent, 1) {
+                        let _ = prompt.fix_problem(
+                            fs.sys,
+                            log,
+                            "Error while adjusting inode count on inode 0\n",
+                            None,
+                            true,
+                            false,
+                            false,
+                            None,
+                            fs_valid,
+                            problems_fixed,
+                        );
+                    }
                     w32(&mut blk, off, new_parent);
                     blk[off + 7] = target_ft;
                     fs.update_dir_block_csum(&mut blk, dir_ino, dir_iv.generation);
@@ -20008,6 +21827,12 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     };
     let dir_snapshot = dir_list_inos.clone();
     for &dir_ino in &dir_snapshot {
+        if pass3_restart {
+            break;
+        }
+        if !is_dir_inode.contains(&dir_ino) {
+            continue;
+        }
         let mut cur = dir_ino;
         let mut visited_chain: BTreeSet<u32> = BTreeSet::new();
         loop {
@@ -20050,12 +21875,16 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     return Ok(finish_preen_halt(fs, log));
                 }
                 if ans && !prompt.opt_no {
-                    if let Some(lpf_ino) = ensure_lost_and_found(
+                    let ft = if has_ft { EXT2_FT_DIR } else { 0 };
+                    if reconnect_file(
                         fs,
                         &mut prompt,
                         &mut seen_inodes,
                         &mut seen_blocks,
                         &mut pass1_lnf_repair_blk,
+                        &mut cached_lpf_ino,
+                        &mut bad_lost_and_found,
+                        &mut pass3_restart,
                         &mut active_inodes,
                         &mut active_ino_list,
                         &mut is_dir_inode,
@@ -20068,20 +21897,22 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut fs_valid,
                         &mut problems_fixed,
                         &mut was_changed,
+                        cur,
+                        ft,
                     )? {
-                        let name = format!("#{cur}").into_bytes();
-                        let ft = if has_ft { EXT2_FT_DIR } else { 0 };
-                        let _ = fs.dir_add_entry(lpf_ino, &name, cur, ft);
-                        adjust_link_count(fs, &active_inodes, &mut actual_links, cur, 1);
+                        let new_parent_ino = cached_lpf_ino.unwrap_or(EXT2_ROOT_INO);
                         fix_dotdot_entry(
                             fs,
-                            &active_inodes,
+                            &mut prompt,
+                            &mut log,
+                            &mut fs_valid,
+                            &mut problems_fixed,
                             &mut actual_links,
                             &mut dir_dotdot,
                             cur,
-                            lpf_ino,
+                            new_parent_ino,
                         );
-                        dir_parent.insert(cur, lpf_ino);
+                        dir_parent.insert(cur, new_parent_ino);
                         was_changed = true;
                     } else {
                         fs_valid = false;
@@ -20095,7 +21926,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         let dotdot_ino = dir_dotdot.get(&dir_ino).copied().unwrap_or(0);
         if dotdot_ino != parent_ino {
             let dir_q = e2fsck_pathname(fs, parent_ino, dir_ino);
-            let dotdot_p = e2fsck_pathname(fs, 0, dotdot_ino);
+            let dotdot_p = e2fsck_pathname(fs, dotdot_ino, 0);
             let parent_q = e2fsck_pathname(fs, parent_ino, 0);
             let ans = prompt.fix_problem(
                 fs.sys,
@@ -20117,7 +21948,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             if ans && !prompt.opt_no {
                 fix_dotdot_entry(
                     fs,
-                    &active_inodes,
+                    &mut prompt,
+                    &mut log,
+                    &mut fs_valid,
+                    &mut problems_fixed,
                     &mut actual_links,
                     &mut dir_dotdot,
                     dir_ino,
@@ -20131,13 +21965,15 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         }
     }
 
-    if !prompt.opt_no && active_inodes.contains(&EXT2_ROOT_INO) {
+    if !pass3_restart && !prompt.opt_no && active_inodes.contains(&EXT2_ROOT_INO) {
         let _ = ensure_lost_and_found(
             fs,
             &mut prompt,
             &mut seen_inodes,
             &mut seen_blocks,
             &mut pass1_lnf_repair_blk,
+            &mut cached_lpf_ino,
+            &mut pass3_restart,
             &mut active_inodes,
             &mut active_ino_list,
             &mut is_dir_inode,
@@ -20153,17 +21989,31 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         );
     }
 
+    if let Some(lb) = pass1_lnf_repair_blk.take() {
+        let g = ((lb - fdb) / bpg) as usize;
+        let c = (((lb - fdb) % bpg) >> cr_bits) as usize;
+        clear_seen_blk(&mut seen_blocks, fs, g, c);
+    }
+
+    if pass3_restart && restart_count <= 2 {
+        fs.skip_gdt_csum_update = false;
+        let _ = fs.flush();
+        prompt.emit(fs.sys, &mut log, b"Restarting e2fsck from the beginning...\n");
+        continue 'restart_passes;
+    }
+
     // Pass 3A: Optimizing directories
     let mut rehash_dirs: Vec<u32> = Vec::new();
     if opts.optimize_dirs {
         rehash_dirs = dir_list_inos.clone();
     } else if !prompt.opt_no && fs.sb.has_compat(COMPAT_DIR_INDEX) {
-        let lpf_ino = fs
-            .dir_lookup(EXT2_ROOT_INO, b"lost+found")
-            .ok()
-            .flatten()
-            .map(|e| e.inode)
-            .unwrap_or(0);
+        let lpf_ino = cached_lpf_ino.unwrap_or_else(|| {
+            fs.dir_lookup(EXT2_ROOT_INO, b"lost+found")
+                .ok()
+                .flatten()
+                .map(|e| e.inode)
+                .unwrap_or(0)
+        });
         for &dir_ino in &dir_list_inos {
             if lpf_ino != 0 && dir_ino == lpf_ino {
                 continue;
@@ -20294,6 +22144,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     if opts.verbose {
         prompt.emit(fs.sys, &mut log, b"Pass 4: Checking reference counts\n");
     }
+    let mut dir_nlink_fs = fs.sb.has_ro_compat(RO_COMPAT_DIR_NLINK);
     let orphan_ino = fs.sb.orphan_file_inum();
     if active_inodes.contains(&EXT2_JOURNAL_INO) && !actual_links.contains_key(&EXT2_JOURNAL_INO) {
         actual_links.insert(EXT2_JOURNAL_INO, 1);
@@ -20321,7 +22172,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         {
             continue;
         }
-        if !active_inodes.contains(&ino_u32) || bb_inodes.contains(&ino_u32) {
+        if !active_inodes.contains(&ino_u32)
+            || imagic_inodes.contains(&ino_u32)
+            || bb_inodes.contains(&ino_u32)
+        {
             continue;
         }
         prompt.cur_ino = ino_u32;
@@ -20406,12 +22260,17 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 return Ok(finish_preen_halt(fs, log));
             }
             if ans && !prompt.opt_no {
-                if let Some(lpf_ino) = ensure_lost_and_found(
+                let target = fs.read_inode(ino_u32)?;
+                let ft = if has_ft { target.dir_file_type() } else { 0 };
+                if reconnect_file(
                     fs,
                     &mut prompt,
                     &mut seen_inodes,
                     &mut seen_blocks,
                     &mut pass1_lnf_repair_blk,
+                    &mut cached_lpf_ino,
+                    &mut bad_lost_and_found,
+                    &mut pass3_restart,
                     &mut active_inodes,
                     &mut active_ino_list,
                     &mut is_dir_inode,
@@ -20424,13 +22283,9 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut fs_valid,
                     &mut problems_fixed,
                     &mut was_changed,
+                    ino_u32,
+                    ft,
                 )? {
-                    let target = fs.read_inode(ino_u32)?;
-                    let name = format!("#{ino_u32}").into_bytes();
-                    let ft = if has_ft { target.dir_file_type() } else { 0 };
-                    let _ = fs.dir_add_entry(lpf_ino, &name, ino_u32, ft);
-                    adjust_link_count(fs, &active_inodes, &mut actual_links, ino_u32, 1);
-                    was_changed = true;
                     expected_links = *actual_links.get(&ino_u32).unwrap_or(&0);
                 } else {
                     fs_valid = false;
@@ -20442,33 +22297,80 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
         }
         let mut inode = fs.read_inode(ino_u32)?;
-        if inode.links_count != expected_links {
-            let ans = prompt.fix_problem(
-                fs.sys,
-                &mut log,
-                &format!(
-                    "Inode {ino_u32} ref count is {}, should be {expected_links}.  ",
-                    inode.links_count
-                ),
-                Some(PromptKind::Fix),
-                true,
-                false,
-                false,
-                None,
-                &mut fs_valid,
-                &mut problems_fixed,
-            );
-            if ans && !prompt.opt_no {
-                inode.links_count = expected_links;
+        let is_dir_ino = is_dir_inode.contains(&ino_u32) || inode.is_dir();
+        if is_dir_ino && expected_links > EXT2_LINK_MAX as u32 {
+            if !dir_nlink_fs
+                && prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    "Directory exceeds max links, but no DIR_NLINK feature in superblock.\n",
+                    Some(PromptKind::Fix),
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                )
+            {
+                if !prompt.opt_no {
+                    let rc = fs.sb.feature_ro_compat() | RO_COMPAT_DIR_NLINK;
+                    fs.sb.set_feature_ro_compat(rc);
+                    fs.dirty_sb = true;
+                    was_changed = true;
+                    dir_nlink_fs = true;
+                }
+            }
+            expected_links = 1;
+        }
+        let expected_u16 = expected_links as u16;
+        if inode.links_count != expected_u16 {
+            let fix_nlink = if is_dir_ino
+                && expected_u16 > 1
+                && (inode.flags & EXT4_INDEX_FL) != 0
+                && inode.links_count == 1
+            {
+                if !prompt.opt_no {
+                    prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Directory inode {ino_u32} ref count set to overflow but could be exact value {expected_u16}.  "
+                        ),
+                        Some(PromptKind::Fix),
+                        true,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    )
+                } else {
+                    false
+                }
+            } else {
+                prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!(
+                        "Inode {ino_u32} ref count is {}, should be {expected_u16}.  ",
+                        inode.links_count
+                    ),
+                    Some(PromptKind::Fix),
+                    true,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                )
+            };
+            if fix_nlink && !prompt.opt_no {
+                inode.links_count = expected_u16;
                 fs.write_inode(ino_u32, &inode)?;
                 was_changed = true;
             }
         }
-    }
-    if let Some(lb) = pass1_lnf_repair_blk.take() {
-        let g = ((lb - fdb) / bpg) as usize;
-        let c = (((lb - fdb) % bpg) >> cr_bits) as usize;
-        clear_seen_blk(&mut seen_blocks, fs, g, c);
     }
 
     // Pass 5: Check group summary information
