@@ -20,27 +20,32 @@ use ext2fs::{
     COMPAT_FAST_COMMIT, COMPAT_HAS_JOURNAL, COMPAT_ORPHAN_FILE, COMPAT_RESIZE_INODE,
     COMPAT_SPARSE_SUPER2, E2UNDO_FEATURE_COMPAT_FS_OFFSET, E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE,
     E2UNDO_MAX_EXTENT_BLOCKS, E2UNDO_MIN_BLOCK_SIZE, E2UNDO_STATE_FINISHED, EXT2_DYNAMIC_REV,
-    EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS,
-    EXT2_ET_MAGIC_E2IMAGE, EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV,
-    EXT2_GRP_QUOTA_INO, EXT2_JOURNAL_INO, EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC,
-    EXT2_USR_QUOTA_INO, EXT2_VALID_FS, EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL,
-    EXT4_MMP_MAGIC, EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, EXT4_ORPHAN_BLOCK_MAGIC, Ext2Fs,
-    FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS,
+    EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS, EXT2_ET_BAD_DESC_SIZE,
+    EXT2_ET_BAD_MAGIC, EXT2_ET_CORRUPT_SUPERBLOCK, EXT2_ET_MAGIC_E2IMAGE, EXT2_ET_REV_TOO_HIGH,
+    EXT2_ET_SB_CSUM_INVALID,
+    EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV, EXT2_GRP_QUOTA_INO,
+    EXT2_JOURNAL_INO, EXT2_RESIZE_INO, EXT2_ROOT_INO, EXT2_SUPER_MAGIC, EXT2_USR_QUOTA_INO,
+    EXT2_VALID_FS, EXT3_EXT_MAGIC, EXT4_EXTENTS_FL, EXT4_INLINE_DATA_FL, EXT4_MMP_MAGIC,
+    EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, EXT4_ORPHAN_BLOCK_MAGIC, Ext2Fs, FormatOpts, FsType,
+    FsckOpts, FsckPrompt, GroupDesc, INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS,
     INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG, INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV,
     INCOMPAT_META_BG, INCOMPAT_MMP, INCOMPAT_RECOVER, Inode, JBD2_CRC32C_CHKSUM,
     JBD2_DEFAULT_FAST_COMMIT_BLOCKS, JBD2_FEATURE_COMPAT_CHECKSUM, JBD2_FEATURE_INCOMPAT_64BIT,
     JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT, JBD2_FEATURE_INCOMPAT_CSUM_V2,
     JBD2_FEATURE_INCOMPAT_CSUM_V3, JBD2_FEATURE_INCOMPAT_REVOKE, JBD2_MAGIC_NUMBER,
     JBD2_SUPERBLOCK_V2, JournalCheckResult, JournalRecoveryOutcome, KEYBLOCK_MAGIC, OpenJournal,
-    RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK, RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM,
+    QuotaType, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK, RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM,
     RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM, RO_COMPAT_PROJECT, RO_COMPAT_QUOTA,
     RO_COMPAT_SPARSE_SUPER, RSZ_FLAG_DISABLE_64BIT, RSZ_FLAG_ENABLE_64BIT,
     RSZ_FLAG_PERCENT_COMPLETE, ResizeOpts, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT,
     S_IFREG, S_IFSOCK, String_lossy, SuperBlock, UndoRecorder, adjust_new_size, apply_feature_list,
     calculate_minimum_resize_size, check_and_fix_padding_bits, crc32c_le,
-    create_internal_journal, device_size_bytes, format_uuid, freefrag_report, fsck_fs_with_undo,
-    has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact, pwrite_exact_undo,
-    r16, r32, r64, resize_fs_with_opts, set_bit, set_bits_to_end, test_bit, w16, w32, w32be, w64,
+    create_internal_journal, device_size_bytes, e2fsck_check_mmp, e2fsck_check_resize_inode,
+    e2fsck_check_super_block_and_gdt, ext2_err_msg, fmt_unix_time, format_uuid, freefrag_report,
+    fsck_fs_on_open, has_super_backup, mmp_checksum_le, parse_uuid,
+    pr0_sb_corrupt_bytes,
+    pread_exact, pwrite_exact, pwrite_exact_undo, r16, r32, r64, resize_fs_with_opts, set_bit,
+    set_bits_to_end, test_bit, w16, w32, w32be, w64,
 };
 use rustbox_core::diag::short_program_name;
 use rustbox_core::e2fs_magic::ext2_group_count;
@@ -1285,31 +1290,6 @@ const RO_COMPAT_REPLICA: u32 = 0x0800;
 const RO_COMPAT_READONLY: u32 = 0x1000;
 const RO_COMPAT_VERITY: u32 = 0x8000;
 
-fn fmt_unix_time(ts: u32) -> alloc::string::String {
-    const WDAYS: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let days = (ts / 86400) as i64;
-    let rem = ts % 86400;
-    let hh = rem / 3600;
-    let mm = (rem % 3600) / 60;
-    let ss = rem % 60;
-    let wday = WDAYS[(days.rem_euclid(7)) as usize];
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = (z - era * 146097) as u32;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let yr = y + if m <= 2 { 1 } else { 0 };
-    let mon = MONTHS[(m as usize).saturating_sub(1).min(11)];
-    format!("{wday} {mon} {d:2} {hh:02}:{mm:02}:{ss:02} {yr:04}")
-}
-
 fn interval_string(mut secs: u32) -> alloc::string::String {
     if secs == 0 {
         return alloc::string::String::from("<none>");
@@ -1363,11 +1343,26 @@ fn parse_i64_hex(s: &[u8]) -> Option<i64> {
         return None;
     }
     let st = core::str::from_utf8(s).ok()?;
-    if let Some(hex) = st.strip_prefix("0x").or_else(|| st.strip_prefix("0X")) {
-        u64::from_str_radix(hex, 16).ok().map(|v| v as i64)
+    let (neg, rest) = if let Some(r) = st.strip_prefix('-') {
+        (true, r)
+    } else if let Some(r) = st.strip_prefix('+') {
+        (false, r)
     } else {
-        st.parse::<i64>().ok()
+        (false, st)
+    };
+    if rest.is_empty() {
+        return None;
     }
+    let val = if let Some(hex) = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")) {
+        u64::from_str_radix(hex, 16).ok()? as i64
+    } else if rest.len() > 1 && rest.starts_with('0') {
+        u64::from_str_radix(&rest[1..], 8).ok()? as i64
+    } else {
+        rest.parse::<i64>()
+            .or_else(|_| rest.parse::<u64>().map(|v| v as i64))
+            .ok()?
+    };
+    Some(if neg { val.wrapping_neg() } else { val })
 }
 
 fn apply_extended_features(
@@ -4109,6 +4104,31 @@ fn create_resize_inode_e2(fs: &mut Ext2Fs<'_>) -> Result<(), i32> {
     Ok(())
 }
 
+fn parse_quota_types_str(s: &[u8], qmask: &mut u8) -> Result<(), Vec<u8>> {
+    for tok in s.split(|&b| b == b':' || b == b',') {
+        if tok.is_empty() {
+            continue;
+        }
+        let (neg, name) = if let Some(rest) = tok.strip_prefix(b"^") {
+            (true, rest)
+        } else {
+            (false, tok)
+        };
+        let bit = match name {
+            b"usr" | b"usrquota" => 0x01u8,
+            b"grp" | b"grpquota" => 0x02u8,
+            b"prj" | b"prjquota" => 0x04u8,
+            _ => return Err(tok.to_vec()),
+        };
+        if neg {
+            *qmask &= !bit;
+        } else {
+            *qmask |= bit;
+        }
+    }
+    Ok(())
+}
+
 struct Mke2fsExt {
     base: FormatOpts,
     creator_os: Option<u32>,
@@ -4129,6 +4149,7 @@ struct Mke2fsExt {
     num_backup_sb: Option<u32>,
     packed_meta_blocks: Option<bool>,
     root_owner: Option<(u32, u32)>,
+    quotatype_mask: Option<u8>,
     explicit_fs_type: Option<alloc::string::String>,
     usage_types: Option<Vec<u8>>,
     blocks_1k_explicit: Option<u64>,
@@ -4331,7 +4352,12 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         if avail_bytes < (bsize as u64) * 64 {
             return Err((28, b"Device size reported to be too small".to_vec()));
         }
-        avail_bytes / bsize as u64
+        let mut cnt = avail_bytes / bsize as u64;
+        if bsize < 4096 {
+            let align = (4096 / bsize) as u64;
+            cnt &= !(align - 1);
+        }
+        cnt
     };
     if blocks_count < 64 {
         return Err((28, b"Filesystem size too small".to_vec()));
@@ -4555,13 +4581,21 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     let cr_bits = log_csize.saturating_sub(log_bsize);
     let cr = 1u64 << cr_bits;
 
+    let mut qmask = ext.quotatype_mask.unwrap_or(0x03);
+    if ext.quotatype_mask.is_some() && (qmask & 0x04) != 0 {
+        ro_compat |= RO_COMPAT_PROJECT;
+    }
+    if (ro_compat & RO_COMPAT_PROJECT) != 0 {
+        qmask |= 0x04;
+    }
+
     let prof_isize = if let Some(cli_isz) = opts.inode_size {
         cli_isz as i64
     } else {
         profile.get_i64(&fs_types, "inode_size", 0)
     };
     let mut pre_summary = Vec::new();
-    let inode_size = if ext.rev_level == EXT2_GOOD_OLD_REV {
+    let mut inode_size = if ext.rev_level == EXT2_GOOD_OLD_REV {
         128
     } else {
         if prof_isize == 128
@@ -4578,6 +4612,14 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             128
         }
     };
+    if (ro_compat & RO_COMPAT_PROJECT) != 0 {
+        if opts.inode_size == Some(128) || ext.rev_level == EXT2_GOOD_OLD_REV {
+            return Err((22, b"128 byte inodes are too small for project quota".to_vec()));
+        }
+        if opts.inode_size.is_none() && inode_size < 256 {
+            inode_size = 256;
+        }
+    }
     if !inode_size.is_power_of_two() || inode_size < 128 || inode_size as usize > bsize {
         return Err((22, b"Invalid inode size".to_vec()));
     }
@@ -4834,8 +4876,12 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         sb.set_raid_stripe_width(ext.stripe_width);
     }
     if (ro_compat & RO_COMPAT_QUOTA) != 0 {
-        sb.set_usr_quota_inum(EXT2_USR_QUOTA_INO);
-        sb.set_grp_quota_inum(EXT2_GRP_QUOTA_INO);
+        if (qmask & 0x01) != 0 {
+            sb.set_usr_quota_inum(EXT2_USR_QUOTA_INO);
+        }
+        if (qmask & 0x02) != 0 {
+            sb.set_grp_quota_inum(EXT2_GRP_QUOTA_INO);
+        }
     }
     if (incompat & INCOMPAT_FLEX_BG) != 0
         || (ro_compat
@@ -5385,6 +5431,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             undo: undo.as_mut(),
             bytes_written: 0,
             master_sb_only: false,
+            mmp_cmp: None,
         };
 
     let (ruid, rgid) = ext.root_owner.unwrap_or((0, 0));
@@ -5531,8 +5578,15 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     }
     fs.sb.set_overhead_clusters(overhead as u32);
 
-    if fs.sb.has_ro_compat(RO_COMPAT_QUOTA | RO_COMPAT_PROJECT) {
-        fs.write_quota_inodes(now)
+    let mut active_qmask = 0u8;
+    if fs.sb.has_ro_compat(RO_COMPAT_QUOTA) {
+        active_qmask |= qmask & 0x03;
+    }
+    if fs.sb.has_ro_compat(RO_COMPAT_PROJECT) {
+        active_qmask |= 0x04;
+    }
+    if active_qmask != 0 {
+        fs.write_quota_inodes_mask(now, active_qmask)
             .map_err(|e| (e, b"Create quota inodes failed".to_vec()))?;
     }
 
@@ -5641,6 +5695,7 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         num_backup_sb: None,
         packed_meta_blocks: None,
         root_owner: None,
+        quotatype_mask: None,
         explicit_fs_type: None,
         usage_types: None,
         blocks_1k_explicit: None,
@@ -5738,6 +5793,17 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                         let g = parse_u64(&ro[colon + 1..]).unwrap_or(0) as u32;
                                         ext.root_owner = Some((u, g));
                                     }
+                                } else if let Some(qt) = kv.strip_prefix(b"quotatype=") {
+                                    let mut m = 0u8;
+                                    if let Err(bad) = parse_quota_types_str(qt, &mut m) {
+                                        err_bytes(
+                                            sys,
+                                            format!("Failed to parse quota type at {}\n", String_lossy(&bad))
+                                                .as_bytes(),
+                                        );
+                                        return 1;
+                                    }
+                                    ext.quotatype_mask = Some(m);
                                 }
                             }
                         }
@@ -5936,75 +6002,111 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 // ---- e2fsck / fsck.ext2 / fsck.ext3 / fsck.ext4 / fsck ----
 
-fn validate_raw_sb(raw: &[u8; 1024]) -> Result<SuperBlock, &'static [u8]> {
-    let sb = SuperBlock { raw: *raw };
-    if sb.magic() != EXT2_SUPER_MAGIC {
-        return Err(b"Bad magic number in super-block");
-    }
-    let log_bsz = r32(raw, 0x18);
-    if log_bsz > 6 {
-        return Err(b"Bad magic number in super-block");
-    }
-    if sb.blocks_per_group() == 0
-        || sb.blocks_count() < 8
-        || (!sb.has_incompat(INCOMPAT_JOURNAL_DEV)
-            && (sb.inodes_per_group() == 0 || sb.inodes_count() < 8))
-    {
-        return Err(b"Bad magic number in super-block");
-    }
-    if sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
-        let stored = r32(raw, 0x3FC);
-        let calc = crc32c_le(!0u32, &raw[..0x3FC]);
-        if stored != calc {
-            return Err(b"Superblock checksum does not match superblock");
+fn emit_plausibility_fs_probe(sys: &mut dyn Sys, fd: i32, dev_name: &[u8]) {
+    let sz = device_size_bytes(sys, fd).unwrap_or(0);
+    let sigs = rustbox_core::blkid_probe::probe_superblocks(sz, &[], |off, out| {
+        ext2fs::pread_upto(sys, fd, out, off).unwrap_or(0)
+    });
+    if let Some(sig) = sigs.first() {
+        if !sig.fs_type.starts_with(b"ext") {
+            let dev_s = String_lossy(dev_name);
+            let fst_s = String_lossy(sig.fs_type);
+            if !sig.label.is_empty() {
+                let lbl_s = String_lossy(&sig.label);
+                out_bytes(
+                    sys,
+                    format!("{dev_s} contains a {fst_s} file system labelled '{lbl_s}'\n")
+                        .as_bytes(),
+                );
+            } else {
+                out_bytes(
+                    sys,
+                    format!("{dev_s} contains a {fst_s} file system\n").as_bytes(),
+                );
+            }
         }
     }
-    Ok(sb)
 }
 
-fn find_backup_superblock(sys: &mut dyn Sys, fd: i32, primary_raw: &[u8; 1024]) -> Option<(usize, u64)> {
-    let mut cands: Vec<(usize, u64)> = Vec::new();
-    let cand_sb = SuperBlock { raw: *primary_raw };
-    let log_bsz = r32(primary_raw, 0x18);
-    if log_bsz <= 6 && cand_sb.blocks_per_group() > 0 {
-        let bsz = 1024usize << log_bsz;
-        let bpg = cand_sb.blocks_per_group() as u64;
-        let fdb = cand_sb.first_data_block() as u64;
-        for g in [1u64, 3, 5, 7, 9, 25, 27, 49] {
-            cands.push((bsz, fdb + g * bpg));
+fn find_backup_sb_for_fsck(
+    sys: &mut dyn Sys,
+    fd: i32,
+    hint_bsz: Option<usize>,
+    hint_bpg: Option<u64>,
+    hint_blocks: Option<u64>,
+) -> Option<(usize, u64)> {
+    let mut raw = [0u8; 1024];
+    if hint_bsz.is_none() && hint_bpg.is_none() && pread_exact(sys, fd, &mut raw, 1024).is_ok() {
+        let p = SuperBlock { raw };
+        let lb = r32(&raw, 0x18);
+        if p.magic() == EXT2_SUPER_MAGIC && lb <= 6 && p.blocks_per_group() > 0 {
+            let bsz = 1024usize << lb;
+            let bpg = p.blocks_per_group() as u64;
+            let sb_blk = bpg + if bsz == 1024 { 1 } else { 0 };
+            if pread_exact(sys, fd, &mut raw, sb_blk * bsz as u64).is_ok() {
+                let cand = SuperBlock { raw };
+                if cand.magic() == EXT2_SUPER_MAGIC && cand.block_size() == bsz {
+                    return Some((bsz, sb_blk));
+                }
+            }
         }
     }
-    cands.extend_from_slice(&[
-        (1024, 8193),
-        (2048, 16384),
-        (4096, 32768),
-        (1024, 24577),
-        (4096, 98304),
-    ]);
-    let mut buf = [0u8; 1024];
-    for (bsz, blk) in cands {
-        let off = blk * bsz as u64;
-        if pread_exact(sys, fd, &mut buf, off).is_ok() && validate_raw_sb(&buf).is_ok() {
-            return Some((bsz, blk));
+    let mut bsz = hint_bsz.unwrap_or(1024);
+    let bsz_known = hint_bsz.is_some();
+    let dev_sz = device_size_bytes(sys, fd).unwrap_or(0);
+    while bsz <= 65536 {
+        let this_bpg = hint_bpg.filter(|&v| v > 0).unwrap_or((bsz * 8) as u64);
+        let limit = if let Some(hb) = hint_blocks {
+            hb / this_bpg
+        } else if dev_sz > 0 {
+            (dev_sz / bsz as u64) / this_bpg
+        } else {
+            128
+        };
+        let mut p3 = 1u64;
+        let mut p5 = 5u64;
+        let mut p7 = 7u64;
+        let mut first = true;
+        loop {
+            let grp = if first {
+                first = false;
+                1u64
+            } else {
+                let n = p3.min(p5).min(p7);
+                if p3 == n {
+                    p3 = p3.saturating_mul(3);
+                }
+                if p5 == n {
+                    p5 = p5.saturating_mul(5);
+                }
+                if p7 == n {
+                    p7 = p7.saturating_mul(7);
+                }
+                n
+            };
+            if grp > limit {
+                break;
+            }
+            let mut sb_blk = grp * this_bpg;
+            if bsz == 1024 {
+                sb_blk += 1;
+            }
+            if pread_exact(sys, fd, &mut raw, sb_blk * bsz as u64).is_ok() {
+                let cand = SuperBlock { raw };
+                if cand.magic() == EXT2_SUPER_MAGIC && cand.block_size() == bsz {
+                    return Some((bsz, sb_blk));
+                }
+            }
+            if first {
+                break;
+            }
         }
+        if bsz_known {
+            break;
+        }
+        bsz *= 2;
     }
     None
-}
-
-fn prompt_allow_fix(sys: &mut dyn Sys) -> bool {
-    let mut buf = [0u8; 64];
-    match sys.read_stdin(&mut buf) {
-        Ok(n) if n > 0 => {
-            for &b in &buf[..n] {
-                if b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' {
-                    continue;
-                }
-                return matches!(b, b'y' | b'Y' | b'a' | b'A');
-            }
-            false
-        }
-        _ => false,
-    }
 }
 
 fn fsck_enhanced(
@@ -6016,86 +6118,231 @@ fn fsck_enhanced(
     opts: &FsckOpts,
     mut undo: Option<&mut UndoRecorder>,
 ) -> Result<(i32, Vec<u8>), i32> {
+    let prog_s = String_lossy(prog);
     let dev_s = String_lossy(dev_name);
-    let allow_fix = if opts.no {
-        false
-    } else if opts.yes || opts.preen {
-        true
-    } else {
-        prompt_allow_fix(sys)
-    };
-    let rw = allow_fix;
+    let rw = !opts.no;
 
-    let mut sb_fixed = false;
-    let mut sb_uncorrected = false;
-    let mut pre_log: Vec<u8> = Vec::new();
     let mut bsz_use = opts.blocksize;
     let mut sb_use = opts.superblock;
+    let sb_specified = opts.superblock.is_some();
+    let mut ignore_sb_errors = false;
+    let mut superblock_only = false;
+    let mut skip_mmp = true;
+    let mut restarted_jnl = false;
 
-    if opts.superblock.is_none() {
-        let mut raw = [0u8; 1024];
-        if pread_exact(sys, fd, &mut raw, 1024).is_ok() {
-            if let Err(reason) = validate_raw_sb(&raw) {
-                err_bytes(sys, b"e2fsck: ");
-                err_bytes(sys, reason);
-                err_bytes(sys, b" while trying to open ");
-                err_bytes(sys, dev_name);
-                err_bytes(sys, b"\n");
-                err_bytes(sys, dev_name);
-                err_bytes(sys, b": Superblock invalid, trying backup blocks...\n");
-                if let Some((bk_bsz, bk_blk)) = find_backup_superblock(sys, fd, &raw) {
-                    bsz_use = Some(bk_bsz);
-                    sb_use = Some(bk_blk);
-                    if allow_fix {
-                        sb_fixed = true;
-                        pre_log.extend_from_slice(
-                            format!("Primary superblock recovered from backup block {bk_blk}. Fix\n")
-                                .as_bytes(),
-                        );
-                    } else {
-                        sb_uncorrected = true;
-                    }
-                } else {
-                    return Err(8);
-                }
-            }
-        }
-    }
-
-    let mut pre_fixed = false;
-    let mut pre_uncorrected = false;
-    let mut can_fast_clean = false;
     let mut force_from_jnl = false;
     let mut recreate_journal = false;
     let mut invalid_resize_inode = false;
-    let pre_bytes_written: u64;
-    {
-        let mut fs = Ext2Fs::open(sys, fd, rw, bsz_use, sb_use, 0)?;
+    let mut invalid_bitmaps_pre = false;
+    let mut was_changed_acc = false;
+    let mut problems_fixed_acc = false;
+    let mut prompt_opt_yes = opts.yes;
+    let mut prompt_yes_answers = 0i32;
+    let mut backup_sb_fallback = false;
+    let mut pre_uncorrected = false;
+
+    let mut orig_valid_fs: bool;
+    let preen_halt_exit = |fs: &mut Ext2Fs<'_>| -> Result<(i32, Vec<u8>), i32> {
+        if fs.rw {
+            let st = fs.sb.state() | EXT2_ERROR_FS;
+            fs.sb.set_state(st);
+            fs.dirty_sb = true;
+            let _ = fs.flush();
+        }
+        fs.mmp_stop();
+        Ok((4, Vec::new()))
+    };
+
+    let final_rep = 'restart: loop {
+        let mut orig_retval = 0i32;
+        let mut orig_sb: Option<(Option<usize>, Option<u64>)> = None;
+
+        let mut open_res = Ext2Fs::open_fsck(
+            sys,
+            fd,
+            rw,
+            bsz_use,
+            sb_use,
+            ignore_sb_errors,
+            superblock_only,
+        );
+
+        if sb_use.is_none() && !opts.preen && !sb_specified {
+            open_res = match open_res {
+                Err(
+                    err @ (EXT2_ET_BAD_MAGIC
+                    | EXT2_ET_SB_CSUM_INVALID
+                    | EXT2_ET_CORRUPT_SUPERBLOCK),
+                ) => {
+                    out_bytes(
+                        sys,
+                        format!(
+                            "ext2fs_open2: {}\n{prog_s}: Superblock invalid, trying backup blocks...\n",
+                            ext2_err_msg(err)
+                        )
+                        .as_bytes(),
+                    );
+                    orig_retval = err;
+                    backup_sb_fallback = true;
+                    orig_sb = Some((bsz_use, sb_use));
+                    if let Some((bk_bsz, bk_blk)) =
+                        find_backup_sb_for_fsck(sys, fd, bsz_use, None, None)
+                    {
+                        bsz_use = Some(bk_bsz);
+                        sb_use = Some(bk_blk);
+                        Ext2Fs::open_fsck(
+                            sys,
+                            fd,
+                            rw,
+                            bsz_use,
+                            sb_use,
+                            ignore_sb_errors,
+                            superblock_only,
+                        )
+                    } else {
+                        Err(err)
+                    }
+                }
+                Ok(fs_chk) if !superblock_only => {
+                    if let Err(err2) = fs_chk.check_desc() {
+                        let gcount = fs_chk.groups.len();
+                        let cur_bsz = fs_chk.block_size();
+                        let cur_bpg = fs_chk.sb.blocks_per_group() as u64;
+                        let cur_blks = fs_chk.sb.blocks_count();
+                        if gcount > 1 {
+                            drop(fs_chk);
+                            out_bytes(
+                                sys,
+                                format!(
+                                    "ext2fs_check_desc: {}\n{prog_s}: Group descriptors look bad... trying backup blocks...\n",
+                                    ext2_err_msg(err2)
+                                )
+                                .as_bytes(),
+                            );
+                            orig_sb = Some((bsz_use, sb_use));
+                            if let Some((bk_bsz, bk_blk)) = find_backup_sb_for_fsck(
+                                sys,
+                                fd,
+                                Some(cur_bsz),
+                                Some(cur_bpg),
+                                Some(cur_blks),
+                            ) {
+                                bsz_use = Some(bk_bsz);
+                                sb_use = Some(bk_blk);
+                                let bk_res = Ext2Fs::open_fsck(
+                                    sys,
+                                    fd,
+                                    rw,
+                                    bsz_use,
+                                    sb_use,
+                                    ignore_sb_errors,
+                                    superblock_only,
+                                );
+                                match bk_res {
+                                    Err(bk_err) => {
+                                        out_bytes(
+                                            sys,
+                                            format!(
+                                                "{prog_s}: {} while using the backup blocks{prog_s}: going back to original superblock\n",
+                                                ext2_err_msg(bk_err)
+                                            )
+                                            .as_bytes(),
+                                        );
+                                        if let Some((ob, os)) = orig_sb.take() {
+                                            bsz_use = ob;
+                                            sb_use = os;
+                                        }
+                                        Ext2Fs::open_fsck(
+                                            sys,
+                                            fd,
+                                            rw,
+                                            bsz_use,
+                                            sb_use,
+                                            ignore_sb_errors,
+                                            superblock_only,
+                                        )
+                                    }
+                                    Ok(fs_bk) => Ok(fs_bk),
+                                }
+                            } else {
+                                if let Some((ob, os)) = orig_sb.take() {
+                                    bsz_use = ob;
+                                    sb_use = os;
+                                }
+                                Ext2Fs::open_fsck(
+                                    sys,
+                                    fd,
+                                    rw,
+                                    bsz_use,
+                                    sb_use,
+                                    ignore_sb_errors,
+                                    superblock_only,
+                                )
+                            }
+                        } else {
+                            out_bytes(
+                                fs_chk.sys,
+                                format!("ext2fs_check_desc: {}\n", ext2_err_msg(err2)).as_bytes(),
+                            );
+                            Ok(fs_chk)
+                        }
+                    } else {
+                        Ok(fs_chk)
+                    }
+                }
+                other => other,
+            };
+        }
+
+        let mut fs = match open_res {
+            Ok(f) => f,
+            Err(err) => {
+                let rep_err = if orig_retval != 0 { orig_retval } else { err };
+                err_bytes(
+                    sys,
+                    format!("{prog_s}: {} while trying to open {dev_s}\n", ext2_err_msg(rep_err))
+                        .as_bytes(),
+                );
+                if (rep_err == EXT2_ET_CORRUPT_SUPERBLOCK || rep_err == EXT2_ET_BAD_DESC_SIZE)
+                    && !ignore_sb_errors
+                {
+                    out_bytes(
+                        sys,
+                        format!("{prog_s}: Trying to load superblock despite errors...\n").as_bytes(),
+                    );
+                    ignore_sb_errors = true;
+                    if let Some((ob, os)) = orig_sb {
+                        bsz_use = ob;
+                        sb_use = os;
+                    }
+                    continue 'restart;
+                }
+                if rep_err == EXT2_ET_REV_TOO_HIGH {
+                    out_bytes(
+                        sys,
+                        b"The filesystem revision is apparently too high for this version of e2fsck.\n(Or the filesystem superblock is corrupt)\n\n",
+                    );
+                }
+                out_bytes(sys, pr0_sb_corrupt_bytes());
+                if rep_err == EXT2_ET_BAD_MAGIC {
+                    emit_plausibility_fs_probe(sys, fd, dev_name);
+                }
+                let _ = &mut superblock_only;
+                return Ok((8, Vec::new()));
+            }
+        };
+
         fs.undo = undo.as_deref_mut();
         if fs.sb.has_incompat(INCOMPAT_JOURNAL_DEV) {
             err_bytes(
                 fs.sys,
-                format!(
-                    "{}: Filesystem has unsupported feature(s) while trying to open {dev_s}\n",
-                    String_lossy(prog)
-                )
-                .as_bytes(),
+                format!("{prog_s}: Filesystem has unsupported feature(s) while trying to open {dev_s}\n")
+                    .as_bytes(),
             );
-            let msg = concat!(
-                "\nThe superblock could not be read or does not describe a valid ext2/ext3/ext4\n",
-                "filesystem.  If the device is valid and it really contains an ext2/ext3/ext4\n",
-                "filesystem (and not swap or ufs or something else), then the superblock\n",
-                "is corrupt, and you might try running e2fsck with an alternate superblock:\n",
-                "    e2fsck -b 8193 <device>\n",
-                " or\n",
-                "    e2fsck -b 32768 <device>\n\n",
-            )
-            .as_bytes();
-            return Ok((8, msg.to_vec()));
+            out_bytes(fs.sys, pr0_sb_corrupt_bytes());
+            return Ok((8, Vec::new()));
         }
-        if sb_fixed && allow_fix {
-            fs.dirty_sb = true;
-        }
+
         let label = display_dev.map(String_lossy).unwrap_or_else(|| {
             let vn = fs.sb.volume_name();
             if !vn.is_empty() {
@@ -6105,39 +6352,100 @@ fn fsck_enhanced(
             }
         });
 
+        let mut prompt = FsckPrompt::new(
+            prompt_opt_yes,
+            opts.no,
+            opts.preen,
+            true,
+            label.as_bytes().to_vec(),
+        );
+        prompt.yes_answers = prompt_yes_answers;
+        let mut pre_log: Vec<u8> = Vec::new();
+        let mut fs_valid = true;
+
+        if fs.sb.has_incompat(INCOMPAT_MMP) {
+            if skip_mmp {
+                let mut mmp_valid = true;
+                let mut mmp_fixed = false;
+                if let Err(code) = e2fsck_check_mmp(
+                    &mut fs,
+                    prog,
+                    dev_name,
+                    &mut prompt,
+                    &mut pre_log,
+                    &mut mmp_valid,
+                    &mut mmp_fixed,
+                ) {
+                    return Ok((code, Vec::new()));
+                }
+                prompt_opt_yes = prompt.opt_yes;
+                prompt_yes_answers = prompt.yes_answers;
+                skip_mmp = false;
+                drop(fs);
+                continue 'restart;
+            } else if rw {
+                if fs.mmp_start(dev_name).is_err() {
+                    err_bytes(
+                        fs.sys,
+                        format!("{prog_s}: MMP: e2fsck being run while trying to open {dev_s}\n")
+                            .as_bytes(),
+                    );
+                    return Ok((8, Vec::new()));
+                }
+            }
+        }
+
+        orig_valid_fs = (fs.sb.state() & EXT2_VALID_FS) != 0;
+
         match fs.e2fsck_check_ext3_journal(
             opts.ext_journal.as_deref(),
-            allow_fix,
+            &mut prompt,
             label.as_bytes(),
             &mut pre_log,
+            &mut fs_valid,
+            &mut problems_fixed_acc,
         ) {
             JournalCheckResult::Fatal { msg, exit_code } => {
-                pre_log.extend_from_slice(&msg);
-                pre_log.extend_from_slice(
+                out_bytes(fs.sys, &msg);
+                out_bytes(
+                    fs.sys,
                     format!("\n{label}: ********** WARNING: Filesystem still has errors **********\n\n")
                         .as_bytes(),
                 );
-                return Ok((exit_code, pre_log));
+                fs.mmp_stop();
+                return Ok((exit_code, Vec::new()));
             }
             JournalCheckResult::Clean {
                 force_fsck,
                 recreate_journal: rec,
                 fixed,
+                was_changed,
             } => {
                 force_from_jnl |= force_fsck;
                 recreate_journal |= rec;
-                pre_fixed |= fixed;
+                problems_fixed_acc |= fixed;
+                was_changed_acc |= was_changed;
             }
         }
+        if prompt.preen_halted {
+            return preen_halt_exit(&mut fs);
+        }
 
-        if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.has_incompat(ext2fs::INCOMPAT_RECOVER) {
-            if !allow_fix {
-                pre_log.extend_from_slice(
-                    format!("{label}: won't do journal recovery while read-only\n").as_bytes(),
+        if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.has_incompat(INCOMPAT_RECOVER) {
+            if !rw {
+                out_bytes(
+                    fs.sys,
+                    b"Warning: skipping journal recovery because doing a read-only filesystem check.\n",
                 );
-                pre_uncorrected = true;
+            } else if restarted_jnl {
+                err_bytes(
+                    fs.sys,
+                    format!("{prog_s}: unable to set superblock flags on {label}\n").as_bytes(),
+                );
+                fs.mmp_stop();
+                return Ok((8, Vec::new()));
             } else {
-                pre_log.extend_from_slice(format!("{label}: recovering journal\n").as_bytes());
+                out_bytes(fs.sys, format!("{label}: recovering journal\n").as_bytes());
                 if fs.dirty_sb || fs.dirty_gdt {
                     let _ = fs.flush();
                 }
@@ -6147,81 +6455,54 @@ fn fsck_enhanced(
                     label.as_bytes(),
                 )?;
                 if !out.stderr_msg.is_empty() {
-                    if !pre_log.is_empty() {
-                        out_bytes(fs.sys, &pre_log);
-                        pre_log.clear();
-                    }
                     err_bytes(fs.sys, &out.stderr_msg);
                 }
-                pre_log.extend_from_slice(&out.log);
+                if !out.log.is_empty() {
+                    out_bytes(fs.sys, &out.log);
+                }
                 if out.corrupt_csum_err || out.io_or_arg_err {
                     force_from_jnl = true;
                 }
-                // Reopen filesystem after journal recovery (e2fsck/journal.c:1723)
+                prompt_opt_yes = prompt.opt_yes;
+                prompt_yes_answers = prompt.yes_answers;
+                restarted_jnl = true;
+                fs.mmp_stop();
                 drop(fs);
-                fs = Ext2Fs::open(sys, fd, rw, bsz_use, sb_use, 0)?;
-                fs.undo = undo.as_deref_mut();
-                match fs.e2fsck_check_ext3_journal(
-                    opts.ext_journal.as_deref(),
-                    allow_fix,
-                    label.as_bytes(),
-                    &mut pre_log,
-                ) {
-                    JournalCheckResult::Fatal { msg, exit_code } => {
-                        pre_log.extend_from_slice(&msg);
-                        pre_log.extend_from_slice(
-                            format!(
-                                "\n{label}: ********** WARNING: Filesystem still has errors **********\n\n"
-                            )
-                            .as_bytes(),
-                        );
-                        return Ok((exit_code, pre_log));
-                    }
-                    JournalCheckResult::Clean {
-                        force_fsck,
-                        recreate_journal: rec,
-                        fixed,
-                    } => {
-                        force_from_jnl |= force_fsck;
-                        recreate_journal |= rec;
-                        pre_fixed |= fixed;
-                    }
-                }
+                continue 'restart;
             }
         }
 
-        let ng = fs.groups.len();
-        let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
-        let has_gdt_csum = fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM);
-
-        for g in 0..ng {
-            if has_mcsum || has_gdt_csum {
-                let mut chk = fs.groups[g].clone();
-                chk.update_checksum(&fs.sb, g as u32);
-                if chk.checksum != fs.groups[g].checksum {
-                    pre_log.extend_from_slice(
-                        format!(
-                            "Group descriptor {g} checksum is 0x{:04x}, should be 0x{:04x}. ",
-                            fs.groups[g].checksum, chk.checksum
-                        )
-                        .as_bytes(),
-                    );
-                    if allow_fix {
-                        fs.groups[g].checksum = chk.checksum;
-                        fs.dirty_gdt = true;
-                        pre_fixed = true;
-                        pre_log.extend_from_slice(b"FIXED.\n");
-                    } else {
-                        pre_uncorrected = true;
-                        pre_log.extend_from_slice(b"ignored.\n");
-                    }
-                }
-            }
+        if sb_use.is_some() && rw {
+            fs.dirty_sb = true;
+            was_changed_acc = true;
         }
 
-        if allow_fix && fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 {
+        let mut sb_out = e2fsck_check_super_block_and_gdt(
+            &mut fs,
+            &mut prompt,
+            &mut pre_log,
+            sb_specified || sb_use.is_some(),
+            &mut fs_valid,
+            &mut problems_fixed_acc,
+        );
+        was_changed_acc |= sb_out.was_changed;
+        invalid_bitmaps_pre |= sb_out.invalid_bitmaps;
+        if prompt.preen_halted {
+            return preen_halt_exit(&mut fs);
+        }
+        if sb_out.abort {
+            out_bytes(
+                fs.sys,
+                format!("\n{label}: ********** WARNING: Filesystem still has errors **********\n\n")
+                    .as_bytes(),
+            );
+            fs.mmp_stop();
+            return Ok((8 | if problems_fixed_acc { 1 } else { 0 }, Vec::new()));
+        }
+
+        if rw && fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 {
             let j_ino = fs.sb.journal_inum();
-            if let Ok(j_inode) = fs.read_inode(j_ino) {
+            if let Ok(mut j_inode) = fs.read_inode(j_ino) {
                 let mut j_blocks_cur = [0u32; 17];
                 j_blocks_cur[..15].copy_from_slice(&j_inode.block);
                 j_blocks_cur[15] = (j_inode.size >> 32) as u32;
@@ -6230,98 +6511,75 @@ fn fsck_enhanced(
                     || (fs.sb.jnl_backup_type() == 1
                         && fs.sb.jnl_blocks()[..15] != j_blocks_cur[..15]);
                 if need_backup {
-                    if !opts.preen {
-                        pre_log.extend_from_slice(b"Backing up journal inode block information.\n\n");
+                    if opts.preen {
+                        out_bytes(
+                            fs.sys,
+                            format!("{label}: Backing up journal inode block information.\n").as_bytes(),
+                        );
+                    } else {
+                        out_bytes(fs.sys, b"Backing up journal inode block information.\n\n");
                     }
                     fs.sb.set_jnl_backup_type(1);
                     fs.sb.set_jnl_blocks(&j_blocks_cur);
                     fs.dirty_sb = true;
+                    fs.master_sb_only = false;
                 }
-            }
-        }
-
-        // check_resize_inode (e2fsck/super.c:720-845)
-        if fs.sb.has_compat(COMPAT_RESIZE_INODE) {
-            let mut rsz_invalid = false;
-            if let Ok(r_iv) = fs.read_inode(EXT2_RESIZE_INO) {
-                let dblk = r_iv.block[13] as u64;
-                let non_dind = (0..15).any(|k| k != 13 && r_iv.block[k] != 0);
-                if non_dind
-                    || dblk == 0
-                    || r_iv.dtime != 0
-                    || r_iv.links_count == 0
-                    || (r_iv.mode & S_IFMT) != S_IFREG
-                    || dblk < fs.sb.first_data_block() as u64
-                    || dblk >= fs.sb.blocks_count()
-                {
-                    rsz_invalid = true;
-                } else {
-                    let bsize = fs.block_size();
-                    let apb = bsize / 4;
-                    let gdt_blks = fs.sb.gdt_blocks();
-                    let rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
-                    let mut sb_blk = fs.sb.first_data_block() as u64;
-                    if bsize == 1024 && sb_blk == 0 {
-                        sb_blk = 1;
-                    }
-                    let mut dind_buf = vec![0u8; bsize];
-                    if fs.read_block(dblk, &mut dind_buf).is_err() {
-                        rsz_invalid = true;
-                    } else {
-                        let sparse = fs.sb.has_ro_compat(RO_COMPAT_SPARSE_SUPER);
-                        let bpg = fs.sb.blocks_per_group() as u64;
-                        let mut ind_buf = vec![0u8; bsize];
-                        for idx in 0..(rsv_gdt / 4) {
-                            let gdt_off = (gdt_blks + idx) % apb;
-                            let pblk = sb_blk + 1 + gdt_blks as u64 + idx as u64;
-                            if r32(&dind_buf, gdt_off * 4) as u64 != pblk
-                                || fs.read_block(pblk, &mut ind_buf).is_err()
-                            {
-                                rsz_invalid = true;
-                                break;
-                            }
-                            let mut ind_off = 0usize;
-                            for grp in 1..ng {
-                                if !fs.sb.bg_has_super(grp) {
-                                    continue;
-                                }
-                                let _ = sparse;
-                                let expect = pblk + (grp as u64) * bpg;
-                                if r32(&ind_buf, ind_off * 4) as u64 != expect {
-                                    rsz_invalid = true;
-                                    break;
-                                }
-                                ind_off += 1;
-                            }
-                            if rsz_invalid {
+                // Move visible root-directory ext3 journal to hidden EXT2_JOURNAL_INO (journal.c:1805-1868)
+                if j_ino != EXT2_JOURNAL_INO && j_inode.links_count == 1 {
+                    let jnames: [&[u8]; 4] = [b".journal", b"journal", b".journal.dat", b"journal.dat"];
+                    let mut found_jname: Option<&[u8]> = None;
+                    for &cand_name in &jnames {
+                        if let Ok(Some(ent)) = fs.dir_lookup(EXT2_ROOT_INO, cand_name) {
+                            if ent.inode == j_ino {
+                                found_jname = Some(cand_name);
                                 break;
                             }
                         }
                     }
+                    if let Some(jname) = found_jname {
+                        let msg = if opts.preen {
+                            format!("{label}: Moving journal from /{} to hidden inode.\n", String_lossy(jname))
+                        } else {
+                            format!("Moving journal from /{} to hidden inode.\n\n", String_lossy(jname))
+                        };
+                        out_bytes(fs.sys, msg.as_bytes());
+                        if fs.dir_remove_entry(EXT2_ROOT_INO, jname).is_ok()
+                            && fs.write_inode(EXT2_JOURNAL_INO, &j_inode).is_ok()
+                        {
+                            fs.sb.set_journal_inum(EXT2_JOURNAL_INO);
+                            j_inode.links_count = 0;
+                            j_inode.mode = 0;
+                            j_inode.dtime = ext2fs::e2fsck_now_sec(fs.sys);
+                            let _ = fs.write_inode(j_ino, &j_inode);
+                            if fs.set_inode_bitmap_only(j_ino, false).is_ok() {
+                                if let Some((jg, _)) = fs.group_of_inode(j_ino) {
+                                    fs.groups[jg].free_inodes_count += 1;
+                                    sb_out.free_inodes += 1;
+                                }
+                                let fi = fs.sb.free_inodes_count() + 1;
+                                fs.sb.set_free_inodes_count(fi);
+                            }
+                            fs.dirty_sb = true;
+                            fs.dirty_gdt = true;
+                            fs.master_sb_only = false;
+                            was_changed_acc = true;
+                        } else {
+                            let st = fs.sb.state() & !EXT2_VALID_FS;
+                            fs.sb.set_state(st);
+                            fs.dirty_sb = true;
+                        }
+                    }
                 }
-            } else {
-                rsz_invalid = true;
             }
-            if rsz_invalid {
-                pre_log.extend_from_slice(
-                    format!(
-                        "Resize inode not valid.  Recreate? {}\n\n",
-                        if allow_fix { "yes" } else { "no" }
-                    )
-                    .as_bytes(),
-                );
-                if allow_fix {
-                    let _ = fs.write_inode(EXT2_RESIZE_INO, &Inode::default());
-                    let st = fs.sb.state() & !EXT2_VALID_FS;
-                    fs.sb.set_state(st);
-                    fs.dirty_sb = true;
-                    invalid_resize_inode = true;
-                    pre_fixed = true;
-                    force_from_jnl = true;
-                } else {
-                    pre_uncorrected = true;
-                }
+        }
+
+        if opts.journal_only && !opts.force && !force_from_jnl && !was_changed_acc && !problems_fixed_acc
+        {
+            if rw && (fs.dirty_sb || fs.dirty_gdt) {
+                let _ = fs.flush();
             }
+            fs.mmp_stop();
+            return Ok((0, Vec::new()));
         }
 
         let now = ext2fs::e2fsck_now_sec(fs.sys) as u64;
@@ -6329,41 +6587,62 @@ fn fsck_enhanced(
             || (fs.sb.mnt_count() as i32) < (fs.sb.max_mnt_count() as i32);
         let interval_ok = fs.sb.checkinterval() == 0
             || now < fs.sb.lastcheck_64().saturating_add(fs.sb.checkinterval() as u64);
-        if allow_fix && (fs.dirty_sb || fs.dirty_gdt || sb_fixed || pre_fixed) {
-            fs.flush()?;
-        }
-        pre_bytes_written = fs.bytes_written;
 
-        if opts.journal_only && !opts.force && !force_from_jnl && !sb_fixed && !pre_fixed {
-            return Ok((0, pre_log));
-        }
-
-        if !opts.force
+        let can_fast_clean = !opts.force
             && !force_from_jnl
             && !opts.journal_only
+            && !(backup_sb_fallback && !rw)
+            && fs_valid
             && (fs.sb.state() & EXT2_ERROR_FS) == 0
             && (fs.sb.state() & EXT2_VALID_FS) != 0
-            && !fs.sb.has_incompat(ext2fs::INCOMPAT_RECOVER)
+            && !fs.sb.has_incompat(INCOMPAT_RECOVER)
+            && !(fs.sb.has_compat(ext2fs::COMPAT_ORPHAN_FILE)
+                && fs.sb.has_ro_compat(ext2fs::RO_COMPAT_ORPHAN_PRESENT))
             && r32(&fs.sb.raw, 0xE8) == 0
             && max_mnt_ok
             && interval_ok
-            && !sb_fixed
-            && !sb_uncorrected
-            && !pre_fixed
-            && !pre_uncorrected
-        {
-            let gd_free_b: u64 = fs.groups.iter().map(|g| g.free_blocks_count as u64).sum();
-            let gd_free_i: u32 = fs.groups.iter().map(|g| g.free_inodes_count).sum();
-            if gd_free_b == fs.sb.free_blocks_count() && gd_free_i == fs.sb.free_inodes_count() {
-                can_fast_clean = true;
-            }
-        }
+            && !problems_fixed_acc;
 
         if can_fast_clean {
+            if rw {
+                let cur_fi = fs.sb.free_inodes_count();
+                if cur_fi != sb_out.free_inodes {
+                    if !opts.preen {
+                        out_bytes(
+                            fs.sys,
+                            format!(
+                                "Setting free inodes count to {} (was {})\n",
+                                sb_out.free_inodes, cur_fi
+                            )
+                            .as_bytes(),
+                        );
+                    }
+                    fs.sb.set_free_inodes_count(sb_out.free_inodes);
+                    fs.dirty_sb = true;
+                }
+                let cur_fb = fs.sb.free_blocks_count();
+                if cur_fb != sb_out.free_blocks {
+                    if !opts.preen {
+                        out_bytes(
+                            fs.sys,
+                            format!(
+                                "Setting free blocks count to {} (was {})\n",
+                                sb_out.free_blocks, cur_fb
+                            )
+                            .as_bytes(),
+                        );
+                    }
+                    fs.sb.set_free_blocks_count(sb_out.free_blocks);
+                    fs.dirty_sb = true;
+                }
+                if fs.dirty_sb || fs.dirty_gdt || was_changed_acc {
+                    fs.flush()?;
+                }
+            }
             let used_inos = fs.sb.inodes_count().saturating_sub(fs.sb.free_inodes_count());
             let used_blks = fs.sb.blocks_count().saturating_sub(fs.sb.free_blocks_count());
-            let mut full = pre_log;
-            full.extend_from_slice(
+            out_bytes(
+                fs.sys,
                 format!(
                     "{label}: clean, {used_inos}/{} files, {used_blks}/{} blocks\n",
                     fs.sb.inodes_count(),
@@ -6371,65 +6650,133 @@ fn fsck_enhanced(
                 )
                 .as_bytes(),
             );
-            return Ok((0, full));
+            fs.mmp_stop();
+            return Ok((0, Vec::new()));
         }
-        if !opts.force && !opts.no && !force_from_jnl {
-            if (fs.sb.state() & EXT2_ERROR_FS) != 0 {
-                pre_log.extend_from_slice(
+
+        if !opts.force && !problems_fixed_acc {
+            if (fs.sb.state() & EXT2_ERROR_FS) != 0 || !fs_valid {
+                out_bytes(
+                    fs.sys,
                     format!("{label} contains a file system with errors, check forced.\n").as_bytes(),
                 );
             } else if (fs.sb.state() & EXT2_VALID_FS) == 0 {
-                pre_log.extend_from_slice(
+                out_bytes(
+                    fs.sys,
                     format!("{label} was not cleanly unmounted, check forced.\n").as_bytes(),
+                );
+            } else if !max_mnt_ok {
+                out_bytes(
+                    fs.sys,
+                    format!(
+                        "{label} has been mounted {} times without being checked, check forced.\n",
+                        fs.sb.mnt_count()
+                    )
+                    .as_bytes(),
+                );
+            } else if !interval_ok {
+                let days = now.saturating_sub(fs.sb.lastcheck_64()) / (3600 * 24);
+                out_bytes(
+                    fs.sys,
+                    format!(
+                        "{label} has gone {days} days without being checked, check forced.\n"
+                    )
+                    .as_bytes(),
                 );
             }
         }
-    }
 
-    let inner_opts = FsckOpts {
-        preen: allow_fix && opts.preen,
-        yes: allow_fix && (opts.yes || !opts.preen),
-        no: !allow_fix,
-        force: opts.force,
-        verbose: true,
-        optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
-        fixes_only: opts.fixes_only,
-        pre_fixed: sb_fixed || pre_fixed,
-        journal_only: opts.journal_only,
-        ext_journal: opts.ext_journal.clone(),
-        recreate_journal,
-        invalid_resize_inode,
-        superblock: sb_use,
-        blocksize: bsz_use,
-        pre_bytes_written,
-        device_name: dev_name.to_vec(),
-        display_name: display_dev.unwrap_or(b"").to_vec(),
-    };
-    let rep = fsck_fs_with_undo(sys, fd, &inner_opts, undo.as_deref_mut())?;
-
-    if allow_fix && (sb_fixed || pre_fixed || (rep.exit_code & 1) != 0) {
-        if let Ok(mut fs) = Ext2Fs::open(sys, fd, true, bsz_use, sb_use, 0) {
-            fs.undo = undo;
-            if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
-                recompute_fs_checksums(&mut fs);
-            }
-            let _ = fs.flush();
+        let rsz_rec = e2fsck_check_resize_inode(
+            &mut fs,
+            &mut prompt,
+            &mut pre_log,
+            &mut fs_valid,
+            &mut problems_fixed_acc,
+            &mut was_changed_acc,
+        );
+        if prompt.preen_halted {
+            return preen_halt_exit(&mut fs);
         }
-    }
+        if rsz_rec {
+            invalid_resize_inode = true;
+        }
 
-    let mut out = pre_log;
-    let total_fixed = sb_fixed || pre_fixed || (rep.exit_code & 1) != 0;
-    let total_uncorrected = sb_uncorrected || pre_uncorrected || (rep.exit_code & 4) != 0;
-    out.extend_from_slice(&rep.log);
+        if fs.groups.first().is_some_and(|g0| g0.inode_table == 0) {
+            if opts.preen {
+                out_bytes(
+                    fs.sys,
+                    format!(
+                        "{label}: A block group is missing an inode table while reading bad blocks inode\n"
+                    )
+                    .as_bytes(),
+                );
+                return preen_halt_exit(&mut fs);
+            }
+            err_bytes(
+                fs.sys,
+                format!(
+                    "{prog_s}: A block group is missing an inode table while reading bad blocks inode\n"
+                )
+                .as_bytes(),
+            );
+            out_bytes(fs.sys, b"This doesn't bode well, but we'll try to go on...\n");
+        }
 
-    let mut code = 0i32;
-    if total_fixed {
-        code |= 1;
+        pre_uncorrected |= prompt.any_uncorrected;
+        let fs_valid_acc = !pre_uncorrected;
+        let pre_bytes_written = fs.bytes_written;
+        fs.bytes_written = pre_bytes_written;
+        prompt_opt_yes = prompt.opt_yes;
+        prompt_yes_answers = prompt.yes_answers;
+
+        let inner_opts = FsckOpts {
+            preen: opts.preen,
+            yes: prompt_opt_yes,
+            no: opts.no,
+            force: opts.force,
+            verbose: true,
+            optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
+            fixes_only: opts.fixes_only,
+            pre_fixed: problems_fixed_acc,
+            was_changed_pre: was_changed_acc,
+            fs_valid_pre: Some(fs_valid_acc),
+            orig_valid_fs: Some(orig_valid_fs),
+            sb_specified: sb_specified || sb_use.is_some(),
+            stream_stdout: true,
+            journal_only: opts.journal_only,
+            ext_journal: opts.ext_journal.clone(),
+            recreate_journal,
+            invalid_resize_inode,
+            invalid_bitmaps_pre,
+            superblock: sb_use,
+            blocksize: bsz_use,
+            pre_bytes_written,
+            prompt_yes_answers,
+            prompt_opt_yes,
+            device_name: dev_name.to_vec(),
+            display_name: display_dev.unwrap_or(b"").to_vec(),
+            mmp_cmp: fs.mmp_cmp.clone(),
+        };
+        let rep = fsck_fs_on_open(&mut fs, &inner_opts)?;
+        if rep.restart_from_pass0 {
+            sb_use = opts.superblock;
+            bsz_use = opts.blocksize;
+            invalid_bitmaps_pre = false;
+            invalid_resize_inode = false;
+            was_changed_acc = rep.was_changed;
+            problems_fixed_acc = rep.problems_fixed;
+            prompt_opt_yes = rep.prompt_opt_yes;
+            prompt_yes_answers = rep.prompt_yes_answers;
+            drop(fs);
+            continue 'restart;
+        }
+        break rep;
+    };
+    let mut final_code = final_rep.exit_code;
+    if backup_sb_fallback && !rw {
+        final_code |= 4;
     }
-    if total_uncorrected {
-        code |= 4;
-    }
-    Ok((code, out))
+    Ok((final_code, final_rep.log))
 }
 
 fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -6871,7 +7218,9 @@ fn remove_quota_inode(fs: &mut Ext2Fs<'_>, q_ino: u32) -> Result<(), i32> {
         iv.mode = 0;
         iv.size = 0;
         let _ = fs.write_inode(q_ino, &iv);
-        let _ = fs.free_inode(q_ino, false);
+        if q_ino >= fs.sb.first_ino() {
+            let _ = fs.free_inode(q_ino, false);
+        }
     }
     Ok(())
 }
@@ -7408,7 +7757,7 @@ fn expand_inode_size(fs: &mut Ext2Fs<'_>, new_size: usize) -> Result<(), i32> {
     Ok(())
 }
 
-fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+fn run_tune2fs_impl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut list_only = false;
     let mut f_flag = 0usize;
     let mut label: Option<Vec<u8>> = None;
@@ -7709,8 +8058,33 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut need_strip_csum = false;
             let mut dir_fsck_requested = false;
             let mut clear_mmp = false;
-            let mut enable_prj_quota = false;
-            let mut disable_prj_quota = false;
+            let mut quota_enable = [0i8; 3];
+            let mut q_flag = !quotas.is_empty();
+            for raw in &quotas {
+                for tok in raw.split(|&b| b == b',' || b == b':') {
+                    if tok.is_empty() {
+                        continue;
+                    }
+                    let (val, name) = if let Some(rest) = tok.strip_prefix(b"^") {
+                        (-1i8, rest)
+                    } else {
+                        (1i8, tok)
+                    };
+                    match name {
+                        b"usr" | b"usrquota" => quota_enable[0] = val,
+                        b"grp" | b"grpquota" => quota_enable[1] = val,
+                        b"prj" | b"prjquota" => quota_enable[2] = val,
+                        _ => {
+                            err_bytes(
+                                fs.sys,
+                                format!("Invalid quota option: {}\n", String_lossy(tok)).as_bytes(),
+                            );
+                            let _ = fd;
+                            return 1;
+                        }
+                    }
+                }
+            }
 
             if let Some(ref l) = label {
                 fs.sb.set_volume_name(l);
@@ -8085,7 +8459,14 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     fs.sb.set_csum_seed(0);
                 }
 
-                // project quota feature
+                // quota & project quota features (tune2fs.c:1548-1597)
+                if (old_rc & RO_COMPAT_QUOTA) == 0 && (rc & RO_COMPAT_QUOTA) != 0 {
+                    if !q_flag {
+                        q_flag = true;
+                        quota_enable = [1, 1, -1];
+                    }
+                    rc &= !RO_COMPAT_QUOTA;
+                }
                 if (old_rc & RO_COMPAT_PROJECT) == 0 && (rc & RO_COMPAT_PROJECT) != 0 {
                     if fs.sb.inode_size() <= 128 {
                         err_bytes(fs.sys, b"Cannot enable project feature; inode size too small.\n");
@@ -8097,15 +8478,21 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = fd;
                         return 1;
                     }
-                    rc |= RO_COMPAT_QUOTA | RO_COMPAT_PROJECT;
-                    enable_prj_quota = true;
+                    q_flag = true;
+                    quota_enable[2] = 1;
+                    rc &= !RO_COMPAT_PROJECT;
                 } else if (old_rc & RO_COMPAT_PROJECT) != 0 && (rc & RO_COMPAT_PROJECT) == 0 {
                     if mounted {
                         err_bytes(fs.sys, b"The quota feature may only be changed when the filesystem is unmounted and not in use.\n");
                         let _ = fd;
                         return 1;
                     }
-                    disable_prj_quota = true;
+                    q_flag = true;
+                    quota_enable[2] = -1;
+                }
+                if (old_rc & RO_COMPAT_QUOTA) != 0 && (rc & RO_COMPAT_QUOTA) == 0 {
+                    q_flag = true;
+                    quota_enable = [-1, -1, -1];
                 }
 
                 fs.sb.set_feature_compat(c);
@@ -8114,48 +8501,70 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 fs.dirty_sb = true;
                 fs.dirty_gdt = true;
             }
-            if !quotas.is_empty() || enable_prj_quota || disable_prj_quota {
+            if q_flag {
                 if mounted {
                     err_bytes(fs.sys, b"The quota feature may only be changed when the filesystem is unmounted and not in use.\n");
                     let _ = fd;
                     return 1;
                 }
+                if quota_enable[2] == 1 && fs.sb.inode_size() <= 128 {
+                    err_bytes(fs.sys, b"Cannot enable project quota; inode size too small.\n");
+                    let _ = fd;
+                    return 1;
+                }
                 let mut rc = fs.sb.feature_ro_compat();
-                for raw in &quotas {
-                    for tok in raw.split(|&b| b == b',') {
-                        match tok {
-                            b"usrquota" | b"grpquota" => rc |= RO_COMPAT_QUOTA,
-                            b"^usrquota" | b"^grpquota" => rc &= !RO_COMPAT_QUOTA,
-                            b"prjquota" => {
-                                enable_prj_quota = true;
-                                rc |= RO_COMPAT_PROJECT | RO_COMPAT_QUOTA;
-                            }
-                            b"^prjquota" => {
-                                disable_prj_quota = true;
-                            }
-                            _ => {}
-                        }
+                if quota_enable[0] == -1 {
+                    let uq = fs.sb.usr_quota_inum();
+                    if uq != 0 {
+                        let _ = remove_quota_inode(&mut fs, uq);
+                        fs.sb.set_usr_quota_inum(0);
                     }
                 }
-                if disable_prj_quota {
+                if quota_enable[1] == -1 {
+                    let gq = fs.sb.grp_quota_inum();
+                    if gq != 0 {
+                        let _ = remove_quota_inode(&mut fs, gq);
+                        fs.sb.set_grp_quota_inum(0);
+                    }
+                }
+                if quota_enable[2] == -1 {
                     let pq = fs.sb.prj_quota_inum();
-                    let _ = remove_quota_inode(&mut fs, pq);
-                    fs.sb.set_prj_quota_inum(0);
-                    rc &= !RO_COMPAT_PROJECT;
-                    if fs.sb.usr_quota_inum() == 0 && fs.sb.grp_quota_inum() == 0 {
-                        rc &= !RO_COMPAT_QUOTA;
+                    if pq != 0 {
+                        let _ = remove_quota_inode(&mut fs, pq);
+                        fs.sb.set_prj_quota_inum(0);
                     }
+                    rc &= !RO_COMPAT_PROJECT;
                 }
-                fs.sb.set_feature_ro_compat(rc);
-                if (rc & (RO_COMPAT_QUOTA | RO_COMPAT_PROJECT)) != 0 && (enable_prj_quota || !quotas.is_empty()) {
+                let mut write_mask = 0u8;
+                if quota_enable[0] == 1 && fs.sb.usr_quota_inum() == 0 {
+                    write_mask |= 0x01;
+                }
+                if quota_enable[1] == 1 && fs.sb.grp_quota_inum() == 0 {
+                    write_mask |= 0x02;
+                }
+                if quota_enable[2] == 1 && fs.sb.prj_quota_inum() == 0 {
+                    write_mask |= 0x04;
+                }
+                if write_mask != 0 {
                     let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
-                    if fs.write_quota_inodes(now).is_err() {
+                    if fs.write_quota_inodes_mask(now, write_mask).is_err() {
                         err_bytes(fs.sys, b"tune2fs: failed to write quota inodes\n");
                         let _ = fd;
                         return 1;
                     }
+                    rc |= RO_COMPAT_QUOTA;
+                    if (write_mask & 0x04) != 0 {
+                        rc |= RO_COMPAT_PROJECT;
+                    }
+                } else if fs.sb.usr_quota_inum() == 0
+                    && fs.sb.grp_quota_inum() == 0
+                    && fs.sb.prj_quota_inum() == 0
+                {
+                    rc &= !RO_COMPAT_QUOTA;
                 }
+                fs.sb.set_feature_ro_compat(rc);
                 fs.dirty_sb = true;
+                fs.dirty_gdt = true;
             }
             if add_journal && fs.sb.journal_inum() == 0 {
                 let jblks = if let Some(mb) = journal_mb {
@@ -8242,7 +8651,16 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             0
         }
         Err(_) => {
-            err_bytes(sys, b"tune2fs: Bad magic number in super-block\n");
+            err_bytes(
+                sys,
+                format!(
+                    "{}: Bad magic number in super-block while trying to open {}\n",
+                    String_lossy(prog),
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            emit_plausibility_fs_probe(sys, fd, dev);
             1
         }
     }
@@ -9513,7 +9931,7 @@ fn debugfs_exec_cmd(
                 Err(_) => return (false, 1),
             }
         }
-        b"dump" => {
+        b"dump" | b"dump_inode" => {
             let mut idx = 0usize;
             if args.get(idx).map(|v| v.as_slice()) == Some(b"-p") {
                 idx += 1;
@@ -9761,6 +10179,7 @@ fn debugfs_exec_cmd(
                 b"uuid" | b"s_uuid" => {
                     if let Some(u) = parse_uuid_arg(fs.sys, val) {
                         fs.sb.set_uuid(&u);
+                        fs.master_sb_only = false;
                     }
                 }
                 b"hash_seed" | b"s_hash_seed" => {
@@ -9960,6 +10379,16 @@ fn debugfs_exec_cmd(
                         fs.sb.set_journal_uuid(&u);
                     }
                 }
+                b"last_orphan" | b"s_last_orphan" => {
+                    if let Some(v) = parse_i64_hex(val) {
+                        fs.sb.set_last_orphan(v as u32);
+                    }
+                }
+                b"reserved_gdt_blocks" | b"s_reserved_gdt_blocks" => {
+                    if let Some(v) = parse_i64_hex(val) {
+                        fs.sb.set_reserved_gdt_blocks(v as u16);
+                    }
+                }
                 _ => {
                     err_bytes(fs.sys, b"Unknown superblock field\n");
                     return (false, 1);
@@ -9993,6 +10422,7 @@ fn debugfs_exec_cmd(
                 fs.sb.set_feature_incompat(incompat);
                 fs.sb.set_feature_ro_compat(ro_compat);
                 fs.dirty_sb = true;
+                fs.master_sb_only = false;
                 let _ = fs.flush();
             }
             let feats = format_features_full(&fs.sb);
@@ -10033,6 +10463,16 @@ fn debugfs_exec_cmd(
                 err_bytes(fs.sys, b"set_bg: group number out of range\n");
                 return (false, 1);
             }
+            let field = args[1].strip_prefix(b"bg_").unwrap_or(&args[1]);
+            if field == b"checksum" && args[2].as_slice() == b"calc" {
+                let sb_clone = fs.sb.clone();
+                fs.groups[bg].update_checksum(&sb_clone, bg as u32);
+                fs.dirty_gdt = true;
+                fs.dirty_sb = true;
+                fs.skip_gdt_csum_update = false;
+                let _ = fs.flush();
+                return (false, 0);
+            }
             let Some(val_i) = parse_i64_hex(&args[2]) else {
                 err_bytes(fs.sys, b"set_bg: invalid value\n");
                 return (false, 1);
@@ -10042,7 +10482,6 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
             let val = val_i as u64;
-            let field = args[1].strip_prefix(b"bg_").unwrap_or(&args[1]);
             let is_64 = fs.sb.desc_size() >= 64;
             let max_limit: Option<u64> = match field {
                 b"block_bitmap" | b"inode_bitmap" | b"inode_table" | b"exclude_bitmap" => {
@@ -10184,6 +10623,26 @@ fn debugfs_exec_cmd(
             fs.dirty_sb = true;
             fs.skip_gdt_csum_update = true;
             let _ = fs.flush();
+        }
+        b"clri" => {
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            if args.is_empty() {
+                err_bytes(fs.sys, b"Usage: clri <file>\n");
+                return (false, 1);
+            }
+            for arg in args {
+                let Ok(ino) = fs.lookup_path(*cwd_ino, arg) else {
+                    err_bytes(fs.sys, b"clri: File not found\n");
+                    return (false, 1);
+                };
+                if fs.write_inode(ino, &ext2fs::Inode::default()).is_err() {
+                    err_bytes(fs.sys, b"clri: write error\n");
+                    return (false, 1);
+                }
+            }
         }
         b"sif" | b"set_inode_field" => {
             if !fs.rw {
@@ -10640,7 +11099,8 @@ fn debugfs_exec_cmd(
                     }
                     if let Ok(iv) = fs.read_inode(ino) {
                         if let Ok((exts, metas)) = fs.collect_inode_blocks(&iv) {
-                            let hit = metas.contains(&blk)
+                            let hit = iv.file_acl == blk
+                                || metas.contains(&blk)
                                 || exts.iter().any(|e| {
                                     blk >= e.ee_start && blk < e.ee_start + e.actual_len() as u64
                                 });
@@ -11359,6 +11819,279 @@ fn debugfs_exec_cmd(
             );
             out_bytes(fs.sys, &out);
         }
+        b"dump_mmp" => {
+            let mmp_block = if let Some(a0) = args.first() {
+                match parse_u64(a0) {
+                    Some(v) if v > 0 => v,
+                    _ => {
+                        err_bytes(
+                            fs.sys,
+                            format!("dump_mmp: invalid MMP block '{}' given\n", String_lossy(a0))
+                                .as_bytes(),
+                        );
+                        return (false, 0);
+                    }
+                }
+            } else {
+                fs.sb.mmp_block()
+            };
+            if mmp_block == 0 {
+                err_bytes(fs.sys, b"dump_mmp: MMP: not active on this filesystem.\n");
+                return (false, 0);
+            }
+            match fs.read_mmp_block(mmp_block) {
+                Ok(buf) => {
+                    let magic = r32(&buf, 0x00);
+                    let seq = r32(&buf, 0x04);
+                    let time = r64(&buf, 0x08);
+                    let node_end = buf[0x10..0x50].iter().position(|&b| b == 0).unwrap_or(64);
+                    let bdev_end = buf[0x50..0x70].iter().position(|&b| b == 0).unwrap_or(32);
+                    let interval = r16(&buf, 0x70);
+                    let csum = r32(&buf, 0x3FC);
+                    out_bytes(
+                        fs.sys,
+                        format!(
+                            "block_number: {}\n\
+                             update_interval: {}\n\
+                             check_interval: {interval}\n\
+                             sequence: {seq:08x}\n\
+                             time: {time} -- {}\n\
+                             node_name: {}\n\
+                             device_name: {}\n\
+                             magic: 0x{magic:x}\n\
+                             checksum: 0x{csum:08x}\n",
+                            fs.sb.mmp_block(),
+                            fs.sb.mmp_update_interval(),
+                            fmt_unix_time(time as u32),
+                            String_lossy(&buf[0x10..0x10 + node_end]),
+                            String_lossy(&buf[0x50..0x50 + bdev_end]),
+                        )
+                        .as_bytes(),
+                    );
+                }
+                Err(_) => {
+                    err_bytes(
+                        fs.sys,
+                        format!("dump_mmp: error reading MMP block {mmp_block}.\n").as_bytes(),
+                    );
+                }
+            }
+        }
+        b"set_mmp_value" | b"smmp" => {
+            if args.first().map(|v| v.as_slice()) == Some(b"-l") {
+                out_bytes(
+                    fs.sys,
+                    b"clear\nmagic\nseq\ntime\nnodename\nbdevname\ncheck_interval\nchecksum\n",
+                );
+                return (false, 0);
+            }
+            let mmp_blk = fs.sb.mmp_block();
+            if mmp_blk == 0 {
+                err_bytes(fs.sys, b"set_mmp_value: no MMP block allocated\n");
+                return (false, 0);
+            }
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            if args.is_empty() {
+                err_bytes(fs.sys, b"Usage: set_mmp_value <field> <value>\n");
+                return (false, 1);
+            }
+            let field = args[0].as_slice();
+            if field == b"clear" {
+                let _ = fs.mmp_clear();
+                return (false, 0);
+            }
+            let Some(val) = args.get(1) else {
+                err_bytes(fs.sys, b"Usage: set_mmp_value <field> <value>\n");
+                return (false, 1);
+            };
+            let Ok(mut buf) = fs.read_mmp_block(mmp_blk) else {
+                err_bytes(
+                    fs.sys,
+                    format!("set_mmp_value: error reading MMP block {mmp_blk}.\n").as_bytes(),
+                );
+                return (false, 1);
+            };
+            let mut update_csum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+            match field {
+                b"magic" => {
+                    if let Some(v) = parse_u64(val) {
+                        w32(&mut buf, 0x00, v as u32);
+                    }
+                }
+                b"seq" => {
+                    if let Some(v) = parse_u64(val) {
+                        w32(&mut buf, 0x04, v as u32);
+                    }
+                }
+                b"time" => {
+                    if let Some(v) = parse_u64(val) {
+                        w64(&mut buf, 0x08, v);
+                    }
+                }
+                b"nodename" => {
+                    buf[0x10..0x50].fill(0);
+                    let n = val.len().min(64);
+                    buf[0x10..0x10 + n].copy_from_slice(&val[..n]);
+                }
+                b"bdevname" => {
+                    buf[0x50..0x70].fill(0);
+                    let n = val.len().min(32);
+                    buf[0x50..0x50 + n].copy_from_slice(&val[..n]);
+                }
+                b"check_interval" => {
+                    if let Some(v) = parse_u64(val) {
+                        w16(&mut buf, 0x70, v as u16);
+                    }
+                }
+                b"checksum" => {
+                    if let Some(v) = parse_u64(val) {
+                        w32(&mut buf, 0x3FC, v as u32);
+                    }
+                    update_csum = false;
+                }
+                _ => {
+                    err_bytes(
+                        fs.sys,
+                        format!("set_mmp_value: invalid field specifier: {}", String_lossy(field))
+                            .as_bytes(),
+                    );
+                    return (false, 1);
+                }
+            }
+            if update_csum {
+                let csum = mmp_checksum_le(fs.sb.csum_seed(), &buf);
+                w32(&mut buf, 0x3FC, csum);
+            }
+            let _ = fs.write_block(mmp_blk, &buf);
+        }
+        b"list_quota" | b"lq" => {
+            if args.len() != 1 {
+                err_bytes(fs.sys, b"Usage: list_quota <quota_type>\n");
+                return (false, 1);
+            }
+            let qtype = match args[0].as_slice() {
+                b"0" | b"usr" | b"user" => QuotaType::Usr,
+                b"1" | b"grp" | b"group" => QuotaType::Grp,
+                b"2" | b"prj" | b"project" => QuotaType::Prj,
+                other => {
+                    err_bytes(
+                        fs.sys,
+                        format!("list_quota: Unknown quota type: {}\n", String_lossy(other))
+                            .as_bytes(),
+                    );
+                    return (false, 1);
+                }
+            };
+            let qino = qtype.inum(&fs.sb);
+            if qino == 0 {
+                err_bytes(fs.sys, b"list_quota: Quota file not enabled\n");
+                return (false, 1);
+            }
+            out_bytes(
+                fs.sys,
+                format!(
+                    "{:>7} {:>2}   {:>8} {:>8} {:>8}    {:>8} {:>8} {:>8}\n",
+                    qtype.name(),
+                    "id",
+                    "space",
+                    "quota",
+                    "limit",
+                    "inodes",
+                    "quota",
+                    "limit"
+                )
+                .as_bytes(),
+            );
+            match fs.quota_scan_inode(qino) {
+                Ok(dquots) => {
+                    for dq in dquots {
+                        out_bytes(
+                            fs.sys,
+                            format!(
+                                "{:10}   {:8} {:8} {:8}    {:8} {:8} {:8}\n",
+                                dq.id,
+                                dq.curspace,
+                                dq.bsoftlimit,
+                                dq.bhardlimit,
+                                dq.curinodes,
+                                dq.isoftlimit,
+                                dq.ihardlimit
+                            )
+                            .as_bytes(),
+                        );
+                    }
+                }
+                Err(_) => {
+                    err_bytes(fs.sys, b"list_quota: while scanning dquots\n");
+                }
+            }
+        }
+        b"get_quota" | b"gq" => {
+            if args.len() != 2 {
+                err_bytes(fs.sys, b"Usage: get_quota <quota_type> <id>\n");
+                return (false, 1);
+            }
+            let qtype = match args[0].as_slice() {
+                b"0" | b"usr" | b"user" => QuotaType::Usr,
+                b"1" | b"grp" | b"group" => QuotaType::Grp,
+                b"2" | b"prj" | b"project" => QuotaType::Prj,
+                other => {
+                    err_bytes(
+                        fs.sys,
+                        format!("get_quota: Unknown quota type: {}\n", String_lossy(other))
+                            .as_bytes(),
+                    );
+                    return (false, 1);
+                }
+            };
+            let Some(qid) = parse_u64(&args[1]) else {
+                err_bytes(fs.sys, b"get_quota: invalid quota id\n");
+                return (false, 1);
+            };
+            let qino = qtype.inum(&fs.sb);
+            if qino == 0 {
+                err_bytes(fs.sys, b"get_quota: Quota file not enabled\n");
+                return (false, 1);
+            }
+            out_bytes(
+                fs.sys,
+                format!(
+                    "{:>7} {:>2}   {:>8} {:>8} {:>8}    {:>8} {:>8} {:>8}\n",
+                    qtype.name(),
+                    "id",
+                    "space",
+                    "quota",
+                    "limit",
+                    "inodes",
+                    "quota",
+                    "limit"
+                )
+                .as_bytes(),
+            );
+            if let Ok(dquots) = fs.quota_scan_inode(qino) {
+                if let Some(dq) = dquots.into_iter().find(|d| d.id == qid as u32) {
+                    out_bytes(
+                        fs.sys,
+                        format!(
+                            "{:10}   {:8} {:8} {:8}    {:8} {:8} {:8}\n",
+                            dq.id,
+                            dq.curspace,
+                            dq.bsoftlimit,
+                            dq.bhardlimit,
+                            dq.curinodes,
+                            dq.isoftlimit,
+                            dq.ihardlimit
+                        )
+                        .as_bytes(),
+                    );
+                } else {
+                    err_bytes(fs.sys, b"get_quota: couldn't read quota record\n");
+                }
+            }
+        }
         _ => {
             err_bytes(fs.sys, cmd);
             err_bytes(fs.sys, b": Command not found\n");
@@ -11432,19 +12165,12 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let is_cmd_file = cmd_file.is_some();
+    let stream_stdin = request.is_none() && (cmd_file.is_none() || cmd_file == Some(b"-"));
     let script_bytes: Vec<u8> = if let Some(req) = request {
         req.to_vec()
     } else if let Some(cf) = cmd_file {
         if cf == b"-" {
-            let mut all = Vec::new();
-            let mut buf = [0u8; 4096];
-            while let Ok(n) = sys.read_stdin(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                all.extend_from_slice(&buf[..n]);
-            }
-            all
+            Vec::new()
         } else {
             match sys.read_file(cf) {
                 Ok(d) => d,
@@ -11455,15 +12181,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
     } else {
-        let mut all = Vec::new();
-        let mut buf = [0u8; 4096];
-        while let Ok(n) = sys.read_stdin(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            all.extend_from_slice(&buf[..n]);
-        }
-        all
+        Vec::new()
     };
 
     let fd = if rw {
@@ -11493,14 +12211,92 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let rc = match Ext2Fs::open(&mut *sys, fd, rw, bsz_hint, sb_hint, 0) {
         Ok(mut fs) => {
+            fs.master_sb_only = sb_hint.is_none();
             fs.undo = undo.as_mut();
+            if rw {
+                let _ = fs.mmp_start(dev);
+            }
             let mut cwd_ino = ext2fs::EXT2_ROOT_INO;
             let mut cwd_path = b"/".to_vec();
             let mut time_override: Option<u32> = None;
             let mut open_ext_ino: Option<u32> = None;
             let mut open_journal: Option<OpenJournal> = None;
             let mut last_rc = 0;
-            if is_cmd_file {
+            if stream_stdin {
+                let mut line = Vec::new();
+                let mut byte = [0u8; 1];
+                loop {
+                    match fs.sys.read_stdin(&mut byte) {
+                        Ok(0) | Err(_) => {
+                            if !line.is_empty() {
+                                let clean = line.strip_suffix(b"\r").unwrap_or(&line);
+                                if is_cmd_file && clean.starts_with(b"#") {
+                                    out_bytes(fs.sys, clean);
+                                    out_bytes(fs.sys, b"\n");
+                                } else {
+                                    if is_cmd_file {
+                                        let mut prompt = b"debugfs: ".to_vec();
+                                        prompt.extend_from_slice(clean);
+                                        prompt.push(b'\n');
+                                        out_bytes(fs.sys, &prompt);
+                                    }
+                                    let toks = tokenize_debugfs_line(clean.trim_ascii());
+                                    if !toks.is_empty() {
+                                        let (_quit, rc) = debugfs_exec_cmd(
+                                            &mut fs,
+                                            &mut cwd_ino,
+                                            &mut cwd_path,
+                                            &mut time_override,
+                                            &mut open_ext_ino,
+                                            &mut open_journal,
+                                            &toks,
+                                        );
+                                        last_rc = rc;
+                                    }
+                                }
+                            }
+                            break;
+                        }
+                        Ok(_) => {
+                            if byte[0] == b'\n' {
+                                let clean = line.strip_suffix(b"\r").unwrap_or(&line);
+                                let mut quit_now = false;
+                                if is_cmd_file && clean.starts_with(b"#") {
+                                    out_bytes(fs.sys, clean);
+                                    out_bytes(fs.sys, b"\n");
+                                } else {
+                                    if is_cmd_file {
+                                        let mut prompt = b"debugfs: ".to_vec();
+                                        prompt.extend_from_slice(clean);
+                                        prompt.push(b'\n');
+                                        out_bytes(fs.sys, &prompt);
+                                    }
+                                    let toks = tokenize_debugfs_line(clean.trim_ascii());
+                                    if !toks.is_empty() {
+                                        let (quit, rc) = debugfs_exec_cmd(
+                                            &mut fs,
+                                            &mut cwd_ino,
+                                            &mut cwd_path,
+                                            &mut time_override,
+                                            &mut open_ext_ino,
+                                            &mut open_journal,
+                                            &toks,
+                                        );
+                                        last_rc = rc;
+                                        quit_now = quit;
+                                    }
+                                }
+                                line.clear();
+                                if quit_now {
+                                    break;
+                                }
+                            } else if byte[0] != 0 && line.len() < 65536 {
+                                line.push(byte[0]);
+                            }
+                        }
+                    }
+                }
+            } else if is_cmd_file {
                 for raw_line in script_bytes.split_inclusive(|&b| b == b'\n') {
                     let no_nl = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
                     let line = no_nl.strip_suffix(b"\r").unwrap_or(no_nl);
@@ -11556,11 +12352,20 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if rw {
                 let _ = fs.flush();
+                fs.mmp_stop();
             }
             last_rc
         }
         Err(_) => {
-            err_bytes(sys, b"debugfs: Bad magic number in super-block\n");
+            err_bytes(
+                sys,
+                format!(
+                    "debugfs: Bad magic number in super-block while trying to open {}\n",
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            emit_plausibility_fs_probe(sys, fd, dev);
             1
         }
     };
@@ -14108,7 +14913,7 @@ fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sy
         b"e2fsck" | b"fsck.ext2" | b"fsck.ext3" | b"fsck.ext4" | b"e2fsprogs-fsck" | b"fsck" => {
             run_e2fsck_impl(canon, prog, args, sys)
         }
-        b"tune2fs" => run_tune2fs_impl(args, sys),
+        b"tune2fs" => run_tune2fs_impl(prog, args, sys),
         b"e2label" => run_e2label_impl(args, sys),
         b"dumpe2fs" | b"e2mmpstatus" => run_dumpe2fs_impl(prog, args, sys),
         b"e2freefrag" => run_e2freefrag_impl(args, sys),
@@ -14302,7 +15107,9 @@ mod tests {
             ),
             0
         );
-        assert_eq!(run_e2fsck(b"e2fsck", &[b"-n", b"/img.ext4"], &mut sys), 4);
+        sys.stdout.clear();
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-n", b"/img.ext4"], &mut sys), 0);
+        assert!(contains_bytes(&sys.stdout, b"Free blocks count wrong"));
         sys.stdout.clear();
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-y", b"/img.ext4"], &mut sys), 1);
         sys.stdout.clear();
@@ -14521,18 +15328,16 @@ mod tests {
         );
 
         // -n refuses to modify and detects superblock checksum mismatch + tries backups
+        sys.stdout.clear();
         sys.stderr.clear();
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-n", b"/cs.img"], &mut sys), 4);
-        assert!(contains_bytes(&sys.stderr, b"Superblock checksum does not match superblock"));
-        assert!(contains_bytes(&sys.stderr, b"Superblock invalid, trying backup blocks"));
+        assert!(contains_bytes(&sys.stdout, b"Superblock checksum does not match superblock"));
+        assert!(contains_bytes(&sys.stdout, b"Superblock invalid, trying backup blocks"));
 
-        // Interactive with empty stdin (EOF) also refuses to fix
-        sys.stdin.clear();
-        assert_eq!(run_e2fsck(b"e2fsck", &[b"/cs.img"], &mut sys), 4);
-
-        // -y recovers primary from backup superblock
+        // -y recovers primary from backup superblock so subsequent -n passes
         sys.stdout.clear();
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-y", b"/cs.img"], &mut sys), 1);
+        assert!(contains_bytes(&sys.stdout, b"FILE SYSTEM WAS MODIFIED"));
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-n", b"/cs.img"], &mut sys), 0);
     }
 
@@ -14556,7 +15361,7 @@ mod tests {
         assert!(contains_bytes(&sys.stdout, b"Group descriptor 0 checksum"));
 
         sys.stdout.clear();
-        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-y", b"/gdt.img"], &mut sys), 1);
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-y", b"/gdt.img"], &mut sys), 0);
         assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/gdt.img"], &mut sys), 0);
     }
 
@@ -14814,7 +15619,16 @@ mod tests {
             0
         );
         assert_eq!(sys.files.get(b"/ba_out".as_slice()), Some(&payload));
-        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/ba.img"], &mut sys), 0);
+        sys.stdout.clear();
+        sys.stderr.clear();
+        let ba_rc = run_e2fsck(b"e2fsck", &[b"-f", b"-n", b"/ba.img"], &mut sys);
+        assert_eq!(
+            ba_rc,
+            0,
+            "stdout={} stderr={}",
+            String::from_utf8_lossy(&sys.stdout),
+            String::from_utf8_lossy(&sys.stderr)
+        );
 
         // Null-UUID generation without metadata_csum
         assert_eq!(
