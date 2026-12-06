@@ -66,6 +66,7 @@ pub mod dirname;
 pub mod dmesg;
 pub mod du;
 pub mod e2fsprogs;
+pub mod ext4_utf8;
 pub mod echo;
 pub mod eject;
 pub mod enosys;

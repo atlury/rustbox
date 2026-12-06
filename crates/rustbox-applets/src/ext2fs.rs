@@ -199,6 +199,8 @@ pub const EXT2_HASH_TEA: u8 = 2;
 pub const EXT2_HASH_LEGACY_UNSIGNED: u8 = 3;
 pub const EXT2_HASH_HALF_MD4_UNSIGNED: u8 = 4;
 pub const EXT2_HASH_TEA_UNSIGNED: u8 = 5;
+pub const EXT2_HASH_SIPHASH: u8 = 6;
+pub const EXT2_HASH_FLAG_INCOMPAT: u8 = 0x1;
 
 pub const BG_INODE_UNINIT: u16 = 0x0001;
 pub const BG_BLOCK_UNINIT: u16 = 0x0002;
@@ -1330,6 +1332,12 @@ impl SuperBlock {
     pub fn set_def_hash_version(&mut self, v: u8) {
         self.raw[0xFC] = v;
     }
+    pub fn encoding(&self) -> u16 {
+        r16(&self.raw, 0x27C)
+    }
+    pub fn encoding_flags(&self) -> u16 {
+        r16(&self.raw, 0x27E)
+    }
     pub fn hash_seed(&self) -> [u32; 4] {
         [
             r32(&self.raw, 0xEC),
@@ -1725,6 +1733,10 @@ impl Inode {
         self.is_symlink() && self.size > 0 && self.size < 60
     }
 
+    pub fn hash_in_dirent(&self) -> bool {
+        (self.flags & (EXT4_CASEFOLD_FL | EXT4_ENCRYPT_FL)) == (EXT4_CASEFOLD_FL | EXT4_ENCRYPT_FL)
+    }
+
     pub fn has_valid_blocks(&self, sb: &SuperBlock) -> bool {
         if !self.is_dir() && !self.is_reg() && !self.is_symlink() {
             return false;
@@ -1890,6 +1902,7 @@ pub enum PromptKind {
     Optimize,
     Split,
     ClearFlag,
+    ClearHtree,
     Unlink,
     Null,
 }
@@ -1912,6 +1925,7 @@ impl PromptKind {
             Self::Optimize => "Optimize",
             Self::Split => "Split",
             Self::ClearFlag => "Clear flag",
+            Self::ClearHtree => "Clear HTree index",
             Self::Unlink => "Unlink",
             Self::Null => "",
         }
@@ -1934,6 +1948,7 @@ impl PromptKind {
             Self::Optimize => "WILL OPTIMIZE",
             Self::Split => "SPLIT",
             Self::ClearFlag => "CLEARED",
+            Self::ClearHtree => "HTREE INDEX CLEARED",
             Self::Unlink => "UNLINKED",
             Self::Null => "",
         }
@@ -3826,7 +3841,12 @@ impl<'a> Ext2Fs<'a> {
             let g_blocks = self.group_blocks_count(g);
             let g_clusters = (g_blocks as u64 >> cr_bits) as usize;
             let g_start = self.group_first_block(g);
-            for i in 0..g_clusters {
+            let mut i = 0usize;
+            while i < g_clusters {
+                if (i & 7) == 0 && i + 8 <= g_clusters && bm[i >> 3] == 0xFF {
+                    i += 8;
+                    continue;
+                }
                 if !test_bit(&bm, i) {
                     set_bit(&mut bm, i);
                     self.write_block_bitmap(g, &bm)?;
@@ -3839,6 +3859,7 @@ impl<'a> Ext2Fs<'a> {
                     self.zero_block(blk)?;
                     return Ok(blk);
                 }
+                i += 1;
             }
         }
         Err(28) // ENOSPC
@@ -3883,7 +3904,12 @@ impl<'a> Ext2Fs<'a> {
                 } else {
                     g_clusters
                 };
-                for i in start_i..end_i {
+                let mut i = start_i;
+                while i < end_i {
+                    if (i & 7) == 0 && i + 8 <= end_i && bm[i >> 3] == 0xFF {
+                        i += 8;
+                        continue;
+                    }
                     if !test_bit(&bm, i) {
                         set_bit(&mut bm, i);
                         self.write_block_bitmap(g, &bm)?;
@@ -3902,6 +3928,7 @@ impl<'a> Ext2Fs<'a> {
                         }
                         return Ok(blk);
                     }
+                    i += 1;
                 }
             }
         }
@@ -3988,9 +4015,15 @@ impl<'a> Ext2Fs<'a> {
                 self.groups[g].flags &= !(BG_INODE_ZEROED & 0);
             }
             let mut bm = self.read_inode_bitmap(g)?;
-            for i in 0..ipg {
+            let mut i = 0usize;
+            while i < ipg {
+                if (i & 7) == 0 && i + 8 <= ipg && bm[i >> 3] == 0xFF {
+                    i += 8;
+                    continue;
+                }
                 let ino = g * ipg + i + 1;
                 if ino < first_ino {
+                    i += 1;
                     continue;
                 }
                 if !test_bit(&bm, i) {
@@ -4011,6 +4044,7 @@ impl<'a> Ext2Fs<'a> {
                     self.dirty_sb = true;
                     return Ok(ino as u32);
                 }
+                i += 1;
             }
         }
         Err(28)
@@ -6732,16 +6766,34 @@ impl<'a> Ext2Fs<'a> {
         true
     }
 
+    pub fn has_utf8_encoding(&self) -> bool {
+        self.sb.has_incompat(INCOMPAT_CASEFOLD)
+            && self.sb.encoding() == crate::ext4_utf8::EXT4_ENC_UTF8_12_1
+    }
+
     pub fn dirhash(&self, name: &[u8]) -> (u32, u32) {
         self.dirhash_with_version(self.sb.def_hash_version(), name)
     }
 
+    pub fn dirhash2(&self, hash_version: u8, name: &[u8], casefold: bool) -> (u32, u32) {
+        let ver = if hash_version <= EXT2_HASH_TEA
+            && (self.sb.flags() & EXT2_FLAGS_UNSIGNED_HASH) != 0
+        {
+            hash_version + 3
+        } else {
+            hash_version
+        };
+        if casefold && !name.is_empty() && self.has_utf8_encoding() {
+            if let Some(folded) = crate::ext4_utf8::utf8_casefold_12_1(name) {
+                return self.dirhash_with_version(ver, &folded);
+            }
+        }
+        self.dirhash_with_version(ver, name)
+    }
+
     pub fn dirhash_with_version(&self, hash_version: u8, name: &[u8]) -> (u32, u32) {
         let unsigned = (self.sb.flags() & EXT2_FLAGS_UNSIGNED_HASH) != 0;
-        let mut ver = hash_version;
-        if ver == 0 {
-            ver = EXT2_HASH_HALF_MD4;
-        }
+        let ver = hash_version;
         let seed_words = self.sb.hash_seed();
         let seed = if seed_words == [0u32; 4] {
             [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476]
@@ -6754,9 +6806,6 @@ impl<'a> Ext2Fs<'a> {
             let mut val = pad;
             let mut count = 0usize;
             for (idx, &b) in msg.iter().take(num * 4).enumerate() {
-                if (idx % 4) == 0 {
-                    val = pad;
-                }
                 let bv = if unsigned_flag {
                     b as u32
                 } else {
@@ -6765,6 +6814,7 @@ impl<'a> Ext2Fs<'a> {
                 val = bv.wrapping_add(val << 8);
                 if (idx % 4) == 3 {
                     buf[count] = val;
+                    val = pad;
                     count += 1;
                 }
             }
@@ -6804,7 +6854,7 @@ impl<'a> Ext2Fs<'a> {
                 let f_fn = |x: u32, y: u32, z: u32| -> u32 { z ^ (x & (y ^ z)) };
                 let g_fn = |x: u32, y: u32, z: u32| -> u32 { (x & y) | (x & z) | (y & z) };
                 let h_fn = |x: u32, y: u32, z: u32| -> u32 { x ^ y ^ z };
-                loop {
+                while pos < name.len() {
                     let rem = &name[pos..];
                     str2hashbuf(rem, 8, &mut chunk_in, u);
                     let (mut a, mut b, mut c, mut d) = (buf[0], buf[1], buf[2], buf[3]);
@@ -6844,9 +6894,6 @@ impl<'a> Ext2Fs<'a> {
                     buf[1] = buf[1].wrapping_add(b);
                     buf[2] = buf[2].wrapping_add(c);
                     buf[3] = buf[3].wrapping_add(d);
-                    if rem.len() <= 32 {
-                        break;
-                    }
                     pos += 32;
                 }
                 (buf[1] & !1, buf[2])
@@ -6857,7 +6904,7 @@ impl<'a> Ext2Fs<'a> {
                 let mut buf = seed;
                 let mut chunk_in = [0u32; 4];
                 let mut pos = 0usize;
-                loop {
+                while pos < name.len() {
                     let rem = &name[pos..];
                     str2hashbuf(rem, 4, &mut chunk_in, u);
                     let mut x = buf[0];
@@ -6876,9 +6923,6 @@ impl<'a> Ext2Fs<'a> {
                     }
                     buf[0] = buf[0].wrapping_add(x);
                     buf[1] = buf[1].wrapping_add(y);
-                    if rem.len() <= 16 {
-                        break;
-                    }
                     pos += 16;
                 }
                 (buf[0] & !1, buf[1])
@@ -7028,15 +7072,27 @@ impl<'a> Ext2Fs<'a> {
         Ok(needs_fsck)
     }
 
+    pub fn cmp_casefold_keys(
+        a_cf: Option<&[u8]>,
+        a_raw: &[u8],
+        b_cf: Option<&[u8]>,
+        b_raw: &[u8],
+    ) -> core::cmp::Ordering {
+        match (a_cf, b_cf) {
+            (Some(ca), Some(cb)) => ca.cmp(cb).then_with(|| a_raw.len().cmp(&b_raw.len())),
+            (Some(_), None) => core::cmp::Ordering::Less,
+            (None, Some(_)) => core::cmp::Ordering::Greater,
+            (None, None) => a_raw.cmp(b_raw),
+        }
+    }
+
     pub fn rehash_directory(&mut self, dir_ino: u32) -> Result<(), i32> {
-        let mut dir_inode = self.read_inode(dir_ino)?;
+        let dir_inode = self.read_inode(dir_ino)?;
         if !dir_inode.is_dir() || (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 || dir_inode.size == 0 {
             return Ok(());
         }
         let bsize = self.block_size();
         let has_csum = self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
-        let has_ft = self.sb.has_incompat(INCOMPAT_FILETYPE);
-        let ft_dir = if has_ft { EXT2_FT_DIR } else { 0 };
         let usable = if has_csum { bsize - 12 } else { bsize };
 
         let mut all_entries = self.dir_list(dir_ino)?;
@@ -7046,6 +7102,72 @@ impl<'a> Ext2Fs<'a> {
             .map(|e| e.inode)
             .unwrap_or(dir_ino);
         all_entries.retain(|e| e.name.as_slice() != b"." && e.name.as_slice() != b"..");
+
+        let casefold = self.has_utf8_encoding() && (dir_inode.flags & EXT4_CASEFOLD_FL) != 0;
+        let total_entry_bytes: usize = all_entries.iter().map(|e| (8 + e.name.len() + 3) & !3).sum();
+        let compress = !self.sb.has_compat(COMPAT_DIR_INDEX)
+            || (dir_inode.size as usize / bsize) < 2
+            || 24 + total_entry_bytes <= usable;
+
+        let mut hashed_with_cf: Vec<(u32, u32, Option<Vec<u8>>, DirEntry)> = all_entries
+            .into_iter()
+            .map(|e| {
+                let (h, mh) = if compress {
+                    (0, 0)
+                } else {
+                    self.dirhash2(self.sb.def_hash_version(), &e.name, casefold)
+                };
+                let cf_key = if casefold {
+                    crate::ext4_utf8::utf8_casefold_12_1(&e.name)
+                } else {
+                    None
+                };
+                (h, mh, cf_key, e)
+            })
+            .collect();
+        hashed_with_cf.sort_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| {
+                    if casefold {
+                        Self::cmp_casefold_keys(
+                            a.2.as_deref(),
+                            &a.3.name,
+                            b.2.as_deref(),
+                            &b.3.name,
+                        )
+                    } else {
+                        a.3.name.cmp(&b.3.name)
+                    }
+                })
+                .then_with(|| b.3.inode.cmp(&a.3.inode))
+        });
+        if compress {
+            hashed_with_cf.sort_by(|a, b| a.3.inode.cmp(&b.3.inode));
+        }
+        let hashed: Vec<(u32, u32, DirEntry)> = hashed_with_cf
+            .into_iter()
+            .map(|(h, mh, _, e)| (h, mh, e))
+            .collect();
+        self.write_rehashed_dir(dir_ino, parent_ino, &hashed, compress)
+    }
+
+    pub fn write_rehashed_dir(
+        &mut self,
+        dir_ino: u32,
+        parent_ino: u32,
+        entries: &[(u32, u32, DirEntry)],
+        compress: bool,
+    ) -> Result<(), i32> {
+        let mut dir_inode = self.read_inode(dir_ino)?;
+        if !dir_inode.is_dir() || (dir_inode.flags & EXT4_INLINE_DATA_FL) != 0 || dir_inode.size == 0 {
+            return Ok(());
+        }
+        let bsize = self.block_size();
+        let has_csum = self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+        let has_ft = self.sb.has_incompat(INCOMPAT_FILETYPE);
+        let ft_dir = if has_ft { EXT2_FT_DIR } else { 0 };
+        let usable = if has_csum { bsize - 12 } else { bsize };
 
         // Collect existing physical blocks so we can reuse in place and free surplus
         let old_nblks = (dir_inode.size as usize).div_ceil(bsize);
@@ -7064,8 +7186,6 @@ impl<'a> Ext2Fs<'a> {
             .flatten()
             .map(|e| e.inode);
 
-        // Helper to write directory blocks: reuse old_pblks in-place (preserving extent layout),
-        // append newly allocated blocks at the end, and shrink surplus unless dir is lost+found.
         let write_new_dir_blocks = |this: &mut Self,
                                     inode: &mut Inode,
                                     old_pblks: &[u64],
@@ -7109,27 +7229,26 @@ impl<'a> Ext2Fs<'a> {
                         kept_clusters.insert((p - fdb) >> cr_bits);
                     }
                 }
-                let mut freed_clusters: BTreeSet<u64> = BTreeSet::new();
-                let (_, tree_meta) = this.collect_inode_blocks(inode).unwrap_or_default();
-                for &mb in &tree_meta {
-                    if mb != inode.file_acl && mb >= fdb {
-                        let c = (mb - fdb) >> cr_bits;
-                        if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
-                            let _ = this.free_block(mb);
+                if inode.uses_extents() {
+                    let mut freed_clusters: BTreeSet<u64> = BTreeSet::new();
+                    let (_, tree_meta) = this.collect_inode_blocks(inode).unwrap_or_default();
+                    for &mb in &tree_meta {
+                        if mb != inode.file_acl && mb >= fdb {
+                            let c = (mb - fdb) >> cr_bits;
+                            if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
+                                let _ = this.free_block(mb);
+                            }
                         }
                     }
-                }
-                for &p in &old_pblks[blocks.len()..] {
-                    if p >= fdb {
-                        let c = (p - fdb) >> cr_bits;
-                        if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
-                            let _ = this.free_block(p);
+                    for &p in &old_pblks[blocks.len()..] {
+                        if p >= fdb {
+                            let c = (p - fdb) >> cr_bits;
+                            if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
+                                let _ = this.free_block(p);
+                            }
                         }
                     }
-                }
-                inode.block = [0u32; 15];
-                inode.blocks_512 = 0;
-                if this.sb.has_incompat(INCOMPAT_EXTENTS) {
+                    inode.block = [0u32; 15];
                     inode.flags |= EXT4_EXTENTS_FL;
                     inode.init_extent_root();
                     let mut new_meta = 0u64;
@@ -7140,17 +7259,205 @@ impl<'a> Ext2Fs<'a> {
                         .saturating_sub((freed_clusters.len() as u64) * cr * spb)
                         .saturating_add(new_meta * cr * spb);
                 } else {
-                    inode.flags &= !EXT4_EXTENTS_FL;
-                    let ea_secs = if inode.file_acl != 0 { cr * spb } else { 0 };
-                    inode.blocks_512 = ea_secs;
-                    for (lblk, &pblk) in old_pblks[..common].iter().enumerate() {
-                        this.inode_map_block(dir_ino, inode, lblk as u64, pblk)?;
+                    let ptrs = bsize / 4;
+                    for k in common.min(12)..12 {
+                        inode.block[k] = 0;
                     }
+                    let mut kept_meta: Vec<u64> = Vec::new();
+                    let mut punched_meta: Vec<u64> = Vec::new();
+
+                    if inode.block[12] != 0 {
+                        let ind = inode.block[12] as u64;
+                        if common <= 12 {
+                            punched_meta.push(ind);
+                            inode.block[12] = 0;
+                        } else {
+                            kept_meta.push(ind);
+                            if common < 12 + ptrs {
+                                let mut ibuf = vec![0u8; bsize];
+                                this.read_block(ind, &mut ibuf)?;
+                                ibuf[(common - 12) * 4..].fill(0);
+                                this.write_block(ind, &ibuf)?;
+                            }
+                        }
+                    }
+
+                    let d_base = 12 + ptrs;
+                    if inode.block[13] != 0 {
+                        let dind = inode.block[13] as u64;
+                        let mut dbuf = vec![0u8; bsize];
+                        this.read_block(dind, &mut dbuf)?;
+                        if common <= d_base {
+                            for j in 0..ptrs {
+                                let ib = r32(&dbuf, j * 4) as u64;
+                                if ib != 0 {
+                                    punched_meta.push(ib);
+                                }
+                            }
+                            punched_meta.push(dind);
+                            inode.block[13] = 0;
+                        } else if common < d_base + ptrs * ptrs {
+                            kept_meta.push(dind);
+                            let rel = common - d_base;
+                            let full = rel / ptrs;
+                            let rem = rel % ptrs;
+                            for j in 0..full {
+                                let ib = r32(&dbuf, j * 4) as u64;
+                                if ib != 0 {
+                                    kept_meta.push(ib);
+                                }
+                            }
+                            if rem > 0 {
+                                let ib = r32(&dbuf, full * 4) as u64;
+                                if ib != 0 {
+                                    kept_meta.push(ib);
+                                    let mut ibuf = vec![0u8; bsize];
+                                    this.read_block(ib, &mut ibuf)?;
+                                    ibuf[rem * 4..].fill(0);
+                                    this.write_block(ib, &ibuf)?;
+                                }
+                            }
+                            let first_free = if rem > 0 { full + 1 } else { full };
+                            let mut d_dirty = false;
+                            for j in first_free..ptrs {
+                                let ib = r32(&dbuf, j * 4) as u64;
+                                if ib != 0 {
+                                    punched_meta.push(ib);
+                                    w32(&mut dbuf, j * 4, 0);
+                                    d_dirty = true;
+                                }
+                            }
+                            if d_dirty {
+                                this.write_block(dind, &dbuf)?;
+                            }
+                        } else {
+                            kept_meta.push(dind);
+                            for j in 0..ptrs {
+                                let ib = r32(&dbuf, j * 4) as u64;
+                                if ib != 0 {
+                                    kept_meta.push(ib);
+                                }
+                            }
+                        }
+                    }
+
+                    let t_base = d_base + ptrs * ptrs;
+                    if inode.block[14] != 0 {
+                        let tind = inode.block[14] as u64;
+                        let mut tbuf = vec![0u8; bsize];
+                        this.read_block(tind, &mut tbuf)?;
+                        if common <= t_base {
+                            for k in 0..ptrs {
+                                let dind = r32(&tbuf, k * 4) as u64;
+                                if dind != 0 {
+                                    let mut dbuf = vec![0u8; bsize];
+                                    this.read_block(dind, &mut dbuf)?;
+                                    for j in 0..ptrs {
+                                        let ib = r32(&dbuf, j * 4) as u64;
+                                        if ib != 0 {
+                                            punched_meta.push(ib);
+                                        }
+                                    }
+                                    punched_meta.push(dind);
+                                }
+                            }
+                            punched_meta.push(tind);
+                            inode.block[14] = 0;
+                        } else {
+                            kept_meta.push(tind);
+                            let rel_t = common - t_base;
+                            let full_d = rel_t / (ptrs * ptrs);
+                            let rem_d = rel_t % (ptrs * ptrs);
+                            let mut t_dirty = false;
+                            for k in 0..ptrs {
+                                let dind = r32(&tbuf, k * 4) as u64;
+                                if dind == 0 {
+                                    continue;
+                                }
+                                let mut dbuf = vec![0u8; bsize];
+                                this.read_block(dind, &mut dbuf)?;
+                                if k < full_d {
+                                    kept_meta.push(dind);
+                                    for j in 0..ptrs {
+                                        let ib = r32(&dbuf, j * 4) as u64;
+                                        if ib != 0 {
+                                            kept_meta.push(ib);
+                                        }
+                                    }
+                                } else if k == full_d && rem_d > 0 {
+                                    kept_meta.push(dind);
+                                    let full = rem_d / ptrs;
+                                    let rem = rem_d % ptrs;
+                                    for j in 0..full {
+                                        let ib = r32(&dbuf, j * 4) as u64;
+                                        if ib != 0 {
+                                            kept_meta.push(ib);
+                                        }
+                                    }
+                                    if rem > 0 {
+                                        let ib = r32(&dbuf, full * 4) as u64;
+                                        if ib != 0 {
+                                            kept_meta.push(ib);
+                                            let mut ibuf = vec![0u8; bsize];
+                                            this.read_block(ib, &mut ibuf)?;
+                                            ibuf[rem * 4..].fill(0);
+                                            this.write_block(ib, &ibuf)?;
+                                        }
+                                    }
+                                    let first_free = if rem > 0 { full + 1 } else { full };
+                                    let mut d_dirty = false;
+                                    for j in first_free..ptrs {
+                                        let ib = r32(&dbuf, j * 4) as u64;
+                                        if ib != 0 {
+                                            punched_meta.push(ib);
+                                            w32(&mut dbuf, j * 4, 0);
+                                            d_dirty = true;
+                                        }
+                                    }
+                                    if d_dirty {
+                                        this.write_block(dind, &dbuf)?;
+                                    }
+                                } else {
+                                    for j in 0..ptrs {
+                                        let ib = r32(&dbuf, j * 4) as u64;
+                                        if ib != 0 {
+                                            punched_meta.push(ib);
+                                        }
+                                    }
+                                    punched_meta.push(dind);
+                                    w32(&mut tbuf, k * 4, 0);
+                                    t_dirty = true;
+                                }
+                            }
+                            if t_dirty {
+                                this.write_block(tind, &tbuf)?;
+                            }
+                        }
+                    }
+
+                    for &p in &kept_meta {
+                        if p >= fdb {
+                            kept_clusters.insert((p - fdb) >> cr_bits);
+                        }
+                    }
+                    if inode.file_acl >= fdb {
+                        kept_clusters.insert((inode.file_acl - fdb) >> cr_bits);
+                    }
+                    let mut freed_clusters: BTreeSet<u64> = BTreeSet::new();
+                    for &p in punched_meta.iter().chain(old_pblks[common..].iter()) {
+                        if p >= fdb {
+                            let c = (p - fdb) >> cr_bits;
+                            if !kept_clusters.contains(&c) && freed_clusters.insert(c) {
+                                let _ = this.free_block(p);
+                            }
+                        }
+                    }
+                    inode.blocks_512 =
+                        orig_blocks_512.saturating_sub((freed_clusters.len() as u64) * cr * spb);
                 }
             }
             inode.size = (blocks.len() * bsize) as u64;
             this.write_inode(dir_ino, inode)?;
-            // Match canonical e2fsck_expand_directory + write_directory + unix_io block writes
             let extra = blocks.len().saturating_sub(old_pblks.len());
             let itable_flushes = if blocks.len() > 8 { 2 } else { 1 };
             let canon_blks = extra + blocks.len() + itable_flushes;
@@ -7158,14 +7465,12 @@ impl<'a> Ext2Fs<'a> {
             Ok(())
         };
 
-        // Check if '.', '..', plus all entries fit cleanly in 1 block
-        let total_entry_bytes: usize = all_entries.iter().map(|e| (8 + e.name.len() + 3) & !3).sum();
-        if 24 + total_entry_bytes <= usable || !self.sb.has_compat(COMPAT_DIR_INDEX) {
+        if compress || !self.sb.has_compat(COMPAT_DIR_INDEX) {
             let mut out_blocks = Vec::new();
             let mut blk = self.init_dir_block_data(dir_ino, parent_ino, dir_inode.generation);
             let mut idx = 0usize;
-            while idx < all_entries.len() {
-                let e = &all_entries[idx];
+            while idx < entries.len() {
+                let e = &entries[idx].2;
                 let ft = if has_ft { e.file_type } else { 0 };
                 if Self::insert_dirent_in_slice(&mut blk, usable, e.inode, ft, &e.name) {
                     idx += 1;
@@ -7175,17 +7480,17 @@ impl<'a> Ext2Fs<'a> {
             }
             self.update_dir_block_csum(&mut blk, dir_ino, dir_inode.generation);
             out_blocks.push(blk);
-            while idx < all_entries.len() {
+            while idx < entries.len() {
                 let mut nb = vec![0u8; bsize];
-                let e0 = &all_entries[idx];
+                let e0 = &entries[idx].2;
                 w32(&mut nb, 0, e0.inode);
                 w16(&mut nb, 4, usable as u16);
                 nb[6] = e0.name.len() as u8;
                 nb[7] = if has_ft { e0.file_type } else { 0 };
                 nb[8..8 + e0.name.len()].copy_from_slice(&e0.name);
                 idx += 1;
-                while idx < all_entries.len() {
-                    let e = &all_entries[idx];
+                while idx < entries.len() {
+                    let e = &entries[idx].2;
                     let ft = if has_ft { e.file_type } else { 0 };
                     if Self::insert_dirent_in_slice(&mut nb, usable, e.inode, ft, &e.name) {
                         idx += 1;
@@ -7205,46 +7510,43 @@ impl<'a> Ext2Fs<'a> {
             return write_new_dir_blocks(self, &mut dir_inode, &old_pblks, &mut out_blocks);
         }
 
-        // HTree build (Pass 3A style)
-        let mut hashed: Vec<(u32, u32, DirEntry)> = all_entries
-            .into_iter()
-            .map(|e| {
-                let (h, mh) = self.dirhash(&e.name);
-                (h, mh, e)
-            })
-            .collect();
-        hashed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.name.cmp(&b.2.name)));
-
+        // HTree build (Pass 3A style, supports 1, 2, and 3 levels)
         let slack = ((usable * 20) / 100).max(12);
         let mut leaves: Vec<(u32, Vec<u8>)> = Vec::new();
         let mut cur_idx = 0usize;
-        while cur_idx < hashed.len() {
+        let mut prev_hash = 1u32;
+        while cur_idx < entries.len() {
             let mut blk = vec![0u8; bsize];
-            let min_hash = hashed[cur_idx].0;
-            let (h0, _, ref e0) = hashed[cur_idx];
-            let _ = h0;
+            let min_hash = if entries[cur_idx].0 == prev_hash {
+                entries[cur_idx].0 | 1
+            } else {
+                entries[cur_idx].0
+            };
+            let (_, _, ref e0) = entries[cur_idx];
             w32(&mut blk, 0, e0.inode);
             w16(&mut blk, 4, usable as u16);
             blk[6] = e0.name.len() as u8;
             blk[7] = if has_ft { e0.file_type } else { 0 };
             blk[8..8 + e0.name.len()].copy_from_slice(&e0.name);
             let mut used = (8 + e0.name.len() + 3) & !3;
+            prev_hash = entries[cur_idx].0;
             cur_idx += 1;
             if usable.saturating_sub(used) >= slack {
-                while cur_idx < hashed.len() {
-                    let need = (8 + hashed[cur_idx].2.name.len() + 3) & !3;
+                while cur_idx < entries.len() {
+                    let need = (8 + entries[cur_idx].2.name.len() + 3) & !3;
                     if used + need > usable {
                         break;
                     }
-                    let ft = if has_ft { hashed[cur_idx].2.file_type } else { 0 };
+                    let ft = if has_ft { entries[cur_idx].2.file_type } else { 0 };
                     if Self::insert_dirent_in_slice(
                         &mut blk,
                         usable,
-                        hashed[cur_idx].2.inode,
+                        entries[cur_idx].2.inode,
                         ft,
-                        &hashed[cur_idx].2.name,
+                        &entries[cur_idx].2.name,
                     ) {
                         used += need;
+                        prev_hash = entries[cur_idx].0;
                         cur_idx += 1;
                         if usable.saturating_sub(used) < slack {
                             break;
@@ -7263,51 +7565,60 @@ impl<'a> Ext2Fs<'a> {
             leaves.push((min_hash, blk));
         }
 
-        // Fix duplicate hashes across leaf boundaries by setting LSB = 1 if needed
-        for k in 1..leaves.len() {
-            if leaves[k].0 == leaves[k - 1].0 {
-                leaves[k].0 |= 1;
-            }
-        }
-
         let tail_reserve = if has_csum { 8 } else { 0 };
         let root_limit = (bsize - 32 - tail_reserve) / 8;
         let node_limit = (bsize - 8 - tail_reserve) / 8;
-        let hash_ver = {
-            let v = self.sb.def_hash_version();
-            if v == 0 { EXT2_HASH_HALF_MD4 } else { v }
+        let hash_ver = if dir_inode.hash_in_dirent() {
+            EXT2_HASH_SIPHASH
+        } else {
+            self.sb.def_hash_version()
         };
 
-        let mut out_blocks = Vec::new();
         let mut root = vec![0u8; bsize];
-        // '.' entry
         w32(&mut root, 0, dir_ino);
         w16(&mut root, 4, 12);
         root[6] = 1;
         root[7] = ft_dir;
         root[8] = b'.';
-        // '..' entry spanning rest of block
         w32(&mut root, 12, parent_ino);
         w16(&mut root, 16, (bsize - 12) as u16);
         root[18] = 2;
         root[19] = ft_dir;
         root[20..22].copy_from_slice(b"..");
-        // dx_root_info at offset 24
         root[28] = hash_ver;
         root[29] = 8;
+
+        let mut out_blocks = Vec::new();
+        let write_int_node = |this: &Self, entries_slice: &[(u32, u32)]| -> Vec<u8> {
+            let mut node = vec![0u8; bsize];
+            w32(&mut node, 0, 0);
+            w16(&mut node, 4, bsize as u16);
+            w16(&mut node, 8, node_limit as u16);
+            w16(&mut node, 10, entries_slice.len() as u16);
+            for (j, &(lh, lblk)) in entries_slice.iter().enumerate() {
+                if j == 0 {
+                    w32(&mut node, 12, lblk);
+                } else {
+                    w32(&mut node, 8 + j * 8, lh);
+                    w32(&mut node, 12 + j * 8, lblk);
+                }
+            }
+            if has_csum {
+                this.update_dx_block_csum(&mut node, dir_ino, dir_inode.generation);
+            }
+            node
+        };
 
         if leaves.len() <= root_limit {
             root[30] = 0; // indirect_levels = 0
             w16(&mut root, 32, root_limit as u16);
             w16(&mut root, 34, leaves.len() as u16);
             for (k, (h, _)) in leaves.iter().enumerate() {
-                let off = 32 + k * 8;
                 if k == 0 {
-                    // dx_root entry 0 stores countlimit at [32..36] and block at [36..40]
                     w32(&mut root, 36, 1);
                 } else {
-                    w32(&mut root, off, *h);
-                    w32(&mut root, off + 4, (k + 1) as u32);
+                    w32(&mut root, 32 + k * 8, *h);
+                    w32(&mut root, 36 + k * 8, (k + 1) as u32);
                 }
             }
             if has_csum {
@@ -7317,33 +7628,18 @@ impl<'a> Ext2Fs<'a> {
             for (_, lblk_buf) in leaves {
                 out_blocks.push(lblk_buf);
             }
-        } else {
-            // indirect_levels = 1: leaves at lblk 1..=leaves.len(), dx_node blocks right after
+        } else if leaves.len() <= root_limit * node_limit {
             let mut node_blocks = Vec::new();
             let mut root_entries: Vec<(u32, u32)> = Vec::new();
             let mut l_idx = 0usize;
             while l_idx < leaves.len() {
                 let take = (leaves.len() - l_idx).min(node_limit);
                 let node_lblk = (1 + leaves.len() + node_blocks.len()) as u32;
-                let mut node = vec![0u8; bsize];
-                w32(&mut node, 0, 0);
-                w16(&mut node, 4, bsize as u16);
-                w16(&mut node, 8, node_limit as u16);
-                w16(&mut node, 10, take as u16);
                 root_entries.push((leaves[l_idx].0, node_lblk));
-                for j in 0..take {
-                    let (lh, _) = &leaves[l_idx + j];
-                    if j == 0 {
-                        w32(&mut node, 12, (l_idx + j + 1) as u32);
-                    } else {
-                        w32(&mut node, 8 + j * 8, *lh);
-                        w32(&mut node, 12 + j * 8, (l_idx + j + 1) as u32);
-                    }
-                }
-                if has_csum {
-                    self.update_dx_block_csum(&mut node, dir_ino, dir_inode.generation);
-                }
-                node_blocks.push(node);
+                let node_items: Vec<(u32, u32)> = (0..take)
+                    .map(|j| (leaves[l_idx + j].0, (l_idx + j + 1) as u32))
+                    .collect();
+                node_blocks.push(write_int_node(self, &node_items));
                 l_idx += take;
             }
             root[30] = 1;
@@ -7365,6 +7661,53 @@ impl<'a> Ext2Fs<'a> {
                 out_blocks.push(lblk_buf);
             }
             out_blocks.extend(node_blocks);
+        } else {
+            // 3-level HTree (indirect_levels = 2): match calculate_tree() block ordering
+            let max_3lvl = root_limit * node_limit * node_limit;
+            if leaves.len() > max_3lvl {
+                return Err(28);
+            }
+            let mut extra_nodes: Vec<Vec<u8>> = Vec::new();
+            let mut root_entries: Vec<(u32, u32)> = Vec::new();
+            let mut l_idx = 0usize;
+            while l_idx < leaves.len() {
+                let l1_idx = extra_nodes.len();
+                let l1_lblk = (1 + leaves.len() + l1_idx) as u32;
+                extra_nodes.push(Vec::new());
+                root_entries.push((leaves[l_idx].0, l1_lblk));
+
+                let mut l1_entries: Vec<(u32, u32)> = Vec::new();
+                while l_idx < leaves.len() && l1_entries.len() < node_limit {
+                    let take = (leaves.len() - l_idx).min(node_limit);
+                    let l2_lblk = (1 + leaves.len() + extra_nodes.len()) as u32;
+                    l1_entries.push((leaves[l_idx].0, l2_lblk));
+                    let l2_items: Vec<(u32, u32)> = (0..take)
+                        .map(|j| (leaves[l_idx + j].0, (l_idx + j + 1) as u32))
+                        .collect();
+                    extra_nodes.push(write_int_node(self, &l2_items));
+                    l_idx += take;
+                }
+                extra_nodes[l1_idx] = write_int_node(self, &l1_entries);
+            }
+            root[30] = 2;
+            w16(&mut root, 32, root_limit as u16);
+            w16(&mut root, 34, root_entries.len().min(root_limit) as u16);
+            for (k, (nh, nblk)) in root_entries.iter().take(root_limit).enumerate() {
+                if k == 0 {
+                    w32(&mut root, 36, *nblk);
+                } else {
+                    w32(&mut root, 32 + k * 8, *nh);
+                    w32(&mut root, 36 + k * 8, *nblk);
+                }
+            }
+            if has_csum {
+                self.update_dx_block_csum(&mut root, dir_ino, dir_inode.generation);
+            }
+            out_blocks.push(root);
+            for (_, lblk_buf) in leaves {
+                out_blocks.push(lblk_buf);
+            }
+            out_blocks.extend(extra_nodes);
         }
 
         dir_inode.flags |= EXT4_INDEX_FL;
@@ -10640,9 +10983,219 @@ impl<'a> Ext2Fs<'a> {
             .collect())
     }
 
+    fn find_dirent_in_slice(
+        slice: &[u8],
+        limit: usize,
+        has_ft: bool,
+        name: &[u8],
+    ) -> Option<DirEntry> {
+        let mut off = 0usize;
+        while off + 8 <= limit && off + 8 <= slice.len() {
+            let rec_ino = r32(slice, off);
+            let rec_len = r16(slice, off + 4) as usize;
+            let name_len = slice[off + 6] as usize;
+            if rec_len < 8 || (rec_len & 3) != 0 || off + rec_len > limit || off + rec_len > slice.len() {
+                break;
+            }
+            if rec_ino != 0
+                && name_len == name.len()
+                && off + 8 + name_len <= off + rec_len
+                && &slice[off + 8..off + 8 + name_len] == name
+            {
+                return Some(DirEntry {
+                    inode: rec_ino,
+                    file_type: if has_ft { slice[off + 7] } else { 0 },
+                    name: name.to_vec(),
+                });
+            }
+            off += rec_len;
+        }
+        None
+    }
+
+    fn dx_search_frame(buf: &[u8], coff: usize, count: usize, hash: u32) -> usize {
+        if count <= 1 {
+            return 0;
+        }
+        let mut p = 1usize;
+        let mut q = count - 1;
+        while p <= q {
+            let m = p + (q - p) / 2;
+            let eh = r32(buf, coff + m * 8);
+            if eh > hash {
+                q = m - 1;
+            } else {
+                p = m + 1;
+            }
+        }
+        p - 1
+    }
+
+    fn dx_lookup_frames(
+        &mut self,
+        dir_inode: &Inode,
+        name: &[u8],
+    ) -> Result<Option<(u8, u32, Vec<(u64, Vec<u8>, usize, usize, usize, usize)>)>, i32> {
+        let bsize = self.block_size();
+        if bsize < 40 || dir_inode.size < bsize as u64 {
+            return Ok(None);
+        }
+        let p0 = self.inode_bmap(dir_inode, 0)?;
+        if p0 == 0 || p0 >= self.sb.blocks_count() {
+            return Ok(None);
+        }
+        let mut blk0 = vec![0u8; bsize];
+        if self.read_block(p0, &mut blk0).is_err() {
+            return Ok(None);
+        }
+        if r16(&blk0, 4) != 12
+            || r16(&blk0, 16) as usize != bsize - 12
+            || r32(&blk0, 24) != 0
+            || blk0[29] < 8
+        {
+            return Ok(None);
+        }
+        let hash_ver = blk0[28];
+        if !matches!(
+            hash_ver,
+            EXT2_HASH_LEGACY | EXT2_HASH_HALF_MD4 | EXT2_HASH_TEA
+        ) {
+            return Ok(None);
+        }
+        let indir = blk0[30] as usize;
+        let max_levels = if self.sb.has_incompat(INCOMPAT_LARGEDIR) { 3usize } else { 2usize };
+        if indir >= max_levels {
+            return Ok(None);
+        }
+        let coff0 = 24 + blk0[29] as usize;
+        if coff0 + 8 > bsize {
+            return Ok(None);
+        }
+        let limit0 = r16(&blk0, coff0) as usize;
+        let count0 = r16(&blk0, coff0 + 2) as usize;
+        if count0 == 0 || count0 > limit0 || coff0 + limit0 * 8 > bsize {
+            return Ok(None);
+        }
+        let casefold = self.has_utf8_encoding() && (dir_inode.flags & EXT4_CASEFOLD_FL) != 0;
+        let (hash, _) = self.dirhash2(hash_ver, name, casefold);
+        let at0 = Self::dx_search_frame(&blk0, coff0, count0, hash);
+        let mut frames = Vec::with_capacity(indir + 1);
+        frames.push((p0, blk0, coff0, limit0, count0, at0));
+
+        for lvl in 1..=indir {
+            let (child_lblk, coff_prev, at_prev) = {
+                let prev = &frames[lvl - 1];
+                (
+                    r32(&prev.1, prev.2 + prev.5 * 8 + 4) & 0x0FFF_FFFF,
+                    prev.2,
+                    prev.5,
+                )
+            };
+            let _ = (coff_prev, at_prev);
+            let pnext = self.inode_bmap(dir_inode, child_lblk as u64)?;
+            if pnext == 0 || pnext >= self.sb.blocks_count() {
+                return Ok(None);
+            }
+            let mut nbuf = vec![0u8; bsize];
+            if self.read_block(pnext, &mut nbuf).is_err() {
+                return Ok(None);
+            }
+            if r32(&nbuf, 0) != 0 || r16(&nbuf, 4) as usize != bsize {
+                return Ok(None);
+            }
+            let limit = r16(&nbuf, 8) as usize;
+            let count = r16(&nbuf, 10) as usize;
+            if count == 0 || count > limit || 8 + limit * 8 > bsize {
+                return Ok(None);
+            }
+            let at = Self::dx_search_frame(&nbuf, 8, count, hash);
+            frames.push((pnext, nbuf, 8, limit, count, at));
+        }
+        Ok(Some((hash_ver, hash, frames)))
+    }
+
     pub fn dir_lookup(&mut self, dir_ino: u32, name: &[u8]) -> Result<Option<DirEntry>, i32> {
-        let entries = self.dir_list(dir_ino)?;
-        Ok(entries.into_iter().find(|e| e.name.as_slice() == name))
+        let inode = self.read_inode(dir_ino)?;
+        if !inode.is_dir() {
+            return Err(20);
+        }
+        let has_ft = self.sb.has_incompat(INCOMPAT_FILETYPE);
+        if (inode.flags & EXT4_INLINE_DATA_FL) != 0 {
+            let entries = self.dir_list(dir_ino)?;
+            return Ok(entries.into_iter().find(|e| e.name.as_slice() == name));
+        }
+        let bsize = self.block_size();
+        let nblks = (inode.size as usize).div_ceil(bsize);
+        if nblks == 0 {
+            return Ok(None);
+        }
+        if name == b"." || name == b".." {
+            let p0 = self.inode_bmap(&inode, 0)?;
+            if p0 != 0 {
+                let mut blk = vec![0u8; bsize];
+                self.read_block(p0, &mut blk)?;
+                return Ok(Self::find_dirent_in_slice(&blk, bsize, has_ft, name));
+            }
+            return Ok(None);
+        }
+        if (inode.flags & EXT4_INDEX_FL) != 0 {
+            if let Some((_hver, target_hash, mut frames)) = self.dx_lookup_frames(&inode, name)? {
+                let mut leaf_buf = vec![0u8; bsize];
+                'dx_search: loop {
+                    let leaf_lblk = {
+                        let last = frames.last().expect("dx frame");
+                        r32(&last.1, last.2 + last.5 * 8 + 4) & 0x0FFF_FFFF
+                    };
+                    let pleaf = self.inode_bmap(&inode, leaf_lblk as u64)?;
+                    if pleaf == 0 || pleaf >= self.sb.blocks_count() {
+                        break;
+                    }
+                    self.read_block(pleaf, &mut leaf_buf)?;
+                    if let Some(ent) = Self::find_dirent_in_slice(&leaf_buf, bsize, has_ft, name) {
+                        return Ok(Some(ent));
+                    }
+                    // Continue across split-hash boundaries while (next_hash & 1) != 0
+                    for lvl in (0..frames.len()).rev() {
+                        if frames[lvl].5 + 1 < frames[lvl].4 {
+                            let next_idx = frames[lvl].5 + 1;
+                            let next_eh = r32(&frames[lvl].1, frames[lvl].2 + next_idx * 8);
+                            if (next_eh & 1) != 0 || (next_eh & !1) <= target_hash {
+                                frames[lvl].5 = next_idx;
+                                for child_lvl in (lvl + 1)..frames.len() {
+                                    let child_lblk = {
+                                        let p = &frames[child_lvl - 1];
+                                        r32(&p.1, p.2 + p.5 * 8 + 4) & 0x0FFF_FFFF
+                                    };
+                                    let pnext = self.inode_bmap(&inode, child_lblk as u64)?;
+                                    if pnext == 0 || self.read_block(pnext, &mut frames[child_lvl].1).is_err() {
+                                        return Ok(None);
+                                    }
+                                    frames[child_lvl].0 = pnext;
+                                    frames[child_lvl].4 = r16(&frames[child_lvl].1, 10) as usize;
+                                    frames[child_lvl].5 = 0;
+                                }
+                                continue 'dx_search;
+                            } else {
+                                return Ok(None);
+                            }
+                        }
+                    }
+                    return Ok(None);
+                }
+            }
+        }
+        let mut blk_buf = vec![0u8; bsize];
+        for lblk in 0..nblks {
+            let pblk = self.inode_bmap(&inode, lblk as u64)?;
+            if pblk == 0 {
+                continue;
+            }
+            self.read_block(pblk, &mut blk_buf)?;
+            if let Some(ent) = Self::find_dirent_in_slice(&blk_buf, bsize, has_ft, name) {
+                return Ok(Some(ent));
+            }
+        }
+        Ok(None)
     }
 
     pub fn lookup_path(&mut self, cwd_ino: u32, path: &[u8]) -> Result<u32, i32> {
@@ -10767,6 +11320,224 @@ impl<'a> Ext2Fs<'a> {
             self.expand_inline_dir(dir_ino, &mut dir_inode)?;
         }
 
+        if (dir_inode.flags & EXT4_INDEX_FL) != 0 {
+            let usable = if has_csum { bsize - 12 } else { bsize };
+            let dx_csum_size = if has_csum { 8 } else { 0 };
+            let max_levels = if self.sb.has_incompat(INCOMPAT_LARGEDIR) { 3usize } else { 2usize };
+            let casefold = self.has_utf8_encoding() && (dir_inode.flags & EXT4_CASEFOLD_FL) != 0;
+            let mut restart = 0usize;
+            while let Some((hash_ver, _hash, mut frames)) = self.dx_lookup_frames(&dir_inode, name)? {
+                let leaf_lblk = {
+                    let last = frames.last().expect("dx frame");
+                    r32(&last.1, last.2 + last.5 * 8 + 4) & 0x0FFF_FFFF
+                };
+                let leaf_pblk = self.inode_bmap(&dir_inode, leaf_lblk as u64)?;
+                if leaf_pblk == 0 {
+                    break;
+                }
+                let mut leaf_buf = vec![0u8; bsize];
+                self.read_block(leaf_pblk, &mut leaf_buf)?;
+                // Try direct insert or absorb adjacent free dirents (link_proc style)
+                if Self::insert_dirent_in_slice(&mut leaf_buf, usable, child_ino, ft, name) {
+                    self.update_dir_block_csum(&mut leaf_buf, dir_ino, dir_inode.generation);
+                    self.write_block(leaf_pblk, &leaf_buf)?;
+                    return Ok(());
+                }
+                // Try coalescing consecutive deleted dirents in leaf_buf
+                let mut merged = false;
+                let mut off = 0usize;
+                while off + 8 <= usable {
+                    let cur_ino = r32(&leaf_buf, off);
+                    let cur_rec = r16(&leaf_buf, off + 4) as usize;
+                    if cur_rec < 8 || (cur_rec & 3) != 0 || off + cur_rec > usable {
+                        break;
+                    }
+                    if cur_ino == 0 && off + cur_rec + 8 <= usable {
+                        let next_off = off + cur_rec;
+                        let n_ino = r32(&leaf_buf, next_off);
+                        let n_rec = r16(&leaf_buf, next_off + 4) as usize;
+                        if n_ino == 0 && n_rec >= 8 && (n_rec & 3) == 0 && next_off + n_rec <= usable {
+                            w16(&mut leaf_buf, off + 4, (cur_rec + n_rec) as u16);
+                            merged = true;
+                            continue;
+                        }
+                    }
+                    off += cur_rec;
+                }
+                if merged && Self::insert_dirent_in_slice(&mut leaf_buf, usable, child_ino, ft, name) {
+                    self.update_dir_block_csum(&mut leaf_buf, dir_ino, dir_inode.generation);
+                    self.write_block(leaf_pblk, &leaf_buf)?;
+                    return Ok(());
+                }
+
+                if restart > frames.len() {
+                    return Err(28);
+                }
+
+                // dx_grow_tree: find deepest frame with count < limit
+                let avail_lvl = (0..frames.len()).rev().find(|&i| frames[i].4 < frames[i].3);
+                if avail_lvl.is_none() && frames.len() >= max_levels {
+                    return Err(28);
+                }
+
+                let new_lblk = dir_inode.size / (bsize as u64);
+                let goal = self.find_inode_goal(dir_ino, &dir_inode, new_lblk);
+                let new_pblk = if self.sb.cluster_ratio() > 1 {
+                    let goal_g = self.group_of_inode(dir_ino).map(|(g, _)| g).unwrap_or(0);
+                    self.inode_alloc_block_at(dir_ino, &mut dir_inode, new_lblk, goal_g)?
+                } else {
+                    let p = self.alloc_block_from_goal(goal, true)?;
+                    if let Err(e) = self.inode_map_block(dir_ino, &mut dir_inode, new_lblk, p) {
+                        let _ = self.free_block(p);
+                        return Err(e);
+                    }
+                    p
+                };
+                dir_inode.size += bsize as u64;
+                self.write_inode(dir_ino, &dir_inode)?;
+
+                let dx_insert_entry = |this: &mut Self,
+                                       frame: &mut (u64, Vec<u8>, usize, usize, usize, usize),
+                                       hash: u32,
+                                       lblk: u32|
+                 -> Result<(), i32> {
+                    let coff = frame.2;
+                    let pcount = frame.4;
+                    let ins_idx = frame.5 + 1;
+                    if ins_idx < pcount {
+                        let src_start = coff + ins_idx * 8;
+                        let src_end = coff + pcount * 8;
+                        frame.1.copy_within(src_start..src_end, src_start + 8);
+                    }
+                    let dst = coff + ins_idx * 8;
+                    w32(&mut frame.1, dst, hash);
+                    w32(&mut frame.1, dst + 4, lblk);
+                    w16(&mut frame.1, coff + 2, (pcount + 1) as u16);
+                    frame.4 = pcount + 1;
+                    this.update_dx_block_csum(&mut frame.1, dir_ino, dir_inode.generation);
+                    this.write_block(frame.0, &frame.1)
+                };
+
+                if avail_lvl == Some(frames.len() - 1) {
+                    // dx_split_leaf
+                    let mut map: Vec<(u32, usize, usize)> = Vec::new();
+                    let mut loff = 0usize;
+                    while loff + 8 <= usable {
+                        let d_ino = r32(&leaf_buf, loff);
+                        let d_rec = r16(&leaf_buf, loff + 4) as usize;
+                        let d_nlen = leaf_buf[loff + 6] as usize;
+                        if d_rec < 8 || (d_rec & 3) != 0 || loff + d_rec > usable {
+                            break;
+                        }
+                        if d_ino != 0 && d_nlen > 0 && loff + 8 + d_nlen <= loff + d_rec {
+                            let h = self.dirhash2(hash_ver, &leaf_buf[loff + 8..loff + 8 + d_nlen], casefold).0;
+                            let packed = (8 + d_nlen + 3) & !3;
+                            map.push((h, packed, loff));
+                        }
+                        loff += d_rec;
+                    }
+                    if map.len() < 2 {
+                        return Err(28);
+                    }
+                    map.sort_by_key(|m| m.0);
+                    let mut move_size = 0usize;
+                    let mut split_k = map.len() as isize - 1;
+                    while split_k >= 0 {
+                        let sz = map[split_k as usize].1;
+                        if move_size + sz / 2 > bsize / 2 {
+                            break;
+                        }
+                        move_size += sz;
+                        split_k -= 1;
+                    }
+                    let split_idx = ((split_k + 1) as usize).clamp(1, map.len() - 1);
+
+                    let pack_leaf = |this: &Self, items: &[(u32, usize, usize)]| -> Vec<u8> {
+                        let mut out = vec![0u8; bsize];
+                        let mut dst_off = 0usize;
+                        let mut last_off = 0usize;
+                        for &(_, packed, src_off) in items {
+                            out[dst_off..dst_off + packed]
+                                .copy_from_slice(&leaf_buf[src_off..src_off + packed]);
+                            w16(&mut out, dst_off + 4, packed as u16);
+                            last_off = dst_off;
+                            dst_off += packed;
+                        }
+                        if dst_off > 0 {
+                            let stretched = usable - last_off;
+                            w16(&mut out, last_off + 4, stretched as u16);
+                        }
+                        if has_csum {
+                            w32(&mut out, usable, 0);
+                            w16(&mut out, usable + 4, 12);
+                            w16(&mut out, usable + 6, 0xDE00);
+                            this.update_dir_block_csum(&mut out, dir_ino, dir_inode.generation);
+                        }
+                        out
+                    };
+
+                    let new_leaf_buf = pack_leaf(self, &map[split_idx..]);
+                    self.write_block(new_pblk, &new_leaf_buf)?;
+                    let old_leaf_buf = pack_leaf(self, &map[..split_idx]);
+                    self.write_block(leaf_pblk, &old_leaf_buf)?;
+                    let continued = u32::from(map[split_idx].0 == map[split_idx - 1].0);
+                    let lvl_idx = frames.len() - 1;
+                    dx_insert_entry(
+                        self,
+                        &mut frames[lvl_idx],
+                        map[split_idx].0 + continued,
+                        new_lblk as u32,
+                    )?;
+                } else {
+                    let mut new_node_buf = vec![0u8; bsize];
+                    w32(&mut new_node_buf, 0, 0);
+                    w16(&mut new_node_buf, 4, bsize as u16);
+                    let node_limit = (bsize - (8 + dx_csum_size)) / 8;
+
+                    if let Some(i_lvl) = avail_lvl {
+                        // Split internal node frames[i_lvl + 1]
+                        let child = &mut frames[i_lvl + 1];
+                        let cnt = child.4;
+                        let count1 = cnt / 2;
+                        let count2 = cnt - count1;
+                        let child_coff = child.2;
+                        let split_hash = r32(&child.1, child_coff + count1 * 8);
+                        let src_s = child_coff + count1 * 8;
+                        let src_e = child_coff + cnt * 8;
+                        new_node_buf[8..8 + count2 * 8].copy_from_slice(&child.1[src_s..src_e]);
+                        w16(&mut new_node_buf, 8, node_limit as u16);
+                        w16(&mut new_node_buf, 10, count2 as u16);
+                        w16(&mut child.1, child_coff + 2, count1 as u16);
+                        child.4 = count1;
+                        let child_pblk = child.0;
+                        self.update_dx_block_csum(&mut child.1, dir_ino, dir_inode.generation);
+                        self.write_block(child_pblk, &child.1)?;
+                        self.update_dx_block_csum(&mut new_node_buf, dir_ino, dir_inode.generation);
+                        self.write_block(new_pblk, &new_node_buf)?;
+                        dx_insert_entry(self, &mut frames[i_lvl], split_hash, new_lblk as u32)?;
+                    } else {
+                        // Grow tree depth: move root entries into new_node_buf
+                        let root_coff = frames[0].2;
+                        let root_cnt = frames[0].4;
+                        new_node_buf[8..8 + root_cnt * 8]
+                            .copy_from_slice(&frames[0].1[root_coff..root_coff + root_cnt * 8]);
+                        w16(&mut new_node_buf, 8, node_limit as u16);
+                        w16(&mut new_node_buf, 10, root_cnt as u16);
+                        w16(&mut frames[0].1, root_coff + 2, 1);
+                        w32(&mut frames[0].1, root_coff + 4, new_lblk as u32);
+                        frames[0].1[30] += 1;
+                        let r0_pblk = frames[0].0;
+                        self.update_dx_block_csum(&mut frames[0].1, dir_ino, dir_inode.generation);
+                        self.write_block(r0_pblk, &frames[0].1)?;
+                        self.update_dx_block_csum(&mut new_node_buf, dir_ino, dir_inode.generation);
+                        self.write_block(new_pblk, &new_node_buf)?;
+                    }
+                }
+                restart += 1;
+            }
+        }
+
+        let usable = if has_csum { bsize - 12 } else { bsize };
         let nblks = (dir_inode.size as usize).div_ceil(bsize);
         let mut blk_buf = vec![0u8; bsize];
 
@@ -10776,7 +11547,7 @@ impl<'a> Ext2Fs<'a> {
                 continue;
             }
             self.read_block(pblk, &mut blk_buf)?;
-            if Self::insert_dirent_in_slice(&mut blk_buf, bsize, child_ino, ft, name) {
+            if Self::insert_dirent_in_slice(&mut blk_buf, usable, child_ino, ft, name) {
                 self.update_dir_block_csum(&mut blk_buf, dir_ino, dir_inode.generation);
                 self.write_block(pblk, &blk_buf)?;
                 return Ok(());
@@ -11117,9 +11888,19 @@ impl<'a> Ext2Fs<'a> {
         let bsize = self.block_size();
         let has_csum = self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
         let usable = if has_csum { bsize - 12 } else { bsize };
-        let goal_g = self.group_of_inode(dir_ino).map(|(g, _)| g).unwrap_or(0);
         let new_lblk = (dir_inode.size as u64).div_ceil(bsize as u64);
-        let new_pblk = self.inode_alloc_block_at(dir_ino, &mut dir_inode, new_lblk, goal_g)?;
+        let goal_blk = self.find_inode_goal(dir_ino, &dir_inode, new_lblk);
+        let new_pblk = if self.sb.cluster_ratio() > 1 {
+            let goal_g = self.group_of_inode(dir_ino).map(|(g, _)| g).unwrap_or(0);
+            self.inode_alloc_block_at(dir_ino, &mut dir_inode, new_lblk, goal_g)?
+        } else {
+            let p = self.alloc_block_from_goal(goal_blk, false)?;
+            if let Err(e) = self.inode_map_block(dir_ino, &mut dir_inode, new_lblk, p) {
+                let _ = self.free_block(p);
+                return Err(e);
+            }
+            p
+        };
         let mut blk_buf = vec![0u8; bsize];
         w16(&mut blk_buf, 4, usable as u16);
         if has_csum {
@@ -12268,6 +13049,7 @@ pub struct FsckOpts {
     pub verbose: bool,
     pub show_verbose_stats: bool,
     pub optimize_dirs: bool,
+    pub check_encoding: bool,
     pub fixes_only: bool,
     pub convert_bmap: bool,
     pub pre_fixed: bool,
@@ -14331,6 +15113,65 @@ fn dirent_has_tail_or_corrupt(blk: &[u8]) -> bool {
         return false;
     }
     r32(blk, top) == 0 && r16(blk, top + 4) == 12 && r16(blk, top + 6) == 0xDE00
+}
+
+fn verify_dir_or_dx_block_csum(
+    fs: &Ext2Fs<'_>,
+    dir_ino: u32,
+    dir_gen: u32,
+    blk: &[u8],
+) -> bool {
+    if !fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+        return true;
+    }
+    let bsize = blk.len();
+    if bsize < 12 {
+        return false;
+    }
+    let top = bsize - 12;
+    let mut off = 0usize;
+    while off < top {
+        let rlen = r16(blk, off + 4) as usize;
+        if rlen < 8 || (rlen & 3) != 0 {
+            break;
+        }
+        off += rlen;
+    }
+    if off == top
+        && r32(blk, top) == 0
+        && r16(blk, top + 4) == 12
+        && r16(blk, top + 6) == 0xDE00
+    {
+        let mut crc = crc32c_le(fs.sb.csum_seed(), &dir_ino.to_le_bytes());
+        crc = crc32c_le(crc, &dir_gen.to_le_bytes());
+        crc = crc32c_le(crc, &blk[..top]);
+        return r32(blk, top + 8) == crc;
+    }
+    if bsize >= 40 {
+        let rec0 = r16(blk, 4) as usize;
+        let coff = if rec0 == bsize && blk[6] == 0 {
+            Some(8usize)
+        } else if rec0 == 12
+            && r16(blk, 16) as usize == bsize - 12
+            && r32(blk, 24) == 0
+            && blk[29] == 8
+        {
+            Some(32usize)
+        } else {
+            None
+        };
+        if let Some(coff) = coff {
+            let max_sane = (bsize - coff) / 8;
+            let limit = r16(blk, coff) as usize;
+            let count = r16(blk, coff + 2) as usize;
+            if limit <= max_sane && count <= max_sane && coff + limit * 8 <= bsize - 8 {
+                let tail_off = coff + limit * 8;
+                let calc = fs.compute_dx_csum(dir_ino, dir_gen, blk, coff, count, tail_off);
+                return r32(blk, tail_off + 4) == calc;
+            }
+        }
+    }
+    false
 }
 
 fn verify_single_dir_leaf_csum(
@@ -17072,6 +17913,161 @@ fn process_inode_cmp(a: &(u32, Inode, bool), b: &(u32, Inode, bool)) -> core::cm
         .then_with(|| (a.0 as i32).cmp(&(b.0 as i32)))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum DxBlockType {
+    #[default]
+    Uninit,
+    Root,
+    Node,
+    Leaf,
+}
+
+const DX_FLAG_REFERENCED: u8 = 1;
+const DX_FLAG_DUP_REF: u8 = 2;
+const DX_FLAG_FIRST: u8 = 4;
+const DX_FLAG_LAST: u8 = 8;
+
+#[derive(Clone, Default)]
+struct DxDirBlockInfo {
+    blk_type: DxBlockType,
+    flags: u8,
+    min_hash: u32,
+    max_hash: u32,
+    node_min_hash: u32,
+    node_max_hash: u32,
+    parent: u32,
+    previous: u32,
+}
+
+struct DxDirInfo {
+    ino: u32,
+    numblocks: u32,
+    hashversion: u8,
+    depth: u16,
+    casefolded_hash: bool,
+    dx_blocks: Vec<DxDirBlockInfo>,
+}
+
+#[derive(Default)]
+struct Pass1HtreeState {
+    dx_dirs: BTreeMap<u32, DxDirInfo>,
+    large_dirs: u32,
+}
+
+fn handle_htree_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    htree_state: &mut Pass1HtreeState,
+    ino: u32,
+    inode: &Inode,
+) -> bool {
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bsize = fs.block_size();
+
+    let mut clear_msg: Option<alloc::string::String> = None;
+    if !inode.is_dir() {
+        clear_msg = Some(format!(
+            "Inode {ino} has INDEX_FL flag set but is not a directory.\n"
+        ));
+    } else if !fs.sb.has_compat(COMPAT_DIR_INDEX) {
+        clear_msg = Some(format!(
+            "Inode {ino} has INDEX_FL flag set on filesystem without htree support.\n"
+        ));
+    } else {
+        let blk = match fs.inode_bmap(inode, 0) {
+            Ok(b) if b >= fdb && b < blocks_count => Some(b),
+            _ => {
+                clear_msg = Some(format!(
+                    "HTREE directory inode {ino} has an invalid root node.\n"
+                ));
+                None
+            }
+        };
+        if let Some(b) = blk {
+            let mut block_buf = vec![0u8; bsize];
+            if fs.read_block(b, &mut block_buf).is_err() {
+                clear_msg = Some(format!(
+                    "HTREE directory inode {ino} has an invalid root node.\n"
+                ));
+            } else if bsize >= 32 {
+                let reserved_zero = r32(&block_buf, 24);
+                let hash_ver = block_buf[28];
+                let info_len = block_buf[29];
+                let indir = block_buf[30];
+                let unused_flags = block_buf[31];
+
+                if reserved_zero != 0 || info_len < 8 {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} has an invalid root node.\n"
+                    ));
+                } else if !matches!(
+                    hash_ver,
+                    EXT2_HASH_LEGACY | EXT2_HASH_HALF_MD4 | EXT2_HASH_TEA | EXT2_HASH_SIPHASH
+                ) {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} has an unsupported hash version ({hash_ver})\n"
+                    ));
+                } else if inode.hash_in_dirent() && hash_ver != EXT2_HASH_SIPHASH {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} uses hash version ({hash_ver}), but should use SipHash (6) \n"
+                    ));
+                } else if !inode.hash_in_dirent() && hash_ver == EXT2_HASH_SIPHASH {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} uses SipHash, but should not.  "
+                    ));
+                } else if (unused_flags & EXT2_HASH_FLAG_INCOMPAT) != 0 {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} uses an incompatible htree root node flag.\n"
+                    ));
+                } else if indir > 3 {
+                    clear_msg = Some(format!(
+                        "HTREE directory inode {ino} has a tree depth ({indir}) which is too big\n"
+                    ));
+                } else {
+                    let ext2_htree_lvl = if fs.sb.has_incompat(INCOMPAT_LARGEDIR) { 3u8 } else { 2u8 };
+                    let mut too_deep = false;
+                    if indir > ext2_htree_lvl && !fs.sb.has_incompat(INCOMPAT_LARGEDIR) {
+                        let blockbits = fs.sb.log_block_size() + 10;
+                        let idx_pb = 1u64 << (blockbits - 3);
+                        let max_2lvl = (idx_pb - 1).saturating_mul(idx_pb - 2);
+                        let max_sz = max_2lvl.checked_shl(blockbits).unwrap_or(u64::MAX);
+                        let max_blks = max_2lvl.checked_shl(blockbits - 9).unwrap_or(u64::MAX);
+                        if inode.size < max_sz && inode.effective_blocks_512(&fs.sb) < max_blks {
+                            too_deep = true;
+                            clear_msg = Some(format!(
+                                "HTREE directory inode {ino} has a tree depth ({indir}) which is too big\n"
+                            ));
+                        }
+                    }
+                    if !too_deep && (indir > 2 || inode.size >= 0x8000_0000) {
+                        htree_state.large_dirs += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some(msg) = clear_msg {
+        return prompt.fix_problem(
+            fs.sys,
+            log,
+            &msg,
+            Some(PromptKind::ClearHtree),
+            true,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        );
+    }
+    false
+}
+
 #[allow(clippy::too_many_arguments)]
 fn check_inode_blocks_pass1(
     fs: &mut Ext2Fs<'_>,
@@ -17097,6 +18093,7 @@ fn check_inode_blocks_pass1(
     frag_files: &mut usize,
     frag_dirs: &mut usize,
     dblist: &mut Vec<DbEntry>,
+    htree_state: &mut Pass1HtreeState,
     now_sec: u32,
     ino: u32,
     inode: &mut Inode,
@@ -17541,6 +18538,37 @@ fn check_inode_blocks_pass1(
         }
     }
 
+    if (inode.flags & EXT4_INDEX_FL) != 0 {
+        if handle_htree_pass1(
+            fs,
+            prompt,
+            log,
+            fs_valid,
+            problems_fixed,
+            htree_state,
+            ino,
+            inode,
+        ) {
+            if !prompt.opt_no {
+                inode.flags &= !EXT4_INDEX_FL;
+                inode_dirty = true;
+            }
+        } else {
+            let numblocks = (pass1_last_block + 1).max(0) as usize;
+            htree_state.dx_dirs.insert(
+                ino,
+                DxDirInfo {
+                    ino,
+                    numblocks: numblocks as u32,
+                    hashversion: 0,
+                    depth: 0,
+                    casefolded_hash: (inode.flags & EXT4_CASEFOLD_FL) != 0,
+                    dx_blocks: vec![DxDirBlockInfo::default(); numblocks],
+                },
+            );
+        }
+    }
+
     if blk_cnt == 0 && inode.is_dir() && (inode.flags & EXT4_INLINE_DATA_FL) == 0 {
         let ans = prompt.fix_problem(
             fs.sys,
@@ -17555,6 +18583,7 @@ fn check_inode_blocks_pass1(
             problems_fixed,
         );
         if ans {
+            htree_state.dx_dirs.remove(&ino);
             if !prompt.opt_no {
                 clear_inode_state(
                     fs,
@@ -17724,6 +18753,7 @@ fn drain_inodes_pass1(
     frag_files: &mut usize,
     frag_dirs: &mut usize,
     dblist: &mut Vec<DbEntry>,
+    htree_state: &mut Pass1HtreeState,
     now_sec: u32,
 ) -> Result<bool, i32> {
     if inodes_to_process.is_empty() {
@@ -17757,6 +18787,7 @@ fn drain_inodes_pass1(
             frag_files,
             frag_dirs,
             dblist,
+            htree_state,
             now_sec,
             q_ino,
             &mut q_iv,
@@ -18043,6 +19074,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let mut grp_used_dirs = vec![0u32; ng];
     let mut dir_list_inos = Vec::new();
     let mut dblist: Vec<DbEntry> = Vec::new();
+    let mut htree_state = Pass1HtreeState::default();
+    let mut casefold_dirs: BTreeSet<u32> = BTreeSet::new();
     let mut imagic_inodes: BTreeSet<u32> = BTreeSet::new();
     let mut enc_policies: Vec<Vec<u8>> = Vec::new();
     let mut inode_enc_policy: BTreeMap<u32, EncPolicy> = BTreeMap::new();
@@ -18293,6 +19326,9 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     fs.write_inode(ino_u32, &inode)?;
                     was_changed = true;
                     failed_csum = false;
+                }
+                if (inode.flags & EXT4_CASEFOLD_FL) != 0 && inode.is_dir() && casefold_fs {
+                    casefold_dirs.insert(ino_u32);
                 }
             }
 
@@ -18742,6 +19778,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_files,
                         &mut frag_dirs,
                         &mut dblist,
+                        &mut htree_state,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -18869,6 +19906,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_files,
                         &mut frag_dirs,
                         &mut dblist,
+                        &mut htree_state,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -18990,6 +20028,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut frag_files,
                     &mut frag_dirs,
                     &mut dblist,
+                    &mut htree_state,
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -19427,6 +20466,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_files,
                         &mut frag_dirs,
                         &mut dblist,
+                        &mut htree_state,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -19491,6 +20531,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_files,
                         &mut frag_dirs,
                         &mut dblist,
+                        &mut htree_state,
                         now_sec,
                     )?
                 {
@@ -19524,6 +20565,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut frag_files,
                     &mut frag_dirs,
                     &mut dblist,
+                    &mut htree_state,
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -19576,6 +20618,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         &mut frag_files,
         &mut frag_dirs,
         &mut dblist,
+        &mut htree_state,
         now_sec,
     )? {
         fs.skip_gdt_csum_update = false;
@@ -19848,6 +20891,33 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         }
     }
 
+    if htree_state.large_dirs > 0 && !fs.sb.has_incompat(INCOMPAT_LARGEDIR) {
+        if prompt.fix_problem(
+            fs.sys,
+            &mut log,
+            "Filesystem has large directories, but lacks LARGE_DIR flag in superblock.\n",
+            Some(PromptKind::Fix),
+            true,
+            false,
+            false,
+            None,
+            &mut fs_valid,
+            &mut problems_fixed,
+        ) && !prompt.opt_no
+        {
+            let inc = fs.sb.feature_incompat() | INCOMPAT_LARGEDIR;
+            fs.sb.set_feature_incompat(inc);
+            fs.master_sb_only = false;
+            fs.dirty_sb = true;
+            if fs.sb.rev_level() == EXT2_GOOD_OLD_REV {
+                fs.sb.set_rev_level(1);
+                fs.sb.set_first_ino(EXT2_GOOD_OLD_FIRST_INO);
+                w16(&mut fs.sb.raw, 0x58, 128);
+            }
+            was_changed = true;
+        }
+    }
+
     // Pass 2: Check directory structure
     if opts.verbose {
         prompt.emit(fs.sys, &mut log, b"Pass 2: Checking directory structure\n");
@@ -19978,7 +21048,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         let pblk = db.blk;
         let mut full_ibuf = vec![0u8; bsize];
         let mut blk_buf = vec![0u8; bsize];
-        let mut is_dx_int = false;
+        let mut is_leaf = true;
+        let mut dx_block_type: Option<DxBlockType> = None;
         let mut de_csum_size = 0usize;
         let mut failed_csum = false;
         let max_block_size: usize;
@@ -20081,56 +21152,141 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 continue;
             }
             fs.read_block(pblk, &mut blk_buf)?;
-            let is_dx = (dir_inode.flags & EXT4_INDEX_FL) != 0;
-            is_dx_int = is_dx
-                && (lblk == 0
-                    || (r32(&blk_buf, 0) == 0
-                        && r16(&blk_buf, 4) as usize == bsize
-                        && blk_buf[6] == 0));
-            if lblk > 0 && is_dx_int {
-                continue;
-            }
-            de_csum_size = if has_mcsum && !is_dx_int { 12usize } else { 0usize };
-            if has_mcsum && !is_dx_int {
-                let (_has_tail, csum_ok) =
-                    verify_single_dir_leaf_csum(fs, dir_ino, dir_inode.generation, &blk_buf);
-                failed_csum = !csum_ok;
-                if failed_csum && !dirent_has_tail_or_corrupt(&blk_buf) {
-                    de_csum_size = 0;
-                    if !opts.optimize_dirs && !pass2_rehash_dirs.contains(&dir_ino) {
+            failed_csum = has_mcsum
+                && !verify_dir_or_dx_block_csum(fs, dir_ino, dir_inode.generation, &blk_buf);
+            let dx_csum_size = if has_mcsum { 8usize } else { 0usize };
+            let max_htree_lvl = if largedir_fs { 3u8 } else { 2u8 };
+            if let Some(dx_dir) = htree_state.dx_dirs.get_mut(&dir_ino) {
+                if dx_dir.numblocks > 0 {
+                    if db.blockcnt >= dx_dir.numblocks as u64 {
+                        let dir_q = e2fsck_pathname(fs, dir_ino, 0);
                         let ans = prompt.fix_problem(
                             fs.sys,
                             &mut log,
-                            &format!(
-                                "Directory inode {dir_ino}, block #{lblk}, offset 0: directory has no checksum.\n"
-                            ),
-                            Some(PromptKind::Fix),
-                            true,
+                            &format!("Unexpected block in HTREE directory inode {dir_ino} ({dir_q}).\n"),
+                            Some(PromptKind::ClearHtree),
+                            false,
                             false,
                             false,
                             None,
                             &mut fs_valid,
                             &mut problems_fixed,
                         );
-                        if ans && !prompt.opt_no {
+                        if ans {
+                            if !prompt.opt_no {
+                                if let Ok(mut iv) = fs.read_inode(dir_ino) {
+                                    iv.flags &= !EXT4_INDEX_FL;
+                                    let _ = fs.write_inode(dir_ino, &iv);
+                                }
+                                was_changed = true;
+                            }
                             pass2_rehash_dirs.insert(dir_ino);
-                            was_changed = true;
+                            dx_dir.numblocks = 0;
+                        }
+                        is_leaf = false;
+                    } else {
+                        let dx_db = &mut dx_dir.dx_blocks[lblk];
+                        dx_db.blk_type = DxBlockType::Leaf;
+                        dx_db.min_hash = u32::MAX;
+                        dx_db.max_hash = 0;
+                        if lblk == 0 {
+                            dx_db.blk_type = DxBlockType::Root;
+                            dx_db.flags |= DX_FLAG_FIRST | DX_FLAG_LAST;
+                            let r_zero = r32(&blk_buf, 24);
+                            let h_ver = blk_buf[28];
+                            let i_len = blk_buf[29];
+                            let i_lvl = blk_buf[30];
+                            dx_dir.hashversion = h_ver;
+                            dx_dir.depth = (i_lvl as u16) + 1;
+                            if (r_zero != 0 || i_len < 8 || i_lvl >= max_htree_lvl)
+                                && prompt.fix_problem(
+                                    fs.sys,
+                                    &mut log,
+                                    &format!("Problem in HTREE directory inode {dir_ino}: root node is invalid\n"),
+                                    Some(PromptKind::ClearHtree),
+                                    true,
+                                    false,
+                                    false,
+                                    None,
+                                    &mut fs_valid,
+                                    &mut problems_fixed,
+                                )
+                            {
+                                if !prompt.opt_no {
+                                    if let Ok(mut iv) = fs.read_inode(dir_ino) {
+                                        iv.flags &= !EXT4_INDEX_FL;
+                                        let _ = fs.write_inode(dir_ino, &iv);
+                                    }
+                                    was_changed = true;
+                                }
+                                pass2_rehash_dirs.insert(dir_ino);
+                                dx_dir.numblocks = 0;
+                                is_leaf = false;
+                            } else {
+                                dx_block_type = Some(DxBlockType::Root);
+                                is_leaf = false;
+                            }
+                        } else if r32(&blk_buf, 0) == 0
+                            && r16(&blk_buf, 4) as usize == bsize
+                            && blk_buf[6] == 0
+                            && r16(&blk_buf, 8) as usize == (bsize - (8 + dx_csum_size)) / 8
+                        {
+                            dx_db.blk_type = DxBlockType::Node;
+                            dx_block_type = Some(DxBlockType::Node);
+                            is_leaf = false;
+                        } else {
+                            dx_block_type = Some(DxBlockType::Leaf);
+                            is_leaf = true;
                         }
                     }
-                    failed_csum = false;
                 }
             }
-            max_block_size = if is_dx_int {
-                bsize
-            } else {
-                bsize.saturating_sub(de_csum_size)
-            };
+            if prompt.preen_halted {
+                return Ok(finish_preen_halt(fs, log));
+            }
+            de_csum_size = if has_mcsum && is_leaf { 12usize } else { 0usize };
+            if has_mcsum
+                && is_leaf
+                && failed_csum
+                && !dirent_has_tail_or_corrupt(&blk_buf)
+            {
+                de_csum_size = 0;
+                if !opts.optimize_dirs && !pass2_rehash_dirs.contains(&dir_ino) {
+                    let ans = prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Directory inode {dir_ino}, block #{lblk}, offset 0: directory has no checksum.\n"
+                        ),
+                        Some(PromptKind::Fix),
+                        true,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    );
+                    if ans && !prompt.opt_no {
+                        pass2_rehash_dirs.insert(dir_ino);
+                        was_changed = true;
+                    }
+                }
+                failed_csum = false;
+            }
+            max_block_size = bsize.saturating_sub(de_csum_size);
         }
 
         let dir_policy = inode_enc_policy
             .get(&dir_ino)
             .copied()
             .unwrap_or(EncPolicy::None);
+        let cf_dir = casefold_dirs.contains(&dir_ino)
+            && is_dir_inode.contains(&dir_ino)
+            && fs.has_utf8_encoding()
+            && ((fs.sb.encoding_flags() & crate::ext4_utf8::EXT4_ENC_STRICT_MODE_FL) != 0
+                || opts.check_encoding);
+        let mut dups_found = pass2_rehash_dirs.contains(&dir_ino);
+        let mut seen_names: Vec<Vec<u8>> = Vec::new();
         let min_dir_len = 12usize;
         let mut dot_state: usize = if lblk == 0 { 0 } else { 2 };
         let mut off = 0usize;
@@ -20951,30 +22107,98 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                     }
                                 }
                             }
-                        } else if !is_synth && name_copy.iter().any(|&b| b == b'/' || b == 0) {
-                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
-                            let ans = prompt.fix_problem(
-                                fs.sys,
-                                &mut log,
-                                &format!(
-                                    "Entry '{safe_name}' in {dir_p} ({dir_ino}) has illegal characters in its name.\n"
-                                ),
-                                Some(PromptKind::Fix),
-                                false,
-                                false,
-                                false,
-                                None,
-                                &mut fs_valid,
-                                &mut problems_fixed,
-                            );
-                            if ans && !prompt.opt_no {
-                                for i in 0..name_len {
-                                    if blk_buf[off + 8 + i] == b'/' || blk_buf[off + 8 + i] == 0 {
-                                        blk_buf[off + 8 + i] = b'.';
+                        } else {
+                            let mut cur_name = name_copy.clone();
+                            if !is_synth && cf_dir {
+                                if let Some(bad_pos) = crate::ext4_utf8::utf8_validate_12_1(&cur_name) {
+                                    let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                    let ans = prompt.fix_problem(
+                                        fs.sys,
+                                        &mut log,
+                                        &format!(
+                                            "Entry '{}' in {dir_p} ({dir_ino}) has illegal UTF-8 characters in its name.\n",
+                                            safe_str(&cur_name)
+                                        ),
+                                        Some(PromptKind::Fix),
+                                        false,
+                                        false,
+                                        false,
+                                        None,
+                                        &mut fs_valid,
+                                        &mut problems_fixed,
+                                    );
+                                    if ans && !prompt.opt_no {
+                                        let mut p_idx = bad_pos;
+                                        while p_idx < name_len && blk_buf[off + 8 + p_idx] != 0 {
+                                            blk_buf[off + 8 + p_idx] = b'.';
+                                            p_idx += 1;
+                                        }
+                                        cur_name = blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec();
+                                        dirty_blk = true;
+                                        was_changed = true;
                                     }
                                 }
-                                dirty_blk = true;
-                                was_changed = true;
+                            }
+                            if !is_synth && cur_name.iter().any(|&b| b == b'/' || b == 0) {
+                                let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                let ans = prompt.fix_problem(
+                                    fs.sys,
+                                    &mut log,
+                                    &format!(
+                                        "Entry '{}' in {dir_p} ({dir_ino}) has illegal characters in its name.\n",
+                                        safe_str(&cur_name)
+                                    ),
+                                    Some(PromptKind::Fix),
+                                    false,
+                                    false,
+                                    false,
+                                    None,
+                                    &mut fs_valid,
+                                    &mut problems_fixed,
+                                );
+                                if ans && !prompt.opt_no {
+                                    for i in 0..name_len {
+                                        if blk_buf[off + 8 + i] == b'/' || blk_buf[off + 8 + i] == 0 {
+                                            blk_buf[off + 8 + i] = b'.';
+                                        }
+                                    }
+                                    dirty_blk = true;
+                                    was_changed = true;
+                                }
+                            }
+                        }
+
+                        if !entry_cleared && dx_block_type.is_some() {
+                            let cur_n = if is_synth {
+                                if dot_state == 0 { b".".to_vec() } else { b"..".to_vec() }
+                            } else {
+                                blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec()
+                            };
+                            let cf_hash_flag = htree_state
+                                .dx_dirs
+                                .get(&dir_ino)
+                                .map(|d| d.casefolded_hash)
+                                .unwrap_or(false);
+                            let h_ver = htree_state
+                                .dx_dirs
+                                .get(&dir_ino)
+                                .map(|d| d.hashversion)
+                                .unwrap_or(0);
+                            let ehash = if h_ver == EXT2_HASH_SIPHASH {
+                                0
+                            } else {
+                                fs.dirhash2(h_ver, &cur_n, cf_hash_flag).0
+                            };
+                            if let Some(dx_dir) = htree_state.dx_dirs.get_mut(&dir_ino) {
+                                if dx_dir.numblocks > 0 {
+                                    let dx_db = &mut dx_dir.dx_blocks[lblk];
+                                    if ehash < dx_db.min_hash {
+                                        dx_db.min_hash = ehash;
+                                    }
+                                    if ehash > dx_db.max_hash {
+                                        dx_db.max_hash = ehash;
+                                    }
+                                }
                             }
                         }
 
@@ -21010,6 +22234,42 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         }
 
                         if !entry_cleared {
+                            let cur_n = if is_synth {
+                                if dot_state == 0 { b".".to_vec() } else { b"..".to_vec() }
+                            } else {
+                                blk_buf[off + 8..(off + 8 + name_len).min(bsize)].to_vec()
+                            };
+                            let dup_key = if cf_dir {
+                                crate::ext4_utf8::utf8_casefold_12_1(&cur_n)
+                            } else {
+                                Some(cur_n.clone())
+                            };
+                            if !dups_found {
+                                if let Some(ref k) = dup_key {
+                                    if seen_names.iter().any(|s| s == k) {
+                                        let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                                        let _ = prompt.fix_problem(
+                                            fs.sys,
+                                            &mut log,
+                                            &format!(
+                                                "Duplicate entry '{}' found.\n\tMarking {dir_p} ({dir_ino}) to be rebuilt.\n\n",
+                                                safe_str(&cur_n)
+                                            ),
+                                            None,
+                                            false,
+                                            false,
+                                            false,
+                                            None,
+                                            &mut fs_valid,
+                                            &mut problems_fixed,
+                                        );
+                                        pass2_rehash_dirs.insert(dir_ino);
+                                        dups_found = true;
+                                    } else {
+                                        seen_names.push(k.clone());
+                                    }
+                                }
+                            }
                             let e = actual_links.entry(rec_ino).or_insert(0);
                             *e = e.saturating_add(1);
                         }
@@ -21028,6 +22288,197 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 prev_off = None;
             }
             dot_state += 1;
+            if prompt.preen_halted {
+                return Ok(finish_preen_halt(fs, log));
+            }
+        }
+
+        if inline_size == 0
+            && matches!(dx_block_type, Some(DxBlockType::Root | DxBlockType::Node))
+        {
+            let mut clear_it = false;
+            if let Some(dx_dir) = htree_state.dx_dirs.get_mut(&dir_ino) {
+                if dx_dir.numblocks > 0 {
+                    let coff = if lblk == 0 {
+                        24 + blk_buf[29] as usize
+                    } else {
+                        8usize
+                    };
+                    if failed_csum {
+                        let msg = if lblk == 0 {
+                            format!("Problem in HTREE directory inode {dir_ino}: root node fails checksum.\n")
+                        } else {
+                            format!("Problem in HTREE directory inode {dir_ino}: internal node fails checksum.\n")
+                        };
+                        if pass2_rehash_dirs.contains(&dir_ino)
+                            || prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &msg,
+                                Some(PromptKind::ClearHtree),
+                                true,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            )
+                        {
+                            clear_it = true;
+                        }
+                    }
+                    if !clear_it && coff + 8 <= bsize {
+                        let dx_csum_size = if has_mcsum { 8usize } else { 0usize };
+                        let expect_limit = (bsize - (dx_csum_size + coff)) / 8;
+                        let raw_limit = r16(&blk_buf, coff) as usize;
+                        let mut count = r16(&blk_buf, coff + 2) as usize;
+                        if raw_limit != expect_limit
+                            && prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Problem in HTREE directory inode {dir_ino}: block #{lblk} has invalid limit ({raw_limit})\n"
+                                ),
+                                Some(PromptKind::ClearHtree),
+                                true,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            )
+                        {
+                            clear_it = true;
+                        } else if count > expect_limit {
+                            if prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Problem in HTREE directory inode {dir_ino}: block #{lblk} has invalid count ({count})\n"
+                                ),
+                                Some(PromptKind::ClearHtree),
+                                true,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            ) {
+                                clear_it = true;
+                            } else {
+                                count = expect_limit;
+                            }
+                        }
+                        if !clear_it {
+                            let mut min_hash = u32::MAX;
+                            let mut max_hash = 0u32;
+                            let mut hash = 0u32;
+                            for i in 0..count {
+                                let ent_off = coff + i * 8;
+                                if ent_off + 8 > bsize {
+                                    break;
+                                }
+                                let prev_hash = hash;
+                                hash = if i > 0 {
+                                    r32(&blk_buf, ent_off) & !1
+                                } else {
+                                    0
+                                };
+                                let cblk = r32(&blk_buf, ent_off + 4) & 0x0FFF_FFFF;
+                                if cblk >= dx_dir.numblocks {
+                                    let dir_q = e2fsck_pathname(fs, dir_ino, 0);
+                                    if prompt.fix_problem(
+                                        fs.sys,
+                                        &mut log,
+                                        &format!(
+                                            "Problem in HTREE directory inode {dir_ino} ({dir_q}): bad block number {cblk}.\n"
+                                        ),
+                                        Some(PromptKind::ClearHtree),
+                                        false,
+                                        false,
+                                        false,
+                                        None,
+                                        &mut fs_valid,
+                                        &mut problems_fixed,
+                                    ) {
+                                        clear_it = true;
+                                        break;
+                                    }
+                                    continue;
+                                }
+                                if hash < prev_hash
+                                    && prompt.fix_problem(
+                                        fs.sys,
+                                        &mut log,
+                                        &format!(
+                                            "Problem in HTREE directory inode {dir_ino}: block #{lblk} has an unordered hash table\n"
+                                        ),
+                                        Some(PromptKind::ClearHtree),
+                                        true,
+                                        false,
+                                        false,
+                                        None,
+                                        &mut fs_valid,
+                                        &mut problems_fixed,
+                                    )
+                                {
+                                    clear_it = true;
+                                    break;
+                                }
+                                let prev_blk = if i > 0 {
+                                    r32(&blk_buf, ent_off - 4) & 0x0FFF_FFFF
+                                } else {
+                                    0
+                                };
+                                let next_max = if i + 1 < count && ent_off + 16 <= bsize {
+                                    r32(&blk_buf, ent_off + 8) & !1
+                                } else {
+                                    0xFFFF_FFFE
+                                };
+                                {
+                                    let child_db = &mut dx_dir.dx_blocks[cblk as usize];
+                                    if (child_db.flags & DX_FLAG_REFERENCED) != 0 {
+                                        child_db.flags |= DX_FLAG_DUP_REF;
+                                    } else {
+                                        child_db.flags |= DX_FLAG_REFERENCED;
+                                        child_db.parent = lblk as u32;
+                                    }
+                                    child_db.previous = prev_blk;
+                                    child_db.node_min_hash = hash;
+                                    child_db.node_max_hash = next_max;
+                                    if i + 1 >= count {
+                                        child_db.flags |= DX_FLAG_LAST;
+                                    }
+                                    if i == 0 {
+                                        child_db.flags |= DX_FLAG_FIRST;
+                                    }
+                                }
+                                if hash < min_hash {
+                                    min_hash = hash;
+                                }
+                                if hash > max_hash {
+                                    max_hash = hash;
+                                }
+                            }
+                            if !clear_it {
+                                dx_dir.dx_blocks[lblk].min_hash = min_hash;
+                                dx_dir.dx_blocks[lblk].max_hash = max_hash;
+                            }
+                        }
+                    }
+                    if clear_it {
+                        if !prompt.opt_no {
+                            if let Ok(mut iv) = fs.read_inode(dir_ino) {
+                                iv.flags &= !EXT4_INDEX_FL;
+                                let _ = fs.write_inode(dir_ino, &iv);
+                            }
+                            was_changed = true;
+                        }
+                        dx_dir.numblocks = 0;
+                        pass2_rehash_dirs.insert(dir_ino);
+                    }
+                }
+            }
             if prompt.preen_halted {
                 return Ok(finish_preen_halt(fs, log));
             }
@@ -21076,7 +22527,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 was_changed = true;
             }
         } else {
-            if !aborted_blk && !dirty_blk && failed_csum {
+            if !aborted_blk && !dirty_blk && is_leaf && failed_csum {
                 let ans = prompt.fix_problem(
                     fs.sys,
                     &mut log,
@@ -21097,11 +22548,14 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 }
             }
             if dirty_blk && !prompt.opt_no {
-                if has_mcsum && !is_dx_int && de_csum_size == 0 {
+                if has_mcsum && is_leaf && de_csum_size == 0 {
                     pass2_rehash_dirs.insert(dir_ino);
                     fs.write_block(pblk, &blk_buf)?;
+                } else if has_mcsum && !is_leaf {
+                    let _ = fs.update_dx_block_csum(&mut blk_buf, dir_ino, dir_inode.generation);
+                    fs.write_block(pblk, &blk_buf)?;
                 } else {
-                    if has_mcsum && !is_dx_int && bsize >= 12 {
+                    if has_mcsum && is_leaf && bsize >= 12 {
                         let tail = bsize - 12;
                         if r32(&blk_buf, tail) != 0
                             || r16(&blk_buf, tail + 4) != 12
@@ -21134,6 +22588,176 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     }
     if prompt.preen_halted {
         return Ok(finish_preen_halt(fs, log));
+    }
+
+    // Post-dblist HTree consistency verification (pass2.c:92-123, 206-279)
+    let dx_inos: Vec<u32> = htree_state.dx_dirs.keys().copied().collect();
+    for dir_ino in dx_inos {
+        if pass2_rehash_dirs.contains(&dir_ino) || !active_inodes.contains(&dir_ino) {
+            continue;
+        }
+        let Some(dx_dir) = htree_state.dx_dirs.get_mut(&dir_ino) else {
+            continue;
+        };
+        if dx_dir.numblocks == 0 || dx_dir.dx_blocks.is_empty() {
+            continue;
+        }
+        if (dx_dir.dx_blocks[0].flags & DX_FLAG_REFERENCED) != 0 {
+            dx_dir.dx_blocks[0].flags |= DX_FLAG_DUP_REF;
+        } else {
+            dx_dir.dx_blocks[0].flags |= DX_FLAG_REFERENCED;
+        }
+        let nblks = dx_dir.numblocks as usize;
+        for target_type in [DxBlockType::Leaf, DxBlockType::Node] {
+            for b in 0..nblks {
+                if dx_dir.dx_blocks[b].blk_type != target_type {
+                    continue;
+                }
+                let p_idx = dx_dir.dx_blocks[b].parent as usize;
+                let b_flags = dx_dir.dx_blocks[b].flags;
+                let b_min = dx_dir.dx_blocks[b].min_hash;
+                let b_max = dx_dir.dx_blocks[b].max_hash;
+                if p_idx < nblks {
+                    if (b_flags & DX_FLAG_FIRST) != 0 {
+                        dx_dir.dx_blocks[p_idx].min_hash = b_min;
+                        let prev_idx = dx_dir.dx_blocks[p_idx].previous as usize;
+                        if prev_idx != 0 && prev_idx < nblks {
+                            dx_dir.dx_blocks[prev_idx].node_max_hash = b_min;
+                        }
+                    }
+                    if (b_flags & DX_FLAG_LAST) != 0 {
+                        dx_dir.dx_blocks[p_idx].max_hash = b_max;
+                    }
+                }
+            }
+        }
+        let mut bad_dir = false;
+        for b in 0..nblks {
+            let db_info = &dx_dir.dx_blocks[b];
+            if (db_info.flags & DX_FLAG_FIRST) == 0 && db_info.min_hash < db_info.node_min_hash {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Problem in HTREE directory inode {dir_ino}: block #{b} has bad min hash\n"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                bad_dir = true;
+            }
+            if db_info.blk_type == DxBlockType::Leaf {
+                let mut cur = b;
+                let mut depth = 0u16;
+                while cur < nblks
+                    && dx_dir.dx_blocks[cur].blk_type != DxBlockType::Root
+                    && depth < 32000
+                {
+                    let par = dx_dir.dx_blocks[cur].parent as usize;
+                    if par == cur || par >= nblks {
+                        depth = depth.saturating_add(1);
+                        break;
+                    }
+                    cur = par;
+                    depth = depth.saturating_add(1);
+                }
+                if depth != dx_dir.depth {
+                    let _ = prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Problem in HTREE directory inode {dir_ino}: block #{b} has invalid depth ({})\n",
+                            dx_dir.depth
+                        ),
+                        None,
+                        false,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    );
+                    bad_dir = true;
+                }
+            }
+            if b > 0 && db_info.max_hash > db_info.node_max_hash {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Problem in HTREE directory inode {dir_ino}: block #{b} has bad max hash\n"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                bad_dir = true;
+            }
+            if (db_info.flags & DX_FLAG_REFERENCED) == 0 {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Problem in HTREE directory inode {dir_ino}: block #{b} not referenced\n"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                bad_dir = true;
+            } else if (db_info.flags & DX_FLAG_DUP_REF) != 0 {
+                let _ = prompt.fix_problem(
+                    fs.sys,
+                    &mut log,
+                    &format!("Problem in HTREE directory inode {dir_ino}: block #{b} referenced twice\n"),
+                    None,
+                    false,
+                    false,
+                    false,
+                    None,
+                    &mut fs_valid,
+                    &mut problems_fixed,
+                );
+                bad_dir = true;
+            }
+        }
+        if bad_dir {
+            let dir_q = e2fsck_pathname(fs, dir_ino, 0);
+            if prompt.fix_problem(
+                fs.sys,
+                &mut log,
+                &format!("Invalid HTREE directory inode {dir_ino} ({dir_q}).  "),
+                Some(PromptKind::ClearHtree),
+                false,
+                false,
+                false,
+                None,
+                &mut fs_valid,
+                &mut problems_fixed,
+            ) {
+                if !prompt.opt_no {
+                    if let Ok(mut iv) = fs.read_inode(dir_ino) {
+                        iv.flags &= !EXT4_INDEX_FL;
+                        let _ = fs.write_inode(dir_ino, &iv);
+                    }
+                    was_changed = true;
+                }
+                if let Some(d) = htree_state.dx_dirs.get_mut(&dir_ino) {
+                    d.numblocks = 0;
+                }
+                pass2_rehash_dirs.insert(dir_ino);
+            }
+            if prompt.preen_halted {
+                return Ok(finish_preen_halt(fs, log));
+            }
+        }
     }
     if pass2_restart && restart_count <= 2 {
         fs.skip_gdt_csum_update = false;
@@ -21847,10 +23471,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 } else {
                     match fs.dir_lookup(cur, b"..").ok().flatten().map(|e| e.inode) {
                         Some(dot_p) if dot_p != 0 => dot_p,
-                        _ => match dir_dotdot.get(&cur).copied() {
-                            Some(dp) if dp != 0 => dp,
-                            _ => last_dir_pctx,
-                        },
+                        _ => last_dir_pctx,
                     }
                 };
                 let was_path = e2fsck_pathname(fs, was_ino, 0);
@@ -22003,10 +23624,70 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     }
 
     // Pass 3A: Optimizing directories
+    let mutate_name_rehash = |buf: &mut [u8; 256], len: &mut usize| {
+        let mut l = *len;
+        if l == 0 {
+            return;
+        }
+        let mut i = (l as isize) - 1;
+        while i > 0 {
+            if !buf[i as usize].is_ascii_digit() {
+                break;
+            }
+            i -= 1;
+        }
+        if i == (l as isize) - 1 || buf[i as usize] != b'~' {
+            if ((l - 1) & 3) < 2 {
+                l += 2;
+            } else {
+                l = (l + 3) & !3;
+            }
+            if l > 255 {
+                l = 255;
+            }
+            buf[l - 2] = b'~';
+            buf[l - 1] = b'0';
+            *len = l;
+            return;
+        }
+        let mut pos = (l as isize) - 1;
+        while pos >= 0 {
+            let p = pos as usize;
+            if buf[p].is_ascii_digit() {
+                if buf[p] == b'9' {
+                    buf[p] = b'0';
+                } else {
+                    buf[p] += 1;
+                    return;
+                }
+                pos -= 1;
+                continue;
+            }
+            if pos == 1 {
+                if buf[0] == b'z' {
+                    buf[0] = b'A';
+                } else if buf[0] == b'Z' {
+                    buf[0] = b'~';
+                    buf[1] = b'0';
+                } else {
+                    buf[0] = buf[0].wrapping_add(1);
+                }
+            } else if pos > 0 {
+                buf[p] = b'1';
+                buf[p - 1] = b'~';
+            } else if buf[0] == b'~' {
+                buf[0] = b'a';
+            } else {
+                buf[0] = buf[0].wrapping_add(1);
+            }
+            break;
+        }
+    };
+
     let mut rehash_dirs: Vec<u32> = Vec::new();
     if opts.optimize_dirs {
         rehash_dirs = dir_list_inos.clone();
-    } else if !prompt.opt_no && fs.sb.has_compat(COMPAT_DIR_INDEX) {
+    } else if fs.sb.has_compat(COMPAT_DIR_INDEX) {
         let lpf_ino = cached_lpf_ino.unwrap_or_else(|| {
             fs.dir_lookup(EXT2_ROOT_INO, b"lost+found")
                 .ok()
@@ -22021,15 +23702,16 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             if let Ok(iv) = fs.read_inode(dir_ino) {
                 if iv.is_dir()
                     && (iv.flags & EXT4_INLINE_DATA_FL) == 0
-                    && (((iv.flags & EXT4_INDEX_FL) == 0 && (iv.size / (bsize as u64)) >= 3)
-                        || !fs.dir_blocks_csum_ok(dir_ino)
+                    && (((!prompt.opt_no)
+                        && (((iv.flags & EXT4_INDEX_FL) == 0 && (iv.size / (bsize as u64)) >= 3)
+                            || !fs.dir_blocks_csum_ok(dir_ino)))
                         || pass2_rehash_dirs.contains(&dir_ino))
                 {
                     rehash_dirs.push(dir_ino);
                 }
             }
         }
-    } else if !prompt.opt_no && !pass2_rehash_dirs.is_empty() {
+    } else if !pass2_rehash_dirs.is_empty() {
         for &d in &pass2_rehash_dirs {
             rehash_dirs.push(d);
         }
@@ -22039,76 +23721,332 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         if opts.verbose {
             prompt.emit(fs.sys, &mut log, b"Pass 3A: Optimizing directories\n");
         }
-        if !prompt.opt_no {
-            let mut lnf_repair_blk: Option<u64> = None;
-            if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && !fs.dir_blocks_csum_ok(EXT2_ROOT_INO) {
-                'outer: for g in 0..ng {
-                    let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
-                    for c in 0..g_cl {
-                        if !test_seen_blk(&seen_blocks, fs, g, c) {
-                            let cand = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
-                            if fs.mark_block(cand, true).is_ok() {
-                                lnf_repair_blk = Some(cand);
-                                break 'outer;
-                            }
+        let mut lnf_repair_blk: Option<u64> = None;
+        if !prompt.opt_no
+            && has_mcsum
+            && !fs.dir_blocks_csum_ok(EXT2_ROOT_INO)
+        {
+            'outer: for g in 0..ng {
+                let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                for c in 0..g_cl {
+                    if !test_seen_blk(&seen_blocks, fs, g, c) {
+                        let cand = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
+                        if fs.mark_block(cand, true).is_ok() {
+                            lnf_repair_blk = Some(cand);
+                            break 'outer;
                         }
                     }
                 }
             }
-            let mut touched_any = false;
-            for &dir_ino in &rehash_dirs {
-                let Ok(old_iv) = fs.read_inode(dir_ino) else {
-                    continue;
-                };
-                if !old_iv.is_dir() || old_iv.size == 0 || (old_iv.flags & EXT4_INLINE_DATA_FL) != 0 {
-                    continue;
-                }
-                let mut old_pblks = Vec::new();
-                if let Ok((o_exts, o_metas)) = fs.collect_inode_blocks(&old_iv) {
-                    for lf in o_exts {
-                        for k in 0..lf.actual_len() as u64 {
-                            let b = lf.ee_start + k;
-                            if b != 0 {
-                                old_pblks.push(b);
-                            }
+        }
+        let mut touched_any = false;
+        let mut dup_fixed_any = false;
+        let usable_dir_bytes = if has_mcsum { bsize - 12 } else { bsize };
+        for &dir_ino in &rehash_dirs {
+            let Ok(old_iv) = fs.read_inode(dir_ino) else {
+                continue;
+            };
+            if !old_iv.is_dir() || old_iv.size == 0 || (old_iv.flags & EXT4_INLINE_DATA_FL) != 0 {
+                continue;
+            }
+            let Ok(raw_entries) = fs.dir_list(dir_ino) else {
+                continue;
+            };
+            let parent_ino = raw_entries
+                .iter()
+                .find(|e| e.name.as_slice() == b"..")
+                .map(|e| e.inode)
+                .unwrap_or(dir_ino);
+            let non_dot: Vec<DirEntry> = raw_entries
+                .iter()
+                .filter(|e| e.name.as_slice() != b"." && e.name.as_slice() != b"..")
+                .cloned()
+                .collect();
+            let total_non_dot_bytes: usize =
+                non_dot.iter().map(|e| (8 + e.name.len() + 3) & !3).sum();
+            let compress = !fs.sb.has_compat(COMPAT_DIR_INDEX)
+                || (old_iv.size as usize / bsize) < 2
+                || 24 + total_non_dot_bytes <= usable_dir_bytes;
+            let casefold = fs.has_utf8_encoding() && (old_iv.flags & EXT4_CASEFOLD_FL) != 0;
+            let is_encrypted = (old_iv.flags & EXT4_ENCRYPT_FL) != 0;
+
+            struct RehashEnt {
+                hash: u32,
+                minor: u32,
+                cf_key: Option<Vec<u8>>,
+                ent: DirEntry,
+            }
+
+            let mut entries: Vec<RehashEnt> = if compress {
+                raw_entries
+                    .into_iter()
+                    .map(|e| {
+                        let cf_key = if casefold {
+                            crate::ext4_utf8::utf8_casefold_12_1(&e.name)
+                        } else {
+                            None
+                        };
+                        RehashEnt {
+                            hash: 0,
+                            minor: 0,
+                            cf_key,
+                            ent: e,
                         }
-                    }
-                    for m in o_metas {
-                        if m != 0 {
-                            old_pblks.push(m);
+                    })
+                    .collect()
+            } else {
+                non_dot
+                    .into_iter()
+                    .map(|e| {
+                        let (hash, minor) =
+                            fs.dirhash2(fs.sb.def_hash_version(), &e.name, casefold);
+                        let cf_key = if casefold {
+                            crate::ext4_utf8::utf8_casefold_12_1(&e.name)
+                        } else {
+                            None
+                        };
+                        RehashEnt {
+                            hash,
+                            minor,
+                            cf_key,
+                            ent: e,
                         }
-                    }
-                }
-                if fs.rehash_directory(dir_ino).is_ok() {
-                    touched_any = true;
-                    for pblk in old_pblks {
-                        if pblk >= fdb && pblk < blocks_count {
-                            let rel = pblk - fdb;
-                            let bg = (rel / bpg) as usize;
-                            let cidx = ((rel % bpg) >> cr_bits) as usize;
-                            clear_seen_blk(&mut seen_blocks, fs, bg, cidx);
-                        }
-                    }
-                    if let Ok(new_iv) = fs.read_inode(dir_ino) {
-                        if let Ok((n_exts, n_metas)) = fs.collect_inode_blocks(&new_iv) {
-                            for lf in n_exts {
-                                for k in 0..lf.actual_len() as u64 {
-                                    let pblk = lf.ee_start + k;
-                                    if pblk >= fdb && pblk < blocks_count {
-                                        mark_seen_blk(
-                                            &mut seen_blocks,
-                                            fs,
-                                            fdb,
-                                            blocks_count,
-                                            bpg,
-                                            cr_bits,
-                                            pblk,
-                                        );
-                                    }
+                    })
+                    .collect()
+            };
+
+            let start_sort = if compress { 2.min(entries.len()) } else { 0 };
+            let sort_entries = |vec: &mut Vec<RehashEnt>| {
+                if vec.len() > start_sort + 1 {
+                    vec[start_sort..].sort_by(|a, b| {
+                        a.hash
+                            .cmp(&b.hash)
+                            .then_with(|| a.minor.cmp(&b.minor))
+                            .then_with(|| {
+                                if casefold {
+                                    Ext2Fs::cmp_casefold_keys(
+                                        a.cf_key.as_deref(),
+                                        &a.ent.name,
+                                        b.cf_key.as_deref(),
+                                        &b.ent.name,
+                                    )
+                                } else {
+                                    a.ent.name.cmp(&b.ent.name)
                                 }
-                            }
-                            for m in n_metas {
-                                if m >= fdb && m < blocks_count {
+                            })
+                            .then_with(|| b.ent.inode.cmp(&a.ent.inode))
+                    });
+                }
+            };
+            let same_rehash = |a_cf: Option<&[u8]>,
+                               a_raw: &[u8],
+                               b_cf: Option<&[u8]>,
+                               b_raw: &[u8]|
+             -> bool {
+                if casefold {
+                    match (a_cf, b_cf) {
+                        (Some(ca), Some(cb)) => ca == cb,
+                        _ => false,
+                    }
+                } else {
+                    a_raw == b_raw
+                }
+            };
+
+            loop {
+                sort_entries(&mut entries);
+                let mut fixed = 0usize;
+                let mut dir_p_cache: Option<alloc::string::String> = None;
+                let n_len = entries.len();
+                for i in 1..n_len {
+                    let cur_ino = entries[i].ent.inode;
+                    if cur_ino == 0
+                        || !same_rehash(
+                            entries[i].cf_key.as_deref(),
+                            &entries[i].ent.name,
+                            entries[i - 1].cf_key.as_deref(),
+                            &entries[i - 1].ent.name,
+                        )
+                    {
+                        continue;
+                    }
+                    let dir_p = dir_p_cache
+                        .get_or_insert_with(|| e2fsck_pathname(fs, dir_ino, 0))
+                        .as_str();
+                    let safe_n = safe_str(&entries[i].ent.name);
+                    if cur_ino == entries[i - 1].ent.inode
+                        && prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!(
+                                "Duplicate entry '{safe_n}' in {dir_p} ({dir_ino}) found.  "
+                            ),
+                            Some(PromptKind::Clear),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        )
+                    {
+                        if !prompt.opt_no {
+                            let _ = adjust_link_count(fs, &mut actual_links, cur_ino, -1);
+                            dup_fixed_any = true;
+                        }
+                        entries[i].ent.inode = 0;
+                        fixed += 1;
+                        continue;
+                    }
+                    if is_encrypted
+                        && prompt.fix_problem(
+                            fs.sys,
+                            &mut log,
+                            &format!(
+                                "Duplicate filename entry '{safe_n}' in {dir_p} ({dir_ino}) found.  "
+                            ),
+                            Some(PromptKind::Clear),
+                            false,
+                            false,
+                            false,
+                            None,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                        )
+                    {
+                        if !prompt.opt_no {
+                            let _ = adjust_link_count(fs, &mut actual_links, cur_ino, -1);
+                            dup_fixed_any = true;
+                        }
+                        entries[i].ent.inode = 0;
+                        fixed += 1;
+                        continue;
+                    }
+                    let mut new_buf = [0u8; 256];
+                    let mut new_len = entries[i].ent.name.len().min(255);
+                    if new_len == 0 {
+                        fs_valid = false;
+                        continue;
+                    }
+                    new_buf[..new_len].copy_from_slice(&entries[i].ent.name[..new_len]);
+                    mutate_name_rehash(&mut new_buf, &mut new_len);
+                    let mut new_cf = if casefold {
+                        crate::ext4_utf8::utf8_casefold_12_1(&new_buf[..new_len])
+                    } else {
+                        None
+                    };
+                    let mut j = 0usize;
+                    while j < n_len {
+                        if j == i
+                            || entries[j].ent.inode == 0
+                            || !same_rehash(
+                                new_cf.as_deref(),
+                                &new_buf[..new_len],
+                                entries[j].cf_key.as_deref(),
+                                &entries[j].ent.name,
+                            )
+                        {
+                            j += 1;
+                            continue;
+                        }
+                        mutate_name_rehash(&mut new_buf, &mut new_len);
+                        new_cf = if casefold {
+                            crate::ext4_utf8::utf8_casefold_12_1(&new_buf[..new_len])
+                        } else {
+                            None
+                        };
+                        j = 0;
+                    }
+                    let new_str = safe_str(&new_buf[..new_len]);
+                    if prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Entry '{safe_n}' in {dir_p} ({dir_ino}) has a non-unique filename.\nRename to {new_str}"
+                        ),
+                        Some(PromptKind::Null),
+                        false,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    ) {
+                        entries[i].ent.name = new_buf[..new_len].to_vec();
+                        entries[i].cf_key = new_cf;
+                        if !compress {
+                            let (h, mh) = fs.dirhash2(
+                                fs.sb.def_hash_version(),
+                                &entries[i].ent.name,
+                                casefold,
+                            );
+                            entries[i].hash = h;
+                            entries[i].minor = mh;
+                        }
+                        dup_fixed_any = true;
+                        fixed += 1;
+                    }
+                }
+                if prompt.preen_halted {
+                    return Ok(finish_preen_halt(fs, log));
+                }
+                if fixed == 0 {
+                    break;
+                }
+            }
+
+            if prompt.opt_no {
+                continue;
+            }
+
+            let mut old_pblks = Vec::new();
+            if let Ok((o_exts, o_metas)) = fs.collect_inode_blocks(&old_iv) {
+                for lf in o_exts {
+                    for k in 0..lf.actual_len() as u64 {
+                        let b = lf.ee_start + k;
+                        if b != 0 {
+                            old_pblks.push(b);
+                        }
+                    }
+                }
+                for m in o_metas {
+                    if m != 0 {
+                        old_pblks.push(m);
+                    }
+                }
+            }
+
+            let mut final_entries: Vec<(u32, u32, DirEntry)> = entries
+                .into_iter()
+                .filter(|e| {
+                    e.ent.inode != 0
+                        && e.ent.name.as_slice() != b"."
+                        && e.ent.name.as_slice() != b".."
+                })
+                .map(|e| (e.hash, e.minor, e.ent))
+                .collect();
+            if compress {
+                final_entries.sort_by(|a, b| a.2.inode.cmp(&b.2.inode));
+            }
+            if fs
+                .write_rehashed_dir(dir_ino, parent_ino, &final_entries, compress)
+                .is_ok()
+            {
+                touched_any = true;
+                for pblk in old_pblks {
+                    if pblk >= fdb && pblk < blocks_count {
+                        let rel = pblk - fdb;
+                        let bg = (rel / bpg) as usize;
+                        let cidx = ((rel % bpg) >> cr_bits) as usize;
+                        clear_seen_blk(&mut seen_blocks, fs, bg, cidx);
+                    }
+                }
+                if let Ok(new_iv) = fs.read_inode(dir_ino) {
+                    if let Ok((n_exts, n_metas)) = fs.collect_inode_blocks(&new_iv) {
+                        for lf in n_exts {
+                            for k in 0..lf.actual_len() as u64 {
+                                let pblk = lf.ee_start + k;
+                                if pblk >= fdb && pblk < blocks_count {
                                     mark_seen_blk(
                                         &mut seen_blocks,
                                         fs,
@@ -22116,27 +24054,40 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                                         blocks_count,
                                         bpg,
                                         cr_bits,
-                                        m,
+                                        pblk,
                                     );
                                 }
+                            }
+                        }
+                        for m in n_metas {
+                            if m >= fdb && m < blocks_count {
+                                mark_seen_blk(
+                                    &mut seen_blocks,
+                                    fs,
+                                    fdb,
+                                    blocks_count,
+                                    bpg,
+                                    cr_bits,
+                                    m,
+                                );
                             }
                         }
                     }
                 }
             }
-            if let Some(rb) = lnf_repair_blk {
-                let _ = fs.free_block(rb);
+        }
+        if let Some(rb) = lnf_repair_blk {
+            let _ = fs.free_block(rb);
+        }
+        if touched_any {
+            was_changed = true;
+            if opts.optimize_dirs && !dup_fixed_any {
+                dir_optimized = true;
+            } else {
+                problems_fixed = true;
             }
-            if touched_any {
-                was_changed = true;
-                if opts.optimize_dirs {
-                    dir_optimized = true;
-                } else {
-                    problems_fixed = true;
-                }
-                fs.dirty_sb = true;
-                fs.dirty_gdt = true;
-            }
+            fs.dirty_sb = true;
+            fs.dirty_gdt = true;
         }
     }
 

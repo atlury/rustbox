@@ -6738,9 +6738,10 @@ fn fsck_enhanced(
             yes: prompt_opt_yes,
             no: opts.no,
             force: opts.force,
-            verbose: true,
+            verbose: !opts.preen,
             show_verbose_stats: opts.show_verbose_stats,
             optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
+            check_encoding: opts.check_encoding,
             fixes_only: opts.fixes_only,
             convert_bmap: opts.convert_bmap,
             pre_fixed: problems_fixed_acc,
@@ -6837,6 +6838,8 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                                     opts.journal_only = true;
                                 } else if tok == b"bmap2extent" {
                                     opts.convert_bmap = true;
+                                } else if tok == b"check_encoding" {
+                                    opts.check_encoding = true;
                                 }
                             }
                         }
@@ -10370,7 +10373,7 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
         }
-        b"ln" => {
+        b"ln" | b"link" => {
             if args.len() < 2 {
                 return (false, 1);
             }
@@ -10378,11 +10381,39 @@ fn debugfs_exec_cmd(
                 err_bytes(fs.sys, b"ln: source not found\n");
                 return (false, 1);
             };
-            let Ok((parent, name)) = fs.split_parent_path(*cwd_ino, &args[1]) else {
+            let (parent, name) = match fs.lookup_path(*cwd_ino, &args[1]) {
+                Ok(dest_ino) if fs.read_inode(dest_ino).map(|iv| iv.is_dir()).unwrap_or(false) => {
+                    let base = args[0]
+                        .rsplit(|&b| b == b'/')
+                        .find(|s| !s.is_empty())
+                        .unwrap_or(&args[0]);
+                    (dest_ino, base.to_vec())
+                }
+                _ => match fs.split_parent_path(*cwd_ino, &args[1]) {
+                    Ok(v) => v,
+                    Err(_) => return (false, 1),
+                },
+            };
+            if fs.link_entry(parent, &name, target_ino, false).is_err() {
+                err_bytes(fs.sys, b"ln: failed\n");
+                return (false, 1);
+            }
+        }
+        b"expand_dir" | b"expand" => {
+            let Some(spec) = args.first() else {
+                err_bytes(fs.sys, b"Usage: expand_dir <file>\n");
                 return (false, 1);
             };
-            if fs.link_entry(parent, &name, target_ino, true).is_err() {
-                err_bytes(fs.sys, b"ln: failed\n");
+            if !fs.rw {
+                err_bytes(fs.sys, b"expand_dir: Filesystem opened read/only\n");
+                return (false, 1);
+            }
+            let Ok(dir_ino) = fs.lookup_path(*cwd_ino, spec) else {
+                err_bytes(fs.sys, b"expand_dir: File not found\n");
+                return (false, 1);
+            };
+            if fs.expand_dir_block(dir_ino).is_err() {
+                err_bytes(fs.sys, b"ext2fs_expand_dir: failed\n");
                 return (false, 1);
             }
         }
@@ -15658,7 +15689,7 @@ mod tests {
                 &[
                     b"-w",
                     b"-R",
-                    b"mkdir /d1; write /host.bin /d1/f1; ln /d1/f1 /d1/f2; rm /d1/f1",
+                    b"mkdir /d1; write /host.bin /d1/f1; ln /d1/f1 /d1/f2; unlink /d1/f1",
                     b"/e2.img",
                 ],
                 &mut sys,
