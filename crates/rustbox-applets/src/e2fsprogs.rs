@@ -6547,6 +6547,7 @@ fn fsck_enhanced(
                     fs.sb.set_jnl_blocks(&j_blocks_cur);
                     fs.dirty_sb = true;
                     fs.master_sb_only = false;
+                    was_changed_acc = true;
                 }
                 // Move visible root-directory ext3 journal to hidden EXT2_JOURNAL_INO (journal.c:1805-1868)
                 if j_ino != EXT2_JOURNAL_INO && j_inode.links_count == 1 {
@@ -6764,6 +6765,7 @@ fn fsck_enhanced(
             display_name: display_dev.unwrap_or(b"").to_vec(),
             prog_name: prog.to_vec(),
             mmp_cmp: fs.mmp_cmp.clone(),
+            ea_ver: opts.ea_ver,
         };
         let rep = fsck_fs_on_open(&mut fs, &inner_opts)?;
         if rep.restart_from_pass0 {
@@ -6840,6 +6842,10 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                                     opts.convert_bmap = true;
                                 } else if tok == b"check_encoding" {
                                     opts.check_encoding = true;
+                                } else if tok == b"ea_ver=1" {
+                                    opts.ea_ver = 1;
+                                } else if tok == b"ea_ver=2" {
+                                    opts.ea_ver = 2;
                                 }
                             }
                         }

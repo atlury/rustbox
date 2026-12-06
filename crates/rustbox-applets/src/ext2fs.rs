@@ -13072,6 +13072,7 @@ pub struct FsckOpts {
     pub display_name: Vec<u8>,
     pub prog_name: Vec<u8>,
     pub mmp_cmp: Option<Vec<u8>>,
+    pub ea_ver: u8,
 }
 
 pub fn fmt_unix_time(ts: u32) -> alloc::string::String {
@@ -16180,31 +16181,56 @@ fn scan_ea_buf_for_sysdata(buf: &[u8], start_off: usize, value_base: usize) -> R
     if buf.len() < start_off + 4 || r32(buf, 0) != EXT2_EXT_ATTR_MAGIC {
         return Ok(None);
     }
+    let storage_size = buf.len() - start_off;
+    let mut end_off = start_off;
+    let mut remain = storage_size;
+    while remain >= 16 && end_off + 16 <= buf.len() && r32(buf, end_off) != 0 {
+        let nlen = buf[end_off] as usize;
+        let name_pad = (nlen + 3) & !3;
+        remain -= 16;
+        if name_pad > remain {
+            return Err(());
+        }
+        remain -= name_pad;
+        end_off += 16 + name_pad;
+    }
+
     let mut off = start_off;
+    let mut remain = storage_size;
     let mut sysdata: Option<Vec<u8>> = None;
-    while off + 16 <= buf.len() && r32(buf, off) != 0 {
+    while remain >= 16 && off < end_off && r32(buf, off) != 0 {
         let nlen = buf[off] as usize;
         let nidx = buf[off + 1];
         let voff = r16(buf, off + 2) as usize;
         let vinum = r32(buf, off + 4);
         let vsz = r32(buf, off + 8) as usize;
-        let rec_len = (16 + nlen + 3) & !3;
-        if off + rec_len > buf.len() || off + 16 + nlen > buf.len() {
+        let name_pad = (nlen + 3) & !3;
+        if 16 + name_pad > remain {
             return Err(());
         }
-        if vsz > 0 && vinum == 0 && value_base + voff + vsz > buf.len() {
+        remain -= 16 + name_pad;
+        if vinum == 0 {
+            if vsz > remain || value_base + voff + vsz > buf.len() {
+                return Err(());
+            }
+            if vsz > 0 && value_base + voff < end_off + 4 {
+                return Err(());
+            }
+            remain -= vsz;
+        } else if voff != 0 {
             return Err(());
         }
         if nidx == 7 && &buf[off + 16..off + 16 + nlen] == b"data" {
-            if vsz == 0 {
-                sysdata = Some(Vec::new());
-            } else if vinum == 0 {
-                sysdata = Some(buf[value_base + voff..value_base + voff + vsz].to_vec());
-            } else {
+            if vinum != 0 {
                 return Err(());
             }
+            sysdata = Some(if vsz == 0 {
+                Vec::new()
+            } else {
+                buf[value_base + voff..value_base + voff + vsz].to_vec()
+            });
         }
-        off += rec_len;
+        off += 16 + name_pad;
     }
     Ok(sysdata)
 }
@@ -17900,7 +17926,10 @@ enum CheckBlocksOutcome {
     RestartPass1,
 }
 
-fn process_inode_cmp(a: &(u32, Inode, bool), b: &(u32, Inode, bool)) -> core::cmp::Ordering {
+fn process_inode_cmp(
+    a: &(u32, Inode, bool, EaQuota),
+    b: &(u32, Inode, bool, EaQuota),
+) -> core::cmp::Ordering {
     let ind_a = a.1.block[12] as i32;
     let ind_b = b.1.block[12] as i32;
     ind_a
@@ -17911,6 +17940,830 @@ fn process_inode_cmp(a: &(u32, Inode, bool), b: &(u32, Inode, bool)) -> core::cm
             acl_a.cmp(&acl_b)
         })
         .then_with(|| (a.0 as i32).cmp(&(b.0 as i32)))
+}
+
+const EXT2_EXT_ATTR_MAGIC_V1: u32 = 0xEA01_0000;
+const EA_INODE_NO_REFS: u64 = u64::MAX;
+const EXT2_XATTR_SIZE_MAX: u32 = 65536;
+
+#[derive(Clone, Copy, Default)]
+struct EaQuota {
+    blocks: u64,
+    inodes: u64,
+}
+
+struct EaRegion {
+    max: usize,
+    spans: Vec<(usize, usize)>,
+}
+
+impl EaRegion {
+    fn new(max: usize) -> Self {
+        Self {
+            max,
+            spans: Vec::new(),
+        }
+    }
+
+    fn allocate(&mut self, start: usize, len: usize) -> bool {
+        if len == 0 {
+            return false;
+        }
+        if start >= self.max || len > self.max - start {
+            return true;
+        }
+        let end = start + len;
+        if self.spans.iter().any(|&(a, b)| start < b && end > a) {
+            return true;
+        }
+        self.spans.push((start, end));
+        false
+    }
+}
+
+#[derive(Default)]
+struct Pass1EaState {
+    ea_inode_refs: BTreeMap<u32, u64>,
+    block_ea_map: BTreeSet<u64>,
+    refcount: BTreeMap<u64, u32>,
+    refcount_extra: BTreeMap<u64, u32>,
+    ea_block_quota_blocks: BTreeMap<u64, u64>,
+    ea_block_quota_inodes: BTreeMap<u64, u64>,
+    ea_quota_inodes_by_ino: BTreeMap<u32, u64>,
+}
+
+impl Pass1EaState {
+    fn track_ea_inode(&mut self, ino: u32) {
+        self.ea_inode_refs.entry(ino).or_insert(EA_INODE_NO_REFS);
+    }
+
+    fn inc_ea_inode_refs(&mut self, buf: &[u8], start_off: usize, end_off: usize) {
+        let mut off = start_off;
+        while off + 16 <= end_off {
+            let nlen = buf[off] as usize;
+            let next_off = off + ((16 + nlen + 3) & !3);
+            if next_off >= end_off || r32(buf, off) == 0 {
+                break;
+            }
+            let vinum = r32(buf, off + 4);
+            if vinum != 0 {
+                let r = self.ea_inode_refs.entry(vinum).or_insert(0);
+                if *r == EA_INODE_NO_REFS {
+                    *r = 1;
+                } else {
+                    *r += 1;
+                }
+            }
+            off = next_off;
+        }
+    }
+}
+
+fn ea_hash_entry_pair(
+    entry: &[u8],
+    val_buf: Option<&[u8]>,
+    ea_inode_hash: Option<u32>,
+) -> (u32, u32) {
+    let nlen = entry[0] as usize;
+    let vinum = r32(entry, 4);
+    let vsz = r32(entry, 8) as usize;
+    let mut h_u = 0u32;
+    let mut h_s = 0u32;
+    let name = &entry[16..16 + nlen];
+    for &b in name {
+        h_u = (h_u << 5) ^ (h_u >> 27) ^ (b as u32);
+        h_s = (h_s << 5) ^ (h_s >> 27) ^ ((b as i8 as i32) as u32);
+    }
+    if vinum == 0 && vsz != 0 {
+        if let Some(vb) = val_buf {
+            let nwords = (vsz + 3) >> 2;
+            for i in 0..nwords {
+                let s = i * 4;
+                let mut w = [0u8; 4];
+                if s < vb.len() {
+                    let c = (vb.len() - s).min(4);
+                    w[..c].copy_from_slice(&vb[s..s + c]);
+                }
+                let v = u32::from_le_bytes(w);
+                h_u = (h_u << 16) ^ (h_u >> 16) ^ v;
+                h_s = (h_s << 16) ^ (h_s >> 16) ^ v;
+            }
+        }
+    } else if vinum != 0 {
+        let ih = ea_inode_hash.unwrap_or(0);
+        h_u = (h_u << 16) ^ (h_u >> 16) ^ ih;
+        h_s = (h_s << 16) ^ (h_s >> 16) ^ ih;
+    }
+    (h_u, h_s)
+}
+
+fn size_to_quota_blocks(fs: &Ext2Fs<'_>, size: u32) -> u64 {
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let cluster_bytes = (fs.block_size() as u64) << cr_bits;
+    (size as u64).div_ceil(cluster_bytes) << cr_bits
+}
+
+fn ea_block_csum_calc(fs: &Ext2Fs<'_>, blk: u64, buf: &[u8]) -> u32 {
+    let bsize = fs.block_size().min(buf.len());
+    let mut crc = crc32c_le(fs.sb.csum_seed(), &blk.to_le_bytes());
+    crc = crc32c_le(crc, &buf[..0x10]);
+    crc = crc32c_le(crc, &[0u8; 4]);
+    crc = crc32c_le(crc, &buf[0x14..bsize]);
+    crc
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_large_ea_inode(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    was_changed: &mut bool,
+    parent_ino: u32,
+    parent_inode: &mut Inode,
+    entry: &[u8],
+) -> Result<Result<u64, (alloc::string::String, PromptKind, bool)>, i32> {
+    let val_ino = r32(entry, 4);
+    let vsz = r32(entry, 8);
+    let e_hash = r32(entry, 12);
+    if val_ino < fs.sb.first_ino() || (val_ino as usize) > (fs.sb.inodes_count() as usize) {
+        return Ok(Err((
+            format!("Inode {parent_ino} has illegal extended attribute value inode {val_ino}.\n"),
+            PromptKind::Clear,
+            true,
+        )));
+    }
+    let mut ea_iv = if val_ino == parent_ino {
+        parent_inode.clone()
+    } else {
+        fs.read_inode(val_ino)?
+    };
+    if vsz == 0 || (vsz as u64) != ea_iv.size {
+        return Ok(Err((
+            format!("Extended attribute in inode {parent_ino} has a value size ({vsz}) which is invalid\n"),
+            PromptKind::Clear,
+            true,
+        )));
+    }
+    let (h_u, h_s) = ea_hash_entry_pair(entry, None, Some(ea_iv.atime));
+    let quota_blocks = if e_hash == h_u || e_hash == h_s {
+        size_to_quota_blocks(fs, vsz)
+    } else if ea_iv.mtime == parent_ino && ea_iv.generation == parent_inode.generation {
+        0
+    } else if (ea_iv.flags & EXT4_EA_INODE_FL) == 0 {
+        return Ok(Err((
+            format!("Inode {parent_ino} has illegal extended attribute value inode {val_ino}.\n"),
+            PromptKind::Clear,
+            true,
+        )));
+    } else {
+        return Ok(Err((
+            format!("Extended attribute in inode {parent_ino} has a hash ({e_hash}) which is invalid\n"),
+            PromptKind::Clear,
+            true,
+        )));
+    };
+    if (ea_iv.flags & EXT4_EA_INODE_FL) == 0 {
+        let ans = prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("EA inode {val_ino} for parent inode {parent_ino} missing EA_INODE flag.\n "),
+            Some(PromptKind::Fix),
+            true,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        );
+        if ans {
+            if !prompt.opt_no {
+                ea_iv.flags |= EXT4_EA_INODE_FL;
+                fs.write_inode(val_ino, &ea_iv)?;
+                if val_ino == parent_ino {
+                    parent_inode.flags |= EXT4_EA_INODE_FL;
+                }
+                *was_changed = true;
+            }
+        } else {
+            return Ok(Err((
+                format!(
+                    "Inode {parent_ino} has invalid extended attribute. EA inode {val_ino} missing EA_INODE flag.\n"
+                ),
+                PromptKind::Clear,
+                true,
+            )));
+        }
+    }
+    Ok(Ok(quota_blocks))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_ea_in_inode_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    was_changed: &mut bool,
+    failed_csum: &mut bool,
+    ea_state: &mut Pass1EaState,
+    ino: u32,
+    inode: &mut Inode,
+) -> Result<EaQuota, i32> {
+    let mut ea_ibody_quota = EaQuota::default();
+    let isize = fs.sb.inode_size();
+    let storage_size = isize - 128 - inode.extra_isize as usize;
+    if inode.inline_tail.len() < storage_size {
+        inode.inline_tail.resize(storage_size, 0);
+    }
+    let mut remain = storage_size.saturating_sub(4);
+    let mut region = EaRegion::new(storage_size);
+    let mut prob: Option<(alloc::string::String, PromptKind, bool)> = None;
+    if region.allocate(0, 4) {
+        prob = Some((
+            format!("Inode {ino} extended attribute is corrupt (allocation collision).  "),
+            PromptKind::Clear,
+            false,
+        ));
+    }
+    let mut off = 4usize;
+    if prob.is_none() {
+        while remain >= 16 && off + 4 <= storage_size && r32(&inode.inline_tail, off) != 0 {
+            let nlen = inode.inline_tail[off] as usize;
+            let name_pad = (nlen + 3) & !3;
+            let rec_len = (16 + nlen + 3) & !3;
+            if region.allocate(off, rec_len) {
+                prob = Some((
+                    format!("Inode {ino} extended attribute is corrupt (allocation collision).  "),
+                    PromptKind::Clear,
+                    false,
+                ));
+                break;
+            }
+            remain -= 16;
+            if name_pad > remain {
+                prob = Some((
+                    format!("Extended attribute in inode {ino} has a namelen ({nlen}) which is invalid\n"),
+                    PromptKind::Clear,
+                    true,
+                ));
+                break;
+            }
+            remain -= name_pad;
+            let voff = r16(&inode.inline_tail, off + 2) as usize;
+            let vinum = r32(&inode.inline_tail, off + 4);
+            let vsz = r32(&inode.inline_tail, off + 8);
+            let e_hash = r32(&inode.inline_tail, off + 12);
+            if vinum == 0 {
+                if (vsz as usize) > remain {
+                    prob = Some((
+                        format!("Extended attribute in inode {ino} has a value size ({vsz}) which is invalid\n"),
+                        PromptKind::Clear,
+                        true,
+                    ));
+                    break;
+                }
+                if vsz > 0 && region.allocate(4 + voff, (vsz as usize + 3) & !3) {
+                    prob = Some((
+                        format!("Inode {ino} extended attribute is corrupt (allocation collision).  "),
+                        PromptKind::Clear,
+                        false,
+                    ));
+                    break;
+                }
+                let val_slice = if vsz > 0 {
+                    Some(&inode.inline_tail[4 + voff..storage_size])
+                } else {
+                    None
+                };
+                let (h_u, h_s) =
+                    ea_hash_entry_pair(&inode.inline_tail[off..off + 16 + nlen], val_slice, None);
+                if e_hash != 0 && e_hash != h_u && e_hash != h_s {
+                    prob = Some((
+                        format!("Extended attribute in inode {ino} has a hash ({e_hash}) which is invalid\n"),
+                        PromptKind::Clear,
+                        true,
+                    ));
+                    break;
+                }
+                remain -= vsz as usize;
+            } else {
+                if !fs.sb.has_incompat(INCOMPAT_EA_INODE)
+                    && prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        &format!(
+                            "Inode {ino} references EA inode but superblock is missing EA_INODE feature\n"
+                        ),
+                        Some(PromptKind::Fix),
+                        true,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    )
+                    && !prompt.opt_no
+                {
+                    let inc = fs.sb.feature_incompat() | INCOMPAT_EA_INODE;
+                    fs.sb.set_feature_incompat(inc);
+                    fs.dirty_sb = true;
+                    *was_changed = true;
+                }
+                let entry_hdr = inode.inline_tail[off..off + 16 + nlen].to_vec();
+                match check_large_ea_inode(
+                    fs,
+                    prompt,
+                    log,
+                    fs_valid,
+                    problems_fixed,
+                    was_changed,
+                    ino,
+                    inode,
+                    &entry_hdr,
+                )? {
+                    Ok(q_blks) => {
+                        ea_ibody_quota.blocks += q_blks;
+                        ea_ibody_quota.inodes += 1;
+                    }
+                    Err(p) => {
+                        prob = Some(p);
+                        break;
+                    }
+                }
+            }
+            off += rec_len;
+        }
+        if prob.is_none() && region.allocate(off, 4) {
+            prob = Some((
+                format!("Inode {ino} extended attribute is corrupt (allocation collision).  "),
+                PromptKind::Clear,
+                false,
+            ));
+        }
+    }
+
+    let cleared = if let Some((msg, kind, preen_ok)) = prob {
+        prompt.fix_problem(
+            fs.sys,
+            log,
+            &msg,
+            Some(kind),
+            preen_ok,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    } else {
+        false
+    };
+    if !cleared {
+        ea_state.inc_ea_inode_refs(&inode.inline_tail, 4, storage_size);
+        return Ok(ea_ibody_quota);
+    }
+    if !prompt.opt_no {
+        w32(&mut inode.inline_tail, 0, 0);
+        fs.write_inode(ino, inode)?;
+        *was_changed = true;
+        *failed_csum = false;
+    }
+    Ok(EaQuota::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_ext_attr_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    was_changed: &mut bool,
+    opts: &FsckOpts,
+    seen_blocks: &mut [Option<Vec<u8>>],
+    inode_bad_map: &mut BTreeSet<u32>,
+    bad_file_acl_inodes: &mut BTreeSet<u32>,
+    ea_state: &mut Pass1EaState,
+    ino: u32,
+    inode: &mut Inode,
+) -> Result<EaQuota, i32> {
+    let fdb = fs.sb.first_data_block() as u64;
+    let blocks_count = fs.sb.blocks_count();
+    let bpg = fs.sb.blocks_per_group() as u64;
+    let cr_bits = fs.sb.cluster_ratio_bits();
+    let cr = 1u64 << cr_bits;
+    let bsize = fs.block_size();
+    let blk = inode.effective_file_acl(&fs.sb);
+    if blk == 0 {
+        return Ok(EaQuota::default());
+    }
+    if !fs.sb.has_compat(COMPAT_EXT_ATTR) || blk < fdb || blk >= blocks_count {
+        bad_file_acl_inodes.insert(ino);
+        inode_bad_map.insert(ino);
+        return Ok(EaQuota::default());
+    }
+    if ea_state.block_ea_map.contains(&blk) {
+        let q_blks = ea_state
+            .ea_block_quota_blocks
+            .get(&blk)
+            .copied()
+            .filter(|&v| v != 0)
+            .unwrap_or(cr);
+        let q_inos = ea_state.ea_block_quota_inodes.get(&blk).copied().unwrap_or(0);
+        if let Some(r) = ea_state.refcount.get_mut(&blk).filter(|r| **r > 0) {
+            *r -= 1;
+            if *r == 0 {
+                ea_state.refcount.remove(&blk);
+            }
+        } else {
+            *ea_state.refcount_extra.entry(blk).or_insert(0) += 1;
+        }
+        return Ok(EaQuota {
+            blocks: q_blks,
+            inodes: q_inos,
+        });
+    }
+
+    let mut ea_buf = vec![0u8; bsize];
+    if fs.read_block(blk, &mut ea_buf).is_err()
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Error reading extended attribute block {blk} for inode {ino}.  "),
+            Some(PromptKind::Clear),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    {
+        if !prompt.opt_no {
+            inode.file_acl = 0;
+            fs.write_inode(ino, inode)?;
+            *was_changed = true;
+        }
+        return Ok(EaQuota::default());
+    }
+
+    let clear_extattr = |fs: &mut Ext2Fs<'_>,
+                         prompt: &FsckPrompt,
+                         inode: &mut Inode,
+                         was_changed: &mut bool|
+     -> Result<EaQuota, i32> {
+        if !prompt.opt_no {
+            inode.file_acl = 0;
+            fs.write_inode(ino, inode)?;
+            *was_changed = true;
+        }
+        Ok(EaQuota::default())
+    };
+
+    let ea_ver = if opts.ea_ver == 1 { 1 } else { 2 };
+    let h_magic = r32(&ea_buf, 0);
+    let h_ref = r32(&ea_buf, 4);
+    let h_blocks = r32(&ea_buf, 8);
+    let h_csum = r32(&ea_buf, 0x10);
+    let hdr_any_valid =
+        (h_magic == EXT2_EXT_ATTR_MAGIC || h_magic == EXT2_EXT_ATTR_MAGIC_V1) && h_blocks == 1;
+    let failed_csum = hdr_any_valid
+        && fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM)
+        && ea_block_csum_calc(fs, blk, &ea_buf) != h_csum;
+
+    let bad_magic = (ea_ver == 1 && h_magic != EXT2_EXT_ATTR_MAGIC_V1)
+        || (ea_ver == 2 && h_magic != EXT2_EXT_ATTR_MAGIC);
+    if bad_magic
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Inode {ino} has a bad extended attribute block {blk}.  "),
+            Some(PromptKind::Clear),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    {
+        return clear_extattr(fs, prompt, inode, was_changed);
+    }
+    if h_blocks != 1
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Extended attribute block {blk} has h_blocks > 1.  "),
+            Some(PromptKind::Clear),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    {
+        return clear_extattr(fs, prompt, inode, was_changed);
+    }
+
+    let mut region = EaRegion::new(bsize);
+    if region.allocate(0, 32)
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Extended attribute block {blk} is corrupt (allocation collision).  "),
+            Some(PromptKind::Clear),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    {
+        return clear_extattr(fs, prompt, inode, was_changed);
+    }
+
+    let mut quota_blocks = cr;
+    let mut quota_inodes = 0u64;
+    let mut off = 32usize;
+    let mut broke_early = false;
+    while off + 4 <= bsize && r32(&ea_buf, off) != 0 {
+        let nlen = ea_buf[off] as usize;
+        let rec_len = (16 + nlen + 3) & !3;
+        if region.allocate(off, rec_len) {
+            if prompt.fix_problem(
+                fs.sys,
+                log,
+                &format!("Extended attribute block {blk} is corrupt (allocation collision).  "),
+                Some(PromptKind::Clear),
+                false,
+                false,
+                false,
+                None,
+                fs_valid,
+                problems_fixed,
+            ) {
+                return clear_extattr(fs, prompt, inode, was_changed);
+            }
+            broke_early = true;
+            break;
+        }
+        let nidx = ea_buf[off + 1];
+        if (ea_ver == 1 && (nlen == 0 || nidx != 0)) || (ea_ver == 2 && nidx == 0) {
+            if prompt.fix_problem(
+                fs.sys,
+                log,
+                &format!("Extended attribute block {blk} is corrupt (invalid name).  "),
+                Some(PromptKind::Clear),
+                false,
+                false,
+                false,
+                None,
+                fs_valid,
+                problems_fixed,
+            ) {
+                return clear_extattr(fs, prompt, inode, was_changed);
+            }
+            broke_early = true;
+            break;
+        }
+        let voff = r16(&ea_buf, off + 2) as usize;
+        let vinum = r32(&ea_buf, off + 4);
+        let vsz = r32(&ea_buf, off + 8);
+        let e_hash = r32(&ea_buf, off + 12);
+        if vinum == 0 {
+            if vsz > EXT2_XATTR_SIZE_MAX || voff + (vsz as usize) > bsize {
+                if prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &format!("Extended attribute block {blk} is corrupt (invalid value).  "),
+                    Some(PromptKind::Clear),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                ) {
+                    return clear_extattr(fs, prompt, inode, was_changed);
+                }
+                broke_early = true;
+                break;
+            }
+            if vsz > 0
+                && region.allocate(voff, (vsz as usize + 3) & !3)
+                && prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &format!("Extended attribute block {blk} is corrupt (allocation collision).  "),
+                    Some(PromptKind::Clear),
+                    false,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                )
+            {
+                return clear_extattr(fs, prompt, inode, was_changed);
+            }
+            let val_slice = if vsz > 0 {
+                Some(&ea_buf[voff..bsize])
+            } else {
+                None
+            };
+            let (h_u, h_s) = ea_hash_entry_pair(&ea_buf[off..off + 16 + nlen], val_slice, None);
+            if e_hash != h_u && e_hash != h_s {
+                if prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &format!("Extended attribute in inode {ino} has a hash ({e_hash}) which is invalid\n"),
+                    Some(PromptKind::Clear),
+                    true,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                ) {
+                    return clear_extattr(fs, prompt, inode, was_changed);
+                }
+                w32(&mut ea_buf, off + 12, h_u);
+            }
+        } else {
+            if !fs.sb.has_incompat(INCOMPAT_EA_INODE)
+                && prompt.fix_problem(
+                    fs.sys,
+                    log,
+                    &format!(
+                        "Inode {ino} references EA inode but superblock is missing EA_INODE feature\n"
+                    ),
+                    Some(PromptKind::Fix),
+                    true,
+                    false,
+                    false,
+                    None,
+                    fs_valid,
+                    problems_fixed,
+                )
+                && !prompt.opt_no
+            {
+                let inc = fs.sb.feature_incompat() | INCOMPAT_EA_INODE;
+                fs.sb.set_feature_incompat(inc);
+                fs.dirty_sb = true;
+                *was_changed = true;
+            }
+            let entry_hdr = ea_buf[off..off + 16 + nlen].to_vec();
+            match check_large_ea_inode(
+                fs,
+                prompt,
+                log,
+                fs_valid,
+                problems_fixed,
+                was_changed,
+                ino,
+                inode,
+                &entry_hdr,
+            )? {
+                Ok(q_blks) => {
+                    quota_blocks += q_blks;
+                    quota_inodes += 1;
+                }
+                Err((msg, kind, preen_ok)) => {
+                    if prompt.fix_problem(
+                        fs.sys,
+                        log,
+                        &msg,
+                        Some(kind),
+                        preen_ok,
+                        false,
+                        false,
+                        None,
+                        fs_valid,
+                        problems_fixed,
+                    ) {
+                        return clear_extattr(fs, prompt, inode, was_changed);
+                    }
+                    quota_inodes += 1;
+                }
+            }
+        }
+        off += rec_len;
+    }
+    if !broke_early
+        && region.allocate(off, 4)
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Extended attribute block {blk} is corrupt (allocation collision).  "),
+            Some(PromptKind::Clear),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+    {
+        return clear_extattr(fs, prompt, inode, was_changed);
+    }
+
+    if failed_csum
+        && prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Inode {ino} extended attribute block {blk} passes checks, but checksum does not match block.  "),
+            Some(PromptKind::Fix),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        )
+        && !prompt.opt_no
+    {
+        let crc = ea_block_csum_calc(fs, blk, &ea_buf);
+        w32(&mut ea_buf, 0x10, crc);
+        fs.write_block(blk, &ea_buf)?;
+        *was_changed = true;
+    }
+
+    if quota_blocks != cr {
+        ea_state.ea_block_quota_blocks.insert(blk, quota_blocks);
+    }
+    if quota_inodes != 0 {
+        ea_state.ea_block_quota_inodes.insert(blk, quota_inodes);
+    }
+    ea_state.inc_ea_inode_refs(&ea_buf, 32, bsize);
+    let rem_ref = h_ref.wrapping_sub(1);
+    if rem_ref != 0 {
+        ea_state.refcount.insert(blk, rem_ref);
+    }
+    mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, blk);
+    ea_state.block_ea_map.insert(blk);
+    Ok(EaQuota {
+        blocks: quota_blocks,
+        inodes: quota_inodes,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn adjust_extattr_refcount_pass1(
+    fs: &mut Ext2Fs<'_>,
+    prompt: &mut FsckPrompt,
+    log: &mut Vec<u8>,
+    fs_valid: &mut bool,
+    problems_fixed: &mut bool,
+    was_changed: &mut bool,
+    refcount_map: &BTreeMap<u64, u32>,
+    adjust_sign: i32,
+) -> Result<(), i32> {
+    if refcount_map.is_empty() {
+        return Ok(());
+    }
+    let bsize = fs.block_size();
+    let mut ea_buf = vec![0u8; bsize];
+    for (&blk, &count) in refcount_map {
+        if count == 0 {
+            continue;
+        }
+        if fs.read_block(blk, &mut ea_buf).is_err() {
+            continue;
+        }
+        let cur = r32(&ea_buf, 4);
+        let should_be = if adjust_sign < 0 {
+            cur.wrapping_sub(count)
+        } else {
+            cur.wrapping_add(count)
+        };
+        if prompt.fix_problem(
+            fs.sys,
+            log,
+            &format!("Extended attribute block {blk} has reference count {cur}, should be {should_be}.  "),
+            Some(PromptKind::Fix),
+            false,
+            false,
+            false,
+            None,
+            fs_valid,
+            problems_fixed,
+        ) && !prompt.opt_no
+        {
+            w32(&mut ea_buf, 4, should_be);
+            if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+                let crc = ea_block_csum_calc(fs, blk, &ea_buf);
+                w32(&mut ea_buf, 0x10, crc);
+            }
+            fs.write_block(blk, &ea_buf)?;
+            *was_changed = true;
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -18094,6 +18947,8 @@ fn check_inode_blocks_pass1(
     frag_dirs: &mut usize,
     dblist: &mut Vec<DbEntry>,
     htree_state: &mut Pass1HtreeState,
+    ea_state: &mut Pass1EaState,
+    ea_ibody_quota: EaQuota,
     now_sec: u32,
     ino: u32,
     inode: &mut Inode,
@@ -18121,6 +18976,7 @@ fn check_inode_blocks_pass1(
                              bad_symlinks: &mut BTreeSet<u32>,
                              dir_list_inos: &mut Vec<u32>,
                              grp_used_dirs: &mut [u32],
+                             ea_state: &mut Pass1EaState,
                              was_dir: bool| -> Result<(), i32> {
         let mut z = Inode::default();
         if ino >= first_ino {
@@ -18142,6 +18998,7 @@ fn check_inode_blocks_pass1(
         inode_bad_map.remove(&ino);
         bad_file_acl_inodes.remove(&ino);
         bad_symlinks.remove(&ino);
+        ea_state.ea_quota_inodes_by_ino.remove(&ino);
         if was_dir {
             dir_list_inos.retain(|&x| x != ino);
         }
@@ -18149,22 +19006,31 @@ fn check_inode_blocks_pass1(
     };
 
     let mut inode_dirty = false;
-    let mut ea_blk_cnt = 0u64;
     let mut ino_clusters: Vec<u64> = Vec::new();
     let eff_acl = inode.effective_file_acl(&fs.sb);
-    if eff_acl != 0 {
-        if !fs.sb.has_compat(COMPAT_EXT_ATTR) || eff_acl < fdb || eff_acl >= blocks_count {
-            bad_file_acl_inodes.insert(ino);
-            inode_bad_map.insert(ino);
-        } else {
-            ea_blk_cnt = cr;
-            mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, eff_acl);
-            if cr > 1 {
-                ino_clusters.push((eff_acl - fdb) >> cr_bits);
-            }
-        }
+    let ea_block_quota = check_ext_attr_pass1(
+        fs,
+        prompt,
+        log,
+        fs_valid,
+        problems_fixed,
+        was_changed,
+        opts,
+        seen_blocks,
+        inode_bad_map,
+        bad_file_acl_inodes,
+        ea_state,
+        ino,
+        inode,
+    )?;
+    if ea_block_quota.blocks > 0 && eff_acl >= fdb && eff_acl < blocks_count && cr > 1 {
+        ino_clusters.push((eff_acl - fdb) >> cr_bits);
     }
-
+    let total_ea_inodes = ea_ibody_quota.inodes + ea_block_quota.inodes;
+    if total_ea_inodes > 0 {
+        ea_state.ea_quota_inodes_by_ino.insert(ino, total_ea_inodes);
+    }
+    let ea_blk_cnt = ea_ibody_quota.blocks + ea_block_quota.blocks;
     let mut blk_cnt = ea_blk_cnt;
     let mut pass1_last_block = -1i64;
     let mut pass1_last_init_lblock = -1i64;
@@ -18219,6 +19085,7 @@ fn check_inode_blocks_pass1(
                         bad_symlinks,
                         dir_list_inos,
                         grp_used_dirs,
+                        ea_state,
                         was_dir,
                     )?;
                     *was_changed = true;
@@ -18496,6 +19363,7 @@ fn check_inode_blocks_pass1(
                         bad_symlinks,
                         dir_list_inos,
                         grp_used_dirs,
+                        ea_state,
                         was_dir,
                     )?;
                     *was_changed = true;
@@ -18597,6 +19465,7 @@ fn check_inode_blocks_pass1(
                     bad_symlinks,
                     dir_list_inos,
                     grp_used_dirs,
+                    ea_state,
                     true,
                 )?;
                 *was_changed = true;
@@ -18729,7 +19598,7 @@ fn check_inode_blocks_pass1(
 
 #[allow(clippy::too_many_arguments)]
 fn drain_inodes_pass1(
-    inodes_to_process: &mut Vec<(u32, Inode, bool)>,
+    inodes_to_process: &mut Vec<(u32, Inode, bool, EaQuota)>,
     fs: &mut Ext2Fs<'_>,
     prompt: &mut FsckPrompt,
     log: &mut Vec<u8>,
@@ -18754,6 +19623,7 @@ fn drain_inodes_pass1(
     frag_dirs: &mut usize,
     dblist: &mut Vec<DbEntry>,
     htree_state: &mut Pass1HtreeState,
+    ea_state: &mut Pass1EaState,
     now_sec: u32,
 ) -> Result<bool, i32> {
     if inodes_to_process.is_empty() {
@@ -18761,7 +19631,7 @@ fn drain_inodes_pass1(
     }
     inodes_to_process.sort_by(process_inode_cmp);
     let batch = core::mem::take(inodes_to_process);
-    for (q_ino, mut q_iv, q_failed_csum) in batch {
+    for (q_ino, mut q_iv, q_failed_csum, q_ea_ibody_quota) in batch {
         prompt.cur_ino = q_ino;
         match check_inode_blocks_pass1(
             fs,
@@ -18788,6 +19658,8 @@ fn drain_inodes_pass1(
             frag_dirs,
             dblist,
             htree_state,
+            ea_state,
+            q_ea_ibody_quota,
             now_sec,
             q_ino,
             &mut q_iv,
@@ -19075,6 +19947,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let mut dir_list_inos = Vec::new();
     let mut dblist: Vec<DbEntry> = Vec::new();
     let mut htree_state = Pass1HtreeState::default();
+    let mut ea_state = Pass1EaState::default();
     let mut casefold_dirs: BTreeSet<u32> = BTreeSet::new();
     let mut imagic_inodes: BTreeSet<u32> = BTreeSet::new();
     let mut enc_policies: Vec<Vec<u8>> = Vec::new();
@@ -19082,7 +19955,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let mut bad_file_acl_inodes: BTreeSet<u32> = BTreeSet::new();
     let mut bad_symlinks: BTreeSet<u32> = BTreeSet::new();
     let mut bb_inodes: BTreeSet<u32> = BTreeSet::new();
-    let mut inodes_to_process: Vec<(u32, Inode, bool)> = Vec::new();
+    let mut inodes_to_process: Vec<(u32, Inode, bool, EaQuota)> = Vec::new();
     let mut frag_files = 0usize;
     let mut frag_dirs = 0usize;
     let mut extent_depth_count = [0u32; 6];
@@ -19353,6 +20226,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     was_changed = true;
                     failed_csum = false;
                 }
+            }
+            if (inode.flags & EXT4_EA_INODE_FL) != 0 && ino_u32 >= first_ino && inode.links_count != 0
+            {
+                ea_state.track_ea_inode(ino_u32);
             }
 
             if (inode.flags & EXT4_INLINE_DATA_FL) != 0
@@ -19779,6 +20656,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_dirs,
                         &mut dblist,
                         &mut htree_state,
+                        &mut ea_state,
+                        EaQuota::default(),
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -19907,6 +20786,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_dirs,
                         &mut dblist,
                         &mut htree_state,
+                        &mut ea_state,
+                        EaQuota::default(),
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -20029,6 +20910,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut frag_dirs,
                     &mut dblist,
                     &mut htree_state,
+                    &mut ea_state,
+                    EaQuota::default(),
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -20130,8 +21013,10 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             }
 
             // check_inode_extra_space (pass1.c:630-699)
+            let mut ea_ibody_quota = EaQuota::default();
             if isize > 128 {
                 let max_extra = isize - 128;
+                let mut check_extra_ok = true;
                 if inode.extra_isize != 0
                     && (inode.extra_isize < 4
                         || (inode.extra_isize as usize) > max_extra
@@ -20152,56 +21037,81 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut fs_valid,
                         &mut problems_fixed,
                     );
-                    if ans && !prompt.opt_no {
-                        if inode.extra_isize < 4 || (inode.extra_isize as usize) > max_extra {
-                            inode.extra_isize = fs.sb.want_extra_isize();
-                        } else {
-                            inode.extra_isize = (inode.extra_isize + 3) & !3;
-                        }
-                        fs.write_inode(ino_u32, &inode)?;
-                        was_changed = true;
-                        failed_csum = false;
-                    }
-                }
-                if (inode.extra_isize as usize) < max_extra.saturating_sub(4)
-                    && now_i64 < (2i64 << 32)
-                {
-                    let bad_a = (inode.atime & 0x8000_0000) != 0 && (inode.atime_extra & 3) == 3;
-                    let bad_c = (inode.ctime & 0x8000_0000) != 0 && (inode.ctime_extra & 3) == 3;
-                    let bad_m = (inode.mtime & 0x8000_0000) != 0 && (inode.mtime_extra & 3) == 3;
-                    let bad_cr =
-                        (inode.crtime & 0x8000_0000) != 0 && (inode.crtime_extra & 3) == 3;
-                    if bad_a || bad_c || bad_m || bad_cr {
-                        let ans = prompt.fix_problem(
-                            fs.sys,
-                            &mut log,
-                            &format!(
-                                "Timestamp(s) on inode {ino} beyond 2310-04-04 are likely pre-1970.\n"
-                            ),
-                            Some(PromptKind::Fix),
-                            true,
-                            true,
-                            false,
-                            None,
-                            &mut fs_valid,
-                            &mut problems_fixed,
-                        );
-                        if ans && !prompt.opt_no {
-                            if bad_a {
-                                inode.atime_extra &= !3;
+                    if ans {
+                        if !prompt.opt_no {
+                            if inode.extra_isize < 4 || (inode.extra_isize as usize) > max_extra {
+                                inode.extra_isize = fs.sb.want_extra_isize();
+                            } else {
+                                inode.extra_isize = (inode.extra_isize + 3) & !3;
                             }
-                            if bad_c {
-                                inode.ctime_extra &= !3;
-                            }
-                            if bad_m {
-                                inode.mtime_extra &= !3;
-                            }
-                            if bad_cr {
-                                inode.crtime_extra &= !3;
-                            }
+                            let new_tail_start = (128 + inode.extra_isize as usize).min(raw_ino.len());
+                            inode.inline_tail = raw_ino[new_tail_start..].to_vec();
                             fs.write_inode(ino_u32, &inode)?;
                             was_changed = true;
                             failed_csum = false;
+                        }
+                    } else {
+                        check_extra_ok = false;
+                    }
+                }
+                if check_extra_ok && (inode.extra_isize as usize) < max_extra.saturating_sub(4) {
+                    if inode.inline_tail.len() >= 4
+                        && r32(&inode.inline_tail, 0) == EXT2_EXT_ATTR_MAGIC
+                    {
+                        ea_ibody_quota = check_ea_in_inode_pass1(
+                            fs,
+                            &mut prompt,
+                            &mut log,
+                            &mut fs_valid,
+                            &mut problems_fixed,
+                            &mut was_changed,
+                            &mut failed_csum,
+                            &mut ea_state,
+                            ino_u32,
+                            &mut inode,
+                        )?;
+                    }
+                    if now_i64 < (2i64 << 32) {
+                        let bad_a =
+                            (inode.atime & 0x8000_0000) != 0 && (inode.atime_extra & 3) == 3;
+                        let bad_c =
+                            (inode.ctime & 0x8000_0000) != 0 && (inode.ctime_extra & 3) == 3;
+                        let bad_m =
+                            (inode.mtime & 0x8000_0000) != 0 && (inode.mtime_extra & 3) == 3;
+                        let bad_cr =
+                            (inode.crtime & 0x8000_0000) != 0 && (inode.crtime_extra & 3) == 3;
+                        if bad_a || bad_c || bad_m || bad_cr {
+                            let ans = prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Timestamp(s) on inode {ino} beyond 2310-04-04 are likely pre-1970.\n"
+                                ),
+                                Some(PromptKind::Fix),
+                                true,
+                                true,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            );
+                            if ans && !prompt.opt_no {
+                                if bad_a {
+                                    inode.atime_extra &= !3;
+                                }
+                                if bad_c {
+                                    inode.ctime_extra &= !3;
+                                }
+                                if bad_m {
+                                    inode.mtime_extra &= !3;
+                                }
+                                if bad_cr {
+                                    inode.crtime_extra &= !3;
+                                }
+                                fs.write_inode(ino_u32, &inode)?;
+                                was_changed = true;
+                                failed_csum = false;
+                            }
                         }
                     }
                 }
@@ -20467,6 +21377,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_dirs,
                         &mut dblist,
                         &mut htree_state,
+                        &mut ea_state,
+                        ea_ibody_quota,
                         now_sec,
                         ino_u32,
                         &mut inode,
@@ -20504,7 +21416,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     || inode.block[14] != 0
                     || inode.effective_file_acl(&fs.sb) != 0)
             {
-                inodes_to_process.push((ino_u32, inode, failed_csum));
+                inodes_to_process.push((ino_u32, inode, failed_csum, ea_ibody_quota));
                 if inodes_to_process.len() >= 1024
                     && drain_inodes_pass1(
                         &mut inodes_to_process,
@@ -20532,6 +21444,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         &mut frag_dirs,
                         &mut dblist,
                         &mut htree_state,
+                        &mut ea_state,
                         now_sec,
                     )?
                 {
@@ -20566,6 +21479,8 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                     &mut frag_dirs,
                     &mut dblist,
                     &mut htree_state,
+                    &mut ea_state,
+                    ea_ibody_quota,
                     now_sec,
                     ino_u32,
                     &mut inode,
@@ -20619,6 +21534,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         &mut frag_dirs,
         &mut dblist,
         &mut htree_state,
+        &mut ea_state,
         now_sec,
     )? {
         fs.skip_gdt_csum_update = false;
@@ -20626,6 +21542,31 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         prompt.emit(fs.sys, &mut log, b"Restarting e2fsck from the beginning...\n");
         continue 'restart_passes;
     }
+    adjust_extattr_refcount_pass1(
+        fs,
+        &mut prompt,
+        &mut log,
+        &mut fs_valid,
+        &mut problems_fixed,
+        &mut was_changed,
+        &ea_state.refcount,
+        -1,
+    )?;
+    adjust_extattr_refcount_pass1(
+        fs,
+        &mut prompt,
+        &mut log,
+        &mut fs_valid,
+        &mut problems_fixed,
+        &mut was_changed,
+        &ea_state.refcount_extra,
+        1,
+    )?;
+    ea_state.refcount.clear();
+    ea_state.refcount_extra.clear();
+    ea_state.ea_block_quota_blocks.clear();
+    ea_state.ea_block_quota_inodes.clear();
+    ea_state.block_ea_map.clear();
     dblist.sort_by(|a, b| {
         a.blk
             .cmp(&b.blk)
@@ -21797,6 +22738,38 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                         fs_valid = false;
                         if matches!(p, P2Prob::BadIno) {
                             entry_cleared = true;
+                        }
+                    }
+                }
+
+                if !entry_cleared {
+                    if let Some(&refs) = ea_state.ea_inode_refs.get(&rec_ino) {
+                        if refs > 0 && refs != EA_INODE_NO_REFS {
+                            let dir_p = e2fsck_pathname(fs, dir_ino, 0);
+                            let ans = prompt.fix_problem(
+                                fs.sys,
+                                &mut log,
+                                &format!(
+                                    "Entry '{safe_name}' in {dir_p} ({dir_ino}) references EA inode {rec_ino}.\n"
+                                ),
+                                Some(PromptKind::Clear),
+                                false,
+                                false,
+                                false,
+                                None,
+                                &mut fs_valid,
+                                &mut problems_fixed,
+                            );
+                            if ans {
+                                if !prompt.opt_no && !is_synth {
+                                    w32(&mut blk_buf, off, 0);
+                                    dirty_blk = true;
+                                }
+                                was_changed = true;
+                                entry_cleared = true;
+                            } else {
+                                fs_valid = false;
+                            }
                         }
                     }
                 }
@@ -24131,6 +25104,56 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         }
         prompt.cur_ino = ino_u32;
         let mut expected_links = *actual_links.get(&ino_u32).unwrap_or(&0);
+        if let Some(&ea_refs) = ea_state.ea_inode_refs.get(&ino_u32) {
+            if ea_refs == EA_INODE_NO_REFS {
+                if expected_links == 0 {
+                    let mut iv = fs.read_inode(ino_u32)?;
+                    if prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!("Regular filesystem inode {ino_u32} has EA_INODE flag set. "),
+                        Some(PromptKind::Clear),
+                        true,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    ) && !prompt.opt_no
+                    {
+                        iv.flags &= !EXT4_EA_INODE_FL;
+                        fs.write_inode(ino_u32, &iv)?;
+                        was_changed = true;
+                    }
+                }
+            } else if ea_refs > 0 {
+                expected_links = 1;
+                let mut iv = fs.read_inode(ino_u32)?;
+                let stored_ref = ((iv.ctime as u64) << 32) | (iv.osd1 as u64);
+                if stored_ref != ea_refs && iv.ctime != iv.atime
+                    && prompt.fix_problem(
+                        fs.sys,
+                        &mut log,
+                        &format!(
+                            "Extended attribute inode {ino_u32} ref count is {stored_ref}, should be {ea_refs}. "
+                        ),
+                        Some(PromptKind::Fix),
+                        true,
+                        false,
+                        false,
+                        None,
+                        &mut fs_valid,
+                        &mut problems_fixed,
+                    )
+                    && !prompt.opt_no
+                {
+                    iv.ctime = (ea_refs >> 32) as u32;
+                    iv.osd1 = ea_refs as u32;
+                    fs.write_inode(ino_u32, &iv)?;
+                    was_changed = true;
+                }
+            }
+        }
         if expected_links == 0 {
             if inode_bad_map.contains(&ino_u32)
                 && e2fsck_process_bad_inode(
@@ -25048,15 +26071,16 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
                 iv.blocks_512
             };
             let space = stat_blks * 512;
+            let ino_q_cnt = 1 + ea_state.ea_quota_inodes_by_ino.get(&ino).copied().unwrap_or(0);
             let u = usr_live.entry(iv.uid).or_insert((0, 0));
             u.0 += space;
-            u.1 += 1;
+            u.1 += ino_q_cnt;
             let g_ent = grp_live.entry(iv.gid).or_insert((0, 0));
             g_ent.0 += space;
-            g_ent.1 += 1;
+            g_ent.1 += ino_q_cnt;
             let p_ent = prj_live.entry(iv.projid).or_insert((0, 0));
             p_ent.0 += space;
-            p_ent.1 += 1;
+            p_ent.1 += ino_q_cnt;
         }
         let quota_specs = [
             (0u32, fs.sb.usr_quota_inum(), 0xd9c0_1f11u32, &usr_live),
