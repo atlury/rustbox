@@ -2816,13 +2816,17 @@ fn write_sparse_stream_fd_e2(
     }
 
     let mut iv = fs.read_inode(ino)?;
-    if use_extents {
-        iv.init_extent_root();
-    } else {
-        iv.flags &= !EXT4_EXTENTS_FL;
-        iv.block = [0u32; 15];
+    let use_inline = fs.sb.has_incompat(INCOMPAT_INLINE_DATA);
+    let mut inline_pending = use_inline;
+    if !inline_pending {
+        if use_extents {
+            iv.init_extent_root();
+        } else {
+            iv.flags &= !EXT4_EXTENTS_FL;
+            iv.block = [0u32; 15];
+        }
+        iv.flags &= !EXT4_INLINE_DATA_FL;
     }
-    iv.flags &= !EXT4_INLINE_DATA_FL;
     iv.links_count = 1;
     let goal_g = fs.group_of_inode(ino).map(|(g, _)| g).unwrap_or(0);
     let chunk_sz = (512 * 1024usize).max(bsize);
@@ -2852,6 +2856,21 @@ fn write_sparse_stream_fd_e2(
                 || slice[slice.len() & !7..].iter().any(|&b| b != 0);
             if is_nonzero {
                 let lblk = (file_off + pos as u64) / bsize as u64;
+                if inline_pending {
+                    inline_pending = false;
+                    iv.flags &= !EXT4_INLINE_DATA_FL;
+                    iv.block = [0u32; 15];
+                    if use_extents {
+                        iv.init_extent_root();
+                    } else {
+                        iv.flags &= !EXT4_EXTENTS_FL;
+                    }
+                    if lblk > 0 {
+                        let zblk = fs.inode_alloc_block_at(ino, &mut iv, 0, goal_g)?;
+                        blk_buf.fill(0);
+                        fs.write_block(zblk, &blk_buf)?;
+                    }
+                }
                 let pblk = fs.inode_alloc_block_at(ino, &mut iv, lblk, goal_g)?;
                 blk_buf.fill(0);
                 blk_buf[..take].copy_from_slice(slice);
@@ -2860,6 +2879,11 @@ fn write_sparse_stream_fd_e2(
             pos += take;
         }
         file_off += got as u64;
+    }
+    if inline_pending {
+        iv.flags = (iv.flags & !EXT4_EXTENTS_FL) | EXT4_INLINE_DATA_FL;
+        iv.block = [0u32; 15];
+        let _ = fs.ea_write_all(ino, &mut iv, &[(b"system.data".to_vec(), Vec::new())]);
     }
     iv.mode = S_IFREG | (mode & 0o7777);
     iv.uid = uid;
@@ -6702,27 +6726,6 @@ fn fsck_enhanced(
             invalid_resize_inode = true;
         }
 
-        if fs.groups.first().is_some_and(|g0| g0.inode_table == 0) {
-            if opts.preen {
-                out_bytes(
-                    fs.sys,
-                    format!(
-                        "{label}: A block group is missing an inode table while reading bad blocks inode\n"
-                    )
-                    .as_bytes(),
-                );
-                return preen_halt_exit(&mut fs);
-            }
-            err_bytes(
-                fs.sys,
-                format!(
-                    "{prog_s}: A block group is missing an inode table while reading bad blocks inode\n"
-                )
-                .as_bytes(),
-            );
-            out_bytes(fs.sys, b"This doesn't bode well, but we'll try to go on...\n");
-        }
-
         pre_uncorrected |= prompt.any_uncorrected;
         let fs_valid_acc = !pre_uncorrected;
         let pre_bytes_written = fs.bytes_written;
@@ -6758,6 +6761,7 @@ fn fsck_enhanced(
             prompt_opt_yes,
             device_name: dev_name.to_vec(),
             display_name: display_dev.unwrap_or(b"").to_vec(),
+            prog_name: prog.to_vec(),
             mmp_cmp: fs.mmp_cmp.clone(),
         };
         let rep = fsck_fs_on_open(&mut fs, &inner_opts)?;
@@ -10384,6 +10388,11 @@ fn debugfs_exec_cmd(
         }
         b"symlink" => {
             if args.len() < 2 {
+                err_bytes(fs.sys, b"Usage: symlink <filename> <target>\n");
+                return (false, 1);
+            }
+            if !fs.rw {
+                err_bytes(fs.sys, b"symlink: Filesystem opened read/only\n");
                 return (false, 1);
             }
             let Ok((parent, name)) = fs.split_parent_path(*cwd_ino, &args[0]) else {
@@ -10401,8 +10410,21 @@ fn debugfs_exec_cmd(
                         }
                     }
                 }
-                Err(_) => {
-                    err_bytes(fs.sys, b"symlink: failed\n");
+                Err(e) => {
+                    let err_str = match e {
+                        22 => "Invalid argument passed to ext2 library",
+                        17 => "File exists",
+                        28 => "No space left on device",
+                        _ => "Ext2fs error",
+                    };
+                    err_bytes(
+                        fs.sys,
+                        format!(
+                            "ext2fs_symlink: {err_str} while creating symlink \"{}\"\nsymlink: {err_str} \n",
+                            String_lossy(&name)
+                        )
+                        .as_bytes(),
+                    );
                     return (false, 1);
                 }
             }
