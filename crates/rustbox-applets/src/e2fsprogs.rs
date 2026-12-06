@@ -6591,6 +6591,7 @@ fn fsck_enhanced(
         let can_fast_clean = !opts.force
             && !force_from_jnl
             && !opts.journal_only
+            && !opts.convert_bmap
             && !(backup_sb_fallback && !rw)
             && fs_valid
             && (fs.sb.state() & EXT2_ERROR_FS) == 0
@@ -6735,8 +6736,10 @@ fn fsck_enhanced(
             no: opts.no,
             force: opts.force,
             verbose: true,
+            show_verbose_stats: opts.show_verbose_stats,
             optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
             fixes_only: opts.fixes_only,
+            convert_bmap: opts.convert_bmap,
             pre_fixed: problems_fixed_acc,
             was_changed_pre: was_changed_acc,
             fs_valid_pre: Some(fs_valid_acc),
@@ -6828,6 +6831,8 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                                     opts.fixes_only = true;
                                 } else if tok == b"journal_only" {
                                     opts.journal_only = true;
+                                } else if tok == b"bmap2extent" {
+                                    opts.convert_bmap = true;
                                 }
                             }
                         }
@@ -6840,7 +6845,7 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                 b'y' => opts.yes = true,
                 b'n' => opts.no = true,
                 b'f' => opts.force = true,
-                b'v' => opts.verbose = true,
+                b'v' => opts.show_verbose_stats = true,
                 b'c' => run_bb = true,
                 b'D' => opts.optimize_dirs = true,
                 b'd' | b'F' | b'k' | b'r' | b's' | b'S' | b'T' | b'A' | b'R' => {}
@@ -6862,6 +6867,10 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
     }
     if opts.optimize_dirs && opts.fixes_only {
         err_bytes(sys, b"The -D and -E fixes_only options are incompatible.\n");
+        return 8;
+    }
+    if opts.convert_bmap && opts.fixes_only {
+        err_bytes(sys, b"The -E bmap2extent and fixes_only options are incompatible.\n");
         return 8;
     }
     if opts.no && (opts.yes || opts.preen) {
@@ -6903,7 +6912,7 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
                 None,
                 0,
                 None,
-                opts.verbose,
+                opts.show_verbose_stats,
             );
         }
         let mut undo: Option<UndoRecorder> = if !opts.no && undo_file.is_some() {
@@ -9567,12 +9576,249 @@ fn format_extents_table(
     out
 }
 
+fn ext_cursor_load_chain(
+    fs: &mut ext2fs::Ext2Fs<'_>,
+    iv: &ext2fs::Inode,
+    cursor: &[usize],
+    levels: usize,
+) -> Result<Vec<(Option<u64>, Vec<u8>)>, i32> {
+    let bsize = fs.block_size();
+    let mut chain = Vec::with_capacity(levels);
+    chain.push((None, iv.inline_bytes().to_vec()));
+    for lvl in 1..levels {
+        let pbuf = &chain[lvl - 1].1;
+        let idx = *cursor.get(lvl - 1).ok_or(22)?;
+        let entries = ext2fs::r16(pbuf, 2) as usize;
+        if idx >= entries || ext2fs::r16(pbuf, 6) == 0 {
+            return Err(22);
+        }
+        let off = 12 + idx * 12;
+        let child_blk = (ext2fs::r32(pbuf, off + 4) as u64)
+            | ((ext2fs::r16(pbuf, off + 8) as u64) << 32);
+        let mut cbuf = vec![0u8; bsize];
+        fs.read_block(child_blk, &mut cbuf)?;
+        chain.push((Some(child_blk), cbuf));
+    }
+    Ok(chain)
+}
+
+fn ext_cursor_store_node(
+    fs: &mut ext2fs::Ext2Fs<'_>,
+    ino: u32,
+    iv: &mut ext2fs::Inode,
+    blk: Option<u64>,
+    buf: &mut [u8],
+) -> Result<(), i32> {
+    if let Some(b) = blk {
+        fs.update_extent_block_csum(buf, ino, iv.generation);
+        fs.write_block(b, buf)?;
+    } else {
+        let mut root = [0u8; 60];
+        let n = buf.len().min(60);
+        root[..n].copy_from_slice(&buf[..n]);
+        iv.set_inline_bytes(&root);
+        fs.write_inode(ino, iv)?;
+    }
+    Ok(())
+}
+
+fn ext_cursor_insert(
+    fs: &mut ext2fs::Ext2Fs<'_>,
+    ino: u32,
+    cursor: &mut Vec<usize>,
+    after: bool,
+    uninit: bool,
+    lblk: u32,
+    len: u16,
+    pblk: u64,
+) -> Result<(), i32> {
+    let mut iv = fs.read_inode(ino)?;
+    let tgt_lvl = if cursor.is_empty() { 0 } else { cursor.len() - 1 };
+    let mut chain = ext_cursor_load_chain(fs, &iv, cursor, tgt_lvl + 1)?;
+    let (nblk, mut nbuf) = chain.pop().ok_or(22)?;
+    let entries = ext2fs::r16(&nbuf, 2) as usize;
+    let max_e = ext2fs::r16(&nbuf, 4) as usize;
+    if entries >= max_e {
+        return Err(28);
+    }
+    let insert_at = if cursor.is_empty() || entries == 0 {
+        0
+    } else if after {
+        (cursor[tgt_lvl] + 1).min(entries)
+    } else {
+        cursor[tgt_lvl].min(entries)
+    };
+    for j in (insert_at..entries).rev() {
+        let src = 12 + j * 12;
+        let dst = 12 + (j + 1) * 12;
+        nbuf.copy_within(src..src + 12, dst);
+    }
+    let off = 12 + insert_at * 12;
+    if ext2fs::r16(&nbuf, 6) == 0 {
+        let raw_len = if uninit { len + 0x8000 } else { len };
+        ext2fs::w32(&mut nbuf, off, lblk);
+        ext2fs::w16(&mut nbuf, off + 4, raw_len);
+        ext2fs::w16(&mut nbuf, off + 6, (pblk >> 32) as u16);
+        ext2fs::w32(&mut nbuf, off + 8, pblk as u32);
+    } else {
+        ext2fs::w32(&mut nbuf, off, lblk);
+        ext2fs::w32(&mut nbuf, off + 4, pblk as u32);
+        ext2fs::w16(&mut nbuf, off + 8, (pblk >> 32) as u16);
+        ext2fs::w16(&mut nbuf, off + 10, 0);
+    }
+    ext2fs::w16(&mut nbuf, 2, (entries + 1) as u16);
+    ext_cursor_store_node(fs, ino, &mut iv, nblk, &mut nbuf)?;
+    if tgt_lvl == cursor.len() {
+        cursor.push(insert_at);
+    } else {
+        cursor[tgt_lvl] = insert_at;
+    }
+    Ok(())
+}
+
+fn ext_cursor_replace(
+    fs: &mut ext2fs::Ext2Fs<'_>,
+    ino: u32,
+    cursor: &[usize],
+    uninit: bool,
+    lblk: u32,
+    len: u16,
+    pblk: u64,
+) -> Result<(), i32> {
+    if cursor.is_empty() {
+        return Err(22);
+    }
+    let mut iv = fs.read_inode(ino)?;
+    let tgt_lvl = cursor.len() - 1;
+    let mut chain = ext_cursor_load_chain(fs, &iv, cursor, tgt_lvl + 1)?;
+    let (nblk, mut nbuf) = chain.pop().ok_or(22)?;
+    let idx = cursor[tgt_lvl];
+    let entries = ext2fs::r16(&nbuf, 2) as usize;
+    if idx >= entries {
+        return Err(22);
+    }
+    let off = 12 + idx * 12;
+    if ext2fs::r16(&nbuf, 6) == 0 {
+        let raw_len = if uninit { len + 0x8000 } else { len };
+        ext2fs::w32(&mut nbuf, off, lblk);
+        ext2fs::w16(&mut nbuf, off + 4, raw_len);
+        ext2fs::w16(&mut nbuf, off + 6, (pblk >> 32) as u16);
+        ext2fs::w32(&mut nbuf, off + 8, pblk as u32);
+    } else {
+        ext2fs::w32(&mut nbuf, off, lblk);
+        ext2fs::w32(&mut nbuf, off + 4, pblk as u32);
+        ext2fs::w16(&mut nbuf, off + 8, (pblk >> 32) as u16);
+        ext2fs::w16(&mut nbuf, off + 10, 0);
+    }
+    ext_cursor_store_node(fs, ino, &mut iv, nblk, &mut nbuf)
+}
+
+fn ext_cursor_split(
+    fs: &mut ext2fs::Ext2Fs<'_>,
+    ino: u32,
+    cursor: &mut Vec<usize>,
+) -> Result<(), i32> {
+    if cursor.is_empty() {
+        return Err(22);
+    }
+    let bsize = fs.block_size();
+    let disk_max = ((bsize - 16) / 12) as u16;
+    let mut iv = fs.read_inode(ino)?;
+    let lvl = cursor.len() - 1;
+    let mut chain = ext_cursor_load_chain(fs, &iv, cursor, lvl + 1)?;
+    let cur_depth = ext2fs::r16(&chain[lvl].1, 6);
+    let entries = ext2fs::r16(&chain[lvl].1, 2) as usize;
+    if entries == 0 {
+        return Err(22);
+    }
+    let cr = fs.sb.cluster_ratio();
+    let cmask = cr - 1;
+    let first_pblk = if cur_depth == 0 {
+        (ext2fs::r32(&chain[lvl].1, 20) as u64) | ((ext2fs::r16(&chain[lvl].1, 18) as u64) << 32)
+    } else {
+        (ext2fs::r32(&chain[lvl].1, 16) as u64) | ((ext2fs::r16(&chain[lvl].1, 20) as u64) << 32)
+    };
+    let goal = first_pblk.saturating_sub(cr) & !cmask;
+    let spb = (bsize / 512) as u64;
+
+    if lvl == 0 {
+        let new_blk = fs.alloc_block_from_goal(goal, false)?;
+        iv.blocks_512 += cr * spb;
+        let mut new_buf = vec![0u8; bsize];
+        new_buf[..12 + entries * 12].copy_from_slice(&chain[0].1[..12 + entries * 12]);
+        ext2fs::w16(&mut new_buf, 2, entries as u16);
+        ext2fs::w16(&mut new_buf, 4, disk_max);
+        ext2fs::w16(&mut new_buf, 6, cur_depth);
+        ext_cursor_store_node(fs, ino, &mut iv, Some(new_blk), &mut new_buf)?;
+        let start_lblk = ext2fs::r32(&new_buf, 12);
+        chain[0].1.fill(0);
+        ext2fs::w16(&mut chain[0].1, 0, ext2fs::EXT3_EXT_MAGIC);
+        ext2fs::w16(&mut chain[0].1, 2, 1);
+        ext2fs::w16(&mut chain[0].1, 4, 4);
+        ext2fs::w16(&mut chain[0].1, 6, cur_depth + 1);
+        ext2fs::w32(&mut chain[0].1, 12, start_lblk);
+        ext2fs::w32(&mut chain[0].1, 16, new_blk as u32);
+        ext2fs::w16(&mut chain[0].1, 20, (new_blk >> 32) as u16);
+        ext_cursor_store_node(fs, ino, &mut iv, None, &mut chain[0].1)?;
+        *cursor = vec![0];
+        return Ok(());
+    }
+
+    let (p_blk, mut p_buf) = chain[lvl - 1].clone();
+    let p_entries = ext2fs::r16(&p_buf, 2) as usize;
+    let p_max = ext2fs::r16(&p_buf, 4) as usize;
+    if p_entries >= p_max {
+        return Err(28);
+    }
+    let tocopy = entries / 2;
+    if tocopy == 0 {
+        return Err(22);
+    }
+    let keep = entries - tocopy;
+    let new_blk = fs.alloc_block_from_goal(goal, false)?;
+    iv.blocks_512 += cr * spb;
+    let mut new_buf = vec![0u8; bsize];
+    ext2fs::w16(&mut new_buf, 0, ext2fs::EXT3_EXT_MAGIC);
+    ext2fs::w16(&mut new_buf, 2, tocopy as u16);
+    ext2fs::w16(&mut new_buf, 4, disk_max);
+    ext2fs::w16(&mut new_buf, 6, cur_depth);
+    let src_start = 12 + keep * 12;
+    new_buf[12..12 + tocopy * 12].copy_from_slice(&chain[lvl].1[src_start..src_start + tocopy * 12]);
+    let new_node_start = ext2fs::r32(&new_buf, 12);
+    ext_cursor_store_node(fs, ino, &mut iv, Some(new_blk), &mut new_buf)?;
+
+    chain[lvl].1[src_start..src_start + tocopy * 12].fill(0);
+    ext2fs::w16(&mut chain[lvl].1, 2, keep as u16);
+    ext_cursor_store_node(fs, ino, &mut iv, chain[lvl].0, &mut chain[lvl].1)?;
+
+    let ins_p = cursor[lvl - 1] + 1;
+    for j in (ins_p..p_entries).rev() {
+        let src = 12 + j * 12;
+        let dst = 12 + (j + 1) * 12;
+        p_buf.copy_within(src..src + 12, dst);
+    }
+    let poff = 12 + ins_p * 12;
+    ext2fs::w32(&mut p_buf, poff, new_node_start);
+    ext2fs::w32(&mut p_buf, poff + 4, new_blk as u32);
+    ext2fs::w16(&mut p_buf, poff + 8, (new_blk >> 32) as u16);
+    ext2fs::w16(&mut p_buf, poff + 10, 0);
+    ext2fs::w16(&mut p_buf, 2, (p_entries + 1) as u16);
+    ext_cursor_store_node(fs, ino, &mut iv, p_blk, &mut p_buf)?;
+    fs.write_inode(ino, &iv)?;
+    if cursor[lvl] >= keep {
+        cursor[lvl - 1] = ins_p;
+        cursor[lvl] -= keep;
+    }
+    Ok(())
+}
+
 fn debugfs_exec_cmd(
     fs: &mut Ext2Fs<'_>,
     cwd_ino: &mut u32,
     cwd_path: &mut Vec<u8>,
     time_override: &mut Option<u32>,
     open_ext_ino: &mut Option<u32>,
+    open_ext_cursor: &mut Vec<usize>,
     open_journal: &mut Option<OpenJournal>,
     toks: &[Vec<u8>],
 ) -> (bool, i32) {
@@ -10692,33 +10938,97 @@ fn debugfs_exec_cmd(
                     iv.block[idx] = v as u32;
                 }
             } else {
-                let Some(v) = parsed else {
-                    err_bytes(fs.sys, b"set_inode_field: invalid value\n");
-                    return (false, 1);
-                };
-                match field {
-                    b"mode" | b"i_mode" => iv.mode = v as u16,
-                    b"uid" | b"i_uid" => iv.uid = v as u32,
-                    b"gid" | b"i_gid" => iv.gid = v as u32,
-                    b"size" | b"i_size" => iv.size = v as u64,
-                    b"atime" | b"i_atime" => iv.atime = v as u32,
-                    b"ctime" | b"i_ctime" => iv.ctime = v as u32,
-                    b"mtime" | b"i_mtime" => iv.mtime = v as u32,
-                    b"dtime" | b"i_dtime" => iv.dtime = v as u32,
-                    b"links_count" | b"i_links_count" => iv.links_count = v as u16,
-                    b"blocks" | b"i_blocks" => iv.blocks_512 = v as u64,
-                    b"flags" | b"i_flags" => iv.flags = v as u32,
-                    b"generation" | b"i_generation" => iv.generation = v as u32,
-                    b"file_acl" | b"i_file_acl" => iv.file_acl = v as u64,
-                    b"extra_isize" | b"i_extra_isize" => iv.extra_isize = v as u16,
-                    b"projid" | b"i_projid" => iv.projid = v as u32,
-                    b"crtime" | b"i_crtime" => iv.crtime = v as u32,
-                    b"version" | b"i_version" => iv.osd1 = v as u32,
-                    b"version_hi" | b"i_version_hi" => iv.version_hi = v as u32,
-                    b"checksum" | b"i_checksum" => iv.checksum = v as u32,
-                    _ => {
-                        err_bytes(fs.sys, b"Unknown inode field\n");
+                let is_time_field = matches!(
+                    field,
+                    b"atime"
+                        | b"i_atime"
+                        | b"ctime"
+                        | b"i_ctime"
+                        | b"mtime"
+                        | b"i_mtime"
+                        | b"dtime"
+                        | b"i_dtime"
+                        | b"crtime"
+                        | b"i_crtime"
+                );
+                if is_time_field && (val == b"now" || val.starts_with(b"@")) {
+                    let sec = if val == b"now" {
+                        fs.sys.clock_realtime_sec().unwrap_or(0)
+                    } else {
+                        let Some(s) = val.strip_prefix(b"@").and_then(parse_i64_hex) else {
+                            err_bytes(fs.sys, b"set_inode_field: invalid value\n");
+                            return (false, 1);
+                        };
+                        s
+                    };
+                    let large_inode = fs.sb.inode_size() > 128;
+                    let lo = (sec as u64 & 0xFFFF_FFFF) as u32;
+                    let extra_bits = if large_inode {
+                        let lo_sext = (lo as i32) as i64;
+                        (((sec.wrapping_sub(lo_sext)) >> 32) as u32) & 0x3
+                    } else {
+                        0
+                    };
+                    match field {
+                        b"atime" | b"i_atime" => {
+                            iv.atime = lo;
+                            if large_inode {
+                                iv.atime_extra = (iv.atime_extra & !3) | extra_bits;
+                            }
+                        }
+                        b"ctime" | b"i_ctime" => {
+                            iv.ctime = lo;
+                            if large_inode {
+                                iv.ctime_extra = (iv.ctime_extra & !3) | extra_bits;
+                            }
+                        }
+                        b"mtime" | b"i_mtime" => {
+                            iv.mtime = lo;
+                            if large_inode {
+                                iv.mtime_extra = (iv.mtime_extra & !3) | extra_bits;
+                            }
+                        }
+                        b"crtime" | b"i_crtime" => {
+                            iv.crtime = lo;
+                            if large_inode {
+                                iv.crtime_extra = (iv.crtime_extra & !3) | extra_bits;
+                            }
+                        }
+                        _ => iv.dtime = lo,
+                    }
+                } else {
+                    let Some(v) = parsed else {
+                        err_bytes(fs.sys, b"set_inode_field: invalid value\n");
                         return (false, 1);
+                    };
+                    match field {
+                        b"mode" | b"i_mode" => iv.mode = v as u16,
+                        b"uid" | b"i_uid" => iv.uid = v as u32,
+                        b"gid" | b"i_gid" => iv.gid = v as u32,
+                        b"size" | b"i_size" => iv.size = v as u64,
+                        b"atime" | b"i_atime" => iv.atime = v as u32,
+                        b"ctime" | b"i_ctime" => iv.ctime = v as u32,
+                        b"mtime" | b"i_mtime" => iv.mtime = v as u32,
+                        b"dtime" | b"i_dtime" => iv.dtime = v as u32,
+                        b"links_count" | b"i_links_count" => iv.links_count = v as u16,
+                        b"blocks" | b"i_blocks" => iv.blocks_512 = v as u64,
+                        b"flags" | b"i_flags" => iv.flags = v as u32,
+                        b"generation" | b"i_generation" => iv.generation = v as u32,
+                        b"file_acl" | b"i_file_acl" => iv.file_acl = v as u64,
+                        b"extra_isize" | b"i_extra_isize" => iv.extra_isize = v as u16,
+                        b"projid" | b"i_projid" => iv.projid = v as u32,
+                        b"crtime" | b"i_crtime" => iv.crtime = v as u32,
+                        b"atime_extra" | b"i_atime_extra" => iv.atime_extra = v as u32,
+                        b"ctime_extra" | b"i_ctime_extra" => iv.ctime_extra = v as u32,
+                        b"mtime_extra" | b"i_mtime_extra" => iv.mtime_extra = v as u32,
+                        b"crtime_extra" | b"i_crtime_extra" => iv.crtime_extra = v as u32,
+                        b"version" | b"i_version" => iv.osd1 = v as u32,
+                        b"version_hi" | b"i_version_hi" => iv.version_hi = v as u32,
+                        b"checksum" | b"i_checksum" => iv.checksum = v as u32,
+                        _ => {
+                            err_bytes(fs.sys, b"Unknown inode field\n");
+                            return (false, 1);
+                        }
                     }
                 }
             }
@@ -10745,6 +11055,11 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
             *open_ext_ino = Some(ino);
+            let root = iv.inline_bytes();
+            open_ext_cursor.clear();
+            if ext2fs::r16(&root, 2) > 0 {
+                open_ext_cursor.push(0);
+            }
         }
         b"ec" | b"extent_close" => {
             if open_ext_ino.is_none() {
@@ -10752,6 +11067,153 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
             *open_ext_ino = None;
+            open_ext_cursor.clear();
+        }
+        b"root" | b"up" | b"down" | b"next" | b"prev" | b"first_sib" | b"last_sib"
+        | b"next_sib" | b"prev_sib" => {
+            let Some(ino) = *open_ext_ino else {
+                err_bytes(fs.sys, b"Extent handle not open\n");
+                return (false, 1);
+            };
+            let Ok(iv) = fs.read_inode(ino) else {
+                return (false, 1);
+            };
+            let lvl = open_ext_cursor.len().saturating_sub(1);
+            let Ok(chain) = ext_cursor_load_chain(fs, &iv, open_ext_cursor, lvl + 1) else {
+                return (false, 1);
+            };
+            let entries = ext2fs::r16(&chain[lvl].1, 2) as usize;
+            let depth = ext2fs::r16(&chain[lvl].1, 6);
+            match cmd {
+                b"root" => {
+                    open_ext_cursor.clear();
+                    if ext2fs::r16(&chain[0].1, 2) > 0 {
+                        open_ext_cursor.push(0);
+                    }
+                }
+                b"up" => {
+                    if open_ext_cursor.len() <= 1 {
+                        err_bytes(fs.sys, b"up: No upper extent node\n");
+                        return (false, 1);
+                    }
+                    open_ext_cursor.pop();
+                }
+                b"down" => {
+                    if open_ext_cursor.is_empty() || depth == 0 {
+                        err_bytes(fs.sys, b"down: No lower extent node\n");
+                        return (false, 1);
+                    }
+                    open_ext_cursor.push(0);
+                }
+                b"first_sib" => {
+                    if !open_ext_cursor.is_empty() && entries > 0 {
+                        open_ext_cursor[lvl] = 0;
+                    }
+                }
+                b"last_sib" => {
+                    if !open_ext_cursor.is_empty() && entries > 0 {
+                        open_ext_cursor[lvl] = entries - 1;
+                    }
+                }
+                b"next" | b"next_sib" => {
+                    if open_ext_cursor.is_empty() || open_ext_cursor[lvl] + 1 >= entries {
+                        err_bytes(fs.sys, b"next: No next extent\n");
+                        return (false, 1);
+                    }
+                    open_ext_cursor[lvl] += 1;
+                }
+                b"prev" | b"prev_sib" => {
+                    if open_ext_cursor.is_empty() || open_ext_cursor[lvl] == 0 {
+                        err_bytes(fs.sys, b"prev: No previous extent\n");
+                        return (false, 1);
+                    }
+                    open_ext_cursor[lvl] -= 1;
+                }
+                _ => {}
+            }
+        }
+        b"insert_node" => {
+            let Some(ino) = *open_ext_ino else {
+                err_bytes(fs.sys, b"insert_node: Extent handle not open\n");
+                return (false, 1);
+            };
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            let mut after = false;
+            let mut uninit = false;
+            let mut pos = Vec::new();
+            for a in args {
+                if a.as_slice() == b"--after" {
+                    after = true;
+                } else if a.as_slice() == b"--uninit" {
+                    uninit = true;
+                } else {
+                    pos.push(a.as_slice());
+                }
+            }
+            if pos.len() != 3 {
+                err_bytes(fs.sys, b"Usage: insert_node [--after] [--uninit] <lblk> <len> <pblk>\n");
+                return (false, 1);
+            }
+            let (Some(lblk), Some(len), Some(pblk)) =
+                (parse_u64(pos[0]), parse_u64(pos[1]), parse_u64(pos[2]))
+            else {
+                err_bytes(fs.sys, b"insert_node: invalid argument\n");
+                return (false, 1);
+            };
+            if ext_cursor_insert(fs, ino, open_ext_cursor, after, uninit, lblk as u32, len as u16, pblk).is_err() {
+                err_bytes(fs.sys, b"insert_node: failed\n");
+                return (false, 1);
+            }
+        }
+        b"replace_node" => {
+            let Some(ino) = *open_ext_ino else {
+                err_bytes(fs.sys, b"replace_node: Extent handle not open\n");
+                return (false, 1);
+            };
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            let mut uninit = false;
+            let mut pos = Vec::new();
+            for a in args {
+                if a.as_slice() == b"--uninit" {
+                    uninit = true;
+                } else {
+                    pos.push(a.as_slice());
+                }
+            }
+            if pos.len() != 3 {
+                err_bytes(fs.sys, b"Usage: replace_node [--uninit] <lblk> <len> <pblk>\n");
+                return (false, 1);
+            }
+            let (Some(lblk), Some(len), Some(pblk)) =
+                (parse_u64(pos[0]), parse_u64(pos[1]), parse_u64(pos[2]))
+            else {
+                err_bytes(fs.sys, b"replace_node: invalid argument\n");
+                return (false, 1);
+            };
+            if ext_cursor_replace(fs, ino, open_ext_cursor, uninit, lblk as u32, len as u16, pblk).is_err() {
+                err_bytes(fs.sys, b"replace_node: failed\n");
+                return (false, 1);
+            }
+        }
+        b"split" | b"split_node" => {
+            let Some(ino) = *open_ext_ino else {
+                err_bytes(fs.sys, b"split: Extent handle not open\n");
+                return (false, 1);
+            };
+            if !fs.rw {
+                err_bytes(fs.sys, b"Filesystem opened read-only\n");
+                return (false, 1);
+            }
+            if ext_cursor_split(fs, ino, open_ext_cursor).is_err() {
+                err_bytes(fs.sys, b"split: failed\n");
+                return (false, 1);
+            }
         }
         b"set_bmap" => {
             let Some(ino) = *open_ext_ino else {
@@ -12220,6 +12682,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut cwd_path = b"/".to_vec();
             let mut time_override: Option<u32> = None;
             let mut open_ext_ino: Option<u32> = None;
+            let mut open_ext_cursor: Vec<usize> = Vec::new();
             let mut open_journal: Option<OpenJournal> = None;
             let mut last_rc = 0;
             if stream_stdin {
@@ -12248,6 +12711,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                             &mut cwd_path,
                                             &mut time_override,
                                             &mut open_ext_ino,
+                                            &mut open_ext_cursor,
                                             &mut open_journal,
                                             &toks,
                                         );
@@ -12279,6 +12743,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                             &mut cwd_path,
                                             &mut time_override,
                                             &mut open_ext_ino,
+                                            &mut open_ext_cursor,
                                             &mut open_journal,
                                             &toks,
                                         );
@@ -12318,6 +12783,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut cwd_path,
                         &mut time_override,
                         &mut open_ext_ino,
+                        &mut open_ext_cursor,
                         &mut open_journal,
                         &toks,
                     );
@@ -12338,6 +12804,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut cwd_path,
                         &mut time_override,
                         &mut open_ext_ino,
+                        &mut open_ext_cursor,
                         &mut open_journal,
                         &toks,
                     );
