@@ -42,6 +42,7 @@ pub mod quote;
 pub mod randint;
 pub mod regex_bre;
 pub mod relpath;
+pub mod scols_filter;
 pub mod signal;
 pub mod size;
 pub mod sleep;

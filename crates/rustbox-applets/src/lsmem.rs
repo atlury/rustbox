@@ -31,9 +31,9 @@ const COLS: [(&str, ColId, bool, &str); 9] = [
     ("REMOVABLE", ColId::Removable, true, "memory is removable"),
     ("BLOCK", ColId::Block, true, "memory block number or blocks range"),
     ("NODE", ColId::Node, true, "numa node of memory"),
-    ("ZONES", ColId::Zones, false, "valid zones for the memory range"),
-    ("CONFIGURED", ColId::Config, false, "configuration status of the memory range"),
-    ("MEMMAP-ON-MEMORY", ColId::Memmap, false, "memmap-on-memory status of the memory range"),
+    ("ZONES", ColId::Zones, true, "valid zones for the memory range"),
+    ("CONFIGURED", ColId::Config, true, "configuration status of the memory range"),
+    ("MEMMAP-ON-MEMORY", ColId::Memmap, true, "memmap-on-memory status of the memory range"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -238,8 +238,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         cols = Vec::from([ColId::Range, ColId::Size, ColId::State, ColId::Removable, ColId::Block]);
     }
     if let Some(ref oa) = outarg {
-        cols.clear();
-        for part in oa.split(|&b| b == b',') {
+        let mut slice = oa.as_slice();
+        if let Some(rest) = slice.strip_prefix(b"+") {
+            slice = rest;
+        } else {
+            cols.clear();
+        }
+        for part in slice.split(|&b| b == b',') {
+            if part.is_empty() {
+                continue;
+            }
             if let Some(c) = COLS.iter().find(|c| c.0.as_bytes().eq_ignore_ascii_case(part)) {
                 cols.push(c.1);
             } else {
@@ -345,7 +353,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         zones_p.extend_from_slice(b"/valid_zones");
         let zones: Vec<String> = if let Some(zs) = read_sys_str(sys, &zones_p) {
             have_zones = true;
-            zs.split_ascii_whitespace().map(alloc::string::ToString::to_string).collect()
+            zs.split_ascii_whitespace()
+                .map(|z| {
+                    let canon = if z.eq_ignore_ascii_case("DMA") {
+                        "DMA"
+                    } else if z.eq_ignore_ascii_case("DMA32") {
+                        "DMA32"
+                    } else if z.eq_ignore_ascii_case("Normal") {
+                        "Normal"
+                    } else if z.eq_ignore_ascii_case("Highmem") {
+                        "Highmem"
+                    } else if z.eq_ignore_ascii_case("Movable") {
+                        "Movable"
+                    } else if z.eq_ignore_ascii_case("Device") {
+                        "Device"
+                    } else if z.eq_ignore_ascii_case("None") {
+                        "None"
+                    } else {
+                        "Unknown"
+                    };
+                    String::from(canon)
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -383,7 +412,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 && (!split_state || curr.state == blk.state)
                 && (!split_removable || curr.removable == blk.removable)
                 && (!split_node || !have_nodes || curr.node == blk.node)
-                && (!split_zones || !have_zones || curr.zones == blk.zones)
+                && (!split_zones
+                    || !have_zones
+                    || (curr.zones == blk.zones && !curr.zones.iter().any(|z| z == "Unknown")))
                 && (!split_config || curr.config == blk.config)
                 && (!split_memmap || curr.memmap == blk.memmap)
         } else {
@@ -437,7 +468,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             let s = if b.removable { "yes" } else { "no" };
                             (Some(s.into()), Some(b.removable), false)
                         } else {
-                            (None, None, false)
+                            (None, Some(false), false)
                         }
                     }
                     ColId::Block => {

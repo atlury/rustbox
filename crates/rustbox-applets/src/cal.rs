@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    cal_center_lead, cal_center_trail, format_ul_version, parse_ul_s32_or_err,
+    cal_center_lead, cal_center_trail, format_ul_version, format_ul_warnx, parse_ul_s32_or_err,
     utc_parts_from_unix,
 };
 use rustbox_sys::Sys;
@@ -38,11 +38,280 @@ const MONTHS_FULL: [&str; 12] = [
     "July", "August", "September", "October", "November", "December",
 ];
 
+const WEEKDAYS_SU0: [&str; 7] = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const WEEKDAYS_JUL_SU0: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const DAYS_IN_MONTH: [[i32; 13]; 2] = [
+    [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+    [0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31],
+];
+
+const REFORMATION_MONTH: i32 = 9;
+const NUMBER_MISSING_DAYS: i32 = 11;
+const YDAY_AFTER_MISSING: i32 = 258;
+const NONEDAY: i32 = 7;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reform {
     Y1752,
     Gregorian,
     Julian,
+}
+
+impl Reform {
+    fn reform_year(self) -> i32 {
+        match self {
+            Reform::Y1752 => 1752,
+            Reform::Gregorian => i32::MIN,
+            Reform::Julian => i32::MAX,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColorMode {
+    Undef,
+    Auto,
+    Never,
+    Always,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ColumnsOpt {
+    MaxThree,
+    Auto,
+    Fixed(usize),
+}
+
+struct CalColors {
+    today: String,
+    weeknumber: String,
+    weeks: String,
+    header: String,
+    workday: String,
+    weekend: String,
+}
+
+impl CalColors {
+    fn empty() -> Self {
+        CalColors {
+            today: String::new(),
+            weeknumber: String::new(),
+            weeks: String::new(),
+            header: String::new(),
+            workday: String::new(),
+            weekend: String::new(),
+        }
+    }
+
+    fn defaults() -> Self {
+        CalColors {
+            today: String::from("\x1b[7m"),
+            weeknumber: String::from("\x1b[7m"),
+            weeks: String::new(),
+            header: String::new(),
+            workday: String::new(),
+            weekend: String::new(),
+        }
+    }
+}
+
+fn color_from_name(name: &str) -> Option<&'static str> {
+    match name {
+        "black" => Some("\x1b[30m"),
+        "blink" => Some("\x1b[5m"),
+        "blue" => Some("\x1b[34m"),
+        "bold" => Some("\x1b[1m"),
+        "brown" => Some("\x1b[33m"),
+        "cyan" => Some("\x1b[36m"),
+        "darkgray" => Some("\x1b[1;30m"),
+        "gray" | "lightgray" => Some("\x1b[37m"),
+        "green" => Some("\x1b[32m"),
+        "halfbright" => Some("\x1b[2m"),
+        "lightblue" => Some("\x1b[1;34m"),
+        "lightcyan" => Some("\x1b[1;36m"),
+        "lightgreen" => Some("\x1b[1;32m"),
+        "lightmagenta" => Some("\x1b[1;35m"),
+        "lightred" => Some("\x1b[1;31m"),
+        "magenta" => Some("\x1b[35m"),
+        "red" => Some("\x1b[31m"),
+        "reset" => Some("\x1b[0m"),
+        "reverse" => Some("\x1b[7m"),
+        "white" => Some("\x1b[1;37m"),
+        "yellow" => Some("\x1b[1;33m"),
+        _ => None,
+    }
+}
+
+fn canonicalize_color_seq(raw: &str) -> Option<String> {
+    if raw.is_empty() {
+        return None;
+    }
+    let first = raw.as_bytes()[0];
+    if first != b'\\' && !raw.contains(';') && first.is_ascii_alphabetic() {
+        return color_from_name(raw).map(String::from);
+    }
+    let mut out = String::from("\x1b[");
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'a' => out.push('\x07'),
+                b'b' => out.push('\x08'),
+                b'e' => out.push('\x1b'),
+                b'f' => out.push('\x0c'),
+                b'n' => out.push('\n'),
+                b'r' => out.push('\r'),
+                b't' => out.push('\t'),
+                b'v' => out.push('\x0b'),
+                b'\\' => out.push('\\'),
+                b'_' => out.push(' '),
+                b'#' => out.push('#'),
+                b'?' => out.push('?'),
+                other => {
+                    out.push('\\');
+                    out.push(other as char);
+                }
+            }
+            i += 2;
+        } else {
+            out.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    out.push('m');
+    Some(out)
+}
+
+fn classify_color_filename(name: &str, utilname: &str, termname: Option<&str>) -> Option<(u8, u32)> {
+    if name.is_empty() || name.starts_with('.') {
+        return None;
+    }
+    let dot = name.rfind('.')?;
+    let ftype = &name[dot + 1..];
+    let kind = match ftype {
+        "disable" => 0,
+        "enable" => 1,
+        "scheme" => 2,
+        _ => return None,
+    };
+    let prefix = &name[..dot];
+    let mut score = 1u32;
+    if prefix.is_empty() {
+        return Some((kind, score));
+    }
+    if let Some(at) = prefix.find('@') {
+        let tk_util = &prefix[..at];
+        let tk_term = &prefix[at + 1..];
+        if !tk_util.is_empty() {
+            if tk_util != utilname {
+                return None;
+            }
+            score += 20;
+        }
+        if termname != Some(tk_term) {
+            return None;
+        }
+        score += 10;
+    } else {
+        if prefix != utilname {
+            return None;
+        }
+        score += 20;
+    }
+    Some((kind, score))
+}
+
+fn load_cal_colors(mode: ColorMode, sys: &dyn Sys) -> (bool, CalColors) {
+    let is_tty = sys.is_tty(1);
+    let term_bytes = sys.env_var(b"TERM");
+    let term = term_bytes.as_deref().and_then(|b| core::str::from_utf8(b).ok());
+    let ready = is_tty && term.is_some();
+
+    let mut dirs: Vec<Vec<u8>> = Vec::new();
+    if let Some(xdg) = sys.env_var(b"XDG_CONFIG_HOME") {
+        let mut p = xdg;
+        p.extend_from_slice(b"/terminal-colors.d");
+        dirs.push(p);
+    } else if let Some(home) = sys.env_var(b"HOME") {
+        let mut p = home;
+        p.extend_from_slice(b"/.config/terminal-colors.d");
+        dirs.push(p);
+    }
+    dirs.push(b"/etc/terminal-colors.d".to_vec());
+
+    let mut disable_score = 0u32;
+    let mut enable_score = 0u32;
+    let mut scheme_score = 0u32;
+    let mut scheme_path: Option<Vec<u8>> = None;
+
+    if mode == ColorMode::Always || (mode == ColorMode::Undef && sys.env_var(b"NO_COLOR").is_none() && ready) || (mode == ColorMode::Auto && ready) {
+        for dir in &dirs {
+            let Ok(entries) = sys.read_dir(dir) else {
+                continue;
+            };
+            for (ent, _) in entries {
+                let Ok(fname) = core::str::from_utf8(&ent) else {
+                    continue;
+                };
+                if let Some((kind, score)) = classify_color_filename(fname, "cal", term) {
+                    match kind {
+                        0 if score > disable_score => disable_score = score,
+                        1 if score > enable_score => enable_score = score,
+                        2 if score > scheme_score => {
+                            scheme_score = score;
+                            let mut full = dir.clone();
+                            full.push(b'/');
+                            full.extend_from_slice(&ent);
+                            scheme_path = Some(full);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    let enabled = match mode {
+        ColorMode::Always => true,
+        ColorMode::Never => false,
+        ColorMode::Auto => ready,
+        ColorMode::Undef => ready && sys.env_var(b"NO_COLOR").is_none() && disable_score <= enable_score,
+    };
+
+    if !enabled {
+        return (false, CalColors::empty());
+    }
+
+    let mut colors = CalColors::defaults();
+    if let Some(spath) = scheme_path {
+        if let Ok(raw) = sys.read_file(&spath) {
+            if let Ok(txt) = core::str::from_utf8(&raw) {
+                for line in txt.lines() {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() || trimmed.starts_with('#') {
+                        continue;
+                    }
+                    let mut parts = trimmed.split_ascii_whitespace();
+                    let Some(k) = parts.next() else { continue };
+                    let Some(v) = parts.next() else { continue };
+                    if let Some(seq) = canonicalize_color_seq(v) {
+                        match k {
+                            "today" => colors.today = seq,
+                            "weeknumber" => colors.weeknumber = seq,
+                            "weeks" => colors.weeks = seq,
+                            "header" => colors.header = seq,
+                            "workday" => colors.workday = seq,
+                            "weekend" => colors.weekend = seq,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (true, colors)
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
@@ -77,63 +346,94 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 }
 
 fn is_leap_year(year: i32, reform: Reform) -> bool {
-    let julian = match reform {
-        Reform::Julian => true,
-        Reform::Gregorian => false,
-        Reform::Y1752 => year <= 1752,
-    };
-    if julian {
+    if year <= reform.reform_year() {
         year % 4 == 0
     } else {
-        year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
     }
 }
 
-fn days_in_month_raw(month: i32, year: i32, reform: Reform) -> i32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap_year(year, reform) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 30,
-    }
-}
-
-fn date_uses_julian(year: i32, month: i32, day: i32, reform: Reform) -> bool {
-    match reform {
-        Reform::Julian => true,
-        Reform::Gregorian => false,
-        Reform::Y1752 => (year, month, day) <= (1752, 9, 2),
-    }
-}
-
-/// Returns day of week with 0=Sunday .. 6=Saturday.
-fn day_of_week_sun0(year: i32, month: i32, day: i32, reform: Reform) -> i32 {
-    let a = (14 - month) / 12;
-    let y = year + 4800 - a;
-    let m = month + 12 * a - 3;
-    let jdn = if date_uses_julian(year, month, day, reform) {
-        day + (153 * m + 2) / 5 + 365 * y + y / 4 - 32083
-    } else {
-        day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045
-    };
-    (jdn + 1).rem_euclid(7)
-}
-
-fn day_of_year(year: i32, month: i32, day: i32, reform: Reform) -> i32 {
+fn day_in_year(day: i32, month: i32, year: i32, reform: Reform) -> i32 {
+    let leap = usize::from(is_leap_year(year, reform));
     let mut total = day;
     for m in 1..month {
-        total += days_in_month_raw(m, year, reform);
-    }
-    if reform == Reform::Y1752 && year == 1752 && (month > 9 || (month == 9 && day >= 14)) {
-        total -= 11;
+        total += DAYS_IN_MONTH[leap][m as usize];
     }
     total
+}
+
+fn day_in_week(day: i32, month: i32, mut year: i32, reform: Reform) -> i32 {
+    const REFORM_TBL: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    const OLD_TBL: [i32; 12] = [5, 1, 0, 3, 5, 1, 3, 6, 2, 4, 0, 2];
+
+    let reform_year = reform.reform_year();
+    let m_idx = if month > 0 && (month as usize - 1) < OLD_TBL.len() {
+        (month - 1) as usize
+    } else {
+        OLD_TBL.len() - 1
+    };
+
+    if year != reform_year.saturating_add(1) {
+        year -= i32::from(month < 3);
+    } else {
+        year -= i32::from(month < 3) + 14;
+    }
+
+    let y = year as i64;
+    if reform_year < year
+        || (year == reform_year && REFORMATION_MONTH < month)
+        || (year == reform_year && month == REFORMATION_MONTH && 13 < day)
+    {
+        ((y + y / 4 - y / 100 + y / 400 + REFORM_TBL[m_idx] as i64 + day as i64) % 7) as i32
+    } else if year < reform_year
+        || (year == reform_year && month < REFORMATION_MONTH)
+        || (year == reform_year && month == REFORMATION_MONTH && day < 3)
+    {
+        ((y + y / 4 + OLD_TBL[m_idx] as i64 + day as i64) % 7) as i32
+    } else {
+        NONEDAY
+    }
+}
+
+fn week_number(day: i32, mut month: i32, year: i32, reform: Reform, iso_mode: bool) -> i32 {
+    let wday = day_in_week(1, 1, year, reform);
+    let mut fday = if iso_mode {
+        wday + if wday >= 5 { -2 } else { 5 }
+    } else {
+        wday + 6
+    };
+    if day > 31 {
+        month = 1;
+    }
+    let yday = day_in_year(day, month, year, reform);
+    if year == reform.reform_year() && yday >= YDAY_AFTER_MISSING {
+        fday -= NUMBER_MISSING_DAYS;
+    }
+    if yday + fday < 7 {
+        return week_number(31, 12, year - 1, reform, iso_mode);
+    }
+    if iso_mode
+        && yday >= 363
+        && (1..=3).contains(&day_in_week(day, month, year, reform))
+        && (1..=3).contains(&day_in_week(31, 12, year, reform))
+    {
+        return week_number(1, 1, year + 1, reform, iso_mode);
+    }
+    (yday + fday) / 7
+}
+
+fn week_to_day(req_week: i32, req_year: i32, reform: Reform, iso_mode: bool) -> i32 {
+    let wday = day_in_week(1, 1, req_year, reform);
+    let mut yday = req_week * 7 - wday;
+    if req_year == reform.reform_year() && yday >= YDAY_AFTER_MISSING {
+        yday += NUMBER_MISSING_DAYS;
+    }
+    if iso_mode {
+        yday -= if wday >= 5 { -2 } else { 5 };
+    } else {
+        yday -= 6;
+    }
+    if yday <= 0 { 1 } else { yday }
 }
 
 fn center_into(out: &mut String, text: &str, width: usize) {
@@ -149,95 +449,105 @@ fn center_into(out: &mut String, text: &str, width: usize) {
     }
 }
 
-struct MonthGrid {
-    header: String,
-    day_head: String,
-    weeks: [String; 6],
+fn left_into(out: &mut String, text: &str, width: usize) {
+    let len = text.len().min(width);
+    out.push_str(&text[..len]);
+    for _ in len..width {
+        out.push(' ');
+    }
 }
 
-fn build_month_grid(
+fn push_colored(out: &mut String, seq: &str, body: &str) {
+    if !seq.is_empty() {
+        out.push_str(seq);
+        out.push_str(body);
+        out.push_str("\x1b[0m");
+    } else {
+        out.push_str(body);
+    }
+}
+
+fn push_seq_start(out: &mut String, seq: &str) {
+    if !seq.is_empty() {
+        out.push_str(seq);
+    }
+}
+
+fn push_seq_end(out: &mut String, seq: &str) {
+    if !seq.is_empty() {
+        out.push_str("\x1b[0m");
+    }
+}
+
+struct CalMonthData {
+    year: i32,
+    month: i32,
+    days: [i32; 42],   // -1 for SPACE
+    weeks: [i32; 6],   // -1 for SPACE
+}
+
+fn fill_month(
     year: i32,
     month: i32,
     julian: bool,
     monday_first: bool,
+    show_weeks: bool,
     reform: Reform,
-    include_year_in_header: bool,
-) -> MonthGrid {
-    let week_width = if julian { 27 } else { 20 };
-    let header_text = if include_year_in_header {
-        format!("{} {}", MONTHS_FULL[(month - 1) as usize], year)
-    } else {
-        String::from(MONTHS_FULL[(month - 1) as usize])
-    };
-    let mut header = String::with_capacity(week_width);
-    center_into(&mut header, &header_text, week_width);
+) -> CalMonthData {
+    let weekstart = if monday_first { 1 } else { 0 };
+    let mut first_week_day = day_in_week(1, month, year, reform);
+    let mut j = if julian { day_in_year(1, month, year, reform) } else { 1 };
+    let mut month_days = j + DAYS_IN_MONTH[usize::from(is_leap_year(year, reform))][month as usize];
 
-    let day_head = match (julian, monday_first) {
-        (false, false) => String::from("Su Mo Tu We Th Fr Sa"),
-        (false, true) => String::from("Mo Tu We Th Fr Sa Su"),
-        (true, false) => String::from("Sun Mon Tue Wed Thu Fri Sat"),
-        (true, true) => String::from("Mon Tue Wed Thu Fri Sat Sun"),
-    };
+    if weekstart != 0 {
+        first_week_day -= weekstart;
+        if first_week_day < 0 {
+            first_week_day = 7 - weekstart;
+        }
+        month_days += weekstart - 1;
+    }
 
-    let mut cells: [Option<i32>; 42] = [None; 42];
-    let first_sun0 = day_of_week_sun0(year, month, 1, reform);
-    let mut col = if monday_first {
-        (first_sun0 + 6) % 7
-    } else {
-        first_sun0
-    } as usize;
-    let max_day = days_in_month_raw(month, year, reform);
-    for d in 1..=max_day {
-        if reform == Reform::Y1752 && year == 1752 && month == 9 && (3..=13).contains(&d) {
+    let mut days = [-1i32; 42];
+    let mut weeklines_empty = 0i32;
+    let reform_year = reform.reform_year();
+
+    for cell in &mut days {
+        if first_week_day > 0 {
+            *cell = -1;
+            first_week_day -= 1;
             continue;
         }
-        if col < 42 {
-            cells[col] = Some(if julian {
-                day_of_year(year, month, d, reform)
+        if j < month_days {
+            if year == reform_year && month == REFORMATION_MONTH && (j == 3 || j == 247) {
+                j += NUMBER_MISSING_DAYS;
+            }
+            *cell = j;
+            j += 1;
+            continue;
+        }
+        *cell = -1;
+        weeklines_empty += 1;
+    }
+
+    let mut weeks = [-1i32; 6];
+    if show_weeks {
+        let mut weeknum = week_number(1, month, year, reform, monday_first);
+        let mut weeklines = 6 - weeklines_empty / 7;
+        for (i, wslot) in weeks.iter_mut().enumerate() {
+            if weeklines > 0 {
+                if weeknum > 52 {
+                    weeknum = week_number(days[i * 7], month, year, reform, monday_first);
+                }
+                *wslot = weeknum;
+                weeknum += 1;
             } else {
-                d
-            });
-            col += 1;
+                *wslot = -1;
+            }
+            weeklines -= 1;
         }
     }
 
-    let mut weeks: [String; 6] = core::array::from_fn(|row| {
-        let mut line = String::with_capacity(week_width);
-        let cw = if julian { 3 } else { 2 };
-        for c in 0..7 {
-            if c > 0 {
-                line.push(' ');
-            }
-            match cells[row * 7 + c] {
-                Some(v) => {
-                    let s = format!("{v:>width$}", width = cw);
-                    line.push_str(&s);
-                }
-                None => {
-                    for _ in 0..cw {
-                        line.push(' ');
-                    }
-                }
-            }
-        }
-        line
-    });
-    // Note: trailing spaces after last printed day on populated lines vs empty lines?
-    // Check upstream cal output `[21..25]`:
-    // Lines that HAVE trailing empty cells on a non-empty last row or empty row:
-    // Actually look at `[21]` row 0: `b'                   1\n'` (no trailing space because col 6 is filled),
-    // row 5: `b'30 31               \n'` (20 chars total, padded to week_width!).
-    // Look at `[22]` row 5: `b'                    \n'` (20 spaces!).
-    // Look at `[24]` row 0: `b'       1  2 14 15 16\n'` (20 chars), row 2: `b'                    \n'`!
-    // wait: in `[25]` June 2025:
-    // row 0: ` 1  2  3  4  5  6  7` (last cell filled) + 2 gutter + July `       1  2  3  4  5` -> July `5` is at col 6, wait why did line end after `5`? Wait let's check `[25]` row 0:
-    // `' 1  2  3  4  5  6  7         1  2  3  4  5                  1  2\n'`
-    // Notice July col 0 was Sun=empty, wait July 1, 2025 is Tue (col 2)!
-    // August 1, 2025 is Fri (col 5): `'               1  2\n'` (5*3=15 spaces + ` 1  2` = 20 chars!).
-    // Row 4: `'29 30                 27 28 29 30 31        24 25 26 27 28 29 30\n'` (July padded to 20 chars!).
-    // Row 5: `'                                            31                  \n'` (June 20 + 2 + July 20 + 2 = 44 spaces + `'31                  '` 20 chars = 64 chars!).
-    let _ = &mut weeks;
-    MonthGrid { header, day_head, weeks }
+    CalMonthData { year, month, days, weeks }
 }
 
 fn parse_month_name(tok: &[u8]) -> Option<i32> {
@@ -276,9 +586,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut monday_first = false;
     let mut julian = false;
     let mut reform = Reform::Y1752;
-    let mut whole_year = false;
-    let mut twelve_months = false;
-    let mut columns_opt: Option<usize> = None;
+    let mut yflag = false;
+    let mut big_yflag = false;
+    let mut show_weeks = false;
+    let mut req_week = 0i32;
+    let mut vertical = false;
+    let mut cols_opt = ColumnsOpt::MaxThree;
+    let mut colormode = ColorMode::Undef;
 
     for ev in &parsed.events {
         match *ev {
@@ -302,6 +616,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 span_months = true;
             }
             OptEvent::Option { val: 110, arg: Some(a) } => {
+                if big_yflag || yflag {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warnx(program_name, b"options -Y, -y, and -n are mutually exclusive"),
+                    );
+                    return 1;
+                }
                 match parse_ul_s32_or_err(program_name, a, b"invalid month argument") {
                     Ok(v) if v >= 1 => num_months = Some(v),
                     Ok(_) => {
@@ -324,55 +645,152 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     b"gregorian" | b"iso" => Reform::Gregorian,
                     b"julian" => Reform::Julian,
                     _ => {
-                        emit_stderr(sys, b"cal: invalid reform value\n");
+                        let s = core::str::from_utf8(a).unwrap_or("");
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(program_name, format!("invalid --reform value: '{s}'").as_bytes()),
+                        );
                         return 1;
                     }
                 };
             }
-            OptEvent::Option { val: 257, .. } => {
-                reform = Reform::Gregorian;
+            OptEvent::Option { val: 257, .. } => reform = Reform::Gregorian,
+            OptEvent::Option { val: 121, .. } => {
+                if big_yflag || num_months.is_some() {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warnx(program_name, b"options -Y, -y, and -n are mutually exclusive"),
+                    );
+                    return 1;
+                }
+                yflag = true;
             }
-            OptEvent::Option { val: 121, .. } => whole_year = true,
-            OptEvent::Option { val: 89, .. } => twelve_months = true,
-            OptEvent::Option { val: 99, arg: Some(a) } => {
-                match parse_ul_s32_or_err(program_name, a, b"invalid columns argument") {
-                    Ok(v) if v >= 1 => columns_opt = Some(v as usize),
-                    Ok(_) => {
-                        emit_stderr(sys, b"cal: illegal columns value\n");
-                        return 1;
-                    }
-                    Err(e) => {
-                        emit_stderr(sys, &e);
-                        return 1;
+            OptEvent::Option { val: 89, .. } => {
+                if yflag || num_months.is_some() {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warnx(program_name, b"options -Y, -y, and -n are mutually exclusive"),
+                    );
+                    return 1;
+                }
+                big_yflag = true;
+            }
+            OptEvent::Option { val: 119, arg } => {
+                if let Some(a) = arg {
+                    let s = a.strip_prefix(b"=").unwrap_or(a);
+                    match parse_ul_s32_or_err(program_name, s, b"invalid week argument") {
+                        Ok(w) if (1..=54).contains(&w) => req_week = w,
+                        Ok(_) => {
+                            emit_stderr(sys, &format_ul_warnx(program_name, b"illegal week value: use 1-54"));
+                            return 1;
+                        }
+                        Err(e) => {
+                            emit_stderr(sys, &e);
+                            return 1;
+                        }
                     }
                 }
+                show_weeks = true;
+            }
+            OptEvent::Option { val: 118, .. } => vertical = true,
+            OptEvent::Option { val: 99, arg: Some(a) } => {
+                if a == b"auto" {
+                    cols_opt = ColumnsOpt::Auto;
+                } else {
+                    match parse_ul_s32_or_err(program_name, a, b"failed to parse columns") {
+                        Ok(v) if v >= 1 => cols_opt = ColumnsOpt::Fixed(v as usize),
+                        Ok(_) => {
+                            emit_stderr(sys, &format_ul_warnx(program_name, b"failed to parse columns"));
+                            return 1;
+                        }
+                        Err(e) => {
+                            emit_stderr(sys, &e);
+                            return 1;
+                        }
+                    }
+                }
+            }
+            OptEvent::Option { val: 258, arg } => {
+                colormode = match arg {
+                    None => ColorMode::Auto,
+                    Some(a) => {
+                        let s = a.strip_prefix(b"=").unwrap_or(a);
+                        if s.eq_ignore_ascii_case(b"auto") {
+                            ColorMode::Auto
+                        } else if s.eq_ignore_ascii_case(b"always") {
+                            ColorMode::Always
+                        } else if s.eq_ignore_ascii_case(b"never") {
+                            ColorMode::Never
+                        } else {
+                            let ms = core::str::from_utf8(s).unwrap_or("");
+                            emit_stderr(
+                                sys,
+                                &format_ul_warnx(program_name, format!("unsupported color mode: {ms}").as_bytes()),
+                            );
+                            return 1;
+                        }
+                    }
+                };
             }
             _ => {}
         }
     }
 
-    let now_sec = sys.clock_realtime_sec().unwrap_or(0);
-    let (now_year, now_mon, _now_day, _, _, _, _) = utc_parts_from_unix(now_sec);
-    let mut year = now_year as i32;
-    let mut month = now_mon as i32;
+    let now_sec = sys
+        .env_var(b"CAL_TEST_TIME")
+        .and_then(|v| core::str::from_utf8(&v).ok().and_then(|s| s.trim().parse::<i64>().ok()))
+        .unwrap_or_else(|| sys.clock_realtime_sec().unwrap_or(0));
+    let (now_year_i64, now_mon_u32, now_day_u32, _, _, _, _) = utc_parts_from_unix(now_sec);
+    let now_year = now_year_i64 as i32;
+    let now_mon = now_mon_u32 as i32;
+    let now_day = now_day_u32 as i32;
 
-    match parsed.operands.as_slice() {
-        [] => {}
+    let mut year = now_year;
+    let mut month = 0i32;
+    let mut req_day = 0i32;
+    let mut operands = parsed.operands.as_slice();
+
+    if operands.len() == 1 && (operands[0].is_empty() || !operands[0].iter().all(|b| b.is_ascii_digit())) {
+        if let Some(m) = parse_month_name(operands[0]) {
+            month = m;
+            operands = &[];
+        } else {
+            let s = core::str::from_utf8(operands[0]).unwrap_or("");
+            emit_stderr(
+                sys,
+                &format_ul_warnx(
+                    program_name,
+                    format!("failed to parse timestamp or unknown month name: {s}").as_bytes(),
+                ),
+            );
+            return 1;
+        }
+    }
+
+    match operands {
+        [] => {
+            if req_week == 0 {
+                req_day = day_in_year(now_day, now_mon, now_year, reform);
+                if month == 0 {
+                    month = now_mon;
+                }
+            }
+        }
         [op1] => {
-            if let Some(m) = parse_month_name(op1) {
-                month = m;
-            } else {
-                match parse_ul_s32_or_err(program_name, op1, b"illegal year value") {
-                    Ok(y) if (1..=9999).contains(&y) => {
-                        year = y;
-                        if num_months.is_none() && !twelve_months {
-                            whole_year = true;
-                        }
-                    }
-                    _ => {
-                        emit_stderr(sys, b"cal: illegal year value\n");
-                        return 1;
-                    }
+            year = match parse_ul_s32_or_err(program_name, op1, b"illegal year value") {
+                Ok(y) if y >= 1 && y != i32::MAX => y,
+                _ => {
+                    emit_stderr(sys, &format_ul_warnx(program_name, b"illegal year value"));
+                    return 1;
+                }
+            };
+            if now_year == year {
+                req_day = day_in_year(now_day, now_mon, now_year, reform);
+            }
+            if month == 0 && req_week == 0 {
+                month = now_mon;
+                if num_months.is_none() {
+                    yflag = true;
                 }
             }
         }
@@ -380,121 +798,440 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             month = if let Some(m) = parse_month_name(op1) {
                 m
             } else {
-                match parse_ul_s32_or_err(program_name, op1, b"illegal month value") {
+                match parse_ul_s32_or_err(program_name, op1, b"illegal month value: use 1-12") {
                     Ok(m) if (1..=12).contains(&m) => m,
                     _ => {
-                        emit_stderr(sys, b"cal: illegal month value: use 1-12\n");
+                        emit_stderr(sys, &format_ul_warnx(program_name, b"illegal month value: use 1-12"));
                         return 1;
                     }
                 }
             };
             year = match parse_ul_s32_or_err(program_name, op2, b"illegal year value") {
-                Ok(y) if (1..=9999).contains(&y) => y,
+                Ok(y) if y >= 1 && y != i32::MAX => y,
                 _ => {
-                    emit_stderr(sys, b"cal: illegal year value: use 1-9999\n");
+                    emit_stderr(sys, &format_ul_warnx(program_name, b"illegal year value"));
                     return 1;
                 }
             };
+            if now_year == year {
+                req_day = day_in_year(now_day, now_mon, now_year, reform);
+            }
         }
-        [_op1, op2, op3, ..] => {
+        [op1, op2, op3] => {
+            let d = match parse_ul_s32_or_err(program_name, op1, b"illegal day value") {
+                Ok(d) if (1..=31).contains(&d) => d,
+                _ => {
+                    emit_stderr(sys, &format_ul_warnx(program_name, b"illegal day value: use 1-31"));
+                    return 1;
+                }
+            };
             month = if let Some(m) = parse_month_name(op2) {
                 m
             } else {
-                match parse_ul_s32_or_err(program_name, op2, b"illegal month value") {
+                match parse_ul_s32_or_err(program_name, op2, b"illegal month value: use 1-12") {
                     Ok(m) if (1..=12).contains(&m) => m,
                     _ => {
-                        emit_stderr(sys, b"cal: illegal month value: use 1-12\n");
+                        emit_stderr(sys, &format_ul_warnx(program_name, b"illegal month value: use 1-12"));
                         return 1;
                     }
                 }
             };
             year = match parse_ul_s32_or_err(program_name, op3, b"illegal year value") {
-                Ok(y) if (1..=9999).contains(&y) => y,
+                Ok(y) if y >= 1 && y != i32::MAX => y,
                 _ => {
-                    emit_stderr(sys, b"cal: illegal year value: use 1-9999\n");
+                    emit_stderr(sys, &format_ul_warnx(program_name, b"illegal year value"));
                     return 1;
                 }
             };
+            let dm = DAYS_IN_MONTH[usize::from(is_leap_year(year, reform))][month as usize];
+            if d > dm {
+                emit_stderr(
+                    sys,
+                    &format_ul_warnx(program_name, format!("illegal day value: use 1-{dm}").as_bytes()),
+                );
+                return 1;
+            }
+            req_day = day_in_year(d, month, year, reform);
+        }
+        _ => {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"bad usage"));
+            return 1;
         }
     }
 
-    let total_months = if whole_year {
-        month = 1;
-        12usize
-    } else if twelve_months {
-        12usize
+    if req_week > 0 {
+        let mut yday = week_to_day(req_week, year, reform, monday_first);
+        let leap = usize::from(is_leap_year(year, reform));
+        let mut m = 1i32;
+        if yday < 1 {
+            emit_stderr(
+                sys,
+                &format_ul_warnx(
+                    program_name,
+                    format!("illegal week value: year {year} doesn't have week {req_week}").as_bytes(),
+                ),
+            );
+            return 1;
+        }
+        while m <= 12 && yday > DAYS_IN_MONTH[leap][m as usize] {
+            yday -= DAYS_IN_MONTH[leap][m as usize];
+            m += 1;
+        }
+        if m > 12 && monday_first && req_week != week_number(31, 12, year - 1, reform, true) {
+            emit_stderr(
+                sys,
+                &format_ul_warnx(
+                    program_name,
+                    format!("illegal week value: year {year} doesn't have week {req_week}").as_bytes(),
+                ),
+            );
+            return 1;
+        }
+        if month == 0 {
+            month = if m > 12 { 1 } else { m };
+        }
+    }
+
+    let (colors_active, colors) = load_cal_colors(colormode, sys);
+    if !colors_active {
+        req_day = 0;
+        req_week = 0;
+    }
+
+    let day_width: usize = if julian { 4 } else { 3 };
+    let week_width: usize = if show_weeks {
+        day_width * 7 + 3 - 1
+    } else {
+        day_width * 7 - 1
+    };
+
+    let req_year_len = format!("{year:04}").len();
+    let header_hint = MONTHS_FULL.iter().any(|m| week_width < m.len() + req_year_len);
+
+    let mut gutter_width: usize = if yflag || big_yflag { 3 } else { 2 };
+    if vertical {
+        gutter_width = 1;
+    }
+
+    let start_month = if yflag { 1 } else { month };
+    let header_year = yflag;
+    let total_months: usize = if yflag || big_yflag {
+        num_months.unwrap_or(12) as usize
     } else {
         num_months.unwrap_or(1) as usize
     };
 
-    if span_months && total_months > 1 && !whole_year {
-        let back = (total_months as i32) / 2;
-        let mut ym = year * 12 + (month - 1) - back;
-        if ym < 12 {
-            ym = 12;
+    let months_in_row = if total_months > 1 {
+        match cols_opt {
+            ColumnsOpt::Fixed(n) => n,
+            ColumnsOpt::MaxThree => {
+                if sys.is_tty(1) {
+                    let w = sys.tiocgwinsz_fd(1).map(|(_, c)| usize::from(c)).unwrap_or(80);
+                    let mw = if julian { 27 } else { 20 };
+                    let w = w.max(mw);
+                    let extra = ((w / mw) - 1) * gutter_width;
+                    let new_n = ((w - extra) / mw).max(1);
+                    new_n.min(3)
+                } else {
+                    3
+                }
+            }
+            ColumnsOpt::Auto => {
+                if sys.is_tty(1) {
+                    let w = sys.tiocgwinsz_fd(1).map(|(_, c)| usize::from(c)).unwrap_or(80);
+                    let mw = if julian { 27 } else { 20 };
+                    let w = w.max(mw);
+                    let extra = ((w / mw) - 1) * gutter_width;
+                    ((w - extra) / mw).max(1)
+                } else {
+                    3
+                }
+            }
         }
-        year = ym / 12;
-        month = (ym % 12) + 1;
-    }
+    } else {
+        1
+    };
 
-    let cols_per_row = columns_opt.unwrap_or_else(|| if total_months == 1 { 1 } else { 3 }).max(1);
-    let week_width = if julian { 27 } else { 20 };
-
-    let mut grids = Vec::with_capacity(total_months);
-    let mut cur_y = year;
-    let mut cur_m = month;
-    for _ in 0..total_months {
-        grids.push(build_month_grid(
-            cur_y,
-            cur_m,
-            julian,
-            monday_first,
-            reform,
-            !whole_year,
-        ));
-        cur_m += 1;
-        if cur_m > 12 {
-            cur_m = 1;
-            cur_y += 1;
+    let mut cur_month = start_month;
+    let mut cur_year = year;
+    if span_months {
+        let new_month = cur_month - (total_months as i32) / 2;
+        if new_month < 1 {
+            let neg = -new_month;
+            cur_year -= (neg / 12) + 1;
+            let rem = neg % 12;
+            cur_month = 12 - rem;
+        } else {
+            cur_month = new_month;
         }
     }
 
     let mut out = String::new();
-    if whole_year {
-        let row_cols = cols_per_row.min(total_months);
-        let row_width = row_cols * week_width + (row_cols.saturating_sub(1)) * 2;
-        let ystr = format!("{year}");
-        center_into(&mut out, &ystr, row_width);
+    if header_year {
+        let year_width = months_in_row * week_width + (months_in_row - 1) * gutter_width;
+        let ystr = format!("{year:04}");
+        center_into(&mut out, &ystr, year_width);
         out.push_str("\n\n");
     }
 
-    for row_start in (0..grids.len()).step_by(cols_per_row) {
-        if row_start > 0 {
-            out.push('\n');
+    let mut months: Vec<CalMonthData> = Vec::with_capacity(total_months);
+    for _ in 0..total_months {
+        months.push(fill_month(cur_year, cur_month, julian, monday_first, show_weeks, reform));
+        cur_month += 1;
+        if cur_month > 12 {
+            cur_year += 1;
+            cur_month = 1;
         }
-        let chunk = &grids[row_start..(row_start + cols_per_row).min(grids.len())];
-        for (i, g) in chunk.iter().enumerate() {
+    }
+
+    let day_headings: String = {
+        let names = if julian { WEEKDAYS_JUL_SU0 } else { WEEKDAYS_SU0 };
+        let mut s = String::new();
+        for i in 0..7 {
             if i > 0 {
-                out.push_str("  ");
+                s.push(' ');
             }
-            out.push_str(&g.header);
+            let wd = (i + if monday_first { 1 } else { 0 }) % 7;
+            center_into(&mut s, names[wd], day_width - 1);
         }
-        out.push('\n');
-        for (i, g) in chunk.iter().enumerate() {
-            if i > 0 {
-                out.push_str("  ");
+        s
+    };
+
+    let cw: usize = if julian { 3 } else { 2 };
+    let firstwork: usize = if monday_first { 0 } else { 1 };
+
+    for (row_idx, chunk) in months.chunks(months_in_row).enumerate() {
+        if vertical {
+            if row_idx > 0 {
+                out.push('\n');
             }
-            out.push_str(&g.day_head);
-        }
-        out.push('\n');
-        for w in 0..6 {
-            for (i, g) in chunk.iter().enumerate() {
-                if i > 0 {
-                    out.push_str("  ");
+            let month_w = day_width * 6;
+            let pad = " ".repeat(day_width + 1);
+            if header_hint || header_year {
+                push_colored(&mut out, &colors.header, &pad);
+                push_seq_start(&mut out, &colors.header);
+                for m in chunk {
+                    left_into(&mut out, MONTHS_FULL[(m.month - 1) as usize], month_w);
+                    out.push_str(&" ".repeat(gutter_width));
                 }
-                out.push_str(&g.weeks[w]);
+                push_seq_end(&mut out, &colors.header);
+                if !header_year {
+                    out.push('\n');
+                    push_seq_start(&mut out, &colors.header);
+                    out.push_str(&pad);
+                    for m in chunk {
+                        left_into(&mut out, &format!("{:04}", m.year), month_w);
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                    push_seq_end(&mut out, &colors.header);
+                }
+            } else {
+                push_colored(&mut out, &colors.header, &pad);
+                push_seq_start(&mut out, &colors.header);
+                for m in chunk {
+                    let s = format!("{} {:04}", MONTHS_FULL[(m.month - 1) as usize], m.year);
+                    left_into(&mut out, &s, month_w);
+                    out.push_str(&" ".repeat(gutter_width));
+                }
+                push_seq_end(&mut out, &colors.header);
             }
             out.push('\n');
+
+            let mut skip = day_width;
+            for i in 0..7usize {
+                let wd = (i + if monday_first { 1 } else { 0 }) % 7;
+                let wname = if julian { WEEKDAYS_JUL_SU0[wd] } else { WEEKDAYS_SU0[wd] };
+                let mut head_cell = String::new();
+                left_into(&mut head_cell, wname, day_width - 1);
+                push_colored(&mut out, &colors.header, &head_cell);
+
+                let seq = if i < firstwork || i > firstwork + 4 {
+                    &colors.weekend
+                } else {
+                    &colors.workday
+                };
+
+                for (mi, m) in chunk.iter().enumerate() {
+                    let reqday_m = if m.month == month && m.year == year && req_day > 0 {
+                        if julian {
+                            req_day
+                        } else {
+                            req_day + 1 - day_in_year(1, m.month, m.year, reform)
+                        }
+                    } else {
+                        0
+                    };
+                    for week in 0..6usize {
+                        let dval = m.days[i + 7 * week];
+                        if dval > 0 {
+                            push_seq_start(&mut out, seq);
+                            if reqday_m == dval {
+                                for _ in 0..skip.saturating_sub(cw) {
+                                    out.push(' ');
+                                }
+                                push_colored(&mut out, &colors.today, &format!("{dval:>cw$}"));
+                            } else {
+                                out.push_str(&format!("{dval:>skip$}"));
+                            }
+                            push_seq_end(&mut out, seq);
+                        } else {
+                            for _ in 0..skip {
+                                out.push(' ');
+                            }
+                        }
+                        skip = day_width;
+                    }
+                    if mi + 1 < chunk.len() {
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                }
+                out.push('\n');
+            }
+            if show_weeks {
+                for _ in 0..(day_width - 1) {
+                    out.push(' ');
+                }
+                for (mi, m) in chunk.iter().enumerate() {
+                    for week in 0..6usize {
+                        let wnum = m.weeks[week];
+                        if wnum > 0 {
+                            let wseq = if req_week != 0 && req_week == wnum {
+                                &colors.weeknumber
+                            } else {
+                                &colors.weeks
+                            };
+                            if !wseq.is_empty() {
+                                for _ in 0..skip.saturating_sub(cw) {
+                                    out.push(' ');
+                                }
+                                push_colored(&mut out, wseq, &format!("{wnum:>cw$}"));
+                            } else {
+                                out.push_str(&format!("{wnum:>skip$}"));
+                            }
+                        } else {
+                            for _ in 0..skip {
+                                out.push(' ');
+                            }
+                        }
+                    }
+                    if mi + 1 < chunk.len() {
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                }
+                out.push('\n');
+            }
+        } else {
+            if header_hint || header_year {
+                push_seq_start(&mut out, &colors.header);
+                for (mi, m) in chunk.iter().enumerate() {
+                    center_into(&mut out, MONTHS_FULL[(m.month - 1) as usize], week_width);
+                    if mi + 1 < chunk.len() {
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                }
+                push_seq_end(&mut out, &colors.header);
+                if !header_year {
+                    out.push('\n');
+                    push_seq_start(&mut out, &colors.header);
+                    for (mi, m) in chunk.iter().enumerate() {
+                        center_into(&mut out, &format!("{:04}", m.year), week_width);
+                        if mi + 1 < chunk.len() {
+                            out.push_str(&" ".repeat(gutter_width));
+                        }
+                    }
+                    push_seq_end(&mut out, &colors.header);
+                }
+            } else {
+                push_seq_start(&mut out, &colors.header);
+                for (mi, m) in chunk.iter().enumerate() {
+                    let s = format!("{} {:04}", MONTHS_FULL[(m.month - 1) as usize], m.year);
+                    center_into(&mut out, &s, week_width);
+                    if mi + 1 < chunk.len() {
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                }
+                push_seq_end(&mut out, &colors.header);
+            }
+            out.push('\n');
+
+            push_seq_start(&mut out, &colors.header);
+            for (mi, _) in chunk.iter().enumerate() {
+                if show_weeks {
+                    let pad_len = if julian { day_width - 1 } else { day_width };
+                    for _ in 0..pad_len {
+                        out.push(' ');
+                    }
+                }
+                out.push_str(&day_headings);
+                if mi + 1 < chunk.len() {
+                    out.push_str(&" ".repeat(gutter_width));
+                }
+            }
+            push_seq_end(&mut out, &colors.header);
+            out.push('\n');
+
+            for week_line in 0..6usize {
+                for (mi, m) in chunk.iter().enumerate() {
+                    let reqday_m = if m.month == month && m.year == year && req_day > 0 {
+                        if julian {
+                            req_day
+                        } else {
+                            req_day + 1 - day_in_year(1, m.month, m.year, reform)
+                        }
+                    } else {
+                        0
+                    };
+                    let mut skip = if show_weeks {
+                        if m.weeks[week_line] > 0 {
+                            let wnum = m.weeks[week_line];
+                            let wseq = if req_week != 0 && req_week == wnum {
+                                &colors.weeknumber
+                            } else {
+                                &colors.weeks
+                            };
+                            push_colored(&mut out, wseq, &format!("{wnum:>2}"));
+                        } else {
+                            out.push_str("  ");
+                        }
+                        day_width
+                    } else {
+                        day_width - 1
+                    };
+
+                    for offset in 0..7usize {
+                        let dval = m.days[week_line * 7 + offset];
+                        let is_workday = offset >= firstwork && offset <= firstwork + 4;
+                        let seq = if is_workday {
+                            &colors.workday
+                        } else {
+                            &colors.weekend
+                        };
+                        if dval > 0 {
+                            push_seq_start(&mut out, seq);
+                            if reqday_m == dval {
+                                for _ in 0..skip.saturating_sub(cw) {
+                                    out.push(' ');
+                                }
+                                push_colored(&mut out, &colors.today, &format!("{dval:>cw$}"));
+                            } else {
+                                out.push_str(&format!("{dval:>skip$}"));
+                            }
+                            push_seq_end(&mut out, seq);
+                        } else {
+                            for _ in 0..skip {
+                                out.push(' ');
+                            }
+                        }
+                        if skip < day_width {
+                            skip += 1;
+                        }
+                    }
+                    if mi + 1 < chunk.len() {
+                        out.push_str(&" ".repeat(gutter_width));
+                    }
+                }
+                out.push('\n');
+            }
         }
     }
 
