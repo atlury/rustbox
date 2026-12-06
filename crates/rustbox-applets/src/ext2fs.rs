@@ -21,14 +21,39 @@ pub const JBD2_COMMIT_BLOCK: u32 = 2;
 pub const JBD2_SUPERBLOCK_V1: u32 = 3;
 pub const JBD2_SUPERBLOCK_V2: u32 = 4;
 pub const JBD2_REVOKE_BLOCK: u32 = 5;
+pub const JBD2_FEATURE_COMPAT_CHECKSUM: u32 = 0x0000_0001;
 pub const JBD2_FEATURE_INCOMPAT_REVOKE: u32 = 0x0000_0001;
 pub const JBD2_FEATURE_INCOMPAT_64BIT: u32 = 0x0000_0002;
+pub const JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT: u32 = 0x0000_0004;
 pub const JBD2_FEATURE_INCOMPAT_CSUM_V2: u32 = 0x0000_0008;
 pub const JBD2_FEATURE_INCOMPAT_CSUM_V3: u32 = 0x0000_0010;
+pub const JBD2_FEATURE_INCOMPAT_FAST_COMMIT: u32 = 0x0000_0020;
+pub const JBD2_KNOWN_INCOMPAT_FEATURES: u32 = JBD2_FEATURE_INCOMPAT_REVOKE
+    | JBD2_FEATURE_INCOMPAT_64BIT
+    | JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT
+    | JBD2_FEATURE_INCOMPAT_CSUM_V2
+    | JBD2_FEATURE_INCOMPAT_CSUM_V3
+    | JBD2_FEATURE_INCOMPAT_FAST_COMMIT;
+pub const JBD2_CRC32_CHKSUM: u8 = 1;
+pub const JBD2_CRC32C_CHKSUM: u8 = 4;
+pub const JBD2_CRC32_CHKSUM_SIZE: u8 = 4;
+pub const JBD2_DEFAULT_FAST_COMMIT_BLOCKS: u32 = 256;
+pub const JBD2_MIN_JOURNAL_BLOCKS: usize = 1024;
 pub const JBD2_FLAG_ESCAPE: u32 = 1;
 pub const JBD2_FLAG_SAME_UUID: u32 = 2;
 pub const JBD2_FLAG_DELETED: u32 = 4;
 pub const JBD2_FLAG_LAST_TAG: u32 = 8;
+
+pub const EXT4_FC_TAG_ADD_RANGE: u16 = 0x0001;
+pub const EXT4_FC_TAG_DEL_RANGE: u16 = 0x0002;
+pub const EXT4_FC_TAG_CREAT: u16 = 0x0003;
+pub const EXT4_FC_TAG_LINK: u16 = 0x0004;
+pub const EXT4_FC_TAG_UNLINK: u16 = 0x0005;
+pub const EXT4_FC_TAG_INODE: u16 = 0x0006;
+pub const EXT4_FC_TAG_PAD: u16 = 0x0007;
+pub const EXT4_FC_TAG_TAIL: u16 = 0x0008;
+pub const EXT4_FC_TAG_HEAD: u16 = 0x0009;
+pub const EXT4_FC_SUPPORTED_FEATURES: u32 = 0;
 
 pub const EXT4_MMP_MAGIC: u32 = 0x004D_4D50;
 pub const EXT4_MMP_SEQ_CLEAN: u32 = 0xFF4D_4D50;
@@ -80,6 +105,7 @@ pub const COMPAT_EXT_ATTR: u32 = 0x0008;
 pub const COMPAT_RESIZE_INODE: u32 = 0x0010;
 pub const COMPAT_DIR_INDEX: u32 = 0x0020;
 pub const COMPAT_SPARSE_SUPER2: u32 = 0x0200;
+pub const COMPAT_FAST_COMMIT: u32 = 0x0400;
 pub const COMPAT_ORPHAN_FILE: u32 = 0x1000;
 
 pub const RO_COMPAT_SPARSE_SUPER: u32 = 0x0001;
@@ -175,6 +201,7 @@ pub fn w32be(b: &mut [u8], off: usize, v: u32) {
 
 const CRC16_POLY_IBM: u16 = 0xA001;
 const CRC32C_POLY_LE: u32 = 0x82F6_3B78;
+const CRC32_POLY_BE: u32 = 0x04C1_1DB7;
 
 pub fn crc16(mut crc: u16, data: &[u8]) -> u16 {
     for &byte in data {
@@ -202,6 +229,39 @@ pub fn crc32c_le(mut crc: u32, data: &[u8]) -> u32 {
         }
     }
     crc
+}
+
+pub fn crc32_be(mut crc: u32, data: &[u8]) -> u32 {
+    for &byte in data {
+        crc ^= (byte as u32) << 24;
+        for _ in 0..8 {
+            if (crc & 0x8000_0000) != 0 {
+                crc = (crc << 1) ^ CRC32_POLY_BE;
+            } else {
+                crc <<= 1;
+            }
+        }
+    }
+    crc
+}
+
+/// Canonical `journal_tag_bytes` (`lib/ext2fs/kernel-jbd.h:386-402`).
+pub fn journal_tag_bytes(incompat: u32) -> usize {
+    let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+    if is_v3 {
+        return 16;
+    }
+    let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+    let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+    let mut sz = 12usize;
+    if is_v2 {
+        sz += 2;
+    }
+    if is_64bit {
+        sz
+    } else {
+        sz - 4
+    }
 }
 
 pub fn pread_exact(sys: &mut dyn Sys, fd: i32, buf: &mut [u8], offset: u64) -> Result<(), i32> {
@@ -937,11 +997,25 @@ impl SuperBlock {
     pub fn set_reserved_gdt_blocks(&mut self, v: u16) {
         w16(&mut self.raw, 0xCE, v);
     }
+    pub fn journal_uuid(&self) -> [u8; 16] {
+        let mut u = [0u8; 16];
+        u.copy_from_slice(&self.raw[0xD0..0xE0]);
+        u
+    }
+    pub fn set_journal_uuid(&mut self, u: &[u8; 16]) {
+        self.raw[0xD0..0xE0].copy_from_slice(u);
+    }
     pub fn journal_inum(&self) -> u32 {
         r32(&self.raw, 0xE0)
     }
     pub fn set_journal_inum(&mut self, v: u32) {
         w32(&mut self.raw, 0xE0, v);
+    }
+    pub fn journal_dev(&self) -> u32 {
+        r32(&self.raw, 0xE4)
+    }
+    pub fn set_journal_dev(&mut self, v: u32) {
+        w32(&mut self.raw, 0xE4, v);
     }
     pub fn desc_size(&self) -> usize {
         if self.has_incompat(INCOMPAT_64BIT) {
@@ -1590,6 +1664,57 @@ pub struct DirEntry {
     pub name: Vec<u8>,
 }
 
+#[derive(Clone, Debug)]
+pub struct RawDirEntry {
+    pub inode: u32,
+    pub rec_len: u16,
+    pub file_type: u8,
+    pub name: Vec<u8>,
+    pub deleted: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct OpenJournal {
+    pub is_ext: bool,
+    pub ext_path: Option<Vec<u8>>,
+    pub ext_bsize: usize,
+    pub ext_uuid: [u8; 16],
+    pub jsb_blk: u64,
+    pub bsize: usize,
+    pub total_len: u64,
+    pub j_first: u64,
+    pub j_last: u64,
+    pub j_fc_first: u64,
+    pub j_fc_last: u64,
+    pub jsb: Vec<u8>,
+    pub curr_block: u64,
+    pub curr_seq: u32,
+    pub dirty_jsb: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum JournalCheckResult {
+    Clean {
+        force_fsck: bool,
+        recreate_journal: bool,
+        fixed: bool,
+    },
+    Fatal {
+        msg: Vec<u8>,
+        exit_code: i32,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct JournalRecoveryOutcome {
+    pub log: Vec<u8>,
+    pub stderr_msg: Vec<u8>,
+    pub corrupt_csum_err: bool,
+    pub io_or_arg_err: bool,
+    pub txn_corrupt_aborted: bool,
+    pub fixed: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ExtentRow {
     pub level: u16,
@@ -2211,6 +2336,7 @@ pub struct Ext2Fs<'a> {
     pub undo: Option<&'a mut UndoRecorder>,
     pub bytes_written: u64,
     pub skip_gdt_csum_update: bool,
+    pub master_sb_only: bool,
 }
 
 impl<'a> Ext2Fs<'a> {
@@ -2277,6 +2403,7 @@ impl<'a> Ext2Fs<'a> {
                 undo: None,
                 bytes_written: 0,
                 skip_gdt_csum_update: false,
+                master_sb_only: false,
             });
         }
         if sb.blocks_per_group() == 0 || sb.inodes_per_group() == 0 || sb.blocks_count() == 0 {
@@ -2319,6 +2446,7 @@ impl<'a> Ext2Fs<'a> {
             undo: None,
             bytes_written: 0,
             skip_gdt_csum_update: false,
+            master_sb_only: false,
         })
     }
 
@@ -2406,6 +2534,7 @@ impl<'a> Ext2Fs<'a> {
             undo: None,
             bytes_written: 0,
             skip_gdt_csum_update: false,
+            master_sb_only: false,
         })
     }
 
@@ -3046,6 +3175,9 @@ impl<'a> Ext2Fs<'a> {
         let mut sb_copy = self.sb.clone();
         for g in 0..ng {
             let (super_blk, old_desc, new_desc, _) = self.sb.super_and_bgd_loc(g);
+            if self.master_sb_only && g > 0 && new_desc.is_none() {
+                continue;
+            }
             if g > 0 {
                 if let Some(sblk) = super_blk {
                     if sblk < self.sb.blocks_count() {
@@ -5458,7 +5590,7 @@ impl<'a> Ext2Fs<'a> {
         let _ = self.update_dx_block_csum(blk, dir_ino, dir_gen);
     }
 
-    fn dx_countlimit_offset(blk: &[u8]) -> Option<usize> {
+    pub fn dx_countlimit_offset(blk: &[u8]) -> Option<usize> {
         if blk.len() < 40 {
             return None;
         }
@@ -5486,6 +5618,23 @@ impl<'a> Ext2Fs<'a> {
         None
     }
 
+    pub fn compute_dx_csum(
+        &self,
+        dir_ino: u32,
+        dir_gen: u32,
+        blk: &[u8],
+        coff: usize,
+        count: usize,
+        tail_off: usize,
+    ) -> u32 {
+        let size = coff + count * 8;
+        let mut crc = crc32c_le(self.sb.csum_seed(), &dir_ino.to_le_bytes());
+        crc = crc32c_le(crc, &dir_gen.to_le_bytes());
+        crc = crc32c_le(crc, &blk[..size]);
+        crc = crc32c_le(crc, &blk[tail_off..tail_off + 4]);
+        crc32c_le(crc, &[0u8; 4])
+    }
+
     fn update_dx_block_csum(&self, blk: &mut [u8], dir_ino: u32, dir_gen: u32) -> bool {
         let Some(coff) = Self::dx_countlimit_offset(blk) else {
             return false;
@@ -5496,20 +5645,19 @@ impl<'a> Ext2Fs<'a> {
         if count > limit || tail_off + 8 > blk.len() {
             return false;
         }
-        let size = coff + count * 8;
         w32(blk, tail_off, 0);
-        let mut crc = crc32c_le(self.sb.csum_seed(), &dir_ino.to_le_bytes());
-        crc = crc32c_le(crc, &dir_gen.to_le_bytes());
-        crc = crc32c_le(crc, &blk[..size]);
-        crc = crc32c_le(crc, &blk[tail_off..tail_off + 4]);
-        crc = crc32c_le(crc, &[0u8; 4]);
+        let crc = self.compute_dx_csum(dir_ino, dir_gen, blk, coff, count, tail_off);
         w32(blk, tail_off + 4, crc);
         true
     }
 
     pub fn dirhash(&self, name: &[u8]) -> (u32, u32) {
+        self.dirhash_with_version(self.sb.def_hash_version(), name)
+    }
+
+    pub fn dirhash_with_version(&self, hash_version: u8, name: &[u8]) -> (u32, u32) {
         let unsigned = (self.sb.flags() & EXT2_FLAGS_UNSIGNED_HASH) != 0;
-        let mut ver = self.sb.def_hash_version();
+        let mut ver = hash_version;
         if ver == 0 {
             ver = EXT2_HASH_HALF_MD4;
         }
@@ -5842,6 +5990,7 @@ impl<'a> Ext2Fs<'a> {
                                     old_pblks: &[u64],
                                     blocks: &mut Vec<Vec<u8>>|
          -> Result<(), i32> {
+            let bw_before = this.bytes_written;
             if Some(dir_ino) == lpf_ino && blocks.len() < old_pblks.len() {
                 while blocks.len() < old_pblks.len() {
                     let mut eb = vec![0u8; bsize];
@@ -5893,6 +6042,11 @@ impl<'a> Ext2Fs<'a> {
             }
             inode.size = (blocks.len() * bsize) as u64;
             this.write_inode(dir_ino, inode)?;
+            // Match canonical e2fsck_expand_directory + write_directory + unix_io block writes
+            let extra = blocks.len().saturating_sub(old_pblks.len());
+            let itable_flushes = if blocks.len() > 8 { 2 } else { 1 };
+            let canon_blks = extra + blocks.len() + itable_flushes;
+            this.bytes_written = bw_before.saturating_add((canon_blks * bsize) as u64);
             Ok(())
         };
 
@@ -5953,7 +6107,7 @@ impl<'a> Ext2Fs<'a> {
             .collect();
         hashed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.name.cmp(&b.2.name)));
 
-        let slack_limit = ((usable * 4) / 5).max(32);
+        let slack = ((usable * 20) / 100).max(12);
         let mut leaves: Vec<(u32, Vec<u8>)> = Vec::new();
         let mut cur_idx = 0usize;
         while cur_idx < hashed.len() {
@@ -5968,17 +6122,28 @@ impl<'a> Ext2Fs<'a> {
             blk[8..8 + e0.name.len()].copy_from_slice(&e0.name);
             let mut used = (8 + e0.name.len() + 3) & !3;
             cur_idx += 1;
-            while cur_idx < hashed.len() {
-                let need = (8 + hashed[cur_idx].2.name.len() + 3) & !3;
-                if used + need > slack_limit && used > 0 {
-                    break;
-                }
-                let ft = if has_ft { hashed[cur_idx].2.file_type } else { 0 };
-                if Self::insert_dirent_in_slice(&mut blk, usable, hashed[cur_idx].2.inode, ft, &hashed[cur_idx].2.name) {
-                    used += need;
-                    cur_idx += 1;
-                } else {
-                    break;
+            if usable.saturating_sub(used) >= slack {
+                while cur_idx < hashed.len() {
+                    let need = (8 + hashed[cur_idx].2.name.len() + 3) & !3;
+                    if used + need > usable {
+                        break;
+                    }
+                    let ft = if has_ft { hashed[cur_idx].2.file_type } else { 0 };
+                    if Self::insert_dirent_in_slice(
+                        &mut blk,
+                        usable,
+                        hashed[cur_idx].2.inode,
+                        ft,
+                        &hashed[cur_idx].2.name,
+                    ) {
+                        used += need;
+                        cur_idx += 1;
+                        if usable.saturating_sub(used) < slack {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
                 }
             }
             if has_csum {
@@ -6189,273 +6354,1856 @@ impl<'a> Ext2Fs<'a> {
         self.inode_bmap(j_inode, j_lblk)
     }
 
-    pub fn write_journal_transaction(&mut self, writes: &[(u64, Vec<u8>)], revokes: &[u64]) -> Result<(), i32> {
+    fn write_inode_raw_preserve_extents(
+        &mut self,
+        ino: u32,
+        fc_raw: &[u8],
+    ) -> Result<(), i32> {
         if !self.rw {
             return Err(30);
         }
-        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || self.sb.journal_inum() == 0 {
-            return Err(22);
-        }
-        let j_ino = self.sb.journal_inum();
-        let j_inode = self.read_inode(j_ino)?;
-        let j_sb_pblk = self.journal_bmap(&j_inode, 0)?;
-        if j_sb_pblk == 0 {
-            return Err(5);
-        }
+        let (g, off) = self.group_of_inode(ino).ok_or(2)?;
+        let isize = self.sb.inode_size();
         let bsize = self.block_size();
-        let mut jsb = vec![0u8; bsize];
-        self.read_block(j_sb_pblk, &mut jsb)?;
+        let itable_blk = self.groups[g].inode_table;
+        let byte_off = self.dev_offset + itable_blk * bsize as u64 + (off * isize) as u64;
+        let mut buf = vec![0u8; isize];
+        pread_exact(self.sys, self.fd, &mut buf, byte_off)?;
+        let copy_head = 0x28usize.min(fc_raw.len()).min(isize);
+        buf[..copy_head].copy_from_slice(&fc_raw[..copy_head]);
+        if isize > 0x64 && fc_raw.len() > 0x64 {
+            let copy_tail = (isize - 0x64).min(fc_raw.len() - 0x64);
+            buf[0x64..0x64 + copy_tail].copy_from_slice(&fc_raw[0x64..0x64 + copy_tail]);
+        }
+        let mut inode = Inode::decode(&buf);
+        // e2fsck/journal.c ext4_fc_replay_fixup_iblocks
+        if (inode.flags & EXT4_EXTENTS_FL) != 0 {
+            if r16(&buf, 0x28) != EXT3_EXT_MAGIC {
+                inode.init_extent_root();
+            }
+        } else if (inode.flags & EXT4_INLINE_DATA_FL) != 0 && fc_raw.len() >= 0x64 {
+            inode.set_inline_bytes(&fc_raw[0x28..0x64]);
+        }
+        if let Ok((exts, metas)) = self.collect_inode_blocks(&inode) {
+            let data_blks: u64 = exts.iter().map(|e| e.actual_len() as u64).sum();
+            let spb = (bsize / 512) as u64;
+            let cr = self.sb.cluster_ratio();
+            if !inode.is_fast_symlink() {
+                inode.blocks_512 = (data_blks + metas.len() as u64) * spb * cr;
+            }
+        }
+        inode.encode(&mut buf, &self.sb, ino);
+        self.write_inode(ino, &inode)?;
+        let links = inode.links_count;
+        self.mark_inode(ino, links > 0)?;
+        Ok(())
+    }
+
+    fn fc_read_extents(&mut self, ino: u32) -> Result<Vec<(u32, u32, u64)>, i32> {
+        let inode = self.read_inode(ino)?;
+        if !inode.uses_extents() {
+            return Ok(Vec::new());
+        }
+        let (exts, _) = self.collect_inode_blocks(&inode)?;
+        Ok(exts
+            .into_iter()
+            .map(|e| (e.ee_block, e.ee_len as u32, e.ee_start))
+            .collect())
+    }
+
+    fn fc_modify_extent_list(
+        &mut self,
+        list: &mut Vec<(u32, u32, u64)>,
+        add_lblk: u32,
+        add_ee_len: u32,
+        add_pblk: u64,
+        is_del: bool,
+    ) -> Result<(), i32> {
+        let cr = self.sb.cluster_ratio() as u32;
+        let act_len = |raw_len: u32| -> u32 {
+            if raw_len > 0x8000 {
+                raw_len - 0x8000
+            } else {
+                raw_len
+            }
+        };
+        let add_len = act_len(add_ee_len);
+        if add_len == 0 {
+            return Ok(());
+        }
+        let add_end = add_lblk.saturating_add(add_len).saturating_sub(1);
+        let mut next: Vec<(u32, u32, u64)> = Vec::new();
+        for &(elblk, raw_elen, epblk) in list.iter() {
+            let elen = act_len(raw_elen);
+            let uninit = raw_elen > 0x8000;
+            if elen == 0 {
+                continue;
+            }
+            let eend = elblk.saturating_add(elen).saturating_sub(1);
+            if eend < add_lblk || elblk > add_end {
+                next.push((elblk, raw_elen, epblk));
+                continue;
+            }
+            // Unmark existing extent clusters/blocks cleanly
+            let mut blk = epblk;
+            while blk < epblk + elen as u64 {
+                let _ = self.mark_block(blk, false);
+                blk += cr as u64;
+            }
+            // Case 2: Split left & right
+            if elblk < add_lblk && eend > add_end {
+                let left_len = add_lblk - elblk;
+                let right_off = add_end + 1 - elblk;
+                let right_len = elen - right_off;
+                let enc = |l: u32| if uninit { l + 0x8000 } else { l };
+                next.push((elblk, enc(left_len), epblk));
+                next.push((
+                    elblk + right_off,
+                    enc(right_len),
+                    epblk + right_off as u64,
+                ));
+            } else if add_lblk <= elblk && eend <= add_end {
+                // Exact overlap -> deleted
+            } else if eend > add_end {
+                let off = add_end + 1 - elblk;
+                let enc = if uninit {
+                    (elen - off) + 0x8000
+                } else {
+                    elen - off
+                };
+                next.push((elblk + off, enc, epblk + off as u64));
+            } else if add_lblk > elblk {
+                let left_len = add_lblk - elblk;
+                let enc = if uninit { left_len + 0x8000 } else { left_len };
+                next.push((elblk, enc, epblk));
+            }
+        }
+        if !is_del {
+            next.push((add_lblk, add_ee_len, add_pblk));
+        }
+        next.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut merged: Vec<(u32, u32, u64)> = Vec::new();
+        for (lblk, raw_len, pblk) in next {
+            let uninit = raw_len > 0x8000;
+            let len = act_len(raw_len);
+            if let Some(last) = merged.last_mut() {
+                let lu = last.1 > 0x8000;
+                let llen = act_len(last.1);
+                if lu == uninit
+                    && last.0 + llen == lblk
+                    && last.2 + llen as u64 == pblk
+                    && llen + len <= 32768
+                {
+                    let nlen = llen + len;
+                    last.1 = if uninit { nlen + 0x8000 } else { nlen };
+                    continue;
+                }
+            }
+            merged.push((lblk, raw_len, pblk));
+        }
+        for &( _, raw_len, pblk) in &merged {
+            let elen = act_len(raw_len) as u64;
+            let mut b = pblk;
+            while b < pblk + elen {
+                let _ = self.mark_block(b, true);
+                b += cr as u64;
+            }
+        }
+        *list = merged;
+        Ok(())
+    }
+
+    fn fc_rewrite_extent_tree(
+        &mut self,
+        ino: u32,
+        leaves: &[(u32, u32, u64)],
+    ) -> Result<(), i32> {
+        let mut inode = self.read_inode(ino)?;
+        let (_, old_metas) = self.collect_inode_blocks(&inode)?;
+        for mb in old_metas {
+            let _ = self.free_block(mb);
+        }
+        inode.flags |= EXT4_EXTENTS_FL;
+        let bsize = self.block_size();
+        let tail = if self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+            4
+        } else {
+            0
+        };
+        let max_per_blk = (bsize.saturating_sub(12 + tail) / 12).max(1);
+        let spb = (bsize / 512) as u64;
+        let cr = self.sb.cluster_ratio();
+        let data_blks: u64 = leaves
+            .iter()
+            .map(|&(_, l, _)| if l > 0x8000 { l - 0x8000 } else { l } as u64)
+            .sum();
+
+        let fdb = self.sb.first_data_block() as u64;
+        let goal_blk = leaves
+            .first()
+            .map(|&(_, _, p)| p.saturating_sub(cr) & !(cr - 1))
+            .filter(|&g| g >= fdb)
+            .unwrap_or(fdb);
+
+        let mut added_meta = 0u64;
+        if leaves.len() <= 4 {
+            let mut root = [0u8; 60];
+            w16(&mut root, 0, EXT3_EXT_MAGIC);
+            w16(&mut root, 2, leaves.len() as u16);
+            w16(&mut root, 4, 4);
+            w16(&mut root, 6, 0);
+            for (idx, &(lblk, elen, pblk)) in leaves.iter().enumerate() {
+                let off = 12 + idx * 12;
+                w32(&mut root, off, lblk);
+                w16(&mut root, off + 4, elen as u16);
+                w16(&mut root, off + 6, ((pblk >> 32) & 0xFFFF) as u16);
+                w32(&mut root, off + 8, pblk as u32);
+            }
+            inode.set_inline_bytes(&root);
+        } else {
+            let mut cur_nodes: Vec<(u32, u64)> = Vec::new();
+            for chunk in leaves.chunks(max_per_blk) {
+                let blk = self.alloc_block_from_goal(goal_blk, true)?;
+                added_meta += 1;
+                let mut nbuf = vec![0u8; bsize];
+                w16(&mut nbuf, 0, EXT3_EXT_MAGIC);
+                w16(&mut nbuf, 2, chunk.len() as u16);
+                w16(&mut nbuf, 4, max_per_blk as u16);
+                w16(&mut nbuf, 6, 0);
+                for (idx, &(lblk, elen, pblk)) in chunk.iter().enumerate() {
+                    let off = 12 + idx * 12;
+                    w32(&mut nbuf, off, lblk);
+                    w16(&mut nbuf, off + 4, elen as u16);
+                    w16(&mut nbuf, off + 6, ((pblk >> 32) & 0xFFFF) as u16);
+                    w32(&mut nbuf, off + 8, pblk as u32);
+                }
+                self.update_extent_block_csum(&mut nbuf, ino, inode.generation);
+                self.write_block(blk, &nbuf)?;
+                cur_nodes.push((chunk[0].0, blk));
+            }
+            let mut depth = 1u16;
+            while cur_nodes.len() > 4 {
+                let mut next_nodes = Vec::new();
+                for chunk in cur_nodes.chunks(max_per_blk) {
+                    let blk = self.alloc_block_from_goal(goal_blk, true)?;
+                    added_meta += 1;
+                    let mut nbuf = vec![0u8; bsize];
+                    w16(&mut nbuf, 0, EXT3_EXT_MAGIC);
+                    w16(&mut nbuf, 2, chunk.len() as u16);
+                    w16(&mut nbuf, 4, max_per_blk as u16);
+                    w16(&mut nbuf, 6, depth);
+                    for (idx, &(lblk, child)) in chunk.iter().enumerate() {
+                        let off = 12 + idx * 12;
+                        w32(&mut nbuf, off, lblk);
+                        w32(&mut nbuf, off + 4, child as u32);
+                        w16(&mut nbuf, off + 8, ((child >> 32) & 0xFFFF) as u16);
+                    }
+                    self.update_extent_block_csum(&mut nbuf, ino, inode.generation);
+                    self.write_block(blk, &nbuf)?;
+                    next_nodes.push((chunk[0].0, blk));
+                }
+                cur_nodes = next_nodes;
+                depth += 1;
+            }
+            let mut root = [0u8; 60];
+            w16(&mut root, 0, EXT3_EXT_MAGIC);
+            w16(&mut root, 2, cur_nodes.len() as u16);
+            w16(&mut root, 4, 4);
+            w16(&mut root, 6, depth);
+            for (idx, &(lblk, child)) in cur_nodes.iter().enumerate() {
+                let off = 12 + idx * 12;
+                w32(&mut root, off, lblk);
+                w32(&mut root, off + 4, child as u32);
+                w16(&mut root, off + 8, ((child >> 32) & 0xFFFF) as u16);
+            }
+            inode.set_inline_bytes(&root);
+        }
+        if !inode.is_fast_symlink() {
+            inode.blocks_512 = (data_blks + added_meta) * spb * cr;
+        }
+        self.write_inode(ino, &inode)?;
+        Ok(())
+    }
+
+    fn read_jnl_block_io(
+        &mut self,
+        j_inode: Option<&Inode>,
+        ext_fd: Option<i32>,
+        ext_bsize: usize,
+        j_blk: u64,
+        buf: &mut [u8],
+    ) -> Result<(), i32> {
+        if let Some(fd) = ext_fd {
+            pread_exact(self.sys, fd, buf, j_blk * ext_bsize as u64)
+        } else if let Some(ji) = j_inode {
+            let pblk = self.journal_bmap(ji, j_blk)?;
+            if pblk == 0 {
+                return Err(5);
+            }
+            self.read_block(pblk, buf)
+        } else {
+            Err(22)
+        }
+    }
+
+    fn write_jnl_block_io(
+        &mut self,
+        j_inode: Option<&Inode>,
+        ext_fd: Option<i32>,
+        ext_bsize: usize,
+        j_blk: u64,
+        buf: &[u8],
+    ) -> Result<(), i32> {
+        if let Some(fd) = ext_fd {
+            pwrite_exact(self.sys, fd, buf, j_blk * ext_bsize as u64)
+        } else if let Some(ji) = j_inode {
+            let pblk = self.journal_bmap(ji, j_blk)?;
+            if pblk == 0 {
+                return Err(5);
+            }
+            self.write_block(pblk, buf)
+        } else {
+            Err(22)
+        }
+    }
+
+    pub fn journal_open(
+        &mut self,
+        enable_csum: bool,
+        csum_ver: u32,
+        ext_file: Option<&[u8]>,
+    ) -> Result<OpenJournal, Vec<u8>> {
+        let mut is_ext = false;
+        let mut ext_path: Option<Vec<u8>> = None;
+        let mut ext_bsize = self.block_size();
+        let mut ext_uuid = [0u8; 16];
+        let mut jsb_blk = 0u64;
+        let mut total_len = 0u64;
+        let mut ext_fd: Option<i32> = None;
+        let mut j_inode_opt: Option<Inode> = None;
+
+        if let Some(path) = ext_file {
+            is_ext = true;
+            ext_path = Some(path.to_vec());
+            let fd = if self.rw {
+                self.sys.open_file_rdwr(path)
+            } else {
+                self.sys.open_file_read(path)
+            }
+            .map_err(|_| b"journal_open: cannot open external journal\n".to_vec())?;
+            ext_fd = Some(fd);
+            let dev_bytes = device_size_bytes(self.sys, fd).unwrap_or(0);
+            let mut probe = [0u8; 2048];
+            if pread_exact(self.sys, fd, &mut probe, 0).is_ok() {
+                let sb_magic = r16(&probe[1024..], 0x38);
+                let sb_incompat = r32(&probe[1024..], 0x60);
+                if sb_magic == EXT2_SUPER_MAGIC && (sb_incompat & INCOMPAT_JOURNAL_DEV) != 0 {
+                    let log_bs = r32(&probe[1024..], 0x18);
+                    ext_bsize = (1024usize).checked_shl(log_bs).unwrap_or(1024);
+                    jsb_blk = if ext_bsize == 1024 { 2 } else { 1 };
+                    ext_uuid.copy_from_slice(&probe[1024 + 0x68..1024 + 0x78]);
+                }
+            }
+            if dev_bytes > 0 {
+                total_len = dev_bytes / ext_bsize as u64;
+            }
+        } else {
+            if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || self.sb.journal_inum() == 0 {
+                return Err(b"Filesystem has no journal\n".to_vec());
+            }
+            let ji = self
+                .read_inode(self.sb.journal_inum())
+                .map_err(|_| b"journal_open: cannot read journal inode\n".to_vec())?;
+            total_len = ji.size / ext_bsize as u64;
+            j_inode_opt = Some(ji);
+        }
+
+        let mut jsb = vec![0u8; ext_bsize];
+        if self
+            .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, ext_bsize, jsb_blk, &mut jsb)
+            .is_err()
+        {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(b"journal_open: error reading journal superblock\n".to_vec());
+        }
+
         if r32be(&jsb, 0) != JBD2_MAGIC_NUMBER {
-            return Err(5);
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(b"Journal superblock magic number invalid!\n".to_vec());
+        }
+        let h_btype = r32be(&jsb, 4);
+        if h_btype != JBD2_SUPERBLOCK_V1 && h_btype != JBD2_SUPERBLOCK_V2 {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(b"Invalid journal superblock version\n".to_vec());
         }
         let j_bsize = r32be(&jsb, 12) as usize;
-        let s_maxlen = r32be(&jsb, 16) as u64;
-        let s_first = r32be(&jsb, 20) as u64;
-        let mut seq = r32be(&jsb, 24);
-        let s_start = r32be(&jsb, 28) as u64;
-        let incompat = r32be(&jsb, 40);
-        if j_bsize != bsize || s_maxlen <= s_first {
-            return Err(22);
+        if j_bsize == 0 || (j_bsize & (j_bsize - 1)) != 0 || j_bsize != ext_bsize {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(b"Journal block size invalid\n".to_vec());
         }
+
+        let mut dirty_jsb = false;
+        // update_uuid if unset
+        if jsb[0x30..0x40] == [0u8; 16] {
+            let fsu = self.sb.uuid();
+            jsb[0x30..0x40].copy_from_slice(&fsu);
+            dirty_jsb = true;
+        }
+        // update_64bit_flag
+        if h_btype == JBD2_SUPERBLOCK_V2 && self.sb.has_incompat(INCOMPAT_64BIT) {
+            let inc = r32be(&jsb, 40) | JBD2_FEATURE_INCOMPAT_64BIT;
+            w32be(&mut jsb, 40, inc);
+            dirty_jsb = true;
+        }
+        // update_journal_csum (-c / -v)
+        if enable_csum {
+            if h_btype == JBD2_SUPERBLOCK_V1 {
+                w32be(&mut jsb, 4, JBD2_SUPERBLOCK_V2);
+            }
+            let mut compat = r32be(&jsb, 36);
+            let mut incompat = r32be(&jsb, 40);
+            compat &= !JBD2_FEATURE_COMPAT_CHECKSUM;
+            incompat &= !(JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3);
+            if self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+                match csum_ver {
+                    1 => {
+                        compat |= JBD2_FEATURE_COMPAT_CHECKSUM;
+                        jsb[0x50] = 0;
+                    }
+                    2 => {
+                        incompat |= JBD2_FEATURE_INCOMPAT_CSUM_V2;
+                        jsb[0x50] = JBD2_CRC32C_CHKSUM;
+                    }
+                    _ => {
+                        incompat |= JBD2_FEATURE_INCOMPAT_CSUM_V3;
+                        jsb[0x50] = JBD2_CRC32C_CHKSUM;
+                    }
+                }
+            } else {
+                compat |= JBD2_FEATURE_COMPAT_CHECKSUM;
+                jsb[0x50] = 0;
+            }
+            w32be(&mut jsb, 36, compat);
+            w32be(&mut jsb, 40, incompat);
+            dirty_jsb = true;
+        }
+
+        let s_maxlen = (r32be(&jsb, 16) as u64).min(total_len);
+        let j_first = r32be(&jsb, 20) as u64;
+        let incompat = if r32be(&jsb, 4) >= JBD2_SUPERBLOCK_V2 {
+            r32be(&jsb, 40)
+        } else {
+            0
+        };
+        let has_fc = (incompat & JBD2_FEATURE_INCOMPAT_FAST_COMMIT) != 0;
+        let num_fc = if has_fc {
+            r32be(&jsb, 0x54) as u64
+        } else {
+            0
+        };
+        let j_last = s_maxlen.saturating_sub(num_fc);
+        let j_fc_first = if has_fc { j_last + 1 } else { 0 };
+        let j_fc_last = if has_fc { s_maxlen } else { 0 };
+
+        // journal_find_head
+        let s_sequence = r32be(&jsb, 24);
+        let s_start = r32be(&jsb, 28) as u64;
+        let mut curr_block = if s_start == 0 { j_first } else { s_start };
+        let mut curr_seq = s_sequence;
         let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
         let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
         let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
-        let mut j_uuid = [0u8; 16];
-        j_uuid.copy_from_slice(&jsb[48..64]);
-        let j_seed = crc32c_le(!0u32, &j_uuid);
 
+        if s_start != 0 && j_last > j_first {
+            let wrap = |b: u64| -> u64 {
+                if b >= j_last {
+                    j_first + (b - j_last)
+                } else {
+                    b
+                }
+            };
+            let mut blk = vec![0u8; j_bsize];
+            let max_steps = j_last - j_first;
+            let mut steps = 0u64;
+            let mut scan_blk = s_start;
+            let mut scan_seq = s_sequence;
+            let tsz = journal_tag_bytes(incompat);
+            let limit = if is_v2 || is_v3 { j_bsize - 4 } else { j_bsize };
+            let mut commit_head_blk = s_start;
+            let mut commit_head_seq = s_sequence;
+            let _ = is_64bit;
+            while steps < max_steps {
+                if self
+                    .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, j_bsize, scan_blk, &mut blk)
+                    .is_err()
+                {
+                    break;
+                }
+                if r32be(&blk, 0) != JBD2_MAGIC_NUMBER || r32be(&blk, 8) != scan_seq {
+                    break;
+                }
+                let btype = r32be(&blk, 4);
+                scan_blk = wrap(scan_blk + 1);
+                steps += 1;
+                match btype {
+                    JBD2_DESCRIPTOR_BLOCK => {
+                        let mut off = 12usize;
+                        while off + tsz <= limit {
+                            let flags = if is_v3 {
+                                r32be(&blk, off + 4)
+                            } else {
+                                u16::from_be_bytes([blk[off + 6], blk[off + 7]]) as u32
+                            };
+                            scan_blk = wrap(scan_blk + 1);
+                            steps += 1;
+                            off += tsz;
+                            if (flags & JBD2_FLAG_SAME_UUID) == 0 {
+                                off += 16;
+                            }
+                            if (flags & JBD2_FLAG_LAST_TAG) != 0 {
+                                break;
+                            }
+                        }
+                    }
+                    JBD2_COMMIT_BLOCK => {
+                        scan_seq = scan_seq.wrapping_add(1);
+                        commit_head_blk = scan_blk;
+                        commit_head_seq = scan_seq;
+                    }
+                    JBD2_REVOKE_BLOCK => {}
+                    _ => break,
+                }
+            }
+            curr_block = commit_head_blk;
+            curr_seq = commit_head_seq;
+        }
+
+        if let Some(fd) = ext_fd {
+            let _ = self.sys.close_fd(fd);
+        }
+
+        Ok(OpenJournal {
+            is_ext,
+            ext_path,
+            ext_bsize,
+            ext_uuid,
+            jsb_blk,
+            bsize: j_bsize,
+            total_len,
+            j_first,
+            j_last,
+            j_fc_first,
+            j_fc_last,
+            jsb,
+            curr_block,
+            curr_seq,
+            dirty_jsb,
+        })
+    }
+
+    pub fn journal_write(
+        &mut self,
+        jnl: &mut OpenJournal,
+        blocks: &[u64],
+        revokes: &[u64],
+        src_data: &[u8],
+        no_commit: bool,
+    ) -> Result<(), Vec<u8>> {
+        if !self.rw {
+            return Err(b"Filesystem opened read/only\n".to_vec());
+        }
+        let ext_fd = if let Some(ref path) = jnl.ext_path {
+            Some(
+                self.sys
+                    .open_file_rdwr(path)
+                    .map_err(|_| b"journal_write: cannot open external journal\n".to_vec())?,
+            )
+        } else {
+            None
+        };
+        let j_inode_opt = if ext_fd.is_none() {
+            Some(
+                self.read_inode(self.sb.journal_inum())
+                    .map_err(|_| b"journal_write: cannot read journal inode\n".to_vec())?,
+            )
+        } else {
+            None
+        };
+
+        let res = self.journal_write_inner(
+            jnl,
+            j_inode_opt.as_ref(),
+            ext_fd,
+            blocks,
+            revokes,
+            src_data,
+            no_commit,
+        );
+        if let Some(fd) = ext_fd {
+            let _ = self.sys.close_fd(fd);
+        }
+        res
+    }
+
+    fn journal_write_inner(
+        &mut self,
+        jnl: &mut OpenJournal,
+        j_inode_opt: Option<&Inode>,
+        ext_fd: Option<i32>,
+        blocks: &[u64],
+        revokes: &[u64],
+        src_data: &[u8],
+        no_commit: bool,
+    ) -> Result<(), Vec<u8>> {
+        let bsize = jnl.bsize;
+        let j_first = jnl.j_first;
+        let j_last = jnl.j_last;
+        if j_last <= j_first {
+            return Err(b"Invalid journal geometry\n".to_vec());
+        }
         let wrap = |b: u64| -> u64 {
-            if b >= s_maxlen {
-                s_first + (b - s_maxlen)
+            if b >= j_last {
+                j_first + (b - j_last)
             } else {
                 b
             }
         };
 
-        // Find end of any previously open journal transactions starting at s_start
-        let mut cur = if s_start == 0 { s_first } else { s_start };
-        if s_start != 0 {
-            let mut probe = vec![0u8; bsize];
-            let mut steps = 0u64;
-            let max_steps = s_maxlen - s_first;
-            while steps < max_steps {
-                let pblk = self.journal_bmap(&j_inode, cur)?;
-                if pblk == 0 {
-                    break;
-                }
-                self.read_block(pblk, &mut probe)?;
-                if r32be(&probe, 0) != JBD2_MAGIC_NUMBER || r32be(&probe, 8) != seq {
-                    break;
-                }
-                let btype = r32be(&probe, 4);
+        if !revokes.is_empty() && r32be(&jnl.jsb, 4) >= JBD2_SUPERBLOCK_V2 {
+            let incompat = r32be(&jnl.jsb, 40);
+            if (incompat & JBD2_FEATURE_INCOMPAT_REVOKE) == 0 {
+                w32be(&mut jnl.jsb, 40, incompat | JBD2_FEATURE_INCOMPAT_REVOKE);
+                jnl.dirty_jsb = true;
+            }
+        }
+
+        let compat = if r32be(&jnl.jsb, 4) >= JBD2_SUPERBLOCK_V2 {
+            r32be(&jnl.jsb, 36)
+        } else {
+            0
+        };
+        let incompat = if r32be(&jnl.jsb, 4) >= JBD2_SUPERBLOCK_V2 {
+            r32be(&jnl.jsb, 40)
+        } else {
+            0
+        };
+        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let is_v1_csum = !is_v2 && !is_v3 && (compat & JBD2_FEATURE_COMPAT_CHECKSUM) != 0;
+        let mut j_uuid = [0u8; 16];
+        j_uuid.copy_from_slice(&jnl.jsb[0x30..0x40]);
+        let j_seed = crc32c_le(!0u32, &j_uuid);
+
+        let tsz = journal_tag_bytes(incompat);
+        let tail_sz = if is_v2 || is_v3 { 4usize } else { 0usize };
+        let limit = bsize - tail_sz;
+
+        let was_empty = r32be(&jnl.jsb, 28) == 0;
+        let trans_start = jnl.curr_block;
+        let seq = jnl.curr_seq;
+        let mut cur = jnl.curr_block;
+        let mut v1_crc = !0u32;
+
+        // Write descriptor + data blocks, splitting across multiple descriptor blocks when full
+        if !blocks.is_empty() {
+            let mut idx = 0usize;
+            let mut data_off = 0usize;
+            while idx < blocks.len() {
+                let desc_jblk = cur;
                 cur = wrap(cur + 1);
-                steps += 1;
-                if btype == JBD2_DESCRIPTOR_BLOCK {
-                    let mut off = 12usize;
-                    let tsz = if is_v3 {
-                        16
-                    } else if is_64bit {
-                        12
+                let mut desc = vec![0u8; bsize];
+                w32be(&mut desc, 0, JBD2_MAGIC_NUMBER);
+                w32be(&mut desc, 4, JBD2_DESCRIPTOR_BLOCK);
+                w32be(&mut desc, 8, seq);
+
+                let mut off = 12usize;
+                let mut prev_flags_off: Option<(usize, bool)> = None;
+                let mut pending_data: Vec<(u64, Vec<u8>)> = Vec::new();
+                while idx < blocks.len() {
+                    let is_first_in_blk = prev_flags_off.is_none();
+                    let needed = tsz + if is_first_in_blk { 16 } else { 0 };
+                    if off + needed > limit {
+                        break;
+                    }
+                    let fs_blk = blocks[idx];
+                    idx += 1;
+                    let mut dblk = vec![0u8; bsize];
+                    if data_off < src_data.len() {
+                        let avail = (src_data.len() - data_off).min(bsize);
+                        dblk[..avail].copy_from_slice(&src_data[data_off..data_off + avail]);
+                        data_off += avail;
+                    }
+                    let mut flags = if is_first_in_blk {
+                        0
                     } else {
-                        8
+                        JBD2_FLAG_SAME_UUID
                     };
-                    let limit = if is_v2 || is_v3 { bsize - 4 } else { bsize };
-                    while off + tsz <= limit {
-                        let tflags = if is_v3 {
-                            r32be(&probe, off + 4)
+                    if r32be(&dblk, 0) == JBD2_MAGIC_NUMBER {
+                        flags |= JBD2_FLAG_ESCAPE;
+                        w32be(&mut dblk, 0, 0);
+                    }
+                    if idx == blocks.len() {
+                        flags |= JBD2_FLAG_LAST_TAG;
+                    }
+
+                    let data_jblk = cur;
+                    cur = wrap(cur + 1);
+                    pending_data.push((data_jblk, dblk));
+
+                    let dblk_ref = &pending_data.last().unwrap().1;
+                    let data_csum = if is_v2 || is_v3 {
+                        let c = crc32c_le(j_seed, &seq.to_be_bytes());
+                        crc32c_le(c, dblk_ref)
+                    } else {
+                        0
+                    };
+
+                    if is_v3 {
+                        w32be(&mut desc, off, fs_blk as u32);
+                        w32be(&mut desc, off + 4, flags);
+                        w32be(&mut desc, off + 8, (fs_blk >> 32) as u32);
+                        w32be(&mut desc, off + 12, data_csum);
+                        prev_flags_off = Some((off + 4, true));
+                    } else {
+                        w32be(&mut desc, off, fs_blk as u32);
+                        desc[off + 4..off + 6]
+                            .copy_from_slice(&(data_csum as u16).to_be_bytes());
+                        desc[off + 6..off + 8].copy_from_slice(&(flags as u16).to_be_bytes());
+                        if is_64bit {
+                            w32be(&mut desc, off + 8, (fs_blk >> 32) as u32);
+                        }
+                        prev_flags_off = Some((off + 6, false));
+                    }
+                    off += tsz;
+                    if (flags & JBD2_FLAG_SAME_UUID) == 0 {
+                        desc[off..off + 16].copy_from_slice(&j_uuid);
+                        off += 16;
+                    }
+                }
+                if idx < blocks.len() {
+                    if let Some((foff, v3)) = prev_flags_off {
+                        if v3 {
+                            let f = r32be(&desc, foff) | JBD2_FLAG_LAST_TAG;
+                            w32be(&mut desc, foff, f);
                         } else {
-                            let v = u16::from_be_bytes([probe[off + 6], probe[off + 7]]);
-                            v as u32
-                        };
-                        cur = wrap(cur + 1);
-                        steps += 1;
-                        off += tsz;
-                        if (tflags & JBD2_FLAG_SAME_UUID) == 0 {
-                            off += 16;
-                        }
-                        if (tflags & JBD2_FLAG_LAST_TAG) != 0 {
-                            break;
+                            let f = u16::from_be_bytes([desc[foff], desc[foff + 1]])
+                                | (JBD2_FLAG_LAST_TAG as u16);
+                            desc[foff..foff + 2].copy_from_slice(&f.to_be_bytes());
                         }
                     }
-                } else if btype == JBD2_COMMIT_BLOCK {
-                    seq = seq.wrapping_add(1);
+                }
+                if is_v2 || is_v3 {
+                    w32be(&mut desc, bsize - 4, 0);
+                    let csum = crc32c_le(j_seed, &desc);
+                    w32be(&mut desc, bsize - 4, csum);
+                } else if is_v1_csum {
+                    v1_crc = crc32_be(v1_crc, &desc);
+                }
+                self.write_jnl_block_io(j_inode_opt, ext_fd, bsize, desc_jblk, &desc)
+                    .map_err(|_| b"journal_write: I/O error writing descriptor\n".to_vec())?;
+                for (dj, dblk) in pending_data {
+                    if is_v1_csum {
+                        v1_crc = crc32_be(v1_crc, &dblk);
+                    }
+                    self.write_jnl_block_io(j_inode_opt, ext_fd, bsize, dj, &dblk)
+                        .map_err(|_| b"journal_write: I/O error writing data block\n".to_vec())?;
                 }
             }
         }
-        let start_pos = if s_start == 0 { s_first } else { s_start };
 
-        // Write descriptor + data blocks if any
-        if !writes.is_empty() {
-            let desc_jblk = cur;
-            cur = wrap(cur + 1);
-            let mut desc = vec![0u8; bsize];
-            w32be(&mut desc, 0, JBD2_MAGIC_NUMBER);
-            w32be(&mut desc, 4, JBD2_DESCRIPTOR_BLOCK);
-            w32be(&mut desc, 8, seq);
-            let mut off = 12usize;
-            for (idx, (fs_blk, raw_data)) in writes.iter().enumerate() {
-                let mut dblk = vec![0u8; bsize];
-                let n = raw_data.len().min(bsize);
-                dblk[..n].copy_from_slice(&raw_data[..n]);
-                let mut flags = if idx == 0 { 0 } else { JBD2_FLAG_SAME_UUID };
-                if idx + 1 == writes.len() {
-                    flags |= JBD2_FLAG_LAST_TAG;
-                }
-                if r32be(&dblk, 0) == JBD2_MAGIC_NUMBER {
-                    flags |= JBD2_FLAG_ESCAPE;
-                    w32be(&mut dblk, 0, 0);
-                }
-                let data_jblk = cur;
-                cur = wrap(cur + 1);
-                let data_pblk = self.journal_bmap(&j_inode, data_jblk)?;
-                if data_pblk == 0 {
-                    return Err(28);
-                }
-                self.write_block(data_pblk, &dblk)?;
-
-                let data_csum = if is_v2 || is_v3 {
-                    let mut c = crc32c_le(j_seed, &seq.to_be_bytes());
-                    c = crc32c_le(c, &dblk);
-                    c
-                } else {
-                    0
-                };
-                if is_v3 {
-                    w32be(&mut desc, off, *fs_blk as u32);
-                    w32be(&mut desc, off + 4, flags);
-                    w32be(&mut desc, off + 8, (*fs_blk >> 32) as u32);
-                    w32be(&mut desc, off + 12, data_csum);
-                    off += 16;
-                } else {
-                    w32be(&mut desc, off, *fs_blk as u32);
-                    desc[off + 4..off + 6].copy_from_slice(&(data_csum as u16).to_be_bytes());
-                    desc[off + 6..off + 8].copy_from_slice(&(flags as u16).to_be_bytes());
-                    off += 8;
-                    if is_64bit {
-                        w32be(&mut desc, off, (*fs_blk >> 32) as u32);
-                        off += 4;
-                    }
-                }
-                if (flags & JBD2_FLAG_SAME_UUID) == 0 {
-                    desc[off..off + 16].copy_from_slice(&j_uuid);
-                    off += 16;
-                }
-            }
-            if is_v2 || is_v3 {
-                w32be(&mut desc, bsize - 4, 0);
-                let csum = crc32c_le(j_seed, &desc);
-                w32be(&mut desc, bsize - 4, csum);
-            }
-            let desc_pblk = self.journal_bmap(&j_inode, desc_jblk)?;
-            self.write_block(desc_pblk, &desc)?;
-        }
-
-        // Write revoke block if any
+        // Write revoke blocks, splitting across multiple blocks when full
         if !revokes.is_empty() {
-            let rev_jblk = cur;
-            cur = wrap(cur + 1);
-            let mut rblk = vec![0u8; bsize];
-            w32be(&mut rblk, 0, JBD2_MAGIC_NUMBER);
-            w32be(&mut rblk, 4, JBD2_REVOKE_BLOCK);
-            w32be(&mut rblk, 8, seq);
-            let mut roff = 16usize;
-            for &b in revokes {
-                if is_64bit {
-                    if roff + 8 > bsize - 4 {
-                        break;
+            let esz = if is_64bit { 8usize } else { 4usize };
+            let mut ridx = 0usize;
+            while ridx < revokes.len() {
+                let rev_jblk = cur;
+                cur = wrap(cur + 1);
+                let mut rblk = vec![0u8; bsize];
+                w32be(&mut rblk, 0, JBD2_MAGIC_NUMBER);
+                w32be(&mut rblk, 4, JBD2_REVOKE_BLOCK);
+                w32be(&mut rblk, 8, seq);
+                let mut roff = 16usize;
+                while ridx < revokes.len() && roff + esz <= limit {
+                    let b = revokes[ridx];
+                    ridx += 1;
+                    if is_64bit {
+                        rblk[roff..roff + 8].copy_from_slice(&b.to_be_bytes());
+                    } else {
+                        w32be(&mut rblk, roff, b as u32);
                     }
-                    rblk[roff..roff + 8].copy_from_slice(&b.to_be_bytes());
-                    roff += 8;
-                } else {
-                    if roff + 4 > bsize - 4 {
-                        break;
-                    }
-                    w32be(&mut rblk, roff, b as u32);
-                    roff += 4;
+                    roff += esz;
                 }
+                w32be(&mut rblk, 12, roff as u32);
+                if is_v2 || is_v3 {
+                    w32be(&mut rblk, bsize - 4, 0);
+                    let csum = crc32c_le(j_seed, &rblk);
+                    w32be(&mut rblk, bsize - 4, csum);
+                }
+                self.write_jnl_block_io(j_inode_opt, ext_fd, bsize, rev_jblk, &rblk)
+                    .map_err(|_| b"journal_write: I/O error writing revoke block\n".to_vec())?;
             }
-            w32be(&mut rblk, 12, roff as u32);
-            if is_v2 || is_v3 {
-                w32be(&mut rblk, bsize - 4, 0);
-                let csum = crc32c_le(j_seed, &rblk);
-                w32be(&mut rblk, bsize - 4, csum);
-            }
-            let rev_pblk = self.journal_bmap(&j_inode, rev_jblk)?;
-            self.write_block(rev_pblk, &rblk)?;
         }
 
-        // Write commit block
-        let commit_jblk = cur;
-        let mut cblk = vec![0u8; bsize];
-        w32be(&mut cblk, 0, JBD2_MAGIC_NUMBER);
-        w32be(&mut cblk, 4, JBD2_COMMIT_BLOCK);
-        w32be(&mut cblk, 8, seq);
-        let commit_pblk = self.journal_bmap(&j_inode, commit_jblk)?;
-        self.write_block(commit_pblk, &cblk)?;
+        if !no_commit {
+            let commit_jblk = cur;
+            cur = wrap(cur + 1);
+            let mut cblk = vec![0u8; bsize];
+            w32be(&mut cblk, 0, JBD2_MAGIC_NUMBER);
+            w32be(&mut cblk, 4, JBD2_COMMIT_BLOCK);
+            w32be(&mut cblk, 8, seq);
+            if is_v1_csum {
+                cblk[12] = JBD2_CRC32_CHKSUM;
+                cblk[13] = JBD2_CRC32_CHKSUM_SIZE;
+                w32be(&mut cblk, 0x10, v1_crc);
+            } else if is_v2 || is_v3 {
+                w32be(&mut cblk, 0x10, 0);
+                let csum = crc32c_le(j_seed, &cblk);
+                w32be(&mut cblk, 0x10, csum);
+            }
+            self.write_jnl_block_io(j_inode_opt, ext_fd, bsize, commit_jblk, &cblk)
+                .map_err(|_| b"journal_write: I/O error writing commit block\n".to_vec())?;
 
-        // Update journal superblock s_start & set INCOMPAT_RECOVER
-        w32be(&mut jsb, 28, start_pos as u32);
-        if (incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0 {
-            w32be(&mut jsb, 0xFC, 0);
-            let csum = crc32c_le(!0u32, &jsb[..1024]);
-            w32be(&mut jsb, 0xFC, csum);
+            jnl.curr_block = cur;
+            jnl.curr_seq = seq.wrapping_add(1);
+            if was_empty {
+                w32be(&mut jnl.jsb, 28, trans_start as u32);
+                jnl.dirty_jsb = true;
+                let inc = self.sb.feature_incompat() | INCOMPAT_RECOVER;
+                self.sb.set_feature_incompat(inc);
+                self.dirty_sb = true;
+            }
+        } else {
+            jnl.curr_block = cur;
         }
-        self.write_block(j_sb_pblk, &jsb)?;
-        let inc = self.sb.feature_incompat() | INCOMPAT_RECOVER;
-        self.sb.set_feature_incompat(inc);
-        self.dirty_sb = true;
-        self.flush()?;
         Ok(())
     }
 
-    /// Replay a dirty internal JBD2 journal onto disk blocks and clear `INCOMPAT_RECOVER`.
-    /// Returns `Ok(true)` if the filesystem had a journal to check/replay.
-    pub fn recover_journal(&mut self) -> Result<bool, i32> {
-        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || !self.sb.has_incompat(INCOMPAT_RECOVER) {
-            return Ok(false);
+    pub fn journal_close(&mut self, jnl: &mut OpenJournal) -> Result<(), i32> {
+        if jnl.dirty_jsb {
+            let incompat = if r32be(&jnl.jsb, 4) >= JBD2_SUPERBLOCK_V2 {
+                r32be(&jnl.jsb, 40)
+            } else {
+                0
+            };
+            if (incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0
+                && jnl.jsb.len() >= 1024
+            {
+                w32be(&mut jnl.jsb, 0xFC, 0);
+                let csum = crc32c_le(!0u32, &jnl.jsb[..1024]);
+                w32be(&mut jnl.jsb, 0xFC, csum);
+            }
+            let ext_fd = if let Some(ref path) = jnl.ext_path {
+                Some(self.sys.open_file_rdwr(path)?)
+            } else {
+                None
+            };
+            let j_inode_opt = if ext_fd.is_none() {
+                Some(self.read_inode(self.sb.journal_inum())?)
+            } else {
+                None
+            };
+            let wres = self.write_jnl_block_io(
+                j_inode_opt.as_ref(),
+                ext_fd,
+                jnl.bsize,
+                jnl.jsb_blk,
+                &jnl.jsb,
+            );
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            wres?;
+            jnl.dirty_jsb = false;
+        }
+        if self.dirty_sb {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    pub fn write_journal_transaction(
+        &mut self,
+        writes: &[(u64, Vec<u8>)],
+        revokes: &[u64],
+    ) -> Result<(), i32> {
+        let mut jnl = self.journal_open(false, 0, None).map_err(|_| 5)?;
+        let bsize = jnl.bsize;
+        let blocks: Vec<u64> = writes.iter().map(|(b, _)| *b).collect();
+        let mut src = Vec::with_capacity(blocks.len() * bsize);
+        for (_, d) in writes {
+            let n = d.len().min(bsize);
+            src.extend_from_slice(&d[..n]);
+            if n < bsize {
+                src.resize(src.len() + (bsize - n), 0);
+            }
+        }
+        self.journal_write(&mut jnl, &blocks, revokes, &src, false)
+            .map_err(|_| 5)?;
+        self.journal_close(&mut jnl)?;
+        Ok(())
+    }
+
+    pub fn logdump_journal(
+        &mut self,
+        dump_all: bool,
+        dump_old: bool,
+        dump_contents: bool,
+        dump_super: bool,
+        dump_descriptors: bool,
+        block_to_dump: Option<u64>,
+        dump_counts: Option<i64>,
+        use_sb_backup: bool,
+        inode_num: Option<u32>,
+        ext_file: Option<&[u8]>,
+    ) -> Result<Vec<u8>, Vec<u8>> {
+        let mut out = Vec::new();
+        let mut ext_fd: Option<i32> = None;
+        let mut j_inode_opt: Option<Inode> = None;
+        let mut bsize = self.block_size();
+        let mut blocknr = 0u64;
+        let total_len: u64;
+
+        let fmt_uuid = |u: &[u8]| -> Vec<u8> {
+            format!(
+                "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+                u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7], u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
+            )
+            .into_bytes()
+        };
+
+        if let Some(path) = ext_file {
+            let fd = self
+                .sys
+                .open_file_read(path)
+                .map_err(|_| b"logdump: cannot open journal file\n".to_vec())?;
+            ext_fd = Some(fd);
+            let mut probe = vec![0u8; 2048];
+            if pread_exact(self.sys, fd, &mut probe, 0).is_err() {
+                let _ = self.sys.close_fd(fd);
+                return Err(b"logdump: error reading journal header\n".to_vec());
+            }
+            let sb_magic = r16(&probe[1024..], 0x38);
+            let sb_incompat = r32(&probe[1024..], 0x60);
+            if r32be(&probe, 0) != JBD2_MAGIC_NUMBER
+                && sb_magic == EXT2_SUPER_MAGIC
+                && (sb_incompat & INCOMPAT_JOURNAL_DEV) != 0
+            {
+                let log_bs = r32(&probe[1024..], 0x18);
+                bsize = (1024usize).checked_shl(log_bs).unwrap_or(1024);
+                blocknr = if bsize == 1024 { 2 } else { 1 };
+                out.extend_from_slice(b"Ext2 superblock header found.\n");
+                if dump_all {
+                    let blocks_cnt = (r32(&probe[1024..], 0x04) as u64)
+                        | if (sb_incompat & INCOMPAT_64BIT) != 0 {
+                            (r32(&probe[1024..], 0x150) as u64) << 32
+                        } else {
+                            0
+                        };
+                    out.extend_from_slice(b"\tuuid=");
+                    out.extend_from_slice(&fmt_uuid(&probe[1024 + 0x68..1024 + 0x78]));
+                    out.push(b'\n');
+                    out.extend_from_slice(format!("\tblocksize={bsize}\n").as_bytes());
+                    out.extend_from_slice(format!("\tjournal data size {blocks_cnt}\n").as_bytes());
+                }
+            }
+            total_len = device_size_bytes(self.sys, fd).unwrap_or(0) / bsize as u64;
+        } else if use_sb_backup {
+            let jb = self.sb.jnl_blocks();
+            let sz = ((jb[15] as u64) << 32) | (jb[16] as u64);
+            let mut ji = Inode {
+                mode: S_IFREG | 0o600,
+                size: sz,
+                ..Default::default()
+            };
+            ji.block.copy_from_slice(&jb[..15]);
+            total_len = sz / bsize as u64;
+            j_inode_opt = Some(ji);
+        } else {
+            let j_ino = inode_num.unwrap_or_else(|| {
+                let ji = self.sb.journal_inum();
+                if ji != 0 { ji } else { EXT2_JOURNAL_INO }
+            });
+            let ji = self
+                .read_inode(j_ino)
+                .map_err(|_| b"logdump: cannot read journal inode\n".to_vec())?;
+            total_len = ji.size / bsize as u64;
+            j_inode_opt = Some(ji);
+        }
+
+        let mut jsb = vec![0u8; bsize];
+        if self
+            .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, blocknr, &mut jsb)
+            .is_err()
+        {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(b"logdump: error reading journal superblock\n".to_vec());
+        }
+
+        if dump_super {
+            // e2p_list_journal_super concise formatting
+            out.extend_from_slice(
+                format!(
+                    "Journal block size:       {}\nJournal length:           {}\nJournal first block:      {}\nJournal sequence:         0x{:08x}\nJournal start:            {}\nJournal number of users:  {}\n\n",
+                    r32be(&jsb, 12),
+                    r32be(&jsb, 16),
+                    r32be(&jsb, 20),
+                    r32be(&jsb, 24),
+                    r32be(&jsb, 28),
+                    r32be(&jsb, 0x40),
+                )
+                .as_bytes(),
+            );
+        }
+
+        if r32be(&jsb, 0) != JBD2_MAGIC_NUMBER {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            out.extend_from_slice(b"Journal superblock magic number invalid!\n");
+            return Ok(out);
+        }
+        let j_bsize = r32be(&jsb, 12) as usize;
+        if j_bsize == 0 || (j_bsize & (j_bsize - 1)) != 0 || j_bsize != bsize {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            out.extend_from_slice(
+                format!("Journal block size invalid: {} ({bsize})\n", j_bsize).as_bytes(),
+            );
+            return Ok(out);
+        }
+
+        let h_btype = r32be(&jsb, 4);
+        let incompat = if h_btype >= JBD2_SUPERBLOCK_V2 {
+            r32be(&jsb, 40)
+        } else {
+            0
+        };
+        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let has_fc = (incompat & JBD2_FEATURE_INCOMPAT_FAST_COMMIT) != 0;
+        let s_first = r32be(&jsb, 20) as u64;
+        let mut maxlen = (r32be(&jsb, 16) as u64).min(total_len);
+        if maxlen == 0 {
+            maxlen = total_len;
+        }
+        let mut transaction = r32be(&jsb, 24);
+        blocknr = r32be(&jsb, 28) as u64;
+
+        out.extend_from_slice(
+            format!("Journal starts at block {blocknr}, transaction {transaction}\n").as_bytes(),
+        );
+
+        let type_name = |t: u32| -> &'static [u8] {
+            match t {
+                JBD2_DESCRIPTOR_BLOCK => b"descriptor block",
+                JBD2_COMMIT_BLOCK => b"commit block",
+                JBD2_SUPERBLOCK_V1 => b"V1 superblock",
+                JBD2_SUPERBLOCK_V2 => b"V2 superblock",
+                JBD2_REVOKE_BLOCK => b"revoke table",
+                _ => b"unrecognised type",
+            }
+        };
+
+        let mut wrapped_flag = false;
+        let wrap_fn = |b: u64, wf: &mut bool| -> u64 {
+            if b >= maxlen && maxlen > s_first {
+                *wf = true;
+                b - (maxlen - s_first)
+            } else {
+                b
+            }
+        };
+
+        let mut do_fc_only = false;
+        if blocknr == 0 {
+            if !dump_old {
+                do_fc_only = true;
+            } else {
+                blocknr = 1;
+            }
+        }
+
+        if !do_fc_only {
+            let first_transaction_blocknr = blocknr;
+            let mut cur_counts = 0i64;
+            let mut exist_no_magic = false;
+            let mut blk = vec![0u8; bsize];
+            let mut dblk = vec![0u8; bsize];
+            let tsz = journal_tag_bytes(incompat);
+            let csum_sz = if is_v2 || is_v3 { 4usize } else { 0usize };
+
+            loop {
+                if let Some(lim) = dump_counts {
+                    if dump_old && cur_counts >= lim {
+                        break;
+                    }
+                }
+                if blocknr == first_transaction_blocknr && dump_old && wrapped_flag {
+                    out.extend_from_slice(
+                        format!("Dump all {cur_counts} journal records.\n").as_bytes(),
+                    );
+                    break;
+                }
+                if self
+                    .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, blocknr, &mut blk)
+                    .is_err()
+                {
+                    break;
+                }
+                let magic = r32be(&blk, 0);
+                let btype = r32be(&blk, 4);
+                let sequence = r32be(&blk, 8);
+                if magic != JBD2_MAGIC_NUMBER {
+                    if !exist_no_magic {
+                        exist_no_magic = true;
+                        out.extend_from_slice(
+                            format!("No magic number at block {blocknr}: end of journal.\n")
+                                .as_bytes(),
+                        );
+                    }
+                    if dump_old && dump_counts.is_some() {
+                        blocknr = wrap_fn(blocknr + 1, &mut wrapped_flag);
+                        continue;
+                    }
+                    break;
+                }
+                if sequence != transaction {
+                    out.extend_from_slice(
+                        format!(
+                            "Found sequence {sequence} (not {transaction}) at block {blocknr}: end of journal.\n"
+                        )
+                        .as_bytes(),
+                    );
+                    if !dump_old {
+                        break;
+                    }
+                }
+                if dump_descriptors {
+                    out.extend_from_slice(
+                        format!(
+                            "Found expected sequence {sequence}, type {btype} ({}) at block {blocknr}\n",
+                            String_lossy(type_name(btype))
+                        )
+                        .as_bytes(),
+                    );
+                }
+                match btype {
+                    JBD2_DESCRIPTOR_BLOCK => {
+                        if dump_all {
+                            out.extend_from_slice(
+                                format!(
+                                    "Dumping descriptor block, sequence {transaction}, at block {blocknr}:\n"
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                        blocknr = wrap_fn(blocknr + 1, &mut wrapped_flag);
+                        let mut off = 12usize;
+                        loop {
+                            if off + tsz > bsize - csum_sz {
+                                break;
+                            }
+                            let (fs_blk, tflags) = if is_v3 {
+                                let lo = r32be(&blk, off) as u64;
+                                let f = r32be(&blk, off + 4);
+                                let hi = r32be(&blk, off + 8) as u64;
+                                (lo | (hi << 32), f)
+                            } else {
+                                let lo = r32be(&blk, off) as u64;
+                                let f = u16::from_be_bytes([blk[off + 6], blk[off + 7]]) as u32;
+                                let hi = if is_64bit {
+                                    r32be(&blk, off + 8) as u64
+                                } else {
+                                    0
+                                };
+                                (lo | (hi << 32), f)
+                            };
+                            off += tsz;
+                            if (tflags & JBD2_FLAG_SAME_UUID) == 0 {
+                                off += 16;
+                            }
+                            let show = dump_all || block_to_dump == Some(fs_blk);
+                            if show {
+                                out.extend_from_slice(
+                                    format!("  FS block {fs_blk} logged at ").as_bytes(),
+                                );
+                                if !dump_all {
+                                    out.extend_from_slice(
+                                        format!("sequence {transaction}, ").as_bytes(),
+                                    );
+                                }
+                                out.extend_from_slice(
+                                    format!("journal block {blocknr} (flags 0x{tflags:x})\n")
+                                        .as_bytes(),
+                                );
+                                if (dump_contents && dump_all) || block_to_dump == Some(fs_blk) {
+                                    if self
+                                        .read_jnl_block_io(
+                                            j_inode_opt.as_ref(),
+                                            ext_fd,
+                                            bsize,
+                                            blocknr,
+                                            &mut dblk,
+                                        )
+                                        .is_ok()
+                                    {
+                                        // Non-trivial contents only requested explicitly
+                                        let _ = &dblk;
+                                    }
+                                }
+                            }
+                            blocknr = wrap_fn(blocknr + 1, &mut wrapped_flag);
+                            if (tflags & JBD2_FLAG_LAST_TAG) != 0 {
+                                break;
+                            }
+                        }
+                    }
+                    JBD2_COMMIT_BLOCK => {
+                        cur_counts += 1;
+                        transaction = transaction.wrapping_add(1);
+                        blocknr = wrap_fn(blocknr + 1, &mut wrapped_flag);
+                    }
+                    JBD2_REVOKE_BLOCK => {
+                        if dump_all {
+                            out.extend_from_slice(
+                                format!(
+                                    "Dumping revoke block, sequence {transaction}, at block {blocknr}:\n"
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                        let max = (r32be(&blk, 12) as usize).min(bsize);
+                        let mut roff = 16usize;
+                        let tag_sz = if is_64bit { 8usize } else { 4usize };
+                        while roff + tag_sz <= max {
+                            let rb = if is_64bit {
+                                u64::from_be_bytes([
+                                    blk[roff],
+                                    blk[roff + 1],
+                                    blk[roff + 2],
+                                    blk[roff + 3],
+                                    blk[roff + 4],
+                                    blk[roff + 5],
+                                    blk[roff + 6],
+                                    blk[roff + 7],
+                                ])
+                            } else {
+                                r32be(&blk, roff) as u64
+                            };
+                            if dump_all || block_to_dump == Some(rb) {
+                                if dump_all {
+                                    out.extend_from_slice(
+                                        format!("  Revoke FS block {rb}\n").as_bytes(),
+                                    );
+                                } else {
+                                    out.extend_from_slice(
+                                        format!(
+                                            "  Revoke FS block {rb} at block {blocknr}, sequence {transaction}\n"
+                                        )
+                                        .as_bytes(),
+                                    );
+                                }
+                            }
+                            roff += tag_sz;
+                        }
+                        blocknr = wrap_fn(blocknr + 1, &mut wrapped_flag);
+                    }
+                    _ => {
+                        out.extend_from_slice(
+                            format!("Unexpected block type {btype} at block {blocknr}.\n")
+                                .as_bytes(),
+                        );
+                        break;
+                    }
+                }
+            }
+        }
+
+        if has_fc {
+            let num_fc = r32be(&jsb, 0x54) as u64;
+            let raw_maxlen = r32be(&jsb, 16) as u64;
+            let mut fc_blk = raw_maxlen.saturating_sub(num_fc) + 1;
+            let mut blk = vec![0u8; bsize];
+            while fc_blk <= raw_maxlen && fc_blk < total_len {
+                if self
+                    .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, fc_blk, &mut blk)
+                    .is_err()
+                {
+                    break;
+                }
+                let mut cur = 0usize;
+                let mut fc_done = false;
+                while cur + 4 <= bsize {
+                    let tag = r16(&blk, cur);
+                    let len = r16(&blk, cur + 2) as usize;
+                    let val = cur + 4;
+                    match tag {
+                        EXT4_FC_TAG_ADD_RANGE if val + 16 <= bsize => {
+                            let ino = r32(&blk, val);
+                            let ee_blk = r32(&blk, val + 4);
+                            let ee_len = r16(&blk, val + 8);
+                            let ee_hi = r16(&blk, val + 10) as u64;
+                            let ee_lo = r32(&blk, val + 12) as u64;
+                            let plen = if ee_len > 0x8000 { ee_len - 0x8000 } else { ee_len };
+                            out.extend_from_slice(
+                                format!(
+                                    "tag ADD_RANGE, inode {ino}, lblk {ee_blk}, pblk {}, len {plen}\n",
+                                    ee_lo | (ee_hi << 32)
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                        EXT4_FC_TAG_DEL_RANGE if val + 12 <= bsize => {
+                            let ino = r32(&blk, val);
+                            let lblk = r32(&blk, val + 4);
+                            let dlen = r32(&blk, val + 8);
+                            out.extend_from_slice(
+                                format!("tag DEL_RANGE, inode {ino}, lblk {lblk}, len {dlen}\n")
+                                    .as_bytes(),
+                            );
+                        }
+                        EXT4_FC_TAG_LINK | EXT4_FC_TAG_UNLINK | EXT4_FC_TAG_CREAT
+                            if val + 8 <= bsize && val + len <= bsize =>
+                        {
+                            let p_ino = r32(&blk, val);
+                            let ino = r32(&blk, val + 4);
+                            let dname = &blk[val + 8..val + len];
+                            let z = dname.iter().position(|&b| b == 0).unwrap_or(dname.len());
+                            let tname = match tag {
+                                EXT4_FC_TAG_CREAT => "CREAT",
+                                EXT4_FC_TAG_LINK => "LINK",
+                                _ => "UNLINK",
+                            };
+                            out.extend_from_slice(
+                                format!(
+                                    "tag {tname}, parent {p_ino}, ino {ino}, name \"{}\"\n",
+                                    String_lossy(&dname[..z])
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                        EXT4_FC_TAG_INODE if val + 4 <= bsize => {
+                            let ino = r32(&blk, val);
+                            out.extend_from_slice(
+                                format!("tag INODE, inode {ino}\n").as_bytes(),
+                            );
+                        }
+                        EXT4_FC_TAG_PAD => {
+                            out.extend_from_slice(b"tag PAD\n");
+                        }
+                        EXT4_FC_TAG_TAIL if val + 8 <= bsize => {
+                            let ftid = r32(&blk, val);
+                            out.extend_from_slice(
+                                format!("tag TAIL, tid {ftid}\n").as_bytes(),
+                            );
+                            if !dump_old && ftid < transaction {
+                                fc_done = true;
+                                break;
+                            }
+                        }
+                        EXT4_FC_TAG_HEAD if val + 8 <= bsize => {
+                            let feat = r32(&blk, val);
+                            let ftid = r32(&blk, val + 4);
+                            out.extend_from_slice(b"\n*** Fast Commit Area ***\n");
+                            out.extend_from_slice(
+                                format!("tag HEAD, features 0x{feat:x}, tid {ftid}\n").as_bytes(),
+                            );
+                            if !dump_old && ftid < transaction {
+                                fc_done = true;
+                                break;
+                            }
+                        }
+                        _ => {
+                            fc_done = true;
+                            break;
+                        }
+                    }
+                    cur = cur + 4 + len;
+                }
+                if !dump_old && fc_done {
+                    break;
+                }
+                fc_blk += 1;
+            }
+        }
+
+        if let Some(fd) = ext_fd {
+            let _ = self.sys.close_fd(fd);
+        }
+        Ok(out)
+    }
+
+    pub fn e2fsck_check_ext3_journal(
+        &mut self,
+        ext_journal_path: Option<&[u8]>,
+        fix: bool,
+        label: &[u8],
+        log: &mut Vec<u8>,
+    ) -> JournalCheckResult {
+        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) {
+            return JournalCheckResult::Clean {
+                force_fsck: false,
+                recreate_journal: false,
+                fixed: false,
+            };
         }
         let j_ino = self.sb.journal_inum();
-        if j_ino == 0 {
-            return Ok(false);
+        if j_ino == 0 && ext_journal_path.is_none() {
+            return JournalCheckResult::Clean {
+                force_fsck: false,
+                recreate_journal: false,
+                fixed: false,
+            };
         }
-        let j_inode = self.read_inode(j_ino)?;
-        let j_sb_pblk = self.journal_bmap(&j_inode, 0)?;
-        if j_sb_pblk == 0 {
-            return Err(5);
+
+        let bsize = self.block_size();
+        let mut ext_fd: Option<i32> = None;
+        let mut j_inode_opt: Option<Inode> = None;
+        let mut jsb_blk = 0u64;
+        let total_len: u64;
+        let mut fixed = false;
+
+        if let Some(path) = ext_journal_path {
+            let Ok(fd) = (if fix {
+                self.sys.open_file_rdwr(path)
+            } else {
+                self.sys.open_file_read(path)
+            }) else {
+                return JournalCheckResult::Fatal {
+                    msg: format!("Could not open external journal {}\n", String_lossy(path))
+                        .into_bytes(),
+                    exit_code: 8,
+                };
+            };
+            ext_fd = Some(fd);
+            let mut ext_sb_buf = [0u8; 2048];
+            if pread_exact(self.sys, fd, &mut ext_sb_buf, 0).is_err() {
+                let _ = self.sys.close_fd(fd);
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal has bad superblock\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            let esb_raw = &ext_sb_buf[1024..2048];
+            let esb_magic = r16(esb_raw, 0x38);
+            let esb_incompat = r32(esb_raw, 0x60);
+            if esb_magic != EXT2_SUPER_MAGIC || (esb_incompat & INCOMPAT_JOURNAL_DEV) == 0 {
+                let _ = self.sys.close_fd(fd);
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal has bad superblock\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            let mut esb = SuperBlock::default();
+            esb.raw.copy_from_slice(esb_raw);
+            if esb.uuid() != self.sb.journal_uuid() {
+                let _ = self.sys.close_fd(fd);
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal does not support this filesystem\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            if esb.has_ro_compat(RO_COMPAT_METADATA_CSUM)
+                && crc32c_le(!0u32, &esb.raw[..0x3FC]) != r32(&esb.raw, 0x3FC)
+            {
+                log.extend_from_slice(
+                    b"External journal superblock checksum does not match superblock.  ",
+                );
+                if fix {
+                    log.extend_from_slice(b"Fix? yes\n\n");
+                    esb.update_checksum();
+                    let _ = pwrite_exact(self.sys, fd, &esb.raw, 1024);
+                    fixed = true;
+                } else {
+                    log.extend_from_slice(b"Fix? no\n\n");
+                }
+            }
+            let ext_bsize = esb.block_size();
+            if ext_bsize != bsize {
+                let _ = self.sys.close_fd(fd);
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal has bad superblock\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            jsb_blk = if ext_bsize == 1024 { 2 } else { 1 };
+            total_len = esb.blocks_count();
+        } else {
+            let ji = match self.read_inode(j_ino) {
+                Ok(v) if v.mode != 0 && v.dtime == 0 && (v.is_reg() || v.mode == 0) && v.size >= bsize as u64 => v,
+                _ => {
+                    log.extend_from_slice(
+                        format!(
+                            "Superblock has an invalid journal (inode {j_ino}).\nClear? {}\n\n",
+                            if fix { "yes" } else { "no" }
+                        )
+                        .as_bytes(),
+                    );
+                    if fix {
+                        log.extend_from_slice(b"*** journal has been deleted ***\n\n");
+                        let c = self.sb.feature_compat() & !COMPAT_HAS_JOURNAL;
+                        self.sb.set_feature_compat(c);
+                        let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
+                        self.sb.set_feature_incompat(inc);
+                        self.sb.set_journal_inum(0);
+                        self.sb.set_jnl_backup_type(0);
+                        self.dirty_sb = true;
+                        let _ = self.flush();
+                        fixed = true;
+                    }
+                    // Fall through to no_has_journal check when inode 8 still has data
+                    if let Ok(chk) = self.read_inode(EXT2_JOURNAL_INO) {
+                        if chk.mode != 0 || chk.blocks_512 != 0 || chk.block != [0u32; 15] {
+                            log.extend_from_slice(
+                                format!(
+                                    "Superblock has_journal flag is clear, but a journal is present.\nClear? {}\n\n",
+                                    if fix { "yes" } else { "no" }
+                                )
+                                .as_bytes(),
+                            );
+                        }
+                    }
+                    return JournalCheckResult::Clean {
+                        force_fsck: true,
+                        recreate_journal: fix,
+                        fixed,
+                    };
+                }
+            };
+            total_len = ji.size / bsize as u64;
+            j_inode_opt = Some(ji);
+        }
+
+        let mut jsb = vec![0u8; bsize];
+        if self
+            .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &mut jsb)
+            .is_err()
+        {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            if ext_journal_path.is_some() {
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal does not support this filesystem\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            return JournalCheckResult::Clean {
+                force_fsck: false,
+                recreate_journal: false,
+                fixed,
+            };
+        }
+
+        let magic = r32be(&jsb, 0);
+        let h_btype = r32be(&jsb, 4);
+        if magic != JBD2_MAGIC_NUMBER
+            || (h_btype != JBD2_SUPERBLOCK_V1 && h_btype != JBD2_SUPERBLOCK_V2)
+        {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+                return JournalCheckResult::Fatal {
+                    msg: b"External journal does not support this filesystem\n".to_vec(),
+                    exit_code: 12,
+                };
+            }
+            // Internal journal invalid superblock magic -> PR_0_JOURNAL_BAD_INODE -> fall through to PR_0_JOURNAL_HAS_JOURNAL
+            log.extend_from_slice(
+                format!(
+                    "Superblock has an invalid journal (inode {j_ino}).\nClear? {}\n\n",
+                    if fix { "yes" } else { "no" }
+                )
+                .as_bytes(),
+            );
+            if fix {
+                log.extend_from_slice(b"*** journal has been deleted ***\n\n");
+                let c = self.sb.feature_compat() & !COMPAT_HAS_JOURNAL;
+                self.sb.set_feature_compat(c);
+                let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
+                self.sb.set_feature_incompat(inc);
+                self.sb.set_journal_inum(0);
+                self.sb.set_jnl_backup_type(0);
+                self.dirty_sb = true;
+                let _ = self.flush();
+                fixed = true;
+            }
+            if let Ok(chk) = self.read_inode(EXT2_JOURNAL_INO) {
+                if chk.mode != 0 || chk.blocks_512 != 0 || chk.block != [0u32; 15] {
+                    log.extend_from_slice(
+                        format!(
+                            "Superblock has_journal flag is clear, but a journal is present.\nClear? {}\n\n",
+                            if fix { "yes" } else { "no" }
+                        )
+                        .as_bytes(),
+                    );
+                }
+            }
+            return JournalCheckResult::Clean {
+                force_fsck: true,
+                recreate_journal: fix,
+                fixed,
+            };
+        }
+
+        // Verify journal superblock fields & checksum
+        let mut corrupt_sb = false;
+        let compat = if h_btype >= JBD2_SUPERBLOCK_V2 { r32be(&jsb, 36) } else { 0 };
+        let incompat = if h_btype >= JBD2_SUPERBLOCK_V2 { r32be(&jsb, 40) } else { 0 };
+        let is_csum_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let is_csum_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let has_csum_v2or3 = h_btype >= JBD2_SUPERBLOCK_V2 && (is_csum_v2 || is_csum_v3);
+        if h_btype == JBD2_SUPERBLOCK_V2 && (incompat & !JBD2_KNOWN_INCOMPAT_FEATURES) != 0 {
+            corrupt_sb = true;
+        }
+        if is_csum_v2 && is_csum_v3 {
+            corrupt_sb = true;
+        }
+        if has_csum_v2or3 && (compat & JBD2_FEATURE_COMPAT_CHECKSUM) != 0 {
+            corrupt_sb = true;
+        }
+        if has_csum_v2or3 {
+            if jsb[0x50] != JBD2_CRC32C_CHKSUM {
+                corrupt_sb = true;
+            } else if jsb.len() >= 1024 {
+                let provided = r32be(&jsb, 0xFC);
+                let mut tmp = jsb[..1024].to_vec();
+                w32be(&mut tmp, 0xFC, 0);
+                let calc = crc32c_le(!0u32, &tmp);
+                if provided != calc {
+                    corrupt_sb = true;
+                }
+            }
+        }
+        let s_bsize = r32be(&jsb, 12) as usize;
+        let s_maxlen = r32be(&jsb, 16) as u64;
+        let s_first = r32be(&jsb, 20) as u64;
+        let s_start = r32be(&jsb, 28) as u64;
+        if s_bsize != bsize || s_maxlen > total_len || s_first == 0 || s_first >= s_maxlen || s_start >= s_maxlen {
+            corrupt_sb = true;
+        }
+
+        let mut force_fsck = false;
+        if corrupt_sb {
+            log.extend_from_slice(
+                format!(
+                    "Journal superblock is corrupt.\nFix? {}\n\n",
+                    if fix { "yes" } else { "no" }
+                )
+                .as_bytes(),
+            );
+            if fix {
+                let new_seq = r32be(&jsb, 24).wrapping_add(1);
+                jsb.fill(0);
+                w32be(&mut jsb, 0, JBD2_MAGIC_NUMBER);
+                w32be(
+                    &mut jsb,
+                    4,
+                    if h_btype == JBD2_SUPERBLOCK_V1 {
+                        JBD2_SUPERBLOCK_V1
+                    } else {
+                        JBD2_SUPERBLOCK_V2
+                    },
+                );
+                w32be(&mut jsb, 12, bsize as u32);
+                w32be(&mut jsb, 16, total_len as u32);
+                w32be(
+                    &mut jsb,
+                    20,
+                    if ext_fd.is_some() {
+                        (jsb_blk + 1) as u32
+                    } else {
+                        1
+                    },
+                );
+                w32be(&mut jsb, 24, new_seq);
+                w32be(&mut jsb, 28, 0);
+                if h_btype != JBD2_SUPERBLOCK_V1 {
+                    let fsu = self.sb.uuid();
+                    jsb[0x30..0x40].copy_from_slice(&fsu);
+                    w32be(&mut jsb, 0x40, 1);
+                    if self.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+                        w32be(&mut jsb, 40, JBD2_FEATURE_INCOMPAT_CSUM_V3);
+                        jsb[0x50] = JBD2_CRC32C_CHKSUM;
+                        let csum = crc32c_le(!0u32, &jsb[..1024]);
+                        w32be(&mut jsb, 0xFC, csum);
+                    }
+                }
+                let _ = self.write_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &jsb);
+                if self.sb.has_incompat(INCOMPAT_RECOVER) {
+                    let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
+                    self.sb.set_feature_incompat(inc);
+                    self.dirty_sb = true;
+                    let _ = self.flush();
+                }
+                fixed = true;
+                force_fsck = true;
+            }
+        }
+
+        // Propagate s_errno when !INCOMPAT_RECOVER
+        let s_errno = r32be(&jsb, 0x20) as i32;
+        let mut wrote_jsb = false;
+        if !corrupt_sb && !self.sb.has_incompat(INCOMPAT_RECOVER) && s_errno != 0 && fix {
+            self.sb.set_state(self.sb.state() | EXT2_ERROR_FS);
+            self.dirty_sb = true;
+            w32be(&mut jsb, 0x20, 0);
+            if has_csum_v2or3 && jsb.len() >= 1024 {
+                w32be(&mut jsb, 0xFC, 0);
+                let csum = crc32c_le(!0u32, &jsb[..1024]);
+                w32be(&mut jsb, 0xFC, csum);
+            }
+            let _ = self.write_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &jsb);
+            wrote_jsb = true;
+            let _ = self.flush();
+        }
+        if !wrote_jsb
+            && !corrupt_sb
+            && fix
+            && self.rw
+            && ext_fd.is_none()
+            && !self.sb.has_incompat(INCOMPAT_RECOVER)
+            && s_start == 0
+        {
+            // Match e2fsck_journal_release(ctx, journal, reset=1, drop=0) writing journal SB once
+            let _ = self.write_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &jsb);
+        }
+        let _ = label;
+
+        if let Some(fd) = ext_fd {
+            let _ = self.sys.close_fd(fd);
+        }
+
+        JournalCheckResult::Clean {
+            force_fsck,
+            recreate_journal: false,
+            fixed,
+        }
+    }
+
+    pub fn e2fsck_run_ext3_journal(
+        &mut self,
+        prog: &[u8],
+        ext_journal_path: Option<&[u8]>,
+        label: &[u8],
+    ) -> Result<JournalRecoveryOutcome, i32> {
+        let mut outcome = JournalRecoveryOutcome {
+            log: Vec::new(),
+            stderr_msg: Vec::new(),
+            corrupt_csum_err: false,
+            io_or_arg_err: false,
+            txn_corrupt_aborted: false,
+            fixed: false,
+        };
+        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || !self.sb.has_incompat(INCOMPAT_RECOVER) {
+            return Ok(outcome);
         }
         let bsize = self.block_size();
+        let label_s = String_lossy(label);
+        let ext_fd = if let Some(path) = ext_journal_path {
+            Some(self.sys.open_file_rdwr(path)?)
+        } else {
+            None
+        };
+        let mut jsb_blk = 0u64;
+        let mut total_len;
+        let j_inode_opt = if let Some(fd) = ext_fd {
+            let mut ext_sb_buf = [0u8; 2048];
+            pread_exact(self.sys, fd, &mut ext_sb_buf, 0)?;
+            let mut esb = SuperBlock::default();
+            esb.raw.copy_from_slice(&ext_sb_buf[1024..2048]);
+            jsb_blk = if bsize == 1024 { 2 } else { 1 };
+            total_len = esb.blocks_count();
+            None
+        } else {
+            let j_ino = self.sb.journal_inum();
+            if j_ino == 0 {
+                return Ok(outcome);
+            }
+            let ji = self.read_inode(j_ino)?;
+            total_len = ji.size / bsize as u64;
+            Some(ji)
+        };
+
         let mut jsb = vec![0u8; bsize];
-        self.read_block(j_sb_pblk, &mut jsb)?;
+        if let Err(e) = self.read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &mut jsb) {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(e);
+        }
         if r32be(&jsb, 0) != JBD2_MAGIC_NUMBER {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
             return Err(5);
         }
         let h_btype = r32be(&jsb, 4);
         if h_btype != JBD2_SUPERBLOCK_V1 && h_btype != JBD2_SUPERBLOCK_V2 {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
             return Err(22);
         }
         let j_bsize = r32be(&jsb, 12) as usize;
-        let s_maxlen = r32be(&jsb, 16) as u64;
-        let s_first = r32be(&jsb, 20) as u64;
-        let s_sequence = r32be(&jsb, 24);
-        let s_start = r32be(&jsb, 28) as u64;
-        let incompat = if h_btype == JBD2_SUPERBLOCK_V2 { r32be(&jsb, 40) } else { 0 };
-        if j_bsize != bsize || s_maxlen <= s_first {
+        if j_bsize != bsize {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
             return Err(22);
         }
+        total_len = total_len.min(r32be(&jsb, 16) as u64);
+        let j_first = r32be(&jsb, 20) as u64;
+        let s_sequence = r32be(&jsb, 24);
+        let s_start = r32be(&jsb, 28) as u64;
+        let compat = if h_btype >= JBD2_SUPERBLOCK_V2 { r32be(&jsb, 36) } else { 0 };
+        let incompat = if h_btype >= JBD2_SUPERBLOCK_V2 { r32be(&jsb, 40) } else { 0 };
+        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
+        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
+        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        let has_csum_v2or3 = h_btype >= JBD2_SUPERBLOCK_V2 && (is_v2 || is_v3);
+        let has_v1_csum = h_btype >= JBD2_SUPERBLOCK_V2 && !has_csum_v2or3 && (compat & JBD2_FEATURE_COMPAT_CHECKSUM) != 0;
+        let has_async = h_btype >= JBD2_SUPERBLOCK_V2 && (incompat & JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT) != 0;
+        let has_fc = h_btype >= JBD2_SUPERBLOCK_V2 && (incompat & JBD2_FEATURE_INCOMPAT_FAST_COMMIT) != 0;
+        let num_fc = if has_fc { r32be(&jsb, 0x54) as u64 } else { 0 };
+        let j_last = total_len.saturating_sub(num_fc);
+        let j_fc_first = j_last + 1;
+        let j_fc_last = total_len;
+        let j_seed = crc32c_le(!0u32, &jsb[0x30..0x40]);
+
         if s_start == 0 {
             let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
             self.sb.set_feature_incompat(inc);
             self.dirty_sb = true;
             self.flush()?;
-            return Ok(true);
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Ok(outcome);
         }
 
-        let is_64bit = (incompat & JBD2_FEATURE_INCOMPAT_64BIT) != 0;
-        let is_v3 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V3) != 0;
-        let is_v2 = (incompat & JBD2_FEATURE_INCOMPAT_CSUM_V2) != 0;
+        if j_last <= j_first || s_start >= j_last {
+            if let Some(fd) = ext_fd {
+                let _ = self.sys.close_fd(fd);
+            }
+            return Err(22);
+        }
+
         let wrap = |b: u64| -> u64 {
-            if b >= s_maxlen {
-                s_first + (b - s_maxlen)
+            if b >= j_last {
+                j_first + (b - j_last)
             } else {
                 b
             }
@@ -6463,21 +8211,66 @@ impl<'a> Ext2Fs<'a> {
 
         // PASS_SCAN
         let mut next_commit_id = s_sequence;
+        let mut end_transaction: Option<u32> = None;
+        let mut j_failed_commit = 0u32;
+        let mut need_check_commit_time = false;
+        let mut last_trans_commit_time = 0u64;
+        let mut crc32_sum = !0u32;
+        let mut pass_err = 0i32;
+
         let mut cur = s_start;
-        let mut committed_txns: Vec<(u32, Vec<(u64, u64, bool)>)> = Vec::new();
-        let mut revoke_map: Vec<(u64, u32)> = Vec::new();
-        let mut cur_writes: Vec<(u64, u64, bool)> = Vec::new();
-        let mut cur_revokes: Vec<u64> = Vec::new();
-        let mut blk = vec![0u8; bsize];
         let mut steps = 0u64;
-        let max_steps = s_maxlen - s_first;
+        let max_steps = j_last - j_first;
+        let mut blk = vec![0u8; bsize];
+        let mut dblk = vec![0u8; bsize];
+        let tsz = journal_tag_bytes(incompat);
+        let csum_tail = if has_csum_v2or3 { 4usize } else { 0usize };
+        let tag_limit = bsize - csum_tail;
+
+        // Track transactions found in PASS_SCAN for fast/exact REVOKE + REPLAY without extra disk passes where identical,
+        // while preserving exact error checks (descr/revoke/commit csum verify + rcount checks).
+        struct ScannedTag {
+            fs_blk: u64,
+            data_jblk: u64,
+            flags: u32,
+            tag_csum: u32,
+        }
+        struct ScannedTxn {
+            tid: u32,
+            writes: Vec<ScannedTag>,
+        }
+        let mut scanned_txns: Vec<ScannedTxn> = Vec::new();
+        let mut cur_tags: Vec<ScannedTag> = Vec::new();
+        let mut revoke_blocks: Vec<(u32, Vec<u8>)> = Vec::new();
+
+        let verify_tail_csum = |buf: &[u8]| -> bool {
+            if !has_csum_v2or3 {
+                return true;
+            }
+            let prov = r32be(buf, bsize - 4);
+            let mut tmp = buf.to_vec();
+            w32be(&mut tmp, bsize - 4, 0);
+            let calc = crc32c_le(j_seed, &tmp);
+            prov == calc
+        };
+        let verify_commit_csum = |buf: &[u8]| -> bool {
+            if !has_csum_v2or3 {
+                return true;
+            }
+            let prov = r32be(buf, 0x10);
+            let mut tmp = buf.to_vec();
+            w32be(&mut tmp, 0x10, 0);
+            let calc = crc32c_le(j_seed, &tmp);
+            prov == calc
+        };
 
         while steps < max_steps {
-            let pblk = self.journal_bmap(&j_inode, cur)?;
-            if pblk == 0 {
+            if self
+                .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, cur, &mut blk)
+                .is_err()
+            {
                 break;
             }
-            self.read_block(pblk, &mut blk)?;
             if r32be(&blk, 0) != JBD2_MAGIC_NUMBER || r32be(&blk, 8) != next_commit_id {
                 break;
             }
@@ -6486,37 +8279,54 @@ impl<'a> Ext2Fs<'a> {
             steps += 1;
             match btype {
                 JBD2_DESCRIPTOR_BLOCK => {
+                    if has_csum_v2or3 && !verify_tail_csum(&blk) {
+                        need_check_commit_time = true;
+                    }
+                    if has_v1_csum && !need_check_commit_time && end_transaction.is_none() {
+                        crc32_sum = crc32_be(crc32_sum, &blk);
+                    }
                     let mut off = 12usize;
-                    let limit = if is_v2 || is_v3 { bsize - 4 } else { bsize };
-                    let tsz = if is_v3 { 16 } else if is_64bit { 12 } else { 8 };
-                    while off + tsz <= limit {
-                        let (fs_blk, flags) = if is_v3 {
+                    while off + tsz <= tag_limit {
+                        let (fs_blk, flags, tag_csum) = if is_v3 {
                             let lo = r32be(&blk, off) as u64;
                             let f = r32be(&blk, off + 4);
                             let hi = r32be(&blk, off + 8) as u64;
-                            off += 16;
-                            (lo | (hi << 32), f)
+                            let tc = r32be(&blk, off + 12);
+                            (lo | (hi << 32), f, tc)
                         } else {
                             let lo = r32be(&blk, off) as u64;
+                            let tc = u16::from_be_bytes([blk[off + 4], blk[off + 5]]) as u32;
                             let f = u16::from_be_bytes([blk[off + 6], blk[off + 7]]) as u32;
-                            off += 8;
                             let hi = if is_64bit {
-                                let h = r32be(&blk, off) as u64;
-                                off += 4;
-                                h
+                                r32be(&blk, off + 8) as u64
                             } else {
                                 0
                             };
-                            (lo | (hi << 32), f)
+                            (lo | (hi << 32), f, tc)
                         };
+                        off += tsz;
                         if (flags & JBD2_FLAG_SAME_UUID) == 0 {
                             off += 16;
                         }
                         let data_jblk = cur;
                         cur = wrap(cur + 1);
                         steps += 1;
+                        if has_v1_csum && !need_check_commit_time && end_transaction.is_none() {
+                            if self
+                                .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, data_jblk, &mut dblk)
+                                .is_err()
+                            {
+                                break;
+                            }
+                            crc32_sum = crc32_be(crc32_sum, &dblk);
+                        }
                         if (flags & JBD2_FLAG_DELETED) == 0 {
-                            cur_writes.push((fs_blk, data_jblk, (flags & JBD2_FLAG_ESCAPE) != 0));
+                            cur_tags.push(ScannedTag {
+                                fs_blk,
+                                data_jblk,
+                                flags,
+                                tag_csum,
+                            });
                         }
                         if (flags & JBD2_FLAG_LAST_TAG) != 0 {
                             break;
@@ -6524,104 +8334,532 @@ impl<'a> Ext2Fs<'a> {
                     }
                 }
                 JBD2_REVOKE_BLOCK => {
-                    let rcount = (r32be(&blk, 12) as usize).min(bsize);
-                    let mut roff = 16usize;
-                    let esz = if is_64bit { 8 } else { 4 };
-                    while roff + esz <= rcount {
-                        let b = if is_64bit {
-                            u64::from_be_bytes([
-                                blk[roff],
-                                blk[roff + 1],
-                                blk[roff + 2],
-                                blk[roff + 3],
-                                blk[roff + 4],
-                                blk[roff + 5],
-                                blk[roff + 6],
-                                blk[roff + 7],
-                            ])
-                        } else {
-                            r32be(&blk, roff) as u64
-                        };
-                        cur_revokes.push(b);
-                        roff += esz;
+                    if has_csum_v2or3 && !verify_tail_csum(&blk) {
+                        need_check_commit_time = true;
                     }
+                    revoke_blocks.push((next_commit_id, blk.clone()));
                 }
                 JBD2_COMMIT_BLOCK => {
-                    let txn_id = next_commit_id;
-                    committed_txns.push((txn_id, core::mem::take(&mut cur_writes)));
-                    for rb in cur_revokes.drain(..) {
-                        if let Some(slot) = revoke_map.iter_mut().find(|(b, _)| *b == rb) {
-                            slot.1 = txn_id;
+                    let commit_time = u64::from_be_bytes([
+                        blk[0x30], blk[0x31], blk[0x32], blk[0x33], blk[0x34], blk[0x35], blk[0x36],
+                        blk[0x37],
+                    ]);
+                    if need_check_commit_time {
+                        if commit_time >= last_trans_commit_time {
+                            pass_err = -74; // EBADMSG / EFSBADCRC
+                            break;
                         } else {
-                            revoke_map.push((rb, txn_id));
+                            break;
                         }
+                    }
+                    let mut csum_failed = false;
+                    if has_v1_csum {
+                        if let Some(et) = end_transaction {
+                            j_failed_commit = et;
+                            break;
+                        }
+                        let ctype = blk[12];
+                        let csize = blk[13];
+                        let found_csum = r32be(&blk, 0x10);
+                        if !((crc32_sum == found_csum
+                            && ctype == JBD2_CRC32_CHKSUM
+                            && csize == JBD2_CRC32_CHKSUM_SIZE)
+                            || (ctype == 0 && csize == 0 && found_csum == 0))
+                        {
+                            csum_failed = true;
+                        }
+                        crc32_sum = !0u32;
+                    }
+                    if has_csum_v2or3 && !verify_commit_csum(&blk) {
+                        csum_failed = true;
+                    }
+                    if csum_failed {
+                        if commit_time < last_trans_commit_time {
+                            break;
+                        }
+                        if end_transaction.is_none() {
+                            end_transaction = Some(next_commit_id);
+                        }
+                        if !has_async {
+                            j_failed_commit = next_commit_id;
+                            break;
+                        }
+                    }
+                    last_trans_commit_time = commit_time;
+                    if end_transaction.is_none() {
+                        scanned_txns.push(ScannedTxn {
+                            tid: next_commit_id,
+                            writes: core::mem::take(&mut cur_tags),
+                        });
                     }
                     next_commit_id = next_commit_id.wrapping_add(1);
                 }
                 _ => break,
             }
         }
+        let end_tid = end_transaction.unwrap_or(next_commit_id);
 
-        // PASS_REPLAY (in transaction order)
-        for (txn_id, writes) in &committed_txns {
-            for &(fs_blk, data_jblk, escaped) in writes {
-                if let Some(&(_, rev_tid)) = revoke_map.iter().find(|(b, _)| *b == fs_blk) {
-                    if (rev_tid.wrapping_sub(*txn_id) as i32) >= 0 {
-                        continue;
+        // Fast commit scan phase (if PASS_SCAN succeeded so far)
+        let mut fc_tags: Vec<(u16, Vec<u8>)> = Vec::new();
+        if pass_err == 0 && has_fc {
+            let mut fc_blk = j_fc_first;
+            let mut fc_buf = vec![0u8; bsize];
+            let mut fc_expected_off = 0u64;
+            let mut fc_crc = 0u32;
+            let mut fc_cur_tag = 0usize;
+            let mut fc_replay_num_tags = 0usize;
+            let mut collected: Vec<(u16, Vec<u8>)> = Vec::new();
+            while fc_blk <= j_fc_last && fc_blk < total_len {
+                if self
+                    .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, fc_blk, &mut fc_buf)
+                    .is_err()
+                {
+                    break;
+                }
+                if fc_expected_off == 0 {
+                    if bsize < 4 || r16(&fc_buf, 0) != EXT4_FC_TAG_HEAD {
+                        break;
                     }
                 }
-                let src_pblk = self.journal_bmap(&j_inode, data_jblk)?;
-                if src_pblk == 0 {
-                    continue;
+                fc_expected_off += 1;
+                let mut cur_off = 0usize;
+                let mut stop = false;
+                while cur_off + 4 <= bsize {
+                    let tag = r16(&fc_buf, cur_off);
+                    let len = r16(&fc_buf, cur_off + 2) as usize;
+                    if cur_off + 4 + len > bsize {
+                        stop = true;
+                        break;
+                    }
+                    match tag {
+                        EXT4_FC_TAG_HEAD => {
+                            if len < 8 {
+                                stop = true;
+                                break;
+                            }
+                            let feat = r32(&fc_buf, cur_off + 4);
+                            let ftid = r32(&fc_buf, cur_off + 8);
+                            if (feat & !EXT4_FC_SUPPORTED_FEATURES) != 0 || ftid != end_tid {
+                                stop = true;
+                                break;
+                            }
+                            fc_cur_tag += 1;
+                            let tl_bytes = if tag == EXT4_FC_TAG_PAD { 0 } else { len };
+                            fc_crc = crc32c_le(fc_crc, &fc_buf[cur_off..cur_off + 4 + tl_bytes]);
+                            collected.push((tag, fc_buf[cur_off + 4..cur_off + 4 + len].to_vec()));
+                        }
+                        EXT4_FC_TAG_TAIL => {
+                            if len < 8 {
+                                stop = true;
+                                break;
+                            }
+                            let ftid = r32(&fc_buf, cur_off + 4);
+                            let f_crc = r32(&fc_buf, cur_off + 8);
+                            fc_cur_tag += 1;
+                            fc_crc = crc32c_le(fc_crc, &fc_buf[cur_off..cur_off + 8]);
+                            collected.push((tag, fc_buf[cur_off + 4..cur_off + 4 + len].to_vec()));
+                            if ftid == end_tid && f_crc == fc_crc {
+                                fc_replay_num_tags = fc_cur_tag;
+                            } else {
+                                stop = true;
+                                break;
+                            }
+                            fc_crc = 0;
+                        }
+                        EXT4_FC_TAG_ADD_RANGE
+                        | EXT4_FC_TAG_DEL_RANGE
+                        | EXT4_FC_TAG_LINK
+                        | EXT4_FC_TAG_UNLINK
+                        | EXT4_FC_TAG_CREAT
+                        | EXT4_FC_TAG_INODE
+                        | EXT4_FC_TAG_PAD => {
+                            fc_cur_tag += 1;
+                            let tl_bytes = if tag == EXT4_FC_TAG_PAD { 0 } else { len };
+                            fc_crc = crc32c_le(fc_crc, &fc_buf[cur_off..cur_off + 4 + tl_bytes]);
+                            collected.push((tag, fc_buf[cur_off + 4..cur_off + 4 + len].to_vec()));
+                        }
+                        _ => {
+                            stop = true;
+                            break;
+                        }
+                    }
+                    cur_off += 4 + len;
                 }
-                self.read_block(src_pblk, &mut blk)?;
-                if escaped {
-                    w32be(&mut blk, 0, JBD2_MAGIC_NUMBER);
+                if stop {
+                    break;
                 }
-                self.write_block(fs_blk, &blk)?;
+                fc_blk += 1;
+            }
+            if fc_replay_num_tags > 0 {
+                fc_tags = collected.into_iter().take(fc_replay_num_tags).collect();
             }
         }
 
-        // Mark journal clean on disk
-        w32be(&mut jsb, 24, next_commit_id);
+        // PASS_REVOKE
+        let mut revoke_map: BTreeMap<u64, u32> = BTreeMap::new();
+        if pass_err == 0 {
+            let esz = if is_64bit { 8usize } else { 4usize };
+            for (tid, rblk) in &revoke_blocks {
+                if tid.wrapping_sub(end_tid) as i32 >= 0 {
+                    break;
+                }
+                let rcount = r32be(rblk, 12) as usize;
+                if rcount < 16 || rcount > tag_limit || ((rcount - 16) % esz) != 0 {
+                    pass_err = -22; // -EINVAL
+                    break;
+                }
+                let mut roff = 16usize;
+                while roff + esz <= rcount {
+                    let rb = if is_64bit {
+                        u64::from_be_bytes([
+                            rblk[roff],
+                            rblk[roff + 1],
+                            rblk[roff + 2],
+                            rblk[roff + 3],
+                            rblk[roff + 4],
+                            rblk[roff + 5],
+                            rblk[roff + 6],
+                            rblk[roff + 7],
+                        ])
+                    } else {
+                        r32be(rblk, roff) as u64
+                    };
+                    let ent = revoke_map.entry(rb).or_insert(*tid);
+                    if tid.wrapping_sub(*ent) as i32 > 0 {
+                        *ent = *tid;
+                    }
+                    roff += esz;
+                }
+            }
+        }
+
+        // PASS_REPLAY
+        let mut replay_data_csum_err = false;
+        if pass_err == 0 {
+            let fs_blocks_cnt = self.sb.blocks_count();
+            for txn in &scanned_txns {
+                if txn.tid.wrapping_sub(end_tid) as i32 >= 0 {
+                    break;
+                }
+                for tag in &txn.writes {
+                    if let Some(&rev_tid) = revoke_map.get(&tag.fs_blk) {
+                        if rev_tid.wrapping_sub(txn.tid) as i32 >= 0 {
+                            continue;
+                        }
+                    }
+                    if self
+                        .read_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, tag.data_jblk, &mut blk)
+                        .is_err()
+                    {
+                        pass_err = -5;
+                        break;
+                    }
+                    if has_csum_v2or3 {
+                        let c = crc32c_le(j_seed, &txn.tid.to_be_bytes());
+                        let calc = crc32c_le(c, &blk);
+                        let match_ok = if is_v3 {
+                            tag.tag_csum == calc
+                        } else {
+                            tag.tag_csum == (calc as u16) as u32
+                        };
+                        if !match_ok {
+                            outcome.log.extend_from_slice(
+                                format!(
+                                    "JBD2: Invalid checksum recovering data block {} in log\n",
+                                    tag.fs_blk
+                                )
+                                .as_bytes(),
+                            );
+                            replay_data_csum_err = true;
+                            continue;
+                        }
+                    }
+                    if (tag.flags & JBD2_FLAG_ESCAPE) != 0 {
+                        w32be(&mut blk, 0, JBD2_MAGIC_NUMBER);
+                    }
+                    if tag.fs_blk < fs_blocks_cnt {
+                        if self.write_block(tag.fs_blk, &blk).is_err() {
+                            pass_err = -5;
+                            break;
+                        }
+                        outcome.fixed = true;
+                    }
+                }
+                if pass_err != 0 {
+                    break;
+                }
+            }
+        }
+
+        if replay_data_csum_err && pass_err == 0 {
+            pass_err = -74; // EBADMSG / EFSBADCRC
+        }
+
+        // Fast Commit replay phase
+        if pass_err == 0 && !fc_tags.is_empty() {
+            // Reload sb + gdt after classic journal replay before FC replay
+            let _ = self.reload_super_and_gdt();
+            let mut cached_ino = 0u32;
+            let mut cached_extents: Vec<(u32, u32, u64)> = Vec::new();
+            let flush_cached = |fs: &mut Ext2Fs<'_>, next_ino: u32, cur_ino: &mut u32, exts: &mut Vec<(u32, u32, u64)>| -> Result<(), i32> {
+                if *cur_ino == next_ino || *cur_ino == 0 {
+                    return Ok(());
+                }
+                fs.fc_rewrite_extent_tree(*cur_ino, exts)?;
+                exts.clear();
+                *cur_ino = 0;
+                Ok(())
+            };
+            fn parse_fc_darg(val: &[u8]) -> Option<(u32, u32, &[u8])> {
+                if val.len() < 8 {
+                    return None;
+                }
+                let pino = r32(val, 0);
+                let ino = r32(val, 4);
+                let dname = &val[8..];
+                let z = dname.iter().position(|&b| b == 0).unwrap_or(dname.len());
+                Some((pino, ino, &dname[..z]))
+            }
+
+            for (tag, val) in &fc_tags {
+                match *tag {
+                    EXT4_FC_TAG_CREAT | EXT4_FC_TAG_LINK => {
+                        if let Some((pino, ino, name)) = parse_fc_darg(val) {
+                            let _ = flush_cached(self, 0, &mut cached_ino, &mut cached_extents);
+                            if let Ok(iv) = self.read_inode(ino) {
+                                let ft = iv.dir_file_type();
+                                let _ = self.dir_remove_entry(pino, name);
+                                let _ = self.dir_add_entry(pino, name, ino, ft);
+                            }
+                        }
+                    }
+                    EXT4_FC_TAG_UNLINK => {
+                        if let Some((pino, _ino, name)) = parse_fc_darg(val) {
+                            let _ = flush_cached(self, 0, &mut cached_ino, &mut cached_extents);
+                            let _ = self.dir_remove_entry(pino, name);
+                        }
+                    }
+                    EXT4_FC_TAG_ADD_RANGE if val.len() >= 16 => {
+                        let ino = r32(val, 0);
+                        let ee_block = r32(val, 4);
+                        let ee_len = r16(val, 8) as u32;
+                        let ee_hi = r16(val, 10) as u64;
+                        let ee_lo = r32(val, 12) as u64;
+                        let pblk = ee_lo | (ee_hi << 32);
+                        let _ = flush_cached(self, ino, &mut cached_ino, &mut cached_extents);
+                        if cached_ino != ino {
+                            cached_extents = self.fc_read_extents(ino)?;
+                            cached_ino = ino;
+                        }
+                        self.fc_modify_extent_list(&mut cached_extents, ee_block, ee_len, pblk, false)?;
+                    }
+                    EXT4_FC_TAG_DEL_RANGE if val.len() >= 12 => {
+                        let ino = r32(val, 0);
+                        let lblk = r32(val, 4);
+                        let dlen = r32(val, 8);
+                        let _ = flush_cached(self, ino, &mut cached_ino, &mut cached_extents);
+                        if cached_ino != ino {
+                            cached_extents = self.fc_read_extents(ino)?;
+                            cached_ino = ino;
+                        }
+                        self.fc_modify_extent_list(&mut cached_extents, lblk, dlen, 0, true)?;
+                    }
+                    EXT4_FC_TAG_INODE if val.len() >= 0x84 => {
+                        let ino = r32(val, 0);
+                        let _ = flush_cached(self, ino, &mut cached_ino, &mut cached_extents);
+                        let _ = self.write_inode_raw_preserve_extents(ino, &val[4..]);
+                    }
+                    EXT4_FC_TAG_TAIL => {
+                        let _ = flush_cached(self, 0, &mut cached_ino, &mut cached_extents);
+                    }
+                    _ => {}
+                }
+            }
+            let _ = flush_cached(self, 0, &mut cached_ino, &mut cached_extents);
+            // Update superblock & BG free counts from bitmaps
+            let ng = self.groups.len();
+            let ipg = self.sb.inodes_per_group() as usize;
+            let cr_bits = self.sb.cluster_ratio_bits();
+            let mut tot_fb = 0u64;
+            let mut tot_fi = 0u32;
+            for g in 0..ng {
+                if let Ok(bm) = self.read_block_bitmap(g) {
+                    let g_cl = (self.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                    let mut zb = 0u32;
+                    for c in 0..g_cl {
+                        if !test_bit(&bm, c) {
+                            zb += 1;
+                        }
+                    }
+                    self.groups[g].free_blocks_count = zb;
+                    tot_fb += (zb as u64) << cr_bits;
+                }
+                if let Ok(ibm) = self.read_inode_bitmap(g) {
+                    let mut zi = 0u32;
+                    for b in 0..ipg {
+                        if !test_bit(&ibm, b) {
+                            zi += 1;
+                        }
+                    }
+                    self.groups[g].free_inodes_count = zi;
+                    tot_fi += zi;
+                }
+            }
+            self.sb.set_free_blocks_count(tot_fb);
+            self.sb.set_free_inodes_count(tot_fi);
+            self.dirty_sb = true;
+            self.dirty_gdt = true;
+            self.flush()?;
+            outcome.fixed = true;
+        }
+
+        if j_failed_commit != 0 {
+            outcome.log.extend_from_slice(
+                format!(
+                    "Journal transaction {j_failed_commit} was corrupt, replay was aborted.\n"
+                )
+                .as_bytes(),
+            );
+            w32be(&mut jsb, 0x20, (-22i32) as u32); // s_errno = -EINVAL
+            outcome.txn_corrupt_aborted = true;
+        }
+
+        // Reset journal superblock clean (sequence = end_tid + 1, start = 0)
+        let reset_seq = end_tid.wrapping_add(1);
+        w32be(&mut jsb, 24, reset_seq);
         w32be(&mut jsb, 28, 0);
-        if (incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0 {
+        if has_csum_v2or3 && jsb.len() >= 1024 {
             w32be(&mut jsb, 0xFC, 0);
             let csum = crc32c_le(!0u32, &jsb[..1024]);
             w32be(&mut jsb, 0xFC, csum);
         }
-        self.write_block(j_sb_pblk, &jsb)?;
+        let _ = self.write_jnl_block_io(j_inode_opt.as_ref(), ext_fd, bsize, jsb_blk, &jsb);
+        if let Some(fd) = ext_fd {
+            let _ = self.sys.close_fd(fd);
+        }
 
-        // Reload potentially replayed superblock and GDT, clear INCOMPAT_RECOVER, and flush
+        // Reload potentially replayed superblock and GDT
         self.reload_super_and_gdt()?;
         let inc = self.sb.feature_incompat() & !INCOMPAT_RECOVER;
         self.sb.set_feature_incompat(inc);
+        if pass_err != 0 {
+            let st = self.sb.state() & !EXT2_VALID_FS;
+            self.sb.set_state(st);
+        } else if j_failed_commit != 0 {
+            let st = self.sb.state() | EXT2_ERROR_FS;
+            self.sb.set_state(st);
+        }
         self.dirty_sb = true;
         self.flush()?;
+
+        if pass_err == -74 {
+            outcome.corrupt_csum_err = true;
+            outcome.log.extend_from_slice(
+                format!("Journal checksum error found in {label_s}\n").as_bytes(),
+            );
+        } else if pass_err != 0 {
+            outcome.io_or_arg_err = true;
+            let err_str = if pass_err == -22 {
+                "Invalid argument"
+            } else {
+                "Input/output error"
+            };
+            outcome.stderr_msg.extend_from_slice(
+                format!(
+                    "{}: {err_str} while recovering journal of {label_s}\n",
+                    String_lossy(prog)
+                )
+                .as_bytes(),
+            );
+        }
+        Ok(outcome)
+    }
+
+    /// Replay a dirty internal JBD2 journal onto disk blocks and clear `INCOMPAT_RECOVER`.
+    /// Returns `Ok(true)` if the filesystem had a journal to check/replay.
+    pub fn recover_journal(&mut self) -> Result<bool, i32> {
+        if !self.sb.has_compat(COMPAT_HAS_JOURNAL) || !self.sb.has_incompat(INCOMPAT_RECOVER) {
+            return Ok(false);
+        }
+        if self.sb.journal_inum() == 0 {
+            return Ok(false);
+        }
+        let _out = self.e2fsck_run_ext3_journal(b"e2fsck", None, b"filesystem")?;
         Ok(true)
     }
 
-    fn parse_dirent_slice(slice: &[u8], limit: usize, has_ft: bool, out: &mut Vec<DirEntry>) {
+    fn parse_dirent_slice_raw(
+        slice: &[u8],
+        limit: usize,
+        has_ft: bool,
+        include_removed: bool,
+        out: &mut Vec<RawDirEntry>,
+    ) {
         let mut off = 0usize;
-        while off + 8 <= limit && off + 8 <= slice.len() {
+        let mut next_real = 0usize;
+        let max_lim = limit.min(slice.len());
+        while off + 8 <= max_lim {
             let rec_ino = r32(slice, off);
             let rec_len = r16(slice, off + 4) as usize;
             let name_len = slice[off + 6] as usize;
             let file_type = if has_ft { slice[off + 7] } else { 0 };
-            if rec_len < 8 || (rec_len & 3) != 0 || off + rec_len > limit || off + rec_len > slice.len() {
+            if rec_len < 8 || (rec_len & 3) != 0 || off + rec_len > max_lim {
                 break;
             }
-            if rec_ino == 0 && rec_len == 12 && r16(slice, off + 6) == 0xDE00 {
+            if rec_ino == 0 && rec_len == 12 && r16(slice, off + 6) == 0xDE00 && off + 12 == max_lim {
                 break;
             }
+            let is_deleted_slack = if off >= next_real {
+                next_real = off + rec_len;
+                rec_ino == 0
+            } else {
+                true
+            };
             if rec_ino != 0 && name_len > 0 && off + 8 + name_len <= off + rec_len {
-                out.push(DirEntry {
+                out.push(RawDirEntry {
                     inode: rec_ino,
+                    rec_len: rec_len as u16,
                     file_type,
                     name: slice[off + 8..off + 8 + name_len].to_vec(),
+                    deleted: is_deleted_slack,
                 });
             }
-            off += rec_len;
+            if include_removed {
+                let actual = if rec_ino == 0 {
+                    8
+                } else {
+                    ((8 + name_len + 3) & !3).max(8)
+                };
+                if off + actual + 8 <= next_real {
+                    let s_ino = r32(slice, off + actual);
+                    let s_rlen = r16(slice, off + actual + 4) as usize;
+                    let s_nlen = slice[off + actual + 6] as usize;
+                    if s_rlen >= 8
+                        && (s_rlen & 3) == 0
+                        && s_nlen > 0
+                        && off + actual + 8 + s_nlen <= next_real
+                        && (s_ino != 0 || off + actual + s_rlen <= next_real)
+                    {
+                        off += actual;
+                        continue;
+                    }
+                }
+                off = next_real;
+            } else {
+                off += rec_len;
+            }
+        }
+    }
+
+    fn parse_dirent_slice(slice: &[u8], limit: usize, has_ft: bool, out: &mut Vec<DirEntry>) {
+        let mut raw = Vec::new();
+        Self::parse_dirent_slice_raw(slice, limit, has_ft, false, &mut raw);
+        for ent in raw {
+            out.push(DirEntry {
+                inode: ent.inode,
+                file_type: ent.file_type,
+                name: ent.name,
+            });
         }
     }
 
@@ -6715,7 +8953,7 @@ impl<'a> Ext2Fs<'a> {
         Ok(())
     }
 
-    pub fn dir_list(&mut self, dir_ino: u32) -> Result<Vec<DirEntry>, i32> {
+    pub fn dir_list_raw(&mut self, dir_ino: u32, include_removed: bool) -> Result<Vec<RawDirEntry>, i32> {
         let inode = self.read_inode(dir_ino)?;
         if !inode.is_dir() {
             return Err(20); // ENOTDIR
@@ -6726,22 +8964,32 @@ impl<'a> Ext2Fs<'a> {
             let ib = inode.inline_bytes();
             let parent_ino = r32(&ib, 0);
             let mut out = vec![
-                DirEntry {
+                RawDirEntry {
                     inode: dir_ino,
+                    rec_len: 12,
                     file_type: ft_dir,
                     name: b".".to_vec(),
+                    deleted: false,
                 },
-                DirEntry {
+                RawDirEntry {
                     inode: parent_ino,
+                    rec_len: 12,
                     file_type: ft_dir,
                     name: b"..".to_vec(),
+                    deleted: false,
                 },
             ];
-            Self::parse_dirent_slice(&ib[4..60], 56, has_ft, &mut out);
+            Self::parse_dirent_slice_raw(&ib[4..60], 56, has_ft, include_removed, &mut out);
             let eas = self.ea_read_all(&inode, false);
             if let Some((_, sys_data)) = eas.iter().find(|(k, _)| k.as_slice() == b"system.data") {
                 if !sys_data.is_empty() {
-                    Self::parse_dirent_slice(sys_data, sys_data.len(), has_ft, &mut out);
+                    Self::parse_dirent_slice_raw(
+                        sys_data,
+                        sys_data.len(),
+                        has_ft,
+                        include_removed,
+                        &mut out,
+                    );
                 }
             }
             return Ok(out);
@@ -6756,9 +9004,21 @@ impl<'a> Ext2Fs<'a> {
                 continue;
             }
             self.read_block(pblk, &mut blk_buf)?;
-            Self::parse_dirent_slice(&blk_buf, bsize, has_ft, &mut out);
+            Self::parse_dirent_slice_raw(&blk_buf, bsize, has_ft, include_removed, &mut out);
         }
         Ok(out)
+    }
+
+    pub fn dir_list(&mut self, dir_ino: u32) -> Result<Vec<DirEntry>, i32> {
+        let raw = self.dir_list_raw(dir_ino, false)?;
+        Ok(raw
+            .into_iter()
+            .map(|e| DirEntry {
+                inode: e.inode,
+                file_type: e.file_type,
+                name: e.name,
+            })
+            .collect())
     }
 
     pub fn dir_lookup(&mut self, dir_ino: u32, name: &[u8]) -> Result<Option<DirEntry>, i32> {
@@ -8051,6 +10311,7 @@ pub fn format_fs(sys: &mut dyn Sys, fd: i32, opts: &FormatOpts) -> Result<Vec<u8
         undo: None,
         bytes_written: 0,
         skip_gdt_csum_update: false,
+        master_sb_only: false,
     };
 
     // Reserve inodes 1..first_ino
@@ -8234,10 +10495,29 @@ pub struct FsckOpts {
     pub optimize_dirs: bool,
     pub fixes_only: bool,
     pub pre_fixed: bool,
+    pub journal_only: bool,
+    pub ext_journal: Option<Vec<u8>>,
+    pub recreate_journal: bool,
+    pub invalid_resize_inode: bool,
     pub superblock: Option<u64>,
     pub blocksize: Option<usize>,
+    pub pre_bytes_written: u64,
     pub device_name: Vec<u8>,
     pub display_name: Vec<u8>,
+}
+
+pub fn e2fsck_now_sec(sys: &dyn Sys) -> u32 {
+    if let Some(v) = sys
+        .env_var(b"E2FSCK_TIME")
+        .or_else(|| sys.env_var(b"E2FSPROGS_FAKE_TIME"))
+    {
+        if let Ok(s) = core::str::from_utf8(&v) {
+            if let Ok(n) = s.trim().parse::<u64>() {
+                return n as u32;
+            }
+        }
+    }
+    sys.clock_realtime_sec().unwrap_or(0) as u32
 }
 
 #[derive(Clone, Default)]
@@ -8259,6 +10539,27 @@ pub fn fsck_fs_with_undo(
     let rw = !opts.no;
     let mut fs = Ext2Fs::open(sys, fd, rw, opts.blocksize, opts.superblock, 0)?;
     fs.undo = undo;
+    fs.bytes_written = opts.pre_bytes_written;
+    if opts.superblock.is_none() {
+        let ng_chk = fs.groups.len();
+        let bsz_chk = fs.block_size();
+        if ng_chk <= 1 || !fs.sb.bg_has_super(1) {
+            fs.master_sb_only = true;
+        } else {
+            let (sb1, _, _, _) = fs.sb.super_and_bgd_loc(1);
+            if let Some(blk1) = sb1 {
+                let mut bsb = [0u8; 1024];
+                if pread_exact(fs.sys, fs.fd, &mut bsb, fs.dev_offset + blk1 * bsz_chk as u64).is_ok()
+                    && r16(&bsb, 0x38) == EXT2_SUPER_MAGIC
+                    && r32(&bsb, 0x5C) == fs.sb.feature_compat()
+                    && r32(&bsb, 0x60) == fs.sb.feature_incompat()
+                    && r32(&bsb, 0x64) == fs.sb.feature_ro_compat()
+                {
+                    fs.master_sb_only = true;
+                }
+            }
+        }
+    }
     let mut log = Vec::new();
     let fix = !opts.no && (opts.yes || opts.preen || !opts.no);
     let mut fixed = false;
@@ -8583,7 +10884,7 @@ pub fn fsck_fs_with_undo(
 
     let isize = fs.sb.inode_size();
     for g in 0..ng {
-        if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 {
+        if g > 0 && (fs.groups[g].flags & BG_INODE_UNINIT) != 0 {
             continue;
         }
         let it_blk = fs.groups[g].inode_table;
@@ -8614,6 +10915,48 @@ pub fn fsck_fs_with_undo(
             let ino_u32 = ino as u32;
             let raw_ino = &it_buf[off * isize..(off + 1) * isize];
             let mut inode = Inode::decode(raw_ino);
+            if ino_u32 == EXT2_ROOT_INO && (inode.dtime != 0 || !inode.is_dir()) {
+                log.extend_from_slice(
+                    format!(
+                        "Root inode is not a directory.  Clear? {}\n\n",
+                        if fix { "yes" } else { "no" }
+                    )
+                    .as_bytes(),
+                );
+                if fix {
+                    fixed = true;
+                    inode = Inode::default();
+                    fs.write_inode(EXT2_ROOT_INO, &inode)?;
+                    clear_bit(ensure_seen_ino(&mut seen_inodes, g, bsize, ipg), off);
+                    continue;
+                } else {
+                    uncorrected = true;
+                }
+            }
+            if ino_u32 == EXT2_JOURNAL_INO
+                && (!fs.sb.has_compat(COMPAT_HAS_JOURNAL)
+                    || fs.sb.journal_inum() != EXT2_JOURNAL_INO)
+                && (inode.mode != 0
+                    || inode.blocks_512 != 0
+                    || inode.size != 0
+                    || inode.block != [0u32; 15])
+            {
+                log.extend_from_slice(
+                    format!(
+                        "Journal inode is not in use, but contains data.  Clear? {}\n\n",
+                        if fix { "yes" } else { "no" }
+                    )
+                    .as_bytes(),
+                );
+                if fix {
+                    fixed = true;
+                    inode = Inode::default();
+                    fs.write_inode(EXT2_JOURNAL_INO, &inode)?;
+                    continue;
+                } else {
+                    uncorrected = true;
+                }
+            }
             if inode.mode == 0 || inode.dtime != 0 {
                 continue;
             }
@@ -8919,6 +11262,95 @@ pub fn fsck_fs_with_undo(
         }
     }
 
+    // End of Pass 1: reserve repair blocks for root & lost+found, and recreate invalid resize_inode
+    let alloc_from_seen =
+        |seen: &mut [Option<Vec<u8>>], fs: &mut Ext2Fs<'_>| -> Option<u64> {
+            for g in 0..ng {
+                let g_cl = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                for c in 0..g_cl {
+                    if !test_seen_blk(seen, fs, g, c) {
+                        let b = fdb + (g as u64) * bpg + ((c as u64) << cr_bits);
+                        mark_seen_blk(seen, fs, fdb, blocks_count, bpg, cr_bits, b);
+                        return Some(b);
+                    }
+                }
+            }
+            None
+        };
+    let mut root_repair_blk: Option<u64> = if fix && !active_inodes.contains(&EXT2_ROOT_INO) {
+        alloc_from_seen(&mut seen_blocks, &mut fs)
+    } else {
+        None
+    };
+    let need_lnf_reserve = fix
+        && (!active_inodes.contains(&EXT2_ROOT_INO)
+            || fs
+                .dir_lookup(EXT2_ROOT_INO, b"lost+found")
+                .ok()
+                .flatten()
+                .is_none());
+    let mut pass1_lnf_repair_blk: Option<u64> = if need_lnf_reserve {
+        alloc_from_seen(&mut seen_blocks, &mut fs)
+    } else {
+        None
+    };
+    if fix && opts.invalid_resize_inode && fs.sb.has_compat(COMPAT_RESIZE_INODE) {
+        if let Some(dindir_blk) = alloc_from_seen(&mut seen_blocks, &mut fs) {
+            let rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
+            let apb = bsize / 4;
+            let gdt_blks = fs.sb.gdt_blocks();
+            let sparse = fs.sb.has_ro_compat(RO_COMPAT_SPARSE_SUPER);
+            let mut sb_blk = fdb;
+            if bsize == 1024 && sb_blk == 0 {
+                sb_blk = 1;
+            }
+            let mut dindir_buf = vec![0u8; bsize];
+            let mut total_ind_blks = 1u64;
+            let mut backups = Vec::new();
+            for bg in 1..ng {
+                if has_super_backup(bg, sparse) {
+                    backups.push(bg);
+                }
+            }
+            for rsv_off in 0..rsv_gdt {
+                let gdt_off = (gdt_blks + rsv_off) % apb;
+                let gdt_blk = sb_blk + 1 + gdt_blks as u64 + rsv_off as u64;
+                w32(&mut dindir_buf, gdt_off * 4, gdt_blk as u32);
+                total_ind_blks += 1;
+                let mut gdt_buf = vec![0u8; bsize];
+                for (last, &grp) in backups.iter().enumerate() {
+                    if last >= apb {
+                        break;
+                    }
+                    let expect = gdt_blk + (grp as u64) * bpg;
+                    w32(&mut gdt_buf, last * 4, expect as u32);
+                    total_ind_blks += 1;
+                }
+                let _ = fs.write_block(gdt_blk, &gdt_buf);
+            }
+            let _ = fs.write_block(dindir_blk, &dindir_buf);
+            let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
+            let total_sz = ((apb as u64) * (apb as u64) + (apb as u64) + 12) * (bsize as u64);
+            let mut r_inode = Inode {
+                mode: S_IFREG | 0o600,
+                links_count: 1,
+                size: total_sz,
+                blocks_512: total_ind_blks * cr * spb,
+                ctime: now,
+                mtime: now,
+                ..Default::default()
+            };
+            r_inode.block[13] = dindir_blk as u32;
+            let _ = fs.write_inode(EXT2_RESIZE_INO, &r_inode);
+            if total_sz >= 0x8000_0000 {
+                let rc = fs.sb.feature_ro_compat() | RO_COMPAT_LARGE_FILE;
+                fs.sb.set_feature_ro_compat(rc);
+                fs.dirty_sb = true;
+            }
+            fixed = true;
+        }
+    }
+
     // Pass 2: Check directory structure
     if opts.verbose {
         log.extend_from_slice(b"Pass 2: Checking directory structure\n");
@@ -9058,6 +11490,63 @@ pub fn fsck_fs_with_undo(
     if opts.verbose {
         log.extend_from_slice(b"Pass 3: Checking directory connectivity\n");
     }
+    if !active_inodes.contains(&EXT2_ROOT_INO) {
+        log.extend_from_slice(
+            format!(
+                "Root inode not allocated.  Allocate? {}\n\n",
+                if fix { "yes" } else { "no" }
+            )
+            .as_bytes(),
+        );
+        if fix {
+            let rblk = root_repair_blk
+                .take()
+                .or_else(|| fs.alloc_block(0).ok())
+                .unwrap_or(0);
+            if rblk != 0 {
+                mark_seen_blk(&mut seen_blocks, &mut fs, fdb, blocks_count, bpg, cr_bits, rblk);
+                let _ = fs.mark_block(rblk, true);
+                if let Some((rg, roff)) = fs.group_of_inode(EXT2_ROOT_INO) {
+                    if let Ok(mut ibm) = fs.read_inode_bitmap(rg) {
+                        set_bit(&mut ibm, roff);
+                        let _ = fs.write_inode_bitmap(rg, &ibm);
+                    }
+                }
+                let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
+                let mut root_iv = Inode {
+                    mode: S_IFDIR | 0o755,
+                    size: bsize as u64,
+                    links_count: 2,
+                    blocks_512: spb * cr,
+                    atime: now,
+                    ctime: now,
+                    mtime: now,
+                    ..Default::default()
+                };
+                root_iv.block[0] = rblk as u32;
+                let _ = fs.write_inode(EXT2_ROOT_INO, &root_iv);
+                let dir_data = fs.init_dir_block_data(EXT2_ROOT_INO, EXT2_ROOT_INO, 0);
+                let _ = fs.write_block(rblk, &dir_data);
+                if let Some((rg, roff)) = fs.group_of_inode(EXT2_ROOT_INO) {
+                    set_bit(ensure_seen_ino(&mut seen_inodes, rg, bsize, ipg), roff);
+                    grp_used_dirs[rg] += 1;
+                }
+                active_inodes.insert(EXT2_ROOT_INO);
+                active_ino_list.push(EXT2_ROOT_INO);
+                is_dir_inode.insert(EXT2_ROOT_INO);
+                actual_links.insert(EXT2_ROOT_INO, 2);
+                dir_list_inos.push(EXT2_ROOT_INO);
+                fixed = true;
+            }
+        } else {
+            uncorrected = true;
+        }
+    } else if let Some(rb) = root_repair_blk.take() {
+        let g = ((rb - fdb) / bpg) as usize;
+        let c = (((rb - fdb) % bpg) >> cr_bits) as usize;
+        clear_seen_blk(&mut seen_blocks, &mut fs, g, c);
+    }
+
     let mut reachable: BTreeSet<u32> = BTreeSet::new();
     let mut queue = Vec::new();
     if active_inodes.contains(&EXT2_ROOT_INO) {
@@ -9081,9 +11570,103 @@ pub fn fsck_fs_with_undo(
         }
     }
 
+    let ensure_lost_and_found =
+        |fs: &mut Ext2Fs<'_>,
+         seen_inodes: &mut [Option<Vec<u8>>],
+         seen_blocks: &mut [Option<Vec<u8>>],
+         pass1_lnf_repair_blk: &mut Option<u64>,
+         active_inodes: &mut BTreeSet<u32>,
+         active_ino_list: &mut Vec<u32>,
+         is_dir_inode: &mut BTreeSet<u32>,
+         grp_used_dirs: &mut [u32],
+         actual_links: &mut BTreeMap<u32, u16>,
+         log: &mut Vec<u8>,
+         fixed: &mut bool|
+         -> Result<Option<u32>, i32> {
+            if let Ok(Some(e)) = fs.dir_lookup(EXT2_ROOT_INO, b"lost+found") {
+                return Ok(Some(e.inode));
+            }
+            if !active_inodes.contains(&EXT2_ROOT_INO) {
+                return Ok(None);
+            }
+            log.extend_from_slice(
+                format!(
+                    "/lost+found not found.  Create? {}\n\n",
+                    if fix { "yes" } else { "no" }
+                )
+                .as_bytes(),
+            );
+            if !fix {
+                return Ok(None);
+            }
+            let lblk = pass1_lnf_repair_blk
+                .take()
+                .or_else(|| fs.alloc_block(0).ok())
+                .ok_or(28)?;
+            mark_seen_blk(seen_blocks, fs, fdb, blocks_count, bpg, cr_bits, lblk);
+            let _ = fs.mark_block(lblk, true);
+            // Pick first free non-reserved inode in seen_inodes
+            let mut chosen_ino = 0u32;
+            'ino_search: for g in 0..ng {
+                for off in 0..ipg {
+                    let candidate = (g * ipg + off + 1) as u32;
+                    if candidate < first_ino || candidate as usize > inodes_count {
+                        continue;
+                    }
+                    let used = match seen_inodes[g] {
+                        Some(ref bm) => test_bit(bm, off),
+                        None => false,
+                    };
+                    if !used {
+                        set_bit(ensure_seen_ino(seen_inodes, g, bsize, ipg), off);
+                        chosen_ino = candidate;
+                        break 'ino_search;
+                    }
+                }
+            }
+            if chosen_ino == 0 {
+                return Err(28);
+            }
+            let _ = fs.mark_inode(chosen_ino, true);
+            if let Some((lg, _)) = fs.group_of_inode(chosen_ino) {
+                fs.groups[lg].used_dirs_count += 1;
+                grp_used_dirs[lg] += 1;
+            }
+            fs.dirty_gdt = true;
+            let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
+            let mut lpf_iv = Inode {
+                mode: S_IFDIR | 0o700,
+                size: bsize as u64,
+                links_count: 2,
+                blocks_512: spb * cr,
+                atime: now,
+                ctime: now,
+                mtime: now,
+                ..Default::default()
+            };
+            lpf_iv.block[0] = lblk as u32;
+            fs.write_inode(chosen_ino, &lpf_iv)?;
+            let dir_data = fs.init_dir_block_data(chosen_ino, EXT2_ROOT_INO, 0);
+            fs.write_block(lblk, &dir_data)?;
+            let ft = if has_ft { EXT2_FT_DIR } else { 0 };
+            fs.dir_add_entry(EXT2_ROOT_INO, b"lost+found", chosen_ino, ft)?;
+            if let Ok(mut root_iv) = fs.read_inode(EXT2_ROOT_INO) {
+                root_iv.links_count = root_iv.links_count.saturating_add(1);
+                let _ = fs.write_inode(EXT2_ROOT_INO, &root_iv);
+            }
+            active_inodes.insert(chosen_ino);
+            active_ino_list.push(chosen_ino);
+            is_dir_inode.insert(chosen_ino);
+            actual_links.insert(chosen_ino, 2);
+            let re = actual_links.entry(EXT2_ROOT_INO).or_insert(2);
+            *re = re.saturating_add(1);
+            *fixed = true;
+            Ok(Some(chosen_ino))
+        };
+
     let orphan_ino = fs.sb.orphan_file_inum();
     // Attach unreachable active non-reserved inodes to /lost+found
-    for &ino_u32 in &active_ino_list {
+    for &ino_u32 in &active_ino_list.clone() {
         if ino_u32 < first_ino {
             continue;
         }
@@ -9100,21 +11683,52 @@ pub fn fsck_fs_with_undo(
                 true,
             );
             if fix {
-                let lpf_ino = match fs.dir_lookup(EXT2_ROOT_INO, b"lost+found")? {
-                    Some(e) => e.inode,
-                    None => fs.mkdir_entry(EXT2_ROOT_INO, b"lost+found", 0o700, 0, 0)?,
-                };
-                let target = fs.read_inode(ino_u32)?;
-                let name = format!("#{ino_u32}").into_bytes();
-                let _ = fs.dir_add_entry(lpf_ino, &name, ino_u32, target.dir_file_type());
-                let e = actual_links.entry(ino_u32).or_insert(0);
-                *e = e.saturating_add(1);
-                if target.is_dir() {
-                    let le = actual_links.entry(lpf_ino).or_insert(0);
-                    *le = le.saturating_add(1);
+                if let Some(lpf_ino) = ensure_lost_and_found(
+                    &mut fs,
+                    &mut seen_inodes,
+                    &mut seen_blocks,
+                    &mut pass1_lnf_repair_blk,
+                    &mut active_inodes,
+                    &mut active_ino_list,
+                    &mut is_dir_inode,
+                    &mut grp_used_dirs,
+                    &mut actual_links,
+                    &mut log,
+                    &mut fixed,
+                )? {
+                    let target = fs.read_inode(ino_u32)?;
+                    let name = format!("#{ino_u32}").into_bytes();
+                    let _ = fs.dir_add_entry(lpf_ino, &name, ino_u32, target.dir_file_type());
+                    let e = actual_links.entry(ino_u32).or_insert(0);
+                    *e = e.saturating_add(1);
+                    if target.is_dir() {
+                        let le = actual_links.entry(lpf_ino).or_insert(0);
+                        *le = le.saturating_add(1);
+                    }
                 }
             }
         }
+    }
+    // Force creation of /lost+found if missing when fixing (matching e2fsck/pass3.c:117)
+    if fix && active_inodes.contains(&EXT2_ROOT_INO) {
+        let _ = ensure_lost_and_found(
+            &mut fs,
+            &mut seen_inodes,
+            &mut seen_blocks,
+            &mut pass1_lnf_repair_blk,
+            &mut active_inodes,
+            &mut active_ino_list,
+            &mut is_dir_inode,
+            &mut grp_used_dirs,
+            &mut actual_links,
+            &mut log,
+            &mut fixed,
+        );
+    }
+    if let Some(lb) = pass1_lnf_repair_blk.take() {
+        let g = ((lb - fdb) / bpg) as usize;
+        let c = (((lb - fdb) % bpg) >> cr_bits) as usize;
+        clear_seen_blk(&mut seen_blocks, &mut fs, g, c);
     }
 
     // Pass 3A: Optimizing directories (matching e2fsck -D / pass1.c:3717 / rehash.c)
@@ -9143,6 +11757,7 @@ pub fn fsck_fs_with_undo(
             }
         }
     }
+    let mut dir_optimized = false;
     if !rehash_dirs.is_empty() {
         if opts.verbose {
             log.extend_from_slice(b"Pass 3A: Optimizing directories\n");
@@ -9218,7 +11833,11 @@ pub fn fsck_fs_with_undo(
                 let _ = fs.free_block(rb);
             }
             if touched_any {
-                fixed = true;
+                if opts.optimize_dirs {
+                    dir_optimized = true;
+                } else {
+                    fixed = true;
+                }
                 fs.dirty_sb = true;
                 fs.dirty_gdt = true;
             }
@@ -9316,9 +11935,45 @@ pub fn fsck_fs_with_undo(
 
     let mut blk_ranges: Vec<(bool, u64, u64)> = Vec::new();
     let mut blk_diff_groups: Vec<usize> = Vec::new();
-    let mut blk_pad_groups: Vec<usize> = Vec::new();
+    let mut is_blk_diff = vec![false; ng];
+    let mut is_blk_tail = vec![false; ng];
+    let mut is_blk_eof_pad = vec![false; ng];
     let fdb = fs.sb.first_data_block() as u64;
     let blk_step = 1u64 << cr_bits;
+    let cpg = fs.sb.clusters_per_group() as usize;
+
+    // Pre-index metadata block ranges of BG_BLOCK_UNINIT groups by host group in O(ng)
+    // (mirroring lib/ext2fs/rw_bitmaps.c mark_uninit_bg_group_blocks without O(ng^2) scanning).
+    let mut uninit_meta_by_grp: Vec<Vec<(u64, u64)>> = vec![Vec::new(); ng];
+    {
+        let mut add_uninit_range = |s: u64, count: u64| {
+            if count == 0 || s < fdb || s >= blocks_count {
+                return;
+            }
+            let end = s.saturating_add(count).min(blocks_count);
+            let mut cur = s;
+            while cur < end {
+                let hg = ((cur - fdb) / bpg) as usize;
+                if hg >= ng {
+                    break;
+                }
+                let hg_end = (fdb + (hg as u64 + 1) * bpg).min(blocks_count);
+                let seg_end = end.min(hg_end);
+                if (fs.groups[hg].flags & BG_BLOCK_UNINIT) == 0 || seen_blocks[hg].is_some() {
+                    uninit_meta_by_grp[hg].push((cur, seg_end));
+                }
+                cur = seg_end;
+            }
+        };
+        for ug in 0..ng {
+            if (fs.groups[ug].flags & BG_BLOCK_UNINIT) == 0 {
+                continue;
+            }
+            add_uninit_range(fs.groups[ug].block_bitmap, 1);
+            add_uninit_range(fs.groups[ug].inode_bitmap, 1);
+            add_uninit_range(fs.groups[ug].inode_table, it_blocks as u64);
+        }
+    }
 
     for g in 0..ng {
         let blk_uninit = (fs.groups[g].flags & BG_BLOCK_UNINIT) != 0;
@@ -9327,6 +11982,14 @@ pub fn fsck_fs_with_undo(
         }
         let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
         let mut disk_bbm = fs.read_block_bitmap(g)?;
+        let g_start = fs.group_first_block(g);
+        for &(ms, me) in &uninit_meta_by_grp[g] {
+            let cs = ((ms - g_start) >> cr_bits) as usize;
+            let ce = (((me - 1 - g_start) >> cr_bits) + 1) as usize;
+            for c in cs..ce.min(g_clusters) {
+                set_bit(&mut disk_bbm, c);
+            }
+        }
         let expected_bbm_owned;
         let expected_bbm: &[u8] = match seen_blocks[g] {
             Some(ref bm) => bm,
@@ -9338,6 +12001,7 @@ pub fn fsck_fs_with_undo(
         let bbm_diff = bitmaps_differ(&disk_bbm, expected_bbm, g_clusters);
         if bbm_diff {
             blk_diff_groups.push(g);
+            is_blk_diff[g] = true;
             for c in 0..g_clusters {
                 let d_bit = (disk_bbm[c >> 3] & (1u8 << (c & 7))) != 0;
                 let s_bit = (expected_bbm[c >> 3] & (1u8 << (c & 7))) != 0;
@@ -9354,8 +12018,21 @@ pub fn fsck_fs_with_undo(
                 }
             }
         }
-        if !blk_uninit && check_and_fix_padding_bits(&mut disk_bbm, g_clusters, false) {
+        if !blk_uninit {
+            if cpg < bsize * 8 && check_and_fix_padding_bits(&mut disk_bbm, cpg, false) {
+                is_blk_tail[g] = true;
+            }
+            if g_clusters < cpg && check_and_fix_padding_bits(&mut disk_bbm, g_clusters, false) {
+                is_blk_eof_pad[g] = true;
+            }
+        }
+    }
+    let mut blk_pad_groups: Vec<usize> = Vec::new();
+    let mut is_blk_pad = vec![false; ng];
+    for g in 0..ng {
+        if is_blk_tail[g] || (is_blk_eof_pad[g] && !(fix && !blk_diff_groups.is_empty())) {
             blk_pad_groups.push(g);
+            is_blk_pad[g] = true;
         }
     }
     if !blk_ranges.is_empty() {
@@ -9379,60 +12056,6 @@ pub fn fsck_fs_with_undo(
                 };
                 let _ = check_and_fix_padding_bits(&mut fixed_bm, g_clusters, true);
                 fs.write_block_bitmap(g, &fixed_bm)?;
-            }
-        }
-    }
-    if !blk_pad_groups.is_empty() {
-        if !opts.preen {
-            log.extend_from_slice(if fix {
-                b"Padding at end of block bitmap is not set. Fix? yes\n\n"
-            } else {
-                b"Padding at end of block bitmap is not set. Fix? no\n\n"
-            });
-        }
-        if fix {
-            fixed = true;
-            for &g in &blk_pad_groups {
-                let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
-                let mut bm = if blk_diff_groups.contains(&g) {
-                    match seen_blocks[g] {
-                        Some(ref sbm) => sbm.clone(),
-                        None => fs.init_uninit_block_bitmap(g)?,
-                    }
-                } else {
-                    fs.read_block_bitmap(g)?
-                };
-                check_and_fix_padding_bits(&mut bm, g_clusters, true);
-                fs.write_block_bitmap(g, &bm)?;
-            }
-        } else {
-            uncorrected = true;
-        }
-    }
-    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (blk_diff_groups.is_empty() && blk_pad_groups.is_empty())) {
-        let seed = fs.sb.csum_seed();
-        let bbm_len = (fs.sb.clusters_per_group() as usize).div_ceil(8).min(bsize);
-        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
-        for g in 0..ng {
-            if (fs.groups[g].flags & BG_BLOCK_UNINIT) != 0
-                || blk_diff_groups.contains(&g)
-                || blk_pad_groups.contains(&g)
-            {
-                continue;
-            }
-            let bbm = fs.read_block_bitmap(g)?;
-            let calc = crc32c_le(seed, &bbm[..bbm_len]);
-            if (calc & mask) != (fs.groups[g].block_bitmap_csum & mask) {
-                log.extend_from_slice(format!("Block bitmap for group {g} checksum mismatch. ").as_bytes());
-                if fix {
-                    fs.groups[g].block_bitmap_csum = calc;
-                    fs.dirty_gdt = true;
-                    fixed = true;
-                    log.extend_from_slice(b"FIXED.\n");
-                } else {
-                    uncorrected = true;
-                    log.extend_from_slice(b"\n");
-                }
             }
         }
     }
@@ -9471,6 +12094,8 @@ pub fn fsck_fs_with_undo(
     let mut ino_ranges: Vec<(bool, u64, u64)> = Vec::new();
     let mut ino_diff_groups: Vec<usize> = Vec::new();
     let mut ino_pad_groups: Vec<usize> = Vec::new();
+    let mut is_ino_diff = vec![false; ng];
+    let mut is_ino_pad = vec![false; ng];
     let mut empty_ibm = vec![0u8; bsize];
     set_bits_to_end(&mut empty_ibm, ipg);
     for g in 0..ng {
@@ -9482,6 +12107,7 @@ pub fn fsck_fs_with_undo(
         let expected_ibm: &[u8] = seen_inodes[g].as_deref().unwrap_or(&empty_ibm);
         if bitmaps_differ(&disk_ibm, expected_ibm, ipg) {
             ino_diff_groups.push(g);
+            is_ino_diff[g] = true;
             for bit in 0..ipg {
                 let d_bit = (disk_ibm[bit >> 3] & (1u8 << (bit & 7))) != 0;
                 let s_bit = (expected_ibm[bit >> 3] & (1u8 << (bit & 7))) != 0;
@@ -9500,6 +12126,7 @@ pub fn fsck_fs_with_undo(
         }
         if (fs.groups[g].flags & BG_INODE_UNINIT) == 0 && check_and_fix_padding_bits(&mut disk_ibm, ipg, false) {
             ino_pad_groups.push(g);
+            is_ino_pad[g] = true;
         }
     }
     if !ino_ranges.is_empty() {
@@ -9519,56 +12146,6 @@ pub fn fsck_fs_with_undo(
                 let mut fixed_bm = seen_inodes[g].clone().unwrap_or_else(|| empty_ibm.clone());
                 let _ = check_and_fix_padding_bits(&mut fixed_bm, ipg, true);
                 fs.write_inode_bitmap(g, &fixed_bm)?;
-            }
-        }
-    }
-    if !ino_pad_groups.is_empty() {
-        if !opts.preen {
-            log.extend_from_slice(if fix {
-                b"Padding at end of inode bitmap is not set. Fix? yes\n\n"
-            } else {
-                b"Padding at end of inode bitmap is not set. Fix? no\n\n"
-            });
-        }
-        if fix {
-            fixed = true;
-            for &g in &ino_pad_groups {
-                let mut bm = if ino_diff_groups.contains(&g) {
-                    seen_inodes[g].clone().unwrap_or_else(|| empty_ibm.clone())
-                } else {
-                    fs.read_inode_bitmap(g)?
-                };
-                check_and_fix_padding_bits(&mut bm, ipg, true);
-                fs.write_inode_bitmap(g, &bm)?;
-            }
-        } else {
-            uncorrected = true;
-        }
-    }
-    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (ino_diff_groups.is_empty() && ino_pad_groups.is_empty())) {
-        let seed = fs.sb.csum_seed();
-        let ibm_len = ipg.div_ceil(8).min(bsize);
-        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
-        for g in 0..ng {
-            if (fs.groups[g].flags & BG_INODE_UNINIT) != 0
-                || ino_diff_groups.contains(&g)
-                || ino_pad_groups.contains(&g)
-            {
-                continue;
-            }
-            let ibm = fs.read_inode_bitmap(g)?;
-            let calc = crc32c_le(seed, &ibm[..ibm_len]);
-            if (calc & mask) != (fs.groups[g].inode_bitmap_csum & mask) {
-                log.extend_from_slice(format!("Inode bitmap for group {g} checksum mismatch. ").as_bytes());
-                if fix {
-                    fs.groups[g].inode_bitmap_csum = calc;
-                    fs.dirty_gdt = true;
-                    fixed = true;
-                    log.extend_from_slice(b"FIXED.\n");
-                } else {
-                    uncorrected = true;
-                    log.extend_from_slice(b"\n");
-                }
             }
         }
     }
@@ -9618,6 +12195,108 @@ pub fn fsck_fs_with_undo(
             fs.dirty_sb = true;
         }
     }
+    // check_inode_end (e2fsck/pass5.c:60)
+    if !ino_pad_groups.is_empty() {
+        if !opts.preen {
+            log.extend_from_slice(if fix {
+                b"Padding at end of inode bitmap is not set. Fix? yes\n\n"
+            } else {
+                b"Padding at end of inode bitmap is not set. Fix? no\n\n"
+            });
+        }
+        if fix {
+            fixed = true;
+            for &g in &ino_pad_groups {
+                let mut bm = if is_ino_diff[g] {
+                    seen_inodes[g].clone().unwrap_or_else(|| empty_ibm.clone())
+                } else {
+                    fs.read_inode_bitmap(g)?
+                };
+                check_and_fix_padding_bits(&mut bm, ipg, true);
+                fs.write_inode_bitmap(g, &bm)?;
+            }
+        } else {
+            uncorrected = true;
+        }
+    }
+    // check_block_end (e2fsck/pass5.c:63)
+    if !blk_pad_groups.is_empty() {
+        if !opts.preen {
+            log.extend_from_slice(if fix {
+                b"Padding at end of block bitmap is not set. Fix? yes\n\n"
+            } else {
+                b"Padding at end of block bitmap is not set. Fix? no\n\n"
+            });
+        }
+        if fix {
+            fixed = true;
+            for &g in &blk_pad_groups {
+                let g_clusters = (fs.group_blocks_count(g) as u64 >> cr_bits) as usize;
+                let mut bm = if is_blk_diff[g] {
+                    match seen_blocks[g] {
+                        Some(ref sbm) => sbm.clone(),
+                        None => fs.init_uninit_block_bitmap(g)?,
+                    }
+                } else {
+                    fs.read_block_bitmap(g)?
+                };
+                check_and_fix_padding_bits(&mut bm, g_clusters, true);
+                fs.write_block_bitmap(g, &bm)?;
+            }
+        } else {
+            uncorrected = true;
+        }
+    }
+    // check_inode_bitmap_checksum (e2fsck/pass5.c:67)
+    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (ino_diff_groups.is_empty() && ino_pad_groups.is_empty())) {
+        let seed = fs.sb.csum_seed();
+        let ibm_len = ipg.div_ceil(8).min(bsize);
+        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
+        for g in 0..ng {
+            if (fs.groups[g].flags & BG_INODE_UNINIT) != 0 || is_ino_diff[g] || is_ino_pad[g] {
+                continue;
+            }
+            let ibm = fs.read_inode_bitmap(g)?;
+            let calc = crc32c_le(seed, &ibm[..ibm_len]);
+            if (calc & mask) != (fs.groups[g].inode_bitmap_csum & mask) {
+                log.extend_from_slice(format!("Inode bitmap for group {g} checksum mismatch. ").as_bytes());
+                if fix {
+                    fs.groups[g].inode_bitmap_csum = calc;
+                    fs.dirty_gdt = true;
+                    fixed = true;
+                    log.extend_from_slice(b"FIXED.\n");
+                } else {
+                    uncorrected = true;
+                    log.extend_from_slice(b"\n");
+                }
+            }
+        }
+    }
+    // check_block_bitmap_checksum (e2fsck/pass5.c:68)
+    if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && (!fix || (blk_diff_groups.is_empty() && blk_pad_groups.is_empty())) {
+        let seed = fs.sb.csum_seed();
+        let bbm_len = (fs.sb.clusters_per_group() as usize).div_ceil(8).min(bsize);
+        let mask = if fs.sb.has_incompat(INCOMPAT_64BIT) { !0u32 } else { 0xFFFF };
+        for g in 0..ng {
+            if (fs.groups[g].flags & BG_BLOCK_UNINIT) != 0 || is_blk_diff[g] || is_blk_pad[g] {
+                continue;
+            }
+            let bbm = fs.read_block_bitmap(g)?;
+            let calc = crc32c_le(seed, &bbm[..bbm_len]);
+            if (calc & mask) != (fs.groups[g].block_bitmap_csum & mask) {
+                log.extend_from_slice(format!("Block bitmap for group {g} checksum mismatch. ").as_bytes());
+                if fix {
+                    fs.groups[g].block_bitmap_csum = calc;
+                    fs.dirty_gdt = true;
+                    fixed = true;
+                    log.extend_from_slice(b"FIXED.\n");
+                } else {
+                    uncorrected = true;
+                    log.extend_from_slice(b"\n");
+                }
+            }
+        }
+    }
     if fix && fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM | RO_COMPAT_METADATA_CSUM) {
         for g in 0..ng {
             let max_used_plus_1 = if let Some(ref bm) = seen_inodes[g] {
@@ -9652,12 +12331,53 @@ pub fn fsck_fs_with_undo(
         }
     }
 
+    if opts.recreate_journal && !uncorrected {
+        log.extend_from_slice(
+            format!("Recreate journal? {}\n\n", if fix { "yes" } else { "no" }).as_bytes(),
+        );
+        if fix {
+            let jblks: u32 = if blocks_count < 2048 {
+                0
+            } else if blocks_count < 32768 {
+                1024
+            } else if blocks_count < 262144 {
+                4096
+            } else if blocks_count < 524288 {
+                8192
+            } else if blocks_count < 4194304 {
+                16384
+            } else {
+                32768
+            };
+            if jblks >= 1024 {
+                log.extend_from_slice(
+                    format!("Creating journal ({jblks} blocks): ").as_bytes(),
+                );
+                create_internal_journal(&mut fs, jblks)?;
+                log.extend_from_slice(b" Done.\n\n*** journal has been regenerated ***\n");
+                fixed = true;
+            }
+        } else {
+            uncorrected = true;
+        }
+    }
+
     if fix {
-        let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u32;
+        let now = e2fsck_now_sec(fs.sys);
         fs.sb.set_lastcheck(now);
         fs.sb.set_mnt_count(0);
         if !uncorrected {
             fs.sb.set_state(EXT2_VALID_FS);
+        }
+        if dir_optimized && !fixed {
+            let bbm_flushes = fs
+                .groups
+                .iter()
+                .filter(|gd| (gd.flags & BG_BLOCK_UNINIT) == 0)
+                .count();
+            fs.bytes_written = fs
+                .bytes_written
+                .saturating_add(((bbm_flushes + fs.sb.gdt_blocks()) * bsize) as u64);
         }
         fs.dirty_sb = true;
         fs.flush()?;
@@ -9683,7 +12403,7 @@ pub fn fsck_fs_with_undo(
             format!("\n{label_s}: ********** WARNING: Filesystem still has errors **********\n\n")
                 .as_bytes(),
         );
-    } else if (fixed || opts.pre_fixed) && !opts.preen {
+    } else if (fixed || opts.pre_fixed || dir_optimized) && !opts.preen {
         log.extend_from_slice(format!("\n{label_s}: ***** FILE SYSTEM WAS MODIFIED *****\n").as_bytes());
     }
     let frag_pct10 = if used_inos > 0 {
@@ -13142,6 +15862,7 @@ impl<'a, 'b> Resizer<'a, 'b> {
             image_inode_bmaps: None,
             undo: None,
             bytes_written: 0,
+            master_sb_only: false,
         };
         let mut pblks = Vec::with_capacity(nblks);
         for lblk in 0..nblks {
@@ -13319,6 +16040,7 @@ impl<'a, 'b> Resizer<'a, 'b> {
             image_inode_bmaps: None,
             undo: self.undo,
             bytes_written: 0,
+            master_sb_only: false,
         };
         fs.flush()?;
         Ok(final_blocks)

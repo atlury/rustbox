@@ -17,8 +17,8 @@ use crate::wave30_catalog::{
 };
 use ext2fs::{
     BG_BLOCK_UNINIT, BG_INODE_UNINIT, BG_INODE_ZEROED, COMPAT_DIR_INDEX, COMPAT_EXT_ATTR,
-    COMPAT_HAS_JOURNAL, COMPAT_ORPHAN_FILE, COMPAT_RESIZE_INODE, COMPAT_SPARSE_SUPER2,
-    E2UNDO_FEATURE_COMPAT_FS_OFFSET, E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE,
+    COMPAT_FAST_COMMIT, COMPAT_HAS_JOURNAL, COMPAT_ORPHAN_FILE, COMPAT_RESIZE_INODE,
+    COMPAT_SPARSE_SUPER2, E2UNDO_FEATURE_COMPAT_FS_OFFSET, E2UNDO_MAGIC, E2UNDO_MAX_BLOCK_SIZE,
     E2UNDO_MAX_EXTENT_BLOCKS, E2UNDO_MIN_BLOCK_SIZE, E2UNDO_STATE_FINISHED, EXT2_DYNAMIC_REV,
     EXT2_ERRORS_CONTINUE, EXT2_ERRORS_PANIC, EXT2_ERRORS_RO, EXT2_ERROR_FS,
     EXT2_ET_MAGIC_E2IMAGE, EXT2_FLAGS_SIGNED_HASH, EXT2_GOOD_OLD_FIRST_INO, EXT2_GOOD_OLD_REV,
@@ -27,17 +27,20 @@ use ext2fs::{
     EXT4_MMP_MAGIC, EXT4_MMP_SEQ_CLEAN, EXT4_MMP_SEQ_FSCK, EXT4_ORPHAN_BLOCK_MAGIC, Ext2Fs,
     FormatOpts, FsType, FsckOpts, GroupDesc, INCOMPAT_64BIT, INCOMPAT_CSUM_SEED, INCOMPAT_EXTENTS,
     INCOMPAT_FILETYPE, INCOMPAT_FLEX_BG, INCOMPAT_INLINE_DATA, INCOMPAT_JOURNAL_DEV,
-    INCOMPAT_META_BG, INCOMPAT_MMP, INCOMPAT_RECOVER, Inode, JBD2_MAGIC_NUMBER,
-    JBD2_SUPERBLOCK_V2, KEYBLOCK_MAGIC, RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK,
-    RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM, RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM,
-    RO_COMPAT_PROJECT, RO_COMPAT_QUOTA, RO_COMPAT_SPARSE_SUPER, RSZ_FLAG_DISABLE_64BIT,
-    RSZ_FLAG_ENABLE_64BIT, RSZ_FLAG_PERCENT_COMPLETE, ResizeOpts, S_IFBLK, S_IFCHR, S_IFDIR,
-    S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, String_lossy, SuperBlock, UndoRecorder,
-    adjust_new_size, apply_feature_list, calculate_minimum_resize_size, check_and_fix_padding_bits,
-    crc32c_le, create_internal_journal, device_size_bytes, format_uuid, freefrag_report,
-    fsck_fs_with_undo, has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact,
-    pwrite_exact_undo, r16, r32, r64, resize_fs_with_opts, set_bit, set_bits_to_end, test_bit,
-    w16, w32, w32be, w64,
+    INCOMPAT_META_BG, INCOMPAT_MMP, INCOMPAT_RECOVER, Inode, JBD2_CRC32C_CHKSUM,
+    JBD2_DEFAULT_FAST_COMMIT_BLOCKS, JBD2_FEATURE_COMPAT_CHECKSUM, JBD2_FEATURE_INCOMPAT_64BIT,
+    JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT, JBD2_FEATURE_INCOMPAT_CSUM_V2,
+    JBD2_FEATURE_INCOMPAT_CSUM_V3, JBD2_FEATURE_INCOMPAT_REVOKE, JBD2_MAGIC_NUMBER,
+    JBD2_SUPERBLOCK_V2, JournalCheckResult, JournalRecoveryOutcome, KEYBLOCK_MAGIC, OpenJournal,
+    RO_COMPAT_BIGALLOC, RO_COMPAT_DIR_NLINK, RO_COMPAT_EXTRA_ISIZE, RO_COMPAT_GDT_CSUM,
+    RO_COMPAT_LARGE_FILE, RO_COMPAT_METADATA_CSUM, RO_COMPAT_PROJECT, RO_COMPAT_QUOTA,
+    RO_COMPAT_SPARSE_SUPER, RSZ_FLAG_DISABLE_64BIT, RSZ_FLAG_ENABLE_64BIT,
+    RSZ_FLAG_PERCENT_COMPLETE, ResizeOpts, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT,
+    S_IFREG, S_IFSOCK, String_lossy, SuperBlock, UndoRecorder, adjust_new_size, apply_feature_list,
+    calculate_minimum_resize_size, check_and_fix_padding_bits, crc32c_le,
+    create_internal_journal, device_size_bytes, format_uuid, freefrag_report, fsck_fs_with_undo,
+    has_super_backup, mmp_checksum_le, parse_uuid, pread_exact, pwrite_exact, pwrite_exact_undo,
+    r16, r32, r64, resize_fs_with_opts, set_bit, set_bits_to_end, test_bit, w16, w32, w32be, w64,
 };
 use rustbox_core::diag::short_program_name;
 use rustbox_core::e2fs_magic::ext2_group_count;
@@ -1266,7 +1269,6 @@ fn join_path(dir: &[u8], name: &[u8]) -> Vec<u8> {
 // ---- Extended ext2/3/4 helpers (superblock dump, features, checksums, fast format) ----
 
 const COMPAT_IMAGIC_INODES_E2: u32 = 0x0002;
-const COMPAT_FAST_COMMIT: u32 = 0x0400;
 
 const INCOMPAT_COMPRESSION_E2: u32 = 0x0001;
 const INCOMPAT_RECOVER_E2: u32 = 0x0004;
@@ -1526,31 +1528,41 @@ fn dump_journal_super_info(jsb: &[u8], fs_bsize: usize, has_fast_commit: bool) -
     let j_errno = ext2fs::r32be(jsb, 0x20) as i32;
     let j_compat = ext2fs::r32be(jsb, 0x24);
     let j_incompat = ext2fs::r32be(jsb, 0x28);
+    let j_ro_compat = ext2fs::r32be(jsb, 0x2C);
     let j_nr_users = ext2fs::r32be(jsb, 0x40);
     let num_fc_blks = if has_fast_commit {
-        let v = ext2fs::r32be(jsb, 0xFC);
-        if v != 0 { v } else { 256 }
+        let v = ext2fs::r32be(jsb, 0x54);
+        if v != 0 { v } else { JBD2_DEFAULT_FAST_COMMIT_BLOCKS }
     } else {
         0
     };
     let j_blks = j_maxlen.saturating_sub(num_fc_blks);
 
-    let mut jfeats: Vec<&str> = Vec::new();
-    if (j_compat & 0x01) != 0 { jfeats.push("checksum"); }
-    if (j_incompat & 0x01) != 0 { jfeats.push("revoke"); }
-    if (j_incompat & 0x02) != 0 { jfeats.push("64bit"); }
-    if (j_incompat & 0x04) != 0 { jfeats.push("async_commit"); }
-    if (j_incompat & 0x08) != 0 { jfeats.push("csum_v2"); }
-    if (j_incompat & 0x10) != 0 { jfeats.push("csum_v3"); }
-    if (j_incompat & 0x20) != 0 { jfeats.push("fast_commit"); }
     out.extend_from_slice(b"Journal features:        ");
-    if jfeats.is_empty() {
-        out.extend_from_slice(b" (none)");
-    } else {
-        for f in jfeats {
-            out.push(b' ');
-            out.extend_from_slice(f.as_bytes());
+    let mut printed = 0usize;
+    for (i, &mask) in [j_compat, j_incompat, j_ro_compat].iter().enumerate() {
+        for bit in 0..32u32 {
+            let m = 1u32 << bit;
+            if (mask & m) != 0 {
+                let name = match (i, m) {
+                    (0, JBD2_FEATURE_COMPAT_CHECKSUM) => alloc::string::String::from("journal_checksum"),
+                    (1, JBD2_FEATURE_INCOMPAT_REVOKE) => alloc::string::String::from("journal_incompat_revoke"),
+                    (1, JBD2_FEATURE_INCOMPAT_64BIT) => alloc::string::String::from("journal_64bit"),
+                    (1, JBD2_FEATURE_INCOMPAT_ASYNC_COMMIT) => alloc::string::String::from("journal_async_commit"),
+                    (1, JBD2_FEATURE_INCOMPAT_CSUM_V2) => alloc::string::String::from("journal_checksum_v2"),
+                    (1, JBD2_FEATURE_INCOMPAT_CSUM_V3) => alloc::string::String::from("journal_checksum_v3"),
+                    (0, _) => format!("FEATURE_C{bit}"),
+                    (1, _) => format!("FEATURE_I{bit}"),
+                    _ => format!("FEATURE_R{bit}"),
+                };
+                out.push(b' ');
+                out.extend_from_slice(name.as_bytes());
+                printed += 1;
+            }
         }
+    }
+    if printed == 0 {
+        out.extend_from_slice(b" (none)");
     }
     let size_kb = (j_bsize / 1024).saturating_mul(j_maxlen);
     out.extend_from_slice(b"\nTotal journal size:       ");
@@ -1586,12 +1598,12 @@ fn dump_journal_super_info(jsb: &[u8], fs_bsize: usize, has_fast_commit: bool) -
     if j_nr_users != 1 {
         out.extend_from_slice(format!("Journal number of users:  {j_nr_users}\n").as_bytes());
     }
-    if (j_compat & 0x01) != 0 {
+    if (j_compat & JBD2_FEATURE_COMPAT_CHECKSUM) != 0 {
         out.extend_from_slice(b"Journal checksum type:    crc32\n");
     }
-    if (j_incompat & 0x18) != 0 {
-        let ctype = if jsb[0xFA] == 4 { "crc32c" } else { "unknown" };
-        let csum = ext2fs::r32be(jsb, 0xF8);
+    if (j_incompat & (JBD2_FEATURE_INCOMPAT_CSUM_V2 | JBD2_FEATURE_INCOMPAT_CSUM_V3)) != 0 {
+        let ctype = if jsb[0x50] == JBD2_CRC32C_CHKSUM { "crc32c" } else { "unknown" };
+        let csum = ext2fs::r32be(jsb, 0xFC);
         out.extend_from_slice(
             format!("Journal checksum type:    {ctype}\nJournal checksum:         0x{csum:08x}\n")
                 .as_bytes(),
@@ -1988,7 +2000,7 @@ fn dump_info_full(
     if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.journal_inum() != 0 && !fs.is_image_file {
         let j_ino = fs.sb.journal_inum();
         if let Ok(j_inode) = fs.read_inode(j_ino) {
-            if let Ok(j_blk0) = fs.inode_bmap(&j_inode, 0) {
+            if let Ok(j_blk0) = fs.journal_bmap(&j_inode, 0) {
                 if j_blk0 != 0 {
                     let mut jsb = vec![0u8; fs.block_size()];
                     if fs.read_block(j_blk0, &mut jsb).is_ok() {
@@ -4511,7 +4523,12 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             pwrite_exact(sys, fd, &jsb, ext.dev_offset + jsb_blk * bsize as u64)
                 .map_err(|e| (e, b"Write journal superblock failed".to_vec()))?;
             if !opts.quiet {
-                summary.extend_from_slice(b"Zeroing journal device:          \x08\x08\x08\x08\x08\x08\x08\x08\x08\n");
+                let log_max = blocks_count.max(1).ilog10() as usize + 1;
+                let w = 2 * log_max + 1;
+                summary.extend_from_slice(b"Zeroing journal device: ");
+                summary.resize(summary.len() + w, b' ');
+                summary.resize(summary.len() + w, 0x08);
+                summary.push(b'\n');
             }
         }
         return Ok(summary);
@@ -5367,6 +5384,7 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
             image_inode_bmaps: None,
             undo: undo.as_mut(),
             bytes_written: 0,
+            master_sb_only: false,
         };
 
     let (ruid, rgid) = ext.root_owner.unwrap_or((0, 0));
@@ -5928,9 +5946,9 @@ fn validate_raw_sb(raw: &[u8; 1024]) -> Result<SuperBlock, &'static [u8]> {
         return Err(b"Bad magic number in super-block");
     }
     if sb.blocks_per_group() == 0
-        || sb.inodes_per_group() == 0
         || sb.blocks_count() < 8
-        || sb.inodes_count() < 8
+        || (!sb.has_incompat(INCOMPAT_JOURNAL_DEV)
+            && (sb.inodes_per_group() == 0 || sb.inodes_count() < 8))
     {
         return Err(b"Bad magic number in super-block");
     }
@@ -5990,6 +6008,7 @@ fn prompt_allow_fix(sys: &mut dyn Sys) -> bool {
 }
 
 fn fsck_enhanced(
+    prog: &[u8],
     sys: &mut dyn Sys,
     fd: i32,
     dev_name: &[u8],
@@ -6046,12 +6065,131 @@ fn fsck_enhanced(
     let mut pre_fixed = false;
     let mut pre_uncorrected = false;
     let mut can_fast_clean = false;
+    let mut force_from_jnl = false;
+    let mut recreate_journal = false;
+    let mut invalid_resize_inode = false;
+    let pre_bytes_written: u64;
     {
         let mut fs = Ext2Fs::open(sys, fd, rw, bsz_use, sb_use, 0)?;
         fs.undo = undo.as_deref_mut();
+        if fs.sb.has_incompat(INCOMPAT_JOURNAL_DEV) {
+            err_bytes(
+                fs.sys,
+                format!(
+                    "{}: Filesystem has unsupported feature(s) while trying to open {dev_s}\n",
+                    String_lossy(prog)
+                )
+                .as_bytes(),
+            );
+            let msg = concat!(
+                "\nThe superblock could not be read or does not describe a valid ext2/ext3/ext4\n",
+                "filesystem.  If the device is valid and it really contains an ext2/ext3/ext4\n",
+                "filesystem (and not swap or ufs or something else), then the superblock\n",
+                "is corrupt, and you might try running e2fsck with an alternate superblock:\n",
+                "    e2fsck -b 8193 <device>\n",
+                " or\n",
+                "    e2fsck -b 32768 <device>\n\n",
+            )
+            .as_bytes();
+            return Ok((8, msg.to_vec()));
+        }
         if sb_fixed && allow_fix {
             fs.dirty_sb = true;
         }
+        let label = display_dev.map(String_lossy).unwrap_or_else(|| {
+            let vn = fs.sb.volume_name();
+            if !vn.is_empty() {
+                String_lossy(&vn)
+            } else {
+                dev_s.clone()
+            }
+        });
+
+        match fs.e2fsck_check_ext3_journal(
+            opts.ext_journal.as_deref(),
+            allow_fix,
+            label.as_bytes(),
+            &mut pre_log,
+        ) {
+            JournalCheckResult::Fatal { msg, exit_code } => {
+                pre_log.extend_from_slice(&msg);
+                pre_log.extend_from_slice(
+                    format!("\n{label}: ********** WARNING: Filesystem still has errors **********\n\n")
+                        .as_bytes(),
+                );
+                return Ok((exit_code, pre_log));
+            }
+            JournalCheckResult::Clean {
+                force_fsck,
+                recreate_journal: rec,
+                fixed,
+            } => {
+                force_from_jnl |= force_fsck;
+                recreate_journal |= rec;
+                pre_fixed |= fixed;
+            }
+        }
+
+        if fs.sb.has_compat(COMPAT_HAS_JOURNAL) && fs.sb.has_incompat(ext2fs::INCOMPAT_RECOVER) {
+            if !allow_fix {
+                pre_log.extend_from_slice(
+                    format!("{label}: won't do journal recovery while read-only\n").as_bytes(),
+                );
+                pre_uncorrected = true;
+            } else {
+                pre_log.extend_from_slice(format!("{label}: recovering journal\n").as_bytes());
+                if fs.dirty_sb || fs.dirty_gdt {
+                    let _ = fs.flush();
+                }
+                let out: JournalRecoveryOutcome = fs.e2fsck_run_ext3_journal(
+                    prog,
+                    opts.ext_journal.as_deref(),
+                    label.as_bytes(),
+                )?;
+                if !out.stderr_msg.is_empty() {
+                    if !pre_log.is_empty() {
+                        out_bytes(fs.sys, &pre_log);
+                        pre_log.clear();
+                    }
+                    err_bytes(fs.sys, &out.stderr_msg);
+                }
+                pre_log.extend_from_slice(&out.log);
+                if out.corrupt_csum_err || out.io_or_arg_err {
+                    force_from_jnl = true;
+                }
+                // Reopen filesystem after journal recovery (e2fsck/journal.c:1723)
+                drop(fs);
+                fs = Ext2Fs::open(sys, fd, rw, bsz_use, sb_use, 0)?;
+                fs.undo = undo.as_deref_mut();
+                match fs.e2fsck_check_ext3_journal(
+                    opts.ext_journal.as_deref(),
+                    allow_fix,
+                    label.as_bytes(),
+                    &mut pre_log,
+                ) {
+                    JournalCheckResult::Fatal { msg, exit_code } => {
+                        pre_log.extend_from_slice(&msg);
+                        pre_log.extend_from_slice(
+                            format!(
+                                "\n{label}: ********** WARNING: Filesystem still has errors **********\n\n"
+                            )
+                            .as_bytes(),
+                        );
+                        return Ok((exit_code, pre_log));
+                    }
+                    JournalCheckResult::Clean {
+                        force_fsck,
+                        recreate_journal: rec,
+                        fixed,
+                    } => {
+                        force_from_jnl |= force_fsck;
+                        recreate_journal |= rec;
+                        pre_fixed |= fixed;
+                    }
+                }
+            }
+        }
+
         let ng = fs.groups.len();
         let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
         let has_gdt_csum = fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM);
@@ -6102,12 +6240,107 @@ fn fsck_enhanced(
             }
         }
 
-        let now = fs.sys.clock_realtime_sec().unwrap_or(0) as u64;
+        // check_resize_inode (e2fsck/super.c:720-845)
+        if fs.sb.has_compat(COMPAT_RESIZE_INODE) {
+            let mut rsz_invalid = false;
+            if let Ok(r_iv) = fs.read_inode(EXT2_RESIZE_INO) {
+                let dblk = r_iv.block[13] as u64;
+                let non_dind = (0..15).any(|k| k != 13 && r_iv.block[k] != 0);
+                if non_dind
+                    || dblk == 0
+                    || r_iv.dtime != 0
+                    || r_iv.links_count == 0
+                    || (r_iv.mode & S_IFMT) != S_IFREG
+                    || dblk < fs.sb.first_data_block() as u64
+                    || dblk >= fs.sb.blocks_count()
+                {
+                    rsz_invalid = true;
+                } else {
+                    let bsize = fs.block_size();
+                    let apb = bsize / 4;
+                    let gdt_blks = fs.sb.gdt_blocks();
+                    let rsv_gdt = fs.sb.reserved_gdt_blocks() as usize;
+                    let mut sb_blk = fs.sb.first_data_block() as u64;
+                    if bsize == 1024 && sb_blk == 0 {
+                        sb_blk = 1;
+                    }
+                    let mut dind_buf = vec![0u8; bsize];
+                    if fs.read_block(dblk, &mut dind_buf).is_err() {
+                        rsz_invalid = true;
+                    } else {
+                        let sparse = fs.sb.has_ro_compat(RO_COMPAT_SPARSE_SUPER);
+                        let bpg = fs.sb.blocks_per_group() as u64;
+                        let mut ind_buf = vec![0u8; bsize];
+                        for idx in 0..(rsv_gdt / 4) {
+                            let gdt_off = (gdt_blks + idx) % apb;
+                            let pblk = sb_blk + 1 + gdt_blks as u64 + idx as u64;
+                            if r32(&dind_buf, gdt_off * 4) as u64 != pblk
+                                || fs.read_block(pblk, &mut ind_buf).is_err()
+                            {
+                                rsz_invalid = true;
+                                break;
+                            }
+                            let mut ind_off = 0usize;
+                            for grp in 1..ng {
+                                if !fs.sb.bg_has_super(grp) {
+                                    continue;
+                                }
+                                let _ = sparse;
+                                let expect = pblk + (grp as u64) * bpg;
+                                if r32(&ind_buf, ind_off * 4) as u64 != expect {
+                                    rsz_invalid = true;
+                                    break;
+                                }
+                                ind_off += 1;
+                            }
+                            if rsz_invalid {
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else {
+                rsz_invalid = true;
+            }
+            if rsz_invalid {
+                pre_log.extend_from_slice(
+                    format!(
+                        "Resize inode not valid.  Recreate? {}\n\n",
+                        if allow_fix { "yes" } else { "no" }
+                    )
+                    .as_bytes(),
+                );
+                if allow_fix {
+                    let _ = fs.write_inode(EXT2_RESIZE_INO, &Inode::default());
+                    let st = fs.sb.state() & !EXT2_VALID_FS;
+                    fs.sb.set_state(st);
+                    fs.dirty_sb = true;
+                    invalid_resize_inode = true;
+                    pre_fixed = true;
+                    force_from_jnl = true;
+                } else {
+                    pre_uncorrected = true;
+                }
+            }
+        }
+
+        let now = ext2fs::e2fsck_now_sec(fs.sys) as u64;
         let max_mnt_ok = fs.sb.max_mnt_count() <= 0
             || (fs.sb.mnt_count() as i32) < (fs.sb.max_mnt_count() as i32);
         let interval_ok = fs.sb.checkinterval() == 0
             || now < fs.sb.lastcheck_64().saturating_add(fs.sb.checkinterval() as u64);
+        if allow_fix && (fs.dirty_sb || fs.dirty_gdt || sb_fixed || pre_fixed) {
+            fs.flush()?;
+        }
+        pre_bytes_written = fs.bytes_written;
+
+        if opts.journal_only && !opts.force && !force_from_jnl && !sb_fixed && !pre_fixed {
+            return Ok((0, pre_log));
+        }
+
         if !opts.force
+            && !force_from_jnl
+            && !opts.journal_only
             && (fs.sb.state() & EXT2_ERROR_FS) == 0
             && (fs.sb.state() & EXT2_VALID_FS) != 0
             && !fs.sb.has_incompat(ext2fs::INCOMPAT_RECOVER)
@@ -6126,18 +6359,6 @@ fn fsck_enhanced(
             }
         }
 
-        if allow_fix && (fs.dirty_sb || fs.dirty_gdt || sb_fixed || pre_fixed) {
-            fs.flush()?;
-        }
-
-        let label = display_dev.map(String_lossy).unwrap_or_else(|| {
-            let vn = fs.sb.volume_name();
-            if !vn.is_empty() {
-                String_lossy(&vn)
-            } else {
-                dev_s.clone()
-            }
-        });
         if can_fast_clean {
             let used_inos = fs.sb.inodes_count().saturating_sub(fs.sb.free_inodes_count());
             let used_blks = fs.sb.blocks_count().saturating_sub(fs.sb.free_blocks_count());
@@ -6152,7 +6373,7 @@ fn fsck_enhanced(
             );
             return Ok((0, full));
         }
-        if !opts.force && !opts.no {
+        if !opts.force && !opts.no && !force_from_jnl {
             if (fs.sb.state() & EXT2_ERROR_FS) != 0 {
                 pre_log.extend_from_slice(
                     format!("{label} contains a file system with errors, check forced.\n").as_bytes(),
@@ -6173,9 +6394,14 @@ fn fsck_enhanced(
         verbose: true,
         optimize_dirs: opts.optimize_dirs && !opts.fixes_only,
         fixes_only: opts.fixes_only,
+        pre_fixed: sb_fixed || pre_fixed,
+        journal_only: opts.journal_only,
+        ext_journal: opts.ext_journal.clone(),
+        recreate_journal,
+        invalid_resize_inode,
         superblock: sb_use,
         blocksize: bsz_use,
-        pre_fixed: sb_fixed || pre_fixed,
+        pre_bytes_written,
         device_name: dev_name.to_vec(),
         display_name: display_dev.unwrap_or(b"").to_vec(),
     };
@@ -6206,7 +6432,7 @@ fn fsck_enhanced(
     Ok((code, out))
 }
 
-fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut opts = FsckOpts::default();
     let mut run_bb = false;
     let mut display_dev: Option<&[u8]> = None;
@@ -6248,10 +6474,13 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     match ch {
                         b'b' => opts.superblock = parse_u64(val),
                         b'B' => opts.blocksize = parse_u64(val).map(|v| v as usize),
+                        b'j' => opts.ext_journal = Some(val.to_vec()),
                         b'E' => {
                             for tok in val.split(|&c| c == b',') {
                                 if tok == b"fixes_only" {
                                     opts.fixes_only = true;
+                                } else if tok == b"journal_only" {
+                                    opts.journal_only = true;
                                 }
                             }
                         }
@@ -6297,6 +6526,10 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 16;
     }
 
+    if !opts.preen {
+        err_bytes(sys, b"e2fsck 1.47.4 (6-Mar-2025)\n");
+    }
+
     let mut combined_rc = 0i32;
     for dev in pos {
         let fd = if opts.no {
@@ -6340,7 +6573,7 @@ fn run_e2fsck_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         } else {
             None
         };
-        let res = fsck_enhanced(sys, fd, dev, display_dev, &opts, undo.as_mut());
+        let res = fsck_enhanced(prog, sys, fd, dev, display_dev, &opts, undo.as_mut());
         if let Some(ref mut u) = undo {
             let _ = u.finish(sys, fd, res.is_ok());
         }
@@ -7647,18 +7880,47 @@ fn run_tune2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
 
-                // ^has_journal safety
-                if (old_c & COMPAT_HAS_JOURNAL) != 0
-                    && (c & COMPAT_HAS_JOURNAL) == 0
-                    && (old_inc & ext2fs::INCOMPAT_RECOVER) != 0
-                    && f_flag < 2
-                {
-                    err_bytes(
-                        fs.sys,
-                        b"The needs_recovery flag is set.  Please run e2fsck before clearing\nthe has_journal flag.\n",
-                    );
-                    let _ = fd;
-                    return 1;
+                // ^has_journal safety & cleanup (misc/tune2fs.c:1197-1221)
+                if (old_c & COMPAT_HAS_JOURNAL) != 0 && (c & COMPAT_HAS_JOURNAL) == 0 {
+                    if (old_inc & ext2fs::INCOMPAT_RECOVER) != 0 && f_flag < 2 {
+                        err_bytes(
+                            fs.sys,
+                            b"The needs_recovery flag is set.  Please run e2fsck before clearing\nthe has_journal flag.\n",
+                        );
+                        let _ = fd;
+                        return 1;
+                    }
+                    if fs.sb.journal_inum() != 0 {
+                        let j_ino = fs.sb.journal_inum();
+                        if let Ok(mut j_iv) = fs.read_inode(j_ino) {
+                            if j_ino == EXT2_JOURNAL_INO {
+                                let _ = fs.free_inode_blocks(&mut j_iv);
+                                j_iv = ext2fs::Inode::default();
+                            } else {
+                                j_iv.flags &= !ext2fs::EXT2_IMMUTABLE_FL;
+                            }
+                            let _ = fs.write_inode(j_ino, &j_iv);
+                        }
+                        fs.sb.set_journal_inum(0);
+                        fs.sb.raw[0x10C..0x150].fill(0);
+                        fs.sb.raw[0xFD] = 0;
+                        fs.sb.set_journal_uuid(&[0u8; 16]);
+                    }
+                    if fs.sb.journal_dev() != 0 || fs.sb.journal_uuid() != [0u8; 16] {
+                        if f_flag == 0 {
+                            err_bytes(
+                                fs.sys,
+                                b"Cannot locate journal device. It was NOT removed\nUse -f option to remove missing journal device.\n",
+                            );
+                            let _ = fd;
+                            return 1;
+                        }
+                        fs.sb.set_journal_dev(0);
+                        fs.sb.set_journal_uuid(&[0u8; 16]);
+                        fs.sb.raw[0x10C..0x150].fill(0);
+                        fs.sb.raw[0xFD] = 0;
+                        out_bytes(fs.sys, b"Journal removed\n");
+                    }
                 }
 
                 // dir_index default hash init
@@ -8893,6 +9155,7 @@ fn debugfs_exec_cmd(
     cwd_path: &mut Vec<u8>,
     time_override: &mut Option<u32>,
     open_ext_ino: &mut Option<u32>,
+    open_journal: &mut Option<OpenJournal>,
     toks: &[Vec<u8>],
 ) -> (bool, i32) {
     if toks.is_empty() {
@@ -8952,11 +9215,15 @@ fn debugfs_exec_cmd(
         }
         b"ls" => {
             let mut long = false;
+            let mut deleted = false;
             let mut target: Option<&[u8]> = None;
             for a in args {
                 if a.starts_with(b"-") {
                     if a.contains(&b'l') {
                         long = true;
+                    }
+                    if a.contains(&b'd') {
+                        deleted = true;
                     }
                 } else {
                     target = Some(a.as_slice());
@@ -8972,9 +9239,10 @@ fn debugfs_exec_cmd(
                 },
                 None => *cwd_ino,
             };
-            match fs.dir_list(dir_ino) {
+            match fs.dir_list_raw(dir_ino, deleted) {
                 Ok(entries) => {
                     let mut out = Vec::new();
+                    let mut col = 0usize;
                     for ent in entries {
                         if long {
                             let iv = fs.read_inode(ent.inode).unwrap_or_default();
@@ -8988,12 +9256,21 @@ fn debugfs_exec_cmd(
                             out.extend_from_slice(&ent.name);
                             out.push(b'\n');
                         } else {
-                            out.extend_from_slice(format!("{} (", ent.inode).as_bytes());
+                            let lbr = if ent.deleted { '<' } else { ' ' };
+                            let rbr = if ent.deleted { '>' } else { ' ' };
+                            let prefix = format!("{lbr}{}{rbr} ({}) ", ent.inode, ent.rec_len);
+                            let thislen = prefix.len() + ent.name.len() + 3;
+                            if col + thislen > 80 && col != 0 {
+                                out.push(b'\n');
+                                col = 0;
+                            }
+                            out.extend_from_slice(prefix.as_bytes());
                             out.extend_from_slice(&ent.name);
-                            out.extend_from_slice(b")  ");
+                            out.extend_from_slice(b"   ");
+                            col += thislen;
                         }
                     }
-                    if !long && !out.is_empty() {
+                    if !long && col != 0 {
                         out.push(b'\n');
                     }
                     out_bytes(fs.sys, &out);
@@ -9671,6 +9948,18 @@ fn debugfs_exec_cmd(
                         fs.sb.set_feature_ro_compat(v as u32);
                     }
                 }
+                b"journal_dev" | b"s_journal_dev" => {
+                    if let Some(v) = parse_i64_hex(val) {
+                        fs.sb.set_journal_dev(v as u32);
+                    }
+                }
+                b"journal_uuid" | b"s_journal_uuid" => {
+                    if val == b"null" || val == b"clear" {
+                        fs.sb.set_journal_uuid(&[0u8; 16]);
+                    } else if let Some(u) = parse_uuid_arg(fs.sys, val) {
+                        fs.sb.set_journal_uuid(&u);
+                    }
+                }
                 _ => {
                     err_bytes(fs.sys, b"Unknown superblock field\n");
                     return (false, 1);
@@ -9687,7 +9976,7 @@ fn debugfs_exec_cmd(
                 out_bytes(fs.sys, &out);
             }
         }
-        b"features" => {
+        b"feature" | b"features" => {
             if !args.is_empty() {
                 if !fs.rw {
                     err_bytes(fs.sys, b"Filesystem opened read-only\n");
@@ -10504,91 +10793,252 @@ fn debugfs_exec_cmd(
             out_bytes(fs.sys, &out);
         }
         b"jo" | b"journal_open" => {
-            if !fs.sb.has_compat(COMPAT_HAS_JOURNAL) || fs.sb.journal_inum() == 0 {
-                err_bytes(fs.sys, b"journal_open: filesystem has no journal\n");
-                return (false, 1);
+            let mut enable_csum = false;
+            let mut csum_ver = 3u32;
+            let mut ext_file: Option<&[u8]> = None;
+            let mut idx = 0usize;
+            while idx < args.len() {
+                let a = args[idx].as_slice();
+                if a == b"-c" {
+                    enable_csum = true;
+                } else if a == b"-v" && idx + 1 < args.len() {
+                    idx += 1;
+                    csum_ver = parse_u64(&args[idx]).unwrap_or(3) as u32;
+                } else if a.starts_with(b"-v") && a.len() > 2 {
+                    csum_ver = parse_u64(&a[2..]).unwrap_or(3) as u32;
+                } else if a == b"-f" && idx + 1 < args.len() {
+                    idx += 1;
+                    ext_file = Some(args[idx].as_slice());
+                } else if a.starts_with(b"-f") && a.len() > 2 {
+                    ext_file = Some(&a[2..]);
+                }
+                idx += 1;
             }
-            if let Ok(j_iv) = fs.read_inode(fs.sb.journal_inum()) {
-                let mut blk = vec![0u8; fs.block_size()];
-                if let Ok(pblk) = fs.journal_bmap(&j_iv, 0) {
-                    if fs.read_block(pblk, &mut blk).is_ok()
-                        && ext2fs::r32be(&blk, 0) == ext2fs::JBD2_MAGIC_NUMBER
-                    {
-                        return (false, 0);
-                    }
+            if let Some(mut prev) = open_journal.take() {
+                let _ = fs.journal_close(&mut prev);
+            }
+            match fs.journal_open(enable_csum, csum_ver, ext_file) {
+                Ok(j) => {
+                    *open_journal = Some(j);
+                }
+                Err(msg) => {
+                    err_bytes(fs.sys, &msg);
+                    return (false, 1);
                 }
             }
-            err_bytes(fs.sys, b"journal_open: cannot open journal\n");
-            return (false, 1);
         }
         b"jw" | b"journal_write" => {
+            let parse_range_list = |spec: &[u8], out: &mut Vec<u64>| {
+                for tok in spec.split(|&b| b == b',') {
+                    if tok.is_empty() {
+                        continue;
+                    }
+                    if let Some(dash) = tok.iter().position(|&b| b == b'-') {
+                        if let (Some(a), Some(b)) =
+                            (parse_u64(&tok[..dash]), parse_u64(&tok[dash + 1..]))
+                        {
+                            for v in a..=b {
+                                out.push(v);
+                            }
+                        }
+                    } else if let Some(v) = parse_u64(tok) {
+                        out.push(v);
+                    }
+                }
+            };
             let mut blks: Vec<u64> = Vec::new();
             let mut revs: Vec<u64> = Vec::new();
             let mut src_file: Option<&[u8]> = None;
+            let mut no_commit = false;
             let mut idx = 0usize;
             while idx < args.len() {
                 let a = args[idx].as_slice();
                 if a == b"-b" && idx + 1 < args.len() {
                     idx += 1;
-                    for tok in args[idx].split(|&b| b == b',') {
-                        if !tok.is_empty() {
-                            if let Some(v) = parse_u64(tok) {
-                                blks.push(v);
-                            }
-                        }
-                    }
+                    parse_range_list(&args[idx], &mut blks);
+                } else if a.starts_with(b"-b") && a.len() > 2 {
+                    parse_range_list(&a[2..], &mut blks);
                 } else if a == b"-r" && idx + 1 < args.len() {
                     idx += 1;
-                    for tok in args[idx].split(|&b| b == b',') {
-                        if !tok.is_empty() {
-                            if let Some(v) = parse_u64(tok) {
-                                revs.push(v);
-                            }
-                        }
-                    }
+                    parse_range_list(&args[idx], &mut revs);
+                } else if a.starts_with(b"-r") && a.len() > 2 {
+                    parse_range_list(&a[2..], &mut revs);
                 } else if a == b"-c" {
-                    // commit transaction (default)
+                    no_commit = true;
                 } else if !a.starts_with(b"-") {
                     src_file = Some(a);
                 }
                 idx += 1;
             }
-            let mut writes: Vec<(u64, Vec<u8>)> = Vec::new();
+            if open_journal.is_none() {
+                err_bytes(fs.sys, b"Journal has not been opened.\n");
+                return (false, 1);
+            }
+            let bsize = open_journal.as_ref().map(|j| j.bsize).unwrap_or(fs.block_size());
+            let mut src_data = Vec::new();
             if !blks.is_empty() {
                 let Some(path) = src_file else {
-                    err_bytes(fs.sys, b"Usage: journal_write [-b blocks] [-r revokes] [-c] file\n");
+                    err_bytes(
+                        fs.sys,
+                        b"Usage: journal_write [-b blocks] [-r revokes] [-c] file\n",
+                    );
                     return (false, 1);
                 };
-                let Ok(jfd) = fs.sys.open_file_read(path) else {
-                    err_bytes(fs.sys, b"journal_write: cannot open file\n");
-                    return (false, 1);
-                };
-                let bsize = fs.block_size();
-                for blkno in blks {
-                    let mut buf = vec![0u8; bsize];
+                if path == b"/dev/zero" {
+                    src_data.resize(blks.len() * bsize, 0);
+                } else {
+                    let Ok(jfd) = fs.sys.open_file_read(path) else {
+                        err_bytes(fs.sys, b"journal_write: cannot open file\n");
+                        return (false, 1);
+                    };
+                    let need = blks.len() * bsize;
+                    src_data.resize(need, 0);
                     let mut got = 0usize;
-                    while got < bsize {
-                        match fs.sys.read_fd(jfd, &mut buf[got..]) {
+                    while got < need {
+                        match fs.sys.read_fd(jfd, &mut src_data[got..]) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => got += n,
                         }
                     }
-                    writes.push((blkno, buf));
+                    src_data.truncate(got);
+                    let _ = fs.sys.close_fd(jfd);
                 }
-                let _ = fs.sys.close_fd(jfd);
             }
-            if fs.write_journal_transaction(&writes, &revs).is_err() {
-                err_bytes(fs.sys, b"journal_write: failed to write journal transaction\n");
+            let jnl = open_journal.as_mut().unwrap();
+            if let Err(msg) = fs.journal_write(jnl, &blks, &revs, &src_data, no_commit) {
+                err_bytes(fs.sys, &msg);
                 return (false, 1);
             }
         }
         b"jr" | b"journal_run" => {
+            if open_journal.is_some() {
+                out_bytes(fs.sys, b"Please close the journal before recovering it.\n");
+                return (false, 0);
+            }
             if fs.recover_journal().is_err() {
                 err_bytes(fs.sys, b"journal_run: recovery failed\n");
                 return (false, 1);
             }
         }
-        b"jc" | b"journal_close" => {}
+        b"jc" | b"journal_close" => {
+            if let Some(mut jnl) = open_journal.take() {
+                if fs.journal_close(&mut jnl).is_err() {
+                    err_bytes(fs.sys, b"journal_close: failed\n");
+                    return (false, 1);
+                }
+            }
+        }
+        b"logdump" => {
+            let mut dump_all = false;
+            let mut dump_old = false;
+            let mut dump_contents = false;
+            let mut dump_super = false;
+            let mut dump_descriptors = true;
+            let mut block_to_dump: Option<u64> = None;
+            let mut dump_counts: Option<i64> = None;
+            let mut use_sb = false;
+            let mut ext_file: Option<&[u8]> = None;
+            let mut ino_spec: Option<&[u8]> = None;
+            let mut out_fn: Option<&[u8]> = None;
+            let mut idx = 0usize;
+            while idx < args.len() {
+                let a = args[idx].as_slice();
+                if a.starts_with(b"-") && a.len() >= 2 && a != b"-" {
+                    let mut ci = 1usize;
+                    while ci < a.len() {
+                        let ch = a[ci];
+                        match ch {
+                            b'a' => dump_all = true,
+                            b'c' => dump_contents = true,
+                            b'O' => dump_old = true,
+                            b's' => use_sb = true,
+                            b'S' => dump_super = true,
+                            b'b' | b'f' | b'i' | b'n' => {
+                                let val = if ci + 1 < a.len() {
+                                    &a[ci + 1..]
+                                } else if idx + 1 < args.len() {
+                                    idx += 1;
+                                    args[idx].as_slice()
+                                } else {
+                                    err_bytes(fs.sys, b"logdump: option requires an argument\n");
+                                    return (false, 1);
+                                };
+                                match ch {
+                                    b'b' => {
+                                        let Some(v) = parse_i64_hex(val) else {
+                                            err_bytes(fs.sys, b"logdump: Bad block number\n");
+                                            return (false, 1);
+                                        };
+                                        block_to_dump = Some(v as u64);
+                                        dump_descriptors = false;
+                                    }
+                                    b'f' => ext_file = Some(val),
+                                    b'i' => {
+                                        ino_spec = Some(val);
+                                        dump_descriptors = false;
+                                    }
+                                    b'n' => {
+                                        let Some(v) = parse_i64_hex(val) else {
+                                            err_bytes(fs.sys, b"logdump: Bad log counts number\n");
+                                            return (false, 1);
+                                        };
+                                        dump_counts = Some(v);
+                                    }
+                                    _ => {}
+                                }
+                                break;
+                            }
+                            _ => {
+                                err_bytes(fs.sys, b"Usage: logdump [-acsOS] [-n num_trans] [-b block] [-i filespec] [-f journal_file] [output_file]\n");
+                                return (false, 1);
+                            }
+                        }
+                        ci += 1;
+                    }
+                } else {
+                    out_fn = Some(a);
+                }
+                idx += 1;
+            }
+            let inode_num = if let Some(sp) = ino_spec {
+                match fs.lookup_path(*cwd_ino, sp) {
+                    Ok(i) => Some(i),
+                    Err(_) => {
+                        err_bytes(fs.sys, b"logdump: File not found\n");
+                        return (false, 1);
+                    }
+                }
+            } else {
+                None
+            };
+            match fs.logdump_journal(
+                dump_all,
+                dump_old,
+                dump_contents,
+                dump_super,
+                dump_descriptors,
+                block_to_dump,
+                dump_counts,
+                use_sb,
+                inode_num,
+                ext_file,
+            ) {
+                Ok(out) => {
+                    if let Some(p) = out_fn {
+                        if let Ok(ofd) = fs.sys.open_write_target(p, false) {
+                            let _ = fs.sys.write_fd(ofd, &out);
+                            let _ = fs.sys.close_fd(ofd);
+                        }
+                    } else {
+                        out_bytes(fs.sys, &out);
+                    }
+                }
+                Err(msg) => {
+                    err_bytes(fs.sys, &msg);
+                    return (false, 1);
+                }
+            }
+        }
         b"zap" | b"zap_block" => {
             if !fs.rw {
                 err_bytes(fs.sys, b"zap_block: Filesystem opened read/only\n");
@@ -10727,6 +11177,188 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
         }
+        b"htree_dump" | b"htree" => {
+            let Some(spec) = args.first().map(|a| a.as_slice()) else {
+                err_bytes(fs.sys, b"htree_dump: Usage: htree_dump <filespec>\n");
+                return (false, 1);
+            };
+            let Ok(ino) = fs.lookup_path(*cwd_ino, spec) else {
+                err_bytes(fs.sys, b"htree_dump: File not found\n");
+                return (false, 1);
+            };
+            let Ok(iv) = fs.read_inode(ino) else {
+                err_bytes(fs.sys, b"htree_dump: failed to read inode\n");
+                return (false, 1);
+            };
+            if !iv.is_dir() {
+                err_bytes(fs.sys, b"htree_dump: Not a directory\n");
+                return (false, 1);
+            }
+            if (iv.flags & ext2fs::EXT4_INDEX_FL) == 0 {
+                err_bytes(fs.sys, b"htree_dump: Not a hash-indexed directory\n");
+                return (false, 1);
+            }
+            let bsize = fs.block_size();
+            let Ok(pblk0) = fs.inode_bmap(&iv, 0) else {
+                return (false, 1);
+            };
+            let mut rbuf = vec![0u8; bsize];
+            if pblk0 == 0 || fs.read_block(pblk0, &mut rbuf).is_err() {
+                return (false, 1);
+            }
+            let reserved_zero = r32(&rbuf, 24);
+            let hash_version = rbuf[28];
+            let info_length = rbuf[29];
+            let indirect_levels = rbuf[30];
+            let unused_flags = rbuf[31];
+            let flags_s = if unused_flags == 0 {
+                format!("0")
+            } else {
+                format!("0x{unused_flags:x}")
+            };
+            let mut out = format!(
+                "Root node dump:\n\t Reserved zero: {reserved_zero}\n\t Hash Version: {hash_version}\n\t Info length: {info_length}\n\t Indirect levels: {indirect_levels}\n\t Flags: {flags_s}\n"
+            )
+            .into_bytes();
+
+            fn dump_htree_leaf(
+                fs: &mut Ext2Fs<'_>,
+                dir_iv: &Inode,
+                hash_version: u8,
+                lblk: u64,
+                out: &mut Vec<u8>,
+            ) {
+                let Ok(pblk) = fs.inode_bmap(dir_iv, lblk) else {
+                    return;
+                };
+                out.extend_from_slice(
+                    format!("Reading directory block {lblk}, phys {pblk}\n").as_bytes(),
+                );
+                let bsize = fs.block_size();
+                let mut lbuf = vec![0u8; bsize];
+                if pblk == 0 || fs.read_block(pblk, &mut lbuf).is_err() {
+                    return;
+                }
+                let has_mcsum = fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM);
+                let csum_size = if has_mcsum { 12usize } else { 0usize };
+                let mut offset = 0usize;
+                let mut col = 0usize;
+                while offset + 8 <= bsize {
+                    let rec_ino = r32(&lbuf, offset);
+                    let rec_len = r16(&lbuf, offset + 4) as usize;
+                    let name_len = lbuf[offset + 6] as usize;
+                    if offset + rec_len > bsize || rec_len < 8 || (rec_len & 3) != 0 || name_len + 8 > rec_len {
+                        out.extend_from_slice(
+                            format!("Corrupted directory block ({lblk})!\n").as_bytes(),
+                        );
+                        break;
+                    }
+                    let name = &lbuf[offset + 8..offset + 8 + name_len];
+                    let item = if has_mcsum
+                        && offset == bsize - csum_size
+                        && rec_ino == 0
+                        && rec_len == csum_size
+                        && r16(&lbuf, offset + 6) == 0xDE00
+                    {
+                        let csum = r32(&lbuf, offset + 8);
+                        format!("leaf block checksum: 0x{csum:08x}  ").into_bytes()
+                    } else {
+                        let (hash, minor_hash) = fs.dirhash_with_version(hash_version, name);
+                        let mut s = format!("{rec_ino} 0x{hash:08x}-{minor_hash:08x} ({rec_len}) ").into_bytes();
+                        s.extend_from_slice(name);
+                        s.extend_from_slice(b"   ");
+                        s
+                    };
+                    if col + item.len() > 80 {
+                        out.push(b'\n');
+                        col = 0;
+                    }
+                    out.extend_from_slice(&item);
+                    col += item.len();
+                    offset += rec_len;
+                }
+                out.push(b'\n');
+            }
+
+            fn dump_htree_node(
+                fs: &mut Ext2Fs<'_>,
+                dir_ino: u32,
+                dir_iv: &Inode,
+                hash_version: u8,
+                blk_buf: &[u8],
+                ent_off: usize,
+                level: u8,
+                out: &mut Vec<u8>,
+            ) {
+                let bsize = fs.block_size();
+                if ent_off + 8 > bsize {
+                    return;
+                }
+                let limit = r16(blk_buf, ent_off) as usize;
+                let count = r16(blk_buf, ent_off + 2) as usize;
+                out.extend_from_slice(format!("Number of entries (count): {count}\n").as_bytes());
+                out.extend_from_slice(format!("Number of entries (limit): {limit}\n").as_bytes());
+                let rem = bsize.saturating_sub(ent_off + limit * 8);
+                if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) && rem == 8 {
+                    let tail_off = ent_off + limit * 8;
+                    let prov = r32(blk_buf, tail_off + 4);
+                    let calc = fs.compute_dx_csum(dir_ino, dir_iv.generation, blk_buf, ent_off, count, tail_off);
+                    if prov == calc {
+                        out.extend_from_slice(format!("Checksum: 0x{prov:08x}\n").as_bytes());
+                    } else {
+                        out.extend_from_slice(
+                            format!("Checksum: 0x{prov:08x} --- EXPECTED: 0x{calc:08x}\n").as_bytes(),
+                        );
+                    }
+                }
+                for i in 0..count {
+                    if ent_off + (i + 1) * 8 > bsize {
+                        break;
+                    }
+                    let h = if i == 0 { 0 } else { r32(blk_buf, ent_off + i * 8) };
+                    let b = r32(blk_buf, ent_off + i * 8 + 4);
+                    let star = if (h & 1) != 0 { " (**)" } else { "" };
+                    out.extend_from_slice(
+                        format!("Entry #{i}: Hash 0x{h:08x}{star}, block {b}\n").as_bytes(),
+                    );
+                }
+                out.push(b'\n');
+                for i in 0..count {
+                    if ent_off + (i + 1) * 8 > bsize {
+                        break;
+                    }
+                    let h = if i == 0 { 0 } else { r32(blk_buf, ent_off + i * 8) };
+                    let b = r32(blk_buf, ent_off + i * 8 + 4);
+                    out.extend_from_slice(
+                        format!("Entry #{i}: Hash 0x{h:08x}, block {b}\n").as_bytes(),
+                    );
+                    if level > 0 {
+                        if let Ok(pblk) = fs.inode_bmap(dir_iv, b as u64) {
+                            let mut cbuf = vec![0u8; bsize];
+                            if pblk != 0 && fs.read_block(pblk, &mut cbuf).is_ok() {
+                                dump_htree_node(fs, dir_ino, dir_iv, hash_version, &cbuf, 8, level - 1, out);
+                            }
+                        }
+                    } else {
+                        dump_htree_leaf(fs, dir_iv, hash_version, b as u64, out);
+                    }
+                }
+                out.extend_from_slice(b"---------------------\n");
+            }
+
+            let root_ent_off = 24usize.saturating_add(info_length as usize);
+            dump_htree_node(
+                fs,
+                ino,
+                &iv,
+                hash_version,
+                &rbuf,
+                root_ent_off,
+                indirect_levels,
+                &mut out,
+            );
+            out_bytes(fs.sys, &out);
+        }
         _ => {
             err_bytes(fs.sys, cmd);
             err_bytes(fs.sys, b": Command not found\n");
@@ -10737,6 +11369,7 @@ fn debugfs_exec_cmd(
 }
 
 fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    err_bytes(sys, b"debugfs 1.47.4 (6-Mar-2025)\n");
     let mut rw = false;
     let mut cmd_file: Option<&[u8]> = None;
     let mut request: Option<&[u8]> = None;
@@ -10761,7 +11394,6 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b'w' => rw = true,
                 b'c' | b'D' | b'i' | b'n' => {}
                 b'V' => {
-                    err_bytes(sys, b"debugfs 1.47.4 (6-Mar-2025)\n");
                     return 0;
                 }
                 b'b' | b'd' | b'f' | b'R' | b's' | b'z' => {
@@ -10866,18 +11498,21 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut cwd_path = b"/".to_vec();
             let mut time_override: Option<u32> = None;
             let mut open_ext_ino: Option<u32> = None;
+            let mut open_journal: Option<OpenJournal> = None;
             let mut last_rc = 0;
             if is_cmd_file {
-                for raw_line in script_bytes.split(|&b| b == b'\n') {
-                    let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line).trim_ascii();
-                    if line.is_empty() {
+                for raw_line in script_bytes.split_inclusive(|&b| b == b'\n') {
+                    let no_nl = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
+                    let line = no_nl.strip_suffix(b"\r").unwrap_or(no_nl);
+                    if line.starts_with(b"#") {
+                        out_bytes(fs.sys, raw_line);
                         continue;
                     }
                     let mut prompt = b"debugfs: ".to_vec();
                     prompt.extend_from_slice(line);
                     prompt.push(b'\n');
                     out_bytes(fs.sys, &prompt);
-                    let toks = tokenize_debugfs_line(line);
+                    let toks = tokenize_debugfs_line(line.trim_ascii());
                     if toks.is_empty() {
                         continue;
                     }
@@ -10887,6 +11522,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut cwd_path,
                         &mut time_override,
                         &mut open_ext_ino,
+                        &mut open_journal,
                         &toks,
                     );
                     last_rc = rc;
@@ -10906,6 +11542,7 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut cwd_path,
                         &mut time_override,
                         &mut open_ext_ino,
+                        &mut open_journal,
                         &toks,
                     );
                     last_rc = rc;
@@ -10913,6 +11550,9 @@ fn run_debugfs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         break;
                     }
                 }
+            }
+            if let Some(mut jnl) = open_journal.take() {
+                let _ = fs.journal_close(&mut jnl);
             }
             if rw {
                 let _ = fs.flush();
@@ -13466,7 +14106,7 @@ fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sy
         }
         b"mke2fs" | b"mkfs.ext2" | b"mkfs.ext3" | b"mkfs.ext4" => run_mke2fs_impl(canon, args, sys),
         b"e2fsck" | b"fsck.ext2" | b"fsck.ext3" | b"fsck.ext4" | b"e2fsprogs-fsck" | b"fsck" => {
-            run_e2fsck_impl(canon, args, sys)
+            run_e2fsck_impl(canon, prog, args, sys)
         }
         b"tune2fs" => run_tune2fs_impl(args, sys),
         b"e2label" => run_e2label_impl(args, sys),
@@ -14191,5 +14831,144 @@ mod tests {
             0
         );
         assert!(contains_bytes(&sys.stdout, b"Filesystem did not have a UUID; generating one."));
+    }
+
+    #[test]
+    fn jbd2_csums_tag_bytes_and_debugfs_journal_commands_mock() {
+        assert_ne!(ext2fs::crc32_be(!0u32, b"test"), !0u32);
+        assert_eq!(ext2fs::journal_tag_bytes(0), 8);
+        assert_eq!(ext2fs::journal_tag_bytes(ext2fs::JBD2_FEATURE_INCOMPAT_64BIT), 12);
+        assert_eq!(ext2fs::journal_tag_bytes(ext2fs::JBD2_FEATURE_INCOMPAT_CSUM_V2), 10);
+        assert_eq!(
+            ext2fs::journal_tag_bytes(ext2fs::JBD2_FEATURE_INCOMPAT_64BIT | ext2fs::JBD2_FEATURE_INCOMPAT_CSUM_V2),
+            14
+        );
+        assert_eq!(ext2fs::journal_tag_bytes(ext2fs::JBD2_FEATURE_INCOMPAT_CSUM_V3), 16);
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-F", b"-b", b"1024", b"-O", b"has_journal", b"/jnl.img", b"4096"],
+                &mut sys,
+            ),
+            0
+        );
+        // Check debugfs -f comment/blank-line handling + canonical ls formatting + feature alias
+        sys.files.insert(
+            b"/cmds".to_vec(),
+            b"# comment\nfeature\nls\n\n".to_vec(),
+        );
+        sys.stdout.clear();
+        assert_eq!(
+            run_debugfs(b"debugfs", &[b"-f", b"/cmds", b"/jnl.img"], &mut sys),
+            0
+        );
+        assert!(contains_bytes(&sys.stdout, b"# comment\n"));
+        assert!(contains_bytes(&sys.stdout, b"debugfs: feature\n"));
+        assert!(contains_bytes(&sys.stdout, b" 2  (12) .    2  (12) ..   "));
+        assert!(contains_bytes(&sys.stdout, b"debugfs: \n"));
+
+        // Write a journal transaction via jo -c / jw / jr-while-open / jc and logdump it
+        sys.files.insert(b"/blkdata".to_vec(), vec![b'Z'; 1024]);
+        sys.files.insert(
+            b"/jcmds".to_vec(),
+            b"jo -c\njw -b 3900 /blkdata\njr\njc\nlogdump -ac\n".to_vec(),
+        );
+        sys.stdout.clear();
+        assert_eq!(
+            run_debugfs(b"debugfs", &[b"-w", b"-f", b"/jcmds", b"/jnl.img"], &mut sys),
+            0
+        );
+        assert!(contains_bytes(&sys.stdout, b"Please close the journal before recovering it.\n"));
+        assert!(contains_bytes(&sys.stdout, b"Journal starts at block 1, transaction 1"));
+        assert!(contains_bytes(&sys.stdout, b"type 1 (descriptor block) at block 1"));
+        assert!(contains_bytes(&sys.stdout, b"FS block 3900 logged at journal block 2"));
+
+        // Uncommitted transaction test (-c in jw)
+        sys.files.insert(
+            b"/juncomm".to_vec(),
+            b"jo -c\njw -c -b 3901 /blkdata\njc\n".to_vec(),
+        );
+        // Recover first committed transaction via e2fsck
+        sys.stdout.clear();
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-f", b"-y", b"/jnl.img"], &mut sys), 0);
+        assert!(contains_bytes(&sys.stdout, b"recovering journal"));
+        let img = sys.files.get(b"/jnl.img".as_slice()).unwrap();
+        assert_eq!(&img[3900 * 1024..3901 * 1024], &[b'Z'; 1024]);
+    }
+
+    #[test]
+    fn jbd2_external_journal_and_journal_dev_e2fsck_mock() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[
+                    b"-F",
+                    b"-b",
+                    b"1024",
+                    b"-O",
+                    b"journal_dev",
+                    b"-U",
+                    b"1db3f677-6832-4adb-bafc-8e4059c30a34",
+                    b"/extj.img",
+                    b"2048",
+                ],
+                &mut sys,
+            ),
+            0
+        );
+        // Direct e2fsck on journal_dev must fail with unsupported feature + exit 8
+        sys.stdout.clear();
+        sys.stderr.clear();
+        assert_eq!(run_e2fsck(b"e2fsck", &[b"-fy", b"/extj.img"], &mut sys), 8);
+        assert!(contains_bytes(
+            &sys.stderr,
+            b"Filesystem has unsupported feature(s) while trying to open /extj.img"
+        ));
+
+        // Attach external journal to filesystem and verify -j recovery + logdump -f
+        assert_eq!(
+            run_mkfs_ext4(
+                b"mkfs.ext4",
+                &[b"-F", b"-b", b"1024", b"-O", b"^has_journal", b"/fs.img", b"4096"],
+                &mut sys,
+            ),
+            0
+        );
+        assert_eq!(
+            run_debugfs(
+                b"debugfs",
+                &[
+                    b"-w",
+                    b"-R",
+                    b"feature has_journal; ssv journal_dev 0x9999; ssv journal_uuid 1db3f677-6832-4adb-bafc-8e4059c30a34",
+                    b"/fs.img",
+                ],
+                &mut sys,
+            ),
+            0
+        );
+        sys.files.insert(b"/payload".to_vec(), vec![b'X'; 1024]);
+        sys.files.insert(
+            b"/ext_cmds".to_vec(),
+            b"jo -f /extj.img\njw -b 3500 /payload\njc\nlogdump -c -f /extj.img\n".to_vec(),
+        );
+        sys.stdout.clear();
+        assert_eq!(
+            run_debugfs(b"debugfs", &[b"-w", b"-f", b"/ext_cmds", b"/fs.img"], &mut sys),
+            0
+        );
+        assert!(contains_bytes(&sys.stdout, b"Ext2 superblock header found."));
+        assert!(contains_bytes(&sys.stdout, b"Journal starts at block 3, transaction 1"));
+
+        sys.stdout.clear();
+        assert_eq!(
+            run_e2fsck(b"e2fsck", &[b"-fy", b"-j", b"/extj.img", b"/fs.img"], &mut sys),
+            0
+        );
+        let fs_img = sys.files.get(b"/fs.img".as_slice()).unwrap();
+        assert_eq!(&fs_img[3500 * 1024..3501 * 1024], &[b'X'; 1024]);
     }
 }
