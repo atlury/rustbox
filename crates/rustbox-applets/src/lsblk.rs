@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::locale::LocaleKind;
+use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warnx, scols_column_width, ul_size_to_human,
 };
@@ -146,14 +149,37 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
+#[derive(Clone)]
 struct BlkDev {
     name: String,
     kname: String,
-    maj_min: String,
+    maj: u32,
+    min: u32,
     size_bytes: u64,
     ro: String,
     rm: String,
+    hotplug: String,
     dev_type: String,
+    mountpoints: Vec<String>,
+    disc_aln: String,
+    disc_gran: Option<u64>,
+    disc_max: Option<u64>,
+    disc_zero: String,
+    ra: String,
+    wsame: Option<u64>,
+    rand: String,
+    state: String,
+    rota: String,
+    sched: String,
+    alignment: String,
+    min_io: String,
+    opt_io: String,
+    phy_sec: String,
+    log_sec: String,
+    rq_size: String,
+    model: String,
+    vendor: String,
+    rev: String,
     zoned: String,
     zone_sz: Option<u64>,
     zone_nr: String,
@@ -161,18 +187,9 @@ struct BlkDev {
     zone_omax: String,
     zone_app: Option<u64>,
     zone_wgran: Option<u64>,
-    children: Vec<BlkDev>,
-}
-
-fn read_trimmed(sys: &dyn Sys, sysroot: &[u8], rel: &str) -> String {
-    let mut p = Vec::new();
-    if !sysroot.is_empty() && sysroot != b"/" {
-        p.extend_from_slice(sysroot);
-    }
-    p.extend_from_slice(rel.as_bytes());
-    sys.read_file(&p)
-        .map(|d| String::from(String::from_utf8_lossy(&d).trim()))
-        .unwrap_or_default()
+    has_slaves: bool,
+    holder_names: Vec<String>,
+    part_children: Vec<usize>,
 }
 
 fn join_path(sysroot: &[u8], rel: &str) -> Vec<u8> {
@@ -184,6 +201,29 @@ fn join_path(sysroot: &[u8], rel: &str) -> Vec<u8> {
     p
 }
 
+fn read_raw_no_nl(sys: &dyn Sys, sysroot: &[u8], rel: &str) -> Option<String> {
+    let data = sys.read_file(&join_path(sysroot, rel)).ok()?;
+    let s = String::from_utf8_lossy(&data);
+    Some(String::from(s.trim_end_matches(&['\n', '\r'][..])))
+}
+
+fn read_trimmed(sys: &dyn Sys, sysroot: &[u8], rel: &str) -> String {
+    read_raw_no_nl(sys, sysroot, rel)
+        .map(|s| String::from(s.trim()))
+        .unwrap_or_default()
+}
+
+fn read_attr_inherit(sys: &dyn Sys, sysroot: &[u8], dev_rel: &str, parent_rel: Option<&str>, attr: &str) -> String {
+    let v = read_trimmed(sys, sysroot, &format!("{dev_rel}/{attr}"));
+    if !v.is_empty() {
+        return v;
+    }
+    if let Some(p) = parent_rel {
+        return read_trimmed(sys, sysroot, &format!("{p}/{attr}"));
+    }
+    String::new()
+}
+
 fn format_opt_size(val: Option<u64>, bytes: bool) -> String {
     match val {
         Some(v) if bytes => format!("{v}"),
@@ -192,22 +232,224 @@ fn format_opt_size(val: Option<u64>, bytes: bool) -> String {
     }
 }
 
-fn format_blk_cell(d: &BlkDev, col: &str, bytes: bool) -> String {
+fn parse_scheduler(raw: &str) -> String {
+    if let Some(start) = raw.find('[') {
+        if let Some(end_rel) = raw[start + 1..].find(']') {
+            return String::from(&raw[start + 1..start + 1 + end_rel]);
+        }
+    }
+    String::new()
+}
+
+fn scsi_type_name(t: u32) -> &'static str {
+    match t {
+        0 => "disk",
+        1 => "tape",
+        2 => "printer",
+        3 => "processor",
+        4 => "worm",
+        5 => "rom",
+        6 => "scanner",
+        7 => "mo-disk",
+        8 => "changer",
+        9 => "comm",
+        12 => "raid",
+        13 => "enclosure",
+        14 => "rbc",
+        _ => "disk",
+    }
+}
+
+fn unescape_octal(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0usize;
+    while i < b.len() {
+        if b[i] == b'\\'
+            && i + 3 < b.len()
+            && (b'0'..=b'7').contains(&b[i + 1])
+            && (b'0'..=b'7').contains(&b[i + 2])
+            && (b'0'..=b'7').contains(&b[i + 3])
+        {
+            let v = ((b[i + 1] - b'0') << 6) | ((b[i + 2] - b'0') << 3) | (b[i + 3] - b'0');
+            out.push(v);
+            i += 4;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn load_mountpoints(sys: &dyn Sys, sysroot: &[u8]) -> (BTreeMap<(u32, u32), Vec<String>>, BTreeMap<String, Vec<String>>) {
+    let mut by_mm: BTreeMap<(u32, u32), Vec<String>> = BTreeMap::new();
+    let mut by_dev: BTreeMap<String, Vec<String>> = BTreeMap::new();
+
+    if let Ok(mi) = sys.read_file(&join_path(sysroot, "/proc/self/mountinfo")) {
+        for line in mi.split(|&b| b == b'\n') {
+            let s = String::from_utf8_lossy(line);
+            let s = s.trim();
+            if s.is_empty() {
+                continue;
+            }
+            let Some((left, right)) = s.split_once(" - ") else {
+                continue;
+            };
+            let lcols: Vec<&str> = left.split(' ').collect();
+            let rcols: Vec<&str> = right.split(' ').collect();
+            if lcols.len() < 5 || rcols.len() < 2 {
+                continue;
+            }
+            let target = unescape_octal(lcols[4]);
+            let src = unescape_octal(rcols[1]);
+            if let Some((a, b)) = lcols[2].split_once(':') {
+                if let (Ok(maj), Ok(min)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                    by_mm.entry((maj, min)).or_default().push(target.clone());
+                }
+            }
+            if let Some(k) = src.strip_prefix("/dev/") {
+                by_dev.entry(String::from(k)).or_default().push(target);
+            }
+        }
+    } else if let Ok(ms) = sys.read_file(&join_path(sysroot, "/proc/mounts")) {
+        for line in ms.split(|&b| b == b'\n') {
+            let s = String::from_utf8_lossy(line);
+            let cols: Vec<&str> = s.split_whitespace().collect();
+            if cols.len() >= 2 {
+                let src = unescape_octal(cols[0]);
+                let tgt = unescape_octal(cols[1]);
+                if let Some(k) = src.strip_prefix("/dev/") {
+                    by_dev.entry(String::from(k)).or_default().push(tgt);
+                }
+            }
+        }
+    }
+
+    if let Ok(sw) = sys.read_file(&join_path(sysroot, "/proc/swaps")) {
+        for (idx, line) in sw.split(|&b| b == b'\n').enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            let s = String::from_utf8_lossy(line);
+            let Some(dev) = s.split_whitespace().next() else {
+                continue;
+            };
+            if let Some(k) = dev.strip_prefix("/dev/") {
+                by_dev
+                    .entry(String::from(k))
+                    .or_default()
+                    .push(String::from("[SWAP]"));
+            }
+        }
+    }
+
+    (by_mm, by_dev)
+}
+
+fn dir_entry_names(sys: &dyn Sys, sysroot: &[u8], rel: &str) -> Vec<String> {
+    let Ok(entries) = sys.read_dir(&join_path(sysroot, rel)) else {
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .filter_map(|(n, _)| {
+            if n == b"." || n == b".." {
+                None
+            } else {
+                Some(String::from_utf8_lossy(&n).into_owned())
+            }
+        })
+        .collect()
+}
+
+fn is_right_col(col: &str) -> bool {
+    matches!(
+        col,
+        "RM" | "RO"
+            | "SIZE"
+            | "DISC-ALN"
+            | "DISC-GRAN"
+            | "DISC-MAX"
+            | "DISC-ZERO"
+            | "RA"
+            | "REV"
+            | "WSAME"
+            | "HOTPLUG"
+            | "RAND"
+            | "ROTA"
+            | "ALIGNMENT"
+            | "MIN-IO"
+            | "OPT-IO"
+            | "PHY-SEC"
+            | "LOG-SEC"
+            | "RQ-SIZE"
+            | "PARTN"
+            | "START"
+            | "MQ"
+            | "DAX"
+            | "DISK-SEQ"
+            | "FSAVAIL"
+            | "FSSIZE"
+            | "FSUSED"
+            | "FSUSE%"
+            | "ZONE-SZ"
+            | "ZONE-WGRAN"
+            | "ZONE-APP"
+            | "ZONE-NR"
+            | "ZONE-OMAX"
+            | "ZONE-AMAX"
+    )
+}
+
+fn format_blk_cell(d: &BlkDev, pkname: &str, col: &str, bytes: bool, parsable: bool) -> String {
     match col {
         "NAME" => d.name.clone(),
         "KNAME" => d.kname.clone(),
-        "MAJ:MIN" => d.maj_min.clone(),
+        "PKNAME" => String::from(pkname),
+        "MAJ:MIN" => {
+            if parsable {
+                format!("{}:{}", d.maj, d.min)
+            } else {
+                format!("{:>3}:{:<3}", d.maj, d.min)
+            }
+        }
+        "MAJ" => format!("{}", d.maj),
+        "MIN" => format!("{}", d.min),
         "SIZE" => {
             if bytes {
                 format!("{}", d.size_bytes)
             } else {
-                String::from_utf8_lossy(&ul_size_to_human(d.size_bytes, false, false, false)).into_owned()
+                String::from_utf8_lossy(&ul_size_to_human(d.size_bytes, false, false, false))
+                    .into_owned()
             }
         }
         "RO" => d.ro.clone(),
         "RM" => d.rm.clone(),
+        "HOTPLUG" => d.hotplug.clone(),
+        "RAND" => d.rand.clone(),
+        "STATE" => d.state.clone(),
+        "ROTA" => d.rota.clone(),
+        "SCHED" => d.sched.clone(),
         "TYPE" => d.dev_type.clone(),
         "PATH" => format!("/dev/{}", d.kname),
+        "MOUNTPOINT" => d.mountpoints.last().cloned().unwrap_or_default(),
+        "MOUNTPOINTS" => d.mountpoints.join("\n"),
+        "DISC-ALN" => d.disc_aln.clone(),
+        "DISC-GRAN" => format_opt_size(d.disc_gran, bytes),
+        "DISC-MAX" => format_opt_size(d.disc_max, bytes),
+        "DISC-ZERO" => d.disc_zero.clone(),
+        "RA" => d.ra.clone(),
+        "WSAME" => format_opt_size(d.wsame, bytes),
+        "ALIGNMENT" => d.alignment.clone(),
+        "MIN-IO" => d.min_io.clone(),
+        "OPT-IO" => d.opt_io.clone(),
+        "PHY-SEC" => d.phy_sec.clone(),
+        "LOG-SEC" => d.log_sec.clone(),
+        "RQ-SIZE" => d.rq_size.clone(),
+        "MODEL" => d.model.clone(),
+        "VENDOR" => d.vendor.clone(),
+        "REV" => d.rev.clone(),
         "ZONED" => d.zoned.clone(),
         "ZONE-SZ" => format_opt_size(d.zone_sz, bytes),
         "ZONE-NR" => d.zone_nr.clone(),
@@ -216,6 +458,35 @@ fn format_blk_cell(d: &BlkDev, col: &str, bytes: bool) -> String {
         "ZONE-APP" => format_opt_size(d.zone_app, bytes),
         "ZONE-WGRAN" => format_opt_size(d.zone_wgran, bytes),
         _ => String::new(),
+    }
+}
+
+fn eval_filter_cell(col_name: &str, d: &BlkDev, pkname: &str) -> ScolsCell {
+    let key = col_name.to_ascii_uppercase();
+    match key.as_str() {
+        "SIZE" => ScolsCell::U64(d.size_bytes),
+        "DISC-GRAN" => d.disc_gran.map(ScolsCell::U64).unwrap_or(ScolsCell::Empty(ScolsDataType::U64)),
+        "DISC-MAX" => d.disc_max.map(ScolsCell::U64).unwrap_or(ScolsCell::Empty(ScolsDataType::U64)),
+        "WSAME" => d.wsame.map(ScolsCell::U64).unwrap_or(ScolsCell::Empty(ScolsDataType::U64)),
+        "RM" | "RO" | "HOTPLUG" | "RAND" | "ROTA" | "DISC-ZERO" => {
+            let s = format_blk_cell(d, pkname, &key, true, true);
+            match s.as_str() {
+                "1" | "true" => ScolsCell::Bool(true),
+                "0" | "false" => ScolsCell::Bool(false),
+                _ => ScolsCell::Empty(ScolsDataType::Bool),
+            }
+        }
+        "DISC-ALN" | "RA" | "ALIGNMENT" | "MIN-IO" | "OPT-IO" | "PHY-SEC" | "LOG-SEC" | "RQ-SIZE" => {
+            let s = format_blk_cell(d, pkname, &key, true, true);
+            if s.is_empty() {
+                ScolsCell::Empty(ScolsDataType::U64)
+            } else {
+                s.parse::<u64>()
+                    .map(ScolsCell::U64)
+                    .unwrap_or(ScolsCell::Empty(ScolsDataType::U64))
+            }
+        }
+        _ => ScolsCell::Str(format_blk_cell(d, pkname, &key, true, true).into_bytes()),
     }
 }
 
@@ -255,19 +526,231 @@ fn validate_properties_by(prog: &[u8], arg: &[u8]) -> Result<(), Vec<u8>> {
     Ok(())
 }
 
+fn build_dev(
+    sys: &dyn Sys,
+    sysroot: &[u8],
+    rel: &str,
+    kname: String,
+    is_part: bool,
+    parent_rel: Option<&str>,
+    by_mm: &BTreeMap<(u32, u32), Vec<String>>,
+    by_dev: &BTreeMap<String, Vec<String>>,
+) -> BlkDev {
+    let maj_min = read_trimmed(sys, sysroot, &format!("{rel}/dev"));
+    let (maj, min) = maj_min
+        .split_once(':')
+        .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
+        .unwrap_or((0, 0));
+    let sectors: u64 = read_trimmed(sys, sysroot, &format!("{rel}/size"))
+        .parse()
+        .unwrap_or(0);
+    let size_bytes = sectors.saturating_mul(512);
+    let ro = {
+        let r = read_trimmed(sys, sysroot, &format!("{rel}/ro"));
+        if r.is_empty() { String::from("0") } else { r }
+    };
+    let rm = {
+        let r = read_attr_inherit(sys, sysroot, rel, parent_rel, "removable");
+        if r.is_empty() { String::from("0") } else { r }
+    };
+    let link_target = sys
+        .readlink(&join_path(sysroot, parent_rel.unwrap_or(rel)))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    let hotplug = if link_target.contains("/usb")
+        || link_target.contains("/ieee1394")
+        || link_target.contains("/pcmcia")
+        || link_target.contains("/mmc")
+    {
+        String::from("1")
+    } else {
+        String::from("0")
+    };
+
+    let dm_name = read_trimmed(sys, sysroot, &format!("{rel}/dm/name"));
+    let name = if !dm_name.is_empty() {
+        dm_name.clone()
+    } else {
+        kname.clone()
+    };
+
+    let slaves = dir_entry_names(sys, sysroot, &format!("{rel}/slaves"));
+    let holders = dir_entry_names(sys, sysroot, &format!("{rel}/holders"));
+    let has_slaves = !slaves.is_empty();
+    let is_dm = kname.starts_with("dm-") || !dm_name.is_empty();
+
+    let dev_type = if is_part {
+        String::from("part")
+    } else if is_dm {
+        let dm_uuid = read_trimmed(sys, sysroot, &format!("{rel}/dm/uuid"));
+        if let Some(prefix) = dm_uuid.split('-').next().filter(|p| !p.is_empty()) {
+            let mut lower = prefix.to_ascii_lowercase();
+            if lower.starts_with("part") && lower.len() > 4 {
+                lower.truncate(4);
+            }
+            lower
+        } else {
+            String::from("dm")
+        }
+    } else if kname.starts_with("loop") {
+        String::from("loop")
+    } else if kname.starts_with("md") {
+        let lvl = read_trimmed(sys, sysroot, &format!("{rel}/md/level"));
+        if lvl.is_empty() {
+            String::from("md")
+        } else {
+            lvl.to_ascii_lowercase()
+        }
+    } else {
+        let dt = read_trimmed(sys, sysroot, &format!("{rel}/device/type"));
+        if let Ok(n) = dt.parse::<u32>() {
+            String::from(scsi_type_name(n))
+        } else {
+            String::from("disk")
+        }
+    };
+
+    let disc_gran = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/discard_granularity")
+        .parse::<u64>()
+        .ok();
+    let disc_max = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/discard_max_bytes")
+        .parse::<u64>()
+        .ok();
+    let disc_aln = {
+        let s = read_attr_inherit(sys, sysroot, rel, parent_rel, "discard_alignment");
+        if s.is_empty() { String::from("0") } else { s }
+    };
+    let disc_zero = if disc_gran.unwrap_or(0) > 0 {
+        let s = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/discard_zeroes_data");
+        if s.is_empty() { String::from("0") } else { s }
+    } else {
+        String::from("0")
+    };
+
+    let ra = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/read_ahead_kb");
+    let wsame = Some(
+        read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/write_same_max_bytes")
+            .parse::<u64>()
+            .unwrap_or(0),
+    );
+    let rand = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/add_random");
+    let state = if is_part {
+        String::new()
+    } else if is_dm {
+        match read_trimmed(sys, sysroot, &format!("{rel}/dm/suspended")).as_str() {
+            "1" => String::from("suspended"),
+            "0" => String::from("running"),
+            _ => String::new(),
+        }
+    } else {
+        read_trimmed(sys, sysroot, &format!("{rel}/device/state"))
+    };
+    let rota = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/rotational");
+    let sched_raw = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/scheduler");
+    let sched = parse_scheduler(&sched_raw);
+
+    let alignment = read_attr_inherit(sys, sysroot, rel, parent_rel, "alignment_offset");
+    let min_io = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/minimum_io_size");
+    let opt_io = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/optimal_io_size");
+    let phy_sec = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/physical_block_size");
+    let log_sec = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/logical_block_size");
+    let rq_size = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/nr_requests");
+
+    let (model, vendor, rev) = if !is_part && !has_slaves {
+        (
+            read_raw_no_nl(sys, sysroot, &format!("{rel}/device/model")).unwrap_or_default(),
+            read_raw_no_nl(sys, sysroot, &format!("{rel}/device/vendor")).unwrap_or_default(),
+            read_raw_no_nl(sys, sysroot, &format!("{rel}/device/rev")).unwrap_or_default(),
+        )
+    } else {
+        (String::new(), String::new(), String::new())
+    };
+
+    let zoned = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/zoned");
+    let zone_sz = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/chunk_sectors")
+        .parse::<u64>()
+        .ok()
+        .map(|v| v << 9);
+    let zone_nr = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/nr_zones");
+    let zone_amax = {
+        let v = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/max_active_zones");
+        if v.is_empty() { String::from("0") } else { v }
+    };
+    let zone_omax = {
+        let v = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/max_open_zones");
+        if v.is_empty() { String::from("0") } else { v }
+    };
+    let zone_app = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/zone_append_max_bytes")
+        .parse::<u64>()
+        .ok();
+    let zone_wgran = read_attr_inherit(sys, sysroot, rel, parent_rel, "queue/zone_write_granularity")
+        .parse::<u64>()
+        .ok();
+
+    let mut mountpoints = by_mm.get(&(maj, min)).cloned().unwrap_or_default();
+    if mountpoints.is_empty() {
+        if let Some(m) = by_dev.get(&kname) {
+            mountpoints = m.clone();
+        }
+    }
+
+    BlkDev {
+        name,
+        kname,
+        maj,
+        min,
+        size_bytes,
+        ro,
+        rm,
+        hotplug,
+        dev_type,
+        mountpoints,
+        disc_aln,
+        disc_gran,
+        disc_max,
+        disc_zero,
+        ra,
+        wsame,
+        rand,
+        state,
+        rota,
+        sched,
+        alignment,
+        min_io,
+        opt_io,
+        phy_sec,
+        log_sec,
+        rq_size,
+        model,
+        vendor,
+        rev,
+        zoned,
+        zone_sz,
+        zone_nr,
+        zone_amax,
+        zone_omax,
+        zone_app,
+        zone_wgran,
+        has_slaves,
+        holder_names: holders,
+        part_children: Vec::new(),
+    }
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
     let mut all_specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
     all_specs.extend_from_slice(&SPECS);
     all_specs.extend_from_slice(&EXTRA_SPECS);
 
+    let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         prog,
         args,
         &all_specs,
         GetoptMode::Permute,
         is_posixly_correct(sys),
-        current_locale(sys),
+        locale,
     ) {
         Ok(p) => p,
         Err(e) => {
@@ -278,13 +761,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut json = false;
     let mut raw = false;
+    let mut pairs = false;
     let mut noheadings = false;
     let mut list_only = false;
     let mut nodeps = false;
     let mut all = false;
     let mut bytes = false;
+    let mut ascii = false;
     let mut zoned_cols = false;
+    let mut discard_cols = false;
+    let mut topo_cols = false;
     let mut cols_override = false;
+    let mut expr_filter: Option<Filter> = None;
     let mut _highlight: Option<Vec<u8>> = None;
     let mut _hyperlink = false;
     let mut _ct_filter: Option<Vec<u8>> = None;
@@ -324,12 +812,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 74 => json = true,
                 114 => raw = true,
+                80 => pairs = true,
                 110 => noheadings = true,
                 108 => list_only = true,
+                84 => list_only = false,
                 100 => nodeps = true,
                 97 => all = true,
                 98 => bytes = true,
+                105 => ascii = true,
                 256 => sysroot = arg.unwrap_or(b"").to_vec(),
+                68 => discard_cols = true,
+                116 => topo_cols = true,
                 101 => {
                     exclude_majors = String::from_utf8_lossy(arg.unwrap_or(b""))
                         .split(',')
@@ -344,13 +837,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             .collect(),
                     );
                 }
+                81 => {
+                    match Filter::parse(arg.unwrap_or(b"")) {
+                        Ok(f) => expr_filter = Some(f),
+                        Err(e) => {
+                            let _ = emit_stderr(
+                                sys,
+                                &format_ul_warnx(prog, format!("failed to parse filter: {e}").as_bytes()),
+                            );
+                            return 1;
+                        }
+                    }
+                }
                 111 => {
                     cols_override = true;
-                    cols = String::from_utf8_lossy(arg.unwrap_or(b""))
-                        .split(',')
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_ascii_uppercase())
-                        .collect();
+                    let s = String::from_utf8_lossy(arg.unwrap_or(b""));
+                    if let Some(rest) = s.strip_prefix('+') {
+                        for c in rest.split(',').filter(|x| !x.is_empty()) {
+                            cols.push(c.to_ascii_uppercase());
+                        }
+                    } else {
+                        cols = s
+                            .split(',')
+                            .filter(|x| !x.is_empty())
+                            .map(|x| x.to_ascii_uppercase())
+                            .collect();
+                    }
                 }
                 122 => zoned_cols = true,
                 257 => _highlight = arg.map(|a| a.to_vec()),
@@ -374,206 +886,251 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if zoned_cols && !cols_override {
-        cols = alloc::vec![
-            "NAME".into(),
-            "ZONED".into(),
-            "ZONE-SZ".into(),
-            "ZONE-NR".into(),
-            "ZONE-AMAX".into(),
-            "ZONE-OMAX".into(),
-            "ZONE-APP".into(),
-            "ZONE-WGRAN".into(),
-        ];
+    if !cols_override {
+        if zoned_cols {
+            cols = alloc::vec![
+                "NAME".into(),
+                "ZONED".into(),
+                "ZONE-SZ".into(),
+                "ZONE-NR".into(),
+                "ZONE-AMAX".into(),
+                "ZONE-OMAX".into(),
+                "ZONE-APP".into(),
+                "ZONE-WGRAN".into(),
+            ];
+        } else if discard_cols {
+            cols = alloc::vec![
+                "NAME".into(),
+                "DISC-ALN".into(),
+                "DISC-GRAN".into(),
+                "DISC-MAX".into(),
+                "DISC-ZERO".into(),
+            ];
+        } else if topo_cols {
+            cols = alloc::vec![
+                "NAME".into(),
+                "ALIGNMENT".into(),
+                "MIN-IO".into(),
+                "OPT-IO".into(),
+                "PHY-SEC".into(),
+                "LOG-SEC".into(),
+                "ROTA".into(),
+                "SCHED".into(),
+                "RQ-SIZE".into(),
+                "RA".into(),
+                "WSAME".into(),
+            ];
+        }
     }
 
-    let mut entries = sys
-        .read_dir(&join_path(&sysroot, "/sys/block"))
-        .unwrap_or_default();
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    let (by_mm, by_dev) = load_mountpoints(sys, &sysroot);
+    let block_names = dir_entry_names(sys, &sysroot, "/sys/block");
 
-    let mut devs: Vec<BlkDev> = Vec::new();
-    for (name_bytes, _) in entries {
-        if name_bytes == b"." || name_bytes == b".." {
+    let mut all_devs: Vec<BlkDev> = Vec::new();
+    let mut kname_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+    let mut root_indices: Vec<usize> = Vec::new();
+
+    for dname in block_names {
+        let rel = format!("/sys/block/{dname}");
+        let mut dev = build_dev(sys, &sysroot, &rel, dname.clone(), false, None, &by_mm, &by_dev);
+        if !all && exclude_majors.contains(&dev.maj) {
             continue;
         }
-        let dname = String::from_utf8_lossy(&name_bytes).into_owned();
+        if let Some(ref inc) = include_majors {
+            if !inc.contains(&dev.maj) {
+                continue;
+            }
+        }
+        if !all && dev.size_bytes == 0 {
+            continue;
+        }
         if !parsed.operands.is_empty()
             && !parsed
                 .operands
                 .iter()
-                .any(|op| op.rsplit(|&b| b == b'/').next() == Some(name_bytes.as_slice()))
+                .any(|op| op.rsplit(|&b| b == b'/').next() == Some(dname.as_bytes()))
         {
             continue;
         }
-        let maj_min = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/dev"));
-        let maj = maj_min
-            .split(':')
-            .next()
-            .and_then(|s| s.parse::<u32>().ok())
-            .unwrap_or(0);
-        if !all && exclude_majors.contains(&maj) {
-            continue;
-        }
-        if let Some(ref inc) = include_majors {
-            if !inc.contains(&maj) {
+
+        let sub_names = dir_entry_names(sys, &sysroot, &rel);
+        let mut part_idxs: Vec<(u32, usize)> = Vec::new();
+        for pname in sub_names {
+            if !pname.starts_with(dname.as_str()) || pname == dname {
                 continue;
             }
+            let prel = format!("{rel}/{pname}");
+            let pno_s = read_trimmed(sys, &sysroot, &format!("{prel}/partition"));
+            let Ok(pno) = pno_s.parse::<u32>() else {
+                continue;
+            };
+            let pdev = build_dev(
+                sys,
+                &sysroot,
+                &prel,
+                pname.clone(),
+                true,
+                Some(&rel),
+                &by_mm,
+                &by_dev,
+            );
+            let pidx = all_devs.len();
+            kname_to_idx.insert(pname, pidx);
+            part_idxs.push((pno, pidx));
+            all_devs.push(pdev);
         }
-        let sectors: u64 = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/size"))
-            .parse()
-            .unwrap_or(0);
-        let size_bytes = sectors.saturating_mul(512);
-        if !all && size_bytes == 0 {
-            continue;
-        }
-        let ro = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/ro"));
-        let rm = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/removable"));
-        let zoned = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zoned"));
-        let zone_sz = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/chunk_sectors"))
-            .parse::<u64>()
-            .ok()
-            .map(|v| v << 9);
-        let zone_nr = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/nr_zones"));
-        let zone_amax_raw = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/max_active_zones"));
-        let zone_amax = if zone_amax_raw.is_empty() { String::from("0") } else { zone_amax_raw };
-        let zone_omax_raw = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/max_open_zones"));
-        let zone_omax = if zone_omax_raw.is_empty() { String::from("0") } else { zone_omax_raw };
-        let zone_app = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zone_append_max_bytes"))
-            .parse::<u64>()
-            .ok();
-        let zone_wgran = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/queue/zone_write_granularity"))
-            .parse::<u64>()
-            .ok();
-        let hw_type = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/device/type"));
-        let dev_type = if hw_type == "5" {
-            String::from("rom")
-        } else if dname.starts_with("loop") {
-            String::from("loop")
-        } else {
-            String::from("disk")
-        };
+        part_idxs.sort_by_key(|&(pno, pi)| (all_devs[pi].maj, all_devs[pi].min, pno));
+        dev.part_children = part_idxs.into_iter().map(|(_, pi)| pi).collect();
 
-        let mut children: Vec<(u32, BlkDev)> = Vec::new();
-        if !nodeps {
-            if let Ok(sub) = sys.read_dir(&join_path(&sysroot, &format!("/sys/block/{dname}"))) {
-                for (sname, _) in sub {
-                    if !sname.starts_with(name_bytes.as_slice()) || sname == name_bytes {
-                        continue;
-                    }
-                    let pname = String::from_utf8_lossy(&sname).into_owned();
-                    let pno_s = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/{pname}/partition"));
-                    let Ok(pno) = pno_s.parse::<u32>() else {
-                        continue;
-                    };
-                    let p_secs: u64 = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/{pname}/size"))
-                        .parse()
-                        .unwrap_or(0);
-                    let p_mm = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/{pname}/dev"));
-                    let p_ro = read_trimmed(sys, &sysroot, &format!("/sys/block/{dname}/{pname}/ro"));
-                    children.push((
-                        pno,
-                        BlkDev {
-                            name: pname.clone(),
-                            kname: pname,
-                            maj_min: p_mm,
-                            size_bytes: p_secs.saturating_mul(512),
-                            ro: if p_ro.is_empty() { ro.clone() } else { p_ro },
-                            rm: rm.clone(),
-                            dev_type: String::from("part"),
-                            zoned: zoned.clone(),
-                            zone_sz,
-                            zone_nr: zone_nr.clone(),
-                            zone_amax: zone_amax.clone(),
-                            zone_omax: zone_omax.clone(),
-                            zone_app,
-                            zone_wgran,
-                            children: Vec::new(),
-                        },
-                    ));
-                }
-            }
-            children.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.name.cmp(&b.1.name)));
+        let didx = all_devs.len();
+        kname_to_idx.insert(dname, didx);
+        if nodeps || !dev.has_slaves {
+            root_indices.push(didx);
         }
-
-        devs.push(BlkDev {
-            name: dname.clone(),
-            kname: dname,
-            maj_min,
-            size_bytes,
-            ro,
-            rm,
-            dev_type,
-            zoned,
-            zone_sz,
-            zone_nr,
-            zone_amax,
-            zone_omax,
-            zone_app,
-            zone_wgran,
-            children: children.into_iter().map(|(_, c)| c).collect(),
-        });
+        all_devs.push(dev);
     }
+
+    root_indices.sort_by(|&a, &b| {
+        (all_devs[a].maj, all_devs[a].min, &all_devs[a].kname).cmp(&(
+            all_devs[b].maj,
+            all_devs[b].min,
+            &all_devs[b].kname,
+        ))
+    });
 
     if json {
         let mut out = String::from("{\n   \"blockdevices\": [\n");
-        for (di, d) in devs.iter().enumerate() {
+        let emit_json_dev = |out: &mut String, idx: usize, pk: &str| {
+            let d = &all_devs[idx];
+            for (ci, col) in cols.iter().enumerate() {
+                let val = format_blk_cell(d, pk, col, bytes, true);
+                let key = col.to_ascii_lowercase();
+                let comma = if ci + 1 < cols.len() { "," } else { "" };
+                out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
+            }
+        };
+        for (di, &ri) in root_indices.iter().enumerate() {
             if di == 0 {
                 out.push_str("      {\n");
             } else {
                 out.push_str(",{\n");
             }
-            for (ci, col) in cols.iter().enumerate() {
-                let val = format_blk_cell(d, col, bytes);
-                let key = col.to_ascii_lowercase();
-                let more = ci + 1 < cols.len() || (!list_only && !d.children.is_empty());
-                let comma = if more { "," } else { "" };
-                out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
-            }
-            if !list_only && !d.children.is_empty() {
-                out.push_str("         \"children\": [\n");
-                for (ki, kid) in d.children.iter().enumerate() {
-                    if ki == 0 {
-                        out.push_str("            {\n");
-                    } else {
-                        out.push_str(",{\n");
-                    }
-                    for (ci, col) in cols.iter().enumerate() {
-                        let val = format_blk_cell(kid, col, bytes);
-                        let key = col.to_ascii_lowercase();
-                        let comma = if ci + 1 < cols.len() { "," } else { "" };
-                        out.push_str(&format!("               \"{key}\": \"{val}\"{comma}\n"));
-                    }
-                    out.push_str("            }");
-                }
-                out.push_str("\n         ]\n");
-            }
+            emit_json_dev(&mut out, ri, "");
             out.push_str("      }");
         }
         out.push_str("\n   ]\n}\n");
         return emit_out(sys, prog, out.as_bytes());
     }
 
+    let ascii_tree = ascii || locale != LocaleKind::Utf8;
+    let sym_branch = if ascii_tree { "|-" } else { "├─" };
+    let sym_last = if ascii_tree { "`-" } else { "└─" };
+    let sym_vert = if ascii_tree { "| " } else { "│ " };
+    let sym_space = "  ";
+    let parsable = raw || pairs;
+
     let mut flat: Vec<Vec<String>> = Vec::new();
-    for d in &devs {
-        flat.push(cols.iter().map(|c| format_blk_cell(d, c, bytes)).collect());
-        for kid in &d.children {
-            let mut row: Vec<String> = cols.iter().map(|c| format_blk_cell(kid, c, bytes)).collect();
-            if !list_only && !raw && cols.first().map(|s| s.as_str()) == Some("NAME") {
-                row[0] = format!("├─{}", row[0]);
+    let collect_row = |idx: usize, pk: &str, pfx: &str, flat: &mut Vec<Vec<String>>| -> bool {
+        let d = &all_devs[idx];
+        if let Some(ref f) = expr_filter {
+            if !f.eval(|cn| eval_filter_cell(cn, d, pk)).unwrap_or(false) {
+                return false;
             }
-            flat.push(row);
+        }
+        let mut row: Vec<String> = cols
+            .iter()
+            .map(|c| format_blk_cell(d, pk, c, bytes, parsable))
+            .collect();
+        if !list_only && !raw && !pairs && !pfx.is_empty() && cols.first().map(|s| s.as_str()) == Some("NAME") {
+            row[0] = format!("{pfx}{}", row[0]);
+        }
+        flat.push(row);
+        true
+    };
+
+    fn walk_children(
+        parent_idx: usize,
+        ancestors: &[bool],
+        all_devs: &[BlkDev],
+        kname_to_idx: &BTreeMap<String, usize>,
+        sym_branch: &str,
+        sym_last: &str,
+        sym_vert: &str,
+        sym_space: &str,
+        collect: &mut dyn FnMut(usize, &str, &str),
+    ) {
+        let p = &all_devs[parent_idx];
+        let mut child_idxs: Vec<usize> = p.part_children.clone();
+        let mut holder_idxs: Vec<usize> = p
+            .holder_names
+            .iter()
+            .filter_map(|hn| kname_to_idx.get(hn).copied())
+            .collect();
+        holder_idxs.sort_by_key(|&hi| (all_devs[hi].maj, all_devs[hi].min));
+        child_idxs.extend(holder_idxs);
+
+        let total = child_idxs.len();
+        for (ci, &cidx) in child_idxs.iter().enumerate() {
+            let is_last = ci + 1 == total;
+            let mut pfx = String::new();
+            for &cont in ancestors {
+                pfx.push_str(if cont { sym_vert } else { sym_space });
+            }
+            pfx.push_str(if is_last { sym_last } else { sym_branch });
+            collect(cidx, &p.kname, &pfx);
+
+            let mut next_anc = ancestors.to_vec();
+            next_anc.push(!is_last);
+            walk_children(
+                cidx,
+                &next_anc,
+                all_devs,
+                kname_to_idx,
+                sym_branch,
+                sym_last,
+                sym_vert,
+                sym_space,
+                collect,
+            );
+        }
+    }
+
+    for &ri in &root_indices {
+        collect_row(ri, "", "", &mut flat);
+        if !nodeps {
+            walk_children(
+                ri,
+                &[],
+                &all_devs,
+                &kname_to_idx,
+                sym_branch,
+                sym_last,
+                sym_vert,
+                sym_space,
+                &mut |cidx, pk, pfx| {
+                    collect_row(cidx, pk, pfx, &mut flat);
+                },
+            );
         }
     }
 
     let mut out = String::new();
-    if raw {
-        if !noheadings {
+    if raw || pairs {
+        if raw && !noheadings {
             out.push_str(&cols.join(" "));
             out.push('\n');
         }
         for r in &flat {
-            out.push_str(&r.join(" "));
+            if pairs {
+                let parts: Vec<String> = cols
+                    .iter()
+                    .enumerate()
+                    .map(|(i, c)| format!("{c}=\"{}\"", r[i]))
+                    .collect();
+                out.push_str(&parts.join(" "));
+            } else {
+                out.push_str(&r.join(" "));
+            }
             out.push('\n');
         }
         return emit_out(sys, prog, out.as_bytes());
@@ -581,7 +1138,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let widths: Vec<usize> = (0..cols.len())
         .map(|ci| {
-            let wmax = flat.iter().map(|r| r[ci].len()).max().unwrap_or(0);
+            let wmax = flat.iter().map(|r| r[ci].chars().count()).max().unwrap_or(0);
             scols_column_width(wmax, cols[ci].len(), 0, noheadings)
         })
         .collect();
@@ -590,8 +1147,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if ci > 0 {
                 out.push(' ');
             }
-            if ci + 1 == cols.len() {
+            let right = is_right_col(h);
+            if ci + 1 == cols.len() && !right {
                 out.push_str(h);
+            } else if right {
+                out.push_str(&format!("{h:>w$}", w = widths[ci]));
             } else {
                 out.push_str(&format!("{h:<w$}", w = widths[ci]));
             }
@@ -603,10 +1163,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if ci > 0 {
                 out.push(' ');
             }
-            if ci + 1 == cols.len() {
+            let right = is_right_col(&cols[ci]);
+            let char_len = cell.chars().count();
+            if ci + 1 == cols.len() && (!right || cell.is_empty()) {
+                out.push_str(cell);
+            } else if right {
+                let pad = widths[ci].saturating_sub(char_len);
+                for _ in 0..pad {
+                    out.push(' ');
+                }
                 out.push_str(cell);
             } else {
-                out.push_str(&format!("{cell:<w$}", w = widths[ci]));
+                out.push_str(cell);
+                let pad = widths[ci].saturating_sub(char_len);
+                for _ in 0..pad {
+                    out.push(' ');
+                }
             }
         }
         out.push('\n');
