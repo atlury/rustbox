@@ -231,7 +231,11 @@ pending_indices = []
 for idx, item in enumerate(ITEMS["items"]):
     app = item["applet"]
     if not item["in_rustbox"]:
-        results[idx] = {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
+        reason = item.get("exclusion_reason")
+        if reason:
+            results[idx] = {**item, "verdict": "EXCLUDED_BY_DESIGN", "detail": reason}
+        else:
+            results[idx] = {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
         continue
     probe = item.get("exec_probe")
     if not probe:
@@ -942,6 +946,42 @@ def make_gnu_option_probe(app: str, flag: str, arg_kind: str, syn: str = "") -> 
             args.append("gz" if flag in {"-S", "--suffix"} else guess_arg(syn or flag, flag))
         args.extend(["-c", "{FILE1}"])
         return {"mode": "option", "args": args}
+    if app == "bison":
+        if flag in {"--print-localedir", "--print-datadir"}:
+            return {"mode": "option", "args": [flag]}
+        arg_map = {
+            "--language": "c",
+            "--skeleton": "yacc.c",
+            "--report": "states",
+            "--report-file": "{DIR}/report.txt",
+            "--define": "api.prefix={yy}",
+            "--force-define": "api.prefix={yy}",
+            "--name-prefix": "zz",
+            "--file-prefix": "{DIR}/pref",
+            "--output": "{DIR}/out.c",
+            "--output-file": "{DIR}/out.c",
+            "--file-prefix-map": "/a=/b",
+        }
+        optarg_map = {
+            "--color": "--color=never",
+            "--style": "--style={DIR}/s.css",
+            "--warnings": "--warnings=none",
+            "--feature": "--feature=caret",
+            "--trace": "--trace=none",
+            "--header": "--header={DIR}/out.h",
+            "--defines": "--defines={DIR}/out.h",
+            "--graph": "--graph={DIR}/out.gv",
+            "--html": "--html={DIR}/out.html",
+            "--xml": "--xml={DIR}/out.xml",
+        }
+        if flag in optarg_map:
+            args = [optarg_map[flag]]
+        elif flag in arg_map:
+            args = [flag, arg_map[flag]]
+        else:
+            args = [flag]
+        args.append("{DIR}/g.y")
+        return {"mode": "option", "args": args, "stdin": ""}
     if app == "updatedb":
         args = [flag]
         if flag in {"--findoptions", "--localpaths", "--netpaths", "--prunepaths", "--prunefs", "--output", "--localuser", "--netuser", "--dbformat", "--changecwd"}:
@@ -982,6 +1022,46 @@ def make_gnu_option_probe(app: str, flag: str, arg_kind: str, syn: str = "") -> 
     return probe
 
 
+GNU_SOURCE_STEM_ALIASES = {
+    ("bison-3.8.2.gnu", "getargs"): "bison",
+    ("grep-3.12.gnu", "grep.in"): "grep",
+    ("e2fsprogs-1.47.4.gnu", "unix"): "e2fsck",
+    ("util-linux-2.42.4.gnu", "su-common"): "su",
+}
+
+SELINUX_EXCLUDED_APPLETS = {"chcon", "runcon"}
+SQLITE_PAM_EXCLUDED_APPLETS = {"lastlog2"}
+WRAPPER_STEM_EXCLUDED_APPLETS = {"coreutils", "inetutils", "static-nodes"}
+INTERNAL_C_HELPER_EXCLUDED_APPLETS = {
+    "fromfile", "tree", "boilerplate", "colors", "configs", "main", "genfile",
+    "mkutf8data", "logdump", "lesstest", "lt_screen", "mkpart", "mkpart-fullspec",
+    "frcode", "zap", "cpuset", "grouping-overlay", "grouping-simple", "title",
+    "do_journal", "htree", "xattrs", "test_endwin", "test_uuidd", "sigcatcher",
+    "e2fuzz", "path", "subst", "picsmap", "fileeq", "miniunzip", "iscan",
+    "frameCompress", "new_subid_range", "free_subid_range", "dev", "tag",
+    "dump", "ncheck", "findsuper", "copy_sparse", "memtest", "demo_panels",
+}
+
+
+def resolve_gnu_applet(pkg: str, app: str, shipped: set[str]) -> str:
+    alias = GNU_SOURCE_STEM_ALIASES.get((pkg, app))
+    if alias and alias in shipped:
+        return alias
+    return app
+
+
+def classify_excluded_gnu_target(_pkg: str, app: str) -> str | None:
+    if app in SELINUX_EXCLUDED_APPLETS:
+        return "selinux_excluded"
+    if app in SQLITE_PAM_EXCLUDED_APPLETS:
+        return "sqlite_pam_excluded"
+    if app in WRAPPER_STEM_EXCLUDED_APPLETS:
+        return "package_wrapper_or_subcommand_stem"
+    if app in INTERNAL_C_HELPER_EXCLUDED_APPLETS:
+        return "internal_upstream_c_helper"
+    return None
+
+
 def build_gnu_items(shipped: set[str]) -> list[dict]:
     items = []
     for p in sorted(GNU_UAPI_DIR.glob("*.gnu.uapi")):
@@ -993,13 +1073,15 @@ def build_gnu_items(shipped: set[str]) -> list[dict]:
             if ln.startswith("gnu_opt "):
                 parts = ln.split()
                 if len(parts) >= 5:
-                    known_arg_kind.setdefault((parts[1], parts[2]), parts[3])
+                    eff_app = resolve_gnu_applet(pkg, parts[1], shipped)
+                    known_arg_kind.setdefault((eff_app, parts[2]), parts[3])
                     if parts[4] != "-":
-                        known_arg_kind.setdefault((parts[1], parts[4]), parts[3])
+                        known_arg_kind.setdefault((eff_app, parts[4]), parts[3])
             elif ln.startswith("gnu_shortopt "):
                 parts = ln.split()
                 if len(parts) >= 4:
-                    known_arg_kind.setdefault((parts[1], parts[2]), parts[3])
+                    eff_app = resolve_gnu_applet(pkg, parts[1], shipped)
+                    known_arg_kind.setdefault((eff_app, parts[2]), parts[3])
 
         for lineno, raw in enumerate(lines, 1):
             ln = raw.strip()
@@ -1010,14 +1092,19 @@ def build_gnu_items(shipped: set[str]) -> list[dict]:
             if ln.startswith(("gnu_opt ", "gnu_shortopt ")):
                 parts = ln.split()
                 kind = parts[0]
-                app, flag, arg_kind = parts[1], parts[2], parts[3]
+                raw_app, flag, arg_kind = parts[1], parts[2], parts[3]
+                app = resolve_gnu_applet(pkg, raw_app, shipped)
                 in_rb = app in shipped
-                probe = make_gnu_option_probe(app, flag, arg_kind)
-                items.append({**base, "kind": kind, "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+                probe = make_gnu_option_probe(app, flag, arg_kind) if in_rb else None
+                item = {**base, "kind": kind, "applet": app, "in_rustbox": in_rb, "exec_probe": probe}
+                if not in_rb:
+                    item["exclusion_reason"] = classify_excluded_gnu_target(pkg, app)
+                items.append(item)
             elif ln.startswith("texi_opt "):
                 m = re.match(r'^texi_opt\s+(\S+)\s+"([^"]+)"', ln)
                 if m:
-                    app, syn = m.group(1), m.group(2)
+                    raw_app, syn = m.group(1), m.group(2)
+                    app = resolve_gnu_applet(pkg, raw_app, shipped)
                     in_rb = app in shipped
                     toks = syn.split()
                     flag = toks[0].rstrip(",=") if toks else syn
@@ -1025,19 +1112,31 @@ def build_gnu_items(shipped: set[str]) -> list[dict]:
                     inferred = known_arg_kind.get((app, flag))
                     if inferred is None:
                         inferred = "reqarg" if ("=" in syn or (len(toks) > 1 and not toks[1].startswith("-"))) else "noarg"
-                    probe = make_gnu_option_probe(app, flag, inferred, syn)
-                    items.append({**base, "kind": "texi_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+                    probe = make_gnu_option_probe(app, flag, inferred, syn) if in_rb else None
+                    item = {**base, "kind": "texi_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe}
+                    if not in_rb:
+                        item["exclusion_reason"] = classify_excluded_gnu_target(pkg, app)
+                    items.append(item)
             elif ln.startswith("man_opt "):
                 parts = ln.split()
-                app, flag = parts[1], parts[2]
+                raw_app, flag = parts[1], parts[2]
+                app = resolve_gnu_applet(pkg, raw_app, shipped)
                 in_rb = app in shipped
                 arg_kind = known_arg_kind.get((app, flag), "noarg")
-                probe = make_gnu_option_probe(app, flag, arg_kind)
-                items.append({**base, "kind": "man_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe})
+                probe = make_gnu_option_probe(app, flag, arg_kind) if in_rb else None
+                item = {**base, "kind": "man_opt", "applet": app, "in_rustbox": in_rb, "exec_probe": probe}
+                if not in_rb:
+                    item["exclusion_reason"] = classify_excluded_gnu_target(pkg, app)
+                items.append(item)
             elif ln.startswith("texi_def "):
                 parts = ln.split()
-                app = parts[1]
-                items.append({**base, "kind": "texi_def", "applet": app, "in_rustbox": app in shipped, "exec_probe": default_xcu_behavioral_probe(app, ln)})
+                app = resolve_gnu_applet(pkg, parts[1], shipped)
+                in_rb = app in shipped
+                probe = default_xcu_behavioral_probe(app, ln) if in_rb else None
+                item = {**base, "kind": "texi_def", "applet": app, "in_rustbox": in_rb, "exec_probe": probe}
+                if not in_rb:
+                    item["exclusion_reason"] = classify_excluded_gnu_target(pkg, app)
+                items.append(item)
     return items
 
 
@@ -1064,6 +1163,9 @@ def run_batch(items: list[dict], label: str) -> list[dict]:
 def summarize(results: list[dict], group_key: str) -> dict:
     from collections import Counter, defaultdict
     verdicts = Counter(r["verdict"] for r in results)
+    exclusion_breakdown = Counter(
+        r["detail"] for r in results if r["verdict"] == "EXCLUDED_BY_DESIGN" and r.get("detail")
+    )
     by_kind = defaultdict(Counter)
     by_group = defaultdict(Counter)
     fail_samples = []
@@ -1081,6 +1183,7 @@ def summarize(results: list[dict], group_key: str) -> dict:
     return {
         "total_items": len(results),
         "verdict_counts": dict(verdicts),
+        "exclusion_breakdown": dict(sorted(exclusion_breakdown.items())),
         "by_kind": {k: dict(v) for k, v in sorted(by_kind.items())},
         f"by_{group_key}": {k: dict(v) for k, v in sorted(by_group.items())},
         "sample_failures": fail_samples,

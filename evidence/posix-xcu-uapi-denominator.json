@@ -510,6 +510,7 @@
     }
   },
   "denominator": "POSIX.1-2024 XCU+XRAT .uapi",
+  "exclusion_breakdown": {},
   "sample_failures": [],
   "schema": 1,
   "total_items": 10703,

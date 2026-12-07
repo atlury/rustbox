@@ -263,7 +263,11 @@ pending_indices = []
 for idx, item in enumerate(PAYLOAD["items"]):
     app = item["applet"]
     if not item["in_rustbox"]:
-        results[idx] = {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
+        reason = item.get("exclusion_reason")
+        if reason:
+            results[idx] = {**item, "verdict": "EXCLUDED_BY_DESIGN", "detail": reason}
+        else:
+            results[idx] = {**item, "verdict": "UNIMPLEMENTED_UTILITY", "detail": ""}
         continue
     probe = item.get("exec_probe")
     if not probe:
@@ -312,7 +316,39 @@ def resolve_applet(raw_app: str, shipped: set[str]) -> str:
         return alias[raw_app]
     if raw_app == "awk" and "gawk" in shipped:
         return "gawk"
+    if "-" in raw_app:
+        parent, _ = raw_app.split("-", 1)
+        if parent in {"ip", "tc", "dcb", "devlink", "tipc", "vdpa", "rdma"} and parent in shipped:
+            return parent
     return raw_app
+
+
+SELINUX_EXCLUDED_HTML = {"chcon", "runcon"}
+SQLITE_PAM_EXCLUDED_HTML = {"lastlog2", "pam_lastlog2"}
+LEGACY_OR_EXTERNAL_EXCLUDED_HTML = {"ext2ed", "fuse-ext2", "adacursesw6-config"}
+LIBRARY_OR_FORMAT_HTML_EXACT = {
+    "coreutils", "inetutils", "shadow", "gshadow", "login.defs", "suauth",
+    "porttime", "subgid", "subuid", "limits", "login.access", "fstab",
+    "terminal-colors.d", "adjtime_config", "libblkid", "uuid", "com_err",
+    "e2fsck.conf", "mke2fs.conf", "procps", "procps_misc", "procps_pids",
+    "sysctl.conf",
+}
+
+
+def classify_excluded_html_target(src_name: str, app: str) -> str | None:
+    if app in SELINUX_EXCLUDED_HTML:
+        return "selinux_excluded"
+    if app in SQLITE_PAM_EXCLUDED_HTML or app.startswith("ll2_"):
+        return "sqlite_pam_excluded"
+    if app in LEGACY_OR_EXTERNAL_EXCLUDED_HTML:
+        return "legacy_or_external_wrapper"
+    if (
+        src_name == "ncurses-6.6"
+        or app.startswith(("acl_", "uuid_", "curs_", "form_", "menu_", "mitem_"))
+        or app in LIBRARY_OR_FORMAT_HTML_EXACT
+    ):
+        return "c_library_or_format_manpage"
+    return None
 
 
 def guess_arg(flag: str, syn: str) -> str:
@@ -418,6 +454,8 @@ def default_benign_probe(app: str, extra_env: dict | None = None) -> dict:
         p = {"mode": "option", "args": ["dev", "show"]}
     elif app == "genl":
         p = {"mode": "option", "args": ["ctrl", "list"]}
+    elif app in {"dcb", "tipc", "vdpa", "rdma"}:
+        p = {"mode": "help_version", "args": ["-V"]}
     elif app == "arpd":
         p = {"mode": "option", "args": ["-h"]}
     elif app == "ss":
@@ -442,7 +480,11 @@ def default_benign_probe(app: str, extra_env: dict | None = None) -> dict:
 def synthesize_opt_probe(app: str, flag: str, ak: str, syn: str) -> dict:
     if app == "test" and flag in {"--help", "--version"}:
         return {"mode": "option", "args": [flag]}
-    if app in {"ip", "bridge", "tc", "devlink", "genl"} and flag in {"--help", "--version"}:
+    if app == "tipc":
+        if flag in {"--help", "--version"} or "-h" in flag:
+            return {"mode": "help_version", "args": ["-h"]}
+        return {"mode": "option", "args": [flag, "help"]}
+    if app in {"ip", "bridge", "tc", "devlink", "dcb", "vdpa", "rdma"} and flag in {"--help", "--version"}:
         return default_benign_probe(app)
     if flag in {"--help", "--version"}:
         return {"mode": "help_version", "args": [flag]}
@@ -540,7 +582,9 @@ def synthesize_opt_probe(app: str, flag: str, ak: str, syn: str) -> dict:
     if app in {"ss", "ifstat", "nstat", "lnstat", "ctstat", "rtstat", "ifconfig"}:
         args = [flag] + ([guess_arg(flag, syn)] if ak == "reqarg" else [])
         return {"mode": "option", "args": args}
-    if app in {"ip", "bridge", "tc", "devlink", "genl"}:
+    if app in {"ip", "bridge", "tc", "devlink", "dcb", "vdpa", "rdma", "dpll", "genl"}:
+        if app in {"dcb", "vdpa", "rdma"}:
+            return default_benign_probe(app)
         arg_v = None
         if ak == "reqarg":
             if flag in {"-f", "-family"}:
@@ -549,7 +593,7 @@ def synthesize_opt_probe(app: str, flag: str, ak: str, syn: str) -> dict:
                 arg_v = "{DIR}/batch.ip"
             else:
                 arg_v = guess_arg(flag, syn)
-        obj_tail = {"ip": ["link", "show"], "bridge": ["fdb", "show"], "tc": ["qdisc", "show"], "devlink": ["dev", "show"], "genl": ["ctrl", "list"]}[app]
+        obj_tail = {"ip": ["link", "show"], "bridge": ["fdb", "show"], "tc": ["qdisc", "show"], "devlink": ["dev", "show"], "genl": ["ctrl", "list"]}.get(app, ["show"])
         return {"mode": "option", "args": [flag] + ([arg_v] if arg_v else []) + obj_tail}
     if app == "curl":
         args = [flag] + ([guess_arg(flag, syn)] if ak == "reqarg" else []) + ["-s", "file://{FILE1}"]
@@ -583,7 +627,7 @@ def synthesize_subcmd_probe(app: str, sig: str) -> dict | None:
         return {"mode": "option", "args": ["-c", "true"]}
     if app == "debugfs":
         return {"mode": "option", "args": ["-R", "ls /", "{DIR}/fs.img"]}
-    if app in {"ip", "bridge", "tc", "devlink", "rdma", "tipc", "vdpa", "dpll", "genl"}:
+    if app in {"ip", "bridge", "tc", "devlink", "dcb", "rdma", "tipc", "vdpa", "dpll", "genl"}:
         return default_benign_probe(app)
     if app == "awk" or app == "gawk":
         return {"mode": "oracle_match", "oracle": "gawk", "oracle_prefix": ["--posix"], "args": ["{ print $1 }", "{FILE1}"]}
@@ -655,7 +699,7 @@ def build_html_items(shipped: set[str]) -> list[dict]:
                 base = {"id": item_id, "source": f"{sub}/{p.name}:{lineno}", "kind": kind, "applet": app, "in_rustbox": in_rb, "raw": ln[:180]}
                 probe = None
                 if not in_rb:
-                    items.append({**base, "exec_probe": None})
+                    items.append({**base, "exclusion_reason": classify_excluded_html_target(src_name, app), "exec_probe": None})
                     continue
                 if kind == "html_opt":
                     m = re.match(r'^html_opt\s+\S+\s+(\S+)\s+(noarg|reqarg|optarg)\s+"([^"]*)"', ln)
@@ -731,6 +775,9 @@ def main() -> int:
     results = json.loads(proc.stdout.split("===RESULT_JSON===\n", 1)[1])
 
     verdicts = collections.Counter(r["verdict"] for r in results)
+    exclusion_breakdown = collections.Counter(
+        r["detail"] for r in results if r["verdict"] == "EXCLUDED_BY_DESIGN" and r.get("detail")
+    )
     by_kind = collections.defaultdict(collections.Counter)
     by_applet = collections.defaultdict(collections.Counter)
     failures = []
@@ -754,6 +801,7 @@ def main() -> int:
         "total_executed_items": len(results),
         "xbd_xsh_xrat_items_mapped_to_conformance": xbd_xsh_xrat_items,
         "verdict_counts": dict(verdicts),
+        "exclusion_breakdown": dict(sorted(exclusion_breakdown.items())),
         "by_kind": {k: dict(v) for k, v in sorted(by_kind.items())},
         "applets_tested_count": len(by_applet),
         "sample_failures": failures[:80],

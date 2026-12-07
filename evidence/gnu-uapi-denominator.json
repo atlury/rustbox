@@ -1,27 +1,27 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "PASS": 2670,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 912,
-      "UNIMPLEMENTED_UTILITY": 153
+      "EXCLUDED_BY_DESIGN": 106,
+      "PASS": 2705,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 924
     },
     "gnu_shortopt": {
+      "EXCLUDED_BY_DESIGN": 207,
       "PASS": 1530,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 931,
-      "UNIMPLEMENTED_UTILITY": 249
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 973
     },
     "man_opt": {
-      "PASS": 4982,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2345,
-      "UNIMPLEMENTED_UTILITY": 100
+      "EXCLUDED_BY_DESIGN": 65,
+      "PASS": 5017,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2345
     },
     "texi_def": {
       "PASS": 344
     },
     "texi_opt": {
+      "EXCLUDED_BY_DESIGN": 14,
       "PASS": 981,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 411,
-      "UNIMPLEMENTED_UTILITY": 14
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 411
     }
   },
   "by_package": {
@@ -35,13 +35,12 @@
       "PASS": 51
     },
     "bison-3.8.2.gnu": {
-      "PASS": 280,
-      "UNIMPLEMENTED_UTILITY": 33
+      "PASS": 313
     },
     "coreutils-9.12.gnu": {
+      "EXCLUDED_BY_DESIGN": 69,
       "PASS": 2650,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 101,
-      "UNIMPLEMENTED_UTILITY": 69
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 101
     },
     "curl-8.23.0.gnu": {
       "PASS": 271
@@ -50,17 +49,17 @@
       "PASS": 416
     },
     "e2fsprogs-1.47.4.gnu": {
+      "EXCLUDED_BY_DESIGN": 69,
       "PASS": 183,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 181,
-      "UNIMPLEMENTED_UTILITY": 97
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 209
     },
     "file-5.48.gnu": {
-      "PASS": 54,
-      "UNIMPLEMENTED_UTILITY": 1
+      "EXCLUDED_BY_DESIGN": 1,
+      "PASS": 54
     },
     "findutils-4.10.0.gnu": {
-      "PASS": 272,
-      "UNIMPLEMENTED_UTILITY": 7
+      "EXCLUDED_BY_DESIGN": 7,
+      "PASS": 272
     },
     "flex-2.6.4.gnu": {
       "PASS": 105
@@ -69,39 +68,38 @@
       "PASS": 96
     },
     "grep-3.12.gnu": {
-      "PASS": 133,
-      "UNIMPLEMENTED_UTILITY": 35
+      "PASS": 168
     },
     "gzip-1.14.gnu": {
       "PASS": 94
     },
     "inetutils-2.8.gnu": {
+      "EXCLUDED_BY_DESIGN": 3,
       "PASS": 126,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 833,
-      "UNIMPLEMENTED_UTILITY": 3
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 833
     },
     "iproute2-7.3.0.gnu": {
       "PASS": 60,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 431
     },
     "kmod-34.3.gnu": {
+      "EXCLUDED_BY_DESIGN": 3,
       "PASS": 26,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 47,
-      "UNIMPLEMENTED_UTILITY": 3
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 47
     },
     "less-710.gnu": {
-      "UNIMPLEMENTED_UTILITY": 13
+      "EXCLUDED_BY_DESIGN": 13
     },
     "lz4-1.11.1.gnu": {
-      "PASS": 37,
-      "UNIMPLEMENTED_UTILITY": 2
+      "EXCLUDED_BY_DESIGN": 2,
+      "PASS": 37
     },
     "m4-1.4.21.gnu": {
       "PASS": 175
     },
     "ncurses-6.6.gnu": {
-      "PASS": 145,
-      "UNIMPLEMENTED_UTILITY": 9
+      "EXCLUDED_BY_DESIGN": 9,
+      "PASS": 145
     },
     "patch-2.8.gnu": {
       "PASS": 41
@@ -117,36 +115,42 @@
       "PASS": 73
     },
     "shadow-4.20.4.gnu": {
+      "EXCLUDED_BY_DESIGN": 3,
       "PASS": 237,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 516,
-      "UNIMPLEMENTED_UTILITY": 3
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 516
     },
     "tar-1.35.gnu": {
-      "PASS": 574,
-      "UNIMPLEMENTED_UTILITY": 11
+      "EXCLUDED_BY_DESIGN": 11,
+      "PASS": 574
     },
     "util-linux-2.42.4.gnu": {
-      "PASS": 3412,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2218,
-      "UNIMPLEMENTED_UTILITY": 227
+      "EXCLUDED_BY_DESIGN": 199,
+      "PASS": 3414,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2244
     },
     "xz-5.8.4.gnu": {
       "PASS": 196
     },
     "zlib-1.4.gnu": {
-      "UNIMPLEMENTED_UTILITY": 3
+      "EXCLUDED_BY_DESIGN": 3
     },
     "zstd-1.5.7.gnu": {
       "PASS": 64
     }
   },
   "denominator": "GNU & upstream 31 packages .gnu.uapi",
+  "exclusion_breakdown": {
+    "internal_upstream_c_helper": 268,
+    "package_wrapper_or_subcommand_stem": 9,
+    "selinux_excluded": 66,
+    "sqlite_pam_excluded": 49
+  },
   "sample_failures": [],
   "schema": 1,
   "total_items": 15622,
   "verdict_counts": {
-    "PASS": 10507,
-    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4599,
-    "UNIMPLEMENTED_UTILITY": 516
+    "EXCLUDED_BY_DESIGN": 392,
+    "PASS": 10577,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4653
   }
 }

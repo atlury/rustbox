@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "hypervisor": "qemu-system-x86_64",
+  "kernel_version": "6.12.120-0-virt",
+  "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 578 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
+  "duration_sec": 67.28,
+  "qemu_exit_code": 0,
+  "vm_done_marker": true,
+  "total": 21,
+  "passed": 21,
+  "failed": 0,
+  "cases": [
+    {
+      "name": "pid1_early_mounts",
+      "status": "PASS",
+      "detail": "proc,sysfs,devtmpfs,devpts,tmpfs mounted by rustbox mount as PID 1"
+    },
+    {
+      "name": "kmod_modinfo_modprobe_virtio_blk",
+      "status": "PASS",
+      "detail": "virtio_blk loaded and /dev/vda,/dev/vdb attached"
+    },
+    {
+      "name": "kmod_ext4_loop_dummy_zram_and_lsmod",
+      "status": "PASS",
+      "detail": "ext4,loop,dummy,zram loaded and visible in lsmod"
+    },
+    {
+      "name": "kmod_rmmod_insmod_cycle",
+      "status": "PASS",
+      "detail": "rmmod dummy + insmod dummy.ko.gz succeeded"
+    },
+    {
+      "name": "blockdev_ioctls",
+      "status": "PASS",
+      "detail": "getsize64=67108864 getss=512 getro=0"
+    },
+    {
+      "name": "blkdiscard_and_zeroout",
+      "status": "PASS",
+      "detail": "blkdiscard discard + zeroout succeeded on /dev/vdb"
+    },
+    {
+      "name": "sfdisk_fdisk_wipefs",
+      "status": "PASS",
+      "detail": "sfdisk partition write, fdisk -l inspect, wipefs -a cleanup"
+    },
+    {
+      "name": "ext4_mkfs_fsck_tune2fs",
+      "status": "PASS",
+      "detail": "mke2fs, e2fsck -fn, and tune2fs -l verified on /dev/vda"
+    },
+    {
+      "name": "ext4_mount_mountpoint_io",
+      "status": "PASS",
+      "detail": "ext4 mounted on /dev/vda, file persisted, mountpoint & df OK"
+    },
+    {
+      "name": "fsfreeze_and_fstrim",
+      "status": "PASS",
+      "detail": "fsfreeze freeze/unfreeze, fstrim FITRIM, and umount succeeded"
+    },
+    {
+      "name": "swap_mkswap_swapon_swapoff",
+      "status": "PASS",
+      "detail": "mkswap, swapon, /proc/swaps verification, and swapoff OK"
+    },
+    {
+      "name": "losetup_attach_mount_detach",
+      "status": "PASS",
+      "detail": "losetup attached /dev/loop0, formatted, mounted, detached"
+    },
+    {
+      "name": "zramctl_lifecycle",
+      "status": "PASS",
+      "detail": "zramctl configured 16M zram0, queried, and reset"
+    },
+    {
+      "name": "network_ip_ifconfig_ping_ss",
+      "status": "PASS",
+      "detail": "lo + dummy0 configured (10.77.0.1), ping 127.0.0.1 & ss OK"
+    },
+    {
+      "name": "dmesg_sysctl_hwclock",
+      "status": "PASS",
+      "detail": "dmesg readable, sysctl hostname=rustbox-vm, hwclock -r OK"
+    },
+    {
+      "name": "namespaces_unshare_nsenter",
+      "status": "PASS",
+      "detail": "unshare UTS isolated (ns-guest) while PID 1 stayed rustbox-vm"
+    },
+    {
+      "name": "chroot_isolation",
+      "status": "PASS",
+      "detail": "chroot /tmp/jail /bin/uname -s returned Linux"
+    },
+    {
+      "name": "shadow_useradd_chpasswd_su_userdel",
+      "status": "PASS",
+      "detail": "full useradd/chpasswd/pwck/grpck/su(uid=2000)/userdel lifecycle"
+    },
+    {
+      "name": "procps_and_signals",
+      "status": "PASS",
+      "detail": "top -b -n1, vmstat, slabtop -o, and kill -TERM verified"
+    },
+    {
+      "name": "pty_script_stty_more_less",
+      "status": "PASS",
+      "detail": "script allocated PTY; stty rows/cols/-echo/size/-g & more/less OK"
+    },
+    {
+      "name": "switch_root_and_pivot_root",
+      "status": "PASS",
+      "detail": "PID-1 switch_root onto tmpfs + unshare-m pivot_root & umount -l succeeded"
+    }
+  ],
+  "stderr_tail": ""
+}

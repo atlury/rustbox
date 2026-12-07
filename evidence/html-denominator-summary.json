@@ -1,54 +1,60 @@
 {
-  "applets_tested_count": 810,
+  "applets_tested_count": 698,
   "by_kind": {
     "html_clause": {
-      "PASS": 3732,
-      "UNIMPLEMENTED_UTILITY": 162
+      "EXCLUDED_BY_DESIGN": 117,
+      "PASS": 3777
     },
     "html_env": {
-      "PASS": 1230,
-      "UNIMPLEMENTED_UTILITY": 3
+      "EXCLUDED_BY_DESIGN": 3,
+      "PASS": 1230
     },
     "html_example": {
-      "PASS": 2505,
-      "UNIMPLEMENTED_UTILITY": 80
+      "EXCLUDED_BY_DESIGN": 13,
+      "PASS": 2572
     },
     "html_exit": {
+      "EXCLUDED_BY_DESIGN": 195,
       "PASS": 460,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 32,
-      "UNIMPLEMENTED_UTILITY": 195
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 32
     },
     "html_file": {
+      "EXCLUDED_BY_DESIGN": 38,
       "PASS": 159,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 8,
-      "UNIMPLEMENTED_UTILITY": 38
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 8
     },
     "html_opt": {
-      "PASS": 4833,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 950,
-      "UNIMPLEMENTED_UTILITY": 55
+      "EXCLUDED_BY_DESIGN": 43,
+      "PASS": 4845,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 950
     },
     "html_subcmd": {
-      "PASS": 1864,
-      "UNIMPLEMENTED_UTILITY": 22
+      "EXCLUDED_BY_DESIGN": 10,
+      "PASS": 1876
     },
     "html_synopsis": {
-      "PASS": 619,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 7,
-      "UNIMPLEMENTED_UTILITY": 338
+      "EXCLUDED_BY_DESIGN": 226,
+      "PASS": 731,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 7
     },
     "html_table": {
       "PASS": 81
     }
   },
   "denominator": "Universal HTML Specifications (POSIX.1-2024 XBD/XSH/XCU/XRAT + 31 Upstream HTML Manuals)",
+  "exclusion_breakdown": {
+    "c_library_or_format_manpage": 571,
+    "legacy_or_external_wrapper": 15,
+    "selinux_excluded": 25,
+    "sqlite_pam_excluded": 34
+  },
   "sample_failures": [],
   "schema": 1,
   "total_executed_items": 17373,
   "verdict_counts": {
-    "PASS": 15483,
-    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997,
-    "UNIMPLEMENTED_UTILITY": 893
+    "EXCLUDED_BY_DESIGN": 645,
+    "PASS": 15731,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997
   },
   "xbd_xsh_xrat_items_mapped_to_conformance": 15718
 }

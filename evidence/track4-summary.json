@@ -1,15 +1,15 @@
 {
   "elf_path": "/work/work/tmp/candidate-elf/rustbox",
-  "elf_bytes": 12225976,
-  "elf_sha256": "87e4da73510a50624c7cde2711df863b90ff1e0b3e132743b102f120c70a1b36",
+  "elf_bytes": 12251272,
+  "elf_sha256": "6451a1d9f646a916bce5234796ca265590aaa5dedb33b99767ab25fafdd417ff",
   "applets_total": 578,
   "quarantined_boundary": {
     "files_before": 8,
     "files_after": 6,
     "raw_pointers_before": 243,
-    "raw_pointers_after": 203,
+    "raw_pointers_after": 204,
     "unsafe_tokens_before": 874,
-    "unsafe_tokens_after": 789,
+    "unsafe_tokens_after": 807,
     "safe_crate_files": 339,
     "safe_crate_raw_pointers": 0,
     "safe_crate_unsafe_tokens": 0
@@ -165,13 +165,63 @@
       "total": 63
     }
   },
+  "vm_privileged_suite": {
+    "hypervisor": "qemu-system-x86_64",
+    "kernel_version": "6.12.120-0-virt",
+    "passed": 21,
+    "failed": 0,
+    "total": 21,
+    "duration_sec": 67.28,
+    "receipt": "evidence/vm-privileged-tests.json"
+  },
+  "denominator_verdicts": {
+    "html_universal": {
+      "PASS": 15731,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997,
+      "EXCLUDED_BY_DESIGN": 645,
+      "UNIMPLEMENTED_UTILITY": 0,
+      "FAIL": 0,
+      "exclusion_breakdown": {
+        "c_library_or_format_manpage": 571,
+        "legacy_or_external_wrapper": 15,
+        "selinux_excluded": 25,
+        "sqlite_pam_excluded": 34
+      }
+    },
+    "posix_xcu_uapi": {
+      "PASS": 10679,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 24,
+      "EXCLUDED_BY_DESIGN": 0,
+      "UNIMPLEMENTED_UTILITY": 0,
+      "FAIL": 0
+    },
+    "gnu_uapi": {
+      "PASS": 10577,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4653,
+      "EXCLUDED_BY_DESIGN": 392,
+      "UNIMPLEMENTED_UTILITY": 0,
+      "FAIL": 0,
+      "exclusion_breakdown": {
+        "internal_upstream_c_helper": 268,
+        "package_wrapper_or_subcommand_stem": 9,
+        "selinux_excluded": 66,
+        "sqlite_pam_excluded": 49
+      }
+    }
+  },
   "bugs_discovered_and_fixed": [
     "gzip_cmd.rs: wrapping u32 addition in gen_bitlen opt_len/static_len after build_tree wrapping_sub",
     "tar.rs: saturating_mul(512) in ustar_pad_blocks_u64, checked i64 seek / saturating stream_pos in skip_exact, saturating sparse sum, incremental 4K extended header read",
     "ext2fs.rs & e2fsprogs.rs: superblock geometry/GDT allocation bounds in open/open_fsck, inner restart_count > 12 cap and outer pass0_restarts < 8 cap, mmp_start active-mount re-read + written==expected readback verification",
-    "linux_x86_64.rs: flock_with_timeout 10ms repeat interval + pre-syscall TIMEOUT_EXPIRED check; timeout SIGCHLD=SIG_DFL reset + exec-pipe EINTR retry",
+    "linux_x86_64.rs: flock_with_timeout 10ms repeat interval + pre-syscall TIMEOUT_EXPIRED check; timeout SIGCHLD=SIG_DFL reset + exec-pipe EINTR retry; init_module/delete_module & LOOP_CTL_GET_FREE/LOOP_SET_FD/LOOP_SET_STATUS64/LOOP_SET_BLOCK_SIZE",
     "nl.rs: unconditional trailing newline in proc_text matching GNU nl",
     "install.rs: 0o755 explicit parent chmod on -D/-t directories under umask 777 + existing directory base mode for -d -m symbolic adjustments",
-    "gawk.rs: 53-significant-bit IEEE-754 integer mask in do_compl (and(compl(15), 255) == 240)"
+    "gawk.rs: 53-significant-bit IEEE-754 integer mask in do_compl (and(compl(15), 255) == 240)",
+    "kmod.rs: live kernel sys_init_module/sys_delete_module wiring in insmod, rmmod, and modprobe",
+    "losetup.rs: /dev/loop-control LOOP_CTL_GET_FREE discovery and LOOP_SET_FD/LOOP_SET_STATUS64 loop attachment (-f --show and <loopdev> <file>)",
+    "stty.rs: termios tcsetattr_fd mutations, rows/cols tiocswinsz_fd, and stty -g saved-state restore",
+    "posix_shell.rs: added missing POSIX test/[ unary file/perm/tty primaries (-a/-b/-c/-p/-S/-u/-g/-k/-O/-G/-N/-t) and binary -ef/-nt/-ot primaries",
+    "switch_root.rs: relative MS_MOVE source (\".\") after chdir(newroot)",
+    "bison_cmd.rs: added deprecated GNU Bison --output-file long-option alias for --output"
   ]
 }
