@@ -190,7 +190,7 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn fdisk_partname(dev: &str, nr: u32) -> String {
+pub(crate) fn fdisk_partname(dev: &str, nr: u32) -> String {
     if dev.as_bytes().last().is_some_and(u8::is_ascii_digit) {
         format!("{dev}p{nr}")
     } else {
@@ -198,7 +198,7 @@ fn fdisk_partname(dev: &str, nr: u32) -> String {
     }
 }
 
-fn dos_type_name(id: u8) -> &'static str {
+pub(crate) fn dos_type_name(id: u8) -> &'static str {
     let key = if id < 16 {
         format!(" {:x}", id)
     } else {

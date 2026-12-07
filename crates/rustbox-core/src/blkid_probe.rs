@@ -682,8 +682,13 @@ where
             let mut lnr = 5u32;
             if ext_base != 0 {
                 let mut cur_ebr = ext_base;
+                let mut visited: Vec<u64> = Vec::new();
                 let mut ebr = [0u8; 512];
                 for _ in 0..64 {
+                    if visited.contains(&cur_ebr) {
+                        break;
+                    }
+                    visited.push(cur_ebr);
                     let byte_off = cur_ebr.saturating_mul(ssz);
                     if byte_off + 512 > size || read_exact_at(&mut read_at, byte_off, &mut ebr) < 512 {
                         break;
@@ -717,7 +722,7 @@ where
                         break;
                     }
                     let next_ebr = ext_base.saturating_add(u64::from(e2_start));
-                    if next_ebr <= cur_ebr {
+                    if next_ebr < ext_base || visited.contains(&next_ebr) {
                         break;
                     }
                     cur_ebr = next_ebr;
@@ -1184,6 +1189,12 @@ const GPT_PART_TYPES: &[(&str, &str)] = &[
     ("35540011-B055-499F-842D-C69AECA357B7", "Atari TOS raw data (XHDI)"),
     ("481B2A38-0561-420B-B72A-F1C4988EFC16", "Minix filesystem"),
 ];
+
+pub fn gpt_part_type_guid_by_seq(seq: usize) -> Option<[u8; 16]> {
+    let idx = seq.checked_sub(1)?;
+    let (guid, _) = GPT_PART_TYPES.get(idx)?;
+    parse_gpt_guid(guid.as_bytes())
+}
 
 pub fn gpt_part_type_name(guid: &[u8]) -> &[u8] {
     if let Ok(s) = core::str::from_utf8(guid) {
