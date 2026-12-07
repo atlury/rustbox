@@ -1132,6 +1132,24 @@ impl<'a> Sys for ShellIoSys<'a> {
     fn netlink_dump_routes(&self, family: u8) -> Result<Vec<NetlinkRoute>, i32> { self.inner.netlink_dump_routes(family) }
     fn fork_exec_capture(&mut self, file: &[u8], argv: &[&[u8]], env_overrides: &[(&[u8], &[u8])], capture_stdout: bool, suppress_stderr: bool) -> Result<(i32, Vec<u8>), i32> { self.inner.fork_exec_capture(file, argv, env_overrides, capture_stdout, suppress_stderr) }
     fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { self.inner.fork_exec_stdio(file, argv, env_exact, stdin_data, capture_stdout, capture_stderr, cwd) }
+    fn fork_process(&mut self) -> Result<i32, i32> { self.inner.fork_process() }
+    fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> { self.inner.wait_pid_status(pid, nohang) }
+    fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> { self.inner.pipe_cloexec() }
+    fn dup_cloexec(&mut self, oldfd: i32) -> Result<i32, i32> { self.inner.dup_cloexec(oldfd) }
+    fn exit_process(&mut self, status: i32) -> Result<(), i32> { self.inner.exit_process(status) }
+    fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> { self.inner.write_fd_partial(fd, data) }
+    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> { self.inner.fchown_fd(fd, uid, gid) }
+    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> { self.inner.open_dir_at(dirfd, name, nofollow) }
+    fn read_dir_fd(&mut self, dirfd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> { self.inner.read_dir_fd(dirfd) }
+    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> { self.inner.fstat_at(dirfd, name, follow_symlinks) }
+    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> { self.inner.unlink_at(dirfd, name, remove_dir) }
+    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner.fchmod_at(dirfd, name, mode) }
+    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> { self.inner.open_at_nofollow(dirfd, name, write) }
+    fn open_create_at_nofollow(&mut self, dirfd: i32, name: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> { self.inner.open_create_at_nofollow(dirfd, name, mode, trunc, excl) }
+    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner.mkdir_at(dirfd, name, mode) }
+    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> { self.inner.symlink_at(target, dirfd, linkname) }
+    fn link_at(&mut self, olddirfd: i32, oldname: &[u8], newdirfd: i32, newname: &[u8], follow: bool) -> Result<(), i32> { self.inner.link_at(olddirfd, oldname, newdirfd, newname, follow) }
+    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> { self.inner.flock_exclusive(fd) }
 }
 
 // ============================================================================
@@ -3261,6 +3279,90 @@ fn extract_dollar_paren_cmd(word: &[u8], start: usize) -> Result<(Vec<u8>, usize
     Ok((inner, start + lex.pos))
 }
 
+fn decode_wait_status(ws: i32) -> i32 {
+    let sig = ws & 0x7f;
+    if sig == 0 {
+        (ws >> 8) & 0xff
+    } else if sig != 0x7f {
+        128 + sig
+    } else {
+        128 + ((ws >> 8) & 0xff)
+    }
+}
+
+fn materialize_child_stdio(io: &mut IoTable, sys: &mut dyn Sys) {
+    for target_fd in [0i32, 1, 2] {
+        let cur = io.fds.get(&target_fd).cloned();
+        match cur {
+            Some(FdTarget::Inherit(os_fd)) => {
+                if os_fd != target_fd {
+                    let _ = sys.dup2_fd(os_fd, target_fd);
+                    let _ = sys.close_fd(os_fd);
+                }
+                io.fds.insert(target_fd, FdTarget::Inherit(target_fd));
+            }
+            Some(FdTarget::FileWrite { os_fd: Some(rfd), .. })
+            | Some(FdTarget::FileRdWr { os_fd: Some(rfd), .. }) => {
+                if rfd != target_fd {
+                    let _ = sys.dup2_fd(rfd, target_fd);
+                    let _ = sys.close_fd(rfd);
+                }
+                io.fds.insert(target_fd, FdTarget::Inherit(target_fd));
+            }
+            Some(FdTarget::RedirectToStdout) => {
+                if target_fd != 1 {
+                    let _ = sys.dup2_fd(1, target_fd);
+                }
+                io.fds.insert(target_fd, FdTarget::Inherit(target_fd));
+            }
+            Some(FdTarget::RedirectToStderr) => {
+                if target_fd != 2 {
+                    let _ = sys.dup2_fd(2, target_fd);
+                }
+                io.fds.insert(target_fd, FdTarget::Inherit(target_fd));
+            }
+            Some(FdTarget::Closed) => {
+                let _ = sys.close_fd(target_fd);
+            }
+            Some(FdTarget::BufferRead { data, pos }) if target_fd == 0 => {
+                let rem = {
+                    let p = *pos.borrow();
+                    if p < data.len() { &data[p..] } else { &[][..] }
+                };
+                if let Ok((rfd, wfd)) = sys.pipe_cloexec() {
+                    if rem.len() <= 65536 {
+                        if !rem.is_empty() {
+                            let _ = sys.write_fd(wfd, rem);
+                        }
+                        let _ = sys.close_fd(wfd);
+                    } else {
+                        match sys.fork_process() {
+                            Ok(0) => {
+                                let _ = sys.close_fd(rfd);
+                                let _ = sys.write_fd(wfd, rem);
+                                let _ = sys.close_fd(wfd);
+                                let _ = sys.exit_process(0);
+                            }
+                            Ok(_) | Err(_) => {
+                                let _ = sys.close_fd(wfd);
+                            }
+                        }
+                    }
+                    let _ = sys.dup2_fd(rfd, 0);
+                    let _ = sys.close_fd(rfd);
+                    io.fds.insert(0, FdTarget::Inherit(0));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn has_buffered_stdio(io: &IoTable) -> bool {
+    matches!(io.fds.get(&1), Some(FdTarget::BufferWrite(_)))
+        || matches!(io.fds.get(&2), Some(FdTarget::BufferWrite(_)))
+}
+
 fn run_cmd_subst(
     cmd_bytes: &[u8],
     state: &mut ShellState,
@@ -3269,6 +3371,57 @@ fn run_cmd_subst(
 ) -> Result<Vec<u8>, Vec<u8>> {
     let trimmed = trim_ascii_whitespace(cmd_bytes);
     let keep_traps = trimmed == b"trap";
+    if !matches!(state.io.fds.get(&2), Some(FdTarget::BufferWrite(_)))
+        && !matches!(state.io.fds.get(&1), Some(FdTarget::BufferWrite(_)))
+    {
+        if let Ok((rfd, wfd)) = sys.pipe_cloexec() {
+            match sys.fork_process() {
+                Ok(0) => {
+                    let _ = sys.close_fd(rfd);
+                    let mut sub = state.clone_subshell(keep_traps);
+                    sub.jobs.clear();
+                    materialize_child_stdio(&mut sub.io, sys);
+                    if wfd != 1 {
+                        let _ = sys.dup2_fd(wfd, 1);
+                        let _ = sys.close_fd(wfd);
+                    }
+                    sub.io.fds.insert(1, FdTarget::Inherit(1));
+                    let rc = exec_script_in_state(cmd_bytes, &mut sub, sys);
+                    let rc = finalize_shell_exit(&mut sub, sys, rc);
+                    let _ = sys.flush_stdout();
+                    let _ = sys.exit_process(rc);
+                }
+                Ok(pid) => {
+                    let _ = sys.close_fd(wfd);
+                    let mut out = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match sys.read_fd(rfd, &mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => out.extend_from_slice(&buf[..n]),
+                            Err(4) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                    let _ = sys.close_fd(rfd);
+                    let status = match sys.wait_pid_status(pid, false) {
+                        Ok(Some(ws)) => decode_wait_status(ws),
+                        _ => 0,
+                    };
+                    ctx.last_cmd_sub_status = Some(status);
+                    while out.last() == Some(&b'\n') {
+                        out.pop();
+                    }
+                    return Ok(out);
+                }
+                Err(_) => {
+                    let _ = sys.close_fd(rfd);
+                    let _ = sys.close_fd(wfd);
+                }
+            }
+        }
+    }
+
     let mut sub = state.clone_subshell(keep_traps);
     let cap_buf = Rc::new(RefCell::new(Vec::new()));
     sub.io.fds.insert(1, FdTarget::BufferWrite(Rc::clone(&cap_buf)));
@@ -4887,7 +5040,48 @@ fn exec_compound_list(list: &[ListItem], state: &mut ShellState, sys: &mut dyn S
 
 fn exec_list_item(item: &ListItem, state: &mut ShellState, sys: &mut dyn Sys) -> i32 {
     if item.background {
-        // Run asynchronous list in cloned subshell with stdin=/dev/null if !monitor
+        if !has_buffered_stdio(&state.io) {
+            match sys.fork_process() {
+                Ok(0) => {
+                    let mut sub = state.clone_subshell(false);
+                    sub.jobs.clear();
+                    if !state.opts.monitor && matches!(sub.io.fds.get(&0), Some(FdTarget::Inherit(0))) {
+                        if let Ok(nfd) = sys.open_file_read(b"/dev/null") {
+                            let _ = sys.dup2_fd(nfd, 0);
+                            let _ = sys.close_fd(nfd);
+                        } else {
+                            let _ = sys.close_fd(0);
+                        }
+                    }
+                    materialize_child_stdio(&mut sub.io, sys);
+                    let rc = exec_and_or(&item.and_or, &mut sub, sys);
+                    let rc = finalize_shell_exit(&mut sub, sys, rc);
+                    let _ = sys.flush_stdout();
+                    let _ = sys.exit_process(rc);
+                    return rc;
+                }
+                Ok(child_pid) => {
+                    let jid = state.next_job_id;
+                    state.next_job_id += 1;
+                    state.last_bg_pid = Some(child_pid);
+                    state.jobs.push(JobEntry {
+                        id: jid,
+                        pid: child_pid,
+                        cmd: b"background".to_vec(),
+                        status: JobStatus::Running,
+                    });
+                    state.last_status = 0;
+                    return 0;
+                }
+                Err(38) => {}
+                Err(e) => {
+                    state.diag_named(sys, b"fork", format!("failed ({e})").as_bytes());
+                    state.last_status = 1;
+                    return 1;
+                }
+            }
+        }
+        // MockSys / buffered capture fallback: run asynchronous list synchronously.
         let mut sub = state.clone_subshell(false);
         if !state.opts.monitor {
             sub.io.fds.insert(
@@ -4958,33 +5152,120 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
         }
     } else {
         let mut stage_statuses = Vec::with_capacity(pipe.commands.len());
-        let mut prev_stdout: Option<Vec<u8>> = None;
-        for (idx, cmd) in pipe.commands.iter().enumerate() {
-            let is_first = idx == 0;
-            let is_last = idx + 1 == pipe.commands.len();
-            let mut sub = state.clone_subshell(false);
-            if !is_first {
-                let data = prev_stdout.take().unwrap_or_default();
-                sub.io.fds.insert(
-                    0,
-                    FdTarget::BufferRead {
-                        data: Rc::new(data),
-                        pos: Rc::new(RefCell::new(0)),
-                    },
-                );
+        let first_pipe = if !has_buffered_stdio(&state.io) {
+            match sys.pipe_cloexec() {
+                Ok(pair) => Some(pair),
+                Err(_) => None,
             }
-            let cap = if !is_last {
-                let buf = Rc::new(RefCell::new(Vec::new()));
-                sub.io.fds.insert(1, FdTarget::BufferWrite(Rc::clone(&buf)));
-                Some(buf)
-            } else {
-                None
-            };
-            sub.suppress_errexit = state.suppress_errexit;
-            let rc = exec_command(cmd, &mut sub, sys);
-            stage_statuses.push(rc);
-            if let Some(buf) = cap {
-                prev_stdout = Some(buf.borrow().clone());
+        } else {
+            None
+        };
+        if let Some(first_pair) = first_pipe {
+            let n = pipe.commands.len();
+            let mut prev_read_fd: Option<i32> = None;
+            let mut pids: Vec<i32> = Vec::with_capacity(n);
+            let mut spawn_err = false;
+            for (idx, cmd) in pipe.commands.iter().enumerate() {
+                let next_pipe = if idx == 0 {
+                    Some(first_pair)
+                } else if idx + 1 < n {
+                    match sys.pipe_cloexec() {
+                        Ok(pair) => Some(pair),
+                        Err(_) => {
+                            spawn_err = true;
+                            break;
+                        }
+                    }
+                } else {
+                    None
+                };
+                match sys.fork_process() {
+                    Ok(0) => {
+                        let mut sub = state.clone_subshell(false);
+                        sub.jobs.clear();
+                        materialize_child_stdio(&mut sub.io, sys);
+                        if let Some(rfd) = prev_read_fd {
+                            let _ = sys.dup2_fd(rfd, 0);
+                            let _ = sys.close_fd(rfd);
+                            sub.io.fds.insert(0, FdTarget::Inherit(0));
+                        }
+                        if let Some((nr, nw)) = next_pipe {
+                            let _ = sys.close_fd(nr);
+                            let _ = sys.dup2_fd(nw, 1);
+                            let _ = sys.close_fd(nw);
+                            sub.io.fds.insert(1, FdTarget::Inherit(1));
+                        }
+                        sub.suppress_errexit = state.suppress_errexit;
+                        let rc = exec_command(cmd, &mut sub, sys);
+                        let rc = finalize_shell_exit(&mut sub, sys, rc);
+                        let _ = sys.flush_stdout();
+                        let _ = sys.exit_process(rc);
+                        return rc;
+                    }
+                    Ok(pid) => {
+                        if let Some(rfd) = prev_read_fd {
+                            let _ = sys.close_fd(rfd);
+                        }
+                        if let Some((nr, nw)) = next_pipe {
+                            let _ = sys.close_fd(nw);
+                            prev_read_fd = Some(nr);
+                        } else {
+                            prev_read_fd = None;
+                        }
+                        pids.push(pid);
+                    }
+                    Err(_) => {
+                        if let Some((nr, nw)) = next_pipe {
+                            let _ = sys.close_fd(nr);
+                            let _ = sys.close_fd(nw);
+                        }
+                        spawn_err = true;
+                        break;
+                    }
+                }
+            }
+            if let Some(rfd) = prev_read_fd {
+                let _ = sys.close_fd(rfd);
+            }
+            for pid in pids {
+                let rc = match sys.wait_pid_status(pid, false) {
+                    Ok(Some(ws)) => decode_wait_status(ws),
+                    _ => 1,
+                };
+                stage_statuses.push(rc);
+            }
+            if spawn_err && stage_statuses.len() < n {
+                stage_statuses.push(1);
+            }
+        } else {
+            let mut prev_stdout: Option<Vec<u8>> = None;
+            for (idx, cmd) in pipe.commands.iter().enumerate() {
+                let is_first = idx == 0;
+                let is_last = idx + 1 == pipe.commands.len();
+                let mut sub = state.clone_subshell(false);
+                if !is_first {
+                    let data = prev_stdout.take().unwrap_or_default();
+                    sub.io.fds.insert(
+                        0,
+                        FdTarget::BufferRead {
+                            data: Rc::new(data),
+                            pos: Rc::new(RefCell::new(0)),
+                        },
+                    );
+                }
+                let cap = if !is_last {
+                    let buf = Rc::new(RefCell::new(Vec::new()));
+                    sub.io.fds.insert(1, FdTarget::BufferWrite(Rc::clone(&buf)));
+                    Some(buf)
+                } else {
+                    None
+                };
+                sub.suppress_errexit = state.suppress_errexit;
+                let rc = exec_command(cmd, &mut sub, sys);
+                stage_statuses.push(rc);
+                if let Some(buf) = cap {
+                    prev_stdout = Some(buf.borrow().clone());
+                }
             }
         }
         let mut combined = stage_statuses.last().copied().unwrap_or(0);
@@ -7693,6 +7974,14 @@ fn builtin_jobs(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i3
         idx += 1;
     }
 
+    for j in &mut state.jobs {
+        if matches!(j.status, JobStatus::Running) {
+            if let Ok(Some(ws)) = sys.wait_pid_status(j.pid, true) {
+                j.status = JobStatus::Done(decode_wait_status(ws));
+            }
+        }
+    }
+
     let rest = &args[idx..];
     let mut indices = Vec::new();
     if rest.is_empty() {
@@ -7789,21 +8078,38 @@ fn builtin_bg(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i32 
     0
 }
 
+fn reap_job_blocking(job: &JobEntry, sys: &mut dyn Sys) -> i32 {
+    match job.status {
+        JobStatus::Running => match sys.wait_pid_status(job.pid, false) {
+            Ok(Some(ws)) => decode_wait_status(ws),
+            _ => 127,
+        },
+        JobStatus::Done(rc) => rc,
+        JobStatus::Stopped => 0,
+    }
+}
+
 fn builtin_wait(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i32 {
     let args = skip_double_dash(args);
     if args.is_empty() {
-        state.jobs.clear();
+        for job in state.jobs.drain(..) {
+            if matches!(job.status, JobStatus::Running) {
+                let _ = reap_job_blocking(&job, sys);
+            }
+        }
         return 0;
     }
     let mut last_rc = 0;
     for &spec in args {
         if let Some(ji) = resolve_job_idx(Some(spec), &state.jobs) {
             let job = state.jobs.remove(ji);
-            last_rc = match job.status {
-                JobStatus::Done(rc) => rc,
-                _ => 0,
+            last_rc = reap_job_blocking(&job, sys);
+        } else if let Some(pid) = parse_i32_ascii(spec) {
+            last_rc = match sys.wait_pid_status(pid, false) {
+                Ok(Some(ws)) => decode_wait_status(ws),
+                _ => 127,
             };
-        } else if parse_i32_ascii(spec).is_some() || spec.starts_with(b"%") {
+        } else if spec.starts_with(b"%") {
             last_rc = 127;
         } else {
             state.diag_named(sys, spec, b"not a pid or valid job spec");

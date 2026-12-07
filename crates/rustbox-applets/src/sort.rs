@@ -2794,48 +2794,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut merge_queue: Vec<MergeSource> = if cfg.merge_only {
         files.iter().map(|f| MergeSource::File(f.clone())).collect()
-    } else if cfg.sort_size.is_none() {
-        let mut lines: Vec<Vec<u8>> = Vec::new();
-        for f in &files {
-            let stream_res = open_merge_source(&MergeSource::File(f.clone()), None, sys);
-            let mut stream = match stream_res {
-                Ok(s) => s,
-                Err((e, path, _)) => {
-                    let mut m = Vec::from(&b"cannot read: "[..]);
-                    m.extend_from_slice(&path);
-                    emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                    return SORT_FAILURE;
-                }
-            };
-            loop {
-                match stream.next_line(delim, sys) {
-                    Ok(None) => break,
-                    Ok(Some(line)) => lines.push(line),
-                    Err(e) => {
-                        stream.finish(sys).ok();
-                        let mut m = Vec::from(&b"cannot read: "[..]);
-                        m.extend_from_slice(f);
-                        emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                        return SORT_FAILURE;
-                    }
-                }
-            }
-            stream.finish(sys).ok();
-        }
-        lines.sort_by(|a, b| {
-            compare_lines(a, b, &cfg.keys, &cfg.global, cfg.tab, disable_last_resort, &env)
-        });
-        return emit_lines_output(
-            &lines,
-            delim,
-            &cfg,
-            disable_last_resort,
-            &env,
-            program_name,
-            sys,
-        );
     } else {
-        let limit = cfg.sort_size.unwrap_or(u64::MAX) as usize;
+        const DEFAULT_SORT_MEM_BUDGET: usize = 32 * 1024 * 1024;
+        let limit = (cfg.sort_size.unwrap_or(DEFAULT_SORT_MEM_BUDGET as u64) as usize).max(1);
         let mut chunk_lines: Vec<Vec<u8>> = Vec::new();
         let mut chunk_bytes = 0usize;
 
@@ -2993,17 +2954,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         spilled
     };
 
-    // Multi-way merge loop supporting --batch-size, limited FDs, and -o output-is-input.
+    // Multi-way merge loop supporting --batch-size, limited FDs, and -o output-is-input,
+    // preserving run order across multi-pass merge rounds.
+    let mut round_rem = merge_queue.len();
     loop {
+        if round_rem == 0 {
+            round_rem = merge_queue.len();
+        }
         let out_overlap = cfg.output_file.as_deref().is_some_and(|op| {
-            op != b"-"
-                && merge_queue.iter().any(|src| match src {
-                    MergeSource::File(p) => same_output_file(p, op, sys),
-                    MergeSource::Temp { .. } => false,
-                })
+            merge_queue.iter().any(|src| match src {
+                MergeSource::File(p) => p != b"-" && same_output_file(p, op, sys),
+                MergeSource::Temp { .. } => false,
+            })
         });
+        if round_rem == 1 && merge_queue.len() > 1 {
+            let tail = merge_queue.remove(0);
+            merge_queue.push(tail);
+            round_rem = merge_queue.len();
+            continue;
+        }
 
-        let batch_cap = cfg.nmerge.min(merge_queue.len()).max(1);
+        let batch_cap = cfg.nmerge.min(round_rem).max(1);
         let mut opened_streams: Vec<LineStream> = Vec::with_capacity(batch_cap);
         let mut consumed = 0usize;
 
@@ -3053,10 +3024,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let is_final = remaining == 0 && !out_overlap;
 
         if is_final {
-            let out_fd_res = match cfg.output_file.as_deref() {
-                Some(op) if op != b"-" => Some(sys.open_write_target(op, false)),
-                _ => None,
-            };
+            let out_fd_res = cfg
+                .output_file
+                .as_deref()
+                .map(|op| sys.open_write_target(op, false));
             let fallthrough_emfile =
                 matches!(out_fd_res, Some(Err(EMFILE))) && opened_streams.len() > 2;
             if !fallthrough_emfile {
@@ -3188,6 +3159,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         temp_nodes.push(node);
         merge_queue.push(next_src);
+        round_rem = round_rem.saturating_sub(consumed);
     }
 }
 
@@ -3200,7 +3172,34 @@ fn emit_lines_output(
     program_name: &[u8],
     sys: &mut dyn Sys,
 ) -> i32 {
-    let mut out = Vec::new();
+    let out_fd_opt = match cfg.output_file {
+        Some(ref out_path) => match sys.open_write_target(out_path, false) {
+            Ok(fd) => Some((out_path.as_slice(), fd)),
+            Err(errno) => return emit_open_failed(program_name, out_path, errno, env.locale, sys),
+        },
+        None => None,
+    };
+
+    let flush_chunk = |buf: &mut Vec<u8>, sys: &mut dyn Sys| -> Result<(), i32> {
+        if buf.is_empty() {
+            return Ok(());
+        }
+        if let Some((out_path, fd)) = out_fd_opt {
+            if let Err(errno) = sys.write_fd(fd, buf) {
+                emit_stderr(
+                    sys,
+                    &format_error(program_name, Some(errno), &quote_shell_escape(out_path, env.locale)),
+                );
+                return Err(SORT_FAILURE);
+            }
+        } else if let Err(code) = write_stdout_checked(sys, program_name, buf, SORT_FAILURE) {
+            return Err(code);
+        }
+        buf.clear();
+        Ok(())
+    };
+
+    let mut out = Vec::with_capacity(65536);
     let mut prev: Option<&[u8]> = None;
     for line in lines {
         if cfg.unique {
@@ -3225,35 +3224,29 @@ fn emit_lines_output(
             out.extend_from_slice(line);
             out.push(delim);
         }
-    }
-
-    if let Some(ref out_path) = cfg.output_file {
-        if out_path != b"-" {
-            match sys.open_write_target(out_path, false) {
-                Ok(fd) => {
-                    let wr = sys.write_fd(fd, &out);
+        if out.len() >= 65536 {
+            if let Err(code) = flush_chunk(&mut out, sys) {
+                if let Some((_, fd)) = out_fd_opt {
                     let _ = sys.close_fd(fd);
-                    if let Err(errno) = wr {
-                        emit_stderr(
-                            sys,
-                            &format_error(
-                                program_name,
-                                Some(errno),
-                                &quote_shell_escape(out_path, env.locale),
-                            ),
-                        );
-                        return SORT_FAILURE;
-                    }
-                    return 0;
                 }
-                Err(errno) => return emit_open_failed(program_name, out_path, errno, env.locale, sys),
+                return code;
             }
         }
     }
 
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, SORT_FAILURE) {
-            return code;
+    if let Err(code) = flush_chunk(&mut out, sys) {
+        if let Some((_, fd)) = out_fd_opt {
+            let _ = sys.close_fd(fd);
+        }
+        return code;
+    }
+    if let Some((out_path, fd)) = out_fd_opt {
+        if let Err(errno) = sys.close_fd(fd) {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), &quote_shell_escape(out_path, env.locale)),
+            );
+            return SORT_FAILURE;
         }
     }
     0
@@ -3271,5 +3264,33 @@ mod tests {
         let rc = run(b"sort", &[b"-t", b":", b"-k", b"1.3,1.3"], &mut sys);
         assert_eq!(rc, 0);
         assert_eq!(sys.stdout, b":ba\n:ab\n");
+    }
+
+    #[test]
+    fn sort_multipass_merge_preserves_run_order_and_dash_output_path() {
+        // F36: batch-size=2 across 3 equal-key files must preserve A, B, C order (`-s`) and keep A (`-u`)
+        let mut sys = MockSys::default();
+        sys.files.insert(b"r1".to_vec(), b"1 A\n".to_vec());
+        sys.files.insert(b"r2".to_vec(), b"1 B\n".to_vec());
+        sys.files.insert(b"r3".to_vec(), b"1 C\n".to_vec());
+        assert_eq!(
+            run(b"sort", &[b"-m", b"--batch-size=2", b"-s", b"-k1,1", b"r1", b"r2", b"r3"], &mut sys),
+            0
+        );
+        assert_eq!(sys.stdout, b"1 A\n1 B\n1 C\n");
+
+        sys.stdout.clear();
+        assert_eq!(
+            run(b"sort", &[b"-m", b"--batch-size=2", b"-u", b"-k1,1", b"r1", b"r2", b"r3"], &mut sys),
+            0
+        );
+        assert_eq!(sys.stdout, b"1 A\n");
+
+        // F41: `sort -o -` writes sorted bytes to literal `-` file with empty stdout
+        let mut sys_o = MockSys::default();
+        sys_o.stdin = b"b\na\n".to_vec();
+        assert_eq!(run(b"sort", &[b"-o", b"-"], &mut sys_o), 0);
+        assert!(sys_o.stdout.is_empty());
+        assert_eq!(sys_o.files.get(b"-".as_slice()).unwrap(), b"a\nb\n");
     }
 }

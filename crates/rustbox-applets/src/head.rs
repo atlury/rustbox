@@ -334,9 +334,6 @@ fn elide_tail_lines(
                     all_eol = false;
                     if buf[nr - 1] != delim {
                         lines_left = lines_left.saturating_sub(1);
-                        if lines_left == 0 && nr > 0 {
-                            found_end = Some(pos + nr as i64);
-                        }
                     }
                 }
                 // Walk backwards counting `delim`.
@@ -662,4 +659,44 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if ok { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+    use alloc::vec;
+    use rustbox_sys::FileStat;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn head_elide_long_unterminated_final_line_across_blocks() {
+        // F18: single 16384-byte unterminated line with `-n -1` must emit 0 bytes
+        let mut sys = MockSys::default();
+        let big = vec![b'x'; 16384];
+        sys.files.insert(b"big.txt".to_vec(), big.clone());
+        sys.stats.insert(
+            b"big.txt".to_vec(),
+            FileStat { mode: 0o100644, blksize: 4096, size: big.len() as i64, nlink: 1, ..FileStat::default() },
+        );
+        assert_eq!(run(b"head", &[b"-n", b"-1", b"big.txt"], &mut sys), 0);
+        assert!(sys.stdout.is_empty());
+
+        // With "prefix\n" before the 16384-byte unterminated line, must emit only "prefix\n"
+        let mut sys2 = MockSys::default();
+        let mut with_prefix = b"prefix\n".to_vec();
+        with_prefix.extend_from_slice(&big);
+        sys2.files.insert(b"pref.txt".to_vec(), with_prefix.clone());
+        sys2.stats.insert(
+            b"pref.txt".to_vec(),
+            FileStat {
+                mode: 0o100644,
+                blksize: 4096,
+                size: with_prefix.len() as i64,
+                nlink: 1,
+                ..FileStat::default()
+            },
+        );
+        assert_eq!(run(b"head", &[b"-n", b"-1", b"pref.txt"], &mut sys2), 0);
+        assert_eq!(sys2.stdout, b"prefix\n");
+    }
 }

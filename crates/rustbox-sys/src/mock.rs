@@ -2279,6 +2279,37 @@ impl Sys for MockSys {
         ));
         Ok(())
     }
+
+    fn create_sort_temp_file(&mut self, dir: &[u8]) -> Result<(i32, Vec<u8>), i32> {
+        let mut n = self.next_fd.max(1) as usize;
+        for _ in 0..128 {
+            let mut path = dir.to_vec();
+            if !path.is_empty() && !path.ends_with(b"/") {
+                path.push(b'/');
+            }
+            path.extend_from_slice(b"sort.tmp.");
+            let mut digits = [0u8; 20];
+            let mut v = n;
+            let mut pos = digits.len();
+            if v == 0 {
+                pos -= 1;
+                digits[pos] = b'0';
+            } else {
+                while v > 0 {
+                    pos -= 1;
+                    digits[pos] = b'0' + (v % 10) as u8;
+                    v /= 10;
+                }
+            }
+            path.extend_from_slice(&digits[pos..]);
+            match self.open_create_mode(&path, 0o600, true, true) {
+                Ok(fd) => return Ok((fd, path)),
+                Err(17) => n += 1,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(17)
+    }
 }
 
 #[cfg(test)]

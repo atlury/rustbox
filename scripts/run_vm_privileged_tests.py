@@ -414,21 +414,21 @@ else
     emit "dev_text_jq_xxd_tree_readelf_which" "FAIL" "dev/text utility check failed"
 fi
 
-# 23. nc loopback TCP listener + client transfer on lo (concurrent session via tmux)
-tmux -S /tmp/vm_nc_bg.sock new-session -d -s ncsrv /bin/sh -c "nc -l -w 5 -p 19001 </dev/null >/tmp/nc_vm.out 2>/tmp/nc_srv.err"
+# 23. nc loopback TCP listener + client transfer on lo (native sh background & + $! + wait)
+nc -l -w 5 -p 19001 </dev/null >/tmp/nc_vm.out 2>/tmp/nc_srv.err &
+NC_SRV_PID=$!
 j=0
 while [ "$j" -lt 30 ] && ! grep -qi ':4A39 ' /proc/net/tcp 2>/dev/null; do
     sleep 0.1
     j=$((j + 1))
 done
 printf "NC_VM_TCP_OK\n" | nc -N -w 2 127.0.0.1 19001 >/dev/null 2>/tmp/nc_cli.err || true
-sleep 0.2
-tmux -S /tmp/vm_nc_bg.sock kill-server >/dev/null 2>&1 || true
-if grep -q "NC_VM_TCP_OK" /tmp/nc_vm.out 2>/dev/null; then
-    emit "netcat_loopback_tcp" "PASS" "nc -l / nc TCP loopback payload transfer verified"
+wait "$NC_SRV_PID" || true
+if [ "$NC_SRV_PID" -gt 0 ] 2>/dev/null && grep -q "NC_VM_TCP_OK" /tmp/nc_vm.out 2>/dev/null; then
+    emit "netcat_loopback_tcp" "PASS" "nc -l (& pid=$NC_SRV_PID) / nc TCP loopback payload transfer verified"
 else
     NC_ERR="$(cat /tmp/nc_srv.err /tmp/nc_cli.err 2>/dev/null | tr '\n' ' ')"
-    emit "netcat_loopback_tcp" "FAIL" "nc loopback transfer failed: $NC_ERR"
+    emit "netcat_loopback_tcp" "FAIL" "nc loopback transfer failed (pid=$NC_SRV_PID): $NC_ERR"
 fi
 
 # 24. Live kernel /dev/pts/* PTY multiplexers (tmux + screen)
