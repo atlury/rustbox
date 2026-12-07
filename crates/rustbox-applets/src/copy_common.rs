@@ -361,6 +361,7 @@ pub struct CopyRegParams {
     pub open_dangling_dest_symlink: bool,
     pub verbose: bool,
     pub debug: bool,
+    pub expected_src_dev_ino: Option<(u64, u64)>,
 }
 
 pub struct CopyRegResult {
@@ -414,7 +415,31 @@ pub fn copy_reg_stream(
         }
     };
 
-    let src_stat_updated = src_fd_opt.and_then(|fd| sys.fstat_fd(fd).ok());
+    let src_stat_updated = if let Some(fd) = src_fd_opt {
+        let fst = match sys.fstat_fd(fd) {
+            Ok(s) => s,
+            Err(errno) => {
+                let _ = sys.close_fd(fd);
+                let mut msg = Vec::from(&b"cannot fstat "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                return Err(());
+            }
+        };
+        if let Some((exp_dev, exp_ino)) = params.expected_src_dev_ino {
+            if (exp_dev != 0 || exp_ino != 0) && (fst.dev != exp_dev || fst.ino != exp_ino) {
+                let _ = sys.close_fd(fd);
+                let mut msg = Vec::from(&b"skipping file "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                msg.extend_from_slice(b", as it was replaced while being copied");
+                emit_stderr(sys, &format_error(program_name, None, &msg));
+                return Err(());
+            }
+        }
+        Some(fst)
+    } else {
+        None
+    };
 
     let mut dst_fd_opt: Option<i32> = None;
     let mut dst_errno = 0i32;
@@ -1486,7 +1511,11 @@ pub fn copy_xattrs(
     };
     let mut ok = true;
     for name in names {
-        if name.is_empty() || name == b"security.selinux" {
+        if name.is_empty()
+            || name == b"security.selinux"
+            || name == b"system.posix_acl_access"
+            || name == b"system.posix_acl_default"
+        {
             continue;
         }
         let val = match sys.xattr_get(src, &name, follow) {
@@ -1514,4 +1543,65 @@ pub fn copy_xattrs(
         }
     }
     if ok { Ok(()) } else { Err(()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use rustbox_core::locale::LocaleKind;
+    use rustbox_sys::FileStat;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn copy_xattrs_skips_posix_acl_attrs_but_copies_user_attrs() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"src".to_vec(), b"abc".to_vec());
+        sys.files.insert(b"dst".to_vec(), b"abc".to_vec());
+        sys.xattrs.insert((b"src".to_vec(), b"system.posix_acl_access".to_vec()), vec![1, 2]);
+        sys.xattrs.insert((b"src".to_vec(), b"system.posix_acl_default".to_vec()), vec![3, 4]);
+        sys.xattrs.insert((b"src".to_vec(), b"user.keep".to_vec()), b"ok".to_vec());
+
+        assert!(copy_xattrs(b"src", b"dst", true, true, b"cp", LocaleKind::Posix, &mut sys).is_ok());
+        assert_eq!(sys.xattrs.get(&(b"dst".to_vec(), b"user.keep".to_vec())), Some(&b"ok".to_vec()));
+        assert!(!sys.xattrs.contains_key(&(b"dst".to_vec(), b"system.posix_acl_access".to_vec())));
+        assert!(!sys.xattrs.contains_key(&(b"dst".to_vec(), b"system.posix_acl_default".to_vec())));
+    }
+
+    #[test]
+    fn copy_reg_rejects_mismatched_source_dev_ino() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"src".to_vec(), b"new-payload".to_vec());
+        sys.files.insert(b"dst".to_vec(), b"keep-old".to_vec());
+        sys.stats.insert(
+            b"src".to_vec(),
+            FileStat { dev: 1, ino: 100, mode: 0o100644, nlink: 1, size: 11, ..FileStat::default() },
+        );
+        let params = CopyRegParams {
+            data_copy_required: true,
+            open_mode: 0o644,
+            sparse: SparseMode::Auto,
+            reflink: ReflinkMode::Never,
+            unlink_after_fail: false,
+            move_mode: false,
+            open_dangling_dest_symlink: false,
+            expected_src_dev_ino: Some((1, 999)),
+            verbose: false,
+            debug: false,
+        };
+        let mut verbose_lines = Vec::new();
+        assert!(copy_reg_stream(
+            b"src",
+            b"dst",
+            false,
+            false,
+            &params,
+            b"cp",
+            LocaleKind::Posix,
+            &mut sys,
+            &mut verbose_lines,
+        )
+        .is_err());
+        assert_eq!(sys.files.get(b"dst".as_slice()).unwrap(), b"keep-old");
+    }
 }

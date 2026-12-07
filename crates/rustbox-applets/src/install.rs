@@ -740,7 +740,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         if owner_uid.is_some() || group_gid.is_some() {
-            if let Err(errno) = sys.chown_path(&dst_path, owner_uid, group_gid, true) {
+            if let Err(errno) = sys.chown_path(&dst_path, owner_uid, group_gid, false) {
                 let mut msg = Vec::from(&b"cannot change ownership of "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
@@ -762,4 +762,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     i32::from(!ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn install_regular_file_ownership_does_not_fail_on_target_and_chmods() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"src.bin".to_vec(), b"elf".to_vec());
+        // Pre-existing symlink target should be unlinked/replaced cleanly without traversing symlink for chown
+        sys.files.insert(b"victim".to_vec(), b"safe".to_vec());
+        sys.symlinks.insert(b"dst.bin".to_vec(), b"victim".to_vec());
+        let args: &[&[u8]] = &[b"-o", b"1000", b"-g", b"1000", b"-m", b"755", b"src.bin", b"dst.bin"];
+        assert_eq!(run(b"install", args, &mut sys), 0);
+        assert_eq!(sys.files.get(b"dst.bin".as_slice()).unwrap(), b"elf");
+        assert_eq!(sys.files.get(b"victim".as_slice()).unwrap(), b"safe");
+    }
 }

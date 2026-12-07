@@ -288,6 +288,7 @@ fn copy_move_fallback(
                 unlink_after_fail: false,
                 move_mode: true,
                 open_dangling_dest_symlink: false,
+                expected_src_dev_ino: Some((st.dev, st.ino)),
                 verbose,
                 debug: false,
             };
@@ -539,6 +540,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut created_set = BTreeSet::new();
     let mut seen_src_dirs: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
     let mut seen_links: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
+    let mut skipped_link_keys: BTreeSet<(u64, u64)> = BTreeSet::new();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
@@ -624,12 +626,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
 
             if update == UpdateMode::Older && !src_is_dir && is_newer_or_same_mtime(&src_st, dst_st) {
+                let key = (src_st.dev, src_st.ino);
+                if let Some(prev_dst) = seen_links.get(&key).cloned() {
+                    if !same_dir_entry(dst_clean, &prev_dst, sys) {
+                        let was_skipped_first = skipped_link_keys.contains(&key);
+                        if sys.unlink_at(AT_FDCWD, dst_clean, false).is_ok()
+                            && sys.linkat_follow(&prev_dst, dst_clean, false).is_ok()
+                        {
+                            if !was_skipped_first {
+                                let _ = sys.unlink_at(AT_FDCWD, src, false);
+                            }
+                        } else {
+                            ok = false;
+                        }
+                    }
+                    continue;
+                }
                 if debug {
                     verbose_out.extend_from_slice(b"skipped ");
                     verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
                     verbose_out.push(b'\n');
                 }
-                seen_links.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
+                seen_links.insert(key, dst_clean.to_vec());
+                skipped_link_keys.insert(key);
                 continue;
             }
 
@@ -751,8 +770,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
 
-        match sys.rename_noreplace(src, dst_clean, false) {
+        let noreplace = matches!(update, UpdateMode::None | UpdateMode::NoneFail)
+            && backup_type == BackupType::None;
+        let rename_res = match sys.rename_noreplace(src, dst_clean, noreplace) {
+            Err(22 | 38) if noreplace && !src_is_dir => {
+                if dst_existing.is_some() {
+                    Err(17)
+                } else {
+                    sys.rename_noreplace(src, dst_clean, false)
+                }
+            }
+            other => other,
+        };
+        match rename_res {
             Ok(()) => {
+                if !src_is_dir {
+                    seen_links
+                        .entry((src_st.dev, src_st.ino))
+                        .or_insert_with(|| dst_clean.to_vec());
+                }
                 if !last_file {
                     record_just_created(&mut created_set, dst_clean, sys);
                 }
@@ -769,10 +805,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     verbose_out.push(b'\n');
                 }
             }
-            Err(22) => {
-                if src_is_dir {
-                    seen_src_dirs.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
+            Err(17) if noreplace => {
+                if update == UpdateMode::NoneFail {
+                    let mut msg = Vec::from(&b"not replacing "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    emit_stderr(sys, &format_error(program_name, None, &msg));
+                    ok = false;
                 }
+            }
+            Err(22) if src_is_dir => {
+                seen_src_dirs.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
                 let mut msg = Vec::from(&b"cannot move "[..]);
                 msg.extend_from_slice(&quote_shell_escape_always(src, locale));
                 msg.extend_from_slice(b" to a subdirectory of itself, ");

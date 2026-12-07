@@ -4,15 +4,15 @@
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_core::bzip2::bzip2_decompress;
 use rustbox_core::diag::format_error;
 use rustbox_core::digest::crc32b_ieee;
 use rustbox_core::fnmatch_glob::fnmatch_opts;
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
 use rustbox_core::zlib_cramfs::{deflate_raw, inflate_raw};
-use rustbox_sys::{FileKind, Sys};
+use rustbox_sys::{AT_FDCWD, FileKind, Sys};
 
 use crate::common::{emit_stderr, read_all_stdin, write_stdout_checked};
 
@@ -385,18 +385,180 @@ fn ensure_zip_parent_dirs(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
     Ok(())
 }
 
-fn write_zip_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], mode: u32) -> Result<(), i32> {
-    let fd = sys.open_create_mode(path, mode & 0o7777, true, false)?;
+static ZIP_TMP_CTR: AtomicU64 = AtomicU64::new(1);
+
+fn write_zip_file_at(
+    sys: &mut dyn Sys,
+    dirfd: i32,
+    leaf: &[u8],
+    data: &[u8],
+    mode: u32,
+    unlink_existing: bool,
+) -> Result<(), i32> {
+    if unlink_existing {
+        match sys.unlink_at(dirfd, leaf, false) {
+            Ok(()) | Err(2) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let fd = sys.open_create_at_nofollow(dirfd, leaf, mode & 0o7777, true, true)?;
     let mut off = 0usize;
     while off < data.len() {
-        let n = sys.write_fd_partial(fd, &data[off..])?;
-        if n == 0 {
-            let _ = sys.close_fd(fd);
-            return Err(5);
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink_at(dirfd, leaf, false);
+                return Err(5);
+            }
+            Ok(n) => off += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink_at(dirfd, leaf, false);
+                return Err(e);
+            }
         }
-        off += n;
     }
-    sys.close_fd(fd)
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
+        if e != 38 {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink_at(dirfd, leaf, false);
+            return Err(e);
+        }
+    }
+    if let Err(e) = sys.close_fd(fd) {
+        let _ = sys.unlink_at(dirfd, leaf, false);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn write_zip_archive_atomic(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    data: &[u8],
+    mode: u32,
+) -> Result<(), i32> {
+    let pid = sys.getpid();
+    let seq = ZIP_TMP_CTR.fetch_add(1, Ordering::Relaxed);
+    let mut tmp = path.to_vec();
+    tmp.extend_from_slice(format!(".rbzip.{pid}.{seq}").as_bytes());
+    let fd = sys.open_create_mode(&tmp, mode & 0o7777, false, true)?;
+    let mut off = 0usize;
+    while off < data.len() {
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink(&tmp);
+                return Err(5);
+            }
+            Ok(n) => off += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink(&tmp);
+                return Err(e);
+            }
+        }
+    }
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
+        if e != 38 {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink(&tmp);
+            return Err(e);
+        }
+    }
+    if let Err(e) = sys.close_fd(fd) {
+        let _ = sys.unlink(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = sys.rename_noreplace(&tmp, path, false) {
+        let _ = sys.unlink(&tmp);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn open_zip_parent_dir_nofollow(
+    sys: &mut dyn Sys,
+    root_dfd: i32,
+    dir_parts: &[&[u8]],
+    create_missing: bool,
+) -> Result<(i32, bool), i32> {
+    let mut cur_dfd = root_dfd;
+    let mut owns_fd = false;
+    for &part in dir_parts {
+        if part.is_empty() || part == b"." {
+            continue;
+        }
+        if part == b".." {
+            if owns_fd {
+                let _ = sys.close_fd(cur_dfd);
+            }
+            return Err(1);
+        }
+        let next_fd = match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(fd) => fd,
+            Err(2) if create_missing => {
+                match sys.mkdir_at(cur_dfd, part, 0o755) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                if owns_fd {
+                    let _ = sys.close_fd(cur_dfd);
+                }
+                return Err(e);
+            }
+        };
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        cur_dfd = next_fd;
+        owns_fd = true;
+    }
+    Ok((cur_dfd, owns_fd))
+}
+
+fn read_unzip_reply_line(sys: &mut dyn Sys) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut b = [0u8; 1];
+    loop {
+        match sys.read_stdin(&mut b) {
+            Ok(0) => {
+                if out.is_empty() {
+                    return None;
+                }
+                break;
+            }
+            Ok(_) => {
+                if b[0] == b'\n' {
+                    break;
+                }
+                if out.len() < 1024 {
+                    out.push(b[0]);
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    if out.ends_with(b"\r") {
+        out.pop();
+    }
+    Some(out)
 }
 
 fn collect_recursive(
@@ -613,19 +775,33 @@ pub fn run_zip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mut existing: Vec<ZipMember> = if !zip_to_stdout {
-        match sys.read_file(&zip_path) {
-            Ok(bytes) if !bytes.is_empty() => match parse_zip_archive(&bytes) {
-                Ok(v) => v,
-                Err(msg) => {
-                    emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
-                    return 3;
+    let (mut existing, archive_mode): (Vec<ZipMember>, u32) = if !zip_to_stdout {
+        match sys.stat(&zip_path, false) {
+            Ok(st) => {
+                let m = if (st.mode & 0o777) != 0 { st.mode & 0o777 } else { 0o644 };
+                match sys.read_file(&zip_path) {
+                    Ok(bytes) if !bytes.is_empty() => match parse_zip_archive(&bytes) {
+                        Ok(v) => (v, m),
+                        Err(msg) => {
+                            emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
+                            return 3;
+                        }
+                    },
+                    Ok(_) => (Vec::new(), m),
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &zip_path));
+                        return 15;
+                    }
                 }
-            },
-            _ => Vec::new(),
+            }
+            Err(2) => (Vec::new(), 0o644),
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), &zip_path));
+                return 15;
+            }
         }
     } else {
-        Vec::new()
+        (Vec::new(), 0o644)
     };
 
     if delete_mode {
@@ -635,7 +811,7 @@ pub fn run_zip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 12;
         }
         let out_bytes = build_zip_archive(&existing);
-        if let Err(e) = write_zip_file(sys, &zip_path, &out_bytes, 0o644) {
+        if let Err(e) = write_zip_archive_atomic(sys, &zip_path, &out_bytes, archive_mode) {
             emit_stderr(sys, &format_error(program_name, Some(e), &zip_path));
             return 15;
         }
@@ -809,7 +985,7 @@ pub fn run_zip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Err(rc) = write_stdout_checked(sys, program_name, &archive_bytes, 15) {
             return rc;
         }
-    } else if let Err(e) = write_zip_file(sys, &zip_path, &archive_bytes, 0o644) {
+    } else if let Err(e) = write_zip_archive_atomic(sys, &zip_path, &archive_bytes, archive_mode) {
         emit_stderr(sys, &format_error(program_name, Some(e), &zip_path));
         return 15;
     }
@@ -1025,15 +1201,36 @@ pub fn run_unzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         return 0;
     }
 
-    if let Some(ref d) = dest_dir {
-        if sys.lstat_kind(d).is_err() {
-            let mut dd = d.clone();
+    let root_dfd = if !test_only && !to_pipe && !to_pipe_hdr {
+        let dest_root = dest_dir.as_deref().unwrap_or(b".");
+        if dest_root != b"." && sys.lstat_kind(dest_root).is_err() {
+            let mut dd = dest_root.to_vec();
             dd.push(b'/');
-            let _ = ensure_zip_parent_dirs(sys, &dd);
+            if let Err(e) = ensure_zip_parent_dirs(sys, &dd) {
+                emit_stderr(sys, &format_error(program_name, Some(e), dest_root));
+                return 50;
+            }
         }
-    }
+        match sys.open_dir_at(AT_FDCWD, dest_root, false) {
+            Ok(fd) => Some(fd),
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), dest_root));
+                return 50;
+            }
+        }
+    } else {
+        None
+    };
 
+    struct DeferredZipSymlink {
+        parts: Vec<Vec<u8>>,
+        target: Vec<u8>,
+        display_path: Vec<u8>,
+        mtime_unix: Option<i64>,
+    }
+    let mut deferred_symlinks: Vec<DeferredZipSymlink> = Vec::new();
     let mut err_rc = 0i32;
+
     for m in selected {
         let is_dir = m.name.ends_with(b"/") || (m.unix_mode & 0o170000) == 0o040000;
         let is_sym = (m.unix_mode & 0o170000) == 0o120000;
@@ -1068,70 +1265,242 @@ pub fn run_unzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             continue;
         }
 
-        let rel = sanitize_zip_member_path(&m.name, junk_paths);
+        let Some(base_dfd) = root_dfd else { continue };
+        let mut rel = sanitize_zip_member_path(&m.name, junk_paths);
         if rel.is_empty() {
             continue;
         }
-        let target = if let Some(ref d) = dest_dir {
-            let mut full = d.clone();
-            if !full.ends_with(b"/") {
-                full.push(b'/');
+        let target_display = |rel_path: &[u8]| -> Vec<u8> {
+            if let Some(ref d) = dest_dir {
+                let mut full = d.clone();
+                if !full.ends_with(b"/") {
+                    full.push(b'/');
+                }
+                full.extend_from_slice(rel_path);
+                full
+            } else {
+                rel_path.to_vec()
             }
-            full.extend_from_slice(&rel);
-            full
-        } else {
-            rel
         };
 
         if is_dir {
             if !junk_paths {
-                let mut tmp = target.clone();
-                tmp.push(b'/');
-                let _ = ensure_zip_parent_dirs(sys, &tmp);
+                let raw_parts: Vec<&[u8]> = rel.split(|&b| b == b'/').filter(|p| !p.is_empty() && *p != b".").collect();
+                if !raw_parts.is_empty() {
+                    match open_zip_parent_dir_nofollow(sys, base_dfd, &raw_parts, true) {
+                        Ok((dfd, owns)) => {
+                            let mode = if (m.unix_mode & 0o777) != 0 { m.unix_mode & 0o777 } else { 0o755 };
+                            let _ = sys.fchmod_fd(dfd, mode);
+                            if owns {
+                                let _ = sys.close_fd(dfd);
+                            }
+                        }
+                        Err(e) => {
+                            let disp = target_display(&rel);
+                            emit_stderr(sys, &format_error(program_name, Some(e), &disp));
+                            err_rc = 50;
+                        }
+                    }
+                }
             }
             continue;
         }
 
-        if let Err(e) = ensure_zip_parent_dirs(sys, &target) {
-            emit_stderr(sys, &format_error(program_name, Some(e), &target));
-            err_rc = 50;
-            continue;
-        }
-        if never_overwrite && sys.lstat_kind(&target).is_ok() {
-            continue;
-        }
-        let _ = overwrite;
         if is_sym {
-            let _ = sys.unlink(&target);
-            if let Err(e) = sys.symlink(&plain, &target) {
-                emit_stderr(sys, &format_error(program_name, Some(e), &target));
-                err_rc = 50;
+            let parts: Vec<Vec<u8>> = rel
+                .split(|&b| b == b'/')
+                .filter(|p| !p.is_empty() && *p != b".")
+                .map(|p| p.to_vec())
+                .collect();
+            if !parts.is_empty() {
+                deferred_symlinks.push(DeferredZipSymlink {
+                    display_path: target_display(&rel),
+                    parts,
+                    target: plain,
+                    mtime_unix: m.mtime_unix,
+                });
             }
-        } else {
+            continue;
+        }
+
+        // Resolve non-symlink parent components, handling rename prompt cleanly if needed
+        loop {
+            let parts: Vec<&[u8]> = rel
+                .split(|&b| b == b'/')
+                .filter(|p| !p.is_empty() && *p != b".")
+                .collect();
+            if parts.is_empty() {
+                break;
+            }
+            let (parent_parts, leaf) = (&parts[..parts.len() - 1], parts[parts.len() - 1]);
+            let (parent_dfd, owns_pfd) = match open_zip_parent_dir_nofollow(sys, base_dfd, parent_parts, true) {
+                Ok(x) => x,
+                Err(e) => {
+                    let disp = target_display(&rel);
+                    emit_stderr(sys, &format_error(program_name, Some(e), &disp));
+                    err_rc = 50;
+                    break;
+                }
+            };
+            let disp = target_display(&rel);
+            let mut unlink_existing = false;
+            if let Ok(existing_st) = sys.fstat_at(parent_dfd, leaf, false) {
+                if (existing_st.mode & 0o170000) == 0o040000 {
+                    if owns_pfd {
+                        let _ = sys.close_fd(parent_dfd);
+                    }
+                    emit_stderr(sys, &format_error(program_name, Some(21), &disp));
+                    err_rc = 50;
+                    break;
+                }
+                if never_overwrite {
+                    if owns_pfd {
+                        let _ = sys.close_fd(parent_dfd);
+                    }
+                    break;
+                }
+                if !overwrite {
+                    let pmsg = format!(
+                        "replace {}? [y]es, [n]o, [A]ll, [N]one, [r]ename: ",
+                        String::from_utf8_lossy(&disp)
+                    );
+                    emit_stderr(sys, pmsg.as_bytes());
+                    let Some(reply) = read_unzip_reply_line(sys) else {
+                        if err_rc == 0 {
+                            err_rc = 1;
+                        }
+                        if owns_pfd {
+                            let _ = sys.close_fd(parent_dfd);
+                        }
+                        break;
+                    };
+                    match reply.first().copied() {
+                        Some(b'y') | Some(b'Y') => unlink_existing = true,
+                        Some(b'A') => {
+                            overwrite = true;
+                            unlink_existing = true;
+                        }
+                        Some(b'N') => {
+                            never_overwrite = true;
+                            if owns_pfd {
+                                let _ = sys.close_fd(parent_dfd);
+                            }
+                            break;
+                        }
+                        Some(b'r') | Some(b'R') => {
+                            emit_stderr(sys, b"new name: ");
+                            if owns_pfd {
+                                let _ = sys.close_fd(parent_dfd);
+                            }
+                            if let Some(new_name) = read_unzip_reply_line(sys) {
+                                let cleaned = sanitize_zip_member_path(&new_name, false);
+                                if !cleaned.is_empty() {
+                                    rel = cleaned;
+                                    continue;
+                                }
+                            }
+                            if err_rc == 0 {
+                                err_rc = 1;
+                            }
+                            break;
+                        }
+                        _ => {
+                            if owns_pfd {
+                                let _ = sys.close_fd(parent_dfd);
+                            }
+                            break;
+                        }
+                    }
+                } else {
+                    unlink_existing = true;
+                }
+            }
+
             let mode = if (m.unix_mode & 0o777) != 0 { m.unix_mode & 0o777 } else { 0o644 };
-            if let Err(e) = write_zip_file(sys, &target, &plain, mode) {
-                emit_stderr(sys, &format_error(program_name, Some(e), &target));
-                err_rc = 50;
-                continue;
+            let wr = write_zip_file_at(sys, parent_dfd, leaf, &plain, mode, unlink_existing);
+            if owns_pfd {
+                let _ = sys.close_fd(parent_dfd);
             }
-            let _ = sys.chmod_path(&target, mode);
+            if let Err(e) = wr {
+                emit_stderr(sys, &format_error(program_name, Some(e), &disp));
+                err_rc = 50;
+                break;
+            }
             if let Some(ts) = m.mtime_unix {
-                let _ = sys.utimensat_path(None, Some(&target), Some([(ts, 0), (ts, 0)]), false);
+                let _ = sys.utimensat_path(None, Some(&disp), Some([(ts, 0), (ts, 0)]), false);
             }
             if quiet == 0 {
-                let msg = format!("  inflating: {}\n", String::from_utf8_lossy(&target));
+                let msg = format!("  inflating: {}\n", String::from_utf8_lossy(&disp));
                 let _ = write_stdout_checked(sys, program_name, msg.as_bytes(), 1);
             }
+            break;
         }
     }
 
-    let _ = vec![0u8];
+    if let Some(base_dfd) = root_dfd {
+        for sym in deferred_symlinks {
+            let p_refs: Vec<&[u8]> = sym.parts[..sym.parts.len() - 1].iter().map(|v| v.as_slice()).collect();
+            let leaf = sym.parts[sym.parts.len() - 1].as_slice();
+            let (parent_dfd, owns_pfd) = match open_zip_parent_dir_nofollow(sys, base_dfd, &p_refs, true) {
+                Ok(x) => x,
+                Err(e) => {
+                    emit_stderr(sys, &format_error(program_name, Some(e), &sym.display_path));
+                    err_rc = 50;
+                    continue;
+                }
+            };
+            let mut allow_link = true;
+            if sys.fstat_at(parent_dfd, leaf, false).is_ok() {
+                if never_overwrite {
+                    allow_link = false;
+                } else if !overwrite {
+                    let pmsg = format!(
+                        "replace {}? [y]es, [n]o, [A]ll, [N]one, [r]ename: ",
+                        String::from_utf8_lossy(&sym.display_path)
+                    );
+                    emit_stderr(sys, pmsg.as_bytes());
+                    match read_unzip_reply_line(sys).and_then(|r| r.first().copied()) {
+                        Some(b'y') | Some(b'Y') => {}
+                        Some(b'A') => overwrite = true,
+                        Some(b'N') => {
+                            never_overwrite = true;
+                            allow_link = false;
+                        }
+                        None => {
+                            if err_rc == 0 {
+                                err_rc = 1;
+                            }
+                            allow_link = false;
+                        }
+                        _ => allow_link = false,
+                    }
+                }
+                if allow_link {
+                    let _ = sys.unlink_at(parent_dfd, leaf, false);
+                }
+            }
+            if allow_link {
+                if let Err(e) = sys.symlink_at(&sym.target, parent_dfd, leaf) {
+                    emit_stderr(sys, &format_error(program_name, Some(e), &sym.display_path));
+                    err_rc = 50;
+                } else if let Some(ts) = sym.mtime_unix {
+                    let _ = sys.utimensat_path(None, Some(&sym.display_path), Some([(ts, 0), (ts, 0)]), false);
+                }
+            }
+            if owns_pfd {
+                let _ = sys.close_fd(parent_dfd);
+            }
+        }
+        let _ = sys.close_fd(base_dfd);
+    }
+
     err_rc
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::vec;
     use rustbox_sys::mock::MockSys;
 
     #[test]
@@ -1170,5 +1539,42 @@ mod tests {
         let listing = String::from_utf8_lossy(&sys.stdout);
         assert!(listing.contains("doc/a.txt"));
         assert!(!listing.contains("doc/b.bin"));
+    }
+
+    #[test]
+    fn unzip_blocks_symlink_parent_traversal_and_collision_eof_preserves_target() {
+        let mut src_sys = MockSys::default();
+        src_sys.files.insert(b"sub/pwn.txt".to_vec(), b"evil".to_vec());
+        src_sys.dirs.push(b"sub".to_vec());
+        assert_eq!(run_zip(b"zip", &[b"-r", b"-q", b"evil.zip", b"sub"], &mut src_sys), 0);
+        let archive = src_sys.files.get(b"evil.zip".as_slice()).unwrap().clone();
+
+        // F12: pre-existing symlink directory at extraction target must not be traversed
+        let mut sys = MockSys::default();
+        sys.files.insert(b"evil.zip".to_vec(), archive.clone());
+        sys.dirs.push(b"out".to_vec());
+        sys.dirs.push(b"escape".to_vec());
+        sys.symlinks.insert(b"out/sub".to_vec(), b"../escape".to_vec());
+        assert_ne!(run_unzip(b"unzip", &[b"-o", b"-q", b"-d", b"out", b"evil.zip"], &mut sys), 0);
+        assert!(!sys.files.contains_key(b"escape/pwn.txt".as_slice()));
+        assert!(!sys.files.contains_key(b"out/sub/pwn.txt".as_slice()));
+
+        // F15: default overwrite prompt with EOF stdin preserves existing file and fails cleanly
+        let mut coll_sys = MockSys::default();
+        coll_sys.files.insert(b"evil.zip".to_vec(), archive);
+        coll_sys.dirs.push(b"out".to_vec());
+        coll_sys.dirs.push(b"out/sub".to_vec());
+        coll_sys.files.insert(b"out/sub/pwn.txt".to_vec(), b"keep-me".to_vec());
+        assert_eq!(run_unzip(b"unzip", &[b"-q", b"-d", b"out", b"evil.zip"], &mut coll_sys), 1);
+        assert_eq!(coll_sys.files.get(b"out/sub/pwn.txt".as_slice()).unwrap(), b"keep-me");
+    }
+
+    #[test]
+    fn zip_does_not_overwrite_existing_corrupt_archive_as_empty() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"bad.zip".to_vec(), b"not-a-zip".to_vec());
+        sys.files.insert(b"add.txt".to_vec(), b"payload".to_vec());
+        assert_ne!(run_zip(b"zip", &[b"-q", b"bad.zip", b"add.txt"], &mut sys), 0);
+        assert_eq!(sys.files.get(b"bad.zip".as_slice()).unwrap(), b"not-a-zip");
     }
 }

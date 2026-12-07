@@ -53,12 +53,17 @@ fn write_output_file(
     let fd = sys.open_create_mode(path, 0o644, true, !force)?;
     let mut off = 0usize;
     while off < data.len() {
-        let n = sys.write_fd_partial(fd, &data[off..])?;
-        if n == 0 {
-            let _ = sys.close_fd(fd);
-            return Err(5); // EIO
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                return Err(5); // EIO
+            }
+            Ok(n) => off += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
         }
-        off += n;
     }
     sys.close_fd(fd)
 }

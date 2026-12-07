@@ -305,16 +305,32 @@ fn read_dir_entries(
     dirfd: i32,
     accname: &[u8],
     display_path: &[u8],
+    expected_id: Option<(u64, u64)>,
     sys: &mut dyn Sys,
 ) -> Result<(Option<i32>, Vec<(Vec<u8>, u8)>), i32> {
-    match sys.open_dir_at(dirfd, accname, dirfd != AT_FDCWD) {
-        Ok(cfd) => match sys.read_dir_fd(cfd) {
-            Ok(entries) => Ok((Some(cfd), entries)),
-            Err(e) => {
-                let _ = sys.close_fd(cfd);
-                Err(e)
+    match sys.open_dir_at(dirfd, accname, true) {
+        Ok(cfd) => {
+            if let Some((exp_dev, exp_ino)) = expected_id {
+                match sys.fstat_fd(cfd) {
+                    Ok(fst) if fst.dev == exp_dev && fst.ino == exp_ino => {}
+                    Ok(_) => {
+                        let _ = sys.close_fd(cfd);
+                        return Err(20);
+                    }
+                    Err(e) => {
+                        let _ = sys.close_fd(cfd);
+                        return Err(e);
+                    }
+                }
             }
-        },
+            match sys.read_dir_fd(cfd) {
+                Ok(entries) => Ok((Some(cfd), entries)),
+                Err(e) => {
+                    let _ = sys.close_fd(cfd);
+                    Err(e)
+                }
+            }
+        }
         Err(38) => sys.read_dir(display_path).map(|entries| (None, entries)),
         Err(e) => Err(e),
     }
@@ -418,7 +434,7 @@ fn remove_recursive(
         }
         let wp = check_wp(sys);
         let need_prompt = opts.interactive == RmInteractive::Always || wp;
-        match read_dir_entries(dirfd, accname, display_path, sys) {
+        match read_dir_entries(dirfd, accname, display_path, Some((st.dev, st.ino)), sys) {
             Ok((cfd_opt, entries)) => {
                 if let Some(cfd) = cfd_opt {
                     let _ = sys.close_fd(cfd);
@@ -470,7 +486,7 @@ fn remove_recursive(
     let wp = check_wp(sys);
     let need_prompt = opts.interactive == RmInteractive::Always || wp;
 
-    let (cfd_opt, entries) = match read_dir_entries(dirfd, accname, display_path, sys) {
+    let (cfd_opt, entries) = match read_dir_entries(dirfd, accname, display_path, Some((st.dev, st.ino)), sys) {
         Ok(res) => res,
         Err(dir_errno) => {
             visited.remove(&(st.dev, st.ino));

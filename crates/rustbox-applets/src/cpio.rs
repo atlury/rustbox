@@ -10,7 +10,7 @@ use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::fnmatch_glob::fnmatch_opts;
 use rustbox_core::passwd::{lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_uid_in_passwd};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
-use rustbox_sys::{FileKind, FileStat, Sys};
+use rustbox_sys::{AT_FDCWD, FileKind, FileStat, Sys};
 
 use crate::common::{emit_stderr, read_all_stdin, write_stdout_checked};
 
@@ -592,14 +592,195 @@ fn write_all_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], mode: u32) -> Res
     let fd = sys.open_create_mode(path, mode & 0o7777, true, false)?;
     let mut off = 0usize;
     while off < data.len() {
-        let n = sys.write_fd_partial(fd, &data[off..])?;
-        if n == 0 {
-            let _ = sys.close_fd(fd);
-            return Err(5);
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                return Err(5);
+            }
+            Ok(n) => off += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
         }
-        off += n;
+    }
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
+        if e != 38 {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
     }
     sys.close_fd(fd)
+}
+
+fn open_cpio_parent_nofollow(
+    sys: &mut dyn Sys,
+    root_dfd: i32,
+    dir_parts: &[&[u8]],
+    create_missing: bool,
+) -> Result<(i32, bool), i32> {
+    let mut cur_dfd = root_dfd;
+    let mut owns_fd = false;
+    for &part in dir_parts {
+        if part.is_empty() || part == b"." {
+            continue;
+        }
+        if part == b".." {
+            if owns_fd {
+                let _ = sys.close_fd(cur_dfd);
+            }
+            return Err(1);
+        }
+        let next_fd = match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(fd) => fd,
+            Err(2) if create_missing => {
+                match sys.mkdir_at(cur_dfd, part, 0o755) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                if owns_fd {
+                    let _ = sys.close_fd(cur_dfd);
+                }
+                return Err(e);
+            }
+        };
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        cur_dfd = next_fd;
+        owns_fd = true;
+    }
+    Ok((cur_dfd, owns_fd))
+}
+
+fn write_all_file_at(
+    sys: &mut dyn Sys,
+    dirfd: i32,
+    leaf: &[u8],
+    data: &[u8],
+    mode: u32,
+    unlink_existing: bool,
+) -> Result<(), i32> {
+    if unlink_existing {
+        match sys.unlink_at(dirfd, leaf, false) {
+            Ok(()) | Err(2) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let fd = sys.open_create_at_nofollow(dirfd, leaf, mode & 0o7777, true, true)?;
+    let mut off = 0usize;
+    while off < data.len() {
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink_at(dirfd, leaf, false);
+                return Err(5);
+            }
+            Ok(n) => off += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink_at(dirfd, leaf, false);
+                return Err(e);
+            }
+        }
+    }
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
+        if e != 38 {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink_at(dirfd, leaf, false);
+            return Err(e);
+        }
+    }
+    if let Err(e) = sys.close_fd(fd) {
+        let _ = sys.unlink_at(dirfd, leaf, false);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn close_cpio_parent(sys: &mut dyn Sys, dfd: i32, owns: bool) {
+    if owns {
+        let _ = sys.close_fd(dfd);
+    }
+}
+
+fn open_cpio_dst_parent(
+    sys: &mut dyn Sys,
+    dst_path: &[u8],
+    make_dirs: bool,
+) -> Result<(i32, bool, Vec<u8>), i32> {
+    let is_abs = dst_path.starts_with(b"/");
+    let (root_dfd, root_owns, rel) = if is_abs {
+        (sys.open_dir_at(AT_FDCWD, b"/", true)?, true, &dst_path[1..])
+    } else {
+        (AT_FDCWD, false, dst_path)
+    };
+    let comps: Vec<&[u8]> = rel
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() || comps.contains(&&b".."[..]) {
+        close_cpio_parent(sys, root_dfd, root_owns);
+        return Err(if comps.is_empty() { 21 } else { 1 });
+    }
+    let leaf = comps[comps.len() - 1].to_vec();
+    let dir_parts = &comps[..comps.len() - 1];
+    if dir_parts.is_empty() {
+        return Ok((root_dfd, root_owns, leaf));
+    }
+    match open_cpio_parent_nofollow(sys, root_dfd, dir_parts, make_dirs) {
+        Ok((dfd, owns)) => {
+            if owns && root_owns {
+                close_cpio_parent(sys, root_dfd, true);
+                Ok((dfd, true, leaf))
+            } else if root_owns {
+                Ok((root_dfd, true, leaf))
+            } else {
+                Ok((dfd, owns, leaf))
+            }
+        }
+        Err(e) => {
+            close_cpio_parent(sys, root_dfd, root_owns);
+            Err(e)
+        }
+    }
+}
+
+fn link_cpio_paths_at(
+    sys: &mut dyn Sys,
+    src_path: &[u8],
+    dst_path: &[u8],
+    make_dirs: bool,
+) -> Result<(), i32> {
+    let (src_dfd, src_owns, src_leaf) = open_cpio_dst_parent(sys, src_path, false)?;
+    let (dst_dfd, dst_owns, dst_leaf) = match open_cpio_dst_parent(sys, dst_path, make_dirs) {
+        Ok(v) => v,
+        Err(e) => {
+            close_cpio_parent(sys, src_dfd, src_owns);
+            return Err(e);
+        }
+    };
+    let _ = sys.unlink_at(dst_dfd, &dst_leaf, false);
+    let res = sys.link_at(src_dfd, &src_leaf, dst_dfd, &dst_leaf, false);
+    close_cpio_parent(sys, dst_dfd, dst_owns);
+    close_cpio_parent(sys, src_dfd, src_owns);
+    res
 }
 
 fn format_cpio_mode(mode: u32) -> [u8; 10] {
@@ -1311,6 +1492,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             let mut deferred_links: BTreeMap<(u64, u64), Vec<Vec<u8>>> = BTreeMap::new();
             let mut extracted_by_ino: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
+            let mut deferred_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(u32, u32)>)> = Vec::new();
             let mut err_rc = 0i32;
 
             for ent in &entries {
@@ -1344,76 +1526,103 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
 
-                if dst_path == b"." {
+                if dst_path == b"." || dst_path == b"/" {
                     continue;
                 }
 
                 if let Some(ref target) = ent.linkname {
                     let t_clean = sanitize_extract_path(target, no_abs);
-                    if make_dirs {
-                        let _ = ensure_parent_dirs(sys, &dst_path);
-                    }
-                    let _ = sys.unlink(&dst_path);
-                    if let Err(e) = sys.link(&t_clean, &dst_path) {
+                    if let Err(e) = link_cpio_paths_at(sys, &t_clean, &dst_path, make_dirs) {
                         emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                         err_rc = 2;
                     }
                     continue;
                 }
 
-                if make_dirs {
-                    if let Err(e) = ensure_parent_dirs(sys, &dst_path) {
+                let ftype = ent.mode & 0o170000;
+                if ftype == 0o120000 {
+                    let owner = if let (Some(u), g) = forced_owner {
+                        Some((u, g.unwrap_or(ent.gid)))
+                    } else if let Some(g) = forced_owner.1 {
+                        Some((ent.uid, g))
+                    } else if sys.geteuid() == 0 {
+                        Some((ent.uid, ent.gid))
+                    } else {
+                        None
+                    };
+                    deferred_symlinks.push((dst_path, ent.data.clone(), owner));
+                    if verbose {
+                        let mut l = ent.name.clone();
+                        l.push(b'\n');
+                        emit_stderr(sys, &l);
+                    }
+                    continue;
+                }
+
+                let (parent_dfd, parent_owns, leaf) = match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
+                    Ok(v) => v,
+                    Err(e) => {
                         emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                         err_rc = 2;
                         continue;
                     }
-                }
+                };
 
                 // Skip existing newer or same-age files unless `-u`
-                if !unconditional && (ent.mode & 0o170000) != 0o040000 {
-                    if let Ok(existing_st) = sys.stat(&dst_path, false) {
-                        if existing_st.mtime_sec >= ent.mtime as i64 {
+                let mut existing_older = false;
+                if ftype != 0o040000 {
+                    if let Ok(existing_st) = sys.fstat_at(parent_dfd, &leaf, false) {
+                        if !unconditional && existing_st.mtime_sec >= ent.mtime as i64 {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             continue;
                         }
+                        existing_older = true;
                     }
                 }
 
-                let ftype = ent.mode & 0o170000;
                 let perm = ent.mode & 0o7777;
                 match ftype {
                     0o040000 => {
-                        match sys.mkdir(&dst_path, perm) {
-                            Ok(()) => {}
+                        match sys.mkdir_at(parent_dfd, &leaf, perm) {
+                            Ok(()) => {
+                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
+                                    let _ = sys.fchmod_fd(dfd, perm);
+                                    let _ = sys.close_fd(dfd);
+                                }
+                            }
                             Err(17) => {
-                                let _ = sys.chmod_path(&dst_path, perm);
+                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
+                                    let _ = sys.fchmod_fd(dfd, perm);
+                                    let _ = sys.close_fd(dfd);
+                                } else {
+                                    close_cpio_parent(sys, parent_dfd, parent_owns);
+                                    emit_stderr(sys, &format_error(program_name, Some(20), &dst_path));
+                                    err_rc = 2;
+                                    continue;
+                                }
                             }
                             Err(e) => {
+                                close_cpio_parent(sys, parent_dfd, parent_owns);
                                 emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                                 err_rc = 2;
                                 continue;
                             }
                         }
                     }
-                    0o120000 => {
-                        let _ = sys.unlink(&dst_path);
-                        if let Err(e) = sys.symlink(&ent.data, &dst_path) {
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                            err_rc = 2;
-                            continue;
-                        }
-                    }
                     0o010000 => {
-                        let _ = sys.unlink(&dst_path);
+                        let _ = sys.unlink_at(parent_dfd, &leaf, false);
                         if let Err(e) = sys.mkfifo(&dst_path, perm) {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
                             continue;
                         }
                     }
                     0o020000 | 0o060000 => {
-                        let _ = sys.unlink(&dst_path);
+                        let _ = sys.unlink_at(parent_dfd, &leaf, false);
                         let rdev = make_dev(ent.rdev_maj, ent.rdev_min);
                         if let Err(e) = sys.mknod(&dst_path, ftype | perm, rdev) {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
                             continue;
@@ -1422,9 +1631,9 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     _ => {
                         let key = (ent.dev, ent.ino);
                         if ent.nlink > 1 && ent.data.is_empty() && ent.from_format != CpioFormat::Ustar {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             if let Some(first_path) = extracted_by_ino.get(&key) {
-                                let _ = sys.unlink(&dst_path);
-                                if let Err(e) = sys.link(first_path, &dst_path) {
+                                if let Err(e) = link_cpio_paths_at(sys, first_path, &dst_path, make_dirs) {
                                     emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                                     err_rc = 2;
                                 }
@@ -1444,23 +1653,24 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             continue;
                         }
 
-                        if unconditional {
-                            if let Ok(FileKind::Symlink) = sys.lstat_kind(&dst_path) {
-                                let _ = sys.unlink(&dst_path);
-                            }
-                        }
-                        if let Err(e) = write_all_file(sys, &dst_path, &ent.data, perm) {
+                        if let Err(e) = write_all_file_at(
+                            sys,
+                            parent_dfd,
+                            &leaf,
+                            &ent.data,
+                            perm,
+                            unconditional || existing_older,
+                        ) {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
                             continue;
                         }
-                        let _ = sys.chmod_path(&dst_path, perm);
                         if ent.nlink > 1 {
                             extracted_by_ino.insert(key, dst_path.clone());
                             if let Some(links) = deferred_links.remove(&key) {
                                 for lp in links {
-                                    let _ = sys.unlink(&lp);
-                                    if let Err(e) = sys.link(&dst_path, &lp) {
+                                    if let Err(e) = link_cpio_paths_at(sys, &dst_path, &lp, make_dirs) {
                                         emit_stderr(sys, &format_error(program_name, Some(e), &lp));
                                         err_rc = 2;
                                     }
@@ -1470,18 +1680,18 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
 
-                if ftype != 0o120000 {
-                    if let (Some(u), g) = forced_owner {
-                        let _ = sys.chown_path(&dst_path, Some(u), g, true);
-                    } else if let Some(g) = forced_owner.1 {
-                        let _ = sys.chown_path(&dst_path, None, Some(g), true);
-                    } else if sys.geteuid() == 0 {
-                        let _ = sys.chown_path(&dst_path, Some(ent.uid), Some(ent.gid), true);
-                    }
-                    if preserve_mtime {
-                        let t = ent.mtime as i64;
-                        let _ = sys.utimensat_path(None, Some(&dst_path), Some([(t, 0), (t, 0)]), true);
-                    }
+                close_cpio_parent(sys, parent_dfd, parent_owns);
+
+                if let (Some(u), g) = forced_owner {
+                    let _ = sys.chown_path(&dst_path, Some(u), g, true);
+                } else if let Some(g) = forced_owner.1 {
+                    let _ = sys.chown_path(&dst_path, None, Some(g), true);
+                } else if sys.geteuid() == 0 {
+                    let _ = sys.chown_path(&dst_path, Some(ent.uid), Some(ent.gid), true);
+                }
+                if preserve_mtime {
+                    let t = ent.mtime as i64;
+                    let _ = sys.utimensat_path(None, Some(&dst_path), Some([(t, 0), (t, 0)]), true);
                 }
                 if verbose {
                     let mut l = ent.name.clone();
@@ -1493,17 +1703,48 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             // Any deferred empty hardlinks (all members genuinely 0 bytes)
             for (_key, paths) in deferred_links {
                 if let Some(first) = paths.first() {
-                    if let Err(e) = write_all_file(sys, first, b"", 0o644) {
+                    let first_res = open_cpio_dst_parent(sys, first, make_dirs).and_then(|(dfd, owns, leaf)| {
+                        let r = write_all_file_at(sys, dfd, &leaf, b"", 0o644, unconditional);
+                        close_cpio_parent(sys, dfd, owns);
+                        r
+                    });
+                    if let Err(e) = first_res {
                         emit_stderr(sys, &format_error(program_name, Some(e), first));
                         err_rc = 2;
                         continue;
                     }
                     for other in &paths[1..] {
-                        let _ = sys.unlink(other);
-                        if let Err(e) = sys.link(first, other) {
+                        if let Err(e) = link_cpio_paths_at(sys, first, other, make_dirs) {
                             emit_stderr(sys, &format_error(program_name, Some(e), other));
                             err_rc = 2;
                         }
+                    }
+                }
+            }
+
+            // Create symlinks only after all regular files/dirs/links have been extracted
+            for (dst_path, target, owner) in deferred_symlinks {
+                match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
+                    Ok((parent_dfd, parent_owns, leaf)) => {
+                        let skip = if !unconditional {
+                            sys.fstat_at(parent_dfd, &leaf, false).is_ok()
+                        } else {
+                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                            false
+                        };
+                        if !skip {
+                            if let Err(e) = sys.symlink_at(&target, parent_dfd, &leaf) {
+                                emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                                err_rc = 2;
+                            } else if let Some((u, g)) = owner {
+                                let _ = sys.chown_path(&dst_path, Some(u), Some(g), true);
+                            }
+                        }
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                    }
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                        err_rc = 2;
                     }
                 }
             }
@@ -1676,5 +1917,23 @@ mod tests {
         pass_sys.stdin = b"a/hello.txt\n".to_vec();
         assert_eq!(run_cpio(b"cpio", &[b"-p", b"-d", b"--quiet", b"out"], &mut pass_sys), 0);
         assert_eq!(pass_sys.files.get(b"out/a/hello.txt".as_slice()).unwrap(), b"world");
+    }
+
+    #[test]
+    fn cpio_blocks_symlink_parent_traversal_and_defers_symlinks() {
+        let mut src_sys = MockSys::default();
+        src_sys.dirs.push(b"sub".to_vec());
+        src_sys.files.insert(b"sub/pwn.txt".to_vec(), b"evil".to_vec());
+        src_sys.stdin = b"sub/pwn.txt\n".to_vec();
+        assert_eq!(run_cpio(b"cpio", &[b"-o", b"-H", b"newc", b"--quiet"], &mut src_sys), 0);
+        let archive = src_sys.stdout.clone();
+
+        let mut dst_sys = MockSys::default();
+        dst_sys.dirs.push(b"escape".to_vec());
+        dst_sys.symlinks.insert(b"sub".to_vec(), b"escape".to_vec());
+        dst_sys.stdin = archive;
+        assert_ne!(run_cpio(b"cpio", &[b"-i", b"-d", b"--quiet"], &mut dst_sys), 0);
+        assert!(!dst_sys.files.contains_key(b"escape/pwn.txt".as_slice()));
+        assert!(!dst_sys.files.contains_key(b"sub/pwn.txt".as_slice()));
     }
 }

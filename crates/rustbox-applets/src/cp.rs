@@ -1219,6 +1219,7 @@ fn copy_one(
             open_dangling_dest_symlink: opts.open_dangling_dest_symlink,
             verbose: opts.verbose,
             debug: opts.debug,
+            expected_src_dev_ino: Some((src_st.dev, src_st.ino)),
         };
         let res = match copy_reg_stream(
             src,
