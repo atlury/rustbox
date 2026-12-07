@@ -132,14 +132,106 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 }
 
 fn parse_u32_id(raw: &[u8]) -> Option<u32> {
-    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
+    let s = raw.strip_prefix(b"+").unwrap_or(raw);
+    if s.is_empty() {
+        return None;
+    }
+    let (radix, digits) = if let Some(rest) = s.strip_prefix(b"0x").or_else(|| s.strip_prefix(b"0X")) {
+        (16u32, rest)
+    } else if s.starts_with(b"0") && s.len() > 1 {
+        (8u32, &s[1..])
+    } else {
+        (10u32, s)
+    };
+    if digits.is_empty() {
         return None;
     }
     let mut v = 0u32;
-    for &b in raw {
-        v = v.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
+    for &b in digits {
+        let d = match b {
+            b'0'..=b'9' => u32::from(b - b'0'),
+            b'a'..=b'f' if radix == 16 => u32::from(b - b'a') + 10,
+            b'A'..=b'F' if radix == 16 => u32::from(b - b'A') + 10,
+            _ => return None,
+        };
+        if d >= radix {
+            return None;
+        }
+        v = v.checked_mul(radix)?.checked_add(d)?;
     }
     Some(v)
+}
+
+fn files_have_identical_content(src: &[u8], dst: &[u8], sys: &mut dyn Sys) -> bool {
+    let sfd = match sys.open_file_read(src) {
+        Ok(fd) => fd,
+        Err(38) => {
+            return match (sys.read_file(src), sys.read_file(dst)) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+        }
+        Err(_) => return false,
+    };
+    let dfd = match sys.open_file_read(dst) {
+        Ok(fd) => fd,
+        Err(38) => {
+            let _ = sys.close_fd(sfd);
+            return match (sys.read_file(src), sys.read_file(dst)) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+        }
+        Err(_) => {
+            let _ = sys.close_fd(sfd);
+            return false;
+        }
+    };
+    let mut sbuf = [0u8; 8192];
+    let mut dbuf = [0u8; 8192];
+    let mut soff = 0usize;
+    let mut slen = 0usize;
+    let mut doff = 0usize;
+    let mut dlen = 0usize;
+    let mut s_eof = false;
+    let mut d_eof = false;
+    let same = loop {
+        if soff == slen && !s_eof {
+            match sys.read_fd(sfd, &mut sbuf) {
+                Ok(0) => s_eof = true,
+                Ok(n) => {
+                    soff = 0;
+                    slen = n;
+                }
+                Err(_) => break false,
+            }
+        }
+        if doff == dlen && !d_eof {
+            match sys.read_fd(dfd, &mut dbuf) {
+                Ok(0) => d_eof = true,
+                Ok(n) => {
+                    doff = 0;
+                    dlen = n;
+                }
+                Err(_) => break false,
+            }
+        }
+        if s_eof && d_eof {
+            break true;
+        }
+        if s_eof != d_eof {
+            break false;
+        }
+        let avail = (slen - soff).min(dlen - doff);
+        if sbuf[soff..soff + avail] != dbuf[doff..doff + avail] {
+            break false;
+        }
+        soff += avail;
+        doff += avail;
+    };
+    let _ = sys.close_fd(sfd);
+    let _ = sys.close_fd(dfd);
+    same
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -435,13 +527,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
             if owner_uid.is_some() || group_gid.is_some() {
-                let _ = sys.chown_path(dir, owner_uid, group_gid, true);
+                if let Err(errno) = sys.chown_path(dir, owner_uid, group_gid, true) {
+                    let mut msg = Vec::from(&b"cannot change ownership of "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(dir, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    ok = false;
+                    continue;
+                }
             }
             let target_dir_mode = match compiled_changes {
                 Some(ref ch) => mode_adjust(prev_dir_mode.unwrap_or(0), true, 0, ch) & 0o7777,
                 None => 0o755,
             };
-            let _ = sys.chmod_path(dir, target_dir_mode);
+            if let Err(errno) = sys.chmod_path(dir, target_dir_mode) {
+                let mut msg = Vec::from(&b"cannot change permissions of "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(dir, locale));
+                emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                ok = false;
+            }
         }
         if !verbose_out.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
@@ -599,7 +702,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     && dst_st.uid == want_uid
                     && dst_st.gid == want_gid
                     && dst_st.size == src_st.size
-                    && sys.read_file(src).ok() == sys.read_file(&dst_path).ok()
+                    && files_have_identical_content(src, &dst_path, sys)
                 {
                     if preserve_timestamps {
                         if let Err(errno) = sys.utimensat_path(
@@ -780,5 +883,25 @@ mod tests {
         assert_eq!(run(b"install", args, &mut sys), 0);
         assert_eq!(sys.files.get(b"dst.bin".as_slice()).unwrap(), b"elf");
         assert_eq!(sys.files.get(b"victim".as_slice()).unwrap(), b"safe");
+    }
+
+    #[test]
+    fn install_base0_ids_and_compare_unreadable_files_return_false() {
+        // F34: base-0 numeric parsing (octal & hex)
+        assert_eq!(super::parse_u32_id(b"010"), Some(8));
+        assert_eq!(super::parse_u32_id(b"0x10"), Some(16));
+        assert_eq!(super::parse_u32_id(b"0X1f"), Some(31));
+        assert_eq!(super::parse_u32_id(b"10"), Some(10));
+        assert_eq!(super::parse_u32_id(b"0"), Some(0));
+        assert_eq!(super::parse_u32_id(b"08"), None);
+
+        // F35: two unreadable files must NEVER compare equal
+        let mut sys = MockSys::default();
+        assert!(!super::files_have_identical_content(b"no_src", b"no_dst", &mut sys));
+        sys.files.insert(b"same_a".to_vec(), b"identical".to_vec());
+        sys.files.insert(b"same_b".to_vec(), b"identical".to_vec());
+        assert!(super::files_have_identical_content(b"same_a", b"same_b", &mut sys));
+        sys.files.insert(b"diff_b".to_vec(), b"different".to_vec());
+        assert!(!super::files_have_identical_content(b"same_a", b"diff_b", &mut sys));
     }
 }

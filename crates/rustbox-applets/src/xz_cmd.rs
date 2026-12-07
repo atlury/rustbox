@@ -3,6 +3,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_sys::Sys;
 
 use rustbox_core::digest::sha256;
@@ -3538,11 +3539,85 @@ fn write_all_stderr(sys: &mut dyn Sys, data: &[u8]) {
     let _ = sys.write_stderr(data);
 }
 
-fn write_file_bytes(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), &'static str> {
-    let fd = sys.open_truncate_target(path, false).map_err(|_| "cannot open output")?;
-    let res = sys.write_fd(fd, data).map_err(|_| "write error");
-    let _ = sys.close_fd(fd);
-    res
+static XZ_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn write_xz_output_atomic(
+    sys: &mut dyn Sys,
+    dest: &[u8],
+    data: &[u8],
+    mode: u32,
+    force: bool,
+) -> Result<(), &'static str> {
+    if !force && sys.stat(dest, false).is_ok() {
+        return Err("destination file exists");
+    }
+    let slash_pos = dest.iter().rposition(|&b| b == b'/');
+    let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
+    let pid = sys.getpid();
+    let mut opened: Option<(Vec<u8>, i32)> = None;
+    for _ in 0..64 {
+        let seq = XZ_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let suffix = alloc::format!(".xz.tmp.{}.{}", pid, seq);
+        let mut tmp = Vec::with_capacity(dir_prefix.len() + suffix.len());
+        tmp.extend_from_slice(dir_prefix);
+        tmp.extend_from_slice(suffix.as_bytes());
+        match sys.open_create_mode(&tmp, 0o600, true, true) {
+            Ok(fd) => {
+                opened = Some((tmp, fd));
+                break;
+            }
+            Err(17) => continue,
+            Err(_) => return Err("cannot create temporary output"),
+        }
+    }
+    let (tmp_path, fd) = opened.ok_or("cannot create temporary output")?;
+
+    let mut off = 0usize;
+    while off < data.len() {
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) | Err(_) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink(&tmp_path);
+                return Err("write error");
+            }
+            Ok(n) => off += n,
+        }
+    }
+
+    let mut need_path_chmod = false;
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o0777) {
+        if e == 38 {
+            need_path_chmod = true;
+        } else {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink(&tmp_path);
+            return Err("cannot set permissions");
+        }
+    }
+
+    if sys.close_fd(fd).is_err() {
+        let _ = sys.unlink(&tmp_path);
+        return Err("close error");
+    }
+
+    if need_path_chmod {
+        let _ = sys.chmod_path(&tmp_path, mode & 0o0777);
+    }
+
+    if let Err(e) = sys.rename_noreplace(&tmp_path, dest, !force) {
+        if e == 22 || e == 38 {
+            if !force && sys.stat(dest, false).is_ok() {
+                let _ = sys.unlink(&tmp_path);
+                return Err("destination file exists");
+            }
+            if sys.rename_noreplace(&tmp_path, dest, false).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = sys.unlink(&tmp_path);
+        return Err("cannot rename temporary output");
+    }
+    Ok(())
 }
 
 fn emit_doc(prog: &[u8], applet: &[u8], flag: &[u8], sys: &mut dyn Sys) -> Option<i32> {
@@ -4160,17 +4235,18 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
 
     for inp in &inputs {
         let is_stdin = inp.as_slice() == b"-";
-        let in_data = if is_stdin {
+        let (in_data, src_mode) = if is_stdin {
             match read_all_stdin(sys) {
-                Ok(b) => b,
+                Ok(b) => (b, 0o600u32),
                 Err(_) => {
                     exit_code = 1;
                     continue;
                 }
             }
         } else {
+            let st_mode = sys.stat(inp, true).map(|st| st.mode & 0o0777).unwrap_or(0o600);
             match sys.read_file(inp) {
-                Ok(b) => b,
+                Ok(b) => (b, st_mode),
                 Err(_) => {
                     if quiet < 2 {
                         let mut msg = b"xz: ".to_vec();
@@ -4367,12 +4443,13 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                 v.extend_from_slice(suffix);
                 v
             };
-            if !force && sys.stat(&dest, true).is_ok() {
-                write_all_stderr(sys, b"xz: destination file exists\n");
-                exit_code = 1;
-                continue;
-            }
-            if write_file_bytes(sys, &dest, &out_data).is_err() {
+            if let Err(err_msg) = write_xz_output_atomic(sys, &dest, &out_data, src_mode, force) {
+                let mut msg = b"xz: ".to_vec();
+                msg.extend_from_slice(&dest);
+                msg.extend_from_slice(b": ");
+                msg.extend_from_slice(err_msg.as_bytes());
+                msg.push(b'\n');
+                write_all_stderr(sys, &msg);
                 exit_code = 1;
                 continue;
             }
@@ -5367,5 +5444,27 @@ mod tests {
         // 9. Invalid suffixes rejected
         assert_eq!(run_xz(b"xz", &[b"--suffix="], &mut sys), 1);
         assert_eq!(run_xz(b"xz", &[b"--suffix=a/b"], &mut sys), 1);
+    }
+
+    #[test]
+    fn test_xz_atomic_overwrite_truncates_and_preserves_private_mode() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"secret".to_vec(), b"abc".to_vec());
+        sys.stats.insert(
+            b"secret".to_vec(),
+            rustbox_sys::FileStat {
+                mode: 0o100600,
+                size: 3,
+                nlink: 1,
+                ..rustbox_sys::FileStat::default()
+            },
+        );
+        assert_eq!(run_xz(b"xz", &[b"-zk", b"secret"], &mut sys), 0);
+        // Existing longer target must be replaced with exact 3 bytes when using -df (F14)
+        sys.files.insert(b"secret".to_vec(), b"01234567890123456789".to_vec());
+        assert_eq!(run_xz(b"xz", &[b"-df", b"secret.xz"], &mut sys), 0);
+        assert_eq!(sys.files.get(b"secret".as_slice()).unwrap(), b"abc");
+        let st = sys.stat(b"secret", false).unwrap();
+        assert_eq!(st.mode & 0o777, 0o600);
     }
 }

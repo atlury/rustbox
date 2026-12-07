@@ -4,6 +4,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
 use rustbox_core::diag::append_strerror;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
@@ -275,6 +276,131 @@ fn emit_patch_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     msg.push(b'\n');
     emit_stderr(sys, &msg);
     2
+}
+
+fn emit_patch_write_fatal(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    path: &[u8],
+    errno: i32,
+    quoting_style: PatchQuotingStyle,
+    loc: LocaleKind,
+) -> i32 {
+    let mut msg = b"Can't create file ".to_vec();
+    msg.extend_from_slice(&quote_patch_name(path, quoting_style, loc));
+    msg.extend_from_slice(b" : ");
+    append_strerror(&mut msg, errno);
+    emit_patch_fatal(sys, prog, &msg)
+}
+
+static PATCH_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+fn write_patch_target_atomic(
+    sys: &mut dyn Sys,
+    dest: &[u8],
+    data: &[u8],
+    append: bool,
+    mode: Option<u32>,
+    mtime: Option<(i64, i64)>,
+) -> Result<(), i32> {
+    if let Ok(st) = sys.stat(dest, false) {
+        if (st.mode & 0o170000) == 0o040000 {
+            return Err(21);
+        }
+    }
+    if append {
+        let fd = sys.open_write_target(dest, true)?;
+        let mut off = 0usize;
+        while off < data.len() {
+            match sys.write_fd_partial(fd, &data[off..]) {
+                Ok(0) => {
+                    let _ = sys.close_fd(fd);
+                    return Err(5);
+                }
+                Ok(n) => off += n,
+                Err(e) => {
+                    let _ = sys.close_fd(fd);
+                    return Err(e);
+                }
+            }
+        }
+        sys.close_fd(fd)?;
+    } else {
+        let slash_pos = dest.iter().rposition(|&b| b == b'/');
+        let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
+        let pid = sys.getpid();
+        let mut opened: Option<(Vec<u8>, i32)> = None;
+        let mut last_err = 17i32;
+        for _ in 0..64 {
+            let seq = PATCH_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let suf = format!(".patch.tmp.{}.{}", pid, seq);
+            let mut cand = Vec::with_capacity(dir_prefix.len() + suf.len());
+            cand.extend_from_slice(dir_prefix);
+            cand.extend_from_slice(suf.as_bytes());
+            match sys.open_create_mode(&cand, 0o600, true, true) {
+                Ok(fd) => {
+                    opened = Some((cand, fd));
+                    break;
+                }
+                Err(17) => {
+                    last_err = 17;
+                    continue;
+                }
+                Err(e) => {
+                    last_err = e;
+                    break;
+                }
+            }
+        }
+        let (tmp_path, fd) = opened.ok_or(last_err)?;
+        let mut off = 0usize;
+        while off < data.len() {
+            match sys.write_fd_partial(fd, &data[off..]) {
+                Ok(0) => {
+                    let _ = sys.close_fd(fd);
+                    let _ = sys.unlink(&tmp_path);
+                    return Err(5);
+                }
+                Ok(n) => off += n,
+                Err(e) => {
+                    let _ = sys.close_fd(fd);
+                    let _ = sys.unlink(&tmp_path);
+                    return Err(e);
+                }
+            }
+        }
+        let mut need_path_chmod = false;
+        let want_mode = mode.unwrap_or(0o644) & 0o7777;
+        if mode.is_some() {
+            if let Err(e) = sys.fchmod_fd(fd, want_mode) {
+                if e == 38 {
+                    need_path_chmod = true;
+                } else {
+                    let _ = sys.close_fd(fd);
+                    let _ = sys.unlink(&tmp_path);
+                    return Err(e);
+                }
+            }
+        }
+        if let Err(e) = sys.close_fd(fd) {
+            let _ = sys.unlink(&tmp_path);
+            return Err(e);
+        }
+        if need_path_chmod {
+            if let Err(e) = sys.chmod_path(&tmp_path, want_mode) {
+                let _ = sys.unlink(&tmp_path);
+                return Err(e);
+            }
+        }
+        if let Err(e) = sys.rename_noreplace(&tmp_path, dest, false) {
+            let _ = sys.unlink(&tmp_path);
+            return Err(e);
+        }
+    }
+    if let Some(ts) = mtime {
+        let _ = sys.utimensat_path(None, Some(dest), Some([ts, ts]), false);
+    }
+    Ok(())
 }
 
 fn emit_patch_usage_err(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
@@ -3286,36 +3412,53 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         })
     };
 
+    let out_to_stdout = output_file.as_deref() == Some(b"-");
+    let flush_info_msgs = |sys: &mut dyn Sys, msgs: &[u8]| -> Result<(), i32> {
+        if msgs.is_empty() {
+            return Ok(());
+        }
+        if out_to_stdout {
+            emit_stderr(sys, msgs);
+            Ok(())
+        } else {
+            write_stdout_checked(sys, program_name, msgs, 2)
+        }
+    };
+
     let flush_queued = |sys: &mut dyn Sys,
                         qw: &mut BTreeMap<Vec<u8>, QueuedWrite>,
-                        qo: &mut Vec<Vec<u8>>| {
+                        qo: &mut Vec<Vec<u8>>|
+     -> Result<(), (Vec<u8>, i32)> {
         for key in qo.drain(..) {
             if let Some(item) = qw.remove(&key) {
                 if item.deleted {
-                    let _ = sys.unlink(&key);
+                    if let Err(e) = sys.unlink(&key) {
+                        if e != 2 {
+                            return Err((key, e));
+                        }
+                    }
                     if item.clean_empty_dirs {
                         remove_empty_parent_dirs(sys, &key);
                     }
                 } else if let Some(ref lt) = item.symlink_target {
                     ensure_parent_dirs(sys, &key);
                     let _ = sys.unlink(&key);
-                    let _ = sys.symlink(lt, &key);
+                    sys.symlink(lt, &key).map_err(|e| (key.clone(), e))?;
                 } else {
                     ensure_parent_dirs(sys, &key);
-                    let _ = sys.unlink(&key);
-                    if let Ok(fd) = sys.open_write_target(&key, false) {
-                        let _ = sys.write_fd(fd, &item.data);
-                        let _ = sys.close_fd(fd);
-                    }
-                    if let Some(m) = item.mode {
-                        let _ = sys.chmod_path(&key, m & 0o7777);
-                    }
-                    if let Some(ts) = item.mtime {
-                        let _ = sys.utimensat_path(None, Some(&key), Some([ts, ts]), false);
-                    }
+                    write_patch_target_atomic(
+                        sys,
+                        &key,
+                        &item.data,
+                        false,
+                        item.mode,
+                        item.mtime,
+                    )
+                    .map_err(|e| (key.clone(), e))?;
                 }
             }
         }
+        Ok(())
     };
 
     for (pidx, fp) in patches.iter().enumerate() {
@@ -3324,10 +3467,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Some(err_msg.clone())
             }
             Some(ref err_msg) => {
-                flush_queued(sys, &mut queued_writes, &mut queued_order);
-                if !stdout_msg.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+                if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                    let _ = flush_info_msgs(sys, &stdout_msg);
+                    return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
                 }
+                let _ = flush_info_msgs(sys, &stdout_msg);
                 return emit_patch_fatal(sys, program_name, err_msg);
             }
             None => None,
@@ -3381,10 +3525,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     stripped_cands[0] = Some(op.to_vec());
                     if fp.is_git_diff {
                         if !queued_writes.is_empty() && queued_hits(&queued_writes, op) {
-                            flush_queued(sys, &mut queued_writes, &mut queued_order);
+                            if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                                let _ = flush_info_msgs(sys, &stdout_msg);
+                                return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                            }
                         }
                     } else if !queued_writes.is_empty() {
-                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                        }
                     }
                     stats[0] = if deleted_paths.iter().any(|d| d == op) {
                         None
@@ -3430,11 +3580,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                     .any(|s| queued_hits(&queued_writes, s))
                             };
                             if need_flush {
-                                flush_queued(sys, &mut queued_writes, &mut queued_order);
+                                if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                                    let _ = flush_info_msgs(sys, &stdout_msg);
+                                    return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                                }
                             }
                         }
                     } else if !queued_writes.is_empty() {
-                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                        }
                     }
                     for idx in 0..3 {
                         if let Some(ref s) = stripped_cands[idx] {
@@ -3703,11 +3859,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let qin = quote_patch_name(&in_target, quoting_style, loc);
         let qdest = quote_patch_name(&dest, quoting_style, loc);
 
-        if output_file.is_some() && dest.contains(&b'\n') {
-            flush_queued(sys, &mut queued_writes, &mut queued_order);
-            if !stdout_msg.is_empty() {
-                let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+        if output_file.is_some() && !out_to_stdout && dest.contains(&b'\n') {
+            if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                let _ = flush_info_msgs(sys, &stdout_msg);
+                return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
             }
+            let _ = flush_info_msgs(sys, &stdout_msg);
             let mut msg = b"Can't create file ".to_vec();
             msg.extend_from_slice(&qdest);
             msg.extend_from_slice(b" : Invalid byte sequence");
@@ -3724,7 +3881,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         // Check symlink traversal safety on dest and in_target
         if orig_operand.is_none()
-            && (canonicalize_rel_within_cwd(sys, &cwd, &dest).is_err()
+            && ((!out_to_stdout && canonicalize_rel_within_cwd(sys, &cwd, &dest).is_err())
                 || canonicalize_rel_within_cwd(sys, &cwd, &in_target).is_err())
         {
             stdout_msg.extend_from_slice(b"Invalid file name ");
@@ -3909,10 +4066,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         if let Some(ref err_msg) = deferred_malformed {
-            flush_queued(sys, &mut queued_writes, &mut queued_order);
-            if !stdout_msg.is_empty() {
-                let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+            if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                let _ = flush_info_msgs(sys, &stdout_msg);
+                return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
             }
+            let _ = flush_info_msgs(sys, &stdout_msg);
             return emit_patch_fatal(sys, program_name, err_msg);
         }
 
@@ -3930,7 +4088,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             for hunk in hunks.iter() {
                 if hunk.ed_cmd == b'a' {
                     if hunk.old_start > lines.len() {
-                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                        }
+                        let _ = flush_info_msgs(sys, &stdout_msg);
                         return emit_patch_fatal(
                             sys,
                             program_name,
@@ -3942,7 +4104,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else {
                     let start0 = hunk.old_start.saturating_sub(1);
                     if hunk.old_start == 0 || start0 + hunk.old_len > lines.len() {
-                        flush_queued(sys, &mut queued_writes, &mut queued_order);
+                        if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+                        }
+                        let _ = flush_info_msgs(sys, &stdout_msg);
                         return emit_patch_fatal(
                             sys,
                             program_name,
@@ -4216,10 +4382,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         if !dry_run {
             if output_file.is_none() && dest.contains(&b'\n') {
-                flush_queued(sys, &mut queued_writes, &mut queued_order);
-                if !stdout_msg.is_empty() {
-                    let _ = write_stdout_checked(sys, program_name, &stdout_msg, 2);
+                if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+                    let _ = flush_info_msgs(sys, &stdout_msg);
+                    return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
                 }
+                let _ = flush_info_msgs(sys, &stdout_msg);
                 let mut msg = b"Can't rename file ab.XXXXXX to ".to_vec();
                 msg.extend_from_slice(&qdest);
                 msg.extend_from_slice(b" : Invalid byte sequence");
@@ -4311,16 +4478,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 None
             };
 
-            if anything_changed {
+            if anything_changed || out_to_stdout {
                 if output_file.is_some() {
                     dash_o_inputs.insert(in_target.clone(), final_bytes.clone());
                 }
-                if should_delete {
+                if should_delete && !out_to_stdout {
                     deleted_paths.push(dest.clone());
                 } else {
                     deleted_paths.retain(|d| d != &dest);
                 }
-                if fp.is_git_diff && output_file.is_none() && !should_delete {
+                if out_to_stdout {
+                    let _ = flush_info_msgs(sys, &stdout_msg);
+                    stdout_msg.clear();
+                    if let Err(c) = write_stdout_checked(sys, program_name, &final_bytes, 2) {
+                        return c;
+                    }
+                } else if fp.is_git_diff && output_file.is_none() && !should_delete {
                     if is_rename && in_target != dest {
                         let _ = sys.unlink(&in_target);
                     }
@@ -4348,7 +4521,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         },
                     );
                 } else if should_delete && output_file.is_none() {
-                    let _ = sys.unlink(&dest);
+                    if let Err(e) = sys.unlink(&dest) {
+                        if e != 2 {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(sys, program_name, &dest, e, quoting_style, loc);
+                        }
+                    }
                     if remove_empty {
                         remove_empty_parent_dirs(sys, &dest);
                     }
@@ -4359,28 +4537,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     ensure_parent_dirs(sys, &dest);
                     let _ = sys.unlink(&dest);
                     let lt = final_bytes.strip_suffix(b"\n").unwrap_or(&final_bytes);
-                    let _ = sys.symlink(lt, &dest);
+                    if let Err(e) = sys.symlink(lt, &dest) {
+                        let _ = flush_info_msgs(sys, &stdout_msg);
+                        return emit_patch_write_fatal(sys, program_name, &dest, e, quoting_style, loc);
+                    }
                 } else {
+                    ensure_parent_dirs(sys, &dest);
+                    let append_out = output_file.is_some() && dash_o_written;
+                    if let Err(e) = write_patch_target_atomic(
+                        sys,
+                        &dest,
+                        &final_bytes,
+                        append_out,
+                        target_mode,
+                        target_mtime,
+                    ) {
+                        let _ = flush_info_msgs(sys, &stdout_msg);
+                        return emit_patch_write_fatal(sys, program_name, &dest, e, quoting_style, loc);
+                    }
                     if is_rename && in_target != dest && output_file.is_none() {
                         let _ = sys.unlink(&in_target);
                     }
-                    ensure_parent_dirs(sys, &dest);
-                    let append_out = output_file.is_some() && dash_o_written;
-                    if !append_out {
-                        let _ = sys.unlink(&dest);
-                    }
-                    if let Ok(fd) = sys.open_write_target(&dest, append_out) {
-                        let _ = sys.write_fd(fd, &final_bytes);
-                        let _ = sys.close_fd(fd);
-                    }
                     if output_file.is_some() {
                         dash_o_written = true;
-                    }
-                    if let Some(m) = target_mode {
-                        let _ = sys.chmod_path(&dest, m & 0o7777);
-                    }
-                    if let Some(ts) = target_mtime {
-                        let _ = sys.utimensat_path(None, Some(&dest), Some([ts, ts]), false);
                     }
                 }
             }
@@ -4395,7 +4574,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             );
             if !dry_run {
                 let rej_path = reject_file.clone().unwrap_or_else(|| {
-                    let mut p = dest.clone();
+                    let mut p = if out_to_stdout { in_target.clone() } else { dest.clone() };
                     p.extend_from_slice(b".rej");
                     p
                 });
@@ -4406,9 +4585,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     created_rejects.push(rej_path.clone());
                 }
                 ensure_parent_dirs(sys, &rej_path);
-                if let Ok(fd) = sys.open_write_target(&rej_path, append_rej) {
-                    let _ = sys.write_fd(fd, &rej_bytes);
-                    let _ = sys.close_fd(fd);
+                if let Err(e) = write_patch_target_atomic(sys, &rej_path, &rej_bytes, append_rej, None, None) {
+                    let _ = flush_info_msgs(sys, &stdout_msg);
+                    return emit_patch_write_fatal(sys, program_name, &rej_path, e, quoting_style, loc);
                 }
                 stdout_msg.extend_from_slice(b" -- saving rejects to file ");
                 stdout_msg.extend_from_slice(&quote_patch_name(&rej_path, quoting_style, loc));
@@ -4418,17 +4597,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if !dry_run {
-        flush_queued(sys, &mut queued_writes, &mut queued_order);
+        if let Err((fp_path, e)) = flush_queued(sys, &mut queued_writes, &mut queued_order) {
+            let _ = flush_info_msgs(sys, &stdout_msg);
+            return emit_patch_write_fatal(sys, program_name, &fp_path, e, quoting_style, loc);
+        }
     }
 
     if verbose {
         stdout_msg.extend_from_slice(b"done\n");
     }
 
-    if let Err(c) = write_stdout_checked(sys, program_name, &stdout_msg, 2) {
+    if let Err(c) = flush_info_msgs(sys, &stdout_msg) {
         return c;
     }
-    finish_stdout(sys, program_name, if any_failed { 1 } else { 0 }, 2)
+    if out_to_stdout {
+        if any_failed { 1 } else { 0 }
+    } else {
+        finish_stdout(sys, program_name, if any_failed { 1 } else { 0 }, 2)
+    }
 }
 
 #[cfg(test)]
@@ -4610,5 +4796,22 @@ mod tests {
             "1\n2\na\nb\n"
         );
         assert!(core::str::from_utf8(&sys5.stdout).unwrap().contains("Hunk #1 already applied at 3-4.\n"));
+    }
+
+    #[test]
+    fn test_patch_stdout_and_dir_target_error() {
+        // F40: -o - emits patched text to stdout without creating `./-`
+        let mut sys = MockSys::default();
+        sys.files.insert(b"orig".to_vec(), b"old\n".to_vec());
+        let diff = b"--- orig\n+++ orig\n@@ -1 +1 @@\n-old\n+new\n";
+        assert_eq!(run_patch_mock(&mut sys, &[b"-s", b"-o", b"-"], diff), 0);
+        assert_eq!(sys.stdout, b"new\n");
+        assert!(!sys.files.contains_key(b"-".as_slice()));
+
+        // F31: explicit directory output fails with exit 2 (EISDIR)
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"orig".to_vec(), b"old\n".to_vec());
+        sys2.dirs.push(b"outdir".to_vec());
+        assert_eq!(run_patch_mock(&mut sys2, &[b"-s", b"-o", b"outdir"], diff), 2);
     }
 }

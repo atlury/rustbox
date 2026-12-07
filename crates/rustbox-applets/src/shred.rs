@@ -282,16 +282,15 @@ fn ignorable_sync_errno(errno: i32) -> bool {
 }
 
 fn dosync(fd: i32, qname: &[u8], program_name: &[u8], sys: &mut dyn Sys) -> bool {
-    if sys.fsync_fd(fd, true).is_ok() {
-        return true;
-    }
-    if let Err(err) = sys.fsync_fd(fd, true) {
-        if !ignorable_sync_errno(err) {
+    match sys.fsync_fd(fd, true) {
+        Ok(()) => return true,
+        Err(err) if !ignorable_sync_errno(err) => {
             let mut msg = qname.to_vec();
             msg.extend_from_slice(b": fdatasync failed");
             emit_stderr(sys, &format_error(program_name, Some(err), &msg));
             return false;
         }
+        Err(_) => {}
     }
     if let Err(err) = sys.fsync_fd(fd, false) {
         if !ignorable_sync_errno(err) {
@@ -530,6 +529,7 @@ fn do_wipefd(
 
     let blksize = (st.blksize.max(512)) as u64;
     let mut size: Option<u64>;
+    let mut size_unknown = false;
     let mut i_size: Option<u64> = None;
 
     if let Some(sz) = opt_size {
@@ -548,7 +548,13 @@ fn do_wipefd(
             size = Some(raw_sz);
         }
     } else {
-        size = sys.lseek_end(fd).ok().filter(|&s| s > 0).map(|s| s as u64);
+        match sys.lseek_end(fd).ok().filter(|&s| s > 0) {
+            Some(s) => size = Some(s as u64),
+            None => {
+                size = None;
+                size_unknown = true;
+            }
+        }
     }
 
     let passarray = match genpattern(n_iterations, rng, sys) {
@@ -571,8 +577,14 @@ fn do_wipefd(
     loop {
         let (mut pass_size, pn) = if let Some(isz) = i_size.take() {
             (Some(isz), 0)
-        } else if let Some(sz) = size.take().filter(|&v| v > 0) {
+        } else if let Some(sz) = size.take() {
+            if sz == 0 {
+                break;
+            }
             (Some(sz), n_verbose_total)
+        } else if size_unknown {
+            size_unknown = false;
+            (None, n_verbose_total)
         } else {
             break;
         };
@@ -803,4 +815,47 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     rng.close(sys);
     if ok { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{do_wipefd, dosync, RemoveMethod, ShredRng};
+    use alloc::vec;
+    use rustbox_sys::mock::MockSys;
+    use rustbox_sys::{FileStat, Sys};
+
+    #[test]
+    fn shred_unknown_length_device_writes_and_does_not_retry_fdatasync_eio() {
+        // F43: transient EIO from fdatasync must fail on single call without second fdatasync
+        let mut sys_sync = MockSys::default();
+        sys_sync.fdatasync_results = vec![Err(5), Ok(())];
+        assert!(!dosync(3, b"dev", b"shred", &mut sys_sync));
+        assert_eq!(sys_sync.fdatasync_calls, 1);
+
+        // F42: unknown-length non-regular target (size == 0 / seek_end == 0) must still run passes
+        let mut sys_dev = MockSys::default();
+        sys_dev.stats.insert(
+            b"dev".to_vec(),
+            FileStat { mode: 0o060600, blksize: 512, size: 0, ..FileStat::default() },
+        );
+        sys_dev.write_max_bytes = Some(131_072);
+        let fd = sys_dev.open_shred_write(b"dev", false).unwrap();
+        let mut rng = ShredRng::open(None, &mut sys_dev).unwrap();
+        assert!(do_wipefd(
+            fd,
+            b"dev",
+            &mut rng,
+            1,
+            None,
+            false,
+            true,
+            RemoveMethod::None,
+            false,
+            b"shred",
+            &mut sys_dev,
+        ));
+        rng.close(&mut sys_dev);
+        let _ = sys_dev.close_fd(fd);
+        assert!(sys_dev.files.get(b"dev".as_slice()).unwrap().len() > 0);
+    }
 }

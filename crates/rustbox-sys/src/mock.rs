@@ -78,6 +78,9 @@ pub struct MockSys {
     pub attached_loops: Vec<(Vec<u8>, Vec<u8>, bool, u64, u64)>,
     pub next_free_loop: Option<i32>,
     pub last_reboot_cmd: Option<u32>,
+    pub fdatasync_results: Vec<Result<(), i32>>,
+    pub fdatasync_calls: usize,
+    pub write_max_bytes: Option<usize>,
 }
 
 impl MockSys {
@@ -105,6 +108,25 @@ impl MockSys {
         }
         base.extend_from_slice(name);
         Ok(base)
+    }
+
+    fn resolve_symlink_target(&self, path: &[u8]) -> Vec<u8> {
+        let mut cur = path.to_vec();
+        for _ in 0..40 {
+            let Some(tgt) = self.symlinks.get(&cur) else {
+                break;
+            };
+            if tgt.starts_with(b"/") {
+                cur = tgt.clone();
+            } else if let Some(slash) = cur.iter().rposition(|&b| b == b'/') {
+                let mut joined = cur[..=slash].to_vec();
+                joined.extend_from_slice(tgt);
+                cur = joined;
+            } else {
+                cur = tgt.clone();
+            }
+        }
+        cur
     }
 
     fn mock_dir_exists(&self, path: &[u8]) -> bool {
@@ -221,7 +243,16 @@ impl Sys for MockSys {
     }
 
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
-        self.files.get(path).cloned().ok_or(2)
+        if let Some(d) = self.files.get(path) {
+            return Ok(d.clone());
+        }
+        if self.symlinks.contains_key(path) {
+            let resolved = self.resolve_symlink_target(path);
+            if let Some(d) = self.files.get(&resolved) {
+                return Ok(d.clone());
+            }
+        }
+        Err(2)
     }
 
     fn geteuid(&self) -> u32 {
@@ -560,11 +591,19 @@ impl Sys for MockSys {
     fn ignore_signal(&mut self, _sig: i32) {}
 
     fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
-        if !self.files.contains_key(path) {
+        let open_path = if self.files.contains_key(path) {
+            path.to_vec()
+        } else if self.symlinks.contains_key(path) {
+            let r = self.resolve_symlink_target(path);
+            if !self.files.contains_key(&r) {
+                return Err(2);
+            }
+            r
+        } else {
             return Err(2);
-        }
+        };
         Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
+            path: open_path,
             offset: Cell::new(0),
             readable: true,
             writable: false,
@@ -612,6 +651,11 @@ impl Sys for MockSys {
         let file = self.files.get_mut(&path).ok_or(9)?;
         let write_pos = if append { file.len() } else { pos };
         let end = write_pos.checked_add(data.len()).ok_or(22)?;
+        if let Some(max) = self.write_max_bytes {
+            if write_pos >= max || end > max {
+                return Err(28);
+            }
+        }
         if end > file.len() {
             file.resize(end, 0);
         }
@@ -728,12 +772,14 @@ impl Sys for MockSys {
             return Err(21);
         }
         if let Some(data) = self.files.remove(oldpath) {
+            self.symlinks.remove(newpath);
             self.files.insert(newpath.to_vec(), data);
             if let Some(st) = self.stats.remove(oldpath) {
                 self.stats.insert(newpath.to_vec(), st);
             }
             Ok(())
         } else if let Some(tgt) = self.symlinks.remove(oldpath) {
+            self.files.remove(newpath);
             self.symlinks.insert(newpath.to_vec(), tgt);
             if let Some(st) = self.stats.remove(oldpath) {
                 self.stats.insert(newpath.to_vec(), st);
@@ -853,7 +899,18 @@ impl Sys for MockSys {
         Ok(out)
     }
 
-    fn open_shred_write(&mut self, _path: &[u8], _force: bool) -> Result<i32, i32> {
+    fn open_shred_write(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
+        if self.files.contains_key(path) || self.stats.contains_key(path) {
+            self.files.entry(path.to_vec()).or_default();
+            let fd = self.alloc_fd(MockFdState {
+                path: path.to_vec(),
+                offset: Cell::new(0),
+                readable: true,
+                writable: true,
+                append: false,
+            });
+            return Ok(fd);
+        }
         Err(95)
     }
 
@@ -861,7 +918,13 @@ impl Sys for MockSys {
         Err(95)
     }
 
-    fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
+    fn fsync_fd(&mut self, _fd: i32, data_only: bool) -> Result<(), i32> {
+        if data_only {
+            self.fdatasync_calls += 1;
+            if !self.fdatasync_results.is_empty() {
+                return self.fdatasync_results.remove(0);
+            }
+        }
         Ok(())
     }
 

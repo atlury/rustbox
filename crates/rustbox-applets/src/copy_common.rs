@@ -753,7 +753,9 @@ pub fn copy_reg_stream(
                                 match sys.read_fd(sfd, &mut buf) {
                                     Ok(0) => {
                                         if sparse_always && total > file_size as u64 {
-                                            let _ = sys.ftruncate_fd(dst_fd, total as i64);
+                                            if let Err(e) = sys.ftruncate_fd(dst_fd, total as i64) {
+                                                res = Err(e);
+                                            }
                                         }
                                         break;
                                     }
@@ -787,7 +789,9 @@ pub fn copy_reg_stream(
                         match sys.read_fd(sfd, &mut buf) {
                             Ok(0) => {
                                 if sparse_fallback && total > 0 {
-                                    let _ = sys.ftruncate_fd(dst_fd, total as i64);
+                                    if let Err(e) = sys.ftruncate_fd(dst_fd, total as i64) {
+                                        res = Err(e);
+                                    }
                                 }
                                 break;
                             }

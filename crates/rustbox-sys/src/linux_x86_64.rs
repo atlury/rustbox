@@ -5827,10 +5827,73 @@ impl Sys for LinuxX86_64Sys {
         match res {
             Ok(_) => Ok(()),
             Err(e) if posix_mode && mode == 0 && (e == EOPNOTSUPP || e == ENOSYS) => {
+                if offset < 0 || len <= 0 {
+                    return Err(EINVAL);
+                }
                 let st = self.fstat_fd(fd)?;
-                let target = offset.saturating_add(len);
-                if target > st.size {
-                    cvt(unsafe { syscall2(SYS_FTRUNCATE, fd as isize as usize, target as usize) })?;
+                if (st.mode & 0o170000) != 0o100000 {
+                    return Err(19); // ENODEV
+                }
+                let target = offset.checked_add(len).ok_or(27)?; // EFBIG
+                let step = st.blksize.clamp(512, 65536);
+                let zero = [0u8; 1];
+                let alloc_range = |start: i64, end_excl: i64| -> Result<(), i32> {
+                    if start >= end_excl {
+                        return Ok(());
+                    }
+                    let mut p = start;
+                    while p < end_excl {
+                        cvt(unsafe {
+                            syscall4(
+                                SYS_PWRITE64,
+                                fd as isize as usize,
+                                zero.as_ptr() as usize,
+                                1,
+                                p as usize,
+                            )
+                        })?;
+                        let next = p.saturating_add(step);
+                        if next >= end_excl && p + 1 < end_excl {
+                            p = end_excl - 1;
+                        } else {
+                            p = next;
+                        }
+                    }
+                    Ok(())
+                };
+
+                let mut pos = offset;
+                while pos < target {
+                    if pos < st.size {
+                        match self.lseek_whence(fd, pos, 3) {
+                            Ok(data_off) => {
+                                let hole_end = data_off.min(target);
+                                if hole_end > pos {
+                                    alloc_range(pos, hole_end)?;
+                                }
+                                if data_off >= target {
+                                    break;
+                                }
+                                match self.lseek_whence(fd, data_off, 4) {
+                                    Ok(next_hole) if next_hole > data_off => {
+                                        pos = next_hole;
+                                    }
+                                    Ok(_) | Err(6) => {
+                                        pos = st.size;
+                                    }
+                                    Err(_) => return Err(e),
+                                }
+                            }
+                            Err(6) => {
+                                alloc_range(pos, target)?;
+                                break;
+                            }
+                            Err(_) => return Err(e),
+                        }
+                    } else {
+                        alloc_range(pos, target)?;
+                        break;
+                    }
                 }
                 Ok(())
             }

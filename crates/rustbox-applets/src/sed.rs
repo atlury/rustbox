@@ -4,6 +4,7 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_core::diag::append_strerror;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
@@ -3276,6 +3277,7 @@ struct SedVm<'a> {
     last_regex: Option<Rc<SedRegex>>,
     opened_writes: Vec<(Vec<u8>, bool)>,
     read_cursors: Vec<ReadCursor>,
+    halted_by_quit: bool,
 }
 
 enum InputStream {
@@ -3838,6 +3840,7 @@ impl<'a> SedVm<'a> {
                         pc += 1;
                     }
                     SedCmdKind::Quit { code, silent } => {
+                        self.halted_by_quit = true;
                         if *silent {
                             suppressed = true;
                         }
@@ -4336,6 +4339,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     });
 
     if let Some(ref bak_suffix) = in_place {
+        static SED_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
         if file_ops.is_empty() {
             let mut msg = Vec::new();
             msg.extend_from_slice(program_name);
@@ -4359,14 +4363,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
-                        return 4;
+                        if exit_code == 0 {
+                            exit_code = 2;
+                        }
+                        continue;
                     }
                 }
             } else {
                 orig_path.to_vec()
             };
             let path = resolved_path.as_slice();
-            let st = match sys.stat(path, follow_symlinks) {
+            let st = match sys.stat(path, true) {
                 Ok(s) => s,
                 Err(e) => {
                     let mut msg = Vec::new();
@@ -4377,7 +4384,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
-                    return 4;
+                    if exit_code == 0 {
+                        exit_code = 2;
+                    }
+                    continue;
                 }
             };
             if (st.mode & 0o170000) != 0o100000 {
@@ -4402,7 +4412,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     msg.extend_from_slice(b": not a regular file\n");
                 }
                 emit_stderr(sys, &msg);
-                return 4;
+                if exit_code == 0 {
+                    exit_code = 2;
+                }
+                continue;
             }
             let data = match sys.read_file(path) {
                 Ok(d) => d,
@@ -4415,20 +4428,47 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
-                    return 4;
+                    if exit_code == 0 {
+                        exit_code = 2;
+                    }
+                    continue;
                 }
             };
-            let mut tmp_path = path.to_vec();
-            tmp_path.extend_from_slice(b".sedtmp");
-            let tmp_fd = match sys.open_create_mode(&tmp_path, st.mode & 0o7777, true, false) {
-                Ok(fd) => fd,
-                Err(e) => {
+            let slash_pos = path.iter().rposition(|&b| b == b'/');
+            let dir_prefix = slash_pos.map_or(&b""[..], |idx| &path[..=idx]);
+            let pid = sys.getpid();
+            let mut created_tmp: Option<(Vec<u8>, i32)> = None;
+            let mut last_tmp_err = 17i32;
+            for _ in 0..64 {
+                let seq = SED_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+                let suf = format!(".sed.{}.{}", pid, seq);
+                let mut cand = Vec::with_capacity(dir_prefix.len() + suf.len());
+                cand.extend_from_slice(dir_prefix);
+                cand.extend_from_slice(suf.as_bytes());
+                match sys.open_create_mode(&cand, 0o600, true, true) {
+                    Ok(fd) => {
+                        created_tmp = Some((cand, fd));
+                        break;
+                    }
+                    Err(17) => {
+                        last_tmp_err = 17;
+                        continue;
+                    }
+                    Err(e) => {
+                        last_tmp_err = e;
+                        break;
+                    }
+                }
+            }
+            let (tmp_path, tmp_fd) = match created_tmp {
+                Some(pair) => pair,
+                None => {
                     let mut msg = Vec::new();
                     msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": couldn't open temporary file ");
-                    msg.extend_from_slice(&tmp_path);
+                    msg.extend_from_slice(b": couldn't open temporary file in ");
+                    msg.extend_from_slice(if dir_prefix.is_empty() { b"." } else { dir_prefix });
                     msg.extend_from_slice(b": ");
-                    append_strerror(&mut msg, e);
+                    append_strerror(&mut msg, last_tmp_err);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
                     return 4;
@@ -4455,6 +4495,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 last_regex: None,
                 opened_writes: core::mem::take(&mut opened_writes),
                 read_cursors: core::mem::take(&mut read_cursors),
+                halted_by_quit: false,
             };
             let qcode = vm.run_stream(
                 InputStream::Buffered {
@@ -4465,11 +4506,104 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 },
                 &mut out,
             );
+            let halted_by_quit = vm.halted_by_quit;
             opened_writes = core::mem::take(&mut vm.opened_writes);
             read_cursors = core::mem::take(&mut vm.read_cursors);
-            let _ = sys.write_fd(tmp_fd, &out);
-            let _ = sys.close_fd(tmp_fd);
-            let _ = sys.chmod_path(&tmp_path, st.mode & 0o7777);
+
+            let mut off = 0usize;
+            while off < out.len() {
+                match sys.write_fd_partial(tmp_fd, &out[off..]) {
+                    Ok(0) => {
+                        let _ = sys.close_fd(tmp_fd);
+                        let _ = sys.unlink(&tmp_path);
+                        let mut msg = Vec::new();
+                        msg.extend_from_slice(program_name);
+                        msg.extend_from_slice(b": couldn't write to ");
+                        msg.extend_from_slice(&tmp_path);
+                        msg.push(b'\n');
+                        emit_stderr(sys, &msg);
+                        return 4;
+                    }
+                    Ok(n) => off += n,
+                    Err(e) => {
+                        let _ = sys.close_fd(tmp_fd);
+                        let _ = sys.unlink(&tmp_path);
+                        let mut msg = Vec::new();
+                        msg.extend_from_slice(program_name);
+                        msg.extend_from_slice(b": couldn't write to ");
+                        msg.extend_from_slice(&tmp_path);
+                        msg.extend_from_slice(b": ");
+                        append_strerror(&mut msg, e);
+                        msg.push(b'\n');
+                        emit_stderr(sys, &msg);
+                        return 4;
+                    }
+                }
+            }
+
+            // Preserve ownership (with group-only fallback on EPERM/EINVAL), mode bits, and POSIX access ACL.
+            if let Err(e) = sys.fchown_fd(tmp_fd, Some(st.uid), Some(st.gid)) {
+                if e == 38 {
+                    if let Err(e2) = sys.chown_path(&tmp_path, Some(st.uid), Some(st.gid), false) {
+                        if e2 == 1 || e2 == 22 {
+                            let _ = sys.chown_path(&tmp_path, None, Some(st.gid), false);
+                        }
+                    }
+                } else if e == 1 || e == 22 {
+                    let _ = sys.fchown_fd(tmp_fd, None, Some(st.gid));
+                }
+            }
+
+            let mut need_path_chmod = false;
+            if let Err(e) = sys.fchmod_fd(tmp_fd, st.mode & 0o7777) {
+                if e == 38 {
+                    need_path_chmod = true;
+                } else {
+                    let _ = sys.close_fd(tmp_fd);
+                    let _ = sys.unlink(&tmp_path);
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": cannot change permissions of ");
+                    msg.extend_from_slice(&tmp_path);
+                    msg.extend_from_slice(b": ");
+                    append_strerror(&mut msg, e);
+                    msg.push(b'\n');
+                    emit_stderr(sys, &msg);
+                    return 4;
+                }
+            }
+
+            if let Err(e) = sys.close_fd(tmp_fd) {
+                let _ = sys.unlink(&tmp_path);
+                let mut msg = Vec::new();
+                msg.extend_from_slice(program_name);
+                msg.extend_from_slice(b": couldn't close ");
+                msg.extend_from_slice(&tmp_path);
+                msg.extend_from_slice(b": ");
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return 4;
+            }
+
+            if need_path_chmod {
+                if let Err(e) = sys.chmod_path(&tmp_path, st.mode & 0o7777) {
+                    let _ = sys.unlink(&tmp_path);
+                    let mut msg = Vec::new();
+                    msg.extend_from_slice(program_name);
+                    msg.extend_from_slice(b": cannot change permissions of ");
+                    msg.extend_from_slice(&tmp_path);
+                    msg.extend_from_slice(b": ");
+                    append_strerror(&mut msg, e);
+                    msg.push(b'\n');
+                    emit_stderr(sys, &msg);
+                    return 4;
+                }
+            }
+
+            if let Ok(acl_bytes) = sys.xattr_get(path, b"system.posix_acl_access", true) {
+                let _ = sys.xattr_set(&tmp_path, b"system.posix_acl_access", &acl_bytes, 0, false);
+            }
 
             if !bak_suffix.is_empty() {
                 let bak = expand_backup_name(bak_suffix, path);
@@ -4507,6 +4641,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if qcode != 0 {
                 exit_code = qcode;
             }
+            if halted_by_quit {
+                break;
+            }
         }
         return exit_code;
     }
@@ -4531,6 +4668,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             last_regex: None,
             opened_writes: Vec::new(),
             read_cursors: Vec::new(),
+            halted_by_quit: false,
         };
         for &orig_path in file_ops {
             let (effective_name, data) = if orig_path == b"-" {
@@ -4626,6 +4764,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             last_regex: None,
             opened_writes: Vec::new(),
             read_cursors: Vec::new(),
+            halted_by_quit: false,
         };
         let code = vm.run_stream(
             InputStream::UnbufferedStdin {
@@ -4727,6 +4866,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         last_regex: None,
         opened_writes: Vec::new(),
         read_cursors: Vec::new(),
+        halted_by_quit: false,
     };
     let mut code = if all_records.is_empty() && read_err_code != 0 {
         read_err_code
@@ -5293,5 +5433,33 @@ tcmd
         let (cx3, ox3, _) = run_sed_stdin(&[b"s/a*/x/3"], b"bac\nbaac\n");
         assert_eq!(cx3, 0);
         assert_eq!(ox3, b"bacx\nbaacx\n");
+    }
+
+    #[test]
+    fn sed_in_place_quit_missing_symlink_and_sibling_safety() {
+        // F28 + F37: unique O_EXCL staging spares `.sedtmp`, and `1q` stops before second file
+        let mut sys = MockSys::default();
+        sys.files.insert(b"a".to_vec(), b"one\ntwo\n".to_vec());
+        sys.files.insert(b"b".to_vec(), b"keep1\nkeep2\n".to_vec());
+        sys.files.insert(b"a.sedtmp".to_vec(), b"do-not-truncate".to_vec());
+        assert_eq!(run(b"sed", &[b"-i", b"1q", b"a", b"b"], &mut sys), 0);
+        assert_eq!(sys.files.get(b"a".as_slice()).unwrap(), b"one\n");
+        assert_eq!(sys.files.get(b"b".as_slice()).unwrap(), b"keep1\nkeep2\n");
+        assert_eq!(sys.files.get(b"a.sedtmp".as_slice()).unwrap(), b"do-not-truncate");
+
+        // F38: missing operand exits 2 and still edits subsequent valid file
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"ok".to_vec(), b"old\n".to_vec());
+        assert_eq!(run(b"sed", &[b"-i", b"s/old/new/", b"missing", b"ok"], &mut sys2), 2);
+        assert_eq!(sys2.files.get(b"ok".as_slice()).unwrap(), b"new\n");
+
+        // F39: default -i follows symlink for reading/stat and replaces symlink entry on publish
+        let mut sys3 = MockSys::default();
+        sys3.files.insert(b"target".to_vec(), b"old\n".to_vec());
+        sys3.symlinks.insert(b"link".to_vec(), b"target".to_vec());
+        assert_eq!(run(b"sed", &[b"-i", b"s/old/new/", b"link"], &mut sys3), 0);
+        assert!(!sys3.symlinks.contains_key(b"link".as_slice()));
+        assert_eq!(sys3.files.get(b"link".as_slice()).unwrap(), b"new\n");
+        assert_eq!(sys3.files.get(b"target".as_slice()).unwrap(), b"old\n");
     }
 }
