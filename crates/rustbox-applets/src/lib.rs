@@ -24,6 +24,7 @@ pub mod blkid;
 pub mod blkpr;
 pub mod blockdev;
 pub mod blkzone;
+pub mod bzip2_cmd;
 pub mod cal;
 pub mod cat;
 pub mod cfdisk;
@@ -330,6 +331,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "bomtool", run: pkgconf::run_bomtool },
     NativeApplet { name: "break", run: posix_shell::run_break },
     NativeApplet { name: "bridge", run: iproute2::run_bridge },
+    NativeApplet { name: "bunzip2", run: bzip2_cmd::run_bunzip2 },
+    NativeApplet { name: "bzcat", run: bzip2_cmd::run_bzcat },
+    NativeApplet { name: "bzip2", run: bzip2_cmd::run_bzip2 },
     NativeApplet { name: "c17", run: posix_bintools::run_c17 },
     NativeApplet { name: "cal", run: cal::run },
     NativeApplet { name: "captoinfo", run: ncurses::run_tic_applet },
@@ -928,7 +932,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 578);
+        assert_eq!(NATIVE_APPLETS.len(), 581);
     }
 
     #[test]

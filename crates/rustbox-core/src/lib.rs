@@ -12,6 +12,7 @@ pub mod base64;
 pub mod basenc_codec;
 pub mod blkid_probe;
 pub mod blkid_superblocks;
+pub mod bzip2;
 pub mod compress_streams;
 pub mod crypt_sha;
 pub mod dev_text_tools;

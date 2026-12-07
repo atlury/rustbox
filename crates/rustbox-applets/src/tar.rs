@@ -3787,7 +3787,7 @@ fn compress_bytes(
         CompressKind::Gzip => Ok(crate::gzip_cmd::gzip_compress_bytes(&data, 6)),
         CompressKind::Xz => crate::xz_cmd::xz_compress_bytes(&data, 6).map_err(|_| 2),
         CompressKind::Zstd => crate::zstd_cmd::zstd_compress_bytes(&data, 3).map_err(|_| 2),
-        CompressKind::Bzip2 => run_ext(sys, b"bzip2", &[b"bzip2"], &data),
+        CompressKind::Bzip2 => Ok(rustbox_core::bzip2::bzip2_compress(&data, 9)),
         CompressKind::Lzip => run_ext(sys, b"lzip", &[b"lzip"], &data),
         CompressKind::Lzop => run_ext(sys, b"lzop", &[b"lzop"], &data),
         CompressKind::Custom => {
@@ -3855,7 +3855,17 @@ fn maybe_decompress(
                 2
             });
         }
-        CompressKind::Bzip2 => return run_ext_dec(sys, b"bzip2", &[b"bzip2", b"-d"], &raw),
+        CompressKind::Bzip2 => {
+            return rustbox_core::bzip2::bzip2_decompress(&raw).map_err(|_| {
+                let msg = format!(
+                    "{}: Child returned status 1\n{}: Error is not recoverable: exiting now\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                2
+            });
+        }
         CompressKind::Xz => {
             return crate::xz_cmd::xz_decompress_bytes(&raw).map_err(|_| {
                 let msg = format!(
@@ -3886,7 +3896,7 @@ fn maybe_decompress(
     if raw.starts_with(b"\x1f\x8b") {
         crate::gzip_cmd::gzip_decompress_bytes(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"BZh") {
-        run_ext_dec(sys, b"bzip2", &[b"bzip2", b"-d"], &raw)
+        rustbox_core::bzip2::bzip2_decompress(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"\xfd7zXZ\0") {
         crate::xz_cmd::xz_decompress_bytes(&raw).map_err(|_| 2)
     } else if raw.starts_with(b"LZIP") {

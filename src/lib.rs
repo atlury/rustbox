@@ -81,6 +81,9 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("bomtool"),
     native_applet!("break"),
     native_applet!("bridge"),
+    native_applet!("bunzip2"),
+    native_applet!("bzcat"),
+    native_applet!("bzip2"),
     native_applet!("c17"),
     native_applet!("cal"),
     native_applet!("captoinfo"),
@@ -883,7 +886,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 578);
+        assert_eq!(APPLETS.len(), 581);
         for name in [
             b"arch".as_slice(),
             b"base32",
