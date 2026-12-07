@@ -1320,20 +1320,6 @@ pub(crate) fn run_fixed_digest(
     )
 }
 
-/// Legacy C ABI helper for hybrid links where `md5sum..sha512sum` set `cksum_algorithm`
-/// before calling `single_binary_main_cksum`.
-pub fn run_cksum_c_abi(alg_id: u32, program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    match alg_id {
-        4 => run_fixed_digest(DigestAlg::Md5, "md5sum", "MD5", false, program_name, args, sys),
-        5 => run_fixed_digest(DigestAlg::Sha1, "sha1sum", "SHA1", false, program_name, args, sys),
-        6 => run_fixed_digest(DigestAlg::Sha224, "sha224sum", "SHA224", true, program_name, args, sys),
-        7 => run_fixed_digest(DigestAlg::Sha256, "sha256sum", "SHA256", true, program_name, args, sys),
-        8 => run_fixed_digest(DigestAlg::Sha384, "sha384sum", "SHA384", true, program_name, args, sys),
-        9 => run_fixed_digest(DigestAlg::Sha512, "sha512sum", "SHA512", true, program_name, args, sys),
-        _ => run(program_name, args, sys),
-    }
-}
-
 pub fn run_md5sum(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     run_fixed_digest(DigestAlg::Md5, "md5sum", "MD5", false, program_name, args, sys)
 }

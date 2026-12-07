@@ -5,15 +5,11 @@ edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
 publish = false
-description = "Thin quarantined C-ABI adapter exposing pointer-free rustbox-applets to the 499-applet multicall link"
-
-[lib]
-crate-type = ["staticlib"]
+description = "Quarantined #![no_main] freestanding ELF entrypoint (rustbox-freestanding)"
 
 [dependencies]
 rustbox = { path = "../.." }
 rustbox-applets = { path = "../rustbox-applets" }
-rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }
 
 [features]

@@ -29,7 +29,6 @@ version = "0.1.0"
 dependencies = [
  "rustbox",
  "rustbox-applets",
- "rustbox-core",
  "rustbox-sys",
 ]
 

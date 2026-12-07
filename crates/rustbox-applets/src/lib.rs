@@ -39,7 +39,6 @@ pub mod chroot;
 pub mod chrt;
 pub mod chsh;
 pub mod cksum;
-pub use cksum::run_cksum_c_abi;
 pub mod col;
 pub mod colcrt;
 pub mod colrm;
