@@ -31,6 +31,53 @@ pub fn xz_pad_len(n: usize) -> usize {
     (4 - (n % 4)) % 4
 }
 
+/// Return maximum representable LZW dictionary code for `bits` clamped to `[9, 16]`.
+#[inline]
+pub const fn lzw_max_code(bits: u32) -> u32 {
+    let b = if bits < 9 {
+        9
+    } else if bits > 16 {
+        16
+    } else {
+        bits
+    };
+    (1u32 << b) - 1
+}
+
+/// Advance LZW bit width cleanly when `next_code` crosses `(1 << cur) - 1`, staying within `[9, max_bits]`.
+#[inline]
+pub const fn lzw_step_bits(cur_bits: u32, next_code: u32, max_bits: u32) -> u32 {
+    let max_b = if max_bits < 9 {
+        9
+    } else if max_bits > 16 {
+        16
+    } else {
+        max_bits
+    };
+    let cur = if cur_bits < 9 {
+        9
+    } else if cur_bits > max_b {
+        max_b
+    } else {
+        cur_bits
+    };
+    let limit = (1u32 << cur) - 1;
+    if next_code > limit && cur < max_b {
+        cur + 1
+    } else {
+        cur
+    }
+}
+
+/// Validate POSIX BRE/ERE interval repetition bounds (`RE_DUP_MAX == 255`).
+#[inline]
+pub const fn bre_interval_valid(min_rep: usize, max_rep: Option<usize>) -> bool {
+    match max_rep {
+        None => min_rep <= 255,
+        Some(m) => min_rep <= m && m <= 255,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

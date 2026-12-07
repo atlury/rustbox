@@ -28,6 +28,36 @@ pub const fn magic_prefix_len(off: usize, max_len: usize, data_len: usize) -> us
     }
 }
 
+/// Return the 0-based block group index for a 1-based ext2/3/4 inode number.
+#[inline]
+pub const fn ext2_inode_group(ino: u64, inodes_per_group: u64) -> u64 {
+    if ino == 0 || inodes_per_group == 0 {
+        0
+    } else {
+        (ino - 1) / inodes_per_group
+    }
+}
+
+/// Return the 0-based within-group inode table index for a 1-based ext2/3/4 inode number.
+#[inline]
+pub const fn ext2_inode_index(ino: u64, inodes_per_group: u64) -> u64 {
+    if ino == 0 || inodes_per_group == 0 {
+        0
+    } else {
+        (ino - 1) % inodes_per_group
+    }
+}
+
+/// Wrap a JBD2 journal ring offset safely into `[first, maxlen)`.
+#[inline]
+pub const fn jbd2_ring_wrap(seq_offset: u64, first: u64, maxlen: u64) -> u64 {
+    if maxlen <= first {
+        first
+    } else {
+        first + (seq_offset % (maxlen - first))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

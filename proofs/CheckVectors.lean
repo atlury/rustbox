@@ -41,6 +41,10 @@ open RustboxCore.InetIproute
 open RustboxCore.E2fsMagic
 open RustboxCore.CompressStreams
 open RustboxCore.LexerParserGen
+open RustboxCore.ScolsFilter
+open RustboxCore.TarHeader
+open RustboxCore.Ext2Layout
+open RustboxCore.LzwRegexBounds
 
 def toHex (bs : List UInt8) : String :=
   String.join <| bs.map fun b =>
@@ -437,3 +441,28 @@ def main : IO Unit := do
   for (hd, cnt, tot) in ([(0, 0, 10), (3, 4, 10), (6, 4, 10), (7, 4, 10)] : List (Nat × Nat × Nat)) do
     let s := match bisonConflictRange hd cnt tot with | none => "none" | some (lo, hi) => s!"{lo}-{hi}"
     IO.println s!"bisonconfl:{hd}:{cnt}:{tot}:{s}"
+  for suf in ([75, 77, 71, 69, 90] : List Nat) do
+    let sh := match scolsSizeSuffixShift suf with | none => "none" | some s => toString s
+    IO.println s!"scolsshift:{suf}:{sh}"
+  for (v, sh) in ([(4, 10), (1, 60), (20, 60), (1, 61)] : List (Nat × Nat)) do
+    let out := match scolsScaleBinary v sh with | none => "none" | some x => toString x
+    IO.println s!"scolsscale:{v}:{sh}:{out}"
+  for (e, z, f) in ([(false, false, false), (true, false, false), (false, true, false), (false, false, true)] : List (Bool × Bool × Bool)) do
+    IO.println s!"scolstruth:{e}:{z}:{f}:{scolsCellTruthy e z f}"
+  for s in ([0, 1000, 128520, 999999] : List Nat) do
+    IO.println s!"ustarchk:{s}:{ustarChecksumWithSpaces s}"
+  for b in ([48, 55, 0x80, 0xff] : List Nat) do
+    IO.println s!"tarb256:{b}:{tarIsBase256Tag b}"
+  for p in ([0, 1, 512, 513, 2048] : List Nat) do
+    IO.println s!"tarblks:{p}:{tarRecordBlocks p}"
+  for (ino, ipg) in ([(0, 2048), (1, 2048), (2, 2048), (2049, 2048), (8192, 2048)] : List (Nat × Nat)) do
+    IO.println s!"ext2ino:{ino}:{ipg}:{ext2InodeGroup ino ipg}:{ext2InodeIndex ino ipg}"
+  for (off, fst, mlen) in ([(0, 1, 1024), (1023, 1, 1024), (1024, 1, 1024), (50, 10, 10)] : List (Nat × Nat × Nat)) do
+    IO.println s!"jbd2wrap:{off}:{fst}:{mlen}:{jbd2RingWrap off fst mlen}"
+  for b in ([5, 9, 12, 16, 20] : List Nat) do
+    IO.println s!"lzwmax:{b}:{lzwMaxCode b}"
+  for (c, nc, mb) in ([(9, 511, 16), (9, 512, 16), (12, 4096, 12), (12, 4096, 16)] : List (Nat × Nat × Nat)) do
+    IO.println s!"lzwstep:{c}:{nc}:{mb}:{lzwStepBits c nc mb}"
+  for (lo, hi) in ([(0, none), (3, some 5), (5, some 3), (3, some 256), (255, some 255)] : List (Nat × Option Nat)) do
+    let hs := match hi with | none => "none" | some m => toString m
+    IO.println s!"breint:{lo}:{hs}:{breIntervalValid lo hi}"

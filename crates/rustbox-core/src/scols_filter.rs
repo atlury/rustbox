@@ -94,6 +94,36 @@ fn size_suffix_mult(b: u8) -> Option<u64> {
     }
 }
 
+/// Verified bit-shift for `libsmartcols` binary size suffixes (`K`..`E`).
+#[inline]
+pub const fn scols_size_suffix_shift(suffix: u8) -> Option<u32> {
+    match suffix {
+        b'K' => Some(10),
+        b'M' => Some(20),
+        b'G' => Some(30),
+        b'T' => Some(40),
+        b'P' => Some(50),
+        b'E' => Some(60),
+        _ => None,
+    }
+}
+
+/// Verified checked binary scaling (`val * 2^shift`) bounded to `shift <= 60`.
+#[inline]
+pub const fn scols_scale_binary(val: u64, shift: u32) -> Option<u64> {
+    if shift > 60 {
+        None
+    } else {
+        val.checked_mul(1u64 << shift)
+    }
+}
+
+/// Verified tri-state truthiness model for `libsmartcols` filter holders.
+#[inline]
+pub const fn scols_cell_truthy(is_empty: bool, is_zero_num: bool, is_false_lit: bool) -> bool {
+    !is_empty && !is_zero_num && !is_false_lit
+}
+
 fn lex(input: &[u8]) -> Result<Vec<Token>, String> {
     let mut tokens = Vec::new();
     let mut i = 0usize;

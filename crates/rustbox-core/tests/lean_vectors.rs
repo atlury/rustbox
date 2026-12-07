@@ -16,32 +16,31 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let proofs_dir = manifest_dir.parent().unwrap().parent().unwrap().join("proofs");
 
-    // 1. Ensure no `sorry` or custom `axiom` in Lean proof files.
-    for entry in [
-        proofs_dir.join("RustboxCore.lean"),
-        proofs_dir.join("RustboxCore/Path.lean"),
-        proofs_dir.join("RustboxCore/Passwd.lean"),
-        proofs_dir.join("RustboxCore/Hostid.lean"),
-        proofs_dir.join("RustboxCore/Yes.lean"),
-        proofs_dir.join("RustboxCore/Echo.lean"),
-        proofs_dir.join("RustboxCore/Sleep.lean"),
-        proofs_dir.join("RustboxCore/Mode.lean"),
-        proofs_dir.join("RustboxCore/Base64.lean"),
-        proofs_dir.join("RustboxCore/Factor.lean"),
-        proofs_dir.join("RustboxCore/Base32.lean"),
-        proofs_dir.join("RustboxCore/Sum.lean"),
-        proofs_dir.join("RustboxCore/Randint.lean"),
-        proofs_dir.join("RustboxCore/Relpath.lean"),
-        proofs_dir.join("RustboxCore/Expand.lean"),
-        proofs_dir.join("RustboxCore/ShredExpr.lean"),
-        proofs_dir.join("RustboxCore/CksumNumfmt.lean"),
-        proofs_dir.join("RustboxCore/WcStat.lean"),
-        proofs_dir.join("RustboxCore/ExtFloat.lean"),
-        proofs_dir.join("RustboxCore/BasencCut.lean"),
-        proofs_dir.join("RustboxCore/UtilLinuxText.lean"),
-        proofs_dir.join("RustboxCore/E2fsMagic.lean"),
-        proofs_dir.join("RustboxCore/CompressStreams.lean"),
-    ] {
+    // 1. Ensure no `sorry` or custom `axiom` in any Lean proof file under `proofs/`.
+    let mut lean_files = Vec::new();
+    let mut stack = vec![proofs_dir.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read proofs dir") {
+            let entry = entry.expect("read dir entry");
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == ".lake" {
+                continue;
+            }
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|s| s.to_str()) == Some("lean") {
+                lean_files.push(path);
+            }
+        }
+    }
+    lean_files.sort();
+    assert!(
+        lean_files.len() >= 45,
+        "expected >= 45 Lean files, found {}",
+        lean_files.len()
+    );
+    for entry in lean_files {
         let content = std::fs::read_to_string(&entry).expect("read lean file");
         assert!(!content.contains("sorry"), "sorry found in {entry:?}");
         assert!(!content.contains("axiom "), "axiom found in {entry:?}");
@@ -696,6 +695,72 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
             Some((lo, hi)) => format!("{lo}-{hi}"),
         };
         expected.push(format!("bisonconfl:{hd}:{cnt}:{tot}:{s}"));
+    }
+    for suf in [75u8, 77, 71, 69, 90] {
+        let sh = match rustbox_core::scols_filter::scols_size_suffix_shift(suf) {
+            None => "none".to_string(),
+            Some(s) => s.to_string(),
+        };
+        expected.push(format!("scolsshift:{suf}:{sh}"));
+    }
+    for (v, sh) in [(4u64, 10u32), (1, 60), (20, 60), (1, 61)] {
+        let out = match rustbox_core::scols_filter::scols_scale_binary(v, sh) {
+            None => "none".to_string(),
+            Some(x) => x.to_string(),
+        };
+        expected.push(format!("scolsscale:{v}:{sh}:{out}"));
+    }
+    for (e, z, f) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let tr = rustbox_core::scols_filter::scols_cell_truthy(e, z, f);
+        expected.push(format!("scolstruth:{e}:{z}:{f}:{tr}"));
+    }
+    for s in [0u32, 1000, 128520, 999999] {
+        let chk = rustbox_core::archive_net_awk::ustar_checksum_with_spaces(s);
+        expected.push(format!("ustarchk:{s}:{chk}"));
+    }
+    for b in [48u8, 55, 0x80, 0xff] {
+        let tag = rustbox_core::archive_net_awk::tar_is_base256_tag(b);
+        expected.push(format!("tarb256:{b}:{tag}"));
+    }
+    for p in [0usize, 1, 512, 513, 2048] {
+        let blks = rustbox_core::archive_net_awk::tar_record_blocks(p);
+        expected.push(format!("tarblks:{p}:{blks}"));
+    }
+    for (ino, ipg) in [(0u64, 2048u64), (1, 2048), (2, 2048), (2049, 2048), (8192, 2048)] {
+        let g = rustbox_core::e2fs_magic::ext2_inode_group(ino, ipg);
+        let idx = rustbox_core::e2fs_magic::ext2_inode_index(ino, ipg);
+        expected.push(format!("ext2ino:{ino}:{ipg}:{g}:{idx}"));
+    }
+    for (off, fst, mlen) in [(0u64, 1u64, 1024u64), (1023, 1, 1024), (1024, 1, 1024), (50, 10, 10)] {
+        let w = rustbox_core::e2fs_magic::jbd2_ring_wrap(off, fst, mlen);
+        expected.push(format!("jbd2wrap:{off}:{fst}:{mlen}:{w}"));
+    }
+    for b in [5u32, 9, 12, 16, 20] {
+        let mc = rustbox_core::compress_streams::lzw_max_code(b);
+        expected.push(format!("lzwmax:{b}:{mc}"));
+    }
+    for (c, nc, mb) in [(9u32, 511u32, 16u32), (9, 512, 16), (12, 4096, 12), (12, 4096, 16)] {
+        let sb = rustbox_core::compress_streams::lzw_step_bits(c, nc, mb);
+        expected.push(format!("lzwstep:{c}:{nc}:{mb}:{sb}"));
+    }
+    for (lo, hi) in [
+        (0usize, None),
+        (3, Some(5usize)),
+        (5, Some(3usize)),
+        (3, Some(256usize)),
+        (255, Some(255usize)),
+    ] {
+        let hs = match hi {
+            None => "none".to_string(),
+            Some(m) => m.to_string(),
+        };
+        let ok = rustbox_core::compress_streams::bre_interval_valid(lo, hi);
+        expected.push(format!("breint:{lo}:{hs}:{ok}"));
     }
 
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)

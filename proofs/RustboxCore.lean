@@ -39,3 +39,7 @@ import RustboxCore.InetIproute
 import RustboxCore.E2fsMagic
 import RustboxCore.CompressStreams
 import RustboxCore.LexerParserGen
+import RustboxCore.ScolsFilter
+import RustboxCore.TarHeader
+import RustboxCore.Ext2Layout
+import RustboxCore.LzwRegexBounds
