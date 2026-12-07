@@ -1,0 +1,98 @@
+{
+  "tlc_total_runs": 9,
+  "all_matched_expectation": true,
+  "fixed_models_clean": 5,
+  "buggy_models_reproduced": 4,
+  "models": [
+    {
+      "spec": "FlockAlarmRace.tla",
+      "config": "FlockAlarmRace_Buggy.cfg",
+      "expect_pass": false,
+      "tlc_passed": false,
+      "matched_expectation": true,
+      "states_generated": 28,
+      "distinct_states": 17,
+      "error_summary": "Error: Temporal properties were violated."
+    },
+    {
+      "spec": "FlockAlarmRace.tla",
+      "config": "FlockAlarmRace_Fixed.cfg",
+      "expect_pass": true,
+      "tlc_passed": true,
+      "matched_expectation": true,
+      "states_generated": 47,
+      "distinct_states": 22,
+      "error_summary": null
+    },
+    {
+      "spec": "TimeoutChildRace.tla",
+      "config": "TimeoutChildRace_Buggy.cfg",
+      "expect_pass": false,
+      "tlc_passed": false,
+      "matched_expectation": true,
+      "states_generated": 34,
+      "distinct_states": 29,
+      "error_summary": "Error: Invariant InvAccurateOutcome is violated."
+    },
+    {
+      "spec": "TimeoutChildRace.tla",
+      "config": "TimeoutChildRace_Fixed.cfg",
+      "expect_pass": true,
+      "tlc_passed": true,
+      "matched_expectation": true,
+      "states_generated": 14,
+      "distinct_states": 9,
+      "error_summary": null
+    },
+    {
+      "spec": "Ext4MmpMutex.tla",
+      "config": "Ext4MmpMutex_Buggy.cfg",
+      "expect_pass": false,
+      "tlc_passed": false,
+      "matched_expectation": true,
+      "states_generated": 34,
+      "distinct_states": 23,
+      "error_summary": "Error: Invariant InvMmpIntegrity is violated."
+    },
+    {
+      "spec": "Ext4MmpMutex.tla",
+      "config": "Ext4MmpMutex_Fixed.cfg",
+      "expect_pass": true,
+      "tlc_passed": true,
+      "matched_expectation": true,
+      "states_generated": 53,
+      "distinct_states": 28,
+      "error_summary": null
+    },
+    {
+      "spec": "E2fsckUndoAndRestart.tla",
+      "config": "E2fsckUndoAndRestart_Buggy.cfg",
+      "expect_pass": false,
+      "tlc_passed": false,
+      "matched_expectation": true,
+      "states_generated": 91,
+      "distinct_states": 79,
+      "error_summary": "Error: Invariant InvCrashUndoRestoresOriginalDisk is violated."
+    },
+    {
+      "spec": "E2fsckUndoAndRestart.tla",
+      "config": "E2fsckUndoAndRestart_Fixed.cfg",
+      "expect_pass": true,
+      "tlc_passed": true,
+      "matched_expectation": true,
+      "states_generated": 17332,
+      "distinct_states": 8176,
+      "error_summary": null
+    },
+    {
+      "spec": "FreestandingSlabAlloc.tla",
+      "config": "FreestandingSlabAlloc.cfg",
+      "expect_pass": true,
+      "tlc_passed": true,
+      "matched_expectation": true,
+      "states_generated": 203,
+      "distinct_states": 104,
+      "error_summary": null
+    }
+  ]
+}
