@@ -1,0 +1,32 @@
+{
+  "total_cases": 2840,
+  "passed_cases": 2840,
+  "failed_cases": 0,
+  "buckets": {
+    "compression_cross_codec": {
+      "total": 960,
+      "passed": 960,
+      "mismatches": []
+    },
+    "tar_cross_codec": {
+      "total": 240,
+      "passed": 240,
+      "mismatches": []
+    },
+    "e2fsprogs_differential": {
+      "total": 90,
+      "passed": 90,
+      "mismatches": []
+    },
+    "regex_script_differential": {
+      "total": 550,
+      "passed": 550,
+      "mismatches": []
+    },
+    "coreutils_differential": {
+      "total": 1000,
+      "passed": 1000,
+      "mismatches": []
+    }
+  }
+}

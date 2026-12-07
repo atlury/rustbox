@@ -1,0 +1,177 @@
+{
+  "elf_path": "/work/work/tmp/candidate-elf/rustbox",
+  "elf_bytes": 12225976,
+  "elf_sha256": "87e4da73510a50624c7cde2711df863b90ff1e0b3e132743b102f120c70a1b36",
+  "applets_total": 578,
+  "quarantined_boundary": {
+    "files_before": 8,
+    "files_after": 6,
+    "raw_pointers_before": 243,
+    "raw_pointers_after": 203,
+    "unsafe_tokens_before": 874,
+    "unsafe_tokens_after": 789,
+    "safe_crate_files": 339,
+    "safe_crate_raw_pointers": 0,
+    "safe_crate_unsafe_tokens": 0
+  },
+  "lean4_proofs": {
+    "sorry_free_files_before": 43,
+    "sorry_free_files_after": 47,
+    "new_modules": [
+      "ScolsFilter",
+      "TarHeader",
+      "Ext2Layout",
+      "LzwRegexBounds"
+    ]
+  },
+  "tla_model_checking": {
+    "tlc_total_runs": 9,
+    "all_matched_expectation": true,
+    "fixed_models_clean": 5,
+    "buggy_models_reproduced": 4,
+    "models": [
+      {
+        "spec": "FlockAlarmRace.tla",
+        "config": "FlockAlarmRace_Buggy.cfg",
+        "expect_pass": false,
+        "tlc_passed": false,
+        "matched_expectation": true,
+        "states_generated": 28,
+        "distinct_states": 17,
+        "error_summary": "Error: Temporal properties were violated."
+      },
+      {
+        "spec": "FlockAlarmRace.tla",
+        "config": "FlockAlarmRace_Fixed.cfg",
+        "expect_pass": true,
+        "tlc_passed": true,
+        "matched_expectation": true,
+        "states_generated": 47,
+        "distinct_states": 22,
+        "error_summary": null
+      },
+      {
+        "spec": "TimeoutChildRace.tla",
+        "config": "TimeoutChildRace_Buggy.cfg",
+        "expect_pass": false,
+        "tlc_passed": false,
+        "matched_expectation": true,
+        "states_generated": 35,
+        "distinct_states": 29,
+        "error_summary": "Error: Invariant InvAccurateOutcome is violated."
+      },
+      {
+        "spec": "TimeoutChildRace.tla",
+        "config": "TimeoutChildRace_Fixed.cfg",
+        "expect_pass": true,
+        "tlc_passed": true,
+        "matched_expectation": true,
+        "states_generated": 14,
+        "distinct_states": 9,
+        "error_summary": null
+      },
+      {
+        "spec": "Ext4MmpMutex.tla",
+        "config": "Ext4MmpMutex_Buggy.cfg",
+        "expect_pass": false,
+        "tlc_passed": false,
+        "matched_expectation": true,
+        "states_generated": 36,
+        "distinct_states": 24,
+        "error_summary": "Error: Invariant InvMmpIntegrity is violated."
+      },
+      {
+        "spec": "Ext4MmpMutex.tla",
+        "config": "Ext4MmpMutex_Fixed.cfg",
+        "expect_pass": true,
+        "tlc_passed": true,
+        "matched_expectation": true,
+        "states_generated": 53,
+        "distinct_states": 28,
+        "error_summary": null
+      },
+      {
+        "spec": "E2fsckUndoAndRestart.tla",
+        "config": "E2fsckUndoAndRestart_Buggy.cfg",
+        "expect_pass": false,
+        "tlc_passed": false,
+        "matched_expectation": true,
+        "states_generated": 88,
+        "distinct_states": 76,
+        "error_summary": "Error: Invariant InvCrashUndoRestoresOriginalDisk is violated."
+      },
+      {
+        "spec": "E2fsckUndoAndRestart.tla",
+        "config": "E2fsckUndoAndRestart_Fixed.cfg",
+        "expect_pass": true,
+        "tlc_passed": true,
+        "matched_expectation": true,
+        "states_generated": 17332,
+        "distinct_states": 8176,
+        "error_summary": null
+      },
+      {
+        "spec": "FreestandingSlabAlloc.tla",
+        "config": "FreestandingSlabAlloc.cfg",
+        "expect_pass": true,
+        "tlc_passed": true,
+        "matched_expectation": true,
+        "states_generated": 203,
+        "distinct_states": 104,
+        "error_summary": null
+      }
+    ]
+  },
+  "differential_fuzz": {
+    "total_cases": 2840,
+    "passed_cases": 2840,
+    "failed_cases": 0,
+    "buckets": {
+      "compression_cross_codec": {
+        "passed": 960,
+        "total": 960
+      },
+      "tar_cross_codec": {
+        "passed": 240,
+        "total": 240
+      },
+      "e2fsprogs_differential": {
+        "passed": 90,
+        "total": 90
+      },
+      "regex_script_differential": {
+        "passed": 550,
+        "total": 550
+      },
+      "coreutils_differential": {
+        "passed": 1000,
+        "total": 1000
+      }
+    }
+  },
+  "external_suites": {
+    "rbox": {
+      "passed": 684,
+      "failed": 9
+    },
+    "rboxv": {
+      "passed": 807,
+      "failed": 67,
+      "total": 874
+    },
+    "rboxc": {
+      "passed": 63,
+      "failed": 0,
+      "total": 63
+    }
+  },
+  "bugs_discovered_and_fixed": [
+    "gzip_cmd.rs: wrapping u32 addition in gen_bitlen opt_len/static_len after build_tree wrapping_sub",
+    "tar.rs: saturating_mul(512) in ustar_pad_blocks_u64, checked i64 seek / saturating stream_pos in skip_exact, saturating sparse sum, incremental 4K extended header read",
+    "ext2fs.rs & e2fsprogs.rs: superblock geometry/GDT allocation bounds in open/open_fsck, inner restart_count > 12 cap and outer pass0_restarts < 8 cap, mmp_start active-mount re-read + written==expected readback verification",
+    "linux_x86_64.rs: flock_with_timeout 10ms repeat interval + pre-syscall TIMEOUT_EXPIRED check; timeout SIGCHLD=SIG_DFL reset + exec-pipe EINTR retry",
+    "nl.rs: unconditional trailing newline in proc_text matching GNU nl",
+    "install.rs: 0o755 explicit parent chmod on -D/-t directories under umask 777 + existing directory base mode for -d -m symbolic adjustments",
+    "gawk.rs: 53-significant-bit IEEE-754 integer mask in do_compl (and(compl(15), 255) == 240)"
+  ]
+}

@@ -4,8 +4,8 @@ Rustbox is a single `#![no_std]` (`alloc`-only), `#![forbid(unsafe_code)]`, free
 
 ## Key Properties
 
-- **Single freestanding static ELF:** `0` `DT_NEEDED` shared-library dependencies, `0` dynamic relocations (`12,224,696` bytes stripped, SHA-256 `02f84902e259c85e6e1ea3e3738b2928879ae178fb9c8feedbff343c94ad37fd`).
-- **Safe Rust & formal invariants:** `339` safe-crate files across `src/`, `crates/rustbox-core/`, and `crates/rustbox-applets/` with `0` raw pointers (`*const`/`*mut`) and `0` `unsafe` tokens, quarantined to `8` raw-syscall/ABI boundary files under `crates/rustbox-sys/` and `crates/rustbox-multicall-abi/`, paired with `43` sorry-free Lean 4 proof files in `proofs/`.
+- **Single freestanding static ELF:** `0` `DT_NEEDED` shared-library dependencies, `0` dynamic relocations (`12,225,976` bytes stripped, SHA-256 `87e4da73510a50624c7cde2711df863b90ff1e0b3e132743b102f120c70a1b36`).
+- **Safe Rust & formal invariants:** `339` safe-crate files across `src/`, `crates/rustbox-core/`, and `crates/rustbox-applets/` with `0` raw pointers (`*const`/`*mut`) and `0` `unsafe` tokens, quarantined to `6` raw-syscall/entrypoint boundary files under `crates/rustbox-sys/` (`5`) and `crates/rustbox-multicall-abi/` (`1`: `freestanding_main.rs`), paired with `47` sorry-free Lean 4 proof files in `proofs/` and `5` TLA+ concurrency/crash specs in `proofs/tla/`.
 - **Zero catalog stubs:** `578/578` applets backed by clean-room `#![no_std]` engines (`tier3_catalog_stub = 0`).
 - **Multicall interface:**
 
@@ -23,8 +23,8 @@ rustbox --list             # lists all 578 supported applets
 | `crates/rustbox-core/` | `#![no_std]`, `#![forbid(unsafe_code)]` core parsers, compression, TLS 1.3, ext2/3/4, regex, and POSIX primitives |
 | `crates/rustbox-applets/` | `#![no_std]`, `#![forbid(unsafe_code)]` applet engines (`578` native applets) |
 | `crates/rustbox-sys/` | Quarantined `Sys` trait, raw `x86_64` Linux syscalls (`freestanding`), and host/mock backends |
-| `crates/rustbox-multicall-abi/` | Quarantined `#![no_main]` freestanding ELF entrypoint (`rustbox-freestanding`) and C-ABI shims |
-| `proofs/` | Sorry-free Lean 4 specifications and differential vector checks |
+| `crates/rustbox-multicall-abi/` | Quarantined `#![no_main]` freestanding ELF entrypoint (`freestanding_main.rs` -> `rustbox-freestanding`) |
+| `proofs/` | Sorry-free Lean 4 specifications (`47` `.lean` files) and TLA+ TLC specs (`5` `.tla` modules in `proofs/tla/`) |
 | `specs/` | Applet completeness manifest plus parsed POSIX.1-2024, HTML, and GNU `.uapi` denominators |
 | `upstream/` | Pinned upstream release metadata, PGP keys, applet manifest, and standards pins |
 | `scripts/` | Build/container wrapper, source/completeness audits, and POSIX/HTML/`.uapi` verification runners |
@@ -58,9 +58,13 @@ python3 scripts/gen_and_run_uapi_tests.py
 
 | Check | Result | Receipt |
 | :--- | :--- | :--- |
-| Safe-crate & proof audit (`audit_safe_rust.py`) | `339` safe files, `0` raw pointers, `0` `unsafe`, `43` sorry-free Lean files | — |
+| Safe-crate & proof audit (`audit_safe_rust.py`) | `339` safe files (`0` raw pointers, `0` `unsafe`), `6` quarantined boundary files, `47` sorry-free Lean files | — |
 | Applet completeness (`audit_applet_completeness.py`) | `578` applets (`38` Tier 1, `540` Tier 2, `0` Tier 3 stubs) | `specs/applet-completeness.json` |
-| Host workspace unit tests (`-D warnings`) | `382 passed; 0 failed` (`0` warnings) | — |
+| Host workspace unit & parser fuzz tests (`-D warnings`) | `386 passed; 0 failed` (`0` warnings, incl. `4` in-process parser/corruption fuzz suites) | — |
+| TLA+ TLC concurrency & crash models (`run_tla_models.py`) | `9/9` matched (`4/4` buggy races reproduced; `5/5` fixed/safe models clean) | `evidence/tla-model-checking.json` |
+| Docker differential & cross-codec fuzzing (`run_differential_fuzz.py`) | `2,840/2,840` passed (`compression 960`, `tar 240`, `e2fsprogs 90`, `regex/script 550`, `coreutils 1000`) | `evidence/differential-fuzz.json` |
+| External suites (`run_external_rbox_suites.py`) | `rboxc` `63/63` (`100%`), `rbox` `684/693`, `rboxv` `807/874` | `evidence/external-rbox-suites.json` |
+| Track 4 consolidated summary | Boundary minimization, fuzzing, external suites, Lean 4 & TLA+ receipts | `evidence/track4-summary.json` |
 | POSIX.1-2024 conformance (`run_posix_conformance.py`) | `53/53 passed` (`failed = 0`) | `evidence/posix-2024-conformance.json` |
 | Universal HTML denominator (`run_html_denominator_tests.py`) | `15,483 PASS / 997 GUARDED / 893 UNIMPLEMENTED / 0 FAIL` (`+ 15,718` XBD/XSH/XRAT) | `evidence/html-denominator-summary.json` |
 | POSIX XCU `.uapi` denominator (`gen_and_run_uapi_tests.py`) | `10,679 PASS / 24 GUARDED / 0 FAIL` (`10,703` items) | `evidence/posix-xcu-uapi-denominator.json` |

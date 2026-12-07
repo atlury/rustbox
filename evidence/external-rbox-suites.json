@@ -1,0 +1,307 @@
+{
+  "rbox": {
+    "repo": "https://github.com/atlury/rbox",
+    "binary": "/work/work/tmp/candidate-elf/rustbox",
+    "returncode": 101,
+    "passed": 684,
+    "failed": 9,
+    "ignored": 0,
+    "failures": [
+      "test posix::misc::xargs::posix_xargs_empty_replstr_is_usage_error ... FAILED",
+      "test posix::process::ps::posix_ps_all_tty ... FAILED",
+      "test posix::text::awk::awk_unknown_option_errors ... FAILED",
+      "test posix::text::awk::awk_div_by_zero_flushes_output ... FAILED",
+      "test posix::text::awk::awk_bad_regex_errors ... FAILED",
+      "test posix::text::awk::posix_awk_gsub_literal_ampersand ... FAILED",
+      "test posix::text::cut::cut_regex_fields_preserve_internal_delimiters ... FAILED",
+      "test posix::text::awk::awk_interval_overflow_rejected ... FAILED",
+      "test posix::text::sed::posix_sed_hold_reverse ... FAILED"
+    ]
+  },
+  "rboxv": {
+    "repo": "https://github.com/atlury/rboxv",
+    "binary": "/work/work/tmp/candidate-elf/rustbox",
+    "total": 874,
+    "passed": 807,
+    "failed": 67,
+    "skipped_utils": [
+      {
+        "utility": "cal",
+        "reason": "no host oracle in container"
+      },
+      {
+        "utility": "sha3sum",
+        "reason": "3600s sleep or non-coreutils applet"
+      },
+      {
+        "utility": "sleep",
+        "reason": "3600s sleep or non-coreutils applet"
+      }
+    ],
+    "failed_by_utility": {
+      "basename": [
+        "test file syntax"
+      ],
+      "chgrp": [
+        "chgrp help",
+        "chgrp missing operand",
+        "chgrp missing files"
+      ],
+      "chmod": [
+        "chmod no dereference"
+      ],
+      "chown": [
+        "chown help",
+        "chown missing operand",
+        "chown missing files"
+      ],
+      "cp": [
+        "cp nonexistent",
+        "cp self to self"
+      ],
+      "dircolors": [
+        "dircolors sh output format",
+        "dircolors has rs entry"
+      ],
+      "du": [
+        "du nonexistent"
+      ],
+      "factor": [
+        "factor negative"
+      ],
+      "logname": [
+        "logname"
+      ],
+      "ls": [
+        "ls nonexistent",
+        "ls --help"
+      ],
+      "mv": [
+        "mv basic rename",
+        "mv to directory",
+        "mv multiple to dir",
+        "mv nonexistent",
+        "mv overwrite",
+        "mv across dirs",
+        "mv dir into dir",
+        "mv self to self",
+        "mv with trailing slash on target",
+        "mv symlink",
+        "mv --help",
+        "mv invalid option"
+      ],
+      "nice": [
+        "nice -n -5"
+      ],
+      "numfmt": [
+        "numfmt --to=si 1000",
+        "numfmt empty",
+        "numfmt negative",
+        "numfmt multi-line"
+      ],
+      "printenv": [
+        "printenv"
+      ],
+      "readlink": [
+        "readlink no args"
+      ],
+      "realpath": [
+        "realpath no args"
+      ],
+      "rm": [
+        "rm single file",
+        "rm multiple files",
+        "rm nonexistent",
+        "rm -r recursive",
+        "rm empty dir no -r",
+        "rm symlink",
+        "rm glob",
+        "rm file in subdir",
+        "rm --help",
+        "rm file with spaces"
+      ],
+      "rmdir": [
+        "rmdir basic",
+        "rmdir multiple",
+        "rmdir nonempty",
+        "rmdir nonexistent",
+        "rmdir trailing slash",
+        "rmdir -p parents",
+        "rmdir -p nonempty parent",
+        "rmdir -p multiple",
+        "rmdir file",
+        "rmdir --help",
+        "rmdir deep",
+        "rmdir no args"
+      ],
+      "seq": [
+        "seq zero step",
+        "seq no args"
+      ],
+      "timeout": [
+        "timeout missing duration"
+      ],
+      "truncate": [
+        "truncate usage"
+      ],
+      "tsort": [
+        "tsort reverse",
+        "tsort single node",
+        "tsort cycle"
+      ],
+      "uptime": [
+        "uptime"
+      ]
+    },
+    "sample_failures": [
+      {
+        "utility": "basename",
+        "name": "test file syntax",
+        "passed": false,
+        "diff": "/tmp/rboxv-sandbox/basename.test: line 292: unexpected EOF while looking for matching `\"'",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chgrp",
+        "name": "chgrp help",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.Y3HSn0AQpa/host_out\t2026-12-07 07:39:33.342810685 +0000\n+++ /tmp/tmp.Y3HSn0AQpa/ours_out\t2026-12-07 07:39:33.369810712 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\n+Usage: chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chgrp",
+        "name": "chgrp missing operand",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.qIAdnh6jDJ/host_out\t2026-12-07 07:39:33.498810840 +0000\n+++ /tmp/tmp.qIAdnh6jDJ/ours_out\t2026-12-07 07:39:33.526810868 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chgrp",
+        "name": "chgrp missing files",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.wgUXuE5LMB/host_out\t2026-12-07 07:39:33.657810998 +0000\n+++ /tmp/tmp.wgUXuE5LMB/ours_out\t2026-12-07 07:39:33.683811024 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand after 'root'\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand after 'root'\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chmod",
+        "name": "chmod no dereference",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.MYP81SdhZ4/host_out\t2026-12-07 07:39:38.026815334 +0000\n+++ /tmp/tmp.MYP81SdhZ4/ours_out\t2026-12-07 07:39:38.106815413 +0000\n@@ -1,3 +1 @@\n-/usr/bin/chmod: invalid option -- 'h'\n-Try '/usr/bin/chmod --help' for more information.\n-status=1 mode=600 target=a\n\\ No newline at end of file\n+status=0 mode=600 target=a\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chown",
+        "name": "chown help",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.M3we7wypZ2/host_out\t2026-12-07 07:39:38.902816201 +0000\n+++ /tmp/tmp.M3we7wypZ2/ours_out\t2026-12-07 07:39:38.928816227 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\n+Usage: chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chown",
+        "name": "chown missing operand",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.ouIq6Uz1J2/host_out\t2026-12-07 07:39:39.060816358 +0000\n+++ /tmp/tmp.ouIq6Uz1J2/ours_out\t2026-12-07 07:39:39.085816383 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "chown",
+        "name": "chown missing files",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.YKX2uO2T6t/host_out\t2026-12-07 07:39:39.213816509 +0000\n+++ /tmp/tmp.YKX2uO2T6t/ours_out\t2026-12-07 07:39:39.239816535 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand after 'root'\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand after 'root'\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "cp",
+        "name": "cp nonexistent",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.Qk1jI8SHno/host_out\t2026-12-07 07:39:43.881821123 +0000\n+++ /tmp/tmp.Qk1jI8SHno/ours_out\t2026-12-07 07:39:43.908821150 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: cannot stat 'nonexistent': No such file or directory\n+cp: cannot stat 'nonexistent': No such file or directory\n exit=1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "cp",
+        "name": "cp self to self",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.s0dRaNydqy/host_out\t2026-12-07 07:39:44.565821798 +0000\n+++ /tmp/tmp.s0dRaNydqy/ours_out\t2026-12-07 07:39:44.591821823 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: 'file1' and 'file1' are the same file\n+cp: 'file1' and 'file1' are the same file\n exit=1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "dircolors",
+        "name": "dircolors sh output format",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.4rsohXu4NC/host_out\t2026-12-07 07:39:52.172829281 +0000\n+++ /tmp/tmp.4rsohXu4NC/ours_out\t2026-12-07 07:39:52.197829306 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "dircolors",
+        "name": "dircolors has rs entry",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.eotaGE2yPq/host_out\t2026-12-07 07:39:52.638829738 +0000\n+++ /tmp/tmp.eotaGE2yPq/ours_out\t2026-12-07 07:39:52.665829765 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "du",
+        "name": "du nonexistent",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.w6rTZiM3Vg/host_out\t2026-12-07 07:40:01.438838344 +0000\n+++ /tmp/tmp.w6rTZiM3Vg/ours_out\t2026-12-07 07:40:01.463838369 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n+du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n 1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "factor",
+        "name": "factor negative",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.uZlJC05aKz/host_out\t2026-12-07 07:40:16.432852891 +0000\n+++ /tmp/tmp.uZlJC05aKz/ours_out\t2026-12-07 07:40:16.459852917 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/factor: invalid option -- '1'\n-Try '/usr/bin/factor --help' for more information.\n+factor: invalid option -- '1'\n+Try 'factor --help' for more information.\n exit=1\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "logname",
+        "name": "logname",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.0cc5Nt9Uwf/host_out\t2026-12-07 07:40:40.860876285 +0000\n+++ /tmp/tmp.0cc5Nt9Uwf/ours_out\t2026-12-07 07:40:40.880876304 +0000\n@@ -1 +1 @@\n-/usr/bin/logname: no login name\n\\ No newline at end of file\n+logname: no login name\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "ls",
+        "name": "ls nonexistent",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.zeG8CRGoKh/host_out\t2026-12-07 07:40:41.491876884 +0000\n+++ /tmp/tmp.zeG8CRGoKh/ours_out\t2026-12-07 07:40:41.516876908 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/ls: cannot access 'nonexistent_dir': No such file or directory\n+ls: cannot access 'nonexistent_dir': No such file or directory\n exit=2\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "ls",
+        "name": "ls --help",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.aZlMdSNQGO/host_out\t2026-12-07 07:40:41.968877337 +0000\n+++ /tmp/tmp.aZlMdSNQGO/ours_out\t2026-12-07 07:40:41.993877361 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/ls [OPTION]... [FILE]...\n\\ No newline at end of file\n+Usage: ls [OPTION]... [FILE]...\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "mv",
+        "name": "mv basic rename",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.ecvyluGjpP/host_out\t2026-12-07 07:40:51.209886085 +0000\n+++ /tmp/tmp.ecvyluGjpP/ours_out\t2026-12-07 07:40:51.239886114 +0000\n@@ -1,2 +1,3 @@\n+mv: cannot stat 'file1': No such file or directory\n src_exit=1\n hello\n\\ No newline at end of file\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "mv",
+        "name": "mv to directory",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.yoOJuseoR0/host_out\t2026-12-07 07:40:51.383886250 +0000\n+++ /tmp/tmp.yoOJuseoR0/ours_out\t2026-12-07 07:40:51.409886274 +0000\n@@ -1 +1 @@\n-data\n\\ No newline at end of file\n+mv: cannot stat 'src': No such file or directory\n\\ No newline at end of file\\nEXIT MISMATCH:\\nexit: host=0 ours=1\\n",
+        "fsMismatch": false
+      },
+      {
+        "utility": "mv",
+        "name": "mv multiple to dir",
+        "passed": false,
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.8b3QX5Bd1U/host_out\t2026-12-07 07:40:51.568886424 +0000\n+++ /tmp/tmp.8b3QX5Bd1U/ours_out\t2026-12-07 07:40:51.593886448 +0000\n@@ -1,2 +1,2 @@\n-a\n-b\n\\ No newline at end of file\n+mv: cannot stat 'f1': No such file or directory\n+mv: cannot stat 'f2': No such file or directory\n\\ No newline at end of file\\nEXIT MISMATCH:\\nexit: host=0 ours=1\\n",
+        "fsMismatch": false
+      }
+    ]
+  },
+  "rboxc": {
+    "repo": "https://github.com/atlury/rboxc",
+    "binary": "/work/work/tmp/candidate-elf/rustbox",
+    "total": 63,
+    "passed": 63,
+    "failed": 0,
+    "failures": []
+  }
+}

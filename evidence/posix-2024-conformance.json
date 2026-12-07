@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "02f84902e259c85e6e1ea3e3738b2928879ae178fb9c8feedbff343c94ad37fd",
-    "size_bytes": 12224696,
+    "sha256": "87e4da73510a50624c7cde2711df863b90ff1e0b3e132743b102f120c70a1b36",
+    "size_bytes": 12225976,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
