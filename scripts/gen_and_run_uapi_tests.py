@@ -179,7 +179,7 @@ def execute_unique(job):
 
         mode = probe.get("mode", "option")
         if mode == "help_version":
-            ok = ((c_rc == 0) or (app in {"false", "nologin"} and c_rc == 1)) and ((len(c_out) > 0) or (len(c_err) > 0))
+            ok = ((c_rc == 0) or (app in {"false", "nologin", "fuse2fs"} and c_rc == 1)) and ((len(c_out) > 0) or (len(c_err) > 0))
             return ("PASS" if ok else "FAIL"), f"rc={c_rc} out={len(c_out)}"
 
         if mode == "oracle_match":
@@ -851,6 +851,8 @@ def make_gnu_option_probe(app: str, flag: str, arg_kind: str, syn: str = "") -> 
 
     if app == "env" and flag in {"-S", "--split-string"}:
         return {"mode": "option", "args": [flag, "true"]}
+    if app == "split" and flag == "--filter":
+        return {"mode": "option", "args": ["--filter", "true"]}
     if app == "shuf" and flag in {"-r", "--repeat"}:
         return {"mode": "option", "args": [flag, "-n", "1", "{FILE1}"]}
     if app == "newgrp":

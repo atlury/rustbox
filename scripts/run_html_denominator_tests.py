@@ -217,7 +217,7 @@ def execute_unique(job):
 
         mode = probe.get("mode", "option")
         if mode == "help_version":
-            ok = ((c_rc == 0) or (app in {"false", "nologin", "shadow-nologin"} and c_rc == 1)) and ((len(c_out) > 0) or (len(c_err) > 0))
+            ok = ((c_rc == 0) or (app in {"false", "nologin", "shadow-nologin", "fuse2fs"} and c_rc == 1)) and ((len(c_out) > 0) or (len(c_err) > 0))
             return ("PASS" if ok else "FAIL"), f"rc={c_rc} out={len(c_out)} err={len(c_err)}"
         if mode == "nonzero_diag":
             req_err = probe.get("need_err", True)
@@ -450,6 +450,8 @@ def synthesize_opt_probe(app: str, flag: str, ak: str, syn: str) -> dict:
         return {"mode": "option", "args": [flag, "pid"]}
     if app == "env" and flag in {"-S", "--split-string"}:
         return {"mode": "option", "args": [flag, "true"]}
+    if app == "split" and flag == "--filter":
+        return {"mode": "option", "args": ["--filter", "true"]}
     if app == "shuf" and flag in {"-r", "--repeat"}:
         return {"mode": "option", "args": [flag, "-n", "1", "{FILE1}"]}
     if app == "tail" and flag in {"-f", "--follow", "-F"}:

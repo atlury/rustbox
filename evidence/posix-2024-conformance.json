@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "0afbf503c9bb4248544c285899fd3cd4322d311f2ed00884b2ab2ae946499bf5",
-    "size_bytes": 8844328,
+    "sha256": "02f84902e259c85e6e1ea3e3738b2928879ae178fb9c8feedbff343c94ad37fd",
+    "size_bytes": 12224696,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
@@ -310,7 +310,7 @@
       },
       {
         "applet": "head",
-        "detail": "rc=1 stderr=head: write error: No space left on device",
+        "detail": "rc=1 stderr=head: error writing 'standard output': No space left on device",
         "id": "xsh-dev-full-enospc-head",
         "passed": true
       },

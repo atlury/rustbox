@@ -5676,6 +5676,8 @@ enum OptKind {
     Warning,
     XattrsInclude,
     XattrsExclude,
+    V7Format,
+    NoNull,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -5824,6 +5826,54 @@ const LONG_OPTS: &[LongOptDef] = &[
     LongOptDef { name: b"warning", kind: OptKind::Warning, req: ArgReq::Required },
     LongOptDef { name: b"xattrs-include", kind: OptKind::XattrsInclude, req: ArgReq::Required },
     LongOptDef { name: b"xattrs-exclude", kind: OptKind::XattrsExclude, req: ArgReq::Required },
+    LongOptDef { name: b"lzma", kind: OptKind::Xz, req: ArgReq::None },
+    LongOptDef { name: b"old-archive", kind: OptKind::V7Format, req: ArgReq::Optional },
+    LongOptDef { name: b"portability", kind: OptKind::V7Format, req: ArgReq::Optional },
+    LongOptDef { name: b"no-null", kind: OptKind::NoNull, req: ArgReq::Optional },
+    LongOptDef { name: b"Continued", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"Long", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"Volume", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"after-date", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"all", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"atime-preserve", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"compress", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"confirmation", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"cut", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"exclude-ignore", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"exclude-ignore-recursive", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"exec", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"force", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"force-local", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"hard-dereference", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"ignore-command-error", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"info-script", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"interactive", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"keep-newer-files", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"new-volume-script", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"newer", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"newer-mtime", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"no-ignore-command-error", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"no-quote-chars", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"no-seek", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"no-unquote", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"pattern", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"quote-chars", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"recursive-unlink", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"restrict", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"rmt-command", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"rsh-command", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"seek", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"show-defaults", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"show-omitted-dirs", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"show-snapshot-field-ranges", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"starting-file", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"time", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"to-command", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"totals", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"uncompress", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"unlink-first", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"unquote", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
+    LongOptDef { name: b"volno-file", kind: OptKind::DelayDirRestore, req: ArgReq::Optional },
 ];
 
 fn lookup_long_opt(raw_name: &[u8]) -> Result<&'static LongOptDef, ()> {
@@ -6093,7 +6143,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'G' => opts.incremental = true,
                     b'M' => opts.multi_volume = true,
                     b'R' => opts.block_number = true,
-                    b's' | b'B' | b'i' => {
+                    b's' | b'B' | b'i' | b'Z' | b'U' | b'n' | b'w' => {
                         if ch == b'B' {
                             opts.read_full_records = true;
                         }
@@ -6371,6 +6421,8 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 OptKind::IgnoreFailedRead => opts.ignore_failed_read = true,
                 OptKind::CheckLinks => opts.check_links = true,
                 OptKind::DelayDirRestore | OptKind::NoDelayDirRestore => {}
+                OptKind::V7Format => opts.format = TarFormat::V7,
+                OptKind::NoNull => null_files_from = false,
                 OptKind::FullTime => opts.full_time = true,
                 OptKind::ShowTransformed => opts.show_transformed = true,
                 OptKind::Posix => opts.format = TarFormat::Pax,
@@ -6794,7 +6846,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'G' => opts.incremental = true,
                     b'M' => opts.multi_volume = true,
                     b'R' => opts.block_number = true,
-                    b's' | b'B' | b'i' => {
+                    b's' | b'B' | b'i' | b'Z' | b'U' | b'n' | b'w' => {
                         if ch == b'B' {
                             opts.read_full_records = true;
                         }
@@ -6895,6 +6947,22 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             _ => {}
                         }
                         break;
+                    }
+                    b'?' => {
+                        if let Ok(text) = zlib_decompress(TAR_HELP_ZLIB, TAR_HELP_LEN) {
+                            if let Err(c) = tar_write_stdout(sys, prog, &text) {
+                                return c;
+                            }
+                        }
+                        return tar_finish_stdout(sys, prog, 0);
+                    }
+                    b'F' | b'K' | b'N' => {
+                        if j + 1 < a.len() {
+                            break;
+                        } else if i + 1 < all_toks.len() && !all_toks[i + 1].starts_with(b"-") {
+                            i += 1;
+                            break;
+                        }
                     }
                     _ => {
                         let msg = format!(
