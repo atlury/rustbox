@@ -66,8 +66,8 @@
       "infra_error": false,
       "verdict": "CAUGHT",
       "matched_expectation": true,
-      "states_generated": 34,
-      "distinct_states": 23,
+      "states_generated": 35,
+      "distinct_states": 24,
       "error_summary": "Error: Invariant InvMmpIntegrity is violated."
     },
     {
@@ -92,8 +92,8 @@
       "infra_error": false,
       "verdict": "CAUGHT",
       "matched_expectation": true,
-      "states_generated": 91,
-      "distinct_states": 79,
+      "states_generated": 88,
+      "distinct_states": 76,
       "error_summary": "Error: Invariant InvCrashUndoRestoresOriginalDisk is violated."
     },
     {

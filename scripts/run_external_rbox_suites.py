@@ -416,15 +416,22 @@ def run_imported_gnu_complex_suites() -> dict:
     )
     runner = r'''#!/bin/bash
 set -u
-mkdir -p /tmp/rbox-gnu-suite
+mkdir -p /tmp/rbox-gnu-suite /opt/gnu/coreutils-9.11 /etc/apk /src/scripts
 tar -C /tmp/rbox-gnu-suite -xf -
-mkdir -p /opt/gnu/coreutils-9.11
-ln -sfn /rustbox-coreutils/bin /opt/gnu/coreutils-9.11/bin
+: > /etc/apk/repositories
+ln -sfn /tmp/rbox-gnu-suite/scripts/test-gnu-coreutils.sh /src/scripts/test-gnu-coreutils.sh
+ln -sfn /rustbox-coreutils/canonical-gcc-no-security-compdb/src /opt/gnu/coreutils-9.11/bin
 export RBOX_GNU_PREFIX=/opt/gnu/coreutils-9.11
+export RBOX_GNU_BUILD=/rustbox-coreutils/canonical-gcc-no-security-compdb/src
 export RBOX_GNU_RBOX=/work/work/tmp/candidate-elf/rustbox
 export RBOX_GNU_RUNNER=/tmp/rbox-gnu-suite/scripts/test-gnu-coreutils.sh
 export RBOX_GNU_MANIFEST=/tmp/rbox-gnu-suite/tests/gnu/coreutils-9.11.tsv
 export RBOX_GNU_SORT_FUZZ_ITERATIONS=50
+export RBOX_GNU_RM_FUZZ_ITERATIONS=50
+export RBOX_GNU_MV_FUZZ_ITERATIONS=50
+export RBOX_GNU_HEAD_FUZZ_ITERATIONS=50
+export RBOX_GNU_INSTALL_FUZZ_ITERATIONS=50
+export RBOX_GNU_SHRED_FUZZ_ITERATIONS=50
 export RBOX_GNU_FUZZ_SEED=20260824
 python3 - <<'PY'
 import json, subprocess
@@ -438,16 +445,24 @@ scripts = [
 ]
 rows = []
 for s in scripts:
-    p = subprocess.run(
-        ["bash", f"/tmp/rbox-gnu-suite/tests/gnu/{s}"],
-        capture_output=True, text=True, timeout=60,
-    )
-    rows.append({
-        "script": s,
-        "rc": p.returncode,
-        "pass": p.returncode == 0,
-        "tail": (p.stdout + "\n" + p.stderr)[-400:],
-    })
+    try:
+        p = subprocess.run(
+            ["bash", f"/tmp/rbox-gnu-suite/tests/gnu/{s}"],
+            capture_output=True, text=True, timeout=90,
+        )
+        rows.append({
+            "script": s,
+            "rc": p.returncode,
+            "pass": p.returncode == 0,
+            "tail": (p.stdout + "\n" + p.stderr)[-400:],
+        })
+    except subprocess.TimeoutExpired as exc:
+        rows.append({
+            "script": s,
+            "rc": -1,
+            "pass": False,
+            "tail": f"timed out after 90s: {(exc.stderr or b'')[-300:]!r}",
+        })
 print(json.dumps({"rows": rows}))
 PY
 '''

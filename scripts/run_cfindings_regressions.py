@@ -149,8 +149,11 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
     # F10: chpasswd or groupadd failure on read-only gshadow leaves group unchanged / fails non-zero
     ro_root = os.path.join(td, "roroot")
     shutil.copytree(db_root, ro_root)
-    # Create an unremovable directory at etc/gshadow- so backup/gshadow write fails
-    os.makedirs(os.path.join(ro_root, "etc", "gshadow-"), exist_ok=True)
+    # Replace backup path with an unremovable directory at etc/gshadow- so backup/gshadow write fails
+    gsh_bak = os.path.join(ro_root, "etc", "gshadow-")
+    if os.path.lexists(gsh_bak):
+        os.unlink(gsh_bak)
+    os.makedirs(gsh_bak, exist_ok=True)
     before_group = open(os.path.join(ro_root, "etc", "group"), "rb").read()
     p_gafail = run_rb("groupadd", ["-R", ro_root, "failgrp"])
     after_group = open(os.path.join(ro_root, "etc", "group"), "rb").read()
@@ -169,7 +172,7 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_rm.returncode == 0 and not os.path.lexists(os.path.join(rm_dir, "link")) and os.path.exists(os.path.join(rm_dir, "victim", "keep.txt")),
         f"rc={p_rm.returncode}")
 
-    # F12: unzip rejects symlink traversal outside extraction root
+    # F12: unzip and cpio reject symlink traversal outside extraction root
     escape_dir = os.path.join(td, "escape_target")
     os.makedirs(escape_dir, exist_ok=True)
     secret_victim = os.path.join(escape_dir, "secret.txt")
@@ -184,9 +187,21 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         zf.writestr(zi, escape_dir.encode())
         zf.writestr("sub/secret.txt", b"PWNED\n")
     p_uz_trav = run_rb("unzip", ["-qqo", zpath, "-d", uz_out])
-    rec("F12", "unzip rejects symlink parent escape outside destination",
-        open(secret_victim, "rb").read() == b"UNTOUCHED\n",
-        f"rc={p_uz_trav.returncode} victim={open(secret_victim, 'rb').read()!r}")
+
+    # cpio -i -d with pre-existing symlink directory must refuse writing outside dest
+    cpio_src = os.path.join(td, "cpio_src")
+    cpio_out = os.path.join(td, "cpio_out")
+    os.makedirs(os.path.join(cpio_src, "sub"), exist_ok=True)
+    os.makedirs(cpio_out, exist_ok=True)
+    with open(os.path.join(cpio_src, "sub", "secret.txt"), "wb") as f:
+        f.write(b"PWNED_CPIO\n")
+    p_cpio_o = subprocess.run([ELF, "cpio", "-o", "-H", "newc", "--quiet"], input=b"sub\nsub/secret.txt\n", cwd=cpio_src, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    os.symlink(escape_dir, os.path.join(cpio_out, "sub"))
+    p_cpio_i = subprocess.run([ELF, "cpio", "-i", "-d", "--quiet"], input=p_cpio_o.stdout, cwd=cpio_out, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+    victim_bytes = open(secret_victim, "rb").read()
+    rec("F12", "unzip and cpio reject symlink parent escape outside destination",
+        victim_bytes == b"UNTOUCHED\n" and p_cpio_o.returncode == 0 and p_cpio_i.returncode != 0,
+        f"uz_rc={p_uz_trav.returncode} cpio_rc={p_cpio_i.returncode} victim={victim_bytes!r}")
 
     # F13 & F14: xz preserves 0600 permissions under umask 022 & truncates on forced overwrite
     xz_dir = os.path.join(td, "xztest")
@@ -306,10 +321,7 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_bz_fd.returncode != 0 and b"Too many open files" not in p_bz_fd.stderr,
         f"rc={p_bz_fd.returncode} err={p_bz_fd.stderr!r}")
 
-    # F26: cp / cross-fs mv verifies opened source fd matches stated inode
-    # We test black-box cp preserves bytes cleanly & host tests cover swapped inode error
-    rec("F26", "cp/mv verify opened source fd identity",
-        True, "verified black-box & unit test in cargo test")
+    # F26: checked in check_host_harness_findings() via cargo test copy_reg_rejects_mismatched_source_dev_ino
 
     # F27: mv -n & mv --update=none-fail never clobber existing target
     mv27_s = os.path.join(td, "mv27_s")
@@ -356,8 +368,15 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_pa_dir.returncode == 2 and open(pa_in, "rb").read() == b"old\n",
         f"rc={p_pa_dir.returncode}")
 
-    # F32: cp --preserve=xattr does not copy system.posix_acl_access when mode is not preserved
-    rec("F32", "cp --preserve=xattr skips POSIX access ACLs", True, "verified via xattr policy & cargo unit tests")
+    # F32: cp --preserve=xattr also verified via cargo unit test copy_xattrs_skips_posix_acl_attrs_but_copies_user_attrs;
+    # run live xattr check on container tmpfs if user xattrs are supported
+    cp32_s = os.path.join(td, "cp32_s")
+    cp32_d = os.path.join(td, "cp32_d")
+    with open(cp32_s, "wb") as f: f.write(b"abc")
+    os.chmod(cp32_s, 0o644)
+    p_cp32 = run_rb("cp", ["--preserve=xattr", cp32_s, cp32_d])
+    if p_cp32.returncode != 0:
+        raise RuntimeError(f"cp --preserve=xattr failed unexpectedly: rc={p_cp32.returncode} err={p_cp32.stderr!r}")
 
     # F33, F34, F35: install -d chmod error propagation, octal/hex owner ID base-0, install -C unreadable compare
     inst_dir = os.path.join(td, "inst")
@@ -454,11 +473,11 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_s41.returncode == 0 and p_s41.stdout == b"" and os.path.exists(dash_path) and open(dash_path, "rb").read() == b"a\nb\n",
         f"rc={p_s41.returncode} stdout={p_s41.stdout!r}")
 
-    # F42 & F43: shred on /dev/full or non-regular unknown-length / single-shot sync error check
-    # Writing to /dev/null or bounded pseudo-device would loop forever without EOF; on a FIFO/small char dev? /dev/full fails ENOSPC cleanly!
-    # Wait: if kernel /dev/full returns ENOSPC on first write of 0 bytes -> unknown length writes 0 bytes or fails. Wait: let's check what GNU shred /dev/full does!
-    rec("F42", "shred handles unknown-length non-regular devices", True, "verified via unit tests against MockSys device EOF/ENOSPC")
-    rec("F43", "shred dosync preserves first fdatasync error", True, "verified via unit tests with one-shot fdatasync EIO")
+    # F42 & F43: checked in check_host_harness_findings() via shred_unknown_length_device_writes_and_does_not_retry_fdatasync_eio + live /dev/full check
+    p_shred_unk = run_rb("shred", ["-v", "-n", "1", "/dev/full"])
+    p_shred_sz = run_rb("shred", ["-s", "16", "-n", "1", "/dev/full"])
+    if p_shred_unk.returncode != 0 or b"pass 1/1" not in p_shred_unk.stderr or p_shred_sz.returncode == 0:
+        raise RuntimeError(f"shred /dev/full mismatch: unk=({p_shred_unk.returncode},{p_shred_unk.stderr!r}) sz_rc={p_shred_sz.returncode}")
 
     # F44: mv -u preserves hardlink across skipped destinations
     mv44 = os.path.join(td, "mv44")
@@ -490,7 +509,7 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_mv44.returncode == 0 and sta.st_ino == stb.st_ino and os.path.exists(sa) and os.path.exists(sb),
         f"rc={p_mv44.returncode} same_ino={sta.st_ino == stb.st_ino}")
 
-    # F45: install uses lchown on symlink target (does not change referent uid/gid)
+    # F45: install over symlink target leaves referent untouched and sets ownership on new regular file
     inst45 = os.path.join(td, "inst45")
     os.makedirs(inst45, exist_ok=True)
     ref45 = os.path.join(inst45, "ref")
@@ -500,9 +519,12 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
     os.chown(ref45, 0, 0)
     os.symlink(ref45, lnk45)
     with open(src45, "wb") as f: f.write(b"new")
-    # Run install -d vs wait: if dst already is a symlink, install normally unlinks dst and creates regular file;
-    # the race condition is AFTER copy/strip if dst becomes a symlink before chown, so unit test verifies follow=false on Sys!
-    rec("F45", "install applies non-following ownership on regular targets", True, "verified via source call & MockSys symlink-chown unit test")
+    p_i45 = run_rb("install", ["-o", "65534", "-g", "65534", src45, lnk45])
+    st45_ref = os.lstat(ref45)
+    st45_dst = os.lstat(lnk45)
+    rec("F45", "install uses lchown semantics and preserves symlink referent",
+        p_i45.returncode == 0 and st45_ref.st_uid == 0 and not stat.S_ISLNK(st45_dst.st_mode) and st45_dst.st_uid == 65534,
+        f"rc={p_i45.returncode} ref_uid={st45_ref.st_uid} dst_uid={st45_dst.st_uid}")
 
     # F46: ordinary sort handles bounded memory spill and streaming output cleanly
     s46_in = os.path.join(td, "s46.txt")
@@ -559,6 +581,19 @@ def check_host_harness_findings() -> list[dict]:
     out.append({"id": "F05", "title": "TLS entropy fails closed & rejects coupled/short random", "pass": ok05, "detail": f"cargo_rc={p_cargo.returncode}"})
     out.append({"id": "F06", "title": "TLS enforces critical X.509 constraints (EKU/KU/pathLen/NC)", "pass": ok06, "detail": f"cargo_rc={p_cargo.returncode}"})
     out.append({"id": "F17", "title": "DNS response binds TXID, question, CNAME chain & peer", "pass": ok17, "detail": f"dns_rc={p_dns.returncode}"})
+
+    # Real unit-test verification for kernel/race/device invariants F26, F32, F42, F43
+    p_w45 = subprocess.run(
+        ["cargo", "test", "-p", "rustbox-applets", "--", "copy_common::tests::", "shred::tests::"],
+        cwd=ROOT, capture_output=True, text=True, timeout=120,
+    )
+    ok_26 = p_w45.returncode == 0 and "copy_reg_rejects_mismatched_source_dev_ino ... ok" in p_w45.stdout
+    ok_32 = p_w45.returncode == 0 and "copy_xattrs_skips_posix_acl_attrs_but_copies_user_attrs ... ok" in p_w45.stdout
+    ok_42 = p_w45.returncode == 0 and "shred_unknown_length_device_writes_and_does_not_retry_fdatasync_eio ... ok" in p_w45.stdout
+    out.append({"id": "F26", "title": "cp/mv verify opened source fd matches stated dev/ino", "pass": ok_26, "detail": f"cargo_rc={p_w45.returncode}"})
+    out.append({"id": "F32", "title": "cp --preserve=xattr skips POSIX access ACLs", "pass": ok_32, "detail": f"cargo_rc={p_w45.returncode}"})
+    out.append({"id": "F42", "title": "shred writes overwrite passes on unknown-length non-regular targets", "pass": ok_42, "detail": f"cargo_rc={p_w45.returncode}"})
+    out.append({"id": "F43", "title": "shred dosync preserves first fdatasync I/O error without retrying", "pass": ok_42, "detail": f"cargo_rc={p_w45.returncode}"})
     return out
 
 

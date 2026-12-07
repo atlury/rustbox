@@ -1,0 +1,284 @@
+{
+  "total": 46,
+  "passed": 46,
+  "failed": 0,
+  "failures": [],
+  "results": [
+    {
+      "id": "F01",
+      "title": "su/runuser caller authority & auth",
+      "pass": true,
+      "detail": "runuser_rc=1 su_rc=1"
+    },
+    {
+      "id": "F02",
+      "title": "login requires auth & root for -f",
+      "pass": true,
+      "detail": "login_f_rc=1 login_s_rc=1"
+    },
+    {
+      "id": "F03",
+      "title": "newuidmap rejects unauthorized uid mapping",
+      "pass": true,
+      "detail": "rc=1 err=b'newuidmap: target process is owned by another user\\n'"
+    },
+    {
+      "id": "F04",
+      "title": "setpriv rejects unsupported MAC & honors init-groups",
+      "pass": true,
+      "detail": "sel=127 aa=127 ig_rc=0"
+    },
+    {
+      "id": "F05",
+      "title": "TLS entropy fails closed & rejects coupled/short random",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F06",
+      "title": "TLS enforces critical X.509 constraints (EKU/KU/pathLen/NC)",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F07",
+      "title": "passwd --stdin restricted to root",
+      "pass": true,
+      "detail": "rc=1 err=b'passwd: You may not view or modify password information for another user or use admin options.\\n'"
+    },
+    {
+      "id": "F08",
+      "title": "passwd interactive hides echoed secret",
+      "pass": true,
+      "detail": "rc=0 leaked=False"
+    },
+    {
+      "id": "F09",
+      "title": "shadow/gshadow DB & backups maintain private mode under umask 022",
+      "pass": true,
+      "detail": "rc=0 mode=0o600 backup_mode=0o600"
+    },
+    {
+      "id": "F10",
+      "title": "groupadd propagates paired write error & preserves consistency",
+      "pass": true,
+      "detail": "rc=10 intact=True"
+    },
+    {
+      "id": "F11",
+      "title": "rm -rf unlinks top-level symlink without deleting target contents",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "id": "F12",
+      "title": "unzip and cpio reject symlink parent escape outside destination",
+      "pass": true,
+      "detail": "uz_rc=50 cpio_rc=2 victim=b'UNTOUCHED\\n'"
+    },
+    {
+      "id": "F13",
+      "title": "xz preserves private 0600 input mode on decompression",
+      "pass": true,
+      "detail": "rc=0 mode=0o600"
+    },
+    {
+      "id": "F14",
+      "title": "xz -df removes stale trailing bytes on forced overwrite",
+      "pass": true,
+      "detail": "rc=0 len=3 data=b'abc'"
+    },
+    {
+      "id": "F15",
+      "title": "unzip does not overwrite on EOF without -o",
+      "pass": true,
+      "detail": "rc=1 content=b'original\\n'"
+    },
+    {
+      "id": "F16",
+      "title": "zip refuses to overwrite corrupt existing archive",
+      "pass": true,
+      "detail": "rc=3"
+    },
+    {
+      "id": "F17",
+      "title": "DNS response binds TXID, question, CNAME chain & peer",
+      "pass": true,
+      "detail": "dns_rc=0"
+    },
+    {
+      "id": "F18",
+      "title": "head -n -1 omits >8KiB unterminated trailing line",
+      "pass": true,
+      "detail": "single_len=0 prefixed=b'prefix\\n'"
+    },
+    {
+      "id": "F19",
+      "title": "sh & forks real asynchronous background PID",
+      "pass": true,
+      "detail": "rc=0 out=b'ASYNC_OK\\n' err=b''"
+    },
+    {
+      "id": "F20",
+      "title": "sh | streams concurrently and stops infinite producer early",
+      "pass": true,
+      "detail": "rc=0 dt=0.03 out=b'y\\ny\\ny\\n'"
+    },
+    {
+      "id": "F21",
+      "title": "fallocate --posix physically allocates blocks",
+      "pass": true,
+      "detail": "rc=0 blocks=128"
+    },
+    {
+      "id": "F22",
+      "title": "sparse cp preserves exact file length",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "id": "F23",
+      "title": "archive writer closes descriptors cleanly on write failure",
+      "pass": true,
+      "detail": "rc=1 err=b'bzip2: write error: No space left on device\\n'"
+    },
+    {
+      "id": "F24",
+      "title": "TLC rejects 0-state / infra error runs",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "id": "F25",
+      "title": "Denominator scripts fail non-zero on FAIL & separate missing oracle",
+      "pass": true,
+      "detail": "checked source gates"
+    },
+    {
+      "id": "F26",
+      "title": "cp/mv verify opened source fd matches stated dev/ino",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F27",
+      "title": "mv -n and --update=none-fail preserve target atomically",
+      "pass": true,
+      "detail": "n_rc=0 nf_rc=1"
+    },
+    {
+      "id": "F28",
+      "title": "sed -i does not truncate fixed sibling temp files",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "id": "F29",
+      "title": "sed -i checked write & rename succeeds cleanly",
+      "pass": true,
+      "detail": "rc=0"
+    },
+    {
+      "id": "F30",
+      "title": "sed -i preserves UID/GID and mode bits",
+      "pass": true,
+      "detail": "uid=65534 gid=65534 mode=0o640"
+    },
+    {
+      "id": "F31",
+      "title": "patch fails exit 2 when output target is directory",
+      "pass": true,
+      "detail": "rc=2"
+    },
+    {
+      "id": "F32",
+      "title": "cp --preserve=xattr skips POSIX access ACLs",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F33",
+      "title": "install -d fails non-zero when chmod on existing dir fails",
+      "pass": true,
+      "detail": "rc=1"
+    },
+    {
+      "id": "F34",
+      "title": "install -o/-g parses octal (010->8) and hex (0x10->16)",
+      "pass": true,
+      "detail": "oct=(8,8) hex=16"
+    },
+    {
+      "id": "F35",
+      "title": "install -C does not treat two unreadable files as equal",
+      "pass": true,
+      "detail": "rc=1"
+    },
+    {
+      "id": "F36",
+      "title": "sort multi-pass merge preserves stable order and -u winner",
+      "pass": true,
+      "detail": "stable=b'1 A\\n1 B\\n1 C\\n' unique=b'1 A\\n'"
+    },
+    {
+      "id": "F37",
+      "title": "sed -i q halts before rewriting second file",
+      "pass": true,
+      "detail": "rc=0 f2=b'first\\nsecond\\n'"
+    },
+    {
+      "id": "F38",
+      "title": "sed -i continues editing after missing operand with exit 2",
+      "pass": true,
+      "detail": "rc=2 f2=b'new\\n'"
+    },
+    {
+      "id": "F39",
+      "title": "sed -i replaces symlink in default mode & keeps referent",
+      "pass": true,
+      "detail": "rc=0 islink=False"
+    },
+    {
+      "id": "F40",
+      "title": "patch -o - writes stdout and creates no ./- file",
+      "pass": true,
+      "detail": "rc=0 out=b'new\\n'"
+    },
+    {
+      "id": "F41",
+      "title": "sort -o - writes literal ./- file",
+      "pass": true,
+      "detail": "rc=0 stdout=b''"
+    },
+    {
+      "id": "F42",
+      "title": "shred writes overwrite passes on unknown-length non-regular targets",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F43",
+      "title": "shred dosync preserves first fdatasync I/O error without retrying",
+      "pass": true,
+      "detail": "cargo_rc=0"
+    },
+    {
+      "id": "F44",
+      "title": "mv -u links destination hardlinks when skipped",
+      "pass": true,
+      "detail": "rc=0 same_ino=True"
+    },
+    {
+      "id": "F45",
+      "title": "install uses lchown semantics and preserves symlink referent",
+      "pass": true,
+      "detail": "rc=0 ref_uid=0 dst_uid=65534"
+    },
+    {
+      "id": "F46",
+      "title": "sort handles bounded memory & streaming output cleanly",
+      "pass": true,
+      "detail": "rc=0 count=5000"
+    }
+  ]
+}
