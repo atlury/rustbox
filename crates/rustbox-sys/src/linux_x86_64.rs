@@ -1912,6 +1912,8 @@ impl Sys for LinuxX86_64Sys {
         }
         set_signal_disposition(SIGTTIN, 1);
         set_signal_disposition(SIGTTOU, 1);
+        // Reset SIGCHLD to SIG_DFL so wait4/pidfd_open can observe the child even if inherited SIG_IGN.
+        set_signal_disposition(SIGCHLD, 0);
 
         let mut pipe_fds = [-1i32; 2];
         let has_pipe = cvt(unsafe {
@@ -1964,6 +1966,7 @@ impl Sys for LinuxX86_64Sys {
                 match read_from_fd(pipe_fds[0], &mut exec_err_buf[exec_err_read..]) {
                     Ok(0) => break,
                     Ok(n) => exec_err_read += n,
+                    Err(e) if e == EINTR => continue,
                     Err(_) => break,
                 }
             }
@@ -5638,7 +5641,7 @@ impl Sys for LinuxX86_64Sys {
             })?;
             let new_it = Itimerval {
                 it_interval_sec: 0,
-                it_interval_usec: 0,
+                it_interval_usec: if sec > 0 || usec > 0 { 10_000 } else { 0 },
                 it_value_sec: sec,
                 it_value_usec: usec,
             };
@@ -5665,6 +5668,9 @@ impl Sys for LinuxX86_64Sys {
         }
 
         let res = loop {
+            if armed && TIMEOUT_EXPIRED.load(Ordering::SeqCst) {
+                break Err(ETIMEDOUT);
+            }
             let step = if !use_fcntl_ofd {
                 let how = op | if nonblock { 4 } else { 0 };
                 cvt(unsafe { syscall2(SYS_FLOCK, fd as isize as usize, how as isize as usize) })

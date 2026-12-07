@@ -3172,7 +3172,18 @@ impl<'a> Ext2Fs<'a> {
                 mmp_cmp: None,
             });
         }
-        if sb.blocks_per_group() == 0 || sb.inodes_per_group() == 0 || sb.blocks_count() == 0 {
+        let log_csize = sb.log_cluster_size();
+        if log_csize < log_bsize
+            || log_csize > 16
+            || sb.blocks_per_group() < 8
+            || sb.clusters_per_group() == 0
+            || sb.clusters_per_group() > (8 * bsize) as u32
+            || sb.inodes_per_group() == 0
+            || sb.inodes_per_group() > (8 * bsize) as u32
+            || sb.blocks_count() == 0
+            || (sb.first_data_block() as u64) >= sb.blocks_count()
+            || (sb.itable_blocks_per_group() as u32) >= sb.blocks_per_group()
+        {
             return Err(22);
         }
 
@@ -3180,6 +3191,14 @@ impl<'a> Ext2Fs<'a> {
         let desc_sz = sb.desc_size();
         let is_64 = sb.has_incompat(INCOMPAT_64BIT);
         let gdt_blocks = sb.gdt_blocks();
+        if desc_sz < 32
+            || desc_sz > 1024
+            || gcount > (1 << 20)
+            || gdt_blocks > (1 << 16)
+            || gcount.saturating_mul(desc_sz) > gdt_blocks.saturating_mul(bsize)
+        {
+            return Err(22);
+        }
         let sb_blk = superblock_hint.unwrap_or(sb.first_data_block() as u64);
         let mut gdt_buf = vec![0u8; gdt_blocks * bsize];
         for b in 0..gdt_blocks {
@@ -3324,22 +3343,28 @@ impl<'a> Ext2Fs<'a> {
             return Err(EXT2_ET_CORRUPT_SUPERBLOCK);
         }
         if sb.blocks_per_group() < 8
+            || sb.clusters_per_group() == 0
+            || sb.clusters_per_group() > (8 * bsize) as u32
             || sb.inodes_per_group() == 0
+            || sb.inodes_per_group() > (8 * bsize) as u32
             || sb.blocks_count() == 0
             || (sb.first_data_block() as u64) >= sb.blocks_count()
+            || (!ignore_sb_errors && (sb.itable_blocks_per_group() as u32) >= sb.blocks_per_group())
         {
             return Err(EXT2_ET_CORRUPT_SUPERBLOCK);
         }
         let gcount = sb.group_count();
-        if !ignore_sb_errors
-            && (gcount as u64) * (sb.inodes_per_group() as u64) != sb.inodes_count() as u64
+        if gcount > (1 << 20)
+            || (!ignore_sb_errors
+                && (gcount as u64) * (sb.inodes_per_group() as u64) != sb.inodes_count() as u64)
         {
             return Err(EXT2_ET_CORRUPT_SUPERBLOCK);
         }
         let gdt_blocks = sb.gdt_blocks();
-        if !ignore_sb_errors
-            && sb.has_incompat(INCOMPAT_META_BG)
-            && sb.first_meta_bg() > gdt_blocks as u32
+        if gdt_blocks > (1 << 16)
+            || (!ignore_sb_errors
+                && sb.has_incompat(INCOMPAT_META_BG)
+                && sb.first_meta_bg() > gdt_blocks as u32)
         {
             return Err(EXT2_ET_CORRUPT_SUPERBLOCK);
         }
@@ -3510,7 +3535,18 @@ impl<'a> Ext2Fs<'a> {
             return Err(22);
         }
         let bsize = sb.block_size();
-        if sb.blocks_per_group() == 0 || sb.inodes_per_group() == 0 || sb.blocks_count() == 0 {
+        let log_csize = sb.log_cluster_size();
+        if log_csize < log_bsize
+            || log_csize > 16
+            || sb.blocks_per_group() < 8
+            || sb.clusters_per_group() == 0
+            || sb.clusters_per_group() > (8 * bsize) as u32
+            || sb.inodes_per_group() == 0
+            || sb.inodes_per_group() > (8 * bsize) as u32
+            || sb.blocks_count() == 0
+            || (sb.first_data_block() as u64) >= sb.blocks_count()
+            || (sb.itable_blocks_per_group() as u32) >= sb.blocks_per_group()
+        {
             return Err(22);
         }
 
@@ -3518,6 +3554,14 @@ impl<'a> Ext2Fs<'a> {
         let desc_sz = sb.desc_size();
         let is_64 = sb.has_incompat(INCOMPAT_64BIT);
         let gdt_blocks = sb.gdt_blocks();
+        if desc_sz < 32
+            || desc_sz > 1024
+            || gcount > (1 << 20)
+            || gdt_blocks > (1 << 16)
+            || gcount.saturating_mul(desc_sz) > gdt_blocks.saturating_mul(bsize)
+        {
+            return Err(22);
+        }
         let mut gdt_buf = vec![0u8; gdt_blocks * bsize];
         pread_exact(sys, fd, &mut gdt_buf, off_super + bsize as u64)?;
         let mut groups = Vec::with_capacity(gcount);
@@ -3617,8 +3661,15 @@ impl<'a> Ext2Fs<'a> {
         let buf = self.read_mmp_block(mmp_blk)?;
         self.mmp_verify_buf(&buf)?;
         let seq = r32(&buf, 0x04);
-        if seq != EXT4_MMP_SEQ_CLEAN && (seq == EXT4_MMP_SEQ_FSCK || seq > EXT4_MMP_SEQ_MAX) {
-            return Err(16);
+        if seq != EXT4_MMP_SEQ_CLEAN {
+            if seq == EXT4_MMP_SEQ_FSCK || seq > EXT4_MMP_SEQ_MAX {
+                return Err(16);
+            }
+            // Active sequence number: re-read to detect concurrent mount updates.
+            let buf2 = self.read_mmp_block(mmp_blk)?;
+            if r32(&buf2, 0x04) != seq {
+                return Err(16);
+            }
         }
         if !self.rw {
             return Ok(());
@@ -3626,10 +3677,14 @@ impl<'a> Ext2Fs<'a> {
         let nodename = self.sys.uname().map(|u| u.nodename).unwrap_or_default();
         let interval = self.sb.mmp_update_interval().max(5);
         let now = self.sys.clock_realtime_sec().unwrap_or(0) as u64;
-        self.write_mmp_block(mmp_blk, EXT4_MMP_SEQ_FSCK, now, &nodename, dev_name, interval)?;
-        if let Ok(written) = self.read_mmp_block(mmp_blk) {
-            self.mmp_cmp = Some(written);
+        let expected =
+            self.build_mmp_block(EXT4_MMP_SEQ_FSCK, now, &nodename, dev_name, interval);
+        self.write_block(mmp_blk, &expected)?;
+        let written = self.read_mmp_block(mmp_blk)?;
+        if written != expected {
+            return Err(16);
         }
+        self.mmp_cmp = Some(expected);
         Ok(())
     }
 
@@ -3660,15 +3715,14 @@ impl<'a> Ext2Fs<'a> {
         self.mmp_cmp = None;
     }
 
-    pub fn write_mmp_block(
-        &mut self,
-        blk: u64,
+    pub fn build_mmp_block(
+        &self,
         seq: u32,
         time_sec: u64,
         nodename: &[u8],
         bdevname: &[u8],
         check_interval: u16,
-    ) -> Result<(), i32> {
+    ) -> Vec<u8> {
         let bsize = self.block_size().max(1024);
         let mut buf = vec![0u8; bsize];
         w32(&mut buf, 0x00, EXT4_MMP_MAGIC);
@@ -3684,6 +3738,19 @@ impl<'a> Ext2Fs<'a> {
             let crc = mmp_checksum_le(self.sb.csum_seed(), &buf);
             w32(&mut buf, 0x3FC, crc);
         }
+        buf
+    }
+
+    pub fn write_mmp_block(
+        &mut self,
+        blk: u64,
+        seq: u32,
+        time_sec: u64,
+        nodename: &[u8],
+        bdevname: &[u8],
+        check_interval: u16,
+    ) -> Result<(), i32> {
+        let buf = self.build_mmp_block(seq, time_sec, nodename, bdevname, check_interval);
         self.write_block(blk, &buf)
     }
 
@@ -15130,6 +15197,19 @@ pub fn e2fsck_handle_fs_bad_blocks(
             }
         }
         if invalid_it[g] {
+            if it_blocks == 0 || it_blocks >= bpg {
+                prompt.emit(
+                    fs.sys,
+                    log,
+                    format!(
+                        "Error allocating {it_blocks} contiguous block(s) in block group {g} for inode table: Could not allocate block in ext2 filesystem\n"
+                    )
+                    .as_bytes(),
+                );
+                *fs_valid = false;
+                prompt.emit_err(fs.sys, log, b"e2fsck: aborted\n");
+                return Err(28);
+            }
             let old_blk = old_it[g];
             let new_blk = alloc_or_abort(
                 seen_blocks,
@@ -21592,6 +21672,17 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
     let mut restart_count = 0usize;
     'restart_passes: loop {
     restart_count += 1;
+    if restart_count > 12 {
+        prompt.emit_err(fs.sys, &mut log, b"e2fsck: aborted\n");
+        fs.mmp_stop();
+        return Ok(FsckReport {
+            exit_code: if was_changed { 9 } else { 8 },
+            log,
+            was_changed,
+            problems_fixed,
+            ..Default::default()
+        });
+    }
     let bsize = fs.block_size();
     let ng = fs.groups.len();
     let inodes_count = fs.sb.inodes_count() as usize;

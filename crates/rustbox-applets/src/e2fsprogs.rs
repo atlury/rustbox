@@ -6177,6 +6177,7 @@ fn fsck_enhanced(
         Ok((4, Vec::new()))
     };
 
+    let mut pass0_restarts = 0usize;
     let final_rep = 'restart: loop {
         let mut orig_retval = 0i32;
         let mut orig_sb: Option<(Option<usize>, Option<u64>)> = None;
@@ -6769,7 +6770,8 @@ fn fsck_enhanced(
             unshare_blocks: opts.unshare_blocks,
         };
         let rep = fsck_fs_on_open(&mut fs, &inner_opts)?;
-        if rep.restart_from_pass0 {
+        if rep.restart_from_pass0 && pass0_restarts < 8 {
+            pass0_restarts += 1;
             sb_use = opts.superblock;
             bsz_use = opts.blocksize;
             invalid_bitmaps_pre = false;
@@ -6780,6 +6782,10 @@ fn fsck_enhanced(
             prompt_yes_answers = rep.prompt_yes_answers;
             drop(fs);
             continue 'restart;
+        }
+        if rep.restart_from_pass0 {
+            drop(fs);
+            return Ok((if rep.was_changed { 9 } else { 8 }, rep.log));
         }
         break rep;
     };

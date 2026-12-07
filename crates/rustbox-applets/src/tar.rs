@@ -481,7 +481,7 @@ fn ustar_pad_blocks_u64(sz: u64) -> u64 {
     if sz == 0 {
         0
     } else {
-        sz.div_ceil(512) * 512
+        sz.div_ceil(512).saturating_mul(512)
     }
 }
 
@@ -4633,7 +4633,7 @@ impl ArchiveSource {
             self.pending.clear();
             self.pending_off = off;
             self.pending.extend_from_slice(&vol_buf);
-            self.stream_pos += off as u64;
+            self.stream_pos = self.stream_pos.saturating_add(off as u64);
             return Ok(vol_buf.len().saturating_sub(off));
         }
     }
@@ -4796,7 +4796,7 @@ impl ArchiveSource {
                     .copy_from_slice(&self.pending[self.pending_off..self.pending_off + take]);
                 self.pending_off += take;
                 got += take;
-                self.stream_pos += take as u64;
+                self.stream_pos = self.stream_pos.saturating_add(take as u64);
                 self.mv_advance(take as u64);
                 continue;
             }
@@ -4824,24 +4824,26 @@ impl ArchiveSource {
         let avail = (self.pending.len() - self.pending_off) as u64;
         if count <= avail {
             self.pending_off += count as usize;
-            self.stream_pos += count;
+            self.stream_pos = self.stream_pos.saturating_add(count);
             return Ok(());
         }
         self.pending_off = self.pending.len();
-        self.stream_pos += avail;
+        self.stream_pos = self.stream_pos.saturating_add(avail);
         count -= avail;
         if count == 0 {
             return Ok(());
         }
         if let SourceKind::Fd { fd, seekable: true, .. } = &mut self.kind {
-            if sys.lseek_whence(*fd, count as i64, 1 /* SEEK_CUR */).is_ok() {
-                self.stream_pos += count;
-                return Ok(());
+            if let Ok(delta) = i64::try_from(count) {
+                if sys.lseek_whence(*fd, delta, 1 /* SEEK_CUR */).is_ok() {
+                    self.stream_pos = self.stream_pos.saturating_add(count);
+                    return Ok(());
+                }
             }
         } else if let SourceKind::Buffer { data, pos } = &mut self.kind {
             let take = (data.len() - *pos).min(count as usize);
             *pos += take;
-            self.stream_pos += take as u64;
+            self.stream_pos = self.stream_pos.saturating_add(take as u64);
             return Ok(());
         }
         let mut scratch = vec![0u8; 64 * 1024];
@@ -5112,11 +5114,20 @@ impl ArchiveReaderState {
             if matches!(typeflag, b'L' | b'K' | b'x' | b'g') {
                 let padded = ustar_pad_blocks_u64(size);
                 let sz_usize = (size as usize).min(16 * 1024 * 1024);
-                let mut payload = vec![0u8; sz_usize];
-                if sz_usize > 0 {
-                    src.read_exact_or_eof(sys, &mut payload)?;
+                let mut payload = Vec::with_capacity(sz_usize.min(4096));
+                let mut buf = [0u8; 4096];
+                while payload.len() < sz_usize {
+                    let want = (sz_usize - payload.len()).min(buf.len());
+                    let got = src.read_exact_or_eof(sys, &mut buf[..want])?;
+                    if got == 0 {
+                        break;
+                    }
+                    payload.extend_from_slice(&buf[..got]);
+                    if got < want {
+                        break;
+                    }
                 }
-                if padded > sz_usize as u64 {
+                if payload.len() == sz_usize && padded > sz_usize as u64 {
                     src.skip_exact(sys, padded - sz_usize as u64)?;
                 }
                 match typeflag {
@@ -9202,7 +9213,7 @@ fn stream_extract_to_fd(
             let _ = sys.lseek_set(fd, sp_off as i64);
             src.copy_exact_to_fd(sys, fd, sp_len)?;
         }
-        let consumed_payload = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
+        let consumed_payload = map.iter().fold(e.sparse_consumed, |acc, p| acc.saturating_add(p.1));
         if e.stored_size > consumed_payload {
             src.skip_exact(sys, e.stored_size - consumed_payload)?;
         }
@@ -9238,7 +9249,7 @@ fn stream_extract_to_stdout(
             tar_write_stdout(sys, prog, &z[..n])?;
             cursor += n as u64;
         }
-        let consumed_payload = e.sparse_consumed + map.iter().map(|p| p.1).sum::<u64>();
+        let consumed_payload = map.iter().fold(e.sparse_consumed, |acc, p| acc.saturating_add(p.1));
         if e.stored_size > consumed_payload {
             src.skip_exact(sys, e.stored_size - consumed_payload)?;
         }

@@ -587,14 +587,18 @@ impl GzipDeflater {
                 1 => self.dyn_dtree[n].freq_or_code as u32,
                 _ => self.bl_tree[n].freq_or_code as u32,
             };
-            self.opt_len += f * (bits as u32 + xbits);
+            self.opt_len = self
+                .opt_len
+                .wrapping_add(f.wrapping_mul(bits as u32 + xbits));
             if has_stree {
                 let slen = if which == 0 {
                     self.static_ltree[n].dad_or_len as u32
                 } else {
                     self.static_dtree[n].dad_or_len as u32
                 };
-                self.static_len += f * (slen + xbits);
+                self.static_len = self
+                    .static_len
+                    .wrapping_add(f.wrapping_mul(slen + xbits));
             }
         }
         if overflow == 0 {
@@ -892,7 +896,9 @@ impl GzipDeflater {
             }
             max_blindex -= 1;
         }
-        self.opt_len += 3 * (max_blindex as u32 + 1) + 5 + 5 + 4;
+        self.opt_len = self
+            .opt_len
+            .wrapping_add(3 * (max_blindex as u32 + 1) + 5 + 5 + 4);
         max_blindex
     }
 
@@ -1046,8 +1052,8 @@ impl GzipDeflater {
         self.build_tree(1);
         let max_blindex = self.build_bl_tree();
 
-        let mut opt_lenb = (self.opt_len + 3 + 7) >> 3;
-        let static_lenb = (self.static_len + 3 + 7) >> 3;
+        let mut opt_lenb = self.opt_len.wrapping_add(10) >> 3;
+        let static_lenb = self.static_len.wrapping_add(10) >> 3;
         if static_lenb <= opt_lenb {
             opt_lenb = static_lenb;
         }
