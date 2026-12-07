@@ -395,24 +395,9 @@ const DIST_EXTRA: [u8; 30] = [
     13,
 ];
 
-/// Decompress an RFC 1950 zlib stream, verifying Adler-32 and `max_out`.
-pub fn zlib_decompress(src: &[u8], max_out: usize) -> Result<Vec<u8>, ()> {
-    if src.len() < 6 {
-        return Err(());
-    }
-    let cmf = src[0];
-    let flg = src[1];
-    if (cmf & 0x0f) != 8 || (cmf >> 4) > 7 {
-        return Err(());
-    }
-    if (((cmf as u16) << 8) | (flg as u16)) % 31 != 0 {
-        return Err(());
-    }
-    if (flg & 0x20) != 0 {
-        return Err(());
-    }
-
-    let mut br = BitReader::new(&src[2..]);
+/// Decompress a raw RFC 1951 DEFLATE stream, returning `(decompressed_bytes, consumed_input_bytes)`.
+pub fn inflate_raw(src: &[u8], max_out: usize) -> Result<(Vec<u8>, usize), ()> {
+    let mut br = BitReader::new(src);
     let mut out = Vec::new();
     loop {
         let bfinal = br.read_bits(1)?;
@@ -482,7 +467,29 @@ pub fn zlib_decompress(src: &[u8], max_out: usize) -> Result<Vec<u8>, ()> {
 
     br.align_byte();
     let tail = (br.bitcnt / 8) as usize;
-    let trailer_pos = 2 + br.pos.saturating_sub(tail);
+    let consumed = br.pos.saturating_sub(tail);
+    Ok((out, consumed))
+}
+
+/// Decompress an RFC 1950 zlib stream, verifying Adler-32 and `max_out`.
+pub fn zlib_decompress(src: &[u8], max_out: usize) -> Result<Vec<u8>, ()> {
+    if src.len() < 6 {
+        return Err(());
+    }
+    let cmf = src[0];
+    let flg = src[1];
+    if (cmf & 0x0f) != 8 || (cmf >> 4) > 7 {
+        return Err(());
+    }
+    if (((cmf as u16) << 8) | (flg as u16)) % 31 != 0 {
+        return Err(());
+    }
+    if (flg & 0x20) != 0 {
+        return Err(());
+    }
+
+    let (out, consumed) = inflate_raw(&src[2..], max_out)?;
+    let trailer_pos = 2 + consumed;
     if trailer_pos + 4 > src.len() {
         return Err(());
     }
@@ -578,44 +585,42 @@ fn encode_distance(dist: usize) -> (u16, u32, u8) {
     (29, 0, 13)
 }
 
-/// Compress `src` into an RFC 1950 zlib stream using LZ77 + fixed-Huffman deflate
+/// Compress `src` into a raw RFC 1951 DEFLATE stream using LZ77 + fixed-Huffman deflate
 /// (or uncompressed stored blocks if smaller).
-pub fn zlib_compress(src: &[u8]) -> Vec<u8> {
+pub fn deflate_raw(src: &[u8]) -> Vec<u8> {
     let mut bw = BitWriter::new();
-    // Standard deflate CMF/FLG (CINFO=7, CM=8, FLEVEL=2 -> 0x78 0x9c).
-    bw.out.push(0x78);
-    bw.out.push(0x9c);
-
     let compressed_payload = deflate_fixed_lz77(src);
     let stored_len = 2 + stored_blocks_len(src.len());
     if src.is_empty() || compressed_payload.len() <= stored_len {
         bw.out.extend_from_slice(&compressed_payload);
     } else {
         let mut offset = 0usize;
-        if src.is_empty() {
-            bw.write_bits_lsb(1, 1);
+        while offset < src.len() {
+            let chunk = (src.len() - offset).min(65535);
+            let is_last = offset + chunk == src.len();
+            bw.write_bits_lsb(if is_last { 1 } else { 0 }, 1);
             bw.write_bits_lsb(0, 2);
             bw.flush_byte();
-            bw.out.extend_from_slice(&0u16.to_le_bytes());
-            bw.out.extend_from_slice(&0xffffu16.to_le_bytes());
-        } else {
-            while offset < src.len() {
-                let chunk = (src.len() - offset).min(65535);
-                let is_last = offset + chunk == src.len();
-                bw.write_bits_lsb(if is_last { 1 } else { 0 }, 1);
-                bw.write_bits_lsb(0, 2);
-                bw.flush_byte();
-                let len16 = chunk as u16;
-                bw.out.extend_from_slice(&len16.to_le_bytes());
-                bw.out.extend_from_slice(&(!len16).to_le_bytes());
-                bw.out.extend_from_slice(&src[offset..offset + chunk]);
-                offset += chunk;
-            }
+            let len16 = chunk as u16;
+            bw.out.extend_from_slice(&len16.to_le_bytes());
+            bw.out.extend_from_slice(&(!len16).to_le_bytes());
+            bw.out.extend_from_slice(&src[offset..offset + chunk]);
+            offset += chunk;
         }
     }
-
-    bw.out.extend_from_slice(&adler32(src).to_be_bytes());
     bw.out
+}
+
+/// Compress `src` into an RFC 1950 zlib stream using LZ77 + fixed-Huffman deflate
+/// (or uncompressed stored blocks if smaller).
+pub fn zlib_compress(src: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    // Standard deflate CMF/FLG (CINFO=7, CM=8, FLEVEL=2 -> 0x78 0x9c).
+    out.push(0x78);
+    out.push(0x9c);
+    out.extend_from_slice(&deflate_raw(src));
+    out.extend_from_slice(&adler32(src).to_be_bytes());
+    out
 }
 
 fn stored_blocks_len(len: usize) -> usize {

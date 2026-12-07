@@ -1120,6 +1120,27 @@ pub trait Sys {
         );
         Err(38)
     }
+
+    fn spawn_pty_session(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+        rows: u16,
+        cols: u16,
+    ) -> Result<(i32, i32), i32> {
+        let _ = (file, argv, env_overrides, rows, cols);
+        Err(38)
+    }
+
+    fn daemonize_detach(&mut self) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn set_fd_nonblock(&mut self, fd: i32, nonblock: bool) -> Result<(), i32> {
+        let _ = (fd, nonblock);
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

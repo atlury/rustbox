@@ -1675,6 +1675,25 @@ impl Sys for MockSys {
         Err((b"failed to create pseudo-terminal", 38))
     }
 
+    fn spawn_pty_session(
+        &mut self,
+        _file: &[u8],
+        _argv: &[&[u8]],
+        _env_overrides: &[(&[u8], &[u8])],
+        _rows: u16,
+        _cols: u16,
+    ) -> Result<(i32, i32), i32> {
+        Err(38)
+    }
+
+    fn daemonize_detach(&mut self) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn set_fd_nonblock(&mut self, _fd: i32, _nonblock: bool) -> Result<(), i32> {
+        Ok(())
+    }
+
     fn xattr_list(&self, path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
         if !self.files.contains_key(path)
             && !self.stats.contains_key(path)

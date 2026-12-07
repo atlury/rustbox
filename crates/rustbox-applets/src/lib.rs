@@ -117,6 +117,7 @@ pub mod iproute2;
 pub mod irqtop;
 pub mod isosize;
 pub mod join;
+pub mod jq;
 pub mod kill;
 pub mod kmod;
 pub mod last;
@@ -159,6 +160,7 @@ pub mod mountpoint;
 pub mod mv;
 pub mod namei;
 pub mod ncurses;
+pub mod netcat;
 pub mod newgrp;
 pub mod nice;
 pub mod nl;
@@ -193,8 +195,10 @@ pub mod printf;
 pub mod procps;
 mod procps_catalog;
 pub mod ptx;
+pub mod pty_mux;
 pub mod pwd;
 pub mod raw;
+pub mod readelf;
 pub mod readlink;
 pub mod readprofile;
 pub mod realpath;
@@ -242,6 +246,7 @@ mod tar_inc;
 pub mod taskset;
 pub mod tee;
 pub mod test_applet;
+pub mod text_extras;
 pub mod timeout;
 pub mod touch;
 pub mod tr;
@@ -288,6 +293,7 @@ pub mod wipefs;
 pub mod write;
 pub mod xz_cmd;
 pub mod yes;
+pub mod zip_unzip;
 pub mod zramctl;
 pub mod zstd_cmd;
 
@@ -403,6 +409,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "dirname", run: dirname::run },
     NativeApplet { name: "dmesg", run: dmesg::run },
     NativeApplet { name: "dnsdomainname", run: inetutils::run_dnsdomainname_cmd },
+    NativeApplet { name: "dos2unix", run: text_extras::run_dos2unix },
     NativeApplet { name: "dot", run: posix_shell::run_dot },
     NativeApplet { name: "dpll", run: iproute2::run_dpll },
     NativeApplet { name: "du", run: du::run },
@@ -523,6 +530,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "isosize", run: isosize::run },
     NativeApplet { name: "jobs", run: posix_shell::run_jobs },
     NativeApplet { name: "join", run: join::run },
+    NativeApplet { name: "jq", run: jq::run_jq },
     NativeApplet { name: "kill", run: kill::run },
     NativeApplet { name: "kmod", run: kmod::run },
     NativeApplet { name: "last", run: last::run },
@@ -608,7 +616,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "msgfmt", run: posix_dev_i18n::run_msgfmt },
     NativeApplet { name: "mv", run: mv::run },
     NativeApplet { name: "namei", run: namei::run },
+    NativeApplet { name: "nc", run: netcat::run_nc },
     NativeApplet { name: "ncursesw6-config", run: ncurses::run_config_applet },
+    NativeApplet { name: "netcat", run: netcat::run_nc },
     NativeApplet { name: "netshaper", run: iproute2::run_netshaper },
     NativeApplet { name: "newgidmap", run: shadow::run },
     NativeApplet { name: "newgrp", run: newgrp::run },
@@ -670,6 +680,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rcp", run: inetutils::run_rcp },
     NativeApplet { name: "rdma", run: iproute2::run_rdma },
     NativeApplet { name: "read", run: posix_shell::run_read },
+    NativeApplet { name: "readelf", run: readelf::run_readelf },
     NativeApplet { name: "readlink", run: readlink::run },
     NativeApplet { name: "readonly", run: posix_shell::run_readonly },
     NativeApplet { name: "readprofile", run: readprofile::run },
@@ -704,6 +715,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "s390x", run: setarch::run },
     NativeApplet { name: "sact", run: posix_sccs_uucp::run_sact },
     NativeApplet { name: "sccs", run: posix_sccs_uucp::run_sccs },
+    NativeApplet { name: "screen", run: pty_mux::run_screen },
     NativeApplet { name: "script", run: script::run },
     NativeApplet { name: "scriptlive", run: scriptlive::run },
     NativeApplet { name: "scriptreplay", run: scriptreplay::run },
@@ -784,6 +796,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "times", run: posix_shell::run_times },
     NativeApplet { name: "tipc", run: iproute2::run_tipc },
     NativeApplet { name: "tload", run: procps::run },
+    NativeApplet { name: "tmux", run: pty_mux::run_tmux },
     NativeApplet { name: "toe", run: ncurses::run_toe_applet },
     NativeApplet { name: "top", run: procps::run },
     NativeApplet { name: "touch", run: touch::run },
@@ -791,6 +804,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "tr", run: tr::run },
     NativeApplet { name: "traceroute", run: inetutils::run_traceroute },
     NativeApplet { name: "trap", run: posix_shell::run_trap },
+    NativeApplet { name: "tree", run: text_extras::run_tree },
     NativeApplet { name: "true", run: true_false::run_true },
     NativeApplet { name: "truncate", run: truncate::run },
     NativeApplet { name: "tset", run: ncurses::run_tset_applet },
@@ -811,12 +825,14 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unexpand", run: unexpand::run },
     NativeApplet { name: "unget", run: posix_sccs_uucp::run_unget },
     NativeApplet { name: "uniq", run: uniq::run },
+    NativeApplet { name: "unix2dos", run: text_extras::run_unix2dos },
     NativeApplet { name: "unlink", run: unlink::run },
     NativeApplet { name: "unlz4", run: lz4_cmd::run_unlz4 },
     NativeApplet { name: "unlzma", run: xz_cmd::run_unlzma },
     NativeApplet { name: "unset", run: posix_shell::run_unset },
     NativeApplet { name: "unshare", run: unshare::run },
     NativeApplet { name: "unxz", run: xz_cmd::run_unxz },
+    NativeApplet { name: "unzip", run: zip_unzip::run_unzip },
     NativeApplet { name: "unzstd", run: zstd_cmd::run_unzstd },
     NativeApplet { name: "updatedb", run: findutils::run_updatedb_applet },
     NativeApplet { name: "uptime", run: uptime::run },
@@ -861,6 +877,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "x86_64", run: setarch::run },
     NativeApplet { name: "xargs", run: findutils::run_xargs_applet },
     NativeApplet { name: "xgettext", run: posix_dev_i18n::run_xgettext },
+    NativeApplet { name: "xxd", run: text_extras::run_xxd },
     NativeApplet { name: "xz", run: xz_cmd::run_xz },
     NativeApplet { name: "xzcat", run: xz_cmd::run_xzcat },
     NativeApplet { name: "xzcmp", run: xz_cmd::run_xzcmp },
@@ -880,6 +897,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "zfgrep", run: gzip_cmd::run_zfgrep },
     NativeApplet { name: "zforce", run: gzip_cmd::run_zforce },
     NativeApplet { name: "zgrep", run: gzip_cmd::run_zgrep },
+    NativeApplet { name: "zip", run: zip_unzip::run_zip },
     NativeApplet { name: "zless", run: gzip_cmd::run_zless },
     NativeApplet { name: "zmore", run: gzip_cmd::run_zmore },
     NativeApplet { name: "znew", run: gzip_cmd::run_znew },
@@ -942,7 +960,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 588);
+        assert_eq!(NATIVE_APPLETS.len(), 600);
     }
 
     #[test]

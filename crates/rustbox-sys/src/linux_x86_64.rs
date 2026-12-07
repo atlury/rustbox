@@ -9335,6 +9335,156 @@ impl Sys for LinuxX86_64Sys {
         let _ = unsafe { syscall1(SYS_CLOSE, file_fd as isize as usize) };
         Ok(())
     }
+
+    fn spawn_pty_session(
+        &mut self,
+        file: &[u8],
+        argv: &[&[u8]],
+        env_overrides: &[(&[u8], &[u8])],
+        rows: u16,
+        cols: u16,
+    ) -> Result<(i32, i32), i32> {
+        const TIOCSPTLCK: usize = 0x4004_5431;
+        const TIOCGPTN: usize = 0x8004_5430;
+        let master = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/dev/ptmx\0".as_ptr() as usize,
+                O_RDWR | O_NOCTTY | O_CLOEXEC,
+                0,
+            )
+        })? as i32;
+
+        let unlock: i32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCSPTLCK,
+                (&unlock as *const i32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err(e);
+        }
+
+        let mut pty_nr: u32 = 0;
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                master as isize as usize,
+                TIOCGPTN,
+                (&mut pty_nr as *mut u32) as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            return Err(e);
+        }
+
+        let slave_path = format!("/dev/pts/{pty_nr}\0");
+        let slave = match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                slave_path.as_ptr() as usize,
+                O_RDWR | O_NOCTTY,
+                0,
+            )
+        }) {
+            Ok(fd) => fd as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err(e);
+            }
+        };
+
+        let _ = self.tiocswinsz_fd(slave, rows.max(1), cols.max(1));
+        if let Ok(mut tio) = self.tcgetattr_fd(slave) {
+            tio.c_iflag = 0x0500; // ICRNL | IXON
+            tio.c_oflag = 0x0005; // OPOST | ONLCR
+            tio.c_cflag = 0x00bf; // CS8 | CREAD | HUPCL | B38400
+            tio.c_lflag = 0x8a3b; // ISIG | ICANON | ECHO | ECHOE | ECHOK | IEXTEN
+            tio.c_cc[0] = 0o003;
+            tio.c_cc[1] = 0o034;
+            tio.c_cc[2] = 0o177;
+            tio.c_cc[3] = 0o025;
+            tio.c_cc[4] = 0o004;
+            let _ = self.tcsetattr_fd(slave, false, &tio);
+        }
+
+        let pid = match cvt(unsafe { syscall0(SYS_FORK) }) {
+            Ok(p) => p as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+                let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+                return Err(e);
+            }
+        };
+
+        if pid == 0 {
+            let _ = unsafe { syscall0(SYS_SETSID) };
+            let _ = unsafe { syscall3(SYS_IOCTL, slave as isize as usize, TIOCSCTTY, 0) };
+            let _ = unsafe { syscall1(SYS_CLOSE, master as isize as usize) };
+            for target_fd in [0usize, 1, 2] {
+                if slave as usize != target_fd {
+                    let _ = unsafe { syscall2(SYS_DUP2, slave as isize as usize, target_fd) };
+                }
+            }
+            if slave > 2 {
+                let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+            }
+            for s in 1..=31 {
+                set_signal_disposition(s, 0);
+            }
+            let err = if env_overrides.is_empty() {
+                self.execvp(file, argv)
+            } else {
+                self.execvp_with_env(file, argv, env_overrides)
+            };
+            let code = if err == ENOENT { 127 } else { 126 };
+            unsafe { syscall1(SYS_EXIT_GROUP, code) };
+            loop {}
+        }
+
+        let _ = unsafe { syscall1(SYS_CLOSE, slave as isize as usize) };
+        let mfd = move_fd_above_stdio(master);
+        let _ = self.set_fd_nonblock(mfd, true);
+        Ok((mfd, pid))
+    }
+
+    fn daemonize_detach(&mut self) -> Result<(), i32> {
+        let _ = unsafe { syscall0(SYS_SETSID) };
+        let null_fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/dev/null\0".as_ptr() as usize,
+                O_RDWR,
+                0,
+            )
+        })? as i32;
+        for target in [0usize, 1, 2] {
+            if null_fd as usize != target {
+                let _ = unsafe { syscall2(SYS_DUP2, null_fd as isize as usize, target) };
+            }
+        }
+        if null_fd > 2 {
+            let _ = unsafe { syscall1(SYS_CLOSE, null_fd as isize as usize) };
+        }
+        Ok(())
+    }
+
+    fn set_fd_nonblock(&mut self, fd: i32, nonblock: bool) -> Result<(), i32> {
+        let flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_GETFL, 0) })? as i32;
+        let next = if nonblock {
+            flags | (O_NONBLOCK as i32)
+        } else {
+            flags & !(O_NONBLOCK as i32)
+        };
+        cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, next as isize as usize) })?;
+        Ok(())
+    }
 }
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
