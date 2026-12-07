@@ -68,7 +68,7 @@ docker volume create "$sync_vol" </dev/null >/dev/null
 
 # Pre-sync workspace sources and scripts into volume (preserve /work/target and seeded archives)
 sync_list=""
-for p in Cargo.toml Cargo.lock README.md AGENTS.md src crates scripts upstream specs evidence proofs/RustboxCore.lean proofs/RustboxCore proofs/CheckVectors.lean proofs/lakefile.lean proofs/lakefile.toml proofs/lean-toolchain work/tmp/candidate-elf; do
+for p in Cargo.toml Cargo.lock README.md AGENTS.md src crates tests scripts upstream specs evidence proofs/RustboxCore.lean proofs/RustboxCore proofs/CheckVectors.lean proofs/lakefile.lean proofs/lakefile.toml proofs/lean-toolchain work/tmp/candidate-elf; do
     if [ -e "$root/$p" ]; then
         sync_list="$sync_list $p"
     fi

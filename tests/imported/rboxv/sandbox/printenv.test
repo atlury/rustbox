@@ -1,0 +1,10 @@
+#!/bin/bash
+# printenv.test — Tests for the `printenv` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh printenv
+
+
+# Basic output (differential against /bin/printenv)
+testing "printenv" \
+  '"$UTIL"' \
+  "" "" ""

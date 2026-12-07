@@ -1,0 +1,53 @@
+#!/bin/bash
+# Separate fixtures for the GNU and rboxv invocations. 0BSD.
+install_fixture() {
+  local work result
+  work=$(mktemp -d) || return 99
+  (cd "$work" && "$@")
+  result=$?
+  rm -rf "$work"
+  return "$result"
+}
+
+testing "install usage" \
+  'install_fixture bash -c '\''"$1" 2>error; s=$?; test -s error; printf "status=%s diagnostic=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=1 diagnostic=0\n' '' ''
+testing "install help" \
+  'install_fixture bash -c '\''"$1" --help >out 2>error; s=$?; test -s out && test ! -s error; printf "status=%s information=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 information=0\n' '' ''
+testing "install copy and default mode" \
+  'install_fixture bash -c '\''printf PAYLOAD >src; "$1" src dst; s=$?; cmp src dst; printf "status=%s data=%s mode=%s\n" "$s" "$?" "$(stat -c %a dst)"'\'' -- "$UTIL"' \
+  'status=0 data=0 mode=755\n' '' ''
+testing "install symbolic mode" \
+  'install_fixture bash -c '\''printf PAYLOAD >src; "$1" -m u=rw,g=u src dst; printf "mode=%s\n" "$(stat -c %a dst)"'\'' -- "$UTIL"' \
+  'mode=660\n' '' ''
+testing "install invalid mode leaves destination" \
+  'install_fixture bash -c '\''printf SOURCE >src; printf OLD >dst; "$1" -m bad src dst 2>error; s=$?; printf "status=%s data=%s\n" "$s" "$(cat dst)"'\'' -- "$UTIL"' \
+  'status=1 data=OLD\n' '' ''
+testing "install no implicit parents" \
+  'install_fixture bash -c '\''printf SOURCE >src; "$1" src new/dst 2>error; s=$?; test ! -e new; printf "status=%s no_parent=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=1 no_parent=0\n' '' ''
+testing "install explicit parents" \
+  'install_fixture bash -c '\''printf SOURCE >src; umask 777; "$1" -D src new/dst; s=$?; printf "status=%s parent=%s file=%s\n" "$s" "$(stat -c %a new)" "$(stat -c %a new/dst)"'\'' -- "$UTIL"' \
+  'status=0 parent=755 file=755\n' '' ''
+testing "install new directory mode" \
+  'install_fixture bash -c '\''"$1" -d -m +x new/child; printf "parent=%s mode=%s\n" "$(stat -c %a new)" "$(stat -c %a new/child)"'\'' -- "$UTIL"' \
+  'parent=755 mode=111\n' '' ''
+testing "install existing directory symbolic mode" \
+  'install_fixture bash -c '\''mkdir dir; chmod 750 dir; "$1" -d -m g+w dir; printf "mode=%s\n" "$(stat -c %a dir)"'\'' -- "$UTIL"' \
+  'mode=770\n' '' ''
+testing "install compare repairs attributes" \
+  'install_fixture bash -c '\''printf SAME >src; cp src dst; chmod 600 dst; "$1" -C -m 755 src dst; printf "mode=%s\n" "$(stat -c %a dst)"'\'' -- "$UTIL"' \
+  'mode=755\n' '' ''
+testing "install compare retains matching inode" \
+  'install_fixture bash -c '\''printf SAME >src; cp src dst; chmod 755 dst; before=$(stat -c %i dst); "$1" -C src dst; test "$before" = "$(stat -c %i dst)"; printf "retained=%s\n" "$?"'\'' -- "$UTIL"' \
+  'retained=0\n' '' ''
+testing "install backup" \
+  'install_fixture bash -c '\''printf SOURCE >src; printf OLD >dst; "$1" -b src dst; printf "file=%s backup=%s\n" "$(cat dst)" "$(cat dst~)"'\'' -- "$UTIL"' \
+  'file=SOURCE backup=OLD\n' '' ''
+testing "install same entry protected" \
+  'install_fixture bash -c '\''printf SOURCE >src; "$1" src ./src 2>error; s=$?; printf "status=%s data=%s\n" "$s" "$(cat src)"'\'' -- "$UTIL"' \
+  'status=1 data=SOURCE\n' '' ''
+testing "install strip failure" \
+  'install_fixture bash -c '\''printf SOURCE >src; "$1" -s --strip-program=false src dst 2>error; s=$?; test ! -e dst; printf "status=%s removed=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=1 removed=0\n' '' ''

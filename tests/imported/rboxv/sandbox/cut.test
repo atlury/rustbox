@@ -1,0 +1,95 @@
+#!/bin/bash
+# cut.test — Tests for the `cut` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh cut
+# These fixtures exercise the selected C/POSIX profile explicitly.
+
+
+# ─── Basic field selection ─────────────────────────────────────────────────────
+
+# Single field
+testing "cut single field" \
+  'LC_ALL=C "$UTIL" -d: -f1' \
+  "a\n" "" "a:b:c\n"
+
+# Multiple fields in order
+testing "cut multiple fields in order" \
+  'LC_ALL=C "$UTIL" -d: -f1,2,3' \
+  "a:b:c\n" "" "a:b:c\n"
+
+# Middle field
+testing "cut middle field" \
+  'LC_ALL=C "$UTIL" -d: -f2' \
+  "b\n" "" "a:b:c\n"
+
+# ─── Out-of-order field selection (POSIX ordering) ─────────────────────────────
+# POSIX requires output fields follow input order, not the -f order.
+
+# Validation: out-of-order selection must emit field 1 then field 3
+testing "cut out-of-order fields" \
+  'LC_ALL=C "$UTIL" -d: -f3,1' \
+  "a:c\n" "" "a:b:c\n"
+
+# Reverse order of -f spec must still emit fields in INPUT order (POSIX)
+testing "cut reversed -f order preserves input order" \
+  'LC_ALL=C "$UTIL" -d: -f3,2,1' \
+  "a:b:c\n" "" "a:b:c\n"
+
+# Interleaved out-of-order selection
+testing "cut interleaved out-of-order" \
+  'LC_ALL=C "$UTIL" -d: -f4,1,3' \
+  "a:c:d\n" "" "a:b:c:d\n"
+
+# ─── Overlapping field ranges ──────────────────────────────────────────────────
+# POSIX: a field is selected if it falls in any range; duplicates ignored.
+
+# Validation: overlap between 1-3 and 2 collapses to 1,2,3
+testing "cut overlapping range" \
+  'LC_ALL=C "$UTIL" -d: -f1-3,2' \
+  "a:b:c\n" "" "a:b:c:d\n"
+
+# Fully contained sub-range
+testing "cut contained range" \
+  'LC_ALL=C "$UTIL" -d: -f1-5,2-3' \
+  "a:b:c:d:e\n" "" "a:b:c:d:e:f\n"
+
+# Two overlapping ranges
+testing "cut two overlapping ranges" \
+  'LC_ALL=C "$UTIL" -d: -f1-3,2-4' \
+  "a:b:c:d\n" "" "a:b:c:d:e\n"
+
+# Reordered list that overlaps a range (order of -f must not affect output)
+testing "cut reordered overlapping ranges" \
+  'LC_ALL=C "$UTIL" -d: -f3-4,1-2' \
+  "a:b:c:d\n" "" "a:b:c:d:e\n"
+
+# ─── Open-ended ranges ─────────────────────────────────────────────────────────
+
+# Trailing open range
+testing "cut trailing open range" \
+  'LC_ALL=C "$UTIL" -d: -f2-' \
+  "b:c:d\n" "" "a:b:c:d\n"
+
+# Leading open range
+testing "cut leading open range" \
+  'LC_ALL=C "$UTIL" -d: -f-2' \
+  "a:b\n" "" "a:b:c:d\n"
+
+# ─── Character selection parity (no reordering expected) ───────────────────────
+
+# Single char range
+testing "cut char range" \
+  'LC_ALL=C "$UTIL" -c1-3' \
+  "abc\n" "" "abcdef\n"
+
+# Out-of-order char list (chars follow position order)
+testing "cut out-of-order chars" \
+  'LC_ALL=C "$UTIL" -c3,1' \
+  "ac\n" "" "abcdef\n"
+
+# ─── No delimiter present ──────────────────────────────────────────────────────
+
+# Line without delimiter is printed whole when no field matches
+testing "cut no delimiter line" \
+  'LC_ALL=C "$UTIL" -d: -f1' \
+  "abc\n" "" "abc\n"

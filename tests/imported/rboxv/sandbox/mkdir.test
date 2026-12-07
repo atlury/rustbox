@@ -1,0 +1,54 @@
+#!/bin/bash
+# Directory cases get separate fixtures for the GNU and rboxv invocations. 0BSD.
+# The harness otherwise runs both commands in the same working directory.
+mkdir_fixture() {
+  local work result
+  work=$(mktemp -d) || return 99
+  (cd "$work" && "$@")
+  result=$?
+  rm -rf "$work"
+  return "$result"
+}
+
+testing "mkdir basic" \
+  'mkdir_fixture bash -c '\''"$1" mydir; s=$?; test -d mydir; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir multiple" \
+  'mkdir_fixture bash -c '\''"$1" d1 d2 d3; s=$?; test -d d1 && test -d d2 && test -d d3; printf "status=%s directories=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directories=0\n' '' ''
+testing "mkdir parents" \
+  'mkdir_fixture bash -c '\''"$1" -p a/b/c/d; s=$?; test -d a/b/c/d; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir existing with parents unchanged" \
+  'mkdir_fixture bash -c '\''mkdir -m700 existing; "$1" -pm755 existing; s=$?; printf "status=%s mode=%s\n" "$s" "$(stat -c %a existing)"'\'' -- "$UTIL"' \
+  'status=0 mode=700\n' '' ''
+testing "mkdir existing without parents" \
+  'mkdir_fixture bash -c '\''mkdir existing; "$1" existing 2>error; s=$?; test -s error; printf "status=%s diagnostic=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=1 diagnostic=0\n' '' ''
+testing "mkdir trailing slash" \
+  'mkdir_fixture bash -c '\''"$1" trailing/; s=$?; test -d trailing; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir missing parent without parents" \
+  'mkdir_fixture bash -c '\''"$1" missing/child 2>error; s=$?; test -s error; e=$?; test ! -e missing; printf "status=%s diagnostic=%s no_parent=%s\n" "$s" "$e" "$?"'\'' -- "$UTIL"' \
+  'status=1 diagnostic=0 no_parent=0\n' '' ''
+testing "mkdir help" \
+  'mkdir_fixture bash -c '\''"$1" --help >output 2>error; s=$?; test -s output && test ! -s error; printf "status=%s information=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 information=0\n' '' ''
+testing "mkdir spaces" \
+  'mkdir_fixture bash -c '\''"$1" "my dir"; s=$?; test -d "my dir"; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir deep parents" \
+  'mkdir_fixture bash -c '\''"$1" -p very/deep/nested/path/structure; s=$?; test -d very/deep/nested/path/structure; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir parent separators and dots" \
+  'mkdir_fixture bash -c '\''"$1" -p foo///bar/./baz/; s=$?; test -d foo/bar/baz; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir parent already exists" \
+  'mkdir_fixture bash -c '\''mkdir parent; "$1" -p parent/child; s=$?; test -d parent/child; printf "status=%s directory=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=0 directory=0\n' '' ''
+testing "mkdir invalid option creates nothing" \
+  'mkdir_fixture bash -c '\''"$1" a --bad 2>error; s=$?; test ! -e a; printf "status=%s no_effect=%s\n" "$s" "$?"'\'' -- "$UTIL"' \
+  'status=1 no_effect=0\n' '' ''
+testing "mkdir final mode differs from parent mode" \
+  'mkdir_fixture bash -c '\''umask 077; "$1" -pm755 a/b; s=$?; printf "status=%s parent=%s final=%s\n" "$s" "$(stat -c %a a)" "$(stat -c %a a/b)"'\'' -- "$UTIL"' \
+  'status=0 parent=700 final=755\n' '' ''

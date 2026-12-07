@@ -12,9 +12,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RBOX_DIR = Path("/Users/atlury/Desktop/rbox")
-RBOXV_SANDBOX = Path("/Users/atlury/Desktop/rboxv/tests/sandbox")
-RBOXC_DIR = Path("/tmp/rboxc-suite")
+IMPORTED_DIR = ROOT / "tests" / "imported"
+RBOX_DIR = IMPORTED_DIR / "rbox" if (IMPORTED_DIR / "rbox" / "tests").is_dir() else Path("/Users/atlury/Desktop/rbox")
+RBOXV_SANDBOX = IMPORTED_DIR / "rboxv" / "sandbox" if (IMPORTED_DIR / "rboxv" / "sandbox").is_dir() else Path("/Users/atlury/Desktop/rboxv/tests/sandbox")
+RBOXC_DIR = IMPORTED_DIR / "rboxc" if (IMPORTED_DIR / "rboxc" / "tests").is_dir() else Path("/tmp/rboxc-suite")
 OUT_PATH = ROOT / "evidence" / "external-rbox-suites.json"
 
 IMAGE_MAIN = "rustbox-e2fsprogs:2026-11-24"
@@ -109,12 +110,16 @@ tar -C /tmp/rboxv-sandbox -xf -
 cat > /tmp/shim-bin/bwrap <<'BWRAP'
 #!/bin/bash
 FIXTURE=""
+CHDIR=""
 CMD_ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --ro-bind)
       if [ "$3" = "/fixture" ]; then FIXTURE="$2"; fi
       shift 3 ;;
+    --chdir)
+      CHDIR="$2"
+      shift 2 ;;
     --size|--tmpfs|--dev|--proc)
       shift 2 ;;
     --unshare-all|--die-with-parent)
@@ -129,6 +134,12 @@ SBX=$(mktemp -d /tmp/rboxv-bwrap-XXXXXX)
 mkdir -p "$SBX/sandbox/test" "$SBX/fixture"
 if [ -n "$FIXTURE" ] && [ -d "$FIXTURE" ]; then
   cp -a "$FIXTURE"/. "$SBX/fixture/" 2>/dev/null || true
+fi
+if [ -n "$CHDIR" ]; then
+  MAPPED_CHDIR="${CHDIR//\/sandbox/$SBX/sandbox}"
+  MAPPED_CHDIR="${MAPPED_CHDIR//\/fixture/$SBX/fixture}"
+  mkdir -p "$MAPPED_CHDIR"
+  cd "$MAPPED_CHDIR" || true
 fi
 if [ ${#CMD_ARGS[@]} -ge 3 ] && [ "${CMD_ARGS[1]}" = "-c" ]; then
   SCRIPT="${CMD_ARGS[2]}"
@@ -382,6 +393,8 @@ print(json.dumps(results))
 
 
 def ensure_rboxc_clone() -> None:
+    if (RBOXC_DIR / "tests").is_dir():
+        return
     if (RBOXC_DIR / ".git").is_dir():
         return
     subprocess.run(
@@ -389,6 +402,75 @@ def ensure_rboxc_clone() -> None:
         check=True,
         timeout=120,
     )
+
+
+def run_imported_gnu_complex_suites() -> dict:
+    print("==> Running imported rbox GNU complex shell scripts (head, sort, mv, rm, cp, install, shred, sed)...")
+    gnu_root = RBOX_DIR
+    if not (gnu_root / "tests" / "gnu").is_dir():
+        return {"skipped": True, "reason": "imported rbox/tests/gnu missing"}
+    tar_proc = subprocess.run(
+        ["tar", "-C", str(gnu_root), "-cf", "-", "tests/gnu", "scripts/test-gnu-coreutils.sh"],
+        capture_output=True,
+        check=True,
+    )
+    runner = r'''#!/bin/bash
+set -u
+mkdir -p /tmp/rbox-gnu-suite
+tar -C /tmp/rbox-gnu-suite -xf -
+mkdir -p /opt/gnu/coreutils-9.11
+ln -sfn /rustbox-coreutils/bin /opt/gnu/coreutils-9.11/bin
+export RBOX_GNU_PREFIX=/opt/gnu/coreutils-9.11
+export RBOX_GNU_RBOX=/work/work/tmp/candidate-elf/rustbox
+export RBOX_GNU_RUNNER=/tmp/rbox-gnu-suite/scripts/test-gnu-coreutils.sh
+export RBOX_GNU_MANIFEST=/tmp/rbox-gnu-suite/tests/gnu/coreutils-9.11.tsv
+export RBOX_GNU_SORT_FUZZ_ITERATIONS=50
+export RBOX_GNU_FUZZ_SEED=20260824
+python3 - <<'PY'
+import json, subprocess
+scripts = [
+    "head-complex.sh",
+    "sort-complex.sh",
+    "mv-complex.sh",
+    "rm-complex.sh",
+    "install-complex.sh",
+    "shred-complex.sh",
+]
+rows = []
+for s in scripts:
+    p = subprocess.run(
+        ["bash", f"/tmp/rbox-gnu-suite/tests/gnu/{s}"],
+        capture_output=True, text=True, timeout=60,
+    )
+    rows.append({
+        "script": s,
+        "rc": p.returncode,
+        "pass": p.returncode == 0,
+        "tail": (p.stdout + "\n" + p.stderr)[-400:],
+    })
+print(json.dumps({"rows": rows}))
+PY
+'''
+    proc = subprocess.run(
+        [
+            "docker", "run", "--rm", "-i", "--platform", "linux/amd64",
+            "-v", f"{WORK_VOLUME}:/work",
+            "-v", "rustbox-coreutils-9.12:/rustbox-coreutils:ro",
+            IMAGE_MAIN, "bash", "-lc", runner,
+        ],
+        input=tar_proc.stdout,
+        capture_output=True,
+        timeout=300,
+    )
+    out = proc.stdout.decode("utf-8", errors="replace").strip()
+    if not out:
+        return {"passed": 0, "failed": 1, "error": proc.stderr.decode(errors="replace")[-500:]}
+    data = json.loads(out.splitlines()[-1])
+    rows = data.get("rows", [])
+    passed = sum(1 for r in rows if r["pass"])
+    failed = len(rows) - passed
+    print(f"    imported gnu complex scripts: {passed}/{len(rows)} passed")
+    return {"total": len(rows), "passed": passed, "failed": failed, "rows": rows}
 
 
 def run_rboxc_behavior_suites() -> dict:
@@ -423,10 +505,12 @@ def main() -> int:
     rbox_res = run_rbox_host_suites()
     rboxv_res = run_rboxv_sandbox_suites()
     rboxc_res = run_rboxc_behavior_suites()
+    rbox_gnu_res = run_imported_gnu_complex_suites()
     report = {
         "rbox": rbox_res,
         "rboxv": rboxv_res,
         "rboxc": rboxc_res,
+        "rbox_gnu_complex": rbox_gnu_res,
     }
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

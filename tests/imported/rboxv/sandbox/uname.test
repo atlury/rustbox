@@ -1,0 +1,10 @@
+#!/bin/bash
+# uname.test — Tests for the `uname` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh uname
+
+
+# Basic output (differential against /bin/uname)
+testing "uname" \
+  '"$UTIL"' \
+  "" "" ""

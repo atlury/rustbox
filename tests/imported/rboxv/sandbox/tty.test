@@ -1,0 +1,10 @@
+#!/bin/bash
+# tty.test — Tests for the `tty` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh tty
+
+
+# Basic output (differential against /bin/tty)
+testing "tty" \
+  '"$UTIL"' \
+  "" "" ""

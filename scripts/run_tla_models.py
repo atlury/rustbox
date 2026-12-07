@@ -86,7 +86,6 @@ def main() -> int:
             ]
             proc = subprocess.run(cmd, cwd=TLA_DIR, capture_output=True, text=True, timeout=60)
             out = proc.stdout + "\n" + proc.stderr
-            passed = proc.returncode == 0 and "No error has been found." in out
             gen_m = re.search(r"(\d+)\s+states generated,\s+(\d+)\s+distinct states found", out)
             generated = int(gen_m.group(1)) if gen_m else 0
             distinct = int(gen_m.group(2)) if gen_m else 0
@@ -94,7 +93,38 @@ def main() -> int:
                 (ln.strip() for ln in out.splitlines() if ln.startswith("Error:")),
                 None,
             )
-            ok = passed == expect_pass
+            infra_markers = (
+                "JavaException",
+                "SocketException",
+                "Operation not permitted",
+                "Permission denied",
+                "Could not find or load main class",
+                "Failed to launch",
+            )
+            has_infra_err = (generated == 0) or any(m in out for m in infra_markers)
+            has_violation = any(
+                tok in out
+                for tok in (
+                    "Invariant ",
+                    " is violated",
+                    "Temporal properties were violated",
+                    "Deadlock reached",
+                )
+            )
+            passed = (not has_infra_err) and (proc.returncode == 0) and ("No error has been found." in out)
+            caught_expected_bug = (not has_infra_err) and (proc.returncode != 0) and has_violation
+            if has_infra_err:
+                ok = False
+                verdict = "INFRA_ERROR"
+                kind = f"INFRA_ERROR ({err_line or f'rc={proc.returncode}, generated={generated}'})"
+            elif expect_pass:
+                ok = passed
+                verdict = "PASS" if ok else "MISMATCH"
+                kind = "CLEAN" if passed else f"UNEXPECTED_FAIL ({err_line or f'rc={proc.returncode}'})"
+            else:
+                ok = caught_expected_bug
+                verdict = "CAUGHT" if ok else "MISSED"
+                kind = f"CAUGHT ({err_line or f'rc={proc.returncode}'})" if ok else f"NO_PROPERTY_VIOLATION ({err_line or f'rc={proc.returncode}'})"
             if not ok:
                 all_ok = False
             row = {
@@ -102,6 +132,9 @@ def main() -> int:
                 "config": cfg_name,
                 "expect_pass": expect_pass,
                 "tlc_passed": passed,
+                "caught_violation": caught_expected_bug,
+                "infra_error": has_infra_err,
+                "verdict": verdict,
                 "matched_expectation": ok,
                 "states_generated": generated,
                 "distinct_states": distinct,
@@ -109,14 +142,16 @@ def main() -> int:
             }
             results.append(row)
             status = "OK" if ok else "MISMATCH"
-            kind = "CLEAN" if passed else f"CAUGHT ({err_line or f'rc={proc.returncode}'})"
             print(f"[{status}] {cfg_name:32s} -> {kind} (distinct={distinct}, generated={generated})")
 
     report = {
         "tlc_total_runs": len(results),
         "all_matched_expectation": all_ok,
         "fixed_models_clean": sum(1 for r in results if r["expect_pass"] and r["tlc_passed"]),
-        "buggy_models_reproduced": sum(1 for r in results if not r["expect_pass"] and not r["tlc_passed"]),
+        "buggy_models_reproduced": sum(
+            1 for r in results if (not r["expect_pass"]) and r["caught_violation"]
+        ),
+        "infra_errors": sum(1 for r in results if r["infra_error"]),
         "models": results,
     }
     EVIDENCE_OUT.parent.mkdir(parents=True, exist_ok=True)

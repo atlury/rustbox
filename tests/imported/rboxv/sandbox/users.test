@@ -1,0 +1,10 @@
+#!/bin/bash
+# users.test — Tests for the `users` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh users
+
+
+# Basic output (differential against /bin/users)
+testing "users" \
+  '"$UTIL"' \
+  "" "" ""

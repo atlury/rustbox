@@ -1,0 +1,116 @@
+# Historical structural attestations for GNU Coreutils 9.11 ports.
+#
+# command<TAB>rust-source<TAB>pinned-source<TAB>source-revision<TAB>evidence
+#
+# These rows retain their original evidence filenames and historical claims.
+# Current acceptance criteria and renewed audit status live in the root README.md.
+# Historical attestations do not certify completion under the current goal.
+arch	src/applets/system/uname.rs	src/uname.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+basename	src/applets/file/basename.rs	src/basename.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+coreutils	src/applets/misc/coreutils.rs	src/coreutils.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+dirname	src/applets/file/dirname.rs	src/dirname.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+echo	src/applets/text/echo.rs	src/echo.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+false	src/applets/misc/boolean.rs	src/false.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+groups	src/applets/system/groups.rs	src/groups.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+hostid	src/applets/system/hostid.rs	src/hostid.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+hostname	src/applets/system/hostname.rs	src/hostname.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+kill	src/applets/process/kill.rs	src/kill.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+link	src/applets/file/link_cmd.rs	src/link.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+logname	src/applets/system/logname.rs	src/logname.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+mkdir	src/applets/file/mkdir.rs	src/mkdir.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+mkfifo	src/applets/file/mkfifo.rs	src/mkfifo.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+mknod	src/applets/file/mknod.rs	src/mknod.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+mktemp	src/applets/file/mktemp.rs	src/mktemp.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+nice	src/applets/process/nice.rs	src/nice.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+nohup	src/applets/process/nohup.rs	src/nohup.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+nproc	src/applets/system/nproc.rs	src/nproc.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+pathchk	src/applets/file/pathchk.rs	src/pathchk.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+printenv	src/applets/system/printenv.rs	src/printenv.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+pwd	src/applets/file/pwd.rs	src/pwd.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+readlink	src/applets/file/readlink.rs	src/readlink.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+realpath	src/applets/file/realpath.rs	src/realpath.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+rm	src/applets/file/rm.rs	src/rm.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+rmdir	src/applets/file/rmdir.rs	src/rmdir.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+runcon	src/applets/system/selinux.rs	src/runcon.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sleep	src/applets/system/sleep.rs	src/sleep.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+stdbuf	src/applets/process/stdbuf.rs	src/stdbuf.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sum	src/applets/misc/sum.rs	src/sum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sync	src/applets/file/sync_cmd.rs	src/sync.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tee	src/applets/text/tee.rs	src/tee.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+true	src/applets/misc/boolean.rs	src/true.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+truncate	src/applets/file/truncate.rs	src/truncate.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tty	src/applets/system/tty.rs	src/tty.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+uname	src/applets/system/uname.rs	src/uname.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+unlink	src/applets/file/unlink.rs	src/unlink.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+uptime	src/applets/system/uptime.rs	src/uptime.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+users	src/applets/system/users.rs	src/users.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+whoami	src/applets/system/whoami.rs	src/whoami.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+yes	src/applets/text/yes.rs	src/yes.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+base32	src/applets/misc/base64.rs	src/basenc.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+base64	src/applets/misc/base64.rs	src/basenc.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+basenc	src/applets/misc/base64.rs	src/basenc.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+cat	src/applets/file/cat.rs	src/cat.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+chcon	src/applets/system/selinux.rs	src/chcon.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+chgrp	src/applets/file/chgrp.rs	src/chown.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+chmod	src/applets/file/chmod.rs	src/chmod.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+chown	src/applets/file/chown.rs	src/chown.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+chroot	src/applets/system/chroot.rs	src/chroot.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+comm	src/applets/text/comm.rs	src/comm.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+cp	src/applets/file/cp.rs	src/cp.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+csplit	src/applets/text/csplit.rs	src/csplit.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+cut	src/applets/text/cut.rs	src/cut.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+date	src/applets/system/date.rs	src/date.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+dircolors	src/applets/misc/dircolors.rs	src/dircolors.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+du	src/applets/system/du.rs	src/du.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+env	src/applets/system/env.rs	src/env.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+expand	src/applets/text/expand.rs	src/expand.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+expr	src/applets/misc/expr.rs	src/expr.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+fmt	src/applets/text/fmt.rs	src/fmt.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+fold	src/applets/text/fold.rs	src/fold.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+head	src/applets/text/head.rs	src/head.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+id	src/applets/system/id.rs	src/id.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+install	src/applets/file/install.rs	src/install.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+join	src/applets/text/join.rs	src/join.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+ln	src/applets/file/ln.rs	src/ln.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+mv	src/applets/file/mv.rs	src/mv.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+nl	src/applets/text/nl.rs	src/nl.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+numfmt	src/applets/misc/numfmt.rs	src/numfmt.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+paste	src/applets/text/paste.rs	src/paste.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+pinky	src/applets/misc/pinky.rs	src/pinky.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+printf	src/applets/text/printf.rs	src/printf.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+seq	src/applets/text/seq.rs	src/seq.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+shred	src/applets/file/shred.rs	src/shred.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+shuf	src/applets/system/shuf.rs	src/shuf.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tac	src/applets/text/tac.rs	src/tac.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+test	src/applets/misc/test.rs	src/test.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+[	src/applets/misc/test.rs	src/test.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+timeout	src/applets/process/timeout.rs	src/timeout.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+touch	src/applets/file/touch.rs	src/touch.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tsort	src/applets/misc/tsort.rs	src/tsort.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+unexpand	src/applets/text/unexpand.rs	src/unexpand.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+uniq	src/applets/text/uniq.rs	src/uniq.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+wc	src/applets/text/wc.rs	src/wc.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+who	src/applets/system/who.rs	src/who.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+b2sum	src/applets/misc/b2sum.rs	src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+cksum	src/applets/misc/cksum.rs	src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+dd	src/applets/file/dd.rs	src/dd.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+df	src/applets/system/df.rs	src/df.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+dir	src/applets/file/ls.rs	src/ls.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+factor	src/applets/misc/factor.rs	src/factor.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+ls	src/applets/file/ls.rs	src/ls.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+md5sum	src/applets/misc/cksum.rs	src/coreutils-md5sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+od	src/applets/misc/hexdump.rs	src/od.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+pr	src/applets/text/pr.rs	src/pr.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+ptx	src/applets/text/ptx.rs	src/ptx.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sha1sum	src/applets/misc/cksum.rs	src/coreutils-sha1sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sha224sum	src/applets/misc/cksum.rs	src/coreutils-sha224sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sha256sum	src/applets/misc/cksum.rs	src/coreutils-sha256sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sha384sum	src/applets/misc/cksum.rs	src/coreutils-sha384sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sha512sum	src/applets/misc/cksum.rs	src/coreutils-sha512sum.c + src/cksum.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+sort	src/applets/text/sort.rs	src/sort.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+split	src/applets/file/split.rs	src/split.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+stat	src/applets/file/stat.rs	src/stat.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+stty	src/applets/misc/stty.rs	src/stty.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tail	src/applets/text/tail.rs	src/tail.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+tr	src/applets/text/tr.rs	src/tr.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate
+vdir	src/applets/file/ls.rs	src/ls.c	coreutils-9.11	GNU-STRUCTURAL-PORTS.md checkpoint review; 2026-08-27 eight-target global production gate

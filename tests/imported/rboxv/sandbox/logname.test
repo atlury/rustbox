@@ -1,0 +1,10 @@
+#!/bin/bash
+# logname.test — Tests for the `logname` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh logname
+
+
+# Basic logname output (differential against /bin/logname)
+testing "logname" \
+  '"$UTIL"' \
+  "" "" ""

@@ -1,0 +1,116 @@
+# GNU Coreutils 9.11 compatibility scope for Rbox.
+#
+# tier<TAB>command<TAB>oracle-program<TAB>upstream-source
+#
+# The tier is implementation order, not a claim of completion.  Every row is
+# required.  `[` is the installed spelling of `test`; aliases name their
+# shared upstream implementation.  Heavy shared engines are deliberately last.
+small	arch	arch	src/uname.c
+small	basename	basename	src/basename.c
+small	coreutils	coreutils	src/coreutils.c
+small	dirname	dirname	src/dirname.c
+small	echo	echo	src/echo.c
+small	false	false	src/false.c
+small	groups	groups	src/groups.c
+small	hostid	hostid	src/hostid.c
+small	hostname	hostname	src/hostname.c
+small	kill	kill	src/kill.c
+small	link	link	src/link.c
+small	logname	logname	src/logname.c
+small	mkdir	mkdir	src/mkdir.c
+small	mkfifo	mkfifo	src/mkfifo.c
+small	mknod	mknod	src/mknod.c
+small	mktemp	mktemp	src/mktemp.c
+small	nice	nice	src/nice.c
+small	nohup	nohup	src/nohup.c
+small	nproc	nproc	src/nproc.c
+small	pathchk	pathchk	src/pathchk.c
+small	printenv	printenv	src/printenv.c
+small	pwd	pwd	src/pwd.c
+small	readlink	readlink	src/readlink.c
+small	realpath	realpath	src/realpath.c
+small	rm	rm	src/rm.c
+small	rmdir	rmdir	src/rmdir.c
+small	runcon	runcon	src/runcon.c
+small	sleep	sleep	src/sleep.c
+small	stdbuf	stdbuf	src/stdbuf.c
+small	sum	sum	src/sum.c
+small	sync	sync	src/sync.c
+small	tee	tee	src/tee.c
+small	true	true	src/true.c
+small	truncate	truncate	src/truncate.c
+small	tty	tty	src/tty.c
+small	uname	uname	src/uname.c
+small	unlink	unlink	src/unlink.c
+small	uptime	uptime	src/uptime.c
+small	users	users	src/users.c
+small	whoami	whoami	src/whoami.c
+small	yes	yes	src/yes.c
+medium	base32	base32	src/basenc.c
+medium	base64	base64	src/basenc.c
+medium	basenc	basenc	src/basenc.c
+medium	cat	cat	src/cat.c
+medium	chcon	chcon	src/chcon.c
+medium	chgrp	chgrp	src/chown.c
+medium	chmod	chmod	src/chmod.c
+medium	chown	chown	src/chown.c
+medium	chroot	chroot	src/chroot.c
+medium	comm	comm	src/comm.c
+medium	cp	cp	src/cp.c
+medium	csplit	csplit	src/csplit.c
+medium	cut	cut	src/cut.c
+medium	date	date	src/date.c
+medium	dircolors	dircolors	src/dircolors.c
+medium	du	du	src/du.c
+medium	env	env	src/env.c
+medium	expand	expand	src/expand.c
+medium	expr	expr	src/expr.c
+medium	fmt	fmt	src/fmt.c
+medium	fold	fold	src/fold.c
+medium	head	head	src/head.c
+medium	id	id	src/id.c
+medium	install	install	src/install.c
+medium	join	join	src/join.c
+medium	ln	ln	src/ln.c
+medium	mv	mv	src/mv.c
+medium	nl	nl	src/nl.c
+medium	numfmt	numfmt	src/numfmt.c
+medium	paste	paste	src/paste.c
+medium	pinky	pinky	src/pinky.c
+medium	printf	printf	src/printf.c
+medium	seq	seq	src/seq.c
+medium	shred	shred	src/shred.c
+medium	shuf	shuf	src/shuf.c
+medium	tac	tac	src/tac.c
+medium	test	test	src/test.c
+medium	[	[	src/test.c
+medium	timeout	timeout	src/timeout.c
+medium	touch	touch	src/touch.c
+medium	tsort	tsort	src/tsort.c
+medium	unexpand	unexpand	src/unexpand.c
+medium	uniq	uniq	src/uniq.c
+medium	wc	wc	src/wc.c
+medium	who	who	src/who.c
+fat	b2sum	b2sum	src/cksum.c
+fat	cksum	cksum	src/cksum.c
+fat	dd	dd	src/dd.c
+fat	df	df	src/df.c
+fat	dir	dir	src/ls.c
+fat	factor	factor	src/factor.c
+fat	ls	ls	src/ls.c
+fat	md5sum	md5sum	src/coreutils-md5sum.c + src/cksum.c
+fat	od	od	src/od.c
+fat	pr	pr	src/pr.c
+fat	ptx	ptx	src/ptx.c
+fat	sha1sum	sha1sum	src/coreutils-sha1sum.c + src/cksum.c
+fat	sha224sum	sha224sum	src/coreutils-sha224sum.c + src/cksum.c
+fat	sha256sum	sha256sum	src/coreutils-sha256sum.c + src/cksum.c
+fat	sha384sum	sha384sum	src/coreutils-sha384sum.c + src/cksum.c
+fat	sha512sum	sha512sum	src/coreutils-sha512sum.c + src/cksum.c
+fat	sort	sort	src/sort.c
+fat	split	split	src/split.c
+fat	stat	stat	src/stat.c
+fat	stty	stty	src/stty.c
+fat	tail	tail	src/tail.c
+fat	tr	tr	src/tr.c
+fat	vdir	vdir	src/ls.c

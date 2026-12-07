@@ -1,0 +1,10 @@
+#!/bin/bash
+# who.test — Tests for the `who` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh who
+
+
+# Basic who (differential against /bin/who)
+testing "who" \
+  '"$UTIL"' \
+  "" "" ""

@@ -1,0 +1,93 @@
+#!/bin/bash
+# GNU comparison cases use a fresh fixture for each implementation. 0BSD.
+ln_fixture() {
+  local work result
+  work=$(mktemp -d) || return 99
+  (cd "$work" && "$@")
+  result=$?
+  rm -rf "$work"
+  return "$result"
+}
+
+testing 'ln hard link' \
+  'ln_fixture bash -c '"'"'printf data >a; "$1" a b; s=$?; test a -ef b; printf "status=%s identity=%s data=%s\n" "$s" "$?" "$(cat b)"'"'"' -- "$UTIL"' \
+  'status=0 identity=0 data=data
+' '' ''
+testing 'ln symbolic link' \
+  'ln_fixture bash -c '"'"'printf data >a; "$1" -s a b; s=$?; printf "status=%s target=%s\n" "$s" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 target=a
+' '' ''
+testing 'ln dangling symbolic link' \
+  'ln_fixture bash -c '"'"'"$1" -s missing b; s=$?; test -L b && test ! -e b; printf "status=%s dangling=%s target=%s\n" "$s" "$?" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 dangling=0 target=missing
+' '' ''
+testing 'ln multiple links' \
+  'ln_fixture bash -c '"'"'printf data >a; "$1" a b; s=$?; "$1" a c; t=$?; test a -ef b && test a -ef c; printf "status=%s,%s identity=%s count=%s\n" "$s" "$t" "$?" "$(stat -c %h a)"'"'"' -- "$UTIL"' \
+  'status=0,0 identity=0 count=3
+' '' ''
+testing 'ln symbolic directory' \
+  'ln_fixture bash -c '"'"'mkdir dir; "$1" -s dir b; s=$?; test -d b && test -L b; printf "status=%s directory=%s target=%s\n" "$s" "$?" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 directory=0 target=dir
+' '' ''
+testing 'ln force replacement' \
+  'ln_fixture bash -c '"'"'printf data >a; printf old >b; "$1" -f a b; s=$?; test a -ef b; printf "status=%s identity=%s data=%s\n" "$s" "$?" "$(cat b)"'"'"' -- "$UTIL"' \
+  'status=0 identity=0 data=data
+' '' ''
+testing 'ln replace symbolic target' \
+  'ln_fixture bash -c '"'"'ln -s missing b; "$1" -sf target2 b; s=$?; printf "status=%s target=%s\n" "$s" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 target=target2
+' '' ''
+testing 'ln source in subdirectory' \
+  'ln_fixture bash -c '"'"'mkdir sub; printf data >sub/a; "$1" sub/a b; s=$?; test sub/a -ef b; printf "status=%s identity=%s data=%s\n" "$s" "$?" "$(cat b)"'"'"' -- "$UTIL"' \
+  'status=0 identity=0 data=data
+' '' ''
+testing 'ln verbose' \
+  'ln_fixture bash -c '"'"'printf data >a; "$1" -v a b >output 2>error; s=$?; test ! -s error; printf "status=%s stderr_empty=%s\n" "$s" "$?"; cat output; test a -ef b; printf "identity=%s\n" "$?"'"'"' -- "$UTIL"' \
+  'status=0 stderr_empty=0
+'"'"'b'"'"' => '"'"'a'"'"'
+identity=0
+' '' ''
+testing 'ln help' \
+  'ln_fixture bash -c '"'"'"$1" --help >output 2>error; s=$?; test -s output && test ! -s error; printf "status=%s information=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  'status=0 information=0
+' '' ''
+testing 'ln missing operands' \
+  'ln_fixture bash -c '"'"'"$1" >output 2>error; s=$?; test -s error && test ! -s output; printf "status=%s diagnostic=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  'status=1 diagnostic=0
+' '' ''
+testing 'ln self preserved' \
+  'ln_fixture bash -c '"'"'printf data >a; "$1" -f a a >output 2>error; s=$?; test -s error && test ! -s output; printf "status=%s diagnostic=%s data=%s count=%s\n" "$s" "$?" "$(cat a)" "$(stat -c %h a)"'"'"' -- "$UTIL"' \
+  'status=1 diagnostic=0 data=data count=1
+' '' ''
+testing 'ln explicit target directory' \
+  'ln_fixture bash -c '"'"'mkdir dir; printf a >a; printf b >b; "$1" -t dir a b; s=$?; test a -ef dir/a && test b -ef dir/b; printf "status=%s identity=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  'status=0 identity=0
+' '' ''
+testing 'ln no dereference directory symlink' \
+  'ln_fixture bash -c '"'"'mkdir dir; ln -s dir b; "$1" -sfn missing b; s=$?; test ! -e dir/missing; printf "status=%s untouched=%s target=%s\n" "$s" "$?" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 untouched=0 target=missing
+' '' ''
+testing 'ln simple backup' \
+  'ln_fixture bash -c '"'"'printf data >a; printf old >b; "$1" -b a b; s=$?; test a -ef b; printf "status=%s identity=%s backup=%s\n" "$s" "$?" "$(cat b~)"'"'"' -- "$UTIL"' \
+  'status=0 identity=0 backup=old
+' '' ''
+testing 'ln numbered backup' \
+  'ln_fixture bash -c '"'"'printf data >a; printf old >b; printf previous >b.~1~; "$1" --backup=numbered a b; s=$?; test a -ef b; printf "status=%s identity=%s previous=%s backup=%s\n" "$s" "$?" "$(cat b.~1~)" "$(cat b.~2~)"'"'"' -- "$UTIL"' \
+  'status=0 identity=0 previous=previous backup=old
+' '' ''
+testing 'ln logical source' \
+  'ln_fixture bash -c '"'"'printf data >a; ln -s a sym; "$1" -L sym b; s=$?; test a -ef b && test ! -L b; printf "status=%s regular_identity=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  'status=0 regular_identity=0
+' '' ''
+testing 'ln physical source' \
+  'ln_fixture bash -c '"'"'printf data >a; ln -s a sym; "$1" -P sym b; s=$?; test -L b && test "$(stat -c %i sym)" = "$(stat -c %i b)"; printf "status=%s symlink_identity=%s target=%s\n" "$s" "$?" "$(readlink b)"'"'"' -- "$UTIL"' \
+  'status=0 symlink_identity=0 target=a
+' '' ''
+testing 'ln relative symbolic target' \
+  'ln_fixture bash -c '"'"'mkdir dir; printf data >a; "$1" -sr a dir/b; s=$?; printf "status=%s target=%s data=%s\n" "$s" "$(readlink dir/b)" "$(cat dir/b)"'"'"' -- "$UTIL"' \
+  'status=0 target=../a data=data
+' '' ''
+testing 'ln interactive decline' \
+  'ln_fixture bash -c '"'"'printf data >a; printf old >b; printf "n\n" | "$1" -i a b 2>error; s=$?; test -s error; printf "status=%s prompt=%s data=%s\n" "$s" "$?" "$(cat b)"'"'"' -- "$UTIL"' \
+  'status=1 prompt=0 data=old
+' '' ''

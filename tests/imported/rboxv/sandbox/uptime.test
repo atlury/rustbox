@@ -1,0 +1,10 @@
+#!/bin/bash
+# uptime.test — Tests for the `uptime` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh uptime
+
+
+# Basic output (differential against /bin/uptime)
+testing "uptime" \
+  '"$UTIL"' \
+  "" "" ""

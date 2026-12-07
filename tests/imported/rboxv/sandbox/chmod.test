@@ -1,0 +1,71 @@
+#!/bin/bash
+# GNU comparisons use separate filesystem fixtures per implementation. 0BSD.
+chmod_fixture() {
+  local work result
+  work=$(mktemp -d) || return 99
+  (cd "$work" && "$@")
+  result=$?
+  rm -rf "$work"
+  return "$result"
+}
+
+testing 'chmod numeric 755' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 600 a; "$1" 755 a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod numeric 644' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 755 a; "$1" 644 a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod owner execute' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 644 a; "$1" u+x a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod group write' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 644 a; "$1" g+w a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod other read removed' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 644 a; "$1" o-r a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod all execute' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 644 a; "$1" a+x a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod multiple clauses' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 664 a; "$1" u+x,go-w a; s=$?; printf "status=%s mode=%s data=%s\n" "$s" "$(stat -c %a a)" "$(cat a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod recursive' \
+  'chmod_fixture bash -c '"'"'mkdir -p dir/sub; printf data >dir/sub/a; "$1" -R 755 dir; s=$?; printf "status=%s modes=%s,%s,%s\n" "$s" "$(stat -c %a dir)" "$(stat -c %a dir/sub)" "$(stat -c %a dir/sub/a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod missing' \
+  'chmod_fixture bash -c '"'"'"$1" 644 missing 2>error; s=$?; test -s error; printf "status=%s diagnostic=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod multiple files' \
+  'chmod_fixture bash -c '"'"'printf a >a; printf b >b; "$1" 755 a b; s=$?; printf "status=%s modes=%s,%s\n" "$s" "$(stat -c %a a)" "$(stat -c %a b)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod reference' \
+  'chmod_fixture bash -c '"'"'printf data >ref; chmod 700 ref; printf data >a; "$1" --reference ref a; s=$?; printf "status=%s mode=%s\n" "$s" "$(stat -c %a a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod help' \
+  'chmod_fixture bash -c '"'"'"$1" --help >output 2>error; s=$?; test -s output && test ! -s error; printf "status=%s information=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod invalid mode' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 600 a; "$1" badmode a >output 2>error; s=$?; test -s error && test ! -s output; printf "status=%s diagnostic=%s mode=%s\n" "$s" "$?" "$(stat -c %a a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod separator retains mode' \
+  'chmod_fixture bash -c '"'"'printf data >a; "$1" 700 -- a; s=$?; printf "status=%s mode=%s\n" "$s" "$(stat -c %a a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod verbose retained' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 640 a; "$1" -v 640 a; printf "status=%s\n" "$?"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod changes silent when unchanged' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 640 a; "$1" -c 640 a; printf "status=%s\n" "$?"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod quiet file error' \
+  'chmod_fixture bash -c '"'"'"$1" -f 755 missing 2>error; s=$?; test ! -s error; printf "status=%s silent=%s\n" "$s" "$?"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod no dereference' \
+  'chmod_fixture bash -c '"'"'printf data >a; chmod 600 a; ln -s a sym; "$1" -hv 755 sym; s=$?; printf "status=%s mode=%s target=%s\n" "$s" "$(stat -c %a a)" "$(readlink sym)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod minus mode warning' \
+  'chmod_fixture bash -c '"'"'umask 022; printf data >a; chmod 666 a; "$1" -w a 2>error; s=$?; test -s error; printf "status=%s warning=%s mode=%s\n" "$s" "$?" "$(stat -c %a a)"'"'"' -- "$UTIL"' \
+  '' '' ''
+testing 'chmod recursive skips discovered symlink' \
+  'chmod_fixture bash -c '"'"'mkdir dir; printf data >a; chmod 600 a; ln -s ../a dir/sym; "$1" -R 755 dir; s=$?; printf "status=%s mode=%s\n" "$s" "$(stat -c %a a)"'"'"' -- "$UTIL"' \
+  '' '' ''

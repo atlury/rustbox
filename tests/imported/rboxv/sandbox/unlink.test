@@ -1,0 +1,7 @@
+#!/bin/bash
+# unlink.test — Tests for the `unlink` utility
+# License: 0BSD
+
+testing "unlink remove file" \
+  'rm -f f && touch f && "$UTIL" f && [ -f f ] && echo "exists" || echo "removed"' \
+  "removed\n" "" ""

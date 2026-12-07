@@ -274,8 +274,9 @@ def execute_unique(job):
                 obin = shutil.which("awk")
                 oprefix = []
             if not obin:
-                ok = (c_rc == 0) and (b"syntax error" not in c_err.lower())
-                return ("PASS" if ok else "FAIL"), f"rc={c_rc} no_oracle"
+                if c_rc < 0 or c_rc in (126, 127) or c_rc > 255 or b"syntax error" in c_err.lower():
+                    return "FAIL", f"rc={c_rc} no_oracle"
+                return "UNVERIFIED_NO_ORACLE", f"rc={c_rc} oracle_missing={oname}"
             o_rc, o_out, o_err, _ = run_cmd([obin] + oprefix + raw_args, td, stdin_b, extra_env=probe.get("env"))
             ok = (c_rc == o_rc) and (c_out == o_out)
             return ("PASS" if ok else "FAIL"), f"c_rc={c_rc} o_rc={o_rc} eq={c_out==o_out}"
@@ -1071,6 +1072,10 @@ def main() -> int:
     }
     EVIDENCE_OUT.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"HTML Denominator: total={len(results)} (+ {xbd_xsh_xrat_items} XBD/XSH/XRAT), verdicts={dict(verdicts)}")
+    for k in ("FAIL", "UNIMPLEMENTED_UTILITY", "INFRA_ERROR"):
+        if verdicts.get(k, 0) > 0:
+            print(f"ERROR: HTML denominator has {verdicts[k]} {k} entries", file=sys.stderr)
+            return 1
     return 0
 
 

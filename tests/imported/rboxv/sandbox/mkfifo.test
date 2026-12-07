@@ -1,0 +1,7 @@
+#!/bin/bash
+# mkfifo.test — Tests for the `mkfifo` utility
+# License: 0BSD
+
+testing "mkfifo creates named pipe" \
+  'rm -f f && "$UTIL" f && [ -p f ] && echo "pipe"' \
+  "pipe\n" "" ""

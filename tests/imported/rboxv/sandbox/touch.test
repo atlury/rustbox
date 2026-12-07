@@ -1,0 +1,33 @@
+#!/bin/bash
+# Each oracle gets a separate fixture. 0BSD.
+touch_fixture() {
+  local work result
+  work=$(mktemp -d) || return 99
+  (cd "$work" && "$@")
+  result=$?
+  rm -rf "$work"
+  return "$result"
+}
+testing 'touch help' 'touch_fixture bash -c '\''"$1" --help >out 2>err; s=$?; test -s out && test ! -s err; printf "status=%s output=%s\n" "$s" "$?"'\'' -- "$UTIL"' 'status=0 output=0\n' '' ''
+
+testing 'touch create mode' 'touch_fixture bash -c '\''umask 027; "$1" -d@1 new; printf "mode=%s time=%s size=%s\n" "$(stat -c %a new)" "$(stat -c %Y new)" "$(stat -c %s new)"'\'' -- "$UTIL"' 'mode=640 time=1 size=0\n' '' ''
+
+testing 'touch preserve content' 'touch_fixture bash -c '\''printf CONTENT >file; "$1" -d@2 file; printf "time=%s data=%s\n" "$(stat -c %Y file)" "$(cat file)"'\'' -- "$UTIL"' 'time=2 data=CONTENT\n' '' ''
+
+testing 'touch access only' 'touch_fixture bash -c '\''printf CONTENT >file; "$1" -d@2 file; "$1" -ad@3 file; stat -c "%X %Y" file'\'' -- "$UTIL"' '3 2\n' '' ''
+
+testing 'touch modify only' 'touch_fixture bash -c '\''printf CONTENT >file; "$1" -d@2 file; "$1" -md@3 file; stat -c "%X %Y" file'\'' -- "$UTIL"' '2 3\n' '' ''
+
+testing 'touch reference fields' 'touch_fixture bash -c '\''printf REF >ref; "$1" -d@2 ref; "$1" -ad@3 ref; "$1" -rref file; stat -c "%X %Y" file'\'' -- "$UTIL"' '3 2\n' '' ''
+
+testing 'touch no creation' 'touch_fixture bash -c '\''"$1" -c missing; s=$?; test ! -e missing; printf "status=%s absent=%s\n" "$s" "$?"'\'' -- "$UTIL"' 'status=0 absent=0\n' '' ''
+
+testing 'touch nofollow missing' 'touch_fixture bash -c '\''"$1" -h missing 2>err; s=$?; test ! -e missing; printf "status=%s absent=%s\n" "$s" "$?"'\'' -- "$UTIL"' 'status=1 absent=0\n' '' ''
+
+testing 'touch nofollow link' 'touch_fixture bash -c '\''printf X >file; "$1" -d@1 file; ln -s file link; "$1" -h -d@2 link; printf "%s %s\n" "$(stat -c %Y link)" "$(stat -c %Y file)"'\'' -- "$UTIL"' '2 1\n' '' ''
+
+testing 'touch invalid before mutation' 'touch_fixture bash -c '\''printf X >file; "$1" -d@1 file; "$1" -tbad file 2>err; s=$?; printf "status=%s time=%s\n" "$s" "$(stat -c %Y file)"'\'' -- "$UTIL"' 'status=1 time=1\n' '' ''
+
+testing 'touch date relative' 'touch_fixture bash -c '\''printf X >ref; "$1" -d@100 ref; "$1" -rref -d "5 seconds ago" file; stat -c %Y file'\'' -- "$UTIL"' '95\n' '' ''
+
+testing 'touch compact epoch' 'touch_fixture bash -c '\''TZ=UTC0 "$1" -t197001010000.01 file; stat -c %Y file'\'' -- "$UTIL"' '1\n' '' ''

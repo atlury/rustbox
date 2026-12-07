@@ -194,8 +194,9 @@ def execute_unique(job):
                 obin = shutil.which("awk")
                 oprefix = []
             if not obin:
-                ok = (c_rc == 0) and (b"syntax error" not in c_err.lower())
-                return ("PASS" if ok else "FAIL"), f"rc={c_rc} no_oracle"
+                if c_rc < 0 or c_rc in (126, 127) or c_rc > 255 or b"syntax error" in c_err.lower():
+                    return "FAIL", f"rc={c_rc} no_oracle"
+                return "UNVERIFIED_NO_ORACLE", f"rc={c_rc} oracle_missing={oname}"
             o_cmd = [obin] + oprefix + raw_args
             o_rc, o_out, o_err, o_to = run_safe(o_cmd, td, stdin_b, posix_env=is_xcu)
             if probe.get("compare") == "status_class":
@@ -1225,7 +1226,14 @@ def main() -> int:
 
     print("POSIX XCU .uapi denominator:", xcu_summary["total_items"], xcu_summary["verdict_counts"])
     print("GNU .gnu.uapi denominator:", gnu_summary["total_items"], gnu_summary["verdict_counts"])
-    return 0
+    bad = 0
+    for name, s in (("posix-xcu", xcu_summary), ("gnu", gnu_summary)):
+        vc = s["verdict_counts"]
+        for k in ("FAIL", "UNIMPLEMENTED_UTILITY", "INFRA_ERROR"):
+            if vc.get(k, 0) > 0:
+                print(f"ERROR: {name} has {vc[k]} {k} entries", file=sys.stderr)
+                bad = 1
+    return bad
 
 
 if __name__ == "__main__":

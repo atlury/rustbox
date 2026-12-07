@@ -1,0 +1,10 @@
+#!/bin/bash
+# whoami.test — Tests for the `whoami` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh whoami
+
+
+# Basic output (differential against /bin/whoami)
+testing "whoami" \
+  '"$UTIL"' \
+  "" "" ""

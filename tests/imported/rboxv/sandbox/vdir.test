@@ -1,0 +1,7 @@
+#!/bin/bash
+# vdir.test — Tests for the `vdir` utility
+# License: 0BSD
+
+testing "vdir long listing" \
+  '"$UTIL" /tmp 2>/dev/null | head -1 | grep -q "^[dl-]" && echo long' \
+  "long\n" "" ""

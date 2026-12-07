@@ -1,0 +1,7 @@
+#!/bin/bash
+# link.test — Tests for the `link` utility
+# License: 0BSD
+
+testing "link create hard link" \
+  'rm -f src dst && printf "hello\n" > src && "$UTIL" src dst && cat dst' \
+  "hello\n" "" ""

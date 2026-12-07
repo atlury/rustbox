@@ -1,0 +1,7 @@
+#!/bin/bash
+# sync.test — Tests for the `sync` utility
+# License: 0BSD
+
+testing "sync returns 0" \
+  '"$UTIL"; echo $?' \
+  "0\n" "" ""

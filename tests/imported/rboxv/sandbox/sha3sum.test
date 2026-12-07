@@ -1,0 +1,8 @@
+#!/bin/bash
+# GNU-guided SHA-3 plus the documented Toybox/BusyBox CLI union. 0BSD.
+testing "sha3sum default" 'printf abc | "$UTIL"' "e642824c3f8cf24ad09234ee7d3c766fc9a3a5168d0c94ad73b46fdf  -\n" "" ""
+testing "sha3sum 256" 'printf abc | "$UTIL" -a 256 -b' "3a985da74fe225b2045c172d6bd390bd855f086e3e9d525b46bfe24511431532\n" "" ""
+testing "sha3sum shake128" 'printf abc | "$UTIL" -a 128 -bS' "5881092dd818bf5cf8a3ddb793fbcba7\n" "" ""
+testing "sha3sum check" 'printf abc > input; "$UTIL" input > hashes; "$UTIL" -c hashes' "input: OK\n" "" ""
+testing "sha3sum empty check fails" '"$UTIL" -c < /dev/null 2>/dev/null; test $? -eq 1 && printf fail' "fail" "" ""
+testing "sha3sum invalid width" '"$UTIL" -a 513 2>/dev/null; test $? -eq 1 && printf fail' "fail" "" ""

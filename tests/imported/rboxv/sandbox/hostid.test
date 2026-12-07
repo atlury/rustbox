@@ -1,0 +1,10 @@
+#!/bin/bash
+# hostid.test — Tests for the `hostid` utility
+# License: 0BSD
+# Run via: run-sandbox-tests.sh hostid
+
+
+# Basic hostid output (differential against /bin/hostid)
+testing "hostid" \
+  '"$UTIL"' \
+  "" "" ""

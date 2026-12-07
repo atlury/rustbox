@@ -1,0 +1,10 @@
+#!/bin/bash
+# mknod.test — Isolated FIFO and operand validation; no real devices.
+# License: 0BSD
+
+testing "mknod missing operand" \
+  '"$UTIL" 2>err; code=$?; test "$code" -eq 1 && grep -q "missing operand" err && echo missing' \
+  "missing\n" "" ""
+testing "mknod creates FIFO without device numbers" \
+  'rm -f f && "$UTIL" f p && [ -p f ] && echo pipe' \
+  "pipe\n" "" ""
