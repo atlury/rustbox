@@ -1,27 +1,28 @@
 {
   "elf_path": "/work/work/tmp/candidate-elf/rustbox",
-  "elf_bytes": 12251272,
-  "elf_sha256": "6451a1d9f646a916bce5234796ca265590aaa5dedb33b99767ab25fafdd417ff",
-  "applets_total": 578,
+  "elf_bytes": 12613992,
+  "elf_sha256": "73d49b0033bab6ffbda71c95b704d928b2f15e0a5c87568ad4f751ce84ed9a62",
+  "applets_total": 600,
   "quarantined_boundary": {
     "files_before": 8,
     "files_after": 6,
     "raw_pointers_before": 243,
-    "raw_pointers_after": 204,
+    "raw_pointers_after": 206,
     "unsafe_tokens_before": 874,
-    "unsafe_tokens_after": 807,
-    "safe_crate_files": 339,
+    "unsafe_tokens_after": 831,
+    "safe_crate_files": 350,
     "safe_crate_raw_pointers": 0,
     "safe_crate_unsafe_tokens": 0
   },
   "lean4_proofs": {
     "sorry_free_files_before": 43,
-    "sorry_free_files_after": 47,
+    "sorry_free_files_after": 48,
     "new_modules": [
       "ScolsFilter",
       "TarHeader",
       "Ext2Layout",
-      "LzwRegexBounds"
+      "LzwRegexBounds",
+      "Bzip2CpioZip"
     ]
   },
   "tla_model_checking": {
@@ -168,16 +169,16 @@
   "vm_privileged_suite": {
     "hypervisor": "qemu-system-x86_64",
     "kernel_version": "6.12.120-0-virt",
-    "passed": 21,
+    "passed": 25,
     "failed": 0,
-    "total": 21,
-    "duration_sec": 67.28,
+    "total": 25,
+    "duration_sec": 69.59,
     "receipt": "evidence/vm-privileged-tests.json"
   },
   "denominator_verdicts": {
     "html_universal": {
-      "PASS": 15731,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997,
+      "PASS": 16044,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 1006,
       "EXCLUDED_BY_DESIGN": 645,
       "UNIMPLEMENTED_UTILITY": 0,
       "FAIL": 0,
@@ -196,13 +197,13 @@
       "FAIL": 0
     },
     "gnu_uapi": {
-      "PASS": 10577,
+      "PASS": 10599,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4653,
-      "EXCLUDED_BY_DESIGN": 392,
+      "EXCLUDED_BY_DESIGN": 370,
       "UNIMPLEMENTED_UTILITY": 0,
       "FAIL": 0,
       "exclusion_breakdown": {
-        "internal_upstream_c_helper": 268,
+        "internal_upstream_c_helper": 246,
         "package_wrapper_or_subcommand_stem": 9,
         "selinux_excluded": 66,
         "sqlite_pam_excluded": 49

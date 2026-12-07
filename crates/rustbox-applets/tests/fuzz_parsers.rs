@@ -94,6 +94,7 @@ fn fuzz_compression_roundtrips_and_malformed_streams() {
 
     let codecs: &[(&[u8], &[&[u8]], &[u8], &[&[u8]])] = &[
         (b"gzip", &[b"-c"], b"gzip", &[b"-d", b"-c"]),
+        (b"bzip2", &[b"-1", b"-c"], b"bzip2", &[b"-d", b"-c"]),
         (b"xz", &[b"-c"], b"xz", &[b"-d", b"-c"]),
         (b"zstd", &[b"-c"], b"zstd", &[b"-d", b"-c"]),
         (b"lz4", &[b"-c"], b"lz4", &[b"-d", b"-c"]),
@@ -219,7 +220,7 @@ fn fuzz_tar_roundtrips_and_adversarial_headers() {
         );
     }
 
-    // Also test tar -czf / -tzf roundtrip.
+    // Also test tar -czf / -tzf and tar -cjf / -tjf roundtrip.
     {
         let mut sys = MockSys::default();
         sys.files.insert(b"file.dat".to_vec(), b"tar+gzip payload".repeat(20));
@@ -230,6 +231,17 @@ fn fuzz_tar_roundtrips_and_adversarial_headers() {
         sys.stdout.clear();
         assert_eq!(
             dispatch(b"tar", b"tar", &[b"-tzf", b"out.tgz"], &mut sys),
+            Some(0)
+        );
+        assert!(sys.stdout.windows(8).any(|w| w == b"file.dat"));
+
+        assert_eq!(
+            dispatch(b"tar", b"tar", &[b"-cjf", b"out.tbz2", b"file.dat"], &mut sys),
+            Some(0)
+        );
+        sys.stdout.clear();
+        assert_eq!(
+            dispatch(b"tar", b"tar", &[b"-tjf", b"out.tbz2"], &mut sys),
             Some(0)
         );
         assert!(sys.stdout.windows(8).any(|w| w == b"file.dat"));
@@ -531,5 +543,107 @@ fn fuzz_regex_and_script_parsers_grep_sed_gawk() {
             continue;
         }
         let _ = run_in_mock(b"gawk", &[&raw_prog], sample_input);
+    }
+}
+
+#[test]
+fn fuzz_cpio_zip_readelf_xxd_jq_malformed_inputs() {
+    let mut rng = SplitMix64(0x600a_bb1e_2026_1207);
+
+    // 1. Valid seed artifacts: cpio (-H newc), zip, minimal ELF64, xxd dump, JSON.
+    let valid_cpio = {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"hello.txt".to_vec(), b"cpio fuzz payload\n".to_vec());
+        sys.stdin = b"hello.txt\n".to_vec();
+        assert_eq!(dispatch(b"cpio", b"cpio", &[b"-o", b"-H", b"newc"], &mut sys), Some(0));
+        sys.stdout
+    };
+
+    let valid_zip = {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"alpha.txt".to_vec(), b"zip fuzz payload\n".repeat(4));
+        assert_eq!(dispatch(b"zip", b"zip", &[b"-q", b"arc.zip", b"alpha.txt"], &mut sys), Some(0));
+        let bytes = sys.files[b"arc.zip".as_slice()].clone();
+        sys.stdout.clear();
+        assert_eq!(dispatch(b"unzip", b"unzip", &[b"-p", b"arc.zip"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"zip fuzz payload\n".repeat(4));
+        bytes
+    };
+
+    let valid_elf = {
+        let mut elf = vec![0u8; 64 + 56 + 64];
+        elf[0..4].copy_from_slice(b"\x7fELF");
+        elf[4] = 2; // 64-bit
+        elf[5] = 1; // little-endian
+        elf[6] = 1; // EV_CURRENT
+        elf[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        elf[18..20].copy_from_slice(&62u16.to_le_bytes()); // EM_X86_64
+        elf[20..24].copy_from_slice(&1u32.to_le_bytes());
+        elf[32..40].copy_from_slice(&64u64.to_le_bytes()); // phoff
+        elf[40..48].copy_from_slice(&(64u64 + 56).to_le_bytes()); // shoff
+        elf[52..54].copy_from_slice(&64u16.to_le_bytes()); // ehsize
+        elf[54..56].copy_from_slice(&56u16.to_le_bytes()); // phentsize
+        elf[56..58].copy_from_slice(&1u16.to_le_bytes()); // phnum
+        elf[58..60].copy_from_slice(&64u16.to_le_bytes()); // shentsize
+        elf[60..62].copy_from_slice(&1u16.to_le_bytes()); // shnum
+        elf
+    };
+
+    let valid_xxd = {
+        let (_, dump, _) = run_in_mock(b"xxd", &[], b"Hello ELF & ZIP!\n");
+        let (rc, back, _) = run_in_mock(b"xxd", &[b"-r"], &dump);
+        assert_eq!(rc, 0);
+        assert_eq!(back, b"Hello ELF & ZIP!\n");
+        dump
+    };
+
+    let valid_json = br#"{"a":1,"b":[true,false,null,"x"],"c":{"k":"v"}}"#;
+
+    // 2. Truncate & mutate valid inputs (>= 100 adversarial cases each).
+    for step in 0..100usize {
+        let c_mut = if step < 10 {
+            valid_cpio[..(valid_cpio.len() * step / 10)].to_vec()
+        } else {
+            rng.mutate(&valid_cpio, 6)
+        };
+        let _ = run_in_mock(b"cpio", &[b"-t"], &c_mut);
+        let mut ext_sys = MockSys::default();
+        ext_sys.stdin = c_mut;
+        let _ = dispatch(b"cpio", b"cpio", &[b"-i", b"-d", b"--no-absolute-filenames"], &mut ext_sys);
+
+        let z_mut = if step < 10 {
+            valid_zip[..(valid_zip.len() * step / 10)].to_vec()
+        } else {
+            rng.mutate(&valid_zip, 6)
+        };
+        let mut z_sys = MockSys::default();
+        z_sys.files.insert(b"bad.zip".to_vec(), z_mut.clone());
+        let _ = dispatch(b"unzip", b"unzip", &[b"-l", b"bad.zip"], &mut z_sys);
+        let _ = dispatch(b"unzip", b"unzip", &[b"-p", b"bad.zip"], &mut z_sys);
+
+        let e_mut = rng.mutate(&valid_elf, 6);
+        let mut e_sys = MockSys::default();
+        e_sys.files.insert(b"bad.elf".to_vec(), e_mut);
+        let _ = dispatch(b"readelf", b"readelf", &[b"-a", b"bad.elf"], &mut e_sys);
+
+        let x_mut = rng.mutate(&valid_xxd, 6);
+        let _ = run_in_mock(b"xxd", &[b"-r"], &x_mut);
+
+        let j_mut = rng.mutate(valid_json, 4);
+        let _ = run_in_mock(b"jq", &[b"."], &j_mut);
+    }
+
+    // 3. Pure random byte fuzzing across cpio, unzip, readelf, xxd -r, and jq.
+    for _ in 0..80 {
+        let len = rng.next_usize(384);
+        let junk = rng.fill_bytes(len);
+        let _ = run_in_mock(b"cpio", &[b"-t"], &junk);
+        let _ = run_in_mock(b"xxd", &[b"-r"], &junk);
+        let _ = run_in_mock(b"jq", &[b"."], &junk);
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"rand.bin".to_vec(), junk);
+        let _ = dispatch(b"unzip", b"unzip", &[b"-t", b"rand.bin"], &mut sys);
+        let _ = dispatch(b"readelf", b"readelf", &[b"-a", b"rand.bin"], &mut sys);
     }
 }

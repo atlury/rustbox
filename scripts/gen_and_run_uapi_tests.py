@@ -145,7 +145,7 @@ def execute_unique(job):
             fh.write(b"alpha beta 1 9\ngamma delta 3 4\n")
         with open(os.path.join(td, "uu.txt"), "wb") as fh:
             fh.write(b"begin 644 decoded.bin\n!00``\n`\nend\n")
-        if app in {"c17", "cflow", "ctags", "cxref", "xgettext", "msgfmt", "bison", "yacc", "lex"}:
+        if app in {"c17", "c99", "cflow", "ctags", "cxref", "xgettext", "msgfmt", "bison", "yacc", "lex"}:
             with open(os.path.join(td, "t.c"), "wb") as fh:
                 fh.write(b"int main(void) { return 0; }\n")
             with open(os.path.join(td, "t.po"), "wb") as fh:
@@ -470,7 +470,7 @@ def default_xcu_behavioral_probe(app: str, ln: str = "") -> dict:
         return {"mode": "option", "args": ["-o", "{DIR}/out.c", "{DIR}/g.y"]}
     if app == "lex":
         return {"mode": "option", "args": ["-t", "{DIR}/l.l"]}
-    if app == "c17":
+    if app in {"c17", "c99"}:
         return {"mode": "option", "args": ["-E", "{DIR}/t.c"]}
     if app == "ar":
         return {"mode": "option", "args": ["-t", "{DIR}/sample.a"]}
@@ -693,7 +693,7 @@ def build_xcu_items(shipped: set[str]) -> list[dict]:
                             probe["args"] = ["-n", "4", "{FILE1}"]
                         else:
                             probe["args"] = args + ["{FILE1}"]
-                    elif app == "c17":
+                    elif app in {"c17", "c99"}:
                         if flag in {"-E", "-c", "-g", "-s"}:
                             probe["args"] = [flag, "{DIR}/t.c"]
                         elif flag == "-O":
@@ -1027,13 +1027,14 @@ GNU_SOURCE_STEM_ALIASES = {
     ("grep-3.12.gnu", "grep.in"): "grep",
     ("e2fsprogs-1.47.4.gnu", "unix"): "e2fsck",
     ("util-linux-2.42.4.gnu", "su-common"): "su",
+    ("util-linux-2.42.4.gnu", "tree"): "libsmartcols_sample_tree",
 }
 
 SELINUX_EXCLUDED_APPLETS = {"chcon", "runcon"}
 SQLITE_PAM_EXCLUDED_APPLETS = {"lastlog2"}
 WRAPPER_STEM_EXCLUDED_APPLETS = {"coreutils", "inetutils", "static-nodes"}
 INTERNAL_C_HELPER_EXCLUDED_APPLETS = {
-    "fromfile", "tree", "boilerplate", "colors", "configs", "main", "genfile",
+    "fromfile", "libsmartcols_sample_tree", "boilerplate", "colors", "configs", "main", "genfile",
     "mkutf8data", "logdump", "lesstest", "lt_screen", "mkpart", "mkpart-fullspec",
     "frcode", "zap", "cpuset", "grouping-overlay", "grouping-simple", "title",
     "do_journal", "htree", "xattrs", "test_endwin", "test_uuidd", "sigcatcher",

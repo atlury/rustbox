@@ -7,9 +7,9 @@ Covers without human filtering:
 - POSIX.1-2024 XSH (functions/*.html -> specs/html-uapi/posix-xsh/*.html.uapi)
 - POSIX.1-2024 XCU (utilities/*.html -> specs/html-uapi/posix-xcu/*.html.uapi)
 - POSIX.1-2024 XRAT (xrat/*.html -> specs/html-uapi/posix-xrat/*.html.uapi)
-- All 31 Upstream HTML manuals (work/standards/upstream-html/<pkg>/**/*.html -> specs/html-uapi/upstream/<pkg>.html.uapi)
+- All Upstream HTML manuals (work/standards/upstream-html/<pkg>/**/*.html -> specs/html-uapi/upstream/<pkg>.html.uapi)
 
-Verifies all 578 shipped applets in crates/rustbox-applets/src/lib.rs map to
+Verifies all 600 shipped applets in crates/rustbox-applets/src/lib.rs map to
 at least one HTML specification denominator (`unmapped_shipped_applets == []`).
 """
 
@@ -35,8 +35,12 @@ APPLET_TO_HTML_ALIAS = {
     "[": ["test", "V3_chap02"],
     "awk": ["awk", "gawk"],
     "gawk": ["gawk", "awk"],
-    "bzcat": ["bzip2", "compress"],
-    "bunzip2": ["bzip2", "compress"],
+    "bzcat": ["bzip2"],
+    "bunzip2": ["bzip2"],
+    "netcat": ["nc"],
+    "unix2dos": ["dos2unix"],
+    "reboot": ["poweroff"],
+    "halt": ["poweroff"],
     "compress": ["compress", "gzip"],
     "uncompress": ["gzip", "compress"],
     "zcat": ["gzip", "compress"],

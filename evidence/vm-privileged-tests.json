@@ -2,12 +2,12 @@
   "schema": 1,
   "hypervisor": "qemu-system-x86_64",
   "kernel_version": "6.12.120-0-virt",
-  "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 578 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
-  "duration_sec": 67.28,
+  "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 600 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
+  "duration_sec": 69.59,
   "qemu_exit_code": 0,
   "vm_done_marker": true,
-  "total": 21,
-  "passed": 21,
+  "total": 25,
+  "passed": 25,
   "failed": 0,
   "cases": [
     {
@@ -109,6 +109,26 @@
       "name": "pty_script_stty_more_less",
       "status": "PASS",
       "detail": "script allocated PTY; stty rows/cols/-echo/size/-g & more/less OK"
+    },
+    {
+      "name": "archives_bzip2_cpio_zip",
+      "status": "PASS",
+      "detail": "bzip2/bunzip2, tar -cjf/-tjf, cpio newc, and zip/unzip verified in VM"
+    },
+    {
+      "name": "dev_text_jq_xxd_tree_readelf_which",
+      "status": "PASS",
+      "detail": "jq, xxd, tree -J, dos2unix/unix2dos, readelf, and which sh OK"
+    },
+    {
+      "name": "netcat_loopback_tcp",
+      "status": "PASS",
+      "detail": "nc -l / nc TCP loopback payload transfer verified"
+    },
+    {
+      "name": "pty_tmux_and_screen",
+      "status": "PASS",
+      "detail": "tmux & screen detached sessions + send-keys/stuff + capture/hardcopy on /dev/pts OK"
     },
     {
       "name": "switch_root_and_pivot_root",

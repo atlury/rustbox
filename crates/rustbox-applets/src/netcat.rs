@@ -436,7 +436,7 @@ pub fn run_nc(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let _ = sys.close_fd(lsock);
             return 0;
         }
-        let csock = match sys.unix_socket_connect(path, 1) {
+        let csock = match sys.unix_socket_connect(path, 2) {
             Ok(fd) => fd,
             Err(e) => {
                 emit_stderr(sys, &format_error(program_name, Some(e), path));

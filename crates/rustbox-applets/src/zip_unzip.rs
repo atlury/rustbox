@@ -361,11 +361,17 @@ fn ensure_zip_parent_dirs(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
         return Ok(());
     }
     let mut cur = Vec::new();
-    for part in &parts[..parts.len() - 1] {
-        if part.is_empty() || *part == b"." {
+    for (idx, part) in parts[..parts.len() - 1].iter().enumerate() {
+        if part.is_empty() {
+            if idx == 0 {
+                cur.push(b'/');
+            }
             continue;
         }
-        if !cur.is_empty() {
+        if *part == b"." {
+            continue;
+        }
+        if !cur.is_empty() && !cur.ends_with(b"/") {
             cur.push(b'/');
         }
         cur.extend_from_slice(part);

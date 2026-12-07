@@ -1,13 +1,13 @@
 {
   "by_kind": {
     "gnu_opt": {
-      "EXCLUDED_BY_DESIGN": 106,
-      "PASS": 2705,
+      "EXCLUDED_BY_DESIGN": 95,
+      "PASS": 2716,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 924
     },
     "gnu_shortopt": {
-      "EXCLUDED_BY_DESIGN": 207,
-      "PASS": 1530,
+      "EXCLUDED_BY_DESIGN": 196,
+      "PASS": 1541,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 973
     },
     "man_opt": {
@@ -124,8 +124,8 @@
       "PASS": 574
     },
     "util-linux-2.42.4.gnu": {
-      "EXCLUDED_BY_DESIGN": 199,
-      "PASS": 3414,
+      "EXCLUDED_BY_DESIGN": 177,
+      "PASS": 3436,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 2244
     },
     "xz-5.8.4.gnu": {
@@ -140,7 +140,7 @@
   },
   "denominator": "GNU & upstream 31 packages .gnu.uapi",
   "exclusion_breakdown": {
-    "internal_upstream_c_helper": 268,
+    "internal_upstream_c_helper": 246,
     "package_wrapper_or_subcommand_stem": 9,
     "selinux_excluded": 66,
     "sqlite_pam_excluded": 49
@@ -149,8 +149,8 @@
   "schema": 1,
   "total_items": 15622,
   "verdict_counts": {
-    "EXCLUDED_BY_DESIGN": 392,
-    "PASS": 10577,
+    "EXCLUDED_BY_DESIGN": 370,
+    "PASS": 10599,
     "PRIVILEGED_OR_INTERACTIVE_GUARDED": 4653
   }
 }

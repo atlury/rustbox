@@ -265,21 +265,28 @@ fn encode_ustar_record(out: &mut Vec<u8>, ent: &CpioEntry) {
     write_tar_octal(&mut hdr[108..116], ent.uid as u64);
     write_tar_octal(&mut hdr[116..124], ent.gid as u64);
     let ftype = ent.mode & 0o170000;
-    let is_reg = ftype == 0o100000;
+    let is_hardlink = ent.linkname.is_some();
+    let is_reg = ftype == 0o100000 && !is_hardlink;
     write_tar_octal(&mut hdr[124..136], if is_reg { ent.data.len() as u64 } else { 0 });
     write_tar_octal(&mut hdr[136..148], ent.mtime);
     hdr[148..156].fill(b' ');
-    hdr[156] = match ftype {
-        0o040000 => b'5',
-        0o120000 => b'2',
-        0o020000 => b'3',
-        0o060000 => b'4',
-        0o010000 => b'6',
-        _ => b'0',
-    };
-    if ftype == 0o120000 {
-        let ln = ent.data.len().min(100);
-        hdr[157..157 + ln].copy_from_slice(&ent.data[..ln]);
+    if let Some(ref target) = ent.linkname {
+        hdr[156] = b'1';
+        let ln = target.len().min(100);
+        hdr[157..157 + ln].copy_from_slice(&target[..ln]);
+    } else {
+        hdr[156] = match ftype {
+            0o040000 => b'5',
+            0o120000 => b'2',
+            0o020000 => b'3',
+            0o060000 => b'4',
+            0o010000 => b'6',
+            _ => b'0',
+        };
+        if ftype == 0o120000 {
+            let ln = ent.data.len().min(100);
+            hdr[157..157 + ln].copy_from_slice(&ent.data[..ln]);
+        }
     }
     hdr[257..263].copy_from_slice(b"ustar\0");
     hdr[263..265].copy_from_slice(b"00");

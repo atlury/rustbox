@@ -1,13 +1,13 @@
 {
-  "applets_tested_count": 698,
+  "applets_tested_count": 714,
   "by_kind": {
     "html_clause": {
       "EXCLUDED_BY_DESIGN": 117,
-      "PASS": 3777
+      "PASS": 3795
     },
     "html_env": {
       "EXCLUDED_BY_DESIGN": 3,
-      "PASS": 1230
+      "PASS": 1231
     },
     "html_example": {
       "EXCLUDED_BY_DESIGN": 13,
@@ -15,8 +15,8 @@
     },
     "html_exit": {
       "EXCLUDED_BY_DESIGN": 195,
-      "PASS": 460,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 32
+      "PASS": 499,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 33
     },
     "html_file": {
       "EXCLUDED_BY_DESIGN": 38,
@@ -25,16 +25,16 @@
     },
     "html_opt": {
       "EXCLUDED_BY_DESIGN": 43,
-      "PASS": 4845,
-      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 950
+      "PASS": 5070,
+      "PRIVILEGED_OR_INTERACTIVE_GUARDED": 958
     },
     "html_subcmd": {
       "EXCLUDED_BY_DESIGN": 10,
-      "PASS": 1876
+      "PASS": 1890
     },
     "html_synopsis": {
       "EXCLUDED_BY_DESIGN": 226,
-      "PASS": 731,
+      "PASS": 747,
       "PRIVILEGED_OR_INTERACTIVE_GUARDED": 7
     },
     "html_table": {
@@ -50,11 +50,11 @@
   },
   "sample_failures": [],
   "schema": 1,
-  "total_executed_items": 17373,
+  "total_executed_items": 17695,
   "verdict_counts": {
     "EXCLUDED_BY_DESIGN": 645,
-    "PASS": 15731,
-    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 997
+    "PASS": 16044,
+    "PRIVILEGED_OR_INTERACTIVE_GUARDED": 1006
   },
   "xbd_xsh_xrat_items_mapped_to_conformance": 15718
 }

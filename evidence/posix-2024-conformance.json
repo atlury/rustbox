@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "6451a1d9f646a916bce5234796ca265590aaa5dedb33b99767ab25fafdd417ff",
-    "size_bytes": 12251272,
+    "sha256": "73d49b0033bab6ffbda71c95b704d928b2f15e0a5c87568ad4f751ce84ed9a62",
+    "size_bytes": 12613992,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
@@ -350,7 +350,7 @@
   "spec_digests": {
     "applet_completeness": {
       "path": "specs/applet-completeness.json",
-      "sha256": "7b335f7b845e5ad0f9b1cd0dd299e0750595708af82c73c103a7a410a40c420d"
+      "sha256": "bbbb8b511f6f5af4a898102ba3753e6e4df1569aea6959da8fc51d2292d8965b"
     },
     "gnu_bootstrap": {
       "path": "specs/overlays/gnu-bootstrap.json",
@@ -380,15 +380,15 @@
   "specification_surface": {
     "applet_tiers": {
       "tier1_complete": 38,
-      "tier2_partial_engine": 540,
+      "tier2_partial_engine": 562,
       "tier3_catalog_stub": 0
     },
     "gnu_bootstrap_catalog_stubs": [],
     "gnu_bootstrap_required_count": 108,
-    "rustbox_native_applets": 578,
+    "rustbox_native_applets": 600,
     "xbd_headers": 86,
     "xcu_utilities": 171,
-    "xcu_utilities_in_rustbox": 93,
+    "xcu_utilities_in_rustbox": 171,
     "xrat_chapters": 5,
     "xsh_functions": 1244
   },

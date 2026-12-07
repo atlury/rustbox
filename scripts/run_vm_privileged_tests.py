@@ -389,7 +389,69 @@ else
     emit "pty_script_stty_more_less" "FAIL" "PTY script/stty/more/less check failed"
 fi
 
-# 21. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l
+# 21. Archives & codecs (bzip2/bunzip2, tar -j, cpio -o -H newc / -id, zip / unzip)
+mkdir -p /tmp/arc_src /tmp/arc_cpio /tmp/arc_zip
+echo "vm-archive-ok" > /tmp/arc_src/item.txt
+if bzip2 -k /tmp/arc_src/item.txt && bunzip2 -c /tmp/arc_src/item.txt.bz2 | grep -q "vm-archive-ok" && \
+   tar -cjf /tmp/arc.tbz2 -C /tmp/arc_src item.txt && tar -tjf /tmp/arc.tbz2 | grep -q "item.txt" && \
+   (cd /tmp/arc_src && printf "item.txt\n" | cpio -o -H newc --quiet > /tmp/arc.cpio) && \
+   (cd /tmp/arc_cpio && cpio -id --quiet < /tmp/arc.cpio && grep -q "vm-archive-ok" item.txt) && \
+   (cd /tmp/arc_src && zip -q /tmp/arc.zip item.txt && unzip -p /tmp/arc.zip item.txt | grep -q "vm-archive-ok"); then
+    emit "archives_bzip2_cpio_zip" "PASS" "bzip2/bunzip2, tar -cjf/-tjf, cpio newc, and zip/unzip verified in VM"
+else
+    emit "archives_bzip2_cpio_zip" "FAIL" "bzip2/cpio/zip archive roundtrip failed"
+fi
+
+# 22. Developer & text utilities (jq, xxd, tree, dos2unix/unix2dos, readelf, which)
+if [ "$(printf '{{"k":42}}\n' | jq .k)" = "42" ] && \
+   [ "$(printf 'hi!\n' | xxd -p | xxd -r -p)" = "hi!" ] && \
+   tree -J /tmp/arc_src | grep -q "item.txt" && \
+   (printf 'a\nb\n' > /tmp/d2u.txt && unix2dos -q /tmp/d2u.txt && dos2unix -q /tmp/d2u.txt) && \
+   readelf -h /bin/rustbox | grep -q "ELF64" && \
+   [ "$(which sh)" = "/bin/sh" ]; then
+    emit "dev_text_jq_xxd_tree_readelf_which" "PASS" "jq, xxd, tree -J, dos2unix/unix2dos, readelf, and which sh OK"
+else
+    emit "dev_text_jq_xxd_tree_readelf_which" "FAIL" "dev/text utility check failed"
+fi
+
+# 23. nc loopback TCP listener + client transfer on lo (concurrent session via tmux)
+tmux -S /tmp/vm_nc_bg.sock new-session -d -s ncsrv /bin/sh -c "nc -l -w 5 -p 19001 </dev/null >/tmp/nc_vm.out 2>/tmp/nc_srv.err"
+j=0
+while [ "$j" -lt 30 ] && ! grep -qi ':4A39 ' /proc/net/tcp 2>/dev/null; do
+    sleep 0.1
+    j=$((j + 1))
+done
+printf "NC_VM_TCP_OK\n" | nc -N -w 2 127.0.0.1 19001 >/dev/null 2>/tmp/nc_cli.err || true
+sleep 0.2
+tmux -S /tmp/vm_nc_bg.sock kill-server >/dev/null 2>&1 || true
+if grep -q "NC_VM_TCP_OK" /tmp/nc_vm.out 2>/dev/null; then
+    emit "netcat_loopback_tcp" "PASS" "nc -l / nc TCP loopback payload transfer verified"
+else
+    NC_ERR="$(cat /tmp/nc_srv.err /tmp/nc_cli.err 2>/dev/null | tr '\n' ' ')"
+    emit "netcat_loopback_tcp" "FAIL" "nc loopback transfer failed: $NC_ERR"
+fi
+
+# 24. Live kernel /dev/pts/* PTY multiplexers (tmux + screen)
+tmux -S /tmp/vm_tmux.sock new-session -d -s vmsess /bin/sh
+sleep 0.3
+tmux -S /tmp/vm_tmux.sock send-keys -t vmsess "echo TMUX_VM_PTS_OK" Enter
+sleep 0.3
+TMUX_CAP=$(tmux -S /tmp/vm_tmux.sock capture-pane -p -t vmsess 2>/dev/null || true)
+tmux -S /tmp/vm_tmux.sock kill-session -t vmsess >/dev/null 2>&1 || true
+screen -dmS vmscr /bin/sh
+sleep 0.3
+SCR_LS=$(screen -ls 2>/dev/null || true)
+screen -S vmscr -X stuff "echo SCREEN_VM_PTS_OK\r" >/dev/null 2>&1 || true
+sleep 0.3
+screen -S vmscr -X hardcopy /tmp/vm_scr.hc >/dev/null 2>&1 || true
+screen -S vmscr -X quit >/dev/null 2>&1 || true
+if echo "$TMUX_CAP" | grep -q "TMUX_VM_PTS_OK" && echo "$SCR_LS" | grep -q "vmscr" && grep -q "SCREEN_VM_PTS_OK" /tmp/vm_scr.hc 2>/dev/null; then
+    emit "pty_tmux_and_screen" "PASS" "tmux & screen detached sessions + send-keys/stuff + capture/hardcopy on /dev/pts OK"
+else
+    emit "pty_tmux_and_screen" "FAIL" "tmux='$TMUX_CAP' scr_ls='$SCR_LS'"
+fi
+
+# 25. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l
 mkdir -p /mnt/stage2
 mount -t tmpfs tmpfs /mnt/stage2
 mkdir -p /mnt/stage2/bin /mnt/stage2/sbin /mnt/stage2/proc /mnt/stage2/sys /mnt/stage2/dev /mnt/stage2/run /mnt/stage2/tmp
@@ -544,7 +606,7 @@ def main() -> int:
         "schema": 1,
         "hypervisor": "qemu-system-x86_64",
         "kernel_version": kver,
-        "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 578 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
+        "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 600 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
         "duration_sec": elapsed,
         "qemu_exit_code": proc.returncode,
         "vm_done_marker": done_seen,

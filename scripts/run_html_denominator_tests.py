@@ -80,6 +80,9 @@ def make_prebaked():
     sccs_b = b"\x01h00000\n\x01s 00002/00000/00000\n\x01d D 1.1 26/12/01 12:00:00 root 1 0\n\x01c initial\n\x01e\n\x01u\n\x01U\n\x01t\n\x01T\n\x01I 1\nalpha beta 1 2\n\x01E 1\n"
     tar_b = b""
     ext4_b = b""
+    bz2_b = b""
+    cpio_b = b""
+    zip_b = b""
     mbr_b = bytearray(1024 * 1024)
     mbr_b[440:444] = (0x12345678).to_bytes(4, "little")
     mbr_b[446] = 0x80
@@ -90,11 +93,15 @@ def make_prebaked():
     mbr_b[511] = 0xAA
     with tempfile.TemporaryDirectory(prefix="html-pre-") as pd:
         pf = os.path.join(pd, "sample.txt")
+        pf2 = os.path.join(pd, "sample2.txt")
         ps = os.path.join(pd, "s.test")
         pt = os.path.join(pd, "sample.tar")
         pimg = os.path.join(pd, "fs.img")
+        pz = os.path.join(pd, "sample.zip")
         with open(pf, "wb") as fh:
             fh.write(b"alpha beta 1 2\ngamma delta 3 4\n")
+        with open(pf2, "wb") as fh:
+            fh.write(b"alpha beta 1 9\ngamma delta 3 4\n")
         subprocess.run([ELF, "admin", f"-i{pf}", ps], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
         if os.path.exists(ps):
             with open(ps, "rb") as fh:
@@ -103,14 +110,24 @@ def make_prebaked():
         if os.path.exists(pt):
             with open(pt, "rb") as fh:
                 tar_b = fh.read()
+        p_bz = subprocess.run([ELF, "bzip2", "-1", "-c", pf], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if p_bz.returncode == 0:
+            bz2_b = p_bz.stdout
+        p_cpio = subprocess.run([ELF, "cpio", "-o", "-H", "newc", "--quiet"], cwd=pd, input=b"sample.txt\n", stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if p_cpio.returncode == 0:
+            cpio_b = p_cpio.stdout
+        subprocess.run([ELF, "zip", "-q", pz, "sample.txt", "sample2.txt"], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+        if os.path.exists(pz):
+            with open(pz, "rb") as fh:
+                zip_b = fh.read()
         with open(pimg, "wb") as fh:
             fh.truncate(1024 * 1024)
         subprocess.run([ELF, "mke2fs", "-t", "ext4", "-q", "-F", pimg], cwd=pd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
         with open(pimg, "rb") as fh:
             ext4_b = fh.read()
-    return sccs_b, tar_b, ext4_b, bytes(mbr_b)
+    return sccs_b, tar_b, ext4_b, bytes(mbr_b), bz2_b, cpio_b, zip_b
 
-SCCS_BYTES, TAR_BYTES, EXT4_BYTES, MBR_BYTES = make_prebaked()
+SCCS_BYTES, TAR_BYTES, EXT4_BYTES, MBR_BYTES, BZ2_BYTES, CPIO_BYTES, ZIP_BYTES = make_prebaked()
 
 def run_cmd(cmd, cwd, stdin_b=b"alpha beta 1 2\ngamma delta 3 4\n", extra_env=None, need_spools=False):
     env = dict(os.environ)
@@ -152,11 +169,30 @@ def prepare_dir(td, app):
         fh.write(b"begin 644 decoded.bin\n!00``\n`\nend\n")
     with open(os.path.join(td, "batch.ip"), "wb") as fh:
         fh.write(b"link show\n")
-    if app in {"c17", "cflow", "ctags", "cxref", "xgettext", "msgfmt"}:
+    if app in {"c17", "c99", "cflow", "ctags", "cxref", "xgettext", "msgfmt"}:
         with open(os.path.join(td, "t.c"), "wb") as fh:
             fh.write(b"int main(void) { return 0; }\n")
         with open(os.path.join(td, "t.po"), "wb") as fh:
             fh.write(b'msgid "hello"\nmsgstr "bonjour"\n')
+    if app in {"bzip2", "bunzip2", "bzcat"} and BZ2_BYTES:
+        with open(os.path.join(td, "sample.txt.bz2"), "wb") as fh:
+            fh.write(BZ2_BYTES)
+    if app == "cpio" and CPIO_BYTES:
+        with open(os.path.join(td, "sample.cpio"), "wb") as fh:
+            fh.write(CPIO_BYTES)
+    if app in {"zip", "unzip"} and ZIP_BYTES:
+        with open(os.path.join(td, "sample.zip"), "wb") as fh:
+            fh.write(ZIP_BYTES)
+    if app == "jq":
+        with open(os.path.join(td, "sample.json"), "wb") as fh:
+            fh.write(b'{"a":1,"b":[2,3],"s":"hi"}\n')
+        with open(os.path.join(td, "filter.jq"), "wb") as fh:
+            fh.write(b".a\n")
+    if app == "wget":
+        with open(os.path.join(td, "urls.txt"), "wb") as fh:
+            fh.write(f"file://{f_a}\n".encode("utf-8"))
+        with open(os.path.join(td, "wget.out"), "wb") as fh:
+            fh.write(b"alpha ")
     if app == "make":
         with open(os.path.join(td, "Makefile"), "wb") as fh:
             fh.write(b"all:\n\t@true\n")
@@ -311,7 +347,7 @@ def shipped_applets() -> set[str]:
 def resolve_applet(raw_app: str, shipped: set[str]) -> str:
     if raw_app in shipped:
         return raw_app
-    alias = {"V3_chap02": "sh", "dot": ".", "colon": ":", "awk": "awk", "mkfs": "mke2fs", "fsck": "e2fsck", "bzip2": "gzip"}
+    alias = {"V3_chap02": "sh", "dot": ".", "colon": ":", "awk": "awk", "mkfs": "mke2fs", "fsck": "e2fsck"}
     if raw_app in alias and alias[raw_app] in shipped:
         return alias[raw_app]
     if raw_app == "awk" and "gawk" in shipped:
@@ -470,6 +506,38 @@ def default_benign_probe(app: str, extra_env: dict | None = None) -> dict:
         p = {"mode": "option", "args": []}
     elif app == "sfdisk":
         p = {"mode": "option", "args": ["-l", "{DIR}/fs.img"]}
+    elif app == "bzip2":
+        p = {"mode": "zero_and_nonempty_out", "args": ["-c", "{FILE1}"]}
+    elif app in {"bunzip2", "bzcat"}:
+        p = {"mode": "zero_and_nonempty_out", "args": ["-c", "{DIR}/sample.txt.bz2"]}
+    elif app == "cpio":
+        p = {"mode": "zero_and_nonempty_out", "args": ["-t", "--quiet", "-I", "{DIR}/sample.cpio"], "stdin": ""}
+    elif app == "which":
+        p = {"mode": "zero_and_nonempty_out", "args": ["sh"]}
+    elif app == "wget":
+        p = {"mode": "option", "args": ["-q", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+    elif app in {"c17", "c99"}:
+        p = {"mode": "option", "args": ["-E", "{DIR}/t.c"]}
+    elif app in {"nc", "netcat"}:
+        p = {"mode": "option", "args": ["-z", "-w", "1", "127.0.0.1", "1"]}
+    elif app == "zip":
+        p = {"mode": "option", "args": ["-q", "{DIR}/out.zip", "{FILE1}"]}
+    elif app == "unzip":
+        p = {"mode": "zero_and_nonempty_out", "args": ["-l", "{DIR}/sample.zip"]}
+    elif app == "readelf":
+        p = {"mode": "zero_and_nonempty_out", "args": ["-h", "/work/work/tmp/candidate-elf/rustbox"]}
+    elif app == "xxd":
+        p = {"mode": "zero_and_nonempty_out", "args": ["{FILE1}"]}
+    elif app == "tree":
+        p = {"mode": "zero_and_nonempty_out", "args": ["{DIR}"]}
+    elif app in {"dos2unix", "unix2dos"}:
+        p = {"mode": "option", "args": ["-q", "{FILE1}"]}
+    elif app == "jq":
+        p = {"mode": "zero_and_nonempty_out", "args": [".a", "{DIR}/sample.json"]}
+    elif app == "screen":
+        p = {"mode": "option", "args": ["-ls"]}
+    elif app == "tmux":
+        p = {"mode": "option", "args": ["-S", "{DIR}/t.sock", "new-session", "-d", "/bin/true"]}
     else:
         p = {"mode": "help_version", "args": ["--help"]}
     if extra_env:
@@ -598,6 +666,185 @@ def synthesize_opt_probe(app: str, flag: str, ak: str, syn: str) -> dict:
     if app == "curl":
         args = [flag] + ([guess_arg(flag, syn)] if ak == "reqarg" else []) + ["-s", "file://{FILE1}"]
         return {"mode": "option", "args": args}
+    if app == "bzip2":
+        if flag in {"-h", "-V", "-L", "--help", "--version", "--license"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-d", "--decompress"}:
+            return {"mode": "option", "args": [flag, "-c", "{DIR}/sample.txt.bz2"]}
+        if flag in {"-t", "--test"}:
+            return {"mode": "option", "args": [flag, "{DIR}/sample.txt.bz2"]}
+        return {"mode": "option", "args": [flag, "-c", "{FILE1}"]}
+    if app == "cpio":
+        if flag in {"-o", "--create"}:
+            return {"mode": "option", "args": [flag, "--quiet"], "stdin": "sample.txt\n"}
+        if flag in {"-p", "--pass-through"}:
+            return {"mode": "option", "args": [flag, "--quiet", "{DIR}/pass"], "stdin": "sample.txt\n"}
+        if flag == "-O":
+            return {"mode": "option", "args": ["-o", "-O", "{DIR}/out.cpio", "--quiet"], "stdin": "sample.txt\n"}
+        if flag == "--to-stdout":
+            return {"mode": "option", "args": ["-i", "--to-stdout", "-I", "{DIR}/sample.cpio", "--quiet"], "stdin": ""}
+        if flag in {"-i", "--extract", "-d", "--make-directories", "-m", "--preserve-modification-time", "-u", "--unconditional", "--no-absolute-filenames"}:
+            extra = [] if flag in {"-i", "--extract", "-d"} else [flag]
+            return {"mode": "option", "args": ["-i", "-d"] + extra + ["-I", "{DIR}/sample.cpio", "--quiet"], "stdin": ""}
+        args = [flag]
+        if flag in {"-H", "--format"}:
+            args.append("newc")
+        elif flag in {"-F", "--file", "-I"}:
+            args.append("{DIR}/sample.cpio")
+        elif flag in {"-E", "--pattern-file"}:
+            args.append("{FILE1}")
+        elif flag in {"-R", "--owner"}:
+            args.append("0:0")
+        if flag not in {"-t", "--list", "--only-verify-crc"}:
+            args.append("-t")
+        if flag not in {"-F", "--file", "-I"}:
+            args.extend(["-I", "{DIR}/sample.cpio"])
+        return {"mode": "option", "args": args, "stdin": ""}
+    if app == "which":
+        if flag in {"-h", "-v", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        return {"mode": "option", "args": [flag, "sh"]}
+    if app == "wget":
+        if flag in {"-h", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-O", "--output-document"}:
+            return {"mode": "option", "args": ["-q", flag, "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag in {"-P", "--directory-prefix"}:
+            return {"mode": "option", "args": ["-q", flag, "{DIR}/wdir", "file://{FILE1}"]}
+        if flag in {"-i", "--input-file"}:
+            return {"mode": "option", "args": ["-q", "-P", "{DIR}/wdir", flag, "{DIR}/urls.txt"]}
+        if flag in {"-o", "--output-file"}:
+            return {"mode": "option", "args": [flag, "{DIR}/wget.log", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag in {"-U", "--user-agent"}:
+            return {"mode": "option", "args": ["-q", flag, "rustbox", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag == "--header":
+            return {"mode": "option", "args": ["-q", flag, "X-Test: 1", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag == "--referer":
+            return {"mode": "option", "args": ["-q", flag, "http://localhost/", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag == "--post-data":
+            return {"mode": "option", "args": ["-q", flag, "a=1", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        if flag == "--ca-certificate":
+            return {"mode": "option", "args": ["-q", flag, "{FILE1}", "-O", "{DIR}/wget.out", "file://{FILE1}"]}
+        args = [flag] + (["1"] if ak == "reqarg" else []) + ["-q", "-O", "{DIR}/wget.out", "file://{FILE1}"]
+        return {"mode": "option", "args": args}
+    if app in {"c17", "c99"}:
+        if flag in {"-E", "-c", "-g", "-s"}:
+            return {"mode": "option", "args": [flag, "{DIR}/t.c"]}
+        if flag == "-O":
+            return {"mode": "option", "args": ["-O", "1", "-E", "{DIR}/t.c"]}
+        if flag in {"-D", "-U"}:
+            return {"mode": "option", "args": [flag, "X=1" if flag == "-D" else "X", "-E", "{DIR}/t.c"]}
+        if flag in {"-I", "-L", "-R"}:
+            return {"mode": "option", "args": [flag, "{DIR}", "-E", "{DIR}/t.c"]}
+        if flag == "-o":
+            return {"mode": "option", "args": ["-o", "{DIR}/out", "-E", "{DIR}/t.c"]}
+        if flag == "-l":
+            return {"mode": "option", "args": ["-E", "{DIR}/t.c", "-l", "c"]}
+        return {"mode": "option", "args": [flag, "-E", "{DIR}/t.c"]}
+    if app in {"nc", "netcat"}:
+        if flag in {"-h", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-l", "--listen", "-k", "--keep-open"}:
+            return {"mode": "option", "args": [flag, "-l", "-w", "1", "127.0.0.1", "0"] if flag != "-l" else ["-l", "-w", "1", "127.0.0.1", "0"], "stdin": ""}
+        if flag in {"-U", "--unixsock"}:
+            return {"mode": "option", "args": ["-U", "-w", "1", "{DIR}/missing.sock"], "stdin": ""}
+        if flag == "-6":
+            return {"mode": "option", "args": ["-6", "-z", "-w", "1", "::1", "1"], "stdin": ""}
+        args = [flag]
+        if ak == "reqarg":
+            args.append("127.0.0.1" if flag in {"-s", "--source"} else "0" if flag in {"-p", "--source-port"} else "1")
+        args.extend(["-z", "-w", "1", "127.0.0.1", "1"])
+        return {"mode": "option", "args": args, "stdin": ""}
+    if app == "zip":
+        if flag in {"-h", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-d", "--delete"}:
+            return {"mode": "option", "args": [flag, "-q", "{DIR}/sample.zip", "sample.txt"]}
+        if flag in {"-x", "--exclude"}:
+            return {"mode": "option", "args": ["-q", flag, "*.tmp", "{DIR}/out.zip", "{FILE1}"]}
+        if flag in {"-@", "--names-stdin"}:
+            return {"mode": "option", "args": ["-q", flag, "{DIR}/out.zip"], "stdin": "sample.txt\n"}
+        args = [flag] + ([] if flag in {"-q", "--quiet"} else ["-q"]) + ["{DIR}/out.zip", "{FILE1}"]
+        return {"mode": "option", "args": args}
+    if app == "unzip":
+        if flag in {"-h", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag == "-d":
+            return {"mode": "option", "args": ["-q", "-o", "-d", "{DIR}/uz", "{DIR}/sample.zip"]}
+        if flag == "-x":
+            return {"mode": "option", "args": ["-l", "{DIR}/sample.zip", "-x", "none*"]}
+        if flag == "-v":
+            return {"mode": "option", "args": ["-v", "{DIR}/sample.zip"]}
+        if flag in {"-o", "-n", "-j"}:
+            return {"mode": "option", "args": ["-q", flag, "-o", "{DIR}/sample.zip", "-d", "{DIR}/uz"] if flag != "-o" else ["-q", "-o", "{DIR}/sample.zip", "-d", "{DIR}/uz"]}
+        return {"mode": "option", "args": [flag, "{DIR}/sample.zip"]}
+    if app == "readelf":
+        if flag in {"-H", "-v", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        args = [flag] + (["1"] if flag in {"-x", "--hex-dump", "-p", "--string-dump"} else []) + ["/work/work/tmp/candidate-elf/rustbox"]
+        return {"mode": "option", "args": args}
+    if app == "xxd":
+        if flag in {"-h", "-v", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag == "-r":
+            return {"mode": "option", "args": ["-r"], "stdin": "00000000: 6162 630a                                abc.\n"}
+        if flag == "-n":
+            return {"mode": "option", "args": ["-i", "-n", "arr", "{FILE1}"]}
+        arg_map = {"-c": "8", "-g": "2", "-l": "8", "-o": "16", "-s": "0"}
+        args = [flag] + ([arg_map[flag]] if flag in arg_map else []) + ["{FILE1}"]
+        return {"mode": "option", "args": args}
+    if app == "tree":
+        if flag in {"--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag == "-L":
+            return {"mode": "option", "args": ["-L", "1", "{DIR}"]}
+        if flag in {"-P", "-I"}:
+            return {"mode": "option", "args": [flag, "*.txt", "{DIR}"]}
+        if flag == "-o":
+            return {"mode": "option", "args": ["-o", "{DIR}/tree.out", "{DIR}"]}
+        if flag == "--charset":
+            return {"mode": "option", "args": ["--charset", "ascii", "{DIR}"]}
+        return {"mode": "option", "args": [flag, "{DIR}"]}
+    if app in {"dos2unix", "unix2dos"}:
+        if flag in {"-h", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-n", "--newfile"}:
+            return {"mode": "option", "args": [flag, "{FILE1}", "{DIR}/conv.out"]}
+        if flag == "--convmode":
+            return {"mode": "option", "args": ["--convmode", "ascii", "{FILE1}"]}
+        return {"mode": "option", "args": [flag, "{FILE1}"]}
+    if app == "jq":
+        if flag in {"-h", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-n", "--null-input"}:
+            return {"mode": "option", "args": [flag, "1+1"], "stdin": ""}
+        if flag in {"-f", "--from-file"}:
+            return {"mode": "option", "args": [flag, "{DIR}/filter.jq", "{DIR}/sample.json"]}
+        if flag == "--arg":
+            return {"mode": "option", "args": ["--arg", "k", "v", "$k", "{DIR}/sample.json"]}
+        if flag == "--argjson":
+            return {"mode": "option", "args": ["--argjson", "k", "1", "$k", "{DIR}/sample.json"]}
+        if flag == "--indent":
+            return {"mode": "option", "args": ["--indent", "2", ".a", "{DIR}/sample.json"]}
+        return {"mode": "option", "args": [flag, ".a", "{DIR}/sample.json"]}
+    if app == "screen":
+        if flag in {"-h", "-v", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag in {"-ls", "-list", "-wipe"}:
+            return {"mode": "option", "args": [flag], "stdin": ""}
+        if flag in {"-r", "-x", "-X"}:
+            return {"mode": "option", "args": ["-ls"], "stdin": ""}
+        if flag == "-S":
+            return {"mode": "option", "args": ["-d", "-m", "-S", "prb", "/bin/true"], "stdin": ""}
+        return {"mode": "option", "args": [flag, "-m", "-S", "prb", "/bin/true"] if flag in {"-d", "-D"} else ["-d", "-m", "-S", "prb", "/bin/true"], "stdin": ""}
+    if app == "tmux":
+        if flag in {"-h", "-V", "--help", "--version"}:
+            return {"mode": "help_version", "args": [flag]}
+        if flag == "-L":
+            return {"mode": "option", "args": ["-L", "probe_sock", "list-sessions"], "stdin": ""}
+        if flag == "-f":
+            return {"mode": "option", "args": ["-S", "{DIR}/t.sock", "-f", "{FILE1}", "new-session", "-d", "/bin/true"], "stdin": ""}
+        return {"mode": "option", "args": ["-S", "{DIR}/t.sock", "new-session", "-d", "/bin/true"], "stdin": ""}
     if app in {"ftp", "tftp", "telnet", "whois", "rcp", "rsh", "rlogin", "rexec", "talk"}:
         return {"mode": "option", "args": [flag] + ([guess_arg(flag, syn)] if ak == "reqarg" else []), "stdin": "quit\n"}
     args = [flag] + ([guess_arg(flag, syn)] if ak == "reqarg" else [])
@@ -647,6 +894,22 @@ def synthesize_subcmd_probe(app: str, sig: str) -> dict | None:
         return {"mode": "option", "args": ["-f", "{FILE1}"], "stdin": ""}
     if app == "find":
         return {"mode": "option", "args": ["{DIR}", "-maxdepth", "0", "-name", "*"]}
+    if app == "jq":
+        m = re.match(r'^html_subcmd\s+jq\s+"([^"]+)"', sig)
+        sub = m.group(1) if m else ""
+        if "select" in sub or "map" in sub:
+            return {"mode": "zero_and_nonempty_out", "args": [".b | map(. + 1) | select(length > 0)", "{DIR}/sample.json"]}
+        if "to_entries" in sub:
+            return {"mode": "zero_and_nonempty_out", "args": ["to_entries | from_entries", "{DIR}/sample.json"]}
+        return {"mode": "zero_and_nonempty_out", "args": ["keys", "{DIR}/sample.json"]}
+    if app == "tmux":
+        m = re.match(r'^html_subcmd\s+tmux\s+"([^"]+)"', sig)
+        sub = m.group(1).strip() if m else "new-session"
+        if sub in {"new-session", "new"}:
+            return {"mode": "option", "args": ["-S", "{DIR}/t.sock", "new-session", "-d", "/bin/true"], "stdin": ""}
+        if sub == "send-keys":
+            return {"mode": "option", "args": ["-S", "{DIR}/t.sock", "send-keys", "ok"], "stdin": ""}
+        return {"mode": "option", "args": ["-S", "{DIR}/t.sock", sub], "stdin": ""}
     return default_benign_probe(app)
 
 

@@ -567,7 +567,7 @@ fn run_mux_server(
 
 fn wait_for_socket(sys: &mut dyn Sys, sock_path: &[u8]) -> Result<(), i32> {
     for _ in 0..100 {
-        if let Ok(fd) = sys.unix_socket_connect(sock_path, 1) {
+        if let Ok(fd) = sys.unix_socket_connect(sock_path, 2) {
             let _ = sys.close_fd(fd);
             return Ok(());
         }
@@ -577,7 +577,7 @@ fn wait_for_socket(sys: &mut dyn Sys, sock_path: &[u8]) -> Result<(), i32> {
 }
 
 fn rpc_call(sys: &mut dyn Sys, sock_path: &[u8], kind: u8, payload: &[u8]) -> Result<(u8, Vec<u8>), i32> {
-    let fd = sys.unix_socket_connect(sock_path, 1)?;
+    let fd = sys.unix_socket_connect(sock_path, 2)?;
     if let Err(e) = send_frame(sys, fd, kind, payload) {
         let _ = sys.close_fd(fd);
         return Err(e);
@@ -592,7 +592,7 @@ fn run_interactive_attach(sys: &mut dyn Sys, sock_path: &[u8], prefix_byte: u8) 
         emit_stderr(sys, b"Must be connected to a terminal.\n");
         return 1;
     }
-    let Ok(fd) = sys.unix_socket_connect(sock_path, 1) else {
+    let Ok(fd) = sys.unix_socket_connect(sock_path, 2) else {
         emit_stderr(sys, b"Cannot connect to session socket.\n");
         return 1;
     };
@@ -697,7 +697,7 @@ fn find_live_sessions(sys: &mut dyn Sys, dir: &[u8]) -> (Vec<Vec<u8>>, Vec<Vec<u
             p.push(b'/');
         }
         p.extend_from_slice(&name);
-        if let Ok(fd) = sys.unix_socket_connect(&p, 1) {
+        if let Ok(fd) = sys.unix_socket_connect(&p, 2) {
             let _ = sys.close_fd(fd);
             live.push(name);
         } else {

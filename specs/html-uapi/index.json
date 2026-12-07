@@ -109,8 +109,20 @@
     "bridge": [
       "bridge"
     ],
+    "bunzip2": [
+      "bzip2"
+    ],
+    "bzcat": [
+      "bzip2"
+    ],
+    "bzip2": [
+      "bzip2"
+    ],
     "c17": [
       "c17"
+    ],
+    "c99": [
+      "c99"
     ],
     "cal": [
       "cal"
@@ -227,6 +239,9 @@
     "cp": [
       "cp"
     ],
+    "cpio": [
+      "cpio"
+    ],
     "crontab": [
       "crontab"
     ],
@@ -309,6 +324,9 @@
       "dnsdomainname",
       "hostname",
       "inetutils"
+    ],
+    "dos2unix": [
+      "dos2unix"
     ],
     "dot": [
       "dot"
@@ -587,6 +605,9 @@
     "gzip": [
       "gzip"
     ],
+    "halt": [
+      "poweroff"
+    ],
     "hardlink": [
       "hardlink"
     ],
@@ -680,6 +701,9 @@
     ],
     "join": [
       "join"
+    ],
+    "jq": [
+      "jq"
     ],
     "kill": [
       "kill"
@@ -947,8 +971,14 @@
     "namei": [
       "namei"
     ],
+    "nc": [
+      "nc"
+    ],
     "ncursesw6-config": [
       "ncursesw6-config"
+    ],
+    "netcat": [
+      "nc"
     ],
     "netshaper": [
       "netshaper",
@@ -1069,6 +1099,9 @@
     "pmap": [
       "pmap"
     ],
+    "poweroff": [
+      "poweroff"
+    ],
     "ppc": [
       "setarch"
     ],
@@ -1134,6 +1167,9 @@
     "read": [
       "read"
     ],
+    "readelf": [
+      "readelf"
+    ],
     "readlink": [
       "readlink"
     ],
@@ -1145,6 +1181,9 @@
     ],
     "realpath": [
       "realpath"
+    ],
+    "reboot": [
+      "poweroff"
     ],
     "rename": [
       "rename"
@@ -1235,6 +1274,9 @@
     ],
     "sccs": [
       "sccs"
+    ],
+    "screen": [
+      "screen"
     ],
     "script": [
       "script"
@@ -1485,6 +1527,9 @@
     "tload": [
       "tload"
     ],
+    "tmux": [
+      "tmux"
+    ],
     "toe": [
       "toe"
     ],
@@ -1505,6 +1550,9 @@
     ],
     "trap": [
       "trap"
+    ],
+    "tree": [
+      "tree"
     ],
     "true": [
       "true"
@@ -1568,6 +1616,9 @@
     "uniq": [
       "uniq"
     ],
+    "unix2dos": [
+      "dos2unix"
+    ],
     "unlink": [
       "unlink"
     ],
@@ -1585,6 +1636,9 @@
     ],
     "unxz": [
       "xz"
+    ],
+    "unzip": [
+      "unzip"
     ],
     "unzstd": [
       "zstd"
@@ -1686,11 +1740,17 @@
     "wdctl": [
       "wdctl"
     ],
+    "wget": [
+      "wget"
+    ],
     "what": [
       "what"
     ],
     "whereis": [
       "whereis"
+    ],
+    "which": [
+      "which"
     ],
     "who": [
       "who"
@@ -1715,6 +1775,9 @@
     ],
     "xgettext": [
       "xgettext"
+    ],
+    "xxd": [
+      "xxd"
     ],
     "xz": [
       "xz"
@@ -1786,6 +1849,9 @@
       "gzip",
       "zgrep"
     ],
+    "zip": [
+      "zip"
+    ],
     "zless": [
       "zless",
       "gzip",
@@ -1822,14 +1888,14 @@
     ]
   },
   "item_counts": {
-    "upstream_clause": 345,
-    "upstream_env": 337,
+    "upstream_clause": 363,
+    "upstream_env": 338,
     "upstream_example": 2216,
-    "upstream_exit": 348,
+    "upstream_exit": 388,
     "upstream_file": 205,
-    "upstream_opt": 5206,
-    "upstream_subcmd": 689,
-    "upstream_synopsis": 808,
+    "upstream_opt": 5439,
+    "upstream_subcmd": 703,
+    "upstream_synopsis": 824,
     "xbd_clause": 1506,
     "xbd_symbol": 1084,
     "xbd_synopsis": 86,
@@ -1847,10 +1913,10 @@
     "xsh_errno": 2942,
     "xsh_synopsis": 1244
   },
-  "mapped_shipped_applets": 578,
+  "mapped_shipped_applets": 600,
   "schema": 1,
-  "shipped_applets_count": 578,
-  "total_html_uapi_bytes": 5388749,
-  "total_html_uapi_items": 33091,
+  "shipped_applets_count": 600,
+  "total_html_uapi_bytes": 5417274,
+  "total_html_uapi_items": 33413,
   "unmapped_shipped_applets": []
 }
