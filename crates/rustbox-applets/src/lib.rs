@@ -46,6 +46,7 @@ pub mod colrm;
 pub mod column;
 pub mod comm;
 pub mod common;
+pub mod compat_boot;
 pub mod copy_common;
 pub mod copyfilerange;
 pub mod coresched;
@@ -279,6 +280,7 @@ pub mod wave32_catalog;
 pub mod wave32_data;
 pub mod wc;
 pub mod wdctl;
+pub mod wget;
 pub mod whereis;
 pub mod who;
 pub mod whoami;
@@ -336,6 +338,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "bzcat", run: bzip2_cmd::run_bzcat },
     NativeApplet { name: "bzip2", run: bzip2_cmd::run_bzip2 },
     NativeApplet { name: "c17", run: posix_bintools::run_c17 },
+    NativeApplet { name: "c99", run: posix_bintools::run_c99 },
     NativeApplet { name: "cal", run: cal::run },
     NativeApplet { name: "captoinfo", run: ncurses::run_tic_applet },
     NativeApplet { name: "cat", run: cat::run },
@@ -489,6 +492,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "gunzip", run: gzip_cmd::run_gunzip },
     NativeApplet { name: "gzexe", run: gzip_cmd::run_gzexe },
     NativeApplet { name: "gzip", run: gzip_cmd::run_gzip },
+    NativeApplet { name: "halt", run: compat_boot::run_halt },
     NativeApplet { name: "hardlink", run: hardlink::run },
     NativeApplet { name: "hash", run: posix_shell::run_hash },
     NativeApplet { name: "head", run: head::run },
@@ -644,6 +648,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "pkgconf", run: pkgconf::run_pkgconf },
     NativeApplet { name: "pkill", run: procps::run },
     NativeApplet { name: "pmap", run: procps::run },
+    NativeApplet { name: "poweroff", run: compat_boot::run_poweroff },
     NativeApplet { name: "ppc", run: setarch::run },
     NativeApplet { name: "ppc32", run: setarch::run },
     NativeApplet { name: "ppc64", run: setarch::run },
@@ -669,6 +674,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "readonly", run: posix_shell::run_readonly },
     NativeApplet { name: "readprofile", run: readprofile::run },
     NativeApplet { name: "realpath", run: realpath::run },
+    NativeApplet { name: "reboot", run: compat_boot::run_reboot },
     NativeApplet { name: "rename", run: ul_rename::run },
     NativeApplet { name: "renice", run: renice::run },
     NativeApplet { name: "reset", run: ncurses::run_tset_applet },
@@ -843,8 +849,10 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "watch", run: procps::run },
     NativeApplet { name: "wc", run: wc::run },
     NativeApplet { name: "wdctl", run: wdctl::run },
+    NativeApplet { name: "wget", run: wget::run_wget },
     NativeApplet { name: "what", run: posix_sccs_uucp::run_what },
     NativeApplet { name: "whereis", run: whereis::run },
+    NativeApplet { name: "which", run: compat_boot::run_which },
     NativeApplet { name: "who", run: who::run },
     NativeApplet { name: "whoami", run: whoami::run },
     NativeApplet { name: "whois", run: inetutils::run_whois },
@@ -934,7 +942,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 582);
+        assert_eq!(NATIVE_APPLETS.len(), 588);
     }
 
     #[test]

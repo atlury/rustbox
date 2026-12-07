@@ -813,6 +813,7 @@ def main() -> int:
     xcu = loaded["xcu"]
     xrat = loaded["xrat"]
     comp = loaded["applet_completeness"]
+    shipped_set = {a.get("applet") for a in comp.get("applets", []) if a.get("applet")}
 
     report = {
         "schema": 1,
@@ -829,7 +830,7 @@ def main() -> int:
             "xbd_headers": len(xbd.get("headers", [])),
             "xsh_functions": len(xsh.get("functions", [])),
             "xcu_utilities": len(xcu.get("utilities", [])),
-            "xcu_utilities_in_rustbox": sum(1 for u in xcu.get("utilities", []) if u.get("in_rustbox")),
+            "xcu_utilities_in_rustbox": sum(1 for u in xcu.get("utilities", []) if u.get("name") in shipped_set),
             "xrat_chapters": len(xrat.get("chapters", [])),
             "rustbox_native_applets": comp.get("total_native_applets"),
             "applet_tiers": comp.get("tier_counts"),

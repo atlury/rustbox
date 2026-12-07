@@ -85,6 +85,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("bzcat"),
     native_applet!("bzip2"),
     native_applet!("c17"),
+    native_applet!("c99"),
     native_applet!("cal"),
     native_applet!("captoinfo"),
     native_applet!("cat"),
@@ -238,6 +239,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("gunzip"),
     native_applet!("gzexe"),
     native_applet!("gzip"),
+    native_applet!("halt"),
     native_applet!("hardlink"),
     native_applet!("hash"),
     native_applet!("head"),
@@ -393,6 +395,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("pkgconf"),
     native_applet!("pkill"),
     native_applet!("pmap"),
+    native_applet!("poweroff"),
     native_applet!("ppc"),
     native_applet!("ppc32"),
     native_applet!("ppc64"),
@@ -418,6 +421,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("readonly"),
     native_applet!("readprofile"),
     native_applet!("realpath"),
+    native_applet!("reboot"),
     native_applet!("rename"),
     native_applet!("renice"),
     native_applet!("reset"),
@@ -592,8 +596,10 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("watch"),
     native_applet!("wc"),
     native_applet!("wdctl"),
+    native_applet!("wget"),
     native_applet!("what"),
     native_applet!("whereis"),
+    native_applet!("which"),
     native_applet!("who"),
     native_applet!("whoami"),
     native_applet!("whois"),
@@ -887,7 +893,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 582);
+        assert_eq!(APPLETS.len(), 588);
         for name in [
             b"arch".as_slice(),
             b"base32",

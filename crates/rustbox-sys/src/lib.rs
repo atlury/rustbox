@@ -397,6 +397,10 @@ pub trait Sys {
     fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32>;
     fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32>;
     fn reboot_cad(&mut self, hard: bool) -> Result<(), i32>;
+    fn reboot_action(&mut self, cmd: u32) -> Result<(), i32> {
+        let _ = cmd;
+        Err(38)
+    }
     fn setpgid_self(&mut self, foreground: bool) -> Result<(), (&'static [u8], i32)>;
     fn setsid_exec(
         &mut self,
@@ -1119,6 +1123,10 @@ pub trait Sys {
 }
 
 pub const AT_FDCWD: i32 = -100;
+
+pub const LINUX_REBOOT_CMD_RESTART: u32 = 0x0123_4567;
+pub const LINUX_REBOOT_CMD_HALT: u32 = 0xcdef_0123;
+pub const LINUX_REBOOT_CMD_POWER_OFF: u32 = 0x4321_fedc;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub type OsSys = linux_x86_64::LinuxX86_64Sys;

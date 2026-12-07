@@ -3058,7 +3058,11 @@ fn find_c_compiler(sys: &dyn Sys) -> Vec<u8> {
     b"cc".to_vec()
 }
 
-fn build_c17_argv(compiler: &[u8], args: &[&[u8]]) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+fn build_c_std_argv(
+    compiler: &[u8],
+    std_flag: &[u8],
+    args: &[&[u8]],
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
     let mut compile_only = false;
     let mut preprocess_only = false;
     let mut debug_info = false;
@@ -3146,7 +3150,7 @@ fn build_c17_argv(compiler: &[u8], args: &[&[u8]]) -> Result<Vec<Vec<u8>>, Vec<u
 
     let mut argv: Vec<Vec<u8>> = Vec::new();
     argv.push(compiler.to_vec());
-    argv.push(b"-std=c17".to_vec());
+    argv.push(std_flag.to_vec());
 
     if preprocess_only {
         argv.push(b"-E".to_vec());
@@ -3230,22 +3234,26 @@ fn build_c17_argv(compiler: &[u8], args: &[&[u8]]) -> Result<Vec<Vec<u8>>, Vec<u
     Ok(argv)
 }
 
-/// POSIX `c17` compiler frontend utility.
-pub fn run_c17(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+fn run_c_std(
+    program_name: &[u8],
+    args: &[&[u8]],
+    sys: &mut dyn Sys,
+    std_flag: &[u8],
+    help_msg: &[u8],
+    ver_msg: &[u8],
+) -> i32 {
     for &arg in args {
         if arg == b"--" {
             break;
         }
         if arg == b"--help" {
-            let msg = b"Usage: c17 [-c] [-D name[=val]]... [-E] [-g] [-I dir]... [-L dir]... [-l lib]... [-O level] [-o outfile] [-s] [-U name]... operand...\n";
-            return match write_stdout_checked(sys, program_name, msg, 1) {
+            return match write_stdout_checked(sys, program_name, help_msg, 1) {
                 Ok(()) => 0,
                 Err(rc) => rc,
             };
         }
         if arg == b"--version" {
-            let msg = b"c17 (rustbox) 1.0\n";
-            return match write_stdout_checked(sys, program_name, msg, 1) {
+            return match write_stdout_checked(sys, program_name, ver_msg, 1) {
                 Ok(()) => 0,
                 Err(rc) => rc,
             };
@@ -3253,7 +3261,7 @@ pub fn run_c17(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let compiler = find_c_compiler(sys);
-    let argv_owned = match build_c17_argv(&compiler, args) {
+    let argv_owned = match build_c_std_argv(&compiler, std_flag, args) {
         Ok(a) => a,
         Err(msg) => {
             emit_diag(sys, program_name, None, &msg);
@@ -3279,6 +3287,30 @@ pub fn run_c17(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if errno == ENOENT { 127 } else { 126 }
         }
     }
+}
+
+/// POSIX `c17` compiler frontend utility.
+pub fn run_c17(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    run_c_std(
+        program_name,
+        args,
+        sys,
+        b"-std=c17",
+        b"Usage: c17 [-c] [-D name[=val]]... [-E] [-g] [-I dir]... [-L dir]... [-l lib]... [-O level] [-o outfile] [-s] [-U name]... operand...\n",
+        b"c17 (rustbox) 1.0\n",
+    )
+}
+
+/// POSIX `c99` compiler frontend utility.
+pub fn run_c99(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    run_c_std(
+        program_name,
+        args,
+        sys,
+        b"-std=c99",
+        b"Usage: c99 [-c] [-D name[=val]]... [-E] [-g] [-I dir]... [-L dir]... [-l lib]... [-O level] [-o outfile] [-s] [-U name]... operand...\n",
+        b"c99 (rustbox) 1.0\n",
+    )
 }
 
 // ============================================================================

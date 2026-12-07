@@ -77,6 +77,7 @@ pub struct MockSys {
     pub delete_module_err: Option<i32>,
     pub attached_loops: Vec<(Vec<u8>, Vec<u8>, bool, u64, u64)>,
     pub next_free_loop: Option<i32>,
+    pub last_reboot_cmd: Option<u32>,
 }
 
 impl MockSys {
@@ -936,6 +937,14 @@ impl Sys for MockSys {
 
     fn reboot_cad(&mut self, _hard: bool) -> Result<(), i32> {
         Err(1)
+    }
+
+    fn reboot_action(&mut self, cmd: u32) -> Result<(), i32> {
+        if self.euid != 0 {
+            return Err(1);
+        }
+        self.last_reboot_cmd = Some(cmd);
+        Ok(())
     }
 
     fn setpgid_self(&mut self, _foreground: bool) -> Result<(), (&'static [u8], i32)> {

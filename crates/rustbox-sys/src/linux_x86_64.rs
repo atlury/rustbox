@@ -3749,6 +3749,19 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
 
+    fn reboot_action(&mut self, cmd: u32) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall4(
+                SYS_REBOOT,
+                0xfee1deadusize,
+                672274793usize,
+                cmd as usize,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
     fn setpgid_self(&mut self, foreground: bool) -> Result<(), (&'static [u8], i32)> {
         if let Err(e) = cvt(unsafe { syscall2(SYS_SETPGID, 0, 0) }) {
             return Err((b"setpgid failed", e));
