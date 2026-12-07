@@ -57,6 +57,7 @@ const SYS_CHDIR: usize = 80;
 const SYS_LINK: usize = 86;
 const SYS_UNLINK: usize = 87;
 const SYS_FCHMOD: usize = 91;
+const SYS_FCHOWN: usize = 93;
 const SYS_GETEUID: usize = 107;
 const SYS_GETUID: usize = 102;
 const SYS_GETGID: usize = 104;
@@ -9484,6 +9485,135 @@ impl Sys for LinuxX86_64Sys {
         };
         cvt(unsafe { syscall3(SYS_FCNTL, fd as isize as usize, F_SETFL, next as isize as usize) })?;
         Ok(())
+    }
+
+    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
+        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
+        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
+        cvt(unsafe { syscall3(SYS_FCHOWN, fd as isize as usize, raw_uid, raw_gid) })?;
+        Ok(())
+    }
+
+    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
+        let c_name = to_c_path(name)?;
+        let flags = O_NOFOLLOW | O_CLOEXEC | if write { O_WRONLY } else { O_RDONLY };
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                flags,
+                0,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
+    }
+
+    fn open_create_at_nofollow(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        let c_name = to_c_path(name)?;
+        let mut flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC;
+        if trunc {
+            flags |= O_TRUNC;
+        }
+        if excl {
+            flags |= O_EXCL;
+        }
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                flags,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
+    }
+
+    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_MKDIRAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                (mode & 0o7777) as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
+        let c_target = to_c_path(target)?;
+        let c_link = to_c_path(linkname)?;
+        cvt(unsafe {
+            syscall3(
+                SYS_SYMLINKAT,
+                c_target.as_ptr() as usize,
+                dirfd as isize as usize,
+                c_link.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn link_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+        follow: bool,
+    ) -> Result<(), i32> {
+        let c_old = to_c_path(oldname)?;
+        let c_new = to_c_path(newname)?;
+        let flags = if follow { AT_SYMLINK_FOLLOW } else { 0 };
+        cvt(unsafe {
+            syscall5(
+                SYS_LINKAT,
+                olddirfd as isize as usize,
+                c_old.as_ptr() as usize,
+                newdirfd as isize as usize,
+                c_new.as_ptr() as usize,
+                flags,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
+        const SYS_FLOCK: usize = 73;
+        const LOCK_EX: usize = 2;
+        loop {
+            match cvt(unsafe { syscall2(SYS_FLOCK, fd as isize as usize, LOCK_EX) }) {
+                Ok(_) => return Ok(()),
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> {
+        let mut fds = [0i32; 2];
+        cvt(unsafe { syscall2(SYS_PIPE2, fds.as_mut_ptr() as usize, O_CLOEXEC) })?;
+        Ok((move_fd_above_stdio(fds[0]), move_fd_above_stdio(fds[1])))
+    }
+
+    fn dup_cloexec(&mut self, oldfd: i32) -> Result<i32, i32> {
+        let fd = cvt(unsafe { syscall3(SYS_FCNTL, oldfd as isize as usize, F_DUPFD_CLOEXEC, 3) })?;
+        Ok(fd as i32)
+    }
+
+    fn exit_process(&mut self, status: i32) -> Result<(), i32> {
+        unsafe { syscall1(SYS_EXIT_GROUP, status as isize as usize) };
+        unreachable!()
     }
 }
 

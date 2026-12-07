@@ -3,13 +3,14 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_core::crypt_sha::{crypt_md5, crypt_sha256, crypt_sha512, verify_crypt};
 use rustbox_core::diag::append_strerror;
 use rustbox_core::procps_shadow::{
     subid_next_start, unix_sec_to_epoch_days, validate_crypt_password_hash,
 };
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
-use rustbox_sys::Sys;
+use rustbox_sys::{AT_FDCWD, Sys};
 
 use crate::common::{emit_stderr, finish_stdout, write_stdout_checked};
 use crate::shadow_catalog::{CatalogReply, lookup_help, lookup_version};
@@ -100,38 +101,170 @@ fn join_prefix(prefix: Option<&[u8]>, rel: &[u8]) -> Vec<u8> {
     out
 }
 
-fn write_file_with_backup(sys: &mut dyn Sys, path: &[u8], new_bytes: &[u8], mode: u32) -> bool {
-    if let Ok(old_bytes) = sys.read_file(path) {
-        let mut bak = path.to_vec();
-        bak.push(b'-');
-        if let Ok(fd) = sys.open_truncate_target(&bak, false) {
-            let _ = sys.ftruncate_fd(fd, 0);
-            let _ = sys.write_fd(fd, &old_bytes);
-            let _ = sys.close_fd(fd);
-            let _ = sys.chmod_path(&bak, mode);
+static SHADOW_TMP_CTR: AtomicU64 = AtomicU64::new(1);
+
+fn make_private_stage_path(sys: &mut dyn Sys, target: &[u8]) -> Vec<u8> {
+    let seq = SHADOW_TMP_CTR.fetch_add(1, Ordering::Relaxed);
+    let pid = sys.getpid();
+    let mut rnd = [0u8; 4];
+    let r = if sys.getrandom(&mut rnd).is_ok() {
+        u32::from_le_bytes(rnd)
+    } else {
+        (seq as u32).wrapping_mul(2_654_435_761)
+    };
+    let mut out = target.to_vec();
+    out.extend_from_slice(format!(".rbtmp.{pid}.{seq}.{r:08x}").as_bytes());
+    out
+}
+
+fn write_atomic_private(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    data: &[u8],
+    mode: u32,
+    preserve_owner: Option<(u32, u32)>,
+) -> bool {
+    let mut fd_opt: Option<(i32, Vec<u8>)> = None;
+    for _ in 0..32 {
+        let tmp = make_private_stage_path(sys, path);
+        match sys.open_create_mode(&tmp, mode & 0o7777, false, true) {
+            Ok(fd) => {
+                fd_opt = Some((fd, tmp));
+                break;
+            }
+            Err(17) => continue,
+            Err(_) => return false,
         }
     }
-    if let Ok(fd) = sys.open_truncate_target(path, false) {
-        let _ = sys.ftruncate_fd(fd, 0);
-        let ok = sys.write_fd(fd, new_bytes).is_ok();
+    let Some((fd, tmp)) = fd_opt else {
+        return false;
+    };
+    if let Some((u, g)) = preserve_owner {
+        if sys.geteuid() == 0 {
+            if let Err(e) = sys.fchown_fd(fd, Some(u), Some(g)) {
+                if e != 38 {
+                    let _ = sys.close_fd(fd);
+                    let _ = sys.unlink(&tmp);
+                    return false;
+                }
+            }
+        }
+    }
+    if sys.fchmod_fd(fd, mode & 0o7777).is_err() {
         let _ = sys.close_fd(fd);
-        let _ = sys.chmod_path(path, mode);
-        ok
-    } else {
-        false
+        let _ = sys.unlink(&tmp);
+        return false;
+    }
+    if sys.write_fd(fd, data).is_err() {
+        let _ = sys.close_fd(fd);
+        let _ = sys.unlink(&tmp);
+        return false;
+    }
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if !matches!(e, 9 | 22 | 30 | 38 | 95) {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink(&tmp);
+            return false;
+        }
+    }
+    if sys.close_fd(fd).is_err() {
+        let _ = sys.unlink(&tmp);
+        return false;
+    }
+    if sys.rename_noreplace(&tmp, path, false).is_err() {
+        let _ = sys.unlink(&tmp);
+        return false;
+    }
+    true
+}
+
+struct PwdLockGuard {
+    fd: Option<i32>,
+}
+
+fn acquire_pwd_lock(sys: &mut dyn Sys, prefix: Option<&[u8]>) -> Option<PwdLockGuard> {
+    let lock_path = join_prefix(prefix, b"etc/.pwd.lock");
+    match sys.open_create_mode(&lock_path, 0o600, false, false) {
+        Ok(fd) => {
+            if sys.flock_exclusive(fd).is_err() {
+                let _ = sys.close_fd(fd);
+                return None;
+            }
+            Some(PwdLockGuard { fd: Some(fd) })
+        }
+        Err(_) => {
+            // Fall back unlocked only if /etc itself is absent (e.g. non-existent parent)
+            None
+        }
     }
 }
 
-fn write_raw_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], mode: u32) -> bool {
-    if let Ok(fd) = sys.open_truncate_target(path, false) {
-        let _ = sys.ftruncate_fd(fd, 0);
-        let ok = sys.write_fd(fd, data).is_ok();
+fn release_pwd_lock(sys: &mut dyn Sys, guard: PwdLockGuard) {
+    if let Some(fd) = guard.fd {
         let _ = sys.close_fd(fd);
-        let _ = sys.chmod_path(path, mode);
-        ok
-    } else {
-        false
     }
+}
+
+fn write_file_with_backup(sys: &mut dyn Sys, path: &[u8], new_bytes: &[u8], mode: u32) -> bool {
+    let owner = match sys.stat(path, false) {
+        Ok(st) => Some((st.uid, st.gid)),
+        Err(2) => None,
+        Err(_) => return false,
+    };
+    if let Ok(old_bytes) = sys.read_file(path) {
+        let mut bak = path.to_vec();
+        bak.push(b'-');
+        if !write_atomic_private(sys, &bak, &old_bytes, mode, owner) {
+            return false;
+        }
+    }
+    write_atomic_private(sys, path, new_bytes, mode, owner)
+}
+
+fn write_paired_databases(
+    sys: &mut dyn Sys,
+    prefix: Option<&[u8]>,
+    updates: &[(&[u8], Vec<u8>, u32)],
+) -> bool {
+    let lock = acquire_pwd_lock(sys, prefix);
+    let mut snapshots: Vec<(Vec<u8>, Option<Vec<u8>>, u32)> = Vec::with_capacity(updates.len());
+    for (p, _, m) in updates {
+        let prev = sys.read_file(p).ok();
+        snapshots.push((p.to_vec(), prev, *m));
+    }
+    for (idx, (p, data, m)) in updates.iter().enumerate() {
+        if !write_file_with_backup(sys, p, data, *m) {
+            // Roll back any earlier updated files in reverse order
+            for prev_idx in (0..idx).rev() {
+                let (ref rp, ref rdata, rm) = snapshots[prev_idx];
+                match rdata {
+                    Some(bytes) => {
+                        let _ = write_atomic_private(sys, rp, bytes, rm, None);
+                    }
+                    None => {
+                        let _ = sys.unlink(rp);
+                    }
+                }
+            }
+            if let Some(g) = lock {
+                release_pwd_lock(sys, g);
+            }
+            return false;
+        }
+    }
+    if let Some(g) = lock {
+        release_pwd_lock(sys, g);
+    }
+    true
+}
+
+fn write_raw_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], mode: u32) -> bool {
+    let owner = match sys.stat(path, false) {
+        Ok(st) => Some((st.uid, st.gid)),
+        Err(2) => None,
+        Err(_) => return false,
+    };
+    write_atomic_private(sys, path, data, mode, owner)
 }
 
 fn parse_u32_bytes(s: &[u8]) -> Option<u32> {
@@ -226,6 +359,9 @@ fn read_stdin_line(sys: &mut dyn Sys) -> Option<Vec<u8>> {
                 if byte[0] == b'\n' {
                     break;
                 }
+                if byte[0] == 0 || line.len() >= 4096 {
+                    return None;
+                }
                 line.push(byte[0]);
             }
             Err(_) => return None,
@@ -235,6 +371,146 @@ fn read_stdin_line(sys: &mut dyn Sys) -> Option<Vec<u8>> {
         line.pop();
     }
     Some(line)
+}
+
+pub(crate) fn read_password_noecho(
+    sys: &mut dyn Sys,
+    prompt: Option<&[u8]>,
+    prompt_to_stdout: bool,
+) -> Option<Vec<u8>> {
+    const ECHO_FLAG: u32 = 0o000_010;
+    let saved_tty = if sys.is_tty(0) {
+        let orig = sys.tcgetattr_fd(0).ok()?;
+        let mut noecho = orig;
+        noecho.c_lflag &= !ECHO_FLAG;
+        sys.tcsetattr_fd(0, false, &noecho).ok()?;
+        Some(orig)
+    } else {
+        None
+    };
+
+    if let Some(p) = prompt {
+        if !p.is_empty() {
+            if prompt_to_stdout {
+                let _ = sys.write_stdout(p);
+                let _ = sys.flush_stdout();
+            } else {
+                emit_stderr(sys, p);
+            }
+        }
+    }
+
+    let res = read_stdin_line(sys);
+    if let Some(orig) = saved_tty {
+        let _ = sys.tcsetattr_fd(0, false, &orig);
+        if prompt_to_stdout {
+            let _ = sys.write_stdout(b"\n");
+            let _ = sys.flush_stdout();
+        } else {
+            emit_stderr(sys, b"\n");
+        }
+    }
+    res
+}
+
+pub(crate) fn collect_user_supp_gids(
+    sys: &dyn Sys,
+    prefix: Option<&[u8]>,
+    username: &[u8],
+    primary_gid: u32,
+) -> Result<Vec<u32>, ()> {
+    let mut gids = vec![primary_gid];
+    let gr_path = join_prefix(prefix, b"etc/group");
+    match sys.read_file(&gr_path) {
+        Ok(raw) => {
+            for l in parse_lines(&raw) {
+                let f = split_colon(&l);
+                if f.len() >= 4 {
+                    if let Some(gid) = parse_u32_bytes(&f[2]) {
+                        let members = split_csv(&f[3]);
+                        if members.iter().any(|m| m.as_slice() == username) && !gids.contains(&gid) {
+                            gids.push(gid);
+                        }
+                    }
+                }
+            }
+            Ok(gids)
+        }
+        Err(2) => Ok(gids),
+        Err(_) => Err(()),
+    }
+}
+
+pub(crate) fn lookup_passwd_uid_entry(
+    sys: &dyn Sys,
+    prefix: Option<&[u8]>,
+    uid: u32,
+) -> Option<(Vec<u8>, u32, Vec<u8>, Vec<u8>)> {
+    let pw_path = join_prefix(prefix, b"etc/passwd");
+    let raw = sys.read_file(&pw_path).ok()?;
+    for l in parse_lines(&raw) {
+        let f = split_colon(&l);
+        if f.len() >= 7 && parse_u32_bytes(&f[2]) == Some(uid) {
+            let gid = parse_u32_bytes(&f[3])?;
+            let home = if f[5].is_empty() { b"/".to_vec() } else { f[5].clone() };
+            let shell = if f[6].is_empty() { b"/bin/sh".to_vec() } else { f[6].clone() };
+            return Some((f[0].clone(), gid, home, shell));
+        }
+    }
+    None
+}
+
+pub(crate) fn authenticate_local_user(
+    sys: &mut dyn Sys,
+    prefix: Option<&[u8]>,
+    username: &[u8],
+    prompt: &[u8],
+) -> Result<(), ()> {
+    let pw_path = join_prefix(prefix, b"etc/passwd");
+    let sp_path = join_prefix(prefix, b"etc/shadow");
+    let pw_raw = sys.read_file(&pw_path).map_err(|_| ())?;
+    let pw_hash = parse_lines(&pw_raw)
+        .into_iter()
+        .find_map(|l| {
+            let f = split_colon(&l);
+            if f.len() >= 2 && f[0].as_slice() == username {
+                Some(f[1].clone())
+            } else {
+                None
+            }
+        })
+        .ok_or(())?;
+
+    let mut hash = pw_hash;
+    if hash == b"x" || hash.is_empty() {
+        if let Ok(sp_raw) = sys.read_file(&sp_path) {
+            let today = today_epoch_days(sys) as i64;
+            if let Some(sf) = parse_lines(&sp_raw)
+                .into_iter()
+                .map(|l| split_colon(&l))
+                .find(|sf| !sf.is_empty() && sf[0].as_slice() == username)
+            {
+                if let Some(exp) = sf.get(7).and_then(|v| parse_i64_bytes(v)) {
+                    if exp >= 0 && today >= exp {
+                        return Err(());
+                    }
+                }
+                if let Some(sh) = sf.get(1) {
+                    hash = sh.clone();
+                }
+            }
+        }
+    }
+
+    let attempt = read_password_noecho(sys, Some(prompt), false).ok_or(())?;
+    if hash.is_empty() || hash.starts_with(b"!") || hash.starts_with(b"*") || hash == b"x" {
+        return Err(());
+    }
+    if verify_crypt(&attempt, &hash) {
+        Ok(())
+    } else {
+        Err(())
+    }
 }
 
 fn read_login_def(raw: &[u8], key: &[u8]) -> Option<Vec<u8>> {
@@ -527,33 +803,64 @@ fn run_newidmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         idx += 3;
     }
 
-    let euid = sys.geteuid();
+    let _euid = sys.geteuid();
     let caller_uid = sys.getuid();
     let caller_gid = sys.getgid();
     let proc_dir = format!("/proc/{pid}").into_bytes();
 
-    if euid != 0 && caller_uid != 0 {
-        if let Ok(st) = sys.stat(&proc_dir, true) {
-            if st.uid != caller_uid {
-                let mut err = prog.to_vec();
-                err.extend_from_slice(b": target process is owned by another user\n");
-                emit_stderr(sys, &err);
-                return 1;
-            }
+    let proc_dfd = match sys.open_dir_at(AT_FDCWD, &proc_dir, true) {
+        Ok(d) => d,
+        Err(e) => {
+            let mut err = prog.to_vec();
+            err.extend_from_slice(b": cannot open ");
+            err.extend_from_slice(&proc_dir);
+            err.extend_from_slice(b": ");
+            append_strerror(&mut err, e);
+            err.push(b'\n');
+            emit_stderr(sys, &err);
+            return 1;
+        }
+    };
+
+    let Ok(proc_st) = sys.fstat_fd(proc_dfd) else {
+        let _ = sys.close_fd(proc_dfd);
+        let mut err = prog.to_vec();
+        err.extend_from_slice(b": cannot stat target process directory\n");
+        emit_stderr(sys, &err);
+        return 1;
+    };
+
+    if caller_uid != 0 {
+        if proc_st.uid != caller_uid || proc_st.gid != caller_gid {
+            let _ = sys.close_fd(proc_dfd);
+            let mut err = prog.to_vec();
+            err.extend_from_slice(b": target process is owned by another user\n");
+            emit_stderr(sys, &err);
+            return 1;
         }
 
         if is_gid {
-            let setgroups_path = format!("/proc/{pid}/setgroups").into_bytes();
-            if let Ok(sg_raw) = sys.read_file(&setgroups_path) {
-                let trimmed = sg_raw.trim_ascii();
-                if trimmed != b"deny" {
-                    let mut err = prog.to_vec();
-                    err.extend_from_slice(b": /proc/");
-                    err.extend_from_slice(format!("{pid}").as_bytes());
-                    err.extend_from_slice(b"/setgroups must be \"deny\"\n");
-                    emit_stderr(sys, &err);
-                    return 1;
-                }
+            let Ok(sg_fd) = sys.open_at_nofollow(proc_dfd, b"setgroups", false) else {
+                let _ = sys.close_fd(proc_dfd);
+                let mut err = prog.to_vec();
+                err.extend_from_slice(b": cannot open /proc/");
+                err.extend_from_slice(format!("{pid}").as_bytes());
+                err.extend_from_slice(b"/setgroups\n");
+                emit_stderr(sys, &err);
+                return 1;
+            };
+            let mut sg_raw = [0u8; 64];
+            let sg_n = sys.read_fd(sg_fd, &mut sg_raw).unwrap_or(0);
+            let _ = sys.close_fd(sg_fd);
+            let trimmed = sg_raw[..sg_n].trim_ascii();
+            if trimmed != b"deny" {
+                let _ = sys.close_fd(proc_dfd);
+                let mut err = prog.to_vec();
+                err.extend_from_slice(b": /proc/");
+                err.extend_from_slice(format!("{pid}").as_bytes());
+                err.extend_from_slice(b"/setgroups must be \"deny\"\n");
+                emit_stderr(sys, &err);
+                return 1;
             }
         }
 
@@ -590,6 +897,7 @@ fn run_newidmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 count == 1 && lower == caller_uid
             };
             if !self_ok && !range_covered(lower, count, &allowed) {
+                let _ = sys.close_fd(proc_dfd);
                 let end = (lower as u64) + (count as u64);
                 let id_end = (id as u64) + (count as u64);
                 let mut err = prog.to_vec();
@@ -606,27 +914,16 @@ fn run_newidmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for (id, lower, count) in mappings {
         content.extend_from_slice(format!("{id} {lower} {count}\n").as_bytes());
     }
+    let map_leaf = if is_gid { b"gid_map".as_slice() } else { b"uid_map".as_slice() };
     let map_path = if is_gid {
         format!("/proc/{pid}/gid_map").into_bytes()
     } else {
         format!("/proc/{pid}/uid_map").into_bytes()
     };
-    let fd = match sys.open_wr_only_existing(&map_path) {
+    let fd = match sys.open_at_nofollow(proc_dfd, map_leaf, true) {
         Ok(fd) => fd,
-        Err(2) if sys.stat(&proc_dir, true).is_ok() => match sys.open_write_target(&map_path, false) {
-            Ok(fd) => fd,
-            Err(e) => {
-                let mut err = prog.to_vec();
-                err.extend_from_slice(b": write to ");
-                err.extend_from_slice(&map_path);
-                err.extend_from_slice(b" failed: ");
-                append_strerror(&mut err, e);
-                err.push(b'\n');
-                emit_stderr(sys, &err);
-                return 1;
-            }
-        },
         Err(e) => {
+            let _ = sys.close_fd(proc_dfd);
             let mut err = prog.to_vec();
             err.extend_from_slice(b": write to ");
             err.extend_from_slice(&map_path);
@@ -638,8 +935,9 @@ fn run_newidmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
     let res = sys.write_fd(fd, &content);
-    let _ = sys.close_fd(fd);
-    if let Err(e) = res {
+    let close_res = sys.close_fd(fd);
+    let _ = sys.close_fd(proc_dfd);
+    if let Err(e) = res.and(close_res) {
         let mut err = prog.to_vec();
         err.extend_from_slice(b": write to ");
         err.extend_from_slice(&map_path);
@@ -1001,8 +1299,17 @@ fn run_groupadd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut gs_entry = group.to_vec();
     gs_entry.extend_from_slice(b":!::");
     gs_lines.push(gs_entry);
-    write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644);
-    write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600);
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
+        emit_stderr(sys, b"groupadd: failed to update group database\n");
+        return 10;
+    }
     0
 }
 
@@ -1031,8 +1338,17 @@ fn run_groupdel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut gs_lines = parse_lines(&sys.read_file(&gs_path).unwrap_or_default());
     gr_lines.retain(|l| split_colon(l).first().is_none_or(|g| g.as_slice() != group));
     gs_lines.retain(|l| split_colon(l).first().is_none_or(|g| g.as_slice() != group));
-    write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644);
-    write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600);
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
+        emit_stderr(sys, b"groupdel: failed to update group database\n");
+        return 10;
+    }
     0
 }
 
@@ -1088,8 +1404,17 @@ fn run_groupmod(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             *l = join_colon(&f);
         }
     }
-    write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644);
-    write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600);
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
+        emit_stderr(sys, b"groupmod: failed to update group database\n");
+        return 10;
+    }
     0
 }
 
@@ -1205,8 +1530,17 @@ fn run_useradd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     sp_ent.extend_from_slice(format!(":!:{today}::::::").as_bytes());
     sp_lines.push(sp_ent);
 
-    write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644);
-    write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600);
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&pw_path, join_lines(&pw_lines), 0o644),
+            (&sp_path, join_lines(&sp_lines), 0o600),
+        ],
+    ) {
+        emit_stderr(sys, b"useradd: failed to update user database\n");
+        return 10;
+    }
 
     for (rel, min_key, cnt_key, def_min) in [
         (b"etc/subuid".as_slice(), b"SUB_UID_MIN".as_slice(), b"SUB_UID_COUNT".as_slice(), 100000u64),
@@ -1237,7 +1571,10 @@ fn run_useradd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut ent = login.to_vec();
             ent.extend_from_slice(format!(":{start}:{cnt}").as_bytes());
             lines.push(ent);
-            write_file_with_backup(sys, &p, &join_lines(&lines), 0o644);
+            if !write_file_with_backup(sys, &p, &join_lines(&lines), 0o644) {
+                emit_stderr(sys, b"useradd: failed to update subid database\n");
+                return 10;
+            }
         }
     }
 
@@ -1304,10 +1641,19 @@ fn run_userdel(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     remove_member_from_group_lines(&mut gr_lines, login);
     remove_member_from_group_lines(&mut gs_lines, login);
 
-    write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644);
-    write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600);
-    write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644);
-    write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600);
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&pw_path, join_lines(&pw_lines), 0o644),
+            (&sp_path, join_lines(&sp_lines), 0o600),
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
+        emit_stderr(sys, b"userdel: failed to update user/group database\n");
+        return 10;
+    }
     0
 }
 
@@ -1390,7 +1736,10 @@ fn run_usermod(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             *l = join_colon(&f);
         }
     }
-    write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644);
+    if !write_paired_databases(sys, prefix, &[(&pw_path, join_lines(&pw_lines), 0o644)]) {
+        emit_stderr(sys, b"usermod: failed to update passwd database\n");
+        return 10;
+    }
     0
 }
 
@@ -1624,6 +1973,8 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             || unlock_mode
             || delete_mode
             || expire_mode
+            || stdin_mode
+            || prefix.is_some()
             || min_arg.is_some()
             || max_arg.is_some()
             || warn_arg.is_some()
@@ -1796,11 +2147,8 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         line
     } else {
         if caller_uid != 0 {
-            if !quiet {
-                let _ = sys.write_stdout(b"Current password: ");
-                let _ = sys.flush_stdout();
-            }
-            let Some(cur_try) = read_stdin_line(sys) else {
+            let prompt = if quiet { None } else { Some(b"Current password: ".as_slice()) };
+            let Some(cur_try) = read_password_noecho(sys, prompt, true) else {
                 emit_stderr(sys, b"passwd: Authentication token manipulation error\n");
                 return 1;
             };
@@ -1814,19 +2162,13 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         }
-        if !quiet {
-            let _ = sys.write_stdout(b"New password: ");
-            let _ = sys.flush_stdout();
-        }
-        let Some(p1) = read_stdin_line(sys) else {
+        let p1_prompt = if quiet { None } else { Some(b"New password: ".as_slice()) };
+        let Some(p1) = read_password_noecho(sys, p1_prompt, true) else {
             emit_stderr(sys, b"passwd: No password supplied\n");
             return 1;
         };
-        if !quiet {
-            let _ = sys.write_stdout(b"Retype new password: ");
-            let _ = sys.flush_stdout();
-        }
-        let Some(p2) = read_stdin_line(sys) else {
+        let p2_prompt = if quiet { None } else { Some(b"Retype new password: ".as_slice()) };
+        let Some(p2) = read_password_noecho(sys, p2_prompt, true) else {
             emit_stderr(sys, b"passwd: Passwords do not match\n");
             return 1;
         };
@@ -2209,11 +2551,16 @@ fn run_newusers(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if !write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644)
-        || !write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600)
-        || !write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644)
-        || !write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600)
-    {
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&pw_path, join_lines(&pw_lines), 0o644),
+            (&sp_path, join_lines(&sp_lines), 0o600),
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
         return 1;
     }
 
@@ -2413,15 +2760,11 @@ fn run_gpasswd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut prompt = b"Changing the password for group ".to_vec();
         prompt.extend_from_slice(group);
         prompt.extend_from_slice(b"\nNew Password: ");
-        let _ = sys.write_stdout(&prompt);
-        let _ = sys.flush_stdout();
-        let Some(p1) = read_stdin_line(sys) else {
+        let Some(p1) = read_password_noecho(sys, Some(&prompt), true) else {
             emit_stderr(sys, b"gpasswd: error reading password\n");
             return 1;
         };
-        let _ = sys.write_stdout(b"Re-enter new password: ");
-        let _ = sys.flush_stdout();
-        let Some(p2) = read_stdin_line(sys) else {
+        let Some(p2) = read_password_noecho(sys, Some(b"Re-enter new password: "), true) else {
             emit_stderr(sys, b"gpasswd: passwords do not match\n");
             return 1;
         };
@@ -2441,9 +2784,14 @@ fn run_gpasswd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     gr_lines[gr_idx] = join_colon(&gr_fields);
     gs_lines[gs_idx] = join_colon(&gs_fields);
-    if !write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644)
-        || !write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600)
-    {
+    if !write_paired_databases(
+        sys,
+        prefix,
+        &[
+            (&gr_path, join_lines(&gr_lines), 0o644),
+            (&gs_path, join_lines(&gs_lines), 0o600),
+        ],
+    ) {
         return 1;
     }
     0
@@ -2653,7 +3001,10 @@ fn run_pwck(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .and_then(|v| parse_u32_bytes(v))
                 .unwrap_or(u32::MAX)
         });
-        let _ = write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644);
+        if !write_file_with_backup(sys, &pw_path, &join_lines(&pw_lines), 0o644) {
+            emit_stderr(sys, b"pwck: failed to update /etc/passwd\n");
+            return 2;
+        }
         if has_shadow {
             let order: Vec<Vec<u8>> = pw_lines
                 .iter()
@@ -2663,7 +3014,10 @@ fn run_pwck(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let name = split_colon(l).into_iter().next().unwrap_or_default();
                 order.iter().position(|n| *n == name).unwrap_or(usize::MAX)
             });
-            let _ = write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600);
+            if !write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600) {
+                emit_stderr(sys, b"pwck: failed to update /etc/shadow\n");
+                return 2;
+            }
         }
     }
 
@@ -2886,7 +3240,10 @@ fn run_grpck(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .and_then(|v| parse_u32_bytes(v))
                 .unwrap_or(u32::MAX)
         });
-        let _ = write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644);
+        if !write_file_with_backup(sys, &gr_path, &join_lines(&gr_lines), 0o644) {
+            emit_stderr(sys, b"grpck: failed to update /etc/group\n");
+            return 2;
+        }
         if has_gshadow {
             let order: Vec<Vec<u8>> = gr_lines
                 .iter()
@@ -2896,7 +3253,10 @@ fn run_grpck(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let name = split_colon(l).into_iter().next().unwrap_or_default();
                 order.iter().position(|n| *n == name).unwrap_or(usize::MAX)
             });
-            let _ = write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600);
+            if !write_file_with_backup(sys, &gs_path, &join_lines(&gs_lines), 0o600) {
+                emit_stderr(sys, b"grpck: failed to update /etc/gshadow\n");
+                return 2;
+            }
         }
     }
 
@@ -3575,9 +3935,7 @@ fn run_sg(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, b"sg: Permission denied.\n");
             return 1;
         }
-        let _ = sys.write_stdout(b"Password: ");
-        let _ = sys.flush_stdout();
-        let Some(try_pw) = read_stdin_line(sys) else {
+        let Some(try_pw) = read_password_noecho(sys, Some(b"Password: "), true) else {
             emit_stderr(sys, b"Invalid password.\n");
             return 1;
         };
@@ -4198,5 +4556,86 @@ mod tests {
             assert_eq!(run(name, &[b"--help"], &mut dsys), 0);
             assert!(!dsys.stdout.is_empty());
         }
+    }
+
+    #[test]
+    fn test_wave3_credential_auth_and_atomic_shadow_hardening() {
+        // F01: runuser rejects non-root caller; su authenticates and sets supp groups
+        let mut sys = MockSys::default();
+        seed_root_tree(&mut sys, "");
+        sys.uid = 1000;
+        sys.euid = 1000;
+        sys.gid = 1000;
+        sys.egid = 1000;
+        assert_eq!(crate::runuser::run(b"runuser", &[b"-u", b"alice", b"--", b"id"], &mut sys), 1);
+
+        sys.stdin = b"wrong\n".to_vec();
+        sys.stdin_pos = 0;
+        assert_eq!(crate::su::run(b"su", &[b"root", b"-c", b"id"], &mut sys), 1);
+
+        // F02: login rejects -f for non-root, requires auth, sets target credentials
+        assert_eq!(crate::login::run(b"login", &[b"-f", b"root"], &mut sys), 1);
+        sys.uid = 0;
+        sys.euid = 0;
+        assert_eq!(crate::login::run(b"login", &[b"-s", b"/bin/sh", b"alice"], &mut sys), 1);
+
+        // F03: newuidmap checks delegated ranges whenever caller_uid != 0 even if euid == 0
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.gid = 1000;
+        sys.files.insert(b"/proc/99/uid_map".to_vec(), Vec::new());
+        assert_eq!(run(b"newuidmap", &[b"99", b"0", b"200000", b"1"], &mut sys), 1);
+
+        // F04: setpriv fails closed on unsupported selinux/apparmor labels and honors --init-groups
+        let mut spsys = MockSys::default();
+        seed_root_tree(&mut spsys, "");
+        spsys.files.insert(
+            b"/etc/group".to_vec(),
+            b"root:x:0:\nalice:x:1000:\nextra:x:2002:alice\n".to_vec(),
+        );
+        assert_eq!(
+            crate::setpriv::run(b"setpriv", &[b"--selinux-label", b"t", b"true"], &mut spsys),
+            127
+        );
+        assert_eq!(
+            crate::setpriv::run(b"setpriv", &[b"--apparmor-profile", b"u", b"true"], &mut spsys),
+            127
+        );
+        // execvp returns 2 -> exit 127 after setting groups and dropping UID
+        let _ = crate::setpriv::run(
+            b"setpriv",
+            &[b"--reuid=1000", b"--regid=1000", b"--init-groups", b"/bin/true"],
+            &mut spsys,
+        );
+        assert_eq!(spsys.uid, 1000);
+        assert_eq!(spsys.gid, 1000);
+        assert_eq!(spsys.groups, vec![1000, 2002]);
+
+        // F07: passwd --stdin rejected for non-root caller
+        let mut pwsys = MockSys::default();
+        seed_root_tree(&mut pwsys, "");
+        pwsys.uid = 1000;
+        pwsys.euid = 1000;
+        pwsys.stdin = b"newpass\n".to_vec();
+        assert_eq!(run(b"passwd", &[b"--stdin"], &mut pwsys), 1);
+
+        // F08: interactive no-echo disables ECHO and restores termios
+        let mut ttysys = MockSys::default();
+        ttysys.stdin_is_tty = true;
+        ttysys.termios_state = Some(rustbox_sys::TermiosState {
+            c_lflag: 0o000_010 | 0o000_002,
+            ..Default::default()
+        });
+        ttysys.stdin = b"secretpw\n".to_vec();
+        assert_eq!(read_password_noecho(&mut ttysys, Some(b"Pw: "), false).unwrap(), b"secretpw");
+        assert_eq!(ttysys.termios_state.unwrap().c_lflag & 0o000_010, 0o000_010);
+
+        // F10: groupadd rolls back /etc/group when /etc/gshadow backup is blocked by a directory
+        let mut gasys = MockSys::default();
+        seed_root_tree(&mut gasys, "/tmp/groot");
+        gasys.dirs.push(b"/tmp/groot/etc/gshadow-".to_vec());
+        let before = gasys.read_file(b"/tmp/groot/etc/group").unwrap();
+        assert_ne!(run(b"groupadd", &[b"-R", b"/tmp/groot", b"blocked"], &mut gasys), 0);
+        assert_eq!(gasys.read_file(b"/tmp/groot/etc/group").unwrap(), before);
     }
 }

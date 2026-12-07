@@ -472,9 +472,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut rgid: Option<u32> = None;
     let mut egid: Option<u32> = None;
     let mut clear_groups = false;
+    let mut keep_groups = false;
+    let mut init_groups = false;
     let mut new_groups: Option<Vec<u32>> = None;
     let mut pdeathsig: Option<i32> = None;
     let mut securebits: Option<i32> = None;
+    let mut selinux_label: Option<Vec<u8>> = None;
+    let mut apparmor_profile: Option<Vec<u8>> = None;
     let mut reset_env = false;
     let mut landlock_fs: u64 = 0;
     let mut landlock_rules: Vec<(i32, u64)> = Vec::new();
@@ -603,6 +607,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 } else if v == OPT_CLR_GRP {
                     clear_groups = true;
+                } else if v == OPT_KEEP_GRP {
+                    keep_groups = true;
+                } else if v == OPT_INIT_GRP {
+                    init_groups = true;
+                } else if v == OPT_SELINUX {
+                    selinux_label = Some(arg.as_deref().unwrap_or(b"").to_vec());
+                } else if v == OPT_APPARMOR {
+                    apparmor_profile = Some(arg.as_deref().unwrap_or(b"").to_vec());
                 } else if v == OPT_GROUPS {
                     let mut gs = Vec::new();
                     for part in arg.as_deref().unwrap_or(b"").split(|&b| b == b',') {
@@ -769,6 +781,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
+    if selinux_label.is_some() {
+        emit_stderr(sys, &format_ul_warnx(program_name, b"SELinux labels are not supported"));
+        return SETPRIV_EXIT_PRIVERR;
+    }
+    if apparmor_profile.is_some() {
+        emit_stderr(sys, &format_ul_warnx(program_name, b"AppArmor profiles are not supported"));
+        return SETPRIV_EXIT_PRIVERR;
+    }
+    let group_modes = (clear_groups as u8) + (keep_groups as u8) + (init_groups as u8) + (new_groups.is_some() as u8);
+    if group_modes > 1 {
+        emit_stderr(
+            sys,
+            &format_ul_warnx(
+                program_name,
+                b"group options --clear-groups, --keep-groups, --init-groups, and --groups are mutually exclusive",
+            ),
+        );
+        return 1;
+    }
+
     if nnp {
         if let Err(e) = sys.prctl_op(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) {
             emit_stderr(sys, &format_ul_warn(program_name, b"disallow granting new privileges failed", e));
@@ -779,68 +811,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if have_bnd {
         for (add, cap) in bnd_ops {
             if !add {
-                let _ = sys.prctl_op(PR_CAPBSET_DROP, u64::from(cap), 0, 0, 0);
-            }
-        }
-    }
-
-    if have_inh {
-        if let Ok(mut caps) = sys.capget_v3(0) {
-            let mut inh = [caps[0].2, caps[1].2];
-            for (add, cap) in inh_ops {
-                set_cap_word(&mut inh, cap, add);
-            }
-            caps[0].2 = inh[0];
-            caps[1].2 = inh[1];
-            if let Err(e) = sys.capset_v3(caps) {
-                emit_stderr(sys, &format_ul_warn(program_name, b"apply capabilities failed", e));
-                return SETPRIV_EXIT_PRIVERR;
-            }
-        }
-    }
-
-    if have_amb {
-        for (add, cap) in amb_ops {
-            let sub = if add { PR_CAP_AMBIENT_RAISE } else { PR_CAP_AMBIENT_LOWER };
-            if let Err(e) = sys.prctl_op(PR_CAP_AMBIENT, sub, u64::from(cap), 0, 0) {
-                emit_stderr(sys, &format_ul_warn(program_name, b"apply capabilities failed", e));
-                return SETPRIV_EXIT_PRIVERR;
+                if let Err(e) = sys.prctl_op(PR_CAPBSET_DROP, u64::from(cap), 0, 0, 0) {
+                    emit_stderr(sys, &format_ul_warn(program_name, b"drop bounding capability failed", e));
+                    return SETPRIV_EXIT_PRIVERR;
+                }
             }
         }
     }
 
     if let Some(sb) = securebits {
-        let _ = sys.prctl_op(PR_SET_SECUREBITS, sb as u64, 0, 0, 0);
+        if let Err(e) = sys.prctl_op(PR_SET_SECUREBITS, sb as u64, 0, 0, 0) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"set securebits failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
     }
 
     if let Some(sig) = pdeathsig {
-        let _ = sys.prctl_op(PR_SET_PDEATHSIG, sig as u64, 0, 0, 0);
+        if let Err(e) = sys.prctl_op(PR_SET_PDEATHSIG, sig as u64, 0, 0, 0) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"set parent death signal failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
     }
 
     let have_uid = ruid.is_some() || euid.is_some();
     if have_uid && sys.prctl_op(PR_GET_KEEPCAPS, 0, 0, 0, 0) == Ok(0) {
-        let _ = sys.prctl_op(PR_SET_KEEPCAPS, 1, 0, 0, 0);
-    }
-
-    if ruid.is_some() || euid.is_some() {
-        if let Ok((cur_r, cur_e, _)) = sys.getresuid_ids() {
-            let nr = ruid.unwrap_or(cur_r);
-            let ne = euid.unwrap_or(cur_e);
-            if let Err(e) = sys.setresuid_ids(nr, ne, ne) {
-                emit_stderr(sys, &format_ul_warn(program_name, b"setresuid failed", e));
-                return SETPRIV_EXIT_PRIVERR;
-            }
-        }
-    }
-
-    if rgid.is_some() || egid.is_some() {
-        if let Ok((cur_r, cur_e, _)) = sys.getresgid_ids() {
-            let nr = rgid.unwrap_or(cur_r);
-            let ne = egid.unwrap_or(cur_e);
-            if let Err(e) = sys.setresgid_ids(nr, ne, ne) {
-                emit_stderr(sys, &format_ul_warn(program_name, b"setresgid failed", e));
-                return SETPRIV_EXIT_PRIVERR;
-            }
+        if let Err(e) = sys.prctl_op(PR_SET_KEEPCAPS, 1, 0, 0, 0) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"set keepcaps failed", e));
+            return SETPRIV_EXIT_PRIVERR;
         }
     }
 
@@ -853,6 +850,83 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Err(e) = sys.setgroups(gs) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
             return SETPRIV_EXIT_PRIVERR;
+        }
+    } else if init_groups {
+        let target_uid = ruid.or(euid).unwrap_or_else(|| sys.getuid());
+        let Some((uname, pw_gid, _, _)) = crate::shadow::lookup_passwd_uid_entry(sys, None, target_uid) else {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"cannot resolve target user for --init-groups"));
+            return SETPRIV_EXIT_PRIVERR;
+        };
+        let eff_gid = rgid.or(egid).unwrap_or(pw_gid);
+        let Ok(gs) = crate::shadow::collect_user_supp_gids(sys, None, &uname, eff_gid) else {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"cannot collect groups for --init-groups"));
+            return SETPRIV_EXIT_PRIVERR;
+        };
+        if let Err(e) = sys.setgroups(&gs) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if rgid.is_some() || egid.is_some() {
+        let (cur_r, cur_e, _) = match sys.getresgid_ids() {
+            Ok(v) => v,
+            Err(e) => {
+                emit_stderr(sys, &format_ul_warn(program_name, b"getresgid failed", e));
+                return SETPRIV_EXIT_PRIVERR;
+            }
+        };
+        let nr = rgid.unwrap_or(cur_r);
+        let ne = egid.unwrap_or(cur_e);
+        if let Err(e) = sys.setresgid_ids(nr, ne, ne) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"setresgid failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if ruid.is_some() || euid.is_some() {
+        let (cur_r, cur_e, _) = match sys.getresuid_ids() {
+            Ok(v) => v,
+            Err(e) => {
+                emit_stderr(sys, &format_ul_warn(program_name, b"getresuid failed", e));
+                return SETPRIV_EXIT_PRIVERR;
+            }
+        };
+        let nr = ruid.unwrap_or(cur_r);
+        let ne = euid.unwrap_or(cur_e);
+        if let Err(e) = sys.setresuid_ids(nr, ne, ne) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"setresuid failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if have_inh {
+        let mut caps = match sys.capget_v3(0) {
+            Ok(c) => c,
+            Err(e) => {
+                emit_stderr(sys, &format_ul_warn(program_name, b"get capabilities failed", e));
+                return SETPRIV_EXIT_PRIVERR;
+            }
+        };
+        let mut inh = [caps[0].2, caps[1].2];
+        for (add, cap) in inh_ops {
+            set_cap_word(&mut inh, cap, add);
+        }
+        caps[0].2 = inh[0];
+        caps[1].2 = inh[1];
+        if let Err(e) = sys.capset_v3(caps) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"apply capabilities failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
+    if have_amb {
+        for (add, cap) in amb_ops {
+            let sub = if add { PR_CAP_AMBIENT_RAISE } else { PR_CAP_AMBIENT_LOWER };
+            if let Err(e) = sys.prctl_op(PR_CAP_AMBIENT, sub, u64::from(cap), 0, 0) {
+                emit_stderr(sys, &format_ul_warn(program_name, b"apply capabilities failed", e));
+                return SETPRIV_EXIT_PRIVERR;
+            }
         }
     }
 

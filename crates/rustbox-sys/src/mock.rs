@@ -91,6 +91,37 @@ impl MockSys {
         fd
     }
 
+    fn resolve_mock_at(&self, dirfd: i32, name: &[u8]) -> Result<Vec<u8>, i32> {
+        if name.starts_with(b"/") || dirfd == crate::AT_FDCWD {
+            return Ok(name.to_vec());
+        }
+        let state = self.open_fds.get(&dirfd).ok_or(9)?;
+        let mut base = state.path.clone();
+        if base.is_empty() || base == b"." {
+            return Ok(name.to_vec());
+        }
+        if !base.ends_with(b"/") {
+            base.push(b'/');
+        }
+        base.extend_from_slice(name);
+        Ok(base)
+    }
+
+    fn mock_dir_exists(&self, path: &[u8]) -> bool {
+        if path == b"/" || path == b"." || self.dirs.iter().any(|d| d.as_slice() == path) {
+            return true;
+        }
+        if path.starts_with(b"/proc/") {
+            let mut pref = path.to_vec();
+            if !pref.ends_with(b"/") {
+                pref.push(b'/');
+            }
+            return self.files.keys().any(|k| k.starts_with(&pref))
+                || self.stats.keys().any(|k| k.starts_with(&pref));
+        }
+        false
+    }
+
     fn seek_fd(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
         if fd == 0 {
             let cur = self.stdin_seek_override.get().unwrap_or(self.stdin_pos) as i64;
@@ -339,9 +370,29 @@ impl Sys for MockSys {
         Ok(n)
     }
 
-    fn stat(&self, path: &[u8], _follow_symlinks: bool) -> Result<FileStat, i32> {
+    fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         if let Some(st) = self.stats.get(path) {
             return Ok(*st);
+        }
+        if self.symlinks.contains_key(path) {
+            if !follow_symlinks {
+                return Ok(FileStat {
+                    dev: 1,
+                    ino: 999_001,
+                    nlink: 1,
+                    mode: 0o120777,
+                    size: self.symlinks.get(path).map(|v| v.len()).unwrap_or(0) as i64,
+                    blksize: 4096,
+                    ..Default::default()
+                });
+            }
+            if let Some(target) = self.symlinks.get(path) {
+                if target.as_slice() != path {
+                    if let Ok(st) = self.stat(target, false) {
+                        return Ok(st);
+                    }
+                }
+            }
         }
         if let Some(data) = self.files.get(path) {
             let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -349,22 +400,38 @@ impl Sys for MockSys {
                 h ^= u64::from(b);
                 h = h.wrapping_mul(0x0100_0000_01b3);
             }
+            let mode_perm = self
+                .chmod_calls
+                .iter()
+                .rev()
+                .find(|(p, _)| p.as_slice() == path)
+                .map(|(_, m)| *m)
+                .unwrap_or(0o644);
             return Ok(FileStat {
                 dev: 1,
                 ino: (h & 0x7FFF_FFFF_FFFF_FFFF) | 2,
                 nlink: 1,
-                mode: 0o100644,
+                mode: 0o100000 | mode_perm,
                 size: data.len() as i64,
                 blksize: 4096,
                 ..Default::default()
             });
         }
-        if self.dirs.iter().any(|d| d.as_slice() == path) {
+        if self.mock_dir_exists(path) {
+            let mode_perm = self
+                .chmod_calls
+                .iter()
+                .rev()
+                .find(|(p, _)| p.as_slice() == path)
+                .map(|(_, m)| *m)
+                .unwrap_or(0o755);
             return Ok(FileStat {
                 dev: 1,
                 ino: 1,
                 nlink: 2,
-                mode: 0o040755,
+                mode: 0o040000 | mode_perm,
+                uid: self.uid,
+                gid: self.gid,
                 size: 0,
                 blksize: 4096,
                 ..Default::default()
@@ -581,15 +648,23 @@ impl Sys for MockSys {
         Ok(())
     }
 
-    fn setuid(&mut self, _uid: u32) -> Result<(), i32> {
+    fn setuid(&mut self, uid: u32) -> Result<(), i32> {
+        self.uid = uid;
+        self.euid = uid;
         Ok(())
     }
 
-    fn setgid(&mut self, _gid: u32) -> Result<(), i32> {
+    fn setgid(&mut self, gid: u32) -> Result<(), i32> {
+        self.gid = gid;
+        self.egid = gid;
         Ok(())
     }
 
-    fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
+    fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
+        if self.euid != 0 {
+            return Err(1);
+        }
+        self.groups = gids.to_vec();
         Ok(())
     }
 
@@ -646,6 +721,11 @@ impl Sys for MockSys {
                 || self.dirs.iter().any(|d| d.as_slice() == newpath))
         {
             return Err(17);
+        }
+        if self.dirs.iter().any(|d| d.as_slice() == newpath)
+            && (self.files.contains_key(oldpath) || self.symlinks.contains_key(oldpath))
+        {
+            return Err(21);
         }
         if let Some(data) = self.files.remove(oldpath) {
             self.files.insert(newpath.to_vec(), data);
@@ -993,7 +1073,13 @@ impl Sys for MockSys {
         Ok(n)
     }
 
-    fn fchmod_fd(&mut self, _fd: i32, _mode: u32) -> Result<(), i32> {
+    fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
+        let state = self.open_fds.get(&fd).ok_or(9)?;
+        let path = state.path.clone();
+        self.chmod_calls.push((path.clone(), mode & 0o7777));
+        if let Some(st) = self.stats.get_mut(&path) {
+            st.mode = (st.mode & !0o7777) | (mode & 0o7777);
+        }
         Ok(())
     }
 
@@ -1623,11 +1709,15 @@ impl Sys for MockSys {
         Ok((self.gid, self.egid, self.egid))
     }
 
-    fn setresuid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+    fn setresuid_ids(&mut self, r: u32, e: u32, _s: u32) -> Result<(), i32> {
+        self.uid = r;
+        self.euid = e;
         Ok(())
     }
 
-    fn setresgid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
+    fn setresgid_ids(&mut self, r: u32, e: u32, _s: u32) -> Result<(), i32> {
+        self.gid = r;
+        self.egid = e;
         Ok(())
     }
 
@@ -1691,6 +1781,117 @@ impl Sys for MockSys {
     }
 
     fn set_fd_nonblock(&mut self, _fd: i32, _nonblock: bool) -> Result<(), i32> {
+        Ok(())
+    }
+
+    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
+        let state = self.open_fds.get(&fd).ok_or(9)?;
+        let path = state.path.clone();
+        if let Some(st) = self.stats.get_mut(&path) {
+            if let Some(u) = uid {
+                st.uid = u;
+            }
+            if let Some(g) = gid {
+                st.gid = g;
+            }
+        }
+        Ok(())
+    }
+
+    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        if nofollow && self.symlinks.contains_key(&path) {
+            return Err(40);
+        }
+        if !self.mock_dir_exists(&path) {
+            return Err(2);
+        }
+        Ok(self.alloc_fd(MockFdState {
+            path,
+            offset: Cell::new(0),
+            readable: true,
+            writable: false,
+            append: false,
+        }))
+    }
+
+    fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        let path = self.open_fds.get(&fd).ok_or(9)?.path.clone();
+        self.read_dir(&path)
+    }
+
+    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.stat(&path, follow_symlinks)
+    }
+
+    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        if remove_dir {
+            self.rmdir(&path)
+        } else {
+            self.unlink(&path)
+        }
+    }
+
+    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.chmod_path(&path, mode)
+    }
+
+    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        if self.symlinks.contains_key(&path) {
+            return Err(40);
+        }
+        if write {
+            self.open_wr_only_existing(&path)
+        } else {
+            self.open_file_read(&path)
+        }
+    }
+
+    fn open_create_at_nofollow(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        if self.symlinks.contains_key(&path) {
+            return Err(40);
+        }
+        let fd = self.open_create_mode(&path, mode, trunc, excl)?;
+        self.chmod_calls.push((path, mode & !self.umask & 0o7777));
+        Ok(fd)
+    }
+
+    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.mkdir(&path, mode)
+    }
+
+    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, linkname)?;
+        self.symlink(target, &path)
+    }
+
+    fn link_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+        follow: bool,
+    ) -> Result<(), i32> {
+        let opath = self.resolve_mock_at(olddirfd, oldname)?;
+        let npath = self.resolve_mock_at(newdirfd, newname)?;
+        self.linkat_follow(&opath, &npath, follow)
+    }
+
+    fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
         Ok(())
     }
 

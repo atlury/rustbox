@@ -1141,6 +1141,82 @@ pub trait Sys {
         let _ = (fd, nonblock);
         Err(38)
     }
+
+    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
+        let _ = (fd, uid, gid);
+        Err(38)
+    }
+
+    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
+        if dirfd == AT_FDCWD && !write {
+            return self.open_file_read(name);
+        }
+        if dirfd == AT_FDCWD && write {
+            return self.open_wr_only_existing(name);
+        }
+        Err(38)
+    }
+
+    fn open_create_at_nofollow(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        mode: u32,
+        trunc: bool,
+        excl: bool,
+    ) -> Result<i32, i32> {
+        if dirfd == AT_FDCWD {
+            return self.open_create_mode(name, mode, trunc, excl);
+        }
+        Err(38)
+    }
+
+    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.mkdir(name, mode);
+        }
+        Err(38)
+    }
+
+    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.symlink(target, linkname);
+        }
+        Err(38)
+    }
+
+    fn link_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+        follow: bool,
+    ) -> Result<(), i32> {
+        if olddirfd == AT_FDCWD && newdirfd == AT_FDCWD {
+            return self.linkat_follow(oldname, newname, follow);
+        }
+        Err(38)
+    }
+
+    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
+        let _ = fd;
+        Ok(())
+    }
+
+    fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> {
+        Err(38)
+    }
+
+    fn dup_cloexec(&mut self, oldfd: i32) -> Result<i32, i32> {
+        let _ = oldfd;
+        Err(38)
+    }
+
+    fn exit_process(&mut self, status: i32) -> Result<(), i32> {
+        let _ = status;
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;
