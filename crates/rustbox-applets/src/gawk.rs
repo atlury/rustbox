@@ -15934,7 +15934,10 @@ impl<'a> Vm<'a> {
                     self.set_fatal(format!("{lp}fatal: compl({d}): negative value is not allowed\n").into_bytes());
                     return Val::num(0.0);
                 }
-                let uval = !(d as u64);
+                let raw = !(d as u64);
+                let keep_bits = (53 + raw.trailing_zeros()).min(64);
+                let mask = if keep_bits >= 64 { u64::MAX } else { (1u64 << keep_bits) - 1 };
+                let uval = raw & mask;
                 Val::num(uval as f64)
             }
             b"mktime" => {

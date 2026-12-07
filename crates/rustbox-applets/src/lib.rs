@@ -1328,5 +1328,34 @@ mod tests {
         sys.stdin = b"one two three four five\n".to_vec();
         assert_eq!(dispatch(b"column", b"column", &[b"-c", b"12"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"one two three four five\n");
+
+        // Regression tests from Track 4 differential & external suite sweeps (`nl`, `gawk`, `install`)
+        let mut sys = MockSys::default();
+        sys.stdin = b"a\nb".to_vec();
+        assert_eq!(dispatch(b"nl", b"nl", &[b"-ba"], &mut sys), Some(0));
+        assert_eq!(sys.stdout, b"     1\ta\n     2\tb\n");
+
+        let mut sys = MockSys::default();
+        assert_eq!(
+            dispatch(b"gawk", b"gawk", &[b"BEGIN{print and(compl(15), 255)}"], &mut sys),
+            Some(0)
+        );
+        assert_eq!(sys.stdout, b"240\n");
+
+        let mut sys = MockSys::default();
+        sys.umask = 0o777;
+        sys.files.insert(b"src".to_vec(), b"SOURCE".to_vec());
+        assert_eq!(dispatch(b"install", b"install", &[b"-D", b"src", b"new/dst"], &mut sys), Some(0));
+        assert!(sys.chmod_calls.contains(&(b"new".to_vec(), 0o755)));
+        assert!(sys.chmod_calls.contains(&(b"new/dst".to_vec(), 0o755)));
+
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"dir".to_vec());
+        sys.stats.insert(
+            b"dir".to_vec(),
+            rustbox_sys::FileStat { mode: 0o040750, size: 0, nlink: 2, uid: 0, gid: 0, dev: 1, ino: 1, rdev: 0, blksize: 4096, blocks_512: 0, atime_sec: 0, atime_nsec: 0, mtime_sec: 0, mtime_nsec: 0, ctime_sec: 0, ctime_nsec: 0, btime_sec: None, btime_nsec: 0 },
+        );
+        assert_eq!(dispatch(b"install", b"install", &[b"-d", b"-m", b"g+w", b"dir"], &mut sys), Some(0));
+        assert!(sys.chmod_calls.contains(&(b"dir".to_vec(), 0o770)));
     }
 }

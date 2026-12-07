@@ -145,7 +145,7 @@ fn parse_u32_id(raw: &[u8]) -> Option<u32> {
 #[allow(clippy::too_many_arguments)]
 fn install_mkdir_parents(
     path: &[u8],
-    umask: u32,
+    chmod_last_755: bool,
     announce_all: bool,
     verbose: bool,
     program_name: &[u8],
@@ -181,8 +181,8 @@ fn install_mkdir_parents(
         let is_last = idx >= clean.len();
         match sys.mkdir(&prefix, 0o777) {
             Ok(()) => {
-                if !is_last && (umask & 0o300) != 0 {
-                    let _ = sys.chmod_path(&prefix, (0o777 & !umask) | 0o300);
+                if !is_last || chmod_last_755 {
+                    let _ = sys.chmod_path(&prefix, 0o755);
                 }
                 if verbose && (announce_all || !is_last) {
                     verbose_out.extend_from_slice(program_name);
@@ -314,7 +314,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let (mode, dir_mode) = if let Some(ms) = mode_spec {
+    let (mode, compiled_changes) = if let Some(ms) = mode_spec {
         let Some(changes) = mode_compile(ms) else {
             let mut msg = Vec::from(&b"invalid mode "[..]);
             msg.extend_from_slice(&quote_locale(ms, locale));
@@ -323,10 +323,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         (
             mode_adjust(0, false, 0, &changes) & 0o7777,
-            mode_adjust(0, true, 0, &changes) & 0o7777,
+            Some(changes),
         )
     } else {
-        (0o755, 0o755)
+        (0o755, None)
     };
 
     if strip_program.is_some() && !strip_files {
@@ -402,7 +402,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         backup_suffix = resolve_backup_suffix(suffix_arg, sys);
     }
 
-    let umask = sys.get_umask();
     let mut verbose_out = Vec::new();
     let mut ok = true;
 
@@ -414,9 +413,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         }
         for &dir in &parsed.operands {
+            let prev_dir_mode = sys
+                .stat(dir, true)
+                .ok()
+                .filter(|st| (st.mode & 0o170000) == 0o040000)
+                .map(|st| st.mode & 0o7777);
             if let Err(errno) = install_mkdir_parents(
                 dir,
-                umask,
+                false,
                 true,
                 verbose,
                 program_name,
@@ -433,7 +437,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if owner_uid.is_some() || group_gid.is_some() {
                 let _ = sys.chown_path(dir, owner_uid, group_gid, true);
             }
-            let _ = sys.chmod_path(dir, dir_mode);
+            let target_dir_mode = match compiled_changes {
+                Some(ref ch) => mode_adjust(prev_dir_mode.unwrap_or(0), true, 0, ch) & 0o7777,
+                None => 0o755,
+            };
+            let _ = sys.chmod_path(dir, target_dir_mode);
         }
         if !verbose_out.is_empty() {
             if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {
@@ -518,7 +526,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if tdir_needs_create {
             if let Err(errno) = install_mkdir_parents(
                 &dst_arg,
-                umask,
+                true,
                 true,
                 verbose,
                 program_name,
@@ -540,7 +548,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if pos > 0 {
                     if let Err(errno) = install_mkdir_parents(
                         &dst_path[..pos],
-                        umask,
+                        true,
                         true,
                         verbose,
                         program_name,

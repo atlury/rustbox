@@ -427,7 +427,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out.clear();
         let mut line_body = Vec::new();
         loop {
-            let has_nl = match stream.next_record(b'\n', &mut line_body, sys) {
+            let _has_nl = match stream.next_record(b'\n', &mut line_body, sys) {
                 Ok(Some(nl)) => nl,
                 Ok(None) => break,
                 Err(errno) => {
@@ -517,9 +517,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         out.extend_from_slice(&no_line_prefix);
                     }
                     out.extend_from_slice(&line_body);
-                    if has_nl {
-                        out.push(b'\n');
-                    }
+                    out.push(b'\n');
                 }
             }
 
