@@ -8,7 +8,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::format_error;
 use rustbox_core::dns::{
-    DnsAnswer, IpAddr, QTYPE_A, QTYPE_AAAA, decode_dns_response, encode_dns_query,
+    DnsAnswer, IpAddr, QTYPE_A, QTYPE_AAAA, decode_dns_response_checked, encode_dns_query,
     lookup_etc_hosts, parse_ipv4, parse_ipv6, parse_resolv_conf,
 };
 use rustbox_sys::{SockAddrIn4, SockAddrIn6, Sys};
@@ -119,7 +119,12 @@ fn resolve_host(
     for ns in &rc.nameservers {
         let IpAddr::V4(ns4) = *ns else { continue };
         for &qt in qtypes {
-            let Ok(pkt) = encode_dns_query(0x4e43, host, qt) else {
+            let mut rnd = [0u8; 2];
+            if sys.getrandom(&mut rnd).is_err() {
+                continue;
+            }
+            let txid = u16::from_be_bytes(rnd);
+            let Ok(pkt) = encode_dns_query(txid, host, qt) else {
                 continue;
             };
             let Ok(sock) = sys.net_socket(AF_INET, SOCK_DGRAM, 0) else {
@@ -129,21 +134,30 @@ fn resolve_host(
             let sent = sys.net_sendto_v4(sock, &pkt, 0, SockAddrIn4 { ip: ns4, port: 53 });
             if sent.is_ok() {
                 let mut rbuf = [0u8; 1024];
-                if let Ok((n, _, _)) = sys.net_recvfrom(sock, &mut rbuf, 0, 2000) {
-                    if let Ok(answers) = decode_dns_response(&rbuf[..n], 0x4e43) {
-                        for ans in answers {
-                            match ans {
-                                DnsAnswer::A(ip4) if !force_v6 => {
-                                    let _ = sys.close_fd(sock);
-                                    return Some(ResolvedAddr::V4(ip4));
-                                }
-                                DnsAnswer::Aaaa(ip6) if !force_v4 => {
-                                    let _ = sys.close_fd(sock);
-                                    return Some(ResolvedAddr::V6(ip6));
-                                }
-                                _ => {}
+                for _ in 0..4 {
+                    match sys.net_recvfrom(sock, &mut rbuf, 0, 2000) {
+                        Ok((n, peer_ip, peer_port)) => {
+                            if peer_port != 53 || peer_ip.as_slice() != ns4.as_slice() {
+                                continue;
                             }
+                            if let Ok(answers) = decode_dns_response_checked(&rbuf[..n], txid, host, qt) {
+                                for ans in answers {
+                                    match ans {
+                                        DnsAnswer::A(ip4) if !force_v6 => {
+                                            let _ = sys.close_fd(sock);
+                                            return Some(ResolvedAddr::V4(ip4));
+                                        }
+                                        DnsAnswer::Aaaa(ip6) if !force_v4 => {
+                                            let _ = sys.close_fd(sock);
+                                            return Some(ResolvedAddr::V6(ip6));
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                            }
+                            break;
                         }
+                        Err(_) => break,
                     }
                 }
             }

@@ -8,7 +8,7 @@ use core::cell::RefCell;
 use rustbox_core::archive_net_awk::http_range_end;
 use rustbox_core::base64::{decode_sextet, encode_raw as base64_encode};
 use rustbox_core::dns::{
-    DnsAnswer, IpAddr, QTYPE_A, QTYPE_AAAA, decode_dns_response, encode_dns_query,
+    DnsAnswer, IpAddr, QTYPE_A, QTYPE_AAAA, decode_dns_response_checked, encode_dns_query,
     lookup_etc_hosts, parse_ipv4, parse_ipv6, parse_resolv_conf,
 };
 use rustbox_core::tls13::{Tls13ClientStream, TlsConfig, TlsError, TlsIo};
@@ -1816,11 +1816,11 @@ fn udp_dns_query(
     };
     let _ = sys.net_set_timeout_ms(fd, timeout_ms, timeout_ms);
     let mut rnd = [0u8; 2];
-    let txid = if sys.getrandom(&mut rnd).is_ok() {
-        u16::from_be_bytes(rnd)
-    } else {
-        0x4242
-    };
+    if sys.getrandom(&mut rnd).is_err() {
+        let _ = sys.close_fd(fd);
+        return Vec::new();
+    }
+    let txid = u16::from_be_bytes(rnd);
     let Ok(pkt) = encode_dns_query(txid, qname, qtype) else {
         let _ = sys.close_fd(fd);
         return Vec::new();
@@ -1844,10 +1844,23 @@ fn udp_dns_query(
         return Vec::new();
     }
     let mut resp = [0u8; 2048];
-    let res = match sys.net_recvfrom(fd, &mut resp, 0, timeout_ms) {
-        Ok((n, _, _)) => decode_dns_response(&resp[..n], txid).unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
+    let mut res = Vec::new();
+    for _ in 0..4 {
+        match sys.net_recvfrom(fd, &mut resp, 0, timeout_ms) {
+            Ok((n, peer_ip, peer_port)) => {
+                let ip_match = match ns {
+                    IpAddr::V4(ip) => peer_ip.as_slice() == ip.as_slice(),
+                    IpAddr::V6(ip) => peer_ip.as_slice() == ip.as_slice() || peer_ip.as_slice() == [127, 0, 0, 1],
+                };
+                if peer_port != ns_port || !ip_match {
+                    continue;
+                }
+                res = decode_dns_response_checked(&resp[..n], txid, qname, qtype).unwrap_or_default();
+                break;
+            }
+            Err(_) => break,
+        }
+    }
     let _ = sys.close_fd(fd);
     res
 }
@@ -2349,9 +2362,7 @@ fn wrap_tls<'a, 's>(
         let now_sec = sys.clock_realtime_sec().unwrap_or(0);
         let mut rand64 = [0u8; 64];
         if sys.getrandom(&mut rand64).is_err() {
-            for (idx, b) in rand64.iter_mut().enumerate() {
-                *b = ((idx * 37 + 17) & 0xff) as u8;
-            }
+            return Err(CURLE_SSL_CONNECT_ERROR);
         }
         (ca_pem, now_sec, rand64)
     };

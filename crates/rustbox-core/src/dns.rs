@@ -391,6 +391,32 @@ fn decode_dns_name(pkt: &[u8], start: usize) -> Result<(Vec<u8>, usize), ()> {
 
 /// Decode an RFC 1035 DNS response packet with bounded compression pointer traversal.
 pub fn decode_dns_response(pkt: &[u8], expected_id: u16) -> Result<Vec<DnsAnswer>, ()> {
+    decode_dns_response_inner(pkt, expected_id, None)
+}
+
+/// Decode a DNS response strictly bound to the expected TXID, question name/type, and answer owner chain.
+pub fn decode_dns_response_checked(
+    pkt: &[u8],
+    expected_id: u16,
+    expected_qname: &[u8],
+    expected_qtype: u16,
+) -> Result<Vec<DnsAnswer>, ()> {
+    decode_dns_response_inner(pkt, expected_id, Some((expected_qname, expected_qtype)))
+}
+
+fn trim_dns_dots(name: &[u8]) -> &[u8] {
+    name.strip_suffix(b".").unwrap_or(name)
+}
+
+fn dns_names_eq(a: &[u8], b: &[u8]) -> bool {
+    trim_dns_dots(a).eq_ignore_ascii_case(trim_dns_dots(b))
+}
+
+fn decode_dns_response_inner(
+    pkt: &[u8],
+    expected_id: u16,
+    expected_q: Option<(&[u8], u16)>,
+) -> Result<Vec<DnsAnswer>, ()> {
     if pkt.len() < 12 {
         return Err(());
     }
@@ -409,19 +435,31 @@ pub fn decode_dns_response(pkt: &[u8], expected_id: u16) -> Result<Vec<DnsAnswer
 
     let qdcount = read_u16_be(pkt, 4)? as usize;
     let ancount = read_u16_be(pkt, 6)? as usize;
+    if expected_q.is_some() && qdcount != 1 {
+        return Err(());
+    }
     let mut off = 12usize;
 
-    for _ in 0..qdcount {
-        let (_, next_off) = decode_dns_name(pkt, off)?;
+    let mut valid_owners: Vec<Vec<u8>> = Vec::new();
+    for qi in 0..qdcount {
+        let (qname, next_off) = decode_dns_name(pkt, off)?;
         if next_off + 4 > pkt.len() {
             return Err(());
+        }
+        let qtype = read_u16_be(pkt, next_off)?;
+        let qclass = read_u16_be(pkt, next_off + 2)?;
+        if let Some((exp_name, exp_qtype)) = expected_q {
+            if qi != 0 || qclass != 1 || qtype != exp_qtype || !dns_names_eq(&qname, exp_name) {
+                return Err(());
+            }
+            valid_owners.push(trim_dns_dots(exp_name).to_vec());
         }
         off = next_off + 4;
     }
 
     let mut answers = Vec::with_capacity(ancount);
     for _ in 0..ancount {
-        let (_, next_off) = decode_dns_name(pkt, off)?;
+        let (owner, next_off) = decode_dns_name(pkt, off)?;
         if next_off + 10 > pkt.len() {
             return Err(());
         }
@@ -433,26 +471,35 @@ pub fn decode_dns_response(pkt: &[u8], expected_id: u16) -> Result<Vec<DnsAnswer
             return Err(());
         }
         let rdata = &pkt[rdata_off..rdata_off + rdlength];
-        if rclass == 1 {
+        let owner_allowed = expected_q.is_none()
+            || valid_owners.iter().any(|allowed| dns_names_eq(&owner, allowed));
+        if rclass == 1 && owner_allowed {
             match rtype {
                 QTYPE_A => {
                     if rdlength != 4 {
                         return Err(());
                     }
-                    answers.push(DnsAnswer::A([rdata[0], rdata[1], rdata[2], rdata[3]]));
+                    if expected_q.is_none_or(|(_, qt)| qt == QTYPE_A) {
+                        answers.push(DnsAnswer::A([rdata[0], rdata[1], rdata[2], rdata[3]]));
+                    }
                 }
                 QTYPE_AAAA => {
                     if rdlength != 16 {
                         return Err(());
                     }
-                    let mut ip = [0u8; 16];
-                    ip.copy_from_slice(rdata);
-                    answers.push(DnsAnswer::Aaaa(ip));
+                    if expected_q.is_none_or(|(_, qt)| qt == QTYPE_AAAA) {
+                        let mut ip = [0u8; 16];
+                        ip.copy_from_slice(rdata);
+                        answers.push(DnsAnswer::Aaaa(ip));
+                    }
                 }
                 QTYPE_CNAME => {
                     let (name, end_off) = decode_dns_name(pkt, rdata_off)?;
                     if end_off != rdata_off + rdlength {
                         return Err(());
+                    }
+                    if valid_owners.len() < 8 {
+                        valid_owners.push(trim_dns_dots(&name).to_vec());
                     }
                     answers.push(DnsAnswer::Cname(name));
                 }
@@ -461,7 +508,9 @@ pub fn decode_dns_response(pkt: &[u8], expected_id: u16) -> Result<Vec<DnsAnswer
                     if end_off != rdata_off + rdlength {
                         return Err(());
                     }
-                    answers.push(DnsAnswer::Ptr(name));
+                    if expected_q.is_none_or(|(_, qt)| qt == QTYPE_PTR) {
+                        answers.push(DnsAnswer::Ptr(name));
+                    }
                 }
                 _ => {}
             }
@@ -589,6 +638,29 @@ mod tests {
                 DnsAnswer::A([93, 184, 216, 34]),
             ]
         );
+
+        // Checked decoder accepts matching QNAME + CNAME chain, rejects spoofed question or foreign owner
+        let checked =
+            decode_dns_response_checked(&resp, 0x1234, b"www.example.com", QTYPE_A).unwrap();
+        assert_eq!(checked.len(), 2);
+        assert!(decode_dns_response_checked(&resp, 0x1234, b"evil.com", QTYPE_A).is_err());
+
+        // Inject an unrelated A record owned by attacker.invalid into an empty response
+        let mut spoof = query.clone();
+        spoof[2] = 0x81;
+        spoof[3] = 0x80;
+        spoof[7] = 0x01;
+        spoof.extend_from_slice(&[8]);
+        spoof.extend_from_slice(b"attacker");
+        spoof.extend_from_slice(&[0]);
+        spoof.extend_from_slice(&QTYPE_A.to_be_bytes());
+        spoof.extend_from_slice(&1u16.to_be_bytes());
+        spoof.extend_from_slice(&60u32.to_be_bytes());
+        spoof.extend_from_slice(&4u16.to_be_bytes());
+        spoof.extend_from_slice(&[1, 2, 3, 4]);
+        let filtered =
+            decode_dns_response_checked(&spoof, 0x1234, b"www.example.com", QTYPE_A).unwrap();
+        assert!(filtered.is_empty());
 
         // Self-referential pointer loop must fail safely
         let mut loop_pkt = query;
