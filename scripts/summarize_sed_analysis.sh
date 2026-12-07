@@ -1,9 +1,0 @@
-#!/bin/sh
-# SPDX-License-Identifier: GPL-3.0-or-later
-set -eu
-
-root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
-RUSTBOX_TOOL_IMAGE=rustbox-sed:2026-11-20 \
-  exec "$root/scripts/run_tool.sh" python3 /work/scripts/summarize_sed_analysis.py \
-    --repository /work --output /work/evidence/sed-4.10-analysis.json
-

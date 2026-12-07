@@ -1,8 +1,0 @@
-{
-  "applets": 16,
-  "comparisons": 34,
-  "control_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
-  "driver_sha256": "e201f9e61269cb5d26320427d534de91882eca7eac36c57b99eed1d54ece99c2",
-  "output_sha256": "8e2aeba6770bdcca4a76ae83052a51118ac13b230b08830b541cf49ae08a2999",
-  "static_sha256": null
-}
