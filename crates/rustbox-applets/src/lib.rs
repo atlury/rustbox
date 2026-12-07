@@ -50,6 +50,7 @@ pub mod copy_common;
 pub mod copyfilerange;
 pub mod coresched;
 pub mod cp;
+pub mod cpio;
 pub mod csplit;
 pub mod ctrlaltdel;
 pub mod curl;
@@ -372,6 +373,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "copyfilerange", run: copyfilerange::run },
     NativeApplet { name: "coresched", run: coresched::run },
     NativeApplet { name: "cp", run: cp::run },
+    NativeApplet { name: "cpio", run: cpio::run_cpio },
     NativeApplet { name: "crontab", run: posix_sys_ipc::run_crontab },
     NativeApplet { name: "csplit", run: csplit::run },
     NativeApplet { name: "ctags", run: posix_dev_i18n::run_ctags },
@@ -932,7 +934,7 @@ mod tests {
         for pair in NATIVE_APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
-        assert_eq!(NATIVE_APPLETS.len(), 581);
+        assert_eq!(NATIVE_APPLETS.len(), 582);
     }
 
     #[test]

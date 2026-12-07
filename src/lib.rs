@@ -122,6 +122,7 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("copyfilerange"),
     native_applet!("coresched"),
     native_applet!("cp"),
+    native_applet!("cpio"),
     native_applet!("crontab"),
     native_applet!("csplit"),
     native_applet!("ctags"),
@@ -886,7 +887,7 @@ mod tests {
         for pair in APPLETS.windows(2) {
             assert!(pair[0].name < pair[1].name);
         }
-        assert_eq!(APPLETS.len(), 581);
+        assert_eq!(APPLETS.len(), 582);
         for name in [
             b"arch".as_slice(),
             b"base32",
