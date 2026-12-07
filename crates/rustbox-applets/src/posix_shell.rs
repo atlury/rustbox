@@ -8263,7 +8263,7 @@ fn eval_test_primary(args: &[&[u8]], pos: &mut usize, sys: &dyn Sys) -> Result<b
     if *pos + 2 < args.len()
         && matches!(
             args[*pos + 1],
-            b"=" | b"==" | b"!=" | b"-eq" | b"-ne" | b"-lt" | b"-le" | b"-gt" | b"-ge"
+            b"=" | b"==" | b"!=" | b"-eq" | b"-ne" | b"-lt" | b"-le" | b"-gt" | b"-ge" | b"-ef" | b"-nt" | b"-ot"
         )
     {
         let a = args[*pos];
@@ -8273,6 +8273,20 @@ fn eval_test_primary(args: &[&[u8]], pos: &mut usize, sys: &dyn Sys) -> Result<b
         return match op {
             b"=" | b"==" => Ok(a == b),
             b"!=" => Ok(a != b),
+            b"-ef" => Ok(match (sys.stat(a, true), sys.stat(b, true)) {
+                (Ok(sa), Ok(sb)) => sa.dev == sb.dev && sa.ino == sb.ino,
+                _ => false,
+            }),
+            b"-nt" => Ok(match (sys.stat(a, true), sys.stat(b, true)) {
+                (Ok(sa), Ok(sb)) => (sa.mtime_sec, sa.mtime_nsec) > (sb.mtime_sec, sb.mtime_nsec),
+                (Ok(_), Err(_)) => true,
+                _ => false,
+            }),
+            b"-ot" => Ok(match (sys.stat(a, true), sys.stat(b, true)) {
+                (Ok(sa), Ok(sb)) => (sa.mtime_sec, sa.mtime_nsec) < (sb.mtime_sec, sb.mtime_nsec),
+                (Err(_), Ok(_)) => true,
+                _ => false,
+            }),
             _ => {
                 let ia = parse_i64_ascii(trim_ascii_whitespace(a)).ok_or(&b"integer expression expected"[..])?;
                 let ib = parse_i64_ascii(trim_ascii_whitespace(b)).ok_or(&b"integer expression expected"[..])?;
@@ -8300,7 +8314,29 @@ fn eval_test_primary(args: &[&[u8]], pos: &mut usize, sys: &dyn Sys) -> Result<b
     if *pos + 1 < args.len()
         && matches!(
             args[*pos],
-            b"-n" | b"-z" | b"-e" | b"-f" | b"-d" | b"-L" | b"-h" | b"-r" | b"-w" | b"-x" | b"-s"
+            b"-n"
+                | b"-z"
+                | b"-e"
+                | b"-a"
+                | b"-f"
+                | b"-d"
+                | b"-b"
+                | b"-c"
+                | b"-p"
+                | b"-S"
+                | b"-L"
+                | b"-h"
+                | b"-r"
+                | b"-w"
+                | b"-x"
+                | b"-s"
+                | b"-u"
+                | b"-g"
+                | b"-k"
+                | b"-O"
+                | b"-G"
+                | b"-N"
+                | b"-t"
         )
     {
         let op = args[*pos];
@@ -8309,14 +8345,28 @@ fn eval_test_primary(args: &[&[u8]], pos: &mut usize, sys: &dyn Sys) -> Result<b
         return Ok(match op {
             b"-n" => !target.is_empty(),
             b"-z" => target.is_empty(),
-            b"-e" => sys.stat(target, true).is_ok(),
+            b"-e" | b"-a" => sys.stat(target, true).is_ok(),
             b"-f" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o100000),
             b"-d" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o040000),
+            b"-b" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o060000),
+            b"-c" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o020000),
+            b"-p" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o010000),
+            b"-S" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o170000) == 0o140000),
             b"-L" | b"-h" => matches!(sys.lstat_kind(target), Ok(FileKind::Symlink)),
             b"-r" => sys.euidaccess(target, 4).is_ok(),
             b"-w" => sys.euidaccess(target, 2).is_ok(),
             b"-x" => sys.euidaccess(target, 1).is_ok(),
             b"-s" => sys.stat(target, true).is_ok_and(|s| s.size > 0),
+            b"-u" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o4000) != 0),
+            b"-g" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o2000) != 0),
+            b"-k" => sys.stat(target, true).is_ok_and(|s| (s.mode & 0o1000) != 0),
+            b"-O" => sys.stat(target, true).is_ok_and(|s| s.uid == sys.geteuid()),
+            b"-G" => sys.stat(target, true).is_ok_and(|s| s.gid == sys.getegid()),
+            b"-N" => sys
+                .stat(target, true)
+                .is_ok_and(|s| (s.mtime_sec, s.mtime_nsec) > (s.atime_sec, s.atime_nsec)),
+            b"-t" => parse_i64_ascii(trim_ascii_whitespace(target))
+                .is_some_and(|fd| fd >= 0 && fd <= i32::MAX as i64 && sys.is_tty(fd as i32)),
             _ => false,
         });
     }
@@ -8950,5 +9000,19 @@ mod tests {
         );
         assert_eq!(rc2, 0);
         assert_eq!(sys2.mock.stdout, b"p,q,|1  2|\n");
+    }
+
+    #[test]
+    fn test_builtin_file_type_and_perm_primaries() {
+        let mut sys = ShellTestSys::new();
+        sys.mock.stats.insert(b"/dev/vda".to_vec(), FileStat { mode: 0o060660, ..Default::default() });
+        sys.mock.stats.insert(b"/dev/ttyS0".to_vec(), FileStat { mode: 0o020620, ..Default::default() });
+        sys.mock.stats.insert(b"/tmp/fifo".to_vec(), FileStat { mode: 0o010600, ..Default::default() });
+        sys.mock.stats.insert(b"/bin/suid".to_vec(), FileStat { mode: 0o104755, ..Default::default() });
+        let rc = sys.run_sh(
+            b"if [ -b /dev/vda ] && [ ! -b /dev/missing ] && [ -c /dev/ttyS0 ] && [ -p /tmp/fifo ] && [ -u /bin/suid ]; then echo ok; fi",
+        );
+        assert_eq!(rc, 0);
+        assert_eq!(sys.mock.stdout, b"ok\n");
     }
 }

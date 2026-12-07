@@ -104,7 +104,7 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
         }
     };
 
-    if let Err(errno) = sys.mount_move(newroot, b"/") {
+    if let Err(errno) = sys.mount_move(b".", b"/") {
         let _ = sys.close_fd(cfd);
         let mut msg = Vec::from(&b"failed to mount moving "[..]);
         msg.extend_from_slice(newroot);

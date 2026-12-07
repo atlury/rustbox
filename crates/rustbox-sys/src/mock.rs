@@ -69,6 +69,14 @@ pub struct MockSys {
     pub ifaces: Vec<IfaceInfo>,
     pub netlink_replies: Vec<Vec<u8>>,
     pub live_pids: Option<Vec<i32>>,
+    pub termios_state: Option<TermiosState>,
+    pub winsz_state: Option<(u16, u16)>,
+    pub loaded_modules: Vec<(Vec<u8>, Vec<u8>, usize)>,
+    pub removed_modules: Vec<(Vec<u8>, u32)>,
+    pub init_module_err: Option<i32>,
+    pub delete_module_err: Option<i32>,
+    pub attached_loops: Vec<(Vec<u8>, Vec<u8>, bool, u64, u64)>,
+    pub next_free_loop: Option<i32>,
 }
 
 impl MockSys {
@@ -899,19 +907,27 @@ impl Sys for MockSys {
     }
 
     fn tcgetattr_fd(&self, _fd: i32) -> Result<TermiosState, i32> {
-        Err(25)
+        self.termios_state.ok_or(25)
     }
 
-    fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, _state: &TermiosState) -> Result<(), i32> {
-        Err(25)
+    fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, state: &TermiosState) -> Result<(), i32> {
+        if self.termios_state.is_none() {
+            return Err(25);
+        }
+        self.termios_state = Some(*state);
+        Ok(())
     }
 
     fn tiocgwinsz_fd(&self, _fd: i32) -> Result<(u16, u16), i32> {
-        Err(25)
+        self.winsz_state.ok_or(25)
     }
 
-    fn tiocswinsz_fd(&mut self, _fd: i32, _rows: u16, _cols: u16) -> Result<(), i32> {
-        Err(25)
+    fn tiocswinsz_fd(&mut self, _fd: i32, rows: u16, cols: u16) -> Result<(), i32> {
+        if self.winsz_state.is_none() {
+            return Err(25);
+        }
+        self.winsz_state = Some((rows, cols));
+        Ok(())
     }
 
     fn fadvise_fd(&mut self, _fd: i32, _offset: i64, _len: i64, _advice: i32) -> Result<(), i32> {
@@ -1925,6 +1941,51 @@ impl Sys for MockSys {
             flags: 1,
         });
         Ok(out)
+    }
+
+    fn init_module(&mut self, image: &[u8], params: &[u8]) -> Result<(), i32> {
+        if let Some(e) = self.init_module_err {
+            return Err(e);
+        }
+        self.loaded_modules
+            .push((image.to_vec(), params.to_vec(), image.len()));
+        Ok(())
+    }
+
+    fn delete_module(&mut self, name: &[u8], flags: u32) -> Result<(), i32> {
+        if let Some(e) = self.delete_module_err {
+            return Err(e);
+        }
+        self.removed_modules.push((name.to_vec(), flags));
+        Ok(())
+    }
+
+    fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
+        self.next_free_loop.ok_or(38)
+    }
+
+    fn loop_attach_file(
+        &mut self,
+        loop_path: &[u8],
+        file_path: &[u8],
+        read_only: bool,
+        offset: u64,
+        sizelimit: u64,
+        _block_size: u32,
+        _partscan: bool,
+        _autoclear: bool,
+    ) -> Result<(), i32> {
+        if !self.files.contains_key(file_path) {
+            return Err(2);
+        }
+        self.attached_loops.push((
+            loop_path.to_vec(),
+            file_path.to_vec(),
+            read_only,
+            offset,
+            sizelimit,
+        ));
+        Ok(())
     }
 }
 

@@ -1084,6 +1084,38 @@ pub trait Sys {
         let _ = (socket_path, pidfile_path, timeout_secs, daemonize, quiet, debug);
         Err((b"uuidd daemon", 38))
     }
+
+    fn init_module(&mut self, image: &[u8], params: &[u8]) -> Result<(), i32> {
+        let _ = (image, params);
+        Err(38)
+    }
+
+    fn delete_module(&mut self, name: &[u8], flags: u32) -> Result<(), i32> {
+        let _ = (name, flags);
+        Err(38)
+    }
+
+    fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn loop_attach_file(
+        &mut self,
+        loop_path: &[u8],
+        file_path: &[u8],
+        read_only: bool,
+        offset: u64,
+        sizelimit: u64,
+        block_size: u32,
+        partscan: bool,
+        autoclear: bool,
+    ) -> Result<(), i32> {
+        let _ = (
+            loop_path, file_path, read_only, offset, sizelimit, block_size, partscan, autoclear,
+        );
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

@@ -9153,6 +9153,175 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
+
+    fn init_module(&mut self, image: &[u8], params: &[u8]) -> Result<(), i32> {
+        const SYS_INIT_MODULE: usize = 175;
+        if params.contains(&0) {
+            return Err(22);
+        }
+        let mut c_params = Vec::with_capacity(params.len() + 1);
+        c_params.extend_from_slice(params);
+        c_params.push(0);
+        cvt(unsafe {
+            syscall3(
+                SYS_INIT_MODULE,
+                image.as_ptr() as usize,
+                image.len(),
+                c_params.as_ptr() as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn delete_module(&mut self, name: &[u8], flags: u32) -> Result<(), i32> {
+        const SYS_DELETE_MODULE: usize = 176;
+        let c_name = to_c_path(name)?;
+        cvt(unsafe { syscall2(SYS_DELETE_MODULE, c_name.as_ptr() as usize, flags as usize) })?;
+        Ok(())
+    }
+
+    fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
+        const LOOP_CTL_GET_FREE: usize = 0x4c82;
+        let c_ctl = to_c_path(b"/dev/loop-control")?;
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_ctl.as_ptr() as usize,
+                O_RDWR | O_CLOEXEC,
+                0,
+            )
+        })? as i32;
+        let idx = cvt(unsafe { syscall3(SYS_IOCTL, fd as isize as usize, LOOP_CTL_GET_FREE, 0) });
+        let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        idx.map(|n| n as i32)
+    }
+
+    fn loop_attach_file(
+        &mut self,
+        loop_path: &[u8],
+        file_path: &[u8],
+        read_only: bool,
+        offset: u64,
+        sizelimit: u64,
+        block_size: u32,
+        partscan: bool,
+        autoclear: bool,
+    ) -> Result<(), i32> {
+        const LOOP_SET_FD: usize = 0x4c00;
+        const LOOP_CLR_FD: usize = 0x4c01;
+        const LOOP_SET_STATUS64: usize = 0x4c04;
+        const LOOP_SET_BLOCK_SIZE: usize = 0x4c09;
+
+        #[repr(C)]
+        struct KernelLoopInfo64 {
+            lo_device: u64,
+            lo_inode: u64,
+            lo_rdevice: u64,
+            lo_offset: u64,
+            lo_sizelimit: u64,
+            lo_number: u32,
+            lo_encrypt_type: u32,
+            lo_encrypt_key_size: u32,
+            lo_flags: u32,
+            lo_file_name: [u8; 64],
+            lo_crypt_name: [u8; 64],
+            lo_encrypt_key: [u8; 32],
+            lo_init: [u64; 2],
+        }
+
+        let c_file = to_c_path(file_path)?;
+        let c_loop = to_c_path(loop_path)?;
+        let open_flags = (if read_only { O_RDONLY } else { O_RDWR }) | O_CLOEXEC;
+        let file_fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_file.as_ptr() as usize,
+                open_flags,
+                0,
+            )
+        })? as i32;
+        let loop_fd = match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_loop.as_ptr() as usize,
+                open_flags,
+                0,
+            )
+        }) {
+            Ok(fd) => fd as i32,
+            Err(e) => {
+                let _ = unsafe { syscall1(SYS_CLOSE, file_fd as isize as usize) };
+                return Err(e);
+            }
+        };
+
+        if let Err(e) = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                loop_fd as isize as usize,
+                LOOP_SET_FD,
+                file_fd as isize as usize,
+            )
+        }) {
+            let _ = unsafe { syscall1(SYS_CLOSE, loop_fd as isize as usize) };
+            let _ = unsafe { syscall1(SYS_CLOSE, file_fd as isize as usize) };
+            return Err(e);
+        }
+
+        let mut info = KernelLoopInfo64 {
+            lo_device: 0,
+            lo_inode: 0,
+            lo_rdevice: 0,
+            lo_offset: offset,
+            lo_sizelimit: sizelimit,
+            lo_number: 0,
+            lo_encrypt_type: 0,
+            lo_encrypt_key_size: 0,
+            lo_flags: (if read_only { 1 } else { 0 })
+                | (if autoclear { 4 } else { 0 })
+                | (if partscan { 8 } else { 0 }),
+            lo_file_name: [0u8; 64],
+            lo_crypt_name: [0u8; 64],
+            lo_encrypt_key: [0u8; 32],
+            lo_init: [0u64; 2],
+        };
+        let ncopy = file_path.len().min(63);
+        info.lo_file_name[..ncopy].copy_from_slice(&file_path[..ncopy]);
+
+        let status_res = cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                loop_fd as isize as usize,
+                LOOP_SET_STATUS64,
+                (&info as *const KernelLoopInfo64) as usize,
+            )
+        });
+        let final_res = match status_res {
+            Ok(_) if block_size != 0 => cvt(unsafe {
+                syscall3(
+                    SYS_IOCTL,
+                    loop_fd as isize as usize,
+                    LOOP_SET_BLOCK_SIZE,
+                    block_size as usize,
+                )
+            })
+            .map(|_| ()),
+            Ok(_) => Ok(()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = final_res {
+            let _ = unsafe { syscall3(SYS_IOCTL, loop_fd as isize as usize, LOOP_CLR_FD, 0) };
+            let _ = unsafe { syscall1(SYS_CLOSE, loop_fd as isize as usize) };
+            let _ = unsafe { syscall1(SYS_CLOSE, file_fd as isize as usize) };
+            return Err(e);
+        }
+        let _ = unsafe { syscall1(SYS_CLOSE, loop_fd as isize as usize) };
+        let _ = unsafe { syscall1(SYS_CLOSE, file_fd as isize as usize) };
+        Ok(())
+    }
 }
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]

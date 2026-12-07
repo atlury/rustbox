@@ -10500,7 +10500,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                         cfg.spec_html_file = Some(v.to_vec());
                     }
                 }
-                b"--output" => {
+                b"--output" | b"--output-file" => {
                     let v = match eq_val {
                         Some(v) => v,
                         None if i + 1 < args.len() => {
@@ -11416,4 +11416,21 @@ pub fn run_yacc(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     yacc_args.push(b"-y".as_slice());
     yacc_args.extend_from_slice(args);
     run_bison(program_name, &yacc_args, sys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn bison_accepts_deprecated_output_file_alias() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/g.y".to_vec(), b"%%\ns: 'a';\n%%\n".to_vec());
+        assert_eq!(
+            run_bison(b"bison", &[b"--output-file", b"/tmp/custom.c", b"/tmp/g.y"], &mut sys),
+            0
+        );
+        assert!(sys.files.contains_key(b"/tmp/custom.c".as_slice()));
+    }
 }

@@ -256,6 +256,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut raw = false;
     let mut assoc_file: Option<Vec<u8>> = None;
     let mut cols: Vec<Vec<u8>> = Vec::new();
+    let mut offset: u64 = 0;
+    let mut sizelimit: u64 = 0;
+    let mut block_size: u32 = 0;
+    let mut partscan = false;
+    let mut read_only = false;
+    let mut show_dev = false;
 
     for ev in &parsed.events {
         match ev {
@@ -313,20 +319,55 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             cols.push(p.to_vec());
                         }
                     }
+                } else if v == b'P' as i32 {
+                    partscan = true;
+                } else if v == b'r' as i32 {
+                    read_only = true;
+                } else if v == OPT_SHOW {
+                    show_dev = true;
                 } else if v == b'o' as i32 {
-                    if let Err(m) = parse_ul_size_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse offset") {
-                        emit_stderr(sys, &m);
-                        return 1;
+                    match parse_ul_size_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse offset") {
+                        Ok(n) => offset = n,
+                        Err(m) => {
+                            emit_stderr(sys, &m);
+                            return 1;
+                        }
                     }
-                } else if v == OPT_SIZELIMIT || v == b'b' as i32 {
-                    if let Err(m) = parse_ul_size_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse size") {
-                        emit_stderr(sys, &m);
-                        return 1;
+                } else if v == OPT_SIZELIMIT {
+                    match parse_ul_size_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse size") {
+                        Ok(n) => sizelimit = n,
+                        Err(m) => {
+                            emit_stderr(sys, &m);
+                            return 1;
+                        }
+                    }
+                } else if v == b'b' as i32 {
+                    match parse_ul_size_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse size") {
+                        Ok(n) => block_size = n.min(u32::MAX as u64) as u32,
+                        Err(m) => {
+                            emit_stderr(sys, &m);
+                            return 1;
+                        }
                     }
                 }
             }
         }
     }
+
+    let find_free_loopdev = |sys: &mut dyn Sys| -> Option<Vec<u8>> {
+        if let Ok(idx) = sys.loop_ctl_get_free() {
+            if idx >= 0 {
+                return Some(format!("/dev/loop{idx}").into_bytes());
+            }
+        }
+        for i in 0..256u32 {
+            let p = format!("/sys/block/loop{i}/loop/backing_file");
+            if sys.stat(p.as_bytes(), true).is_err() {
+                return Some(format!("/dev/loop{i}").into_bytes());
+            }
+        }
+        None
+    };
 
     if list && act == Act::None && parsed.operands.is_empty() {
         act = Act::Show;
@@ -334,6 +375,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if act == Act::None && parsed.operands.is_empty() {
         act = Act::Show;
         list = true;
+    }
+
+    if act == Act::None && parsed.operands.len() == 2 {
+        let dev = normalize_loop_devname(parsed.operands[0]);
+        let file = parsed.operands[1];
+        if let Err(e) = sys.loop_attach_file(&dev, file, read_only, offset, sizelimit, block_size, partscan, false) {
+            let mut msg = file.to_vec();
+            msg.extend_from_slice(b": failed to set up loop device");
+            emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+            return 1;
+        }
+        if show_dev {
+            let mut out = dev;
+            out.push(b'\n');
+            if write_stdout_checked(sys, program_name, &out, 1).is_err() {
+                return 1;
+            }
+        }
+        return 0;
     }
 
     match act {
@@ -398,15 +458,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 0;
         }
         Act::FindFree => {
-            for i in 0..256u32 {
-                let p = format!("/sys/block/loop{i}/loop/backing_file");
-                if sys.stat(p.as_bytes(), true).is_err() {
-                    let d = format!("/dev/loop{i}\n").into_bytes();
-                    return if write_stdout_checked(sys, program_name, &d, 1).is_ok() { 0 } else { 1 };
+            let Some(dev) = find_free_loopdev(sys) else {
+                emit_stderr(sys, &format_ul_warnx(program_name, b"no free loop devices"));
+                return 1;
+            };
+            if let Some(file) = parsed.operands.first() {
+                if let Err(e) = sys.loop_attach_file(&dev, file, read_only, offset, sizelimit, block_size, partscan, false) {
+                    let mut msg = file.to_vec();
+                    msg.extend_from_slice(b": failed to set up loop device");
+                    emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                    return 1;
                 }
+                if show_dev {
+                    let mut out = dev;
+                    out.push(b'\n');
+                    return if write_stdout_checked(sys, program_name, &out, 1).is_ok() { 0 } else { 1 };
+                }
+                return 0;
             }
-            emit_stderr(sys, &format_ul_warnx(program_name, b"no free loop devices"));
-            return 1;
+            let mut d = dev;
+            d.push(b'\n');
+            return if write_stdout_checked(sys, program_name, &d, 1).is_ok() { 0 } else { 1 };
         }
         Act::Show | Act::None => {
             if cols.is_empty() {
@@ -465,5 +537,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             return if write_stdout_checked(sys, program_name, &out, 1).is_ok() { 0 } else { 1 };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::vec;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn losetup_find_show_and_explicit_attach() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/disk.img".to_vec(), vec![0u8; 4096]);
+        sys.next_free_loop = Some(3);
+        assert_eq!(run(b"losetup", &[b"-f", b"--show", b"/tmp/disk.img"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"/dev/loop3\n");
+        assert_eq!(sys.attached_loops.len(), 1);
+        assert_eq!(sys.attached_loops[0].0, b"/dev/loop3");
+        assert_eq!(sys.attached_loops[0].1, b"/tmp/disk.img");
+
+        sys.stdout.clear();
+        assert_eq!(
+            run(b"losetup", &[b"-r", b"-o", b"512", b"--sizelimit", b"1024", b"/dev/loop4", b"/tmp/disk.img"], &mut sys),
+            0
+        );
+        assert_eq!(sys.attached_loops.len(), 2);
+        assert_eq!(sys.attached_loops[1], (b"/dev/loop4".to_vec(), b"/tmp/disk.img".to_vec(), true, 512, 1024));
     }
 }

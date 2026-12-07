@@ -6,7 +6,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::acl_xattr::kmod_normalize_name;
-use rustbox_core::diag::short_program_name;
+use rustbox_core::diag::{append_strerror, short_program_name};
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::regex_bre::{RegexSyntax, compile_regex};
@@ -14,7 +14,7 @@ use rustbox_core::zlib_cramfs::zlib_decompress;
 use rustbox_sys::Sys;
 use rustbox_sys::mock::MockSys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked};
 use crate::gzip_cmd::gzip_decompress_bytes;
 use crate::xz_cmd::run_xzdec;
 use crate::zstd_cmd::run_zstdcat;
@@ -2004,6 +2004,7 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut use_blacklist = false;
     let mut use_all = false;
     let mut do_remove = false;
+    let mut first_time = false;
     let mut quiet = false;
     let mut verbose = 0usize;
     let mut dirname = String::new();
@@ -2017,6 +2018,7 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg } => match val {
                 97 => use_all = true,
                 114 | 256 => do_remove = true,
+                257 => first_time = true,
                 105 => ignore_commands = true,
                 98 => use_blacklist = true,
                 68 => {
@@ -2045,6 +2047,7 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
+    let has_set_ver = set_ver.is_some();
     let ver = match set_ver {
         Some(v) => v,
         None => sys
@@ -2140,6 +2143,7 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut out = String::new();
     let mut rc = 0i32;
+    let do_kernel_call = !show_depends && !dry_run && dirname.is_empty() && !has_set_ver;
 
     for raw_op in targets {
         let raw_s = String::from_utf8_lossy(raw_op);
@@ -2156,12 +2160,48 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 rc = 1;
                 continue;
             }
+            let opts = modprobe_options_for(&cfg, &mname, &cli_extra);
             if show_depends || dry_run || verbose > 0 {
-                let opts = modprobe_options_for(&cfg, &mname, &cli_extra);
                 if do_remove {
                     out.push_str(&format!("rmmod {mname}\n"));
                 } else {
                     out.push_str(&format!("insmod {raw_s} {opts}\n"));
+                }
+            }
+            if do_kernel_call {
+                if do_remove {
+                    match sys.delete_module(mname.as_bytes(), 0x800) {
+                        Ok(()) => {}
+                        Err(2) if !first_time => {}
+                        Err(e) => {
+                            if !quiet {
+                                let mut msg = format!("modprobe: ERROR: could not remove '{mname}': ").into_bytes();
+                                append_strerror(&mut msg, e);
+                                msg.push(b'\n');
+                                emit_stderr(sys, &msg);
+                            }
+                            rc = 1;
+                        }
+                    }
+                } else if let Some(elf_bytes) = sys.read_file(raw_op).ok().and_then(maybe_decompress_ko) {
+                    match sys.init_module(&elf_bytes, opts.as_bytes()) {
+                        Ok(()) => {}
+                        Err(17) if !first_time => {}
+                        Err(e) => {
+                            if !quiet {
+                                let mut msg = format!("modprobe: ERROR: could not insert '{mname}': ").into_bytes();
+                                append_strerror(&mut msg, e);
+                                msg.push(b'\n');
+                                emit_stderr(sys, &msg);
+                            }
+                            rc = 1;
+                        }
+                    }
+                } else {
+                    if !quiet {
+                        emit_stderr(sys, format!("modprobe: FATAL: Failed to get module from path {raw_s}\n").as_bytes());
+                    }
+                    rc = 1;
                 }
             }
             continue;
@@ -2241,6 +2281,35 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if show_depends || dry_run || verbose > 0 {
                     out.push_str(&format!("rmmod {target}\n"));
                 }
+                if do_kernel_call {
+                    if !loaded_set.is_empty() && !loaded_set.contains(&target) {
+                        if first_time {
+                            if !quiet {
+                                emit_stderr(
+                                    sys,
+                                    format!("modprobe: FATAL: Module {target} is not in kernel.\n").as_bytes(),
+                                );
+                            }
+                            rc = 1;
+                        }
+                        continue;
+                    }
+                    match sys.delete_module(target.as_bytes(), 0x800) {
+                        Ok(()) => {
+                            loaded_set.remove(&target);
+                        }
+                        Err(2) if !first_time => {}
+                        Err(e) => {
+                            if !quiet {
+                                let mut msg = format!("modprobe: ERROR: could not remove '{target}': ").into_bytes();
+                                append_strerror(&mut msg, e);
+                                msg.push(b'\n');
+                                emit_stderr(sys, &msg);
+                            }
+                            rc = 1;
+                        }
+                    }
+                }
                 continue;
             }
 
@@ -2311,6 +2380,17 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut load_list,
             );
 
+            if first_time && do_kernel_call && loaded_set.contains(&target) {
+                if !quiet {
+                    emit_stderr(
+                        sys,
+                        format!("modprobe: ERROR: could not insert '{target}': Module already in kernel\n").as_bytes(),
+                    );
+                }
+                rc = 1;
+                continue;
+            }
+
             for (mname, rel, is_install) in load_list {
                 if !show_depends && loaded_set.contains(&mname) {
                     continue;
@@ -2326,9 +2406,41 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             out.push_str(&format!("install {cmd} {opts}\n"));
                         }
                     }
-                } else if show_depends || dry_run || verbose > 0 {
+                } else {
                     let full = join_root_rel(&root, &rel);
-                    out.push_str(&format!("insmod {full} {opts}\n"));
+                    if show_depends || dry_run || verbose > 0 {
+                        out.push_str(&format!("insmod {full} {opts}\n"));
+                    }
+                    if do_kernel_call {
+                        let Some(elf_bytes) = sys.read_file(full.as_bytes()).ok().and_then(maybe_decompress_ko) else {
+                            if !quiet {
+                                emit_stderr(
+                                    sys,
+                                    format!("modprobe: FATAL: Failed to read module {full}\n").as_bytes(),
+                                );
+                            }
+                            rc = 1;
+                            break;
+                        };
+                        match sys.init_module(&elf_bytes, opts.as_bytes()) {
+                            Ok(()) => {
+                                loaded_set.insert(mname);
+                            }
+                            Err(17) if !first_time => {
+                                loaded_set.insert(mname);
+                            }
+                            Err(e) => {
+                                if !quiet {
+                                    let mut msg = format!("modprobe: ERROR: could not insert '{mname}': ").into_bytes();
+                                    append_strerror(&mut msg, e);
+                                    msg.push(b'\n');
+                                    emit_stderr(sys, &msg);
+                                }
+                                rc = 1;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3258,32 +3370,150 @@ fn run_insmod(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
         OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
     ];
-    match run_simple_help_ver(prog, args, &SPECS, INSMOD_HELP, sys) {
-        Ok(ops) if ops.is_empty() => {
-            emit_stderr(sys, b"insmod: ERROR: missing filename.\n");
+    let ops = match run_simple_help_ver(prog, args, &SPECS, INSMOD_HELP, sys) {
+        Ok(o) => o,
+        Err(rc) => return rc,
+    };
+    if ops.is_empty() {
+        emit_stderr(sys, b"insmod: ERROR: missing filename.\n");
+        return 1;
+    }
+    let filename = &ops[0];
+    let params = if ops.len() > 1 {
+        ops[1..]
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect::<Vec<String>>()
+            .join(" ")
+    } else {
+        String::new()
+    };
+    let raw = if filename.as_slice() == b"-" {
+        match read_all_stdin(sys) {
+            Ok(b) => b,
+            Err(e) => {
+                let mut msg = b"insmod: ERROR: could not load module from stdin: ".to_vec();
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return 1;
+            }
+        }
+    } else {
+        match sys.read_file(filename) {
+            Ok(b) => b,
+            Err(e) => {
+                let mut msg = format!(
+                    "insmod: ERROR: could not load module {}: ",
+                    String::from_utf8_lossy(filename)
+                )
+                .into_bytes();
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return 1;
+            }
+        }
+    };
+    let Some(elf_bytes) = maybe_decompress_ko(raw) else {
+        emit_stderr(
+            sys,
+            format!(
+                "insmod: ERROR: could not insert module {}: Invalid module format\n",
+                String::from_utf8_lossy(filename)
+            )
+            .as_bytes(),
+        );
+        return 1;
+    };
+    match sys.init_module(&elf_bytes, params.as_bytes()) {
+        Ok(()) => 0,
+        Err(e) => {
+            let mut msg = format!(
+                "insmod: ERROR: could not insert module {}: ",
+                String::from_utf8_lossy(filename)
+            )
+            .into_bytes();
+            append_strerror(&mut msg, e);
+            msg.push(b'\n');
+            emit_stderr(sys, &msg);
             1
         }
-        Ok(_) => 1,
-        Err(rc) => rc,
     }
 }
 
 fn run_rmmod(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 5] = [
+    const SPECS: [OptSpec<'static>; 6] = [
         OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
+        OptSpec { long: "wait", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
         OptSpec { long: "syslog", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
         OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
         OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
         OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
     ];
-    match run_simple_help_ver(prog, args, &SPECS, RMMOD_HELP, sys) {
-        Ok(ops) if ops.is_empty() => {
-            emit_stderr(sys, b"rmmod: ERROR: missing module name.\n");
-            1
+    let parsed = match parse_getopt_long(
+        prog,
+        args,
+        &SPECS,
+        GetoptMode::Permute,
+        is_posixly_correct(sys),
+        current_locale(sys),
+    ) {
+        Ok(p) => p,
+        Err(e) => return emit_first_line_err(sys, &e.stderr),
+    };
+    let mut force = false;
+    let mut wait = false;
+    for ev in parsed.events {
+        match ev {
+            OptEvent::Help | OptEvent::Option { val: 104, .. } => {
+                return emit_out(sys, prog, RMMOD_HELP);
+            }
+            OptEvent::Version | OptEvent::Option { val: 86, .. } => {
+                return emit_out(sys, prog, KMOD_VERSION_TEXT);
+            }
+            OptEvent::Option { val: 102, .. } => force = true,
+            OptEvent::Option { val: 119, .. } => wait = true,
+            _ => {}
         }
-        Ok(_) => 1,
-        Err(rc) => rc,
     }
+    if parsed.operands.is_empty() {
+        emit_stderr(sys, b"rmmod: ERROR: missing module name.\n");
+        return 1;
+    }
+    let mut flags: u32 = if wait { 0 } else { 0x800 };
+    if force {
+        flags |= 0x200;
+    }
+    let mut rc = 0;
+    for op in parsed.operands {
+        let s = String::from_utf8_lossy(op);
+        let name = if s.contains('/')
+            || s.ends_with(".ko")
+            || s.ends_with(".ko.gz")
+            || s.ends_with(".ko.xz")
+            || s.ends_with(".ko.zst")
+        {
+            modname_from_filename(&s)
+        } else {
+            String::from_utf8_lossy(&kmod_normalize_name(op)).into_owned()
+        };
+        if let Err(e) = sys.delete_module(name.as_bytes(), flags) {
+            if e == 2 {
+                emit_stderr(
+                    sys,
+                    format!("rmmod: ERROR: Module {name} is not currently loaded\n").as_bytes(),
+                );
+            } else {
+                let mut msg = format!("rmmod: ERROR: Module {name}: ").into_bytes();
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+            }
+            rc = 1;
+        }
+    }
+    rc
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -3688,8 +3918,33 @@ mod tests {
         sys.stats.insert(b"/lib/modules/6.11.0".to_vec(), dir_stat());
         sys.dirs.push(b"/lib/modules/6.11.0/kernel".to_vec());
         sys.stats.insert(b"/lib/modules/6.11.0/kernel".to_vec(), dir_stat());
-        add_mock_file(&mut sys, "/lib/modules/6.11.0/kernel/exp.ko", ko);
+        add_mock_file(&mut sys, "/lib/modules/6.11.0/kernel/exp.ko", ko.clone());
         assert_eq!(run(b"depmod", &[b"-o", b"/out2"], &mut sys), 0);
         assert!(sys.files.contains_key(b"/out2/lib/modules/6.11.0/modules.dep".as_slice()));
+
+        // insmod + rmmod + live modprobe kernel paths
+        add_mock_file(&mut sys, "/tmp/live-mod.ko", ko.clone());
+        assert_eq!(
+            run(b"insmod", &[b"/tmp/live-mod.ko", b"foo=1"], &mut sys),
+            0
+        );
+        assert_eq!(sys.loaded_modules.len(), 1);
+        assert_eq!(sys.loaded_modules[0].1, b"foo=1");
+
+        assert_eq!(run(b"rmmod", &[b"live-mod"], &mut sys), 0);
+        assert_eq!(
+            sys.removed_modules,
+            vec![(b"live_mod".to_vec(), 0x800)]
+        );
+
+        add_mock_file(
+            &mut sys,
+            "/lib/modules/6.11.0/modules.dep",
+            b"kernel/exp.ko:\n".to_vec(),
+        );
+        assert_eq!(run(b"modprobe", &[b"exp"], &mut sys), 0);
+        assert_eq!(sys.loaded_modules.len(), 2);
+        assert_eq!(run(b"modprobe", &[b"-r", b"exp"], &mut sys), 0);
+        assert_eq!(sys.removed_modules.len(), 2);
     }
 }
