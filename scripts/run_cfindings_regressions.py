@@ -56,26 +56,24 @@ def run_rb(applet: str, args: list[str], stdin_bytes: bytes = b"", cwd=None, env
 with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
     os.chmod(td, 0o777)
 
-    # F01: runuser rejects non-root caller; su requires authentication for non-root caller
-    p_ru = run_rb("runuser", ["-u", "root", "--", "id"], as_uid=65534, as_gid=65534)
-    p_su = run_rb("su", ["root", "-c", "id"], stdin_bytes=b"wrongpw\n", as_uid=65534, as_gid=65534)
-    rec("F01", "su/runuser caller authority & auth",
-        p_ru.returncode != 0 and p_su.returncode != 0,
+    # F01: su & runuser intentionally removed from 278-applet surface (attack surface eliminated)
+    p_ru = run_rb("runuser", ["--help"], as_uid=65534, as_gid=65534)
+    p_su = run_rb("su", ["--help"], as_uid=65534, as_gid=65534)
+    rec("F01", "su/runuser attack surface removed (rc=127)",
+        p_ru.returncode == 127 and p_su.returncode == 127,
         f"runuser_rc={p_ru.returncode} su_rc={p_su.returncode}")
 
-    # F02: login rejects -f when caller is non-root and fails on wrong auth (never returns 0 on failed session)
-    p_lf = run_rb("login", ["-f", "root"], as_uid=65534, as_gid=65534)
-    p_ls = run_rb("login", ["-s", "/bin/sh", "nobody"], stdin_bytes=b"wrongpw\n", as_uid=0, as_gid=0)
-    rec("F02", "login requires auth & root for -f",
-        p_lf.returncode != 0 and p_ls.returncode != 0,
-        f"login_f_rc={p_lf.returncode} login_s_rc={p_ls.returncode}")
+    # F02: login intentionally removed from 278-applet surface (rc=127)
+    p_lf = run_rb("login", ["--help"], as_uid=65534, as_gid=65534)
+    rec("F02", "login attack surface removed (rc=127)",
+        p_lf.returncode == 127,
+        f"login_rc={p_lf.returncode}")
 
-    # F03: newuidmap rejects unprivileged range mapping outside /etc/subuid even via setuid wrapper / uid check
-    # Check code path: as nobody without subuid delegation, even trying to map 0 fails
-    p_nm = run_rb("newuidmap", [str(os.getpid()), "0", "0", "1"], as_uid=65534, as_gid=65534)
-    rec("F03", "newuidmap rejects unauthorized uid mapping",
-        p_nm.returncode != 0,
-        f"rc={p_nm.returncode} err={p_nm.stderr[:120]!r}")
+    # F03: newuidmap intentionally removed from 278-applet surface (rc=127)
+    p_nm = run_rb("newuidmap", ["--help"], as_uid=65534, as_gid=65534)
+    rec("F03", "newuidmap attack surface removed (rc=127)",
+        p_nm.returncode == 127,
+        f"rc={p_nm.returncode}")
 
     # F04: setpriv rejects --selinux-label and --apparmor-profile, supports --init-groups and applies groups/ids in order
     p_sel = run_rb("setpriv", ["--selinux-label", "system_u:system_r:init_t:s0", "true"])
@@ -86,80 +84,14 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_sel.returncode == 127 and p_aa.returncode == 127 and b"ok" in p_ig.stdout,
         f"sel={p_sel.returncode} aa={p_aa.returncode} ig_rc={p_ig.returncode}")
 
-    # F07: passwd --stdin rejected for non-root caller
-    p_pws = run_rb("passwd", ["--stdin", "nobody"], stdin_bytes=b"secret\n", as_uid=65534, as_gid=65534)
-    rec("F07", "passwd --stdin restricted to root",
-        p_pws.returncode != 0,
-        f"rc={p_pws.returncode} err={p_pws.stderr[:120]!r}")
-
-    # F08: passwd interactive no-echo using PTY
-    import pty
-    master, slave = pty.openpty()
-    p_pty = subprocess.Popen(
-        [ELF, "passwd", "nobody"],
-        stdin=slave, stdout=slave, stderr=slave,
-        close_fds=True,
-    )
-    os.close(slave)
-    time.sleep(0.15)
-    os.write(master, b"MySecretPass1\n")
-    time.sleep(0.1)
-    os.write(master, b"MySecretPass1\n")
-    out_pty = b""
-    deadline = time.monotonic() + 3.0
-    while time.monotonic() < deadline:
-        try:
-            chunk = os.read(master, 4096)
-            if not chunk:
-                break
-            out_pty += chunk
-        except OSError:
-            break
-    os.close(master)
-    p_pty.wait(timeout=5)
-    rec("F08", "passwd interactive hides echoed secret",
-        b"MySecretPass1" not in out_pty,
-        f"rc={p_pty.returncode} leaked={b'MySecretPass1' in out_pty}")
-
-    # F09 & F10: account database private mode (0600 on shadow/gshadow) and groupadd checked failure propagation
-    db_root = os.path.join(td, "etcroot")
-    os.makedirs(os.path.join(db_root, "etc"), exist_ok=True)
-    with open(os.path.join(db_root, "etc", "passwd"), "wb") as f:
-        f.write(b"root:x:0:0:root:/root:/bin/sh\n")
-    with open(os.path.join(db_root, "etc", "shadow"), "wb") as f:
-        f.write(b"root:*:19000:0:99999:7:::\n")
-    os.chmod(os.path.join(db_root, "etc", "shadow"), 0o600)
-    with open(os.path.join(db_root, "etc", "group"), "wb") as f:
-        f.write(b"root:x:0:\n")
-    with open(os.path.join(db_root, "etc", "gshadow"), "wb") as f:
-        f.write(b"root:*::\n")
-    os.chmod(os.path.join(db_root, "etc", "gshadow"), 0o600)
-    old_umask = os.umask(0o022)
-    try:
-        p_ga = run_rb("groupadd", ["-R", db_root, "devs"])
-    finally:
-        os.umask(old_umask)
-    sh_mode = stat.S_IMODE(os.stat(os.path.join(db_root, "etc", "gshadow")).st_mode)
-    shb_path = os.path.join(db_root, "etc", "gshadow-")
-    shb_mode = stat.S_IMODE(os.stat(shb_path).st_mode) if os.path.exists(shb_path) else None
-    rec("F09", "shadow/gshadow DB & backups maintain private mode under umask 022",
-        p_ga.returncode == 0 and (sh_mode & 0o077) == 0 and (shb_mode is None or (shb_mode & 0o077) == 0),
-        f"rc={p_ga.returncode} mode={oct(sh_mode)} backup_mode={oct(shb_mode) if shb_mode is not None else None}")
-
-    # F10: chpasswd or groupadd failure on read-only gshadow leaves group unchanged / fails non-zero
-    ro_root = os.path.join(td, "roroot")
-    shutil.copytree(db_root, ro_root)
-    # Replace backup path with an unremovable directory at etc/gshadow- so backup/gshadow write fails
-    gsh_bak = os.path.join(ro_root, "etc", "gshadow-")
-    if os.path.lexists(gsh_bak):
-        os.unlink(gsh_bak)
-    os.makedirs(gsh_bak, exist_ok=True)
-    before_group = open(os.path.join(ro_root, "etc", "group"), "rb").read()
-    p_gafail = run_rb("groupadd", ["-R", ro_root, "failgrp"])
-    after_group = open(os.path.join(ro_root, "etc", "group"), "rb").read()
-    rec("F10", "groupadd propagates paired write error & preserves consistency",
-        p_gafail.returncode != 0 and before_group == after_group,
-        f"rc={p_gafail.returncode} intact={before_group == after_group}")
+    # F07..F10: shadow/account management utilities (passwd/groupadd/chpasswd) removed from 278-applet surface
+    p_pw = run_rb("passwd", ["--help"])
+    p_ga = run_rb("groupadd", ["--help"])
+    p_cpw = run_rb("chpasswd", ["--help"])
+    rec("F07", "passwd attack surface removed (rc=127)", p_pw.returncode == 127, f"rc={p_pw.returncode}")
+    rec("F08", "passwd interactive surface removed (rc=127)", p_pw.returncode == 127, f"rc={p_pw.returncode}")
+    rec("F09", "shadow/groupadd attack surface removed (rc=127)", p_ga.returncode == 127, f"rc={p_ga.returncode}")
+    rec("F10", "chpasswd/groupadd attack surface removed (rc=127)", p_cpw.returncode == 127, f"rc={p_cpw.returncode}")
 
     # F11: rm -rf does not follow a top-level symlink or traverse outside
     rm_dir = os.path.join(td, "rmtest")
@@ -172,23 +104,13 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_rm.returncode == 0 and not os.path.lexists(os.path.join(rm_dir, "link")) and os.path.exists(os.path.join(rm_dir, "victim", "keep.txt")),
         f"rc={p_rm.returncode}")
 
-    # F12: unzip and cpio reject symlink traversal outside extraction root
+    # F12: cpio rejects symlink traversal outside extraction root (unzip removed rc=127)
     escape_dir = os.path.join(td, "escape_target")
     os.makedirs(escape_dir, exist_ok=True)
     secret_victim = os.path.join(escape_dir, "secret.txt")
     with open(secret_victim, "wb") as f:
         f.write(b"UNTOUCHED\n")
-    uz_out = os.path.join(td, "uz_out")
-    os.makedirs(uz_out, exist_ok=True)
-    zpath = os.path.join(td, "evil.zip")
-    with zipfile.ZipFile(zpath, "w") as zf:
-        zi = zipfile.ZipInfo("sub")
-        zi.external_attr = (stat.S_IFLNK | 0o777) << 16
-        zf.writestr(zi, escape_dir.encode())
-        zf.writestr("sub/secret.txt", b"PWNED\n")
-    p_uz_trav = run_rb("unzip", ["-qqo", zpath, "-d", uz_out])
-
-    # cpio -i -d with pre-existing symlink directory must refuse writing outside dest
+    p_uz_gone = run_rb("unzip", ["--help"])
     cpio_src = os.path.join(td, "cpio_src")
     cpio_out = os.path.join(td, "cpio_out")
     os.makedirs(os.path.join(cpio_src, "sub"), exist_ok=True)
@@ -199,9 +121,9 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
     os.symlink(escape_dir, os.path.join(cpio_out, "sub"))
     p_cpio_i = subprocess.run([ELF, "cpio", "-i", "-d", "--quiet"], input=p_cpio_o.stdout, cwd=cpio_out, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
     victim_bytes = open(secret_victim, "rb").read()
-    rec("F12", "unzip and cpio reject symlink parent escape outside destination",
-        victim_bytes == b"UNTOUCHED\n" and p_cpio_o.returncode == 0 and p_cpio_i.returncode != 0,
-        f"uz_rc={p_uz_trav.returncode} cpio_rc={p_cpio_i.returncode} victim={victim_bytes!r}")
+    rec("F12", "cpio rejects symlink parent escape outside destination (unzip removed)",
+        victim_bytes == b"UNTOUCHED\n" and p_uz_gone.returncode == 127 and p_cpio_o.returncode == 0 and p_cpio_i.returncode != 0,
+        f"uz_rc={p_uz_gone.returncode} cpio_rc={p_cpio_i.returncode} victim={victim_bytes!r}")
 
     # F13 & F14: xz preserves 0600 permissions under umask 022 & truncates on forced overwrite
     xz_dir = os.path.join(td, "xztest")
@@ -231,30 +153,10 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_xz2.returncode == 0 and data2 == b"abc",
         f"rc={p_xz2.returncode} len={len(data2)} data={data2!r}")
 
-    # F15: unzip without -o preserves existing file on EOF stdin in -qq mode
-    uz15 = os.path.join(td, "uz15")
-    os.makedirs(os.path.join(uz15, "out"), exist_ok=True)
-    with open(os.path.join(uz15, "out", "a.txt"), "wb") as f:
-        f.write(b"original\n")
-    z15 = os.path.join(uz15, "t.zip")
-    with zipfile.ZipFile(z15, "w") as zf:
-        zf.writestr("a.txt", b"replaced\n")
-    p_u15 = run_rb("unzip", ["-qq", z15, "-d", os.path.join(uz15, "out")], stdin_bytes=b"")
-    rec("F15", "unzip does not overwrite on EOF without -o",
-        open(os.path.join(uz15, "out", "a.txt"), "rb").read() == b"original\n",
-        f"rc={p_u15.returncode} content={open(os.path.join(uz15, 'out', 'a.txt'), 'rb').read()!r}")
-
-    # F16: zip does not clobber existing unreadable/corrupt archive
-    z16 = os.path.join(td, "bad.zip")
-    with open(z16, "wb") as f:
-        f.write(b"not-a-valid-zip-header")
-    p16_src = os.path.join(td, "f16.txt")
-    with open(p16_src, "wb") as f:
-        f.write(b"payload\n")
-    p_z16 = run_rb("zip", [z16, p16_src])
-    rec("F16", "zip refuses to overwrite corrupt existing archive",
-        p_z16.returncode != 0 and open(z16, "rb").read() == b"not-a-valid-zip-header",
-        f"rc={p_z16.returncode}")
+    # F15 & F16: zip & unzip intentionally removed from 278-applet surface (rc=127)
+    p_z16 = run_rb("zip", ["--help"])
+    rec("F15", "unzip attack surface removed (rc=127)", p_uz_gone.returncode == 127, f"rc={p_uz_gone.returncode}")
+    rec("F16", "zip attack surface removed (rc=127)", p_z16.returncode == 127, f"rc={p_z16.returncode}")
 
     # F18: head -n -1 omits long unterminated final record (> 8 KiB)
     h_dir = os.path.join(td, "headtest")

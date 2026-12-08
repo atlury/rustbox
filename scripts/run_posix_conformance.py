@@ -455,159 +455,100 @@ diff_probe(
     ),
 )
 
-# --- 5. Tranche B Core POSIX Utilities probes ---
+# --- 5. Kept Coreutils + Toolchain + Storage POSIX/GNU conformance probes ---
 diff_probe(
     results,
     "xcu_xrat_conformance",
-    "asa-fortran-carriage",
-    "asa",
+    "bc-arbitrary-precision-math",
+    "bc",
+    ["-q"],
+    stdin_bytes=b"scale=4; 355/113\n2^64\n",
+    check_fn=lambda cd, cr, od, or_: (
+        cr[0] == 0 and b"3.1415\n" in cr[1] and b"18446744073709551616\n" in cr[1],
+        f"rc={cr[0]} out={cr[1]!r}",
+    ),
+)
+
+diff_probe(
+    results,
+    "xcu_xrat_conformance",
+    "m4-macro-expansion",
+    "m4",
     [],
-    stdin_bytes=b" alpha\n0beta\n1gamma\n+delta\n",
+    stdin_bytes=b"define(`GREET', `hello $1')GREET(`posix')\n",
     check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and cr[1] == b"alpha\n\nbeta\n\x0cgamma\rdelta\n",
+        cr[0] == 0 and cr[1] == b"hello posix\n",
         f"rc={cr[0]} out={cr[1]!r}",
     ),
 )
 
-def _check_uuencode_uudecode():
-    with tempfile.TemporaryDirectory(prefix="rb-uu-") as td:
-        in_p = os.path.join(td, "src.bin")
-        enc_p = os.path.join(td, "src.uue")
-        dec_p = os.path.join(td, "dec.bin")
-        payload = b"POSIX.1-2024 binary\x00\x01\xffpayload!\n"
-        with open(in_p, "wb") as f:
-            f.write(payload)
-        rc1, enc_out, _ = run_cmd([ELF, "uuencode", "-m", in_p, "out.bin"], cwd=td)
-        with open(enc_p, "wb") as f:
-            f.write(enc_out)
-        rc2, _, _ = run_cmd([ELF, "uudecode", "-o", dec_p, enc_p], cwd=td)
-        dec_b = open(dec_p, "rb").read() if os.path.exists(dec_p) else b""
-        ok = (rc1 == 0 and rc2 == 0 and dec_b == payload)
-        results["xcu_xrat_conformance"].append({
-            "id": "uuencode-uudecode-base64-roundtrip",
-            "applet": "uudecode",
-            "passed": ok,
-            "detail": f"rc1={rc1} rc2={rc2} eq={dec_b == payload}",
-        })
-_check_uuencode_uudecode()
+def _check_bzip2_xz_zstd_roundtrip():
+    payload = b"POSIX_TOOLCHAIN_CODEC_ROUNDTRIP_0123456789_" * 32
+    ok_all = True
+    details = []
+    for enc, dec in (("gzip", "gunzip"), ("bzip2", "bunzip2"), ("xz", "unxz"), ("zstd", "unzstd")):
+        rc1, c_out, _ = run_cmd([ELF, enc, "-c"], stdin_bytes=payload)
+        rc2, d_out, _ = run_cmd([ELF, dec, "-c"], stdin_bytes=c_out)
+        ok = (rc1 == 0 and rc2 == 0 and d_out == payload)
+        ok_all = ok_all and ok
+        details.append(f"{enc}=({rc1},{rc2},{d_out == payload})")
+    results["xcu_xrat_conformance"].append({
+        "id": "codecs-gzip-bzip2-xz-zstd-roundtrip",
+        "applet": "gzip/bzip2/xz/zstd",
+        "passed": ok_all,
+        "detail": " ".join(details),
+    })
+_check_bzip2_xz_zstd_roundtrip()
 
-def _check_compress_roundtrip():
-    with tempfile.TemporaryDirectory(prefix="rb-comp-") as td:
-        payload = b"ABABABABABABABAB_POSIX_LZW_STREAM_TEST_" * 12
-        rc1, comp_out, _ = run_cmd([ELF, "compress", "-c"], cwd=td, stdin_bytes=payload)
-        rc2, dec_out, _ = run_cmd([ELF, "compress", "-c", "-d"], cwd=td, stdin_bytes=comp_out)
-        ok = (rc1 == 0 and rc2 == 0 and comp_out.startswith(b"\x1f\x9d") and dec_out == payload)
-        results["xcu_xrat_conformance"].append({
-            "id": "compress-lzw-roundtrip",
-            "applet": "compress",
-            "passed": ok,
-            "detail": f"rc1={rc1} rc2={rc2} magic={comp_out[:2]!r} eq={dec_out == payload}",
-        })
-_check_compress_roundtrip()
-
-diff_probe(
-    results,
-    "xcu_xrat_conformance",
-    "getconf-posix-version-and-path",
-    "getconf",
-    ["_POSIX_VERSION"],
-    check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and cr[1].strip() in (b"202405", b"200809", b"202405L"),
-        f"rc={cr[0]} out={cr[1]!r}",
-    ),
-)
-
-diff_probe(
-    results,
-    "xcu_xrat_conformance",
-    "iconv-latin1-to-utf8",
-    "iconv",
-    ["-f", "ISO-8859-1", "-t", "UTF-8"],
-    stdin_bytes=b"caf\xe9\n",
-    check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and cr[1] == "café\n".encode("utf-8"),
-        f"rc={cr[0]} out={cr[1]!r}",
-    ),
-)
-
-diff_probe(
-    results,
-    "xcu_xrat_conformance",
-    "locale-all-c-posix",
-    "locale",
-    ["-a"],
-    check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and b"C\n" in cr[1] and b"POSIX\n" in cr[1],
-        f"rc={cr[0]} out={cr[1]!r}",
-    ),
-)
-
-diff_probe(
-    results,
-    "xcu_xrat_conformance",
-    "time-p-true",
-    "time",
-    ["-p", "true"],
-    check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and b"real " in cr[2] and b"user " in cr[2] and b"sys " in cr[2],
-        f"rc={cr[0]} err={cr[2]!r}",
-    ),
-)
-
-def _check_pax_roundtrip():
-    with tempfile.TemporaryDirectory(prefix="rb-pax-") as td:
+def _check_tar_cpio_roundtrip():
+    with tempfile.TemporaryDirectory(prefix="rb-arc-") as td:
         src_d = os.path.join(td, "src")
-        dst_d = os.path.join(td, "dst")
-        os.makedirs(src_d)
-        os.makedirs(dst_d)
+        dst_t = os.path.join(td, "dst_tar")
+        dst_c = os.path.join(td, "dst_cpio")
+        os.makedirs(src_d); os.makedirs(dst_t); os.makedirs(dst_c)
         with open(os.path.join(src_d, "hello.txt"), "wb") as f:
-            f.write(b"pax archive payload\n")
-        arch_p = os.path.join(td, "out.pax")
-        rc1, _, err1 = run_cmd([ELF, "pax", "-w", "-x", "ustar", "-f", arch_p, "hello.txt"], cwd=src_d)
-        rc2, lst, err2 = run_cmd([ELF, "pax", "-f", arch_p], cwd=src_d)
-        rc3, _, err3 = run_cmd([ELF, "pax", "-r", "-f", arch_p], cwd=dst_d)
-        got = open(os.path.join(dst_d, "hello.txt"), "rb").read() if os.path.exists(os.path.join(dst_d, "hello.txt")) else b""
-        ok = (rc1 == 0 and rc2 == 0 and rc3 == 0 and b"hello.txt\n" in lst and got == b"pax archive payload\n")
+            f.write(b"archive payload\n")
+        tar_p = os.path.join(td, "out.tar.gz")
+        rc1, _, _ = run_cmd([ELF, "tar", "-czf", tar_p, "-C", src_d, "hello.txt"], cwd=td)
+        rc2, _, _ = run_cmd([ELF, "tar", "-xzf", tar_p, "-C", dst_t], cwd=td)
+        rc3, cpio_b, _ = run_cmd([ELF, "cpio", "-o", "-H", "newc", "--quiet"], cwd=src_d, stdin_bytes=b"hello.txt\n")
+        rc4, _, _ = run_cmd([ELF, "cpio", "-i", "-d", "--quiet"], cwd=dst_c, stdin_bytes=cpio_b)
+        got_t = open(os.path.join(dst_t, "hello.txt"), "rb").read() if os.path.exists(os.path.join(dst_t, "hello.txt")) else b""
+        got_c = open(os.path.join(dst_c, "hello.txt"), "rb").read() if os.path.exists(os.path.join(dst_c, "hello.txt")) else b""
+        ok = (rc1 == 0 and rc2 == 0 and rc3 == 0 and rc4 == 0 and got_t == b"archive payload\n" and got_c == b"archive payload\n")
         results["xcu_xrat_conformance"].append({
-            "id": "pax-ustar-roundtrip",
-            "applet": "pax",
+            "id": "tar-cpio-roundtrip",
+            "applet": "tar/cpio",
             "passed": ok,
-            "detail": f"rcs=({rc1},{rc2},{rc3}) lst={lst!r} eq={got == b'pax archive payload\n'}",
+            "detail": f"rcs=({rc1},{rc2},{rc3},{rc4})",
         })
-_check_pax_roundtrip()
+_check_tar_cpio_roundtrip()
 
-def _setup_ed(d):
-    with open(os.path.join(d, "note.txt"), "wb") as f:
-        f.write(b"hello world\n")
 diff_probe(
     results,
     "xcu_xrat_conformance",
-    "ed-s-substitute-write",
-    "ed",
-    ["-s", "note.txt"],
-    stdin_bytes=b"1s/world/posix/\nw\nq\n",
-    setup_fn=_setup_ed,
+    "file-elf-magic-detection",
+    "file",
+    [ELF],
     check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and open(os.path.join(cd, "note.txt"), "rb").read() == b"hello posix\n",
-        f"rc={cr[0]} content={open(os.path.join(cd, 'note.txt'), 'rb').read()!r}",
+        cr[0] == 0 and b"ELF" in cr[1],
+        f"rc={cr[0]} out={cr[1][:80]!r}",
     ),
 )
 
 diff_probe(
     results,
     "xcu_xrat_conformance",
-    "ex-s-c-substitute-wq",
-    "ex",
-    ["-s", "-c", "1s/world/rustbox/|wq", "note.txt"],
-    stdin_bytes=b"",
-    setup_fn=_setup_ed,
+    "readelf-header-inspection",
+    "readelf",
+    ["-h", ELF],
     check_fn=lambda cd, cr, od, or_: (
-        cr[0] == 0 and open(os.path.join(cd, "note.txt"), "rb").read() == b"hello rustbox\n",
-        f"rc={cr[0]} content={open(os.path.join(cd, 'note.txt'), 'rb').read()!r}",
+        cr[0] == 0 and b"ELF64" in cr[1],
+        f"rc={cr[0]} out={cr[1][:80]!r}",
     ),
 )
 
-# --- 6. Waves 3-5 POSIX XCU Utilities probes (sh, make, bintools, gettext/msgfmt, SCCS) ---
+# --- 6. POSIX XCU Utilities probes (sh, make, bintools) ---
 diff_probe(
     results,
     "xcu_xrat_conformance",
@@ -684,62 +625,6 @@ def _check_bintools_elf_and_ar():
             "detail": f"ar=({r_ar_c[0]},{r_ar_t[0]}) str={r_str[0]} nm={r_nm[0]} strip={r_strip[0]}",
         })
 _check_bintools_elf_and_ar()
-
-def _check_gettext_i18n_roundtrip():
-    with tempfile.TemporaryDirectory(prefix="rb-i18n-") as td:
-        src_c = os.path.join(td, "hello.c")
-        pot_p = os.path.join(td, "messages.pot")
-        po_p = os.path.join(td, "fr.po")
-        mo_dir = os.path.join(td, "fr", "LC_MESSAGES")
-        os.makedirs(mo_dir, exist_ok=True)
-        mo_p = os.path.join(mo_dir, "demo.mo")
-        with open(src_c, "wb") as fh:
-            fh.write(b'const char *s = gettext("hello");\n')
-        r_xg = run_cmd([ELF, "xgettext", "-o", pot_p, src_c], cwd=td)
-        with open(po_p, "wb") as fh:
-            fh.write(b'msgid "hello"\nmsgstr "bonjour"\n')
-        r_mf = run_cmd([ELF, "msgfmt", "-o", mo_p, po_p], cwd=td)
-        r_gt = run_cmd([ELF, "gettext", "-d", "demo", "hello"], cwd=td, env={"TEXTDOMAINDIR": td, "LANG": "fr", "LC_ALL": "fr"})
-        ok = (
-            r_xg[0] == 0 and os.path.exists(pot_p) and b"hello" in open(pot_p, "rb").read()
-            and r_mf[0] == 0 and os.path.exists(mo_p)
-            and r_gt[0] == 0 and len(r_gt[1]) > 0
-        )
-        results["xcu_xrat_conformance"].append({
-            "id": "gettext-xgettext-msgfmt-roundtrip",
-            "applet": "xgettext/msgfmt/gettext",
-            "passed": ok,
-            "detail": f"xg={r_xg[0]} mf={r_mf[0]} gt=({r_gt[0]},{r_gt[1]!r})",
-        })
-_check_gettext_i18n_roundtrip()
-
-def _check_sccs_lifecycle():
-    with tempfile.TemporaryDirectory(prefix="rb-sccs-") as td:
-        orig = os.path.join(td, "src.txt")
-        s_file = os.path.join(td, "s.src.txt")
-        with open(orig, "wb") as fh:
-            fh.write(b"@(#)demo 1.1\nline1\n")
-        r_adm = run_cmd([ELF, "admin", f"-i{orig}", s_file], cwd=td)
-        os.remove(orig)
-        r_get_e = run_cmd([ELF, "get", "-e", s_file], cwd=td)
-        with open(orig, "ab") as fh:
-            fh.write(b"line2\n")
-        r_del = run_cmd([ELF, "delta", "-yadded line2", s_file], cwd=td)
-        r_get_p = run_cmd([ELF, "get", "-p", s_file], cwd=td)
-        r_what = run_cmd([ELF, "what", s_file], cwd=td)
-        r_val = run_cmd([ELF, "val", s_file], cwd=td)
-        ok = (
-            r_adm[0] == 0 and r_get_e[0] == 0 and r_del[0] == 0
-            and r_get_p[0] == 0 and b"line2\n" in r_get_p[1]
-            and r_what[0] == 0 and r_val[0] == 0
-        )
-        results["xcu_xrat_conformance"].append({
-            "id": "sccs-admin-get-delta-what-val",
-            "applet": "admin/get/delta/what/val",
-            "passed": ok,
-            "detail": f"adm={r_adm[0]} get_e={r_get_e[0]} del={r_del[0]} get_p={r_get_p[0]} what={r_what[0]} val={r_val[0]}",
-        })
-_check_sccs_lifecycle()
 
 summary = {}
 total_p = 0

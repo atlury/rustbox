@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Disposable Linux x86_64 QEMU VM harness for GUARDED root/kernel/TTY applets.
+"""Disposable Linux x86_64 QEMU VM harness for GUARDED root/kernel/storage/namespace applets.
 
-Boots an ephemeral Linux kernel (Alpine x86_64 linux-virt) with a 100% pure-Rustbox
-initramfs (where the freestanding static rustbox ELF is PID 1 /init, /bin/sh, and
-every userland command — zero glibc, musl, BusyBox, systemd, SQL, or SELinux),
-attaches scratch virtio-blk disks, executes 20 privileged kernel/device/namespace/PTY
-test suites as real root, records evidence/vm-privileged-tests.json, and powers off cleanly.
+Boots an ephemeral Linux kernel (Alpine x86_64 linux-virt) with a pure-Rustbox
+initramfs (where the freestanding static 278-applet rustbox ELF is PID 1 /init,
+/bin/sh, and every userland command in /bin and /sbin; plus a tiny 20-line
+/usr/libexec/vm-insmod bringup helper to load virtio_blk/loop/ext4 drivers),
+attaches scratch virtio-blk disks, executes 16 privileged kernel/storage/swap/
+mount/namespace test suites as real root, records evidence/vm-privileged-tests.json,
+and powers off cleanly.
 """
 
 from __future__ import annotations
@@ -32,9 +34,47 @@ ELF_PATH = ROOT / "work" / "tmp" / "candidate-elf" / "rustbox"
 CACHE_DIR = ROOT / "work" / "vm" / "cache"
 RUN_DIR = ROOT / "work" / "vm" / "run"
 EVIDENCE_OUT = ROOT / "evidence" / "vm-privileged-tests.json"
+DOCKER_IMAGE = "rustbox-e2fsprogs:2026-11-24"
 
 ALPINE_INDEX_URL = "https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86_64/"
 DEFAULT_LINUX_VIRT_APK = "linux-virt-6.12.120-r0.apk"
+
+VM_INSMOD_C = r'''
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+int main(int argc, char **argv) {
+    for (int i = 1; i < argc; i++) {
+        int fd = open(argv[i], O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            perror(argv[i]);
+            return 1;
+        }
+        long rc = syscall(SYS_finit_module, fd, "", 0);
+        int err = errno;
+        close(fd);
+        if (rc != 0 && err != EEXIST) {
+            errno = err;
+            perror(argv[i]);
+            return 1;
+        }
+    }
+    return 0;
+}
+'''
+
+VM_MODULES = (
+    "kernel/drivers/block/virtio_blk.ko.gz",
+    "kernel/drivers/block/loop.ko.gz",
+    "kernel/lib/crc16.ko.gz",
+    "kernel/fs/mbcache.ko.gz",
+    "kernel/fs/jbd2/jbd2.ko.gz",
+    "kernel/fs/ext4/ext4.ko.gz",
+)
 
 
 def shipped_applets() -> set[str]:
@@ -120,6 +160,62 @@ def ensure_kernel_and_modules() -> tuple[Path, Path, str]:
     return kernel_path, mods_root, kver
 
 
+def ensure_vm_bringup_assets() -> tuple[bytes, bytes, bytes]:
+    """Build/cache tiny static vm-insmod helper and clean ext4 scratch templates."""
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    insmod_path = CACHE_DIR / "vm-insmod"
+    ext4_vdc_gz = CACHE_DIR / "ext4-64m.img.gz"
+    ext4_loop_gz = CACHE_DIR / "ext4-16m.img.gz"
+
+    if not insmod_path.is_file():
+        proc = subprocess.run(
+            [
+                "docker", "run", "--rm", "-i", "--platform", "linux/amd64",
+                DOCKER_IMAGE, "sh", "-c",
+                "cat > /tmp/vm-insmod.c && gcc -static -Os -s -o /tmp/vm-insmod /tmp/vm-insmod.c && cat /tmp/vm-insmod",
+            ],
+            input=VM_INSMOD_C.encode("utf-8"),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            raise RuntimeError(f"Failed to build vm-insmod: {proc.stderr.decode('utf-8', 'replace')}")
+        insmod_path.write_bytes(proc.stdout)
+
+    if not ext4_vdc_gz.is_file():
+        proc = subprocess.run(
+            [
+                "docker", "run", "--rm", "--platform", "linux/amd64",
+                DOCKER_IMAGE, "sh", "-c",
+                "truncate -s 64M /tmp/d.img && mke2fs -t ext4 -L rb_vm_ext4 -q -F /tmp/d.img && gzip -c -1 /tmp/d.img",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            raise RuntimeError(f"Failed to build 64M ext4 fixture: {proc.stderr.decode('utf-8', 'replace')}")
+        ext4_vdc_gz.write_bytes(proc.stdout)
+
+    if not ext4_loop_gz.is_file():
+        proc = subprocess.run(
+            [
+                "docker", "run", "--rm", "--platform", "linux/amd64",
+                DOCKER_IMAGE, "sh", "-c",
+                "truncate -s 16M /tmp/l.img && mke2fs -t ext4 -L rb_vm_loop -q -F /tmp/l.img && gzip -c -1 /tmp/l.img",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+        )
+        if proc.returncode != 0 or not proc.stdout:
+            raise RuntimeError(f"Failed to build 16M ext4 loop fixture: {proc.stderr.decode('utf-8', 'replace')}")
+        ext4_loop_gz.write_bytes(proc.stdout)
+
+    return insmod_path.read_bytes(), ext4_vdc_gz.read_bytes(), ext4_loop_gz.read_bytes()
+
+
 class NewcCpioBuilder:
     """Pure-Python SVR4 newc (070701) cpio archive builder."""
 
@@ -184,69 +280,43 @@ class NewcCpioBuilder:
         return gzip.compress(self._buf.getvalue(), compresslevel=1)
 
 
-def make_init_script(kver: str) -> str:
-    return f"""#!/bin/sh
+def make_init_script() -> str:
+    return """#!/bin/sh
 export PATH=/bin:/sbin
 export LC_ALL=C
 export HOME=/root
 export TERM=xterm-256color
 
-emit() {{
+emit() {
     echo "VM_CASE|$1|$2|$3"
-}}
+}
 
 echo ""
-# 1. Early PID-1 mounts
+# 1. Early PID-1 mounts + findmnt + mountpoint
 mkdir -p /proc /sys /dev /tmp /mnt/ext4 /mnt/loop /root /home /run /var/run
 if mount -t proc proc /proc && mount -t sysfs sysfs /sys && mount -t devtmpfs devtmpfs /dev; then
     mkdir -p /dev/pts /dev/shm
     mount -t devpts devpts /dev/pts
     mount -t tmpfs tmpfs /tmp
     chmod 1777 /tmp /dev/shm
-    if mount | grep -q "/proc" && mount | grep -q "/tmp"; then
-        emit "pid1_early_mounts" "PASS" "proc,sysfs,devtmpfs,devpts,tmpfs mounted by rustbox mount as PID 1"
+    if mount | grep -q "/proc" && findmnt -T /tmp >/dev/null 2>&1 && mountpoint -q /tmp; then
+        emit "pid1_early_mounts" "PASS" "proc,sysfs,devtmpfs,devpts,tmpfs mounted + findmnt/mountpoint OK as PID 1"
     else
-        emit "pid1_early_mounts" "FAIL" "mounts missing from /proc/self/mounts"
+        emit "pid1_early_mounts" "FAIL" "mounts missing from /proc/self/mounts or findmnt"
     fi
 else
     emit "pid1_early_mounts" "FAIL" "early mount syscall failed"
 fi
 
-# 2. modinfo + modprobe virtio_blk + real /dev/vd* probe
-if modinfo virtio_blk >/tmp/modinfo.out 2>&1 && modprobe virtio_blk >/tmp/modprobe_vblk.out 2>&1; then
-    i=0
-    while [ "$i" -lt 30 ] && [ ! -b /dev/vda ]; do
-        sleep 0.1
-        i=$((i + 1))
-    done
-    if [ -b /dev/vda ] && [ -b /dev/vdb ]; then
-        emit "kmod_modinfo_modprobe_virtio_blk" "PASS" "virtio_blk loaded and /dev/vda,/dev/vdb attached"
-    else
-        emit "kmod_modinfo_modprobe_virtio_blk" "FAIL" "virtio block nodes absent after modprobe"
-    fi
-else
-    emit "kmod_modinfo_modprobe_virtio_blk" "FAIL" "modinfo/modprobe virtio_blk failed"
-fi
+# Bring up QEMU virtio_blk, loop, and ext4 kernel drivers (hardware bringup helper)
+/usr/libexec/vm-insmod /lib/modules/virtio_blk.ko /lib/modules/loop.ko /lib/modules/crc16.ko /lib/modules/mbcache.ko /lib/modules/jbd2.ko /lib/modules/ext4.ko
+i=0
+while [ "$i" -lt 30 ] && [ ! -b /dev/vdc ]; do
+    sleep 0.1
+    i=$((i + 1))
+done
 
-# 3. modprobe ext4, loop, dummy, zram + lsmod
-if modprobe ext4 && modprobe loop && modprobe dummy && modprobe zram; then
-    if lsmod | grep -q "ext4" && lsmod | grep -q "loop" && lsmod | grep -q "dummy" && lsmod | grep -q "zram"; then
-        emit "kmod_ext4_loop_dummy_zram_and_lsmod" "PASS" "ext4,loop,dummy,zram loaded and visible in lsmod"
-    else
-        emit "kmod_ext4_loop_dummy_zram_and_lsmod" "FAIL" "module missing in lsmod"
-    fi
-else
-    emit "kmod_ext4_loop_dummy_zram_and_lsmod" "FAIL" "modprobe of core modules failed"
-fi
-
-# 4. rmmod + insmod cycle (compressed .ko.gz via sys_init_module/delete_module)
-if rmmod dummy && ! lsmod | grep -q "^dummy " && insmod /lib/modules/{kver}/kernel/drivers/net/dummy.ko.gz && lsmod | grep -q "dummy"; then
-    emit "kmod_rmmod_insmod_cycle" "PASS" "rmmod dummy + insmod dummy.ko.gz succeeded"
-else
-    emit "kmod_rmmod_insmod_cycle" "FAIL" "rmmod/insmod dummy failed"
-fi
-
-# 5. blockdev ioctls on /dev/vda (64 MiB)
+# 2. blockdev ioctls on /dev/vda (64 MiB)
 SZ=$(blockdev --getsize64 /dev/vda)
 SS=$(blockdev --getss /dev/vda)
 RO=$(blockdev --getro /dev/vda)
@@ -256,90 +326,94 @@ else
     emit "blockdev_ioctls" "FAIL" "unexpected blockdev values: sz=$SZ ss=$SS ro=$RO"
 fi
 
-# 6. blkdiscard + blkdiscard -z on /dev/vdb
+# 3. blkdiscard + blkdiscard -z on /dev/vdb
 if blkdiscard -o 0 -l 1048576 /dev/vdb && blkdiscard -z -o 0 -l 65536 /dev/vdb; then
     emit "blkdiscard_and_zeroout" "PASS" "blkdiscard discard + zeroout succeeded on /dev/vdb"
 else
     emit "blkdiscard_and_zeroout" "FAIL" "blkdiscard failed on /dev/vdb"
 fi
 
-# 7. sfdisk / fdisk / wipefs on /dev/vda
-if printf 'label: dos\nstart=2048, size=10000, type=83\n' | sfdisk -q /dev/vda >/tmp/sfdisk.out 2>&1 && fdisk -l /dev/vda | grep -q "/dev/vda" && wipefs -a /dev/vda >/tmp/wipefs.out 2>&1; then
-    emit "sfdisk_fdisk_wipefs" "PASS" "sfdisk partition write, fdisk -l inspect, wipefs -a cleanup"
+# 4. Full sfdisk + fdisk + blkid + lsblk + wipefs on /dev/vda
+if printf 'label: gpt\nstart=8192, size=2048\nstart=2048, size=2048\n' | sfdisk -q --lock=yes /dev/vda >/tmp/sfdisk.out 2>&1 && \
+   sfdisk -r --lock=yes /dev/vda && \
+   sfdisk --part-label /dev/vda 1 vmroot && \
+   [ "$(sfdisk --part-label /dev/vda 1)" = "vmroot" ] && \
+   sfdisk -A /dev/vda 1 && \
+   printf 'start=12288, size=2048\n' | sfdisk -q -a /dev/vda && \
+   printf ', 3072\n' | sfdisk -q -N 2 /dev/vda && \
+   sfdisk --delete /dev/vda 3 && \
+   sfdisk --relocate gpt-bak-mini /dev/vda && \
+   sfdisk --relocate gpt-bak-std /dev/vda && \
+   sfdisk --discard-free /dev/vda && \
+   fdisk -l /dev/vda | grep -q "/dev/vda" && \
+   lsblk /dev/vda | grep -q "vda" && \
+   blkid /dev/vda | grep -q 'PTTYPE="gpt"' && \
+   printf 'o\nw\n' | fdisk --wipe=always /dev/vda >/tmp/fdisk.out 2>&1 && \
+   wipefs -a --lock=yes /dev/vda >/tmp/wipefs.out 2>&1; then
+    emit "sfdisk_fdisk_wipefs_full" "PASS" "sfdisk full GPT (-r/--part-label/-A/-a/-N/--delete/--relocate/--discard-free), fdisk --wipe=always, lsblk, blkid, wipefs -a OK"
 else
-    emit "sfdisk_fdisk_wipefs" "FAIL" "sfdisk/fdisk/wipefs failed"
+    emit "sfdisk_fdisk_wipefs_full" "FAIL" "sfdisk/fdisk/wipefs workflow failed"
 fi
 
-# 8. mke2fs + e2fsck + tune2fs on /dev/vda
-if mke2fs -t ext4 -L rb_vm_ext4 -q -F /dev/vda && e2fsck -fn /dev/vda >/tmp/fsck.out 2>&1 && tune2fs -l /dev/vda | grep -q "rb_vm_ext4"; then
-    emit "ext4_mkfs_fsck_tune2fs" "PASS" "mke2fs, e2fsck -fn, and tune2fs -l verified on /dev/vda"
+# 5. Real kernel ext4 mount + mountpoint + findmnt + blkid + lsblk + file I/O + df on /dev/vdc
+if blkid /dev/vdc | grep -q "rb_vm_ext4" && \
+   mount -t ext4 /dev/vdc /mnt/ext4 && \
+   mountpoint -q /mnt/ext4 && \
+   findmnt -T /mnt/ext4 | grep -q "/mnt/ext4" && \
+   echo "rustbox-vm-ext4-ok" > /mnt/ext4/payload.txt && \
+   grep -q "rustbox-vm-ext4-ok" /mnt/ext4/payload.txt && \
+   df /mnt/ext4 >/dev/null; then
+    emit "ext4_mount_findmnt_blkid_io" "PASS" "ext4 mounted on /dev/vdc, blkid/findmnt/mountpoint/df/IO verified"
 else
-    emit "ext4_mkfs_fsck_tune2fs" "FAIL" "ext4 creation/check failed"
+    emit "ext4_mount_findmnt_blkid_io" "FAIL" "ext4 mount/findmnt/io failed"
 fi
 
-# 9. Real kernel ext4 mount + mountpoint + file I/O + df
-if mount -t ext4 /dev/vda /mnt/ext4 && mountpoint -q /mnt/ext4 && echo "rustbox-vm-ext4-ok" > /mnt/ext4/payload.txt && grep -q "rustbox-vm-ext4-ok" /mnt/ext4/payload.txt && df /mnt/ext4 >/dev/null; then
-    emit "ext4_mount_mountpoint_io" "PASS" "ext4 mounted on /dev/vda, file persisted, mountpoint & df OK"
-else
-    emit "ext4_mount_mountpoint_io" "FAIL" "ext4 mount/io failed"
-fi
-
-# 10. fsfreeze -f / -u + fstrim + umount on real ext4 mount
-if fsfreeze -f /mnt/ext4 && fsfreeze -u /mnt/ext4 && fstrim -v /mnt/ext4 >/tmp/fstrim.out 2>&1 && umount /mnt/ext4 && ! mountpoint -q /mnt/ext4; then
-    emit "fsfreeze_and_fstrim" "PASS" "fsfreeze freeze/unfreeze, fstrim FITRIM, and umount succeeded"
+# 6. fallocate + punch-hole + fsfreeze -f/-u + fstrim + umount on real ext4 mount
+if fallocate -l 1048576 /mnt/ext4/alloc.bin && \
+   fallocate -p -o 0 -l 65536 /mnt/ext4/alloc.bin && \
+   fsfreeze -f /mnt/ext4 && fsfreeze -u /mnt/ext4 && \
+   fstrim -v /mnt/ext4 >/tmp/fstrim.out 2>&1 && \
+   umount /mnt/ext4 && ! mountpoint -q /mnt/ext4; then
+    emit "fallocate_fsfreeze_fstrim_umount" "PASS" "fallocate, punch-hole, fsfreeze freeze/unfreeze, fstrim FITRIM, and umount succeeded"
 else
     umount /mnt/ext4 >/dev/null 2>&1 || true
-    emit "fsfreeze_and_fstrim" "FAIL" "fsfreeze/fstrim/umount failed"
+    emit "fallocate_fsfreeze_fstrim_umount" "FAIL" "fallocate/fsfreeze/fstrim/umount failed"
 fi
 
-# 11. mkswap + swapon + swapoff on /dev/vdb
-if mkswap -L rb_swap /dev/vdb >/tmp/mkswap.out 2>&1 && swapon /dev/vdb && swapon --show | grep -q "/dev/vdb" && grep -q "/dev/vdb" /proc/swaps && swapoff /dev/vdb && ! grep -q "/dev/vdb" /proc/swaps; then
-    emit "swap_mkswap_swapon_swapoff" "PASS" "mkswap, swapon, /proc/swaps verification, and swapoff OK"
+# 7. mkswap (mismatched 16K pagesize) + swapon --fixpgsz + /proc/swaps + blkid + swapoff on /dev/vdb
+if mkswap -p 16384 -L rb_swap /dev/vdb >/tmp/mkswap.out 2>&1 && \
+   swapon --fixpgsz /dev/vdb 2>/tmp/swapon_fix.err && \
+   swapon --show | grep -q "/dev/vdb" && \
+   grep -q "/dev/vdb" /proc/swaps && \
+   blkid /dev/vdb | grep -q 'LABEL="rb_swap"' && \
+   swapoff /dev/vdb && ! grep -q "/dev/vdb" /proc/swaps; then
+    emit "swap_mkswap_fixpgsz_swapon_swapoff" "PASS" "mkswap -p 16384 -> swapon --fixpgsz -> /proc/swaps + LABEL preserved -> swapoff OK"
 else
     swapoff /dev/vdb >/dev/null 2>&1 || true
-    emit "swap_mkswap_swapon_swapoff" "FAIL" "swap lifecycle failed"
+    emit "swap_mkswap_fixpgsz_swapon_swapoff" "FAIL" "swap --fixpgsz lifecycle failed: $(cat /tmp/swapon_fix.err 2>/dev/null)"
 fi
 
-# 12. losetup -f --show + ext2 mkfs + mount + umount + losetup -d
-dd if=/dev/zero of=/tmp/loop.img bs=1048576 count=16 >/dev/null 2>&1
-LDEV=$(losetup -f --show /tmp/loop.img 2>/tmp/losetup.err)
-if [ -n "$LDEV" ] && losetup -a | grep -q "/tmp/loop.img" && mke2fs -t ext2 -q -F "$LDEV" && mount -t ext2 "$LDEV" /mnt/loop && echo "loop-ok" > /mnt/loop/flag.txt && grep -q "loop-ok" /mnt/loop/flag.txt && umount /mnt/loop && losetup -d "$LDEV"; then
-    emit "losetup_attach_mount_detach" "PASS" "losetup attached $LDEV, formatted, mounted, detached"
+# 8. losetup -f --show + real kernel ext4 mount + umount + losetup -d
+gunzip -c /etc/loop.ext4.gz > /tmp/loop.ext4
+LDEV=$(losetup -f --show /tmp/loop.ext4 2>/tmp/losetup.err)
+if [ -n "$LDEV" ] && losetup -a | grep -q "/tmp/loop.ext4" && \
+   mount -t ext4 "$LDEV" /mnt/loop && \
+   echo "loop-ok" > /mnt/loop/flag.txt && grep -q "loop-ok" /mnt/loop/flag.txt && \
+   umount /mnt/loop && losetup -d "$LDEV"; then
+    emit "losetup_attach_mount_detach" "PASS" "losetup attached $LDEV, mounted ext4, verified IO, unmounted, detached"
 else
     umount /mnt/loop >/dev/null 2>&1 || true
     emit "losetup_attach_mount_detach" "FAIL" "losetup attach/mount/detach failed (dev=$LDEV)"
 fi
 
-# 13. zramctl sizing + status + reset
-if [ -b /dev/zram0 ] && zramctl /dev/zram0 --size 16M && zramctl | grep -q "zram0" && zramctl -r /dev/zram0; then
-    emit "zramctl_lifecycle" "PASS" "zramctl configured 16M zram0, queried, and reset"
+# 9. dmesg + hostname + uname
+if hostname rustbox-vm && [ "$(uname -n)" = "rustbox-vm" ] && dmesg | grep -q "Linux version"; then
+    emit "dmesg_hostname_uname" "PASS" "dmesg readable and hostname=rustbox-vm verified"
 else
-    emit "zramctl_lifecycle" "FAIL" "zramctl lifecycle failed"
+    emit "dmesg_hostname_uname" "FAIL" "dmesg or hostname failed"
 fi
 
-# 14. ip + ifconfig + ping + ss on loopback & dummy0
-if ip link set lo up && ifconfig dummy0 10.77.0.1 netmask 255.255.255.0 up && ip addr show dummy0 | grep -q "10.77.0.1" && ip route show >/dev/null && ping -c 1 -W 2 127.0.0.1 >/dev/null && ss -tuln >/dev/null; then
-    emit "network_ip_ifconfig_ping_ss" "PASS" "lo + dummy0 configured (10.77.0.1), ping 127.0.0.1 & ss OK"
-else
-    emit "network_ip_ifconfig_ping_ss" "FAIL" "network setup/ping/ss failed"
-fi
-
-# 15. dmesg + sysctl -w kernel.hostname + hwclock
-if sysctl -w kernel.hostname=rustbox-vm >/dev/null && [ "$(uname -n)" = "rustbox-vm" ] && dmesg | grep -q "Linux version"; then
-    if [ -e /dev/rtc0 ] || [ -e /dev/rtc ]; then
-        if hwclock -r >/tmp/hwclock.out 2>&1; then
-            emit "dmesg_sysctl_hwclock" "PASS" "dmesg readable, sysctl hostname=rustbox-vm, hwclock -r OK"
-        else
-            emit "dmesg_sysctl_hwclock" "FAIL" "hwclock -r failed despite RTC device present"
-        fi
-    else
-        emit "dmesg_sysctl_hwclock" "PASS" "dmesg & sysctl OK (no CMOS RTC node in headless QEMU config)"
-    fi
-else
-    emit "dmesg_sysctl_hwclock" "FAIL" "dmesg or sysctl kernel.hostname failed"
-fi
-
-# 16. unshare + nsenter UTS namespace isolation
+# 10. unshare + nsenter UTS namespace isolation
 NS_OUT=$(unshare -u /bin/sh -c 'hostname ns-guest && uname -n')
 HOST_NOW=$(uname -n)
 NSENTER_OUT=$(nsenter -t 1 -u /bin/uname -n)
@@ -349,7 +423,15 @@ else
     emit "namespaces_unshare_nsenter" "FAIL" "ns_out=$NS_OUT host=$HOST_NOW nsenter=$NSENTER_OUT"
 fi
 
-# 17. chroot in isolated directory (pivot_root runs after switch_root onto tmpfs in case 20)
+# 11. setpriv UID/GID/groups drop
+SP_UID=$(setpriv --reuid=65534 --regid=65534 --clear-groups /bin/id -u)
+if [ "$SP_UID" = "65534" ]; then
+    emit "setpriv_privilege_drop" "PASS" "setpriv dropped uid/gid/groups to $SP_UID"
+else
+    emit "setpriv_privilege_drop" "FAIL" "setpriv returned '$SP_UID'"
+fi
+
+# 12. chroot in isolated directory
 mkdir -p /tmp/jail/bin
 cp /bin/rustbox /tmp/jail/bin/rustbox
 chmod 755 /tmp/jail/bin/rustbox
@@ -361,97 +443,44 @@ else
     emit "chroot_isolation" "FAIL" "chroot returned '$CHROOT_OUT'"
 fi
 
-# 18. shadow real account lifecycle: groupadd/useradd/chpasswd/pwck/grpck/su/userdel/groupdel
-if groupadd -g 2000 vmgrp && useradd -u 2000 -g 2000 -m -d /home/vmuser -s /bin/sh vmuser && echo 'vmuser:VmPass123!' | chpasswd && pwck -r && grpck -r && [ "$(su vmuser -c '/bin/rustbox id -u')" = "2000" ] && userdel -r vmuser && groupdel vmgrp; then
-    emit "shadow_useradd_chpasswd_su_userdel" "PASS" "full useradd/chpasswd/pwck/grpck/su(uid=2000)/userdel lifecycle"
-else
-    emit "shadow_useradd_chpasswd_su_userdel" "FAIL" "shadow lifecycle failed"
-fi
-
-# 19. procps (top/vmstat/slabtop) + signals (kill/pkill)
+# 13. Real signals (kill -0, kill -TERM, sh background & + wait)
 sleep 60 &
 BG_PID=$!
 sleep 0.2
-if top -b -n 1 >/dev/null 2>&1 && vmstat >/dev/null 2>&1 && slabtop -o >/dev/null 2>&1 && kill -0 "$BG_PID" 2>/dev/null && kill -TERM "$BG_PID" && wait "$BG_PID" 2>/dev/null; then
-    emit "procps_and_signals" "PASS" "top -b -n1, vmstat, slabtop -o, and kill -TERM verified"
+if kill -0 "$BG_PID" 2>/dev/null && kill -TERM "$BG_PID" && (wait "$BG_PID" 2>/dev/null || true) && ! kill -0 "$BG_PID" 2>/dev/null; then
+    emit "signals_kill_and_wait" "PASS" "background sleep pid=$BG_PID terminated cleanly via kill -TERM"
 else
-    if ! kill -0 "$BG_PID" 2>/dev/null; then
-        emit "procps_and_signals" "PASS" "top -b -n1, vmstat, slabtop -o, and kill -TERM verified"
-    else
-        emit "procps_and_signals" "FAIL" "procps or kill check failed"
-    fi
+    emit "signals_kill_and_wait" "FAIL" "kill/wait check failed"
 fi
 
-# 20. Real PTY (script + stty rows/cols/-echo/-g + more/less pipe)
-if script -q -c "/bin/rustbox stty rows 42 cols 132 -echo && /bin/rustbox stty size && /bin/rustbox stty -g" /tmp/pty.log >/dev/null 2>&1 && grep -q "42 132" /tmp/pty.log && printf "line1\nline2\n" | more >/dev/null && printf "line1\nline2\n" | less >/dev/null; then
-    emit "pty_script_stty_more_less" "PASS" "script allocated PTY; stty rows/cols/-echo/size/-g & more/less OK"
-else
-    emit "pty_script_stty_more_less" "FAIL" "PTY script/stty/more/less check failed"
-fi
-
-# 21. Archives & codecs (bzip2/bunzip2, tar -j, cpio -o -H newc / -id, zip / unzip)
-mkdir -p /tmp/arc_src /tmp/arc_cpio /tmp/arc_zip
+# 14. Archives & codecs (gzip, bzip2, xz, zstd, tar -cjf/-tjf, cpio newc)
+mkdir -p /tmp/arc_src /tmp/arc_cpio
 echo "vm-archive-ok" > /tmp/arc_src/item.txt
-if bzip2 -k /tmp/arc_src/item.txt && bunzip2 -c /tmp/arc_src/item.txt.bz2 | grep -q "vm-archive-ok" && \
+if gzip -c /tmp/arc_src/item.txt | gunzip -c | grep -q "vm-archive-ok" && \
+   bzip2 -k /tmp/arc_src/item.txt && bunzip2 -c /tmp/arc_src/item.txt.bz2 | grep -q "vm-archive-ok" && \
+   xz -c /tmp/arc_src/item.txt | unxz -c | grep -q "vm-archive-ok" && \
+   zstd -q -c /tmp/arc_src/item.txt | unzstd -q -c | grep -q "vm-archive-ok" && \
    tar -cjf /tmp/arc.tbz2 -C /tmp/arc_src item.txt && tar -tjf /tmp/arc.tbz2 | grep -q "item.txt" && \
    (cd /tmp/arc_src && printf "item.txt\n" | cpio -o -H newc --quiet > /tmp/arc.cpio) && \
-   (cd /tmp/arc_cpio && cpio -id --quiet < /tmp/arc.cpio && grep -q "vm-archive-ok" item.txt) && \
-   (cd /tmp/arc_src && zip -q /tmp/arc.zip item.txt && unzip -p /tmp/arc.zip item.txt | grep -q "vm-archive-ok"); then
-    emit "archives_bzip2_cpio_zip" "PASS" "bzip2/bunzip2, tar -cjf/-tjf, cpio newc, and zip/unzip verified in VM"
+   (cd /tmp/arc_cpio && cpio -id --quiet < /tmp/arc.cpio && grep -q "vm-archive-ok" item.txt); then
+    emit "archives_tar_cpio_all_codecs" "PASS" "gzip/bzip2/xz/zstd, tar -cjf/-tjf, and cpio newc verified in VM"
 else
-    emit "archives_bzip2_cpio_zip" "FAIL" "bzip2/cpio/zip archive roundtrip failed"
+    emit "archives_tar_cpio_all_codecs" "FAIL" "archive/codec roundtrip failed"
 fi
 
-# 22. Developer & text utilities (jq, xxd, tree, dos2unix/unix2dos, readelf, which)
-if [ "$(printf '{{"k":42}}\n' | jq .k)" = "42" ] && \
-   [ "$(printf 'hi!\n' | xxd -p | xxd -r -p)" = "hi!" ] && \
-   tree -J /tmp/arc_src | grep -q "item.txt" && \
-   (printf 'a\nb\n' > /tmp/d2u.txt && unix2dos -q /tmp/d2u.txt && dos2unix -q /tmp/d2u.txt) && \
+# 15. Developer/inspection utilities (file with externalized magic DB, readelf, which, hexdump, more/less)
+if file /bin/rustbox | grep -q "ELF" && \
    readelf -h /bin/rustbox | grep -q "ELF64" && \
-   [ "$(which sh)" = "/bin/sh" ]; then
-    emit "dev_text_jq_xxd_tree_readelf_which" "PASS" "jq, xxd, tree -J, dos2unix/unix2dos, readelf, and which sh OK"
+   [ "$(which sh)" = "/bin/sh" ] && \
+   printf "ABCD" | hexdump -C | grep -q "41 42 43 44" && \
+   printf "line1\nline2\n" | more >/dev/null && \
+   printf "line1\nline2\n" | less >/dev/null; then
+    emit "dev_tools_file_readelf_which_pagers" "PASS" "file (embedded magic), readelf, which, hexdump, more & less OK"
 else
-    emit "dev_text_jq_xxd_tree_readelf_which" "FAIL" "dev/text utility check failed"
+    emit "dev_tools_file_readelf_which_pagers" "FAIL" "dev tools check failed"
 fi
 
-# 23. nc loopback TCP listener + client transfer on lo (native sh background & + $! + wait)
-nc -l -w 5 -p 19001 </dev/null >/tmp/nc_vm.out 2>/tmp/nc_srv.err &
-NC_SRV_PID=$!
-j=0
-while [ "$j" -lt 30 ] && ! grep -qi ':4A39 ' /proc/net/tcp 2>/dev/null; do
-    sleep 0.1
-    j=$((j + 1))
-done
-printf "NC_VM_TCP_OK\n" | nc -N -w 2 127.0.0.1 19001 >/dev/null 2>/tmp/nc_cli.err || true
-wait "$NC_SRV_PID" || true
-if [ "$NC_SRV_PID" -gt 0 ] 2>/dev/null && grep -q "NC_VM_TCP_OK" /tmp/nc_vm.out 2>/dev/null; then
-    emit "netcat_loopback_tcp" "PASS" "nc -l (& pid=$NC_SRV_PID) / nc TCP loopback payload transfer verified"
-else
-    NC_ERR="$(cat /tmp/nc_srv.err /tmp/nc_cli.err 2>/dev/null | tr '\n' ' ')"
-    emit "netcat_loopback_tcp" "FAIL" "nc loopback transfer failed (pid=$NC_SRV_PID): $NC_ERR"
-fi
-
-# 24. Live kernel /dev/pts/* PTY multiplexers (tmux + screen)
-tmux -S /tmp/vm_tmux.sock new-session -d -s vmsess /bin/sh
-sleep 0.3
-tmux -S /tmp/vm_tmux.sock send-keys -t vmsess "echo TMUX_VM_PTS_OK" Enter
-sleep 0.3
-TMUX_CAP=$(tmux -S /tmp/vm_tmux.sock capture-pane -p -t vmsess 2>/dev/null || true)
-tmux -S /tmp/vm_tmux.sock kill-session -t vmsess >/dev/null 2>&1 || true
-screen -dmS vmscr /bin/sh
-sleep 0.3
-SCR_LS=$(screen -ls 2>/dev/null || true)
-screen -S vmscr -X stuff "echo SCREEN_VM_PTS_OK\r" >/dev/null 2>&1 || true
-sleep 0.3
-screen -S vmscr -X hardcopy /tmp/vm_scr.hc >/dev/null 2>&1 || true
-screen -S vmscr -X quit >/dev/null 2>&1 || true
-if echo "$TMUX_CAP" | grep -q "TMUX_VM_PTS_OK" && echo "$SCR_LS" | grep -q "vmscr" && grep -q "SCREEN_VM_PTS_OK" /tmp/vm_scr.hc 2>/dev/null; then
-    emit "pty_tmux_and_screen" "PASS" "tmux & screen detached sessions + send-keys/stuff + capture/hardcopy on /dev/pts OK"
-else
-    emit "pty_tmux_and_screen" "FAIL" "tmux='$TMUX_CAP' scr_ls='$SCR_LS'"
-fi
-
-# 25. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l
+# 16. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l
 mkdir -p /mnt/stage2
 mount -t tmpfs tmpfs /mnt/stage2
 mkdir -p /mnt/stage2/bin /mnt/stage2/sbin /mnt/stage2/proc /mnt/stage2/sys /mnt/stage2/dev /mnt/stage2/run /mnt/stage2/tmp
@@ -486,10 +515,18 @@ sleep 2
 """
 
 
-def build_initramfs(applets: set[str], mods_root: Path, kver: str) -> bytes:
+def build_initramfs(
+    applets: set[str],
+    mods_root: Path,
+    kver: str,
+    vm_insmod_bytes: bytes,
+    loop_ext4_gz_bytes: bytes,
+) -> bytes:
     b = NewcCpioBuilder()
-    for d in ("bin", "sbin", "lib", "lib/modules", f"lib/modules/{kver}", "etc", "etc/modprobe.d",
-              "proc", "sys", "dev", "tmp", "mnt", "mnt/ext4", "mnt/loop", "root", "home", "run", "var", "var/run"):
+    for d in (
+        "bin", "sbin", "usr", "usr/libexec", "lib", "lib/modules", "etc",
+        "proc", "sys", "dev", "tmp", "mnt", "mnt/ext4", "mnt/loop", "root", "home", "run", "var", "var/run",
+    ):
         b.add_dir(d, 0o1777 if d == "tmp" else 0o755)
     b.add_chr("dev/console", 5, 1, 0o600)
     b.add_chr("dev/null", 1, 3, 0o666)
@@ -497,6 +534,7 @@ def build_initramfs(applets: set[str], mods_root: Path, kver: str) -> bytes:
 
     elf_bytes = ELF_PATH.read_bytes()
     b.add_file("bin/rustbox", elf_bytes, mode=0o755)
+    b.add_file("usr/libexec/vm-insmod", vm_insmod_bytes, mode=0o755)
 
     for app in sorted(applets):
         if "/" in app or not app:
@@ -504,29 +542,22 @@ def build_initramfs(applets: set[str], mods_root: Path, kver: str) -> bytes:
         b.add_symlink(f"bin/{app}", "/bin/rustbox")
         b.add_symlink(f"sbin/{app}", "/bin/rustbox")
 
-    # Add extracted kernel modules tree
+    # Decompress only the 6 required QEMU kernel modules (virtio_blk, loop, ext4 + deps)
     kroot = mods_root / kver
-    for root_dir, dirs, files in os.walk(kroot):
-        rel_dir = os.path.relpath(root_dir, kroot)
-        base_cpio = f"lib/modules/{kver}" if rel_dir == "." else f"lib/modules/{kver}/{rel_dir}"
-        for dname in sorted(dirs):
-            b.add_dir(f"{base_cpio}/{dname}", 0o755)
-        for fname in sorted(files):
-            fp = Path(root_dir) / fname
-            cpath = f"{base_cpio}/{fname}"
-            if fp.is_symlink():
-                b.add_symlink(cpath, os.readlink(fp))
-            else:
-                b.add_file(cpath, fp.read_bytes(), mode=0o644)
+    for rel_gz in VM_MODULES:
+        src_p = kroot / rel_gz
+        if not src_p.is_file():
+            raise FileNotFoundError(f"Missing kernel module {src_p}")
+        ko_name = Path(rel_gz).name[:-3]  # strip .gz
+        b.add_file(f"lib/modules/{ko_name}", gzip.decompress(src_p.read_bytes()), mode=0o644)
 
-    b.add_file("etc/passwd", b"root:x:0:0:root:/root:/bin/sh\n", mode=0o644)
-    b.add_file("etc/group", b"root:x:0:\n", mode=0o644)
-    b.add_file("etc/shadow", b"root:!:20000:0:99999:7:::\n", mode=0o600)
-    b.add_file("etc/gshadow", b"root:!::\n", mode=0o600)
+    b.add_file("etc/loop.ext4.gz", loop_ext4_gz_bytes, mode=0o644)
+    b.add_file("etc/passwd", b"root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/:/bin/false\n", mode=0o644)
+    b.add_file("etc/group", b"root:x:0:\nnobody:x:65534:\n", mode=0o644)
     b.add_file("etc/hosts", b"127.0.0.1 localhost rustbox-vm\n", mode=0o644)
     b.add_file("etc/fstab", b"proc /proc proc defaults 0 0\nsysfs /sys sysfs defaults 0 0\n", mode=0o644)
 
-    init_script = make_init_script(kver).encode("utf-8")
+    init_script = make_init_script().encode("utf-8")
     b.add_file("init", init_script, mode=0o755)
     return b.build_gzipped()
 
@@ -538,20 +569,23 @@ def main() -> int:
         raise SystemExit(f"missing static ELF at {ELF_PATH}")
 
     kernel_path, mods_root, kver = ensure_kernel_and_modules()
+    vm_insmod_bytes, vdc_ext4_gz, loop_ext4_gz = ensure_vm_bringup_assets()
     applets = shipped_applets()
 
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     initrd_path = RUN_DIR / "initramfs.cpio.gz"
     disk_a = RUN_DIR / "disk_a.img"
     disk_b = RUN_DIR / "disk_b.img"
+    disk_c = RUN_DIR / "disk_c.img"
 
-    initrd_bytes = build_initramfs(applets, mods_root, kver)
+    initrd_bytes = build_initramfs(applets, mods_root, kver, vm_insmod_bytes, loop_ext4_gz)
     initrd_path.write_bytes(initrd_bytes)
 
     with open(disk_a, "wb") as fh:
         fh.truncate(64 * 1024 * 1024)
     with open(disk_b, "wb") as fh:
         fh.truncate(32 * 1024 * 1024)
+    disk_c.write_bytes(gzip.decompress(vdc_ext4_gz))
 
     cmd = [
         "qemu-system-x86_64",
@@ -568,6 +602,8 @@ def main() -> int:
         "-device", "virtio-blk-pci,drive=drv0",
         "-drive", f"file={disk_b},if=none,id=drv1,format=raw,discard=unmap",
         "-device", "virtio-blk-pci,drive=drv1",
+        "-drive", f"file={disk_c},if=none,id=drv2,format=raw,discard=unmap",
+        "-device", "virtio-blk-pci,drive=drv2",
         "-serial", "stdio",
         "-monitor", "none",
     ]
@@ -581,7 +617,7 @@ def main() -> int:
             timeout=120,
         )
     finally:
-        for tmp_p in (disk_a, disk_b, initrd_path):
+        for tmp_p in (disk_a, disk_b, disk_c, initrd_path):
             if tmp_p.exists():
                 tmp_p.unlink()
     elapsed = round(time.monotonic() - t0, 2)
@@ -606,7 +642,7 @@ def main() -> int:
         "schema": 1,
         "hypervisor": "qemu-system-x86_64",
         "kernel_version": kver,
-        "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 600 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
+        "initramfs_userland": f"pure rustbox static ELF (PID 1 /init, /bin/sh, {len(applets)} applet symlinks; + tiny /usr/libexec/vm-insmod hardware bringup helper)",
         "duration_sec": elapsed,
         "qemu_exit_code": proc.returncode,
         "vm_done_marker": done_seen,
