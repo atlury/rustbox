@@ -1999,12 +1999,12 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "execute-children"
       ],
       "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
       "child_policy": "unrestricted-reviewed",
       "environment_policy": "inherit",
       "fd_policy": {
@@ -2999,12 +2999,12 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "execute-children"
       ],
       "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
       "child_policy": "unrestricted-reviewed",
       "environment_policy": "inherit",
       "fd_policy": {
@@ -3043,12 +3043,12 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "execute-children"
       ],
       "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
       "child_policy": "unrestricted-reviewed",
       "environment_policy": "inherit",
       "fd_policy": {
@@ -4940,29 +4940,26 @@
       "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
+        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "filesystem-writer",
-      "landlock_profile": "write-targets",
-      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
-      "child_policy": "no-child",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
+      "child_policy": "fixed-child-list",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": [
-          "stdin",
-          "stdout",
-          "stderr"
-        ],
-        "close_extra_fds": true,
+        "allowed_inherited": "all",
+        "close_extra_fds": false,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 268435456,
-        "max_nesting": 256,
+        "max_item_bytes": 134217728,
+        "max_nesting": 512,
         "max_entries": 1000000,
-        "max_expansion_ratio": 1
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -4970,8 +4967,7 @@
         "utility": "install"
       },
       "tests": [
-        "cfindings:regressions",
-        "audit:security-regressions",
+        "posix:conformance",
         "cargo:rustbox-applets"
       ]
     },
@@ -8617,29 +8613,26 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
+        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "filesystem-writer",
-      "landlock_profile": "write-targets",
-      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
-      "child_policy": "no-child",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
+      "child_policy": "fixed-child-list",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": [
-          "stdin",
-          "stdout",
-          "stderr"
-        ],
-        "close_extra_fds": true,
+        "allowed_inherited": "all",
+        "close_extra_fds": false,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 268435456,
-        "max_nesting": 256,
+        "max_item_bytes": 134217728,
+        "max_nesting": 512,
         "max_entries": 1000000,
-        "max_expansion_ratio": 1
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "sed",
@@ -8647,8 +8640,7 @@
         "utility": "sed"
       },
       "tests": [
-        "cfindings:regressions",
-        "audit:security-regressions",
+        "posix:conformance",
         "cargo:rustbox-applets"
       ]
     },

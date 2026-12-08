@@ -17,7 +17,8 @@ use alloc::vec::Vec;
 
 use rustbox_core::limits::ResourceBudget;
 use rustbox_core::sandbox::{
-    LANDLOCK_FS_WRITE_MUTATE_MASK, SandboxProfile, build_seccomp_bpf,
+    LANDLOCK_FS_WRITE_MUTATE_BASE_MASK, LANDLOCK_FS_WRITE_MUTATE_MASK, SandboxProfile,
+    build_seccomp_bpf,
 };
 use rustbox_sys::Sys;
 
@@ -722,8 +723,36 @@ pub fn resource_budget_for(policy: &AppletPolicy) -> ResourceBudget {
     )
 }
 
+fn blkid_requests_cache_write(policy: &AppletPolicy, args: &[&[u8]]) -> bool {
+    if policy.canonical != "blkid" {
+        return false;
+    }
+    args.iter().any(|a| {
+        *a == b"-w"
+            || *a == b"--write"
+            || a.starts_with(b"-w")
+            || a.starts_with(b"--write=")
+            || (*a == b"-c" || a.starts_with(b"--cache-file="))
+    })
+}
+
+/// Map an immutable manifest `AppletPolicy` (plus invocation args for `blkid -w`)
+/// to its generated `SandboxProfile`.
+pub fn sandbox_profile_for_args(policy: &AppletPolicy, args: &[&[u8]]) -> SandboxProfile {
+    if matches!(policy.canonical, "less" | "more" | "stty") {
+        return SandboxProfile::TerminalReader;
+    }
+    if blkid_requests_cache_write(policy, args) {
+        return SandboxProfile::FilesystemWriter;
+    }
+    sandbox_profile_for(policy)
+}
+
 /// Map an immutable manifest `AppletPolicy` to its generated `SandboxProfile`.
 pub fn sandbox_profile_for(policy: &AppletPolicy) -> SandboxProfile {
+    if matches!(policy.canonical, "less" | "more" | "stty") {
+        return SandboxProfile::TerminalReader;
+    }
     match policy.syscall {
         SyscallClass::PureFilter => SandboxProfile::PureFilter,
         SyscallClass::FilesystemReader => SandboxProfile::FilesystemReader,
@@ -746,23 +775,32 @@ fn is_degradable_sandbox_errno(errno: i32) -> bool {
     matches!(errno, 1 | 22 | 38 | 95)
 }
 
-fn should_apply_readonly_landlock(policy: &AppletPolicy) -> bool {
+fn landlock_mask_for(policy: &AppletPolicy, args: &[&[u8]]) -> Option<u64> {
     if policy.landlock != LandlockClass::ReadOnlyInputs {
-        return false;
+        return None;
     }
-    // Exclude TTY-opening pagers/stty and blkid (which may write cache via -w/-c);
-    // these remain confined by their Seccomp-BPF profile.
-    !matches!(
-        policy.canonical,
-        "less" | "more" | "stty" | "blkid"
-    )
+    // TTY-opening pagers/stty open /dev/tty O_RDWR; blkid -w writes cache; both remain
+    // confined by their argument-filtering Seccomp-BPF profile.
+    if matches!(policy.canonical, "less" | "more" | "stty") || blkid_requests_cache_write(policy, args) {
+        return None;
+    }
+    // BlockInspector applets (`blkid`, `lsblk`, `findmnt`, `findfs`) issue read-only
+    // block ioctls (guarded by Seccomp-BPF BLOCK_INSPECTOR_IOCTLS), so apply write/mutate
+    // Landlock without blocking read-only block ioctls. Ordinary FilesystemReader applets
+    // get full ABI-5 write/mutate + IOCTL_DEV confinement (N77)!
+    if policy.syscall == SyscallClass::BlockInspector {
+        Some(LANDLOCK_FS_WRITE_MUTATE_BASE_MASK)
+    } else {
+        Some(LANDLOCK_FS_WRITE_MUTATE_MASK)
+    }
 }
 
 /// Apply effect-class Landlock and Seccomp-BPF confinement before applet execution
-/// (Section 10 / Phase 4).
+/// (Section 10 / Phase 4 / Delta N77).
 pub fn apply_sandbox_profile(
     invoked: &[u8],
     policy: &AppletPolicy,
+    args: &[&[u8]],
     sys: &mut dyn Sys,
 ) -> Result<(), i32> {
     let mode = resolve_sandbox_mode(sys);
@@ -778,17 +816,17 @@ pub fn apply_sandbox_profile(
 
     let strict = matches!(mode, SandboxMode::Strict | SandboxMode::StrictAll);
 
-    // 1. Apply Landlock read-only confinement for pure read-only filesystem applets.
-    if should_apply_readonly_landlock(policy) {
-        if let Err((detail, errno)) = sys.landlock_apply(LANDLOCK_FS_WRITE_MUTATE_MASK, &[]) {
+    // 1. Apply Landlock read-only confinement (including ABI-5 IOCTL_DEV for FS readers).
+    if let Some(mask) = landlock_mask_for(policy, args) {
+        if let Err((detail, errno)) = sys.landlock_apply(mask, &[]) {
             if strict || !is_degradable_sandbox_errno(errno) {
                 return Err(emit_gate_error(invoked, Some(errno), detail, sys));
             }
         }
     }
 
-    // 2. Apply generated x86_64 default-deny Seccomp-BPF filter.
-    let profile = sandbox_profile_for(policy);
+    // 2. Apply generated x86_64 default-deny Seccomp-BPF filter (with ioctl & openat guards).
+    let profile = sandbox_profile_for_args(policy, args);
     let bpf = build_seccomp_bpf(profile);
     if let Err((detail, errno)) = sys.seccomp_apply_filter(&bpf) {
         if strict || !is_degradable_sandbox_errno(errno) {
@@ -856,7 +894,7 @@ pub fn enforce_and_dispatch(
         return Some(rc);
     }
 
-    if let Err(rc) = apply_sandbox_profile(ctx.invoked, &applet.policy, sys) {
+    if let Err(rc) = apply_sandbox_profile(ctx.invoked, &applet.policy, args, sys) {
         return Some(rc);
     }
 

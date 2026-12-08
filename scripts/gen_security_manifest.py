@@ -298,8 +298,8 @@ FS_READER_APPLETS = {
 # Filesystem writers (ordinary non-root / optional-root path mutators)
 FS_WRITER_APPLETS = {
     "attr", "chacl", "chgrp", "chmod", "chown", "cp", "csplit", "dd",
-    "fallocate", "install", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
-    "mv", "patch", "rm", "rmdir", "sed", "setfacl", "setfattr", "shred",
+    "fallocate", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
+    "mv", "patch", "rm", "rmdir", "setfacl", "setfattr", "shred",
     "strip", "sync", "tac", "tee", "touch", "truncate", "unlink",
     "updatedb",
 }
@@ -314,8 +314,9 @@ ARCHIVE_APPLETS = {
 # Build tools / interpreters / child-spawners
 BUILD_OR_EXEC_APPLETS = {
     "awk", "bc", "bison", "dc", "env", "find", "flex", "flex++", "flock",
-    "gawk", "gawkbug", "lex", "m4", "make", "nice", "nohup", "setsid", "sh",
-    "sort", "split", "stdbuf", "timeout", "xargs", "yacc",
+    "gawk", "gawkbug", "install", "lex", "m4", "make", "nice", "nohup",
+    "sed", "setsid", "sh", "sort", "split", "stdbuf", "timeout", "xargs",
+    "yacc",
 }
 
 # Process / system inspectors & control
@@ -499,11 +500,16 @@ def build_applet_record(
 
     # Syscall profile, effects, landlock, child policy, env policy, fd policy, input limits
     if name in IN_PROCESS_REQUIRED_BUILTINS:
-        syscall_profile = "pure-filter"
-        effects = ["none"]
-        landlock_profile = "none-pure"
-        landlock_rationale = "POSIX shell builtin; no direct filesystem writes outside shell redirections"
-        child_policy = "unrestricted-reviewed" if name in {"command", "eval", "exec"} else "no-child"
+        can_exec = name in {"command", "eval", "exec"}
+        syscall_profile = "build-tool" if can_exec else "pure-filter"
+        effects = ["execute-children"] if can_exec else ["none"]
+        landlock_profile = "none-exec-children" if can_exec else "none-pure"
+        landlock_rationale = (
+            "POSIX shell exec/eval/command builtin can execute arbitrary user commands"
+            if can_exec
+            else "POSIX shell builtin; no direct filesystem writes outside shell redirections"
+        )
+        child_policy = "unrestricted-reviewed" if can_exec else "no-child"
         env_policy = "inherit"
         close_extra = False
         limits = {"max_item_bytes": 16 * 1024 * 1024, "max_nesting": 256, "max_entries": 65536, "max_expansion_ratio": 1}
@@ -604,7 +610,7 @@ def build_applet_record(
         if name in {"bc", "dc"}:
             effects = ["filesystem-read"]
             child_policy = "no-child"
-        elif name in {"flex", "flex++", "lex", "bison", "yacc", "sort", "split"}:
+        elif name in {"flex", "flex++", "lex", "bison", "yacc", "install", "sed", "sort", "split"}:
             child_policy = "fixed-child-list"
         else:
             child_policy = "unrestricted-reviewed"

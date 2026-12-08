@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Generated Linux x86_64 Seccomp-BPF and Landlock effect-class profiles
-//! (rustbox-security-plan Section 10 / Phase 4).
+//! (rustbox-security-plan Section 10 / Phase 4 / Delta N77).
 //!
 //! All filters enforce:
 //! - strict architecture verification (`AUDIT_ARCH_X86_64`)
 //! - explicit x32 compat syscall rejection (`nr & __X32_SYSCALL_BIT != 0`)
 //! - default-deny (`SECCOMP_RET_ERRNO | EPERM`)
-//! - narrow per-effect-class allowlists with zero hand-maintained raw hex blobs
+//! - request-level `ioctl` allowlists and `openat` read-only flag enforcement on
+//!   read-only profiles (`PureFilter`, `FilesystemReader`, `BlockInspector`,
+//!   `TerminalReader`, `ProcessInspector`)
+//! - Landlock write/mutate + ABI-5 `IOCTL_DEV` confinement where supported
 
 use alloc::vec::Vec;
 
@@ -36,26 +39,32 @@ const BPF_LD_W_ABS: u16 = 0x20;
 const BPF_JMP_JA: u16 = 0x05;
 const BPF_JMP_JEQ_K: u16 = 0x15;
 const BPF_JMP_JGE_K: u16 = 0x35;
+const BPF_JMP_JSET_K: u16 = 0x45;
 const BPF_RET_K: u16 = 0x06;
 
 pub const AUDIT_ARCH_X86_64: u32 = 0xC000_003E;
 pub const X32_SYSCALL_BIT: u32 = 0x4000_0000;
 pub const SECCOMP_RET_KILL_THREAD: u32 = 0x0000_0000;
 pub const SECCOMP_RET_ERRNO_EPERM: u32 = 0x0005_0001;
+pub const SECCOMP_RET_ERRNO_ENOSYS: u32 = 0x0005_0026;
 pub const SECCOMP_RET_ALLOW: u32 = 0x7FFF_0000;
 
 const SECCOMP_DATA_NR_OFF: u32 = 0;
 const SECCOMP_DATA_ARCH_OFF: u32 = 4;
 const SECCOMP_DATA_ARG1_LO_OFF: u32 = 24;
+const SECCOMP_DATA_ARG2_LO_OFF: u32 = 32;
 
-const TCGETS: u32 = 0x5401;
-const TIOCGWINSZ: u32 = 0x5413;
+const SYS_IOCTL: u32 = 16;
+const SYS_OPENAT: u32 = 257;
+const SYS_OPENAT2: u32 = 437;
+
+/// Linux x86_64 `openat(2)` flags that request write, creation, truncation,
+/// append, or tmpfile mutation:
+/// `O_WRONLY (0x1) | O_RDWR (0x2) | O_CREAT (0x40) | O_TRUNC (0x200) | O_APPEND (0x400) | __O_TMPFILE (0x400000)`.
+pub const OPEN_WRITE_FLAGS_MASK: u32 = 0x0040_0643;
 
 /// Landlock write/mutation access bits (ABI v1..v3).
-/// Creating a ruleset handling ONLY these mutation bits with zero path rules
-/// permits read-only filesystem traversal while blocking all writes, unlinks,
-/// creations, renames, and truncations in the Linux kernel.
-pub const LANDLOCK_FS_WRITE_MUTATE_MASK: u64 = (1 << 1) // WRITE_FILE
+pub const LANDLOCK_FS_WRITE_MUTATE_BASE_MASK: u64 = (1 << 1) // WRITE_FILE
     | (1 << 4)  // REMOVE_DIR
     | (1 << 5)  // REMOVE_FILE
     | (1 << 6)  // MAKE_CHAR
@@ -68,11 +77,69 @@ pub const LANDLOCK_FS_WRITE_MUTATE_MASK: u64 = (1 << 1) // WRITE_FILE
     | (1 << 13) // REFER (ABI v2)
     | (1 << 14); // TRUNCATE (ABI v3)
 
-/// Effect-class sandbox profile corresponding 1:1 to `SyscallClass` in the manifest.
+/// Landlock write/mutation access bits including ABI-5 `LANDLOCK_ACCESS_FS_IOCTL_DEV`
+/// (masked down cleanly by `linux_x86_64::landlock_apply` on ABI v1..v4 kernels).
+pub const LANDLOCK_FS_WRITE_MUTATE_MASK: u64 = LANDLOCK_FS_WRITE_MUTATE_BASE_MASK | (1 << 15);
+
+/// Reviewed read-only ioctl allowlists (never include TIOCSTI, BLKDISCARD, BLKRRPART, etc.).
+const PURE_FILTER_IOCTLS: &[u32] = &[
+    0x5401, // TCGETS
+    0x5413, // TIOCGWINSZ
+];
+
+const FS_READER_IOCTLS: &[u32] = &[
+    0x5401,      // TCGETS
+    0x5413,      // TIOCGWINSZ
+    0x541B,      // FIONREAD
+    0x8008_6601, // FS_IOC_GETFLAGS
+    0xC020_660B, // FS_IOC_FIEMAP
+];
+
+const TERMINAL_READER_IOCTLS: &[u32] = &[
+    0x5401,      // TCGETS
+    0x5402,      // TCSETS
+    0x5403,      // TCSETSW
+    0x5404,      // TCSETSF
+    0x540F,      // TIOCGPGRP
+    0x5410,      // TIOCSPGRP
+    0x5413,      // TIOCGWINSZ
+    0x5414,      // TIOCSWINSZ
+    0x541B,      // FIONREAD
+    0x802C_542A, // TCGETS2
+    0x402C_542E, // TCSETSF2
+];
+
+const BLOCK_INSPECTOR_IOCTLS: &[u32] = &[
+    0x0301,      // HDIO_GETGEO
+    0x125E,      // BLKROGET
+    0x1260,      // BLKGETSIZE
+    0x1267,      // BLKSECTGET
+    0x1268,      // BLKSSZGET
+    0x1278,      // BLKIOMIN
+    0x1279,      // BLKIOOPT
+    0x127A,      // BLKALIGNOFF
+    0x127B,      // BLKPBSZGET
+    0x127C,      // BLKDISCARDZEROES
+    0x127E,      // BLKROTATIONAL
+    0x1284,      // BLKGETZONESZ
+    0x1285,      // BLKGETNRZONES
+    0x4C05,      // LOOP_GET_STATUS64
+    0x5326,      // CDROM_DRIVE_STATUS
+    0x5331,      // CDROM_GET_CAPABILITY
+    0x5401,      // TCGETS
+    0x5413,      // TIOCGWINSZ
+    0x541B,      // FIONREAD
+    0x8008_1270, // BLKBSZGET
+    0x8008_1272, // BLKGETSIZE64
+];
+
+/// Effect-class sandbox profile corresponding to `SyscallClass` (with `TerminalReader`
+/// specialization for TTY-controlling readers `less`/`more`/`stty`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SandboxProfile {
     PureFilter,
     FilesystemReader,
+    TerminalReader,
     FilesystemWriter,
     BuildTool,
     ArchiveToolNoChild,
@@ -140,10 +207,12 @@ const BASE_RUNTIME_SYSCALLS: &[u32] = &[
     436, // close_range
 ];
 
-const FS_READ_SYSCALLS: &[u32] = &[
+// Read-only filesystem metadata/open syscalls (NOTE: `ioctl` (16), `openat` (257),
+// and `openat2` (437) are handled explicitly per-profile so read-only profiles enforce
+// argument-level ioctl allowlists and read-only `openat` flags!).
+const FS_READ_CORE_SYSCALLS: &[u32] = &[
     4,   // stat
     6,   // lstat
-    16,  // ioctl
     21,  // access
     22,  // pipe
     23,  // select
@@ -169,7 +238,6 @@ const FS_READ_SYSCALLS: &[u32] = &[
     233, // epoll_ctl
     254, // inotify_add_watch
     255, // inotify_rm_watch
-    257, // openat
     262, // newfstatat
     267, // readlinkat
     269, // faccessat
@@ -182,8 +250,13 @@ const FS_READ_SYSCALLS: &[u32] = &[
     294, // inotify_init1
     326, // copy_file_range
     332, // statx
-    437, // openat2
     439, // faccessat2
+];
+
+const FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS: &[u32] = &[
+    16,  // ioctl
+    257, // openat
+    437, // openat2
 ];
 
 const FS_WRITE_SYSCALLS: &[u32] = &[
@@ -318,35 +391,67 @@ const MOUNT_ADMIN_EXTRA_SYSCALLS: &[u32] = &[
     446, // landlock_restrict_self
 ];
 
-/// Return the sorted, deduplicated x86_64 syscall allowlist for a sandbox profile.
+fn ioctl_allowlist_for(profile: SandboxProfile) -> Option<&'static [u32]> {
+    match profile {
+        SandboxProfile::PureFilter | SandboxProfile::ProcessInspector => Some(PURE_FILTER_IOCTLS),
+        SandboxProfile::FilesystemReader => Some(FS_READER_IOCTLS),
+        SandboxProfile::TerminalReader => Some(TERMINAL_READER_IOCTLS),
+        SandboxProfile::BlockInspector => Some(BLOCK_INSPECTOR_IOCTLS),
+        SandboxProfile::FilesystemWriter
+        | SandboxProfile::BuildTool
+        | SandboxProfile::ArchiveToolNoChild
+        | SandboxProfile::ArchiveToolWithChild
+        | SandboxProfile::BlockMutator
+        | SandboxProfile::MountAdmin => None,
+    }
+}
+
+fn enforces_readonly_openat(profile: SandboxProfile) -> bool {
+    matches!(
+        profile,
+        SandboxProfile::FilesystemReader
+            | SandboxProfile::BlockInspector
+            | SandboxProfile::ProcessInspector
+    )
+}
+
+/// Return the sorted, deduplicated unconditional x86_64 syscall allowlist for a profile.
 pub fn allowed_syscalls(profile: SandboxProfile) -> Vec<u32> {
     let mut nrs = Vec::new();
     nrs.extend_from_slice(BASE_RUNTIME_SYSCALLS);
     match profile {
         SandboxProfile::PureFilter => {}
         SandboxProfile::FilesystemReader | SandboxProfile::BlockInspector => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+        }
+        SandboxProfile::TerminalReader => {
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.push(SYS_OPENAT); // Needs O_RDWR on /dev/tty; ioctls remain strictly allowlisted.
+        }
+        SandboxProfile::ProcessInspector => {
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.extend_from_slice(PROCESS_INSPECTOR_SYSCALLS);
         }
         SandboxProfile::FilesystemWriter | SandboxProfile::ArchiveToolNoChild => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.extend_from_slice(FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS);
             nrs.extend_from_slice(FS_WRITE_SYSCALLS);
         }
         SandboxProfile::ArchiveToolWithChild | SandboxProfile::BuildTool => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.extend_from_slice(FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS);
             nrs.extend_from_slice(FS_WRITE_SYSCALLS);
             nrs.extend_from_slice(CHILD_EXEC_SYSCALLS);
         }
-        SandboxProfile::ProcessInspector => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
-            nrs.extend_from_slice(PROCESS_INSPECTOR_SYSCALLS);
-        }
         SandboxProfile::BlockMutator => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.extend_from_slice(FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS);
             nrs.extend_from_slice(FS_WRITE_SYSCALLS);
             nrs.extend_from_slice(BLOCK_MUTATOR_EXTRA_SYSCALLS);
         }
         SandboxProfile::MountAdmin => {
-            nrs.extend_from_slice(FS_READ_SYSCALLS);
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.extend_from_slice(FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS);
             nrs.extend_from_slice(FS_WRITE_SYSCALLS);
             nrs.extend_from_slice(CHILD_EXEC_SYSCALLS);
             nrs.extend_from_slice(MOUNT_ADMIN_EXTRA_SYSCALLS);
@@ -357,10 +462,45 @@ pub fn allowed_syscalls(profile: SandboxProfile) -> Vec<u32> {
     nrs
 }
 
+/// Emit a self-contained BPF sub-block that checks `nr == SYS_IOCTL` and allows
+/// ONLY request codes in `allowed_reqs` (`args[1]` low 32 bits).
+/// Leaves accumulator == `nr` when `nr != SYS_IOCTL`.
+fn emit_ioctl_allowlist_guard(insns: &mut Vec<SockFilter>, allowed_reqs: &[u32]) {
+    let k = allowed_reqs.len();
+    assert!(k <= 200, "ioctl allowlist fits in u8 jump");
+    // Block size after the initial JEQ is: 1 (LD arg1) + k (JEQ checks) + 2 (DENY, ALLOW) = k + 3.
+    let skip_if_not_ioctl = (k + 3) as u8;
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, skip_if_not_ioctl, SYS_IOCTL));
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG1_LO_OFF));
+    for (i, &req) in allowed_reqs.iter().enumerate() {
+        let jump_to_allow = (k - i) as u8;
+        insns.push(SockFilter::new(BPF_JMP_JEQ_K, jump_to_allow, 0, req));
+    }
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW));
+}
+
+/// Emit a self-contained BPF sub-block for read-only profiles:
+/// - `openat` (257): reject if `(args[2] & OPEN_WRITE_FLAGS_MASK) != 0` with `EPERM`, else ALLOW
+/// - `openat2` (437): return `ENOSYS` so callers fall back cleanly to flag-checked `openat`
+/// Leaves accumulator == `nr` when `nr` is neither `openat` nor `openat2`.
+fn emit_readonly_open_guards(insns: &mut Vec<SockFilter>) {
+    // openat(dirfd, pathname, flags, mode): block write/create/trunc/append/tmpfile flags.
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, 4, SYS_OPENAT));
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG2_LO_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JSET_K, 0, 1, OPEN_WRITE_FLAGS_MASK));
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW));
+
+    // openat2 takes flags via pointer; return ENOSYS so safe_fs falls back to checked openat.
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, 1, SYS_OPENAT2));
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_ENOSYS));
+}
+
 /// Generate a classic Linux x86_64 Seccomp-BPF filter program as `Vec<SockFilter>`.
 pub fn build_seccomp_instructions(profile: SandboxProfile) -> Vec<SockFilter> {
     let allow = allowed_syscalls(profile);
-    let mut insns = Vec::with_capacity(allow.len() + 24);
+    let mut insns = Vec::with_capacity(allow.len() + 64);
 
     // 1. Verify architecture == AUDIT_ARCH_X86_64 (kill on arch mismatch).
     insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARCH_OFF));
@@ -372,18 +512,17 @@ pub fn build_seccomp_instructions(profile: SandboxProfile) -> Vec<SockFilter> {
     insns.push(SockFilter::new(BPF_JMP_JGE_K, 0, 1, X32_SYSCALL_BIT));
     insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
 
-    // 3. PureFilter allows ioctl ONLY for read-only terminal queries (TCGETS / TIOCGWINSZ).
-    if profile == SandboxProfile::PureFilter {
-        const SYS_IOCTL: u32 = 16;
-        insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, 5, SYS_IOCTL));
-        insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG1_LO_OFF));
-        insns.push(SockFilter::new(BPF_JMP_JEQ_K, 2, 0, TCGETS));
-        insns.push(SockFilter::new(BPF_JMP_JEQ_K, 1, 0, TIOCGWINSZ));
-        insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
-        insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW));
+    // 3. Enforce request-level ioctl allowlist on read-only & terminal profiles (N77).
+    if let Some(reqs) = ioctl_allowlist_for(profile) {
+        emit_ioctl_allowlist_guard(&mut insns, reqs);
     }
 
-    // 4. Chunked allowlist jumps (max 200 per chunk so `jt: u8` never overflows).
+    // 4. Enforce read-only openat flags & openat2->ENOSYS on read-only profiles (N77).
+    if enforces_readonly_openat(profile) {
+        emit_readonly_open_guards(&mut insns);
+    }
+
+    // 5. Chunked allowlist jumps (max 200 per chunk so `jt: u8` never overflows).
     const CHUNK_MAX: usize = 200;
     let total_chunks = allow.len().div_ceil(CHUNK_MAX);
     for (ci, chunk) in allow.chunks(CHUNK_MAX).enumerate() {
@@ -429,7 +568,7 @@ pub fn eval_seccomp_bpf(insns: &[SockFilter], arch: u32, nr: u32, args: [u64; 6]
     let mut acc: u32 = 0;
     let mut pc: usize = 0;
     let mut steps = 0usize;
-    while pc < insns.len() && steps <= insns.len() + 4 {
+    while pc < insns.len() && steps <= insns.len() + 8 {
         steps += 1;
         let insn = insns[pc];
         match insn.code {
@@ -450,6 +589,10 @@ pub fn eval_seccomp_bpf(insns: &[SockFilter], arch: u32, nr: u32, args: [u64; 6]
                 let delta = if acc >= insn.k { insn.jt } else { insn.jf } as usize;
                 pc = pc + 1 + delta;
             }
+            BPF_JMP_JSET_K => {
+                let delta = if (acc & insn.k) != 0 { insn.jt } else { insn.jf } as usize;
+                pc = pc + 1 + delta;
+            }
             BPF_RET_K => return insn.k,
             other => panic!("unexpected BPF opcode {other:#x} at pc={pc}"),
         }
@@ -463,7 +606,6 @@ mod tests {
 
     const SYS_READ: u32 = 0;
     const SYS_WRITE: u32 = 1;
-    const SYS_IOCTL: u32 = 16;
     const SYS_SOCKET: u32 = 41;
     const SYS_CONNECT: u32 = 42;
     const SYS_FORK: u32 = 57;
@@ -475,16 +617,36 @@ mod tests {
     const SYS_REBOOT: u32 = 169;
     const SYS_INIT_MODULE: u32 = 175;
     const SYS_EXIT_GROUP: u32 = 231;
-    const SYS_OPENAT: u32 = 257;
     const SYS_UNLINKAT: u32 = 263;
     const SYS_UNSHARE: u32 = 272;
     const SYS_BPF: u32 = 321;
+
+    const O_RDONLY: u64 = 0;
+    const O_WRONLY: u64 = 1;
+    const O_RDWR: u64 = 2;
+    const O_CREAT: u64 = 0x40;
+    const O_TRUNC: u64 = 0x200;
+    const O_APPEND: u64 = 0x400;
+    const O_CLOEXEC: u64 = 0x80000;
+    const O_DIRECTORY: u64 = 0x10000;
+    const O_TMPFILE: u64 = 0x410000;
+
+    const TCGETS: u64 = 0x5401;
+    const TCSETSW: u64 = 0x5403;
+    const TIOCSTI: u64 = 0x5412;
+    const BLKGETSIZE64: u64 = 0x8008_1272;
+    const BLKDISCARD: u64 = 0x1277;
+    const BLKRRPART: u64 = 0x125F;
+    const BLKROSET: u64 = 0x125D;
+    const FS_IOC_GETFLAGS: u64 = 0x8008_6601;
+    const FS_IOC_SETFLAGS: u64 = 0x4008_6602;
 
     #[test]
     fn all_profiles_reject_non_x86_64_arch_and_x32_syscalls() {
         let all_profiles = [
             SandboxProfile::PureFilter,
             SandboxProfile::FilesystemReader,
+            SandboxProfile::TerminalReader,
             SandboxProfile::FilesystemWriter,
             SandboxProfile::BuildTool,
             SandboxProfile::ArchiveToolNoChild,
@@ -500,19 +662,16 @@ mod tests {
             let bytes = build_seccomp_bpf(profile);
             assert_eq!(bytes.len(), insns.len() * 8);
 
-            // Wrong arch (e.g. AUDIT_ARCH_I386 = 0x40000003) -> KILL.
             assert_eq!(
                 eval_seccomp_bpf(&insns, 0x4000_0003, SYS_READ, [0; 6]),
                 SECCOMP_RET_KILL_THREAD,
                 "profile {profile:?} must reject i386 arch"
             );
-            // x32 compat syscall (0x40000000 | read) -> EPERM.
             assert_eq!(
                 eval_seccomp_bpf(&insns, AUDIT_ARCH_X86_64, X32_SYSCALL_BIT | SYS_READ, [0; 6]),
                 SECCOMP_RET_ERRNO_EPERM,
                 "profile {profile:?} must reject x32 bit"
             );
-            // Universal forbidden kernel-compromise syscalls -> EPERM across ALL profiles!
             for forbidden in [SYS_PTRACE, SYS_INIT_MODULE, SYS_REBOOT, SYS_BPF] {
                 assert_eq!(
                     eval_seccomp_bpf(&insns, AUDIT_ARCH_X86_64, forbidden, [0; 6]),
@@ -520,7 +679,6 @@ mod tests {
                     "profile {profile:?} must block syscall {forbidden}"
                 );
             }
-            // Runtime read/write/exit_group -> ALLOW across ALL profiles.
             for required in [SYS_READ, SYS_WRITE, SYS_EXIT_GROUP] {
                 assert_eq!(
                     eval_seccomp_bpf(&insns, AUDIT_ARCH_X86_64, required, [0; 6]),
@@ -534,41 +692,79 @@ mod tests {
     fn effect_classes_enforce_strict_positive_and_negative_boundaries() {
         // PureFilter: allows read/write/TCGETS, blocks openat/unlinkat/socket/execve/mount/TIOCSTI.
         let pf = build_seccomp_instructions(SandboxProfile::PureFilter);
-        assert_eq!(eval_seccomp_bpf(&pf, AUDIT_ARCH_X86_64, SYS_IOCTL, [1, TCGETS as u64, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
-        assert_eq!(eval_seccomp_bpf(&pf, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, 0x5412, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM); // TIOCSTI blocked!
+        assert_eq!(eval_seccomp_bpf(&pf, AUDIT_ARCH_X86_64, SYS_IOCTL, [1, TCGETS, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&pf, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, TIOCSTI, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         for denied in [SYS_OPENAT, SYS_UNLINKAT, SYS_SOCKET, SYS_CONNECT, SYS_FORK, SYS_EXECVE, SYS_MOUNT, SYS_SWAPON] {
             assert_eq!(eval_seccomp_bpf(&pf, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
         }
 
-        // FilesystemReader: allows openat, blocks unlinkat/socket/execve/mount.
+        // N77: FilesystemReader allows ONLY read-only openat & read-only ioctls; blocks write opens & dangerous ioctls!
         let fsr = build_seccomp_instructions(SandboxProfile::FilesystemReader);
-        assert_eq!(eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_OPENAT, [0; 6]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_OPENAT, [0, 0, O_RDONLY | O_CLOEXEC | O_DIRECTORY, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        for bad_flags in [O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_TMPFILE, O_WRONLY | O_CREAT] {
+            assert_eq!(
+                eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_OPENAT, [0, 0, bad_flags, 0, 0, 0]),
+                SECCOMP_RET_ERRNO_EPERM,
+                "FilesystemReader must deny openat with flags {bad_flags:#x}"
+            );
+        }
+        assert_eq!(eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_OPENAT2, [0; 6]), SECCOMP_RET_ERRNO_ENOSYS);
+        assert_eq!(eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_IOCTL, [3, FS_IOC_GETFLAGS, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        for bad_ioctl in [TIOCSTI, FS_IOC_SETFLAGS, BLKDISCARD, BLKRRPART, BLKROSET] {
+            assert_eq!(
+                eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, SYS_IOCTL, [3, bad_ioctl, 0, 0, 0, 0]),
+                SECCOMP_RET_ERRNO_EPERM,
+                "FilesystemReader must deny ioctl {bad_ioctl:#x}"
+            );
+        }
         for denied in [SYS_UNLINKAT, SYS_SOCKET, SYS_FORK, SYS_EXECVE, SYS_MOUNT, SYS_UNSHARE] {
             assert_eq!(eval_seccomp_bpf(&fsr, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
         }
 
-        // FilesystemWriter & ArchiveToolNoChild: allow openat/unlinkat, block socket/execve/mount.
+        // N77: TerminalReader allows TTY tcsets/winsz, denies TIOCSTI, BLKDISCARD, unlinkat, socket, execve!
+        let tr = build_seccomp_instructions(SandboxProfile::TerminalReader);
+        assert_eq!(eval_seccomp_bpf(&tr, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, TCSETSW, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&tr, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, TIOCSTI, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&tr, AUDIT_ARCH_X86_64, SYS_IOCTL, [3, BLKDISCARD, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        for denied in [SYS_UNLINKAT, SYS_SOCKET, SYS_EXECVE, SYS_MOUNT] {
+            assert_eq!(eval_seccomp_bpf(&tr, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
+        }
+
+        // N77: BlockInspector allows read-only openat & BLKGETSIZE64, blocks O_RDWR & destructive block ioctls!
+        let bi = build_seccomp_instructions(SandboxProfile::BlockInspector);
+        assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_OPENAT, [0, 0, O_RDONLY | O_CLOEXEC, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_OPENAT, [0, 0, O_RDWR, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_OPENAT2, [0; 6]), SECCOMP_RET_ERRNO_ENOSYS);
+        assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_IOCTL, [3, BLKGETSIZE64, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        for bad_blk_ioctl in [BLKDISCARD, BLKRRPART, BLKROSET, TIOCSTI] {
+            assert_eq!(
+                eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_IOCTL, [3, bad_blk_ioctl, 0, 0, 0, 0]),
+                SECCOMP_RET_ERRNO_EPERM,
+                "BlockInspector must deny destructive ioctl {bad_blk_ioctl:#x}"
+            );
+        }
+        for denied in [SYS_UNLINKAT, SYS_SWAPON, SYS_MOUNT, SYS_SOCKET, SYS_EXECVE] {
+            assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
+        }
+
+        // FilesystemWriter & ArchiveToolNoChild: allow openat(O_WRONLY)/unlinkat, block socket/execve/mount.
         for prof in [SandboxProfile::FilesystemWriter, SandboxProfile::ArchiveToolNoChild] {
             let fsw = build_seccomp_instructions(prof);
-            assert_eq!(eval_seccomp_bpf(&fsw, AUDIT_ARCH_X86_64, SYS_OPENAT, [0; 6]), SECCOMP_RET_ALLOW);
+            assert_eq!(eval_seccomp_bpf(&fsw, AUDIT_ARCH_X86_64, SYS_OPENAT, [0, 0, O_WRONLY | O_CREAT, 0, 0, 0]), SECCOMP_RET_ALLOW);
             assert_eq!(eval_seccomp_bpf(&fsw, AUDIT_ARCH_X86_64, SYS_UNLINKAT, [0; 6]), SECCOMP_RET_ALLOW);
             for denied in [SYS_SOCKET, SYS_FORK, SYS_EXECVE, SYS_MOUNT, SYS_UMOUNT2, SYS_UNSHARE] {
                 assert_eq!(eval_seccomp_bpf(&fsw, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
             }
         }
 
-        // ArchiveToolWithChild (tar): allows execve for compressor child, still blocks socket/mount/unshare!
-        let tar = build_seccomp_instructions(SandboxProfile::ArchiveToolWithChild);
-        assert_eq!(eval_seccomp_bpf(&tar, AUDIT_ARCH_X86_64, SYS_EXECVE, [0; 6]), SECCOMP_RET_ALLOW);
-        for denied in [SYS_SOCKET, SYS_CONNECT, SYS_MOUNT, SYS_UMOUNT2, SYS_UNSHARE] {
-            assert_eq!(eval_seccomp_bpf(&tar, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
-        }
-
-        // BlockInspector: allows openat/ioctl, blocks unlinkat/swapon/mount/socket/execve.
-        let bi = build_seccomp_instructions(SandboxProfile::BlockInspector);
-        assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, SYS_OPENAT, [0; 6]), SECCOMP_RET_ALLOW);
-        for denied in [SYS_UNLINKAT, SYS_SWAPON, SYS_MOUNT, SYS_SOCKET, SYS_EXECVE] {
-            assert_eq!(eval_seccomp_bpf(&bi, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
+        // ArchiveToolWithChild (tar) & BuildTool (install/sed/split/sort): allow execve + arch_prctl, still block socket/mount!
+        for prof in [SandboxProfile::ArchiveToolWithChild, SandboxProfile::BuildTool] {
+            let p = build_seccomp_instructions(prof);
+            assert_eq!(eval_seccomp_bpf(&p, AUDIT_ARCH_X86_64, SYS_EXECVE, [0; 6]), SECCOMP_RET_ALLOW);
+            assert_eq!(eval_seccomp_bpf(&p, AUDIT_ARCH_X86_64, 158 /* arch_prctl */, [0; 6]), SECCOMP_RET_ALLOW);
+            for denied in [SYS_SOCKET, SYS_CONNECT, SYS_MOUNT, SYS_UMOUNT2, SYS_UNSHARE] {
+                assert_eq!(eval_seccomp_bpf(&p, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
+            }
         }
 
         // BlockMutator: allows swapon/ioctl/unlinkat, blocks mount/socket/execve/unshare.

@@ -22,10 +22,10 @@
 
 | Syscall Profile | Applet Count |
 | --- | ---: |
-| `pure-filter` | 46 |
+| `pure-filter` | 43 |
 | `filesystem-reader` | 117 |
-| `filesystem-writer` | 33 |
-| `build-tool` | 24 |
+| `filesystem-writer` | 31 |
+| `build-tool` | 29 |
 | `archive-tool` | 23 |
 | `process-inspector` | 11 |
 | `block-inspector` | 4 |
@@ -50,7 +50,7 @@
 | `fsfreeze` | `root-required` | `block-mutator` | `none-raw-block` | filesystem-read, filesystem-write, mount, raw-block | `exec-self` |
 | `fstrim` | `root-required` | `block-mutator` | `none-raw-block` | filesystem-read, filesystem-write, mount, raw-block | `exec-self` |
 | `hostname` | `root-optional` | `mount-admin` | `none-privileged-mount` | process-control | `exec-self` |
-| `install` | `root-optional` | `filesystem-writer` | `write-targets` | filesystem-read, filesystem-write | `exec-self` |
+| `install` | `root-optional` | `build-tool` | `none-exec-children` | execute-children, filesystem-read, filesystem-write | `exec-self` |
 | `ionice` | `root-optional` | `process-inspector` | `none-process-control` | execute-children, process-control | `exec-self` |
 | `kill` | `root-optional` | `process-inspector` | `none-process-control` | process-control | `exec-self` |
 | `losetup` | `root-optional` | `block-mutator` | `none-raw-block` | filesystem-read, filesystem-write, raw-block | `exec-self` |
@@ -113,7 +113,7 @@
 | `colon` | `:` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `column` | `column` | `fam-sys-util` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `comm` | `comm` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `command` | `command` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
+| `command` | `command` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `continue` | `continue` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `cp` | `cp` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `cpio` | `cpio` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `cpio pinned` |
@@ -134,8 +134,8 @@
 | `echo` | `echo` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-safe` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `egrep` | `grep` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `grep 3.12` |
 | `env` | `env` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `coreutils 9.12` |
-| `eval` | `eval` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
-| `exec` | `exec` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
+| `eval` | `eval` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
+| `exec` | `exec` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `exit` | `exit` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `expand` | `expand` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `export` | `export` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
@@ -175,7 +175,7 @@
 | `hostid` | `hostid` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `hostname` | `hostname` | `fam-coreutils` | `releasable` | `root-optional` | `exec-self` | `mount-admin` | `none-privileged-mount` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `id` | `id` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `install` | `install` | `fam-coreutils` | `releasable` | `root-optional` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `install` | `install` | `fam-coreutils` | `releasable` | `root-optional` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `coreutils 9.12` |
 | `ionice` | `ionice` | `fam-namespaces-admin` | `releasable` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `unrestricted-reviewed` | `sanitized` | `util-linux 2.42.4` |
 | `jobs` | `jobs` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `join` | `join` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
@@ -252,7 +252,7 @@
 | `rmdir` | `rmdir` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `rmt` | `rmt` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `tar 1.35` |
 | `sdiff` | `sdiff` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `diffutils 3.12` |
-| `sed` | `sed` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `sed 4.10` |
+| `sed` | `sed` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `sed 4.10` |
 | `seq` | `seq` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `set` | `set` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `setfacl` | `setfacl` | `fam-acl-attr` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `acl 2.4.0` |

@@ -155,7 +155,40 @@ def main() -> int:
     ):
         assert f"fn {fn_name}" in fuzz_src, f"Missing fuzz target: {fn_name}"
 
-    print("PASS: all 15 manifest, packaging, dispatch-gate, fresh-process, sandbox, safe_fs, and limits/fuzz tests succeeded.")
+    # Delta N80 Gate: Every standalone applet module that spawns child processes must declare
+    # child_policy != "no-child" and a child-capable syscall_profile (prevents install -s regression).
+    spawn_pat = re.compile(
+        r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
+        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec|"
+        r"spawn_pty_session|enosys_exec)\s*\("
+    )
+    multi_applet_non_spawners = {
+        "locate", "updatedb", "rmt", "ar", "nm", "strings", "strip",
+        ".", ":", "alias", "bg", "break", "cd", "colon", "continue", "dot",
+        "exit", "export", "fc", "fg", "getopts", "hash", "jobs", "read",
+        "readonly", "return", "set", "shift", "times", "trap", "type",
+        "ulimit", "umask", "unalias", "unset", "wait",
+    }
+    mod_map = {}
+    for a in manifest["applets"]:
+        mod_map.setdefault(a["module"], []).append(a)
+    for mod, entries in sorted(mod_map.items()):
+        p = repo_root / "crates/rustbox-applets/src" / f"{mod}.rs"
+        if not p.is_file():
+            continue
+        prod = p.read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        if spawn_pat.search(prod):
+            for a in entries:
+                if a["name"] in multi_applet_non_spawners:
+                    continue
+                assert a["child_policy"] != "no-child", (
+                    f"N80 mismatch: {a['name']} ({mod}.rs) spawns children but has child_policy=no-child"
+                )
+                assert a["syscall_profile"] in {"build-tool", "archive-tool", "mount-admin", "process-inspector"}, (
+                    f"N80 mismatch: {a['name']} ({mod}.rs) spawns children but has syscall_profile={a['syscall_profile']}"
+                )
+
+    print("PASS: all 16 manifest, packaging, dispatch-gate, fresh-process, sandbox, safe_fs, limits/fuzz, and N80 spawn-consistency tests succeeded.")
     return 0
 
 
