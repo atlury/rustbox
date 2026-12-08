@@ -15425,77 +15425,12 @@ fn run_e4crypt_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
     match args[0] {
-        b"new_session" => 0,
-        b"get_policy" => {
-            let mut rc = 0;
-            for &p in &args[1..] {
-                match sys.xattr_get(p, b"encryption.policy", true) {
-                    Ok(val) => {
-                        let mut hex = Vec::new();
-                        for b in val {
-                            hex.extend_from_slice(format!("{b:02x}").as_bytes());
-                        }
-                        out_bytes(
-                            sys,
-                            format!("{}: {}\n", String_lossy(p), String_lossy(&hex)).as_bytes(),
-                        );
-                    }
-                    Err(_) => {
-                        out_bytes(sys, format!("{}: not encrypted\n", String_lossy(p)).as_bytes());
-                        rc = 1;
-                    }
-                }
-            }
-            rc
-        }
-        b"set_policy" => {
-            let mut idx = 1usize;
-            while idx < args.len() && args[idx].starts_with(b"-") {
-                if args[idx] == b"-p" {
-                    idx += 2;
-                } else {
-                    idx += 1;
-                }
-            }
-            if idx + 1 >= args.len() {
-                err_bytes(sys, b"Usage: e4crypt set_policy [-p pad] policy path...\n");
-                return 1;
-            }
-            let policy = args[idx];
-            let mut rc = 0;
-            for &p in &args[idx + 1..] {
-                if sys.xattr_set(p, b"encryption.policy", policy, 0, true).is_err() {
-                    err_bytes(sys, b"e4crypt: failed to set policy\n");
-                    rc = 1;
-                }
-            }
-            rc
-        }
-        b"add_key" => {
-            let mut quiet = false;
-            let mut paths = Vec::new();
-            let mut i = 1usize;
-            while i < args.len() {
-                let a = args[i];
-                if a == b"-q" {
-                    quiet = true;
-                } else if matches!(a, b"-k" | b"-S" | b"-p") {
-                    i += 1;
-                } else if !a.starts_with(b"-") {
-                    paths.push(a);
-                }
-                i += 1;
-            }
-            let mut desc = [0u8; 8];
-            let _ = sys.getrandom(&mut desc);
-            if !quiet {
-                let mut h = Vec::new();
-                for b in desc {
-                    h.extend_from_slice(format!("{b:02x}").as_bytes());
-                }
-                out_bytes(sys, format!("Added key with descriptor [{}]\n", String_lossy(&h)).as_bytes());
-            }
-            0
+        b"new_session" | b"get_policy" | b"set_policy" | b"add_key" => {
+            err_bytes(
+                sys,
+                b"e4crypt: kernel fscrypt keyring/ioctl encryption support is not supported (ENOTSUP)\n",
+            );
+            1
         }
         _ => {
             err_bytes(sys, b"e4crypt: unknown command\n");
@@ -15971,16 +15906,18 @@ mod tests {
         assert_eq!(run_resize2fs(b"resize2fs", &[b"-P", b"/e3.img"], &mut sys), 0);
         assert!(contains_bytes(&sys.stdout, b"Estimated minimum size"));
 
-        // e4crypt & e4defrag & e2initrd_helper & e2mmpstatus
+        // e4crypt fails closed with ENOTSUP (no fake keys or plaintext xattrs)
         sys.dirs.push(b"/encdir".to_vec());
-        assert_eq!(run_e4crypt(b"e4crypt", &[b"new_session"], &mut sys), 0);
+        sys.stderr.clear();
+        assert_eq!(run_e4crypt(b"e4crypt", &[b"new_session"], &mut sys), 1);
+        assert!(contains_bytes(&sys.stderr, b"ENOTSUP"));
         assert_eq!(
             run_e4crypt(b"e4crypt", &[b"set_policy", b"0123456789abcdef", b"/encdir"], &mut sys),
-            0
+            1
         );
-        sys.stdout.clear();
-        assert_eq!(run_e4crypt(b"e4crypt", &[b"get_policy", b"/encdir"], &mut sys), 0);
-        assert!(contains_bytes(&sys.stdout, b"/encdir:"));
+        assert_eq!(run_e4crypt(b"e4crypt", &[b"get_policy", b"/encdir"], &mut sys), 1);
+        assert_eq!(run_e4crypt(b"e4crypt", &[b"add_key", b"/encdir"], &mut sys), 1);
+        assert!(sys.xattr_get(b"/encdir", b"encryption.policy", true).is_err());
 
         sys.files.insert(b"/frag.bin".to_vec(), vec![7u8; 4096]);
         sys.stdout.clear();

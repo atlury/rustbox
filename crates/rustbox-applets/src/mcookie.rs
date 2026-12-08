@@ -188,10 +188,51 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut rand_buf = [0u8; 128];
-    let _ = sys.getrandom(&mut rand_buf);
+    let mut got_entropy = false;
+    let mut entropy_src: &[u8] = b"getrandom";
+    let mut last_errno = 0i32;
+    match sys.getrandom(&mut rand_buf) {
+        Ok(()) => got_entropy = true,
+        Err(errno) => {
+            last_errno = errno;
+            if let Ok(fd) = sys.open_file_read(b"/dev/urandom") {
+                let mut filled = 0usize;
+                let mut urand_ok = true;
+                while filled < rand_buf.len() {
+                    match sys.read_fd(fd, &mut rand_buf[filled..]) {
+                        Ok(0) => {
+                            urand_ok = false;
+                            break;
+                        }
+                        Ok(n) => filled += n,
+                        Err(e) => {
+                            last_errno = e;
+                            urand_ok = false;
+                            break;
+                        }
+                    }
+                }
+                let _ = sys.close_fd(fd);
+                if urand_ok && filled == rand_buf.len() {
+                    got_entropy = true;
+                    entropy_src = b"/dev/urandom";
+                }
+            }
+        }
+    }
+    if !got_entropy {
+        emit_stderr(
+            sys,
+            &format_ul_warn(program_name, b"cannot obtain cryptographic randomness", last_errno),
+        );
+        return 1;
+    }
     seed.extend_from_slice(&rand_buf);
     if verbose {
-        emit_stderr(sys, b"Got 128 bytes from getrandom\n");
+        let mut msg = Vec::from(&b"Got 128 bytes from "[..]);
+        msg.extend_from_slice(entropy_src);
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
     }
 
     let digest = md5(&seed);

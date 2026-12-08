@@ -40,6 +40,9 @@ pub trait ProtoIo {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32>;
     fn write_all(&mut self, buf: &[u8]) -> Result<(), i32>;
     fn log_verbose(&mut self, msg: &[u8]);
+    fn upgrade_tls(&mut self, _server_name: &[u8]) -> Result<(), i32> {
+        Err(CURLE_USE_SSL_FAILED)
+    }
 }
 
 pub fn trim_ascii(bytes: &[u8]) -> &[u8] {
@@ -2548,7 +2551,27 @@ pub fn run_pop3(
             if !buf.is_empty() {
                 return Err(CURLE_WEIRD_SERVER_REPLY);
             }
-            if !stls_resp.starts_with(b"+OK") && ssl_reqd {
+            if stls_resp.starts_with(b"+OK") {
+                io.upgrade_tls(host)?;
+                // RFC 2595 §4: discard pre-STLS capabilities and re-query CAPA over TLS.
+                sasl_caps.clear();
+                send_line_crlf(io, b"CAPA")?;
+                let capa_resp2 = read_line_crlf(io, &mut buf)?;
+                if capa_resp2.starts_with(b"+OK") {
+                    let capa_body2 = read_dot_stuffed_body(io, &mut buf)?;
+                    for line in capa_body2.split(|&b| b == b'\n') {
+                        let l = trim_ascii(line.strip_suffix(b"\r").unwrap_or(line));
+                        let mut toks = l.split(|&b| b == b' ' || b == b'\t').filter(|t| !t.is_empty());
+                        if let Some(first) = toks.next() {
+                            if first.eq_ignore_ascii_case(b"SASL") {
+                                for t in toks {
+                                    sasl_caps.push(t.to_vec());
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if ssl_reqd {
                 return Err(CURLE_USE_SSL_FAILED);
             }
         } else if ssl_reqd {
@@ -2789,7 +2812,42 @@ pub fn run_smtp(
             if !buf.is_empty() {
                 return Err(CURLE_WEIRD_SERVER_REPLY);
             }
-            if stcode != 220 && ssl_reqd {
+            if stcode == 220 {
+                io.upgrade_tls(client_host)?;
+                // RFC 3207 §4.2: discard pre-STARTTLS extensions and re-issue EHLO over TLS.
+                auth_mechs.clear();
+                server_supports_size = false;
+                server_supports_smtputf8 = false;
+                send_line_crlf(io, &[b"EHLO ", ehlo_host].concat())?;
+                let (ecode2, ereply2) = smtp_read_reply(io, &mut buf)?;
+                if ecode2 >= 500 {
+                    send_line_crlf(io, &[b"HELO ", ehlo_host].concat())?;
+                    let (hcode2, _) = smtp_read_reply(io, &mut buf)?;
+                    if hcode2 >= 400 {
+                        return Err(CURLE_WEIRD_SERVER_REPLY);
+                    }
+                } else {
+                    for line in ereply2.split(|&b| b == b'\n') {
+                        let rest = line.get(4..).unwrap_or(b"");
+                        let t = trim_ascii(rest);
+                        if t.len() >= 4 && t[..4].eq_ignore_ascii_case(b"AUTH") {
+                            let after = &t[4..];
+                            if after.is_empty() || after[0].is_ascii_whitespace() || after[0] == b'=' {
+                                for tok in after
+                                    .split(|&b| b == b' ' || b == b'\t' || b == b'=')
+                                    .filter(|x| !x.is_empty())
+                                {
+                                    auth_mechs.push(tok.to_vec());
+                                }
+                            }
+                        } else if t.len() >= 4 && t[..4].eq_ignore_ascii_case(b"SIZE") {
+                            server_supports_size = true;
+                        } else if t.eq_ignore_ascii_case(b"SMTPUTF8") {
+                            server_supports_smtputf8 = true;
+                        }
+                    }
+                }
+            } else if ssl_reqd {
                 return Err(CURLE_USE_SSL_FAILED);
             }
         } else if ssl_reqd {
@@ -3359,7 +3417,36 @@ pub fn run_imap_session(
                 if !sess.buf.is_empty() {
                     return Err(CURLE_WEIRD_SERVER_REPLY);
                 }
-                if !st_ok && ssl_reqd {
+                if st_ok {
+                    io.upgrade_tls(host)?;
+                    // RFC 3501 §6.2.1: discard pre-STARTTLS capabilities and re-query CAPABILITY over TLS.
+                    auth_mechs.clear();
+                    server_sasl_ir = false;
+                    login_disabled = false;
+                    let (cap2_ok, cap2_payload) = imap_send_tagged(
+                        io,
+                        &mut sess.buf,
+                        sess.tag_prefix,
+                        &mut sess.tag,
+                        b"CAPABILITY",
+                        false,
+                        Some(&mut sess.hdr_log),
+                    )?;
+                    if cap2_ok {
+                        for tok in cap2_payload
+                            .split(|&b| b.is_ascii_whitespace())
+                            .filter(|t| !t.is_empty())
+                        {
+                            if tok.eq_ignore_ascii_case(b"SASL-IR") {
+                                server_sasl_ir = true;
+                            } else if tok.eq_ignore_ascii_case(b"LOGINDISABLED") {
+                                login_disabled = true;
+                            } else if tok.len() > 5 && tok[..5].eq_ignore_ascii_case(b"AUTH=") {
+                                auth_mechs.push(tok[5..].to_vec());
+                            }
+                        }
+                    }
+                } else if ssl_reqd {
                     return Err(CURLE_USE_SSL_FAILED);
                 }
             } else if ssl_reqd {

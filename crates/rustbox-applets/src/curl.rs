@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -250,6 +251,9 @@ struct TransferSpec {
     cacert: Option<Vec<u8>>,
     capath: Option<Vec<u8>>,
     insecure: bool,
+    proxy_cacert: Option<Vec<u8>>,
+    proxy_capath: Option<Vec<u8>>,
+    proxy_insecure: bool,
     no_alpn: bool,
     ssl_version: Option<Vec<u8>>,
     ssl_max_version: Option<Vec<u8>>,
@@ -406,6 +410,9 @@ impl Default for TransferSpec {
             cacert: None,
             capath: None,
             insecure: false,
+            proxy_cacert: None,
+            proxy_capath: None,
+            proxy_insecure: false,
             no_alpn: false,
             ssl_version: None,
             ssl_max_version: None,
@@ -2076,26 +2083,104 @@ impl TlsIo for SocketIo<'_, '_> {
 }
 
 enum Transport<'a, 's> {
+    Closed,
     Plain(SocketIo<'a, 's>),
     Tls(Tls13ClientStream<SocketIo<'a, 's>>),
+    TunnelTls(Tls13ClientStream<Box<Transport<'a, 's>>>),
+}
+
+impl TlsIo for Box<Transport<'_, '_>> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+        (**self).read(buf)
+    }
+
+    fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
+        (**self).write_all(buf)
+    }
 }
 
 impl<'a, 's> Transport<'a, 's> {
+    fn raw_fd(&self) -> Option<i32> {
+        match self {
+            Transport::Closed => None,
+            Transport::Plain(io) => (io.fd >= 0).then_some(io.fd),
+            Transport::Tls(tls) => {
+                let fd = tls.get_ref().fd;
+                (fd >= 0).then_some(fd)
+            }
+            Transport::TunnelTls(tls) => tls.get_ref().raw_fd(),
+        }
+    }
+
+    fn upgrade_to_tls(
+        &mut self,
+        sys_cell: &'a RefCell<&'s mut dyn Sys>,
+        server_name: &[u8],
+        spec: &TransferSpec,
+        is_proxy: bool,
+        offer_http_alpn: bool,
+    ) -> Result<(), i32> {
+        let prev = core::mem::replace(self, Transport::Closed);
+        match prev {
+            Transport::Plain(sock) => {
+                let fd = sock.fd;
+                let tls = wrap_tls_generic(
+                    sys_cell,
+                    Some(fd),
+                    sock,
+                    server_name,
+                    spec,
+                    is_proxy,
+                    offer_http_alpn,
+                )?;
+                *self = Transport::Tls(tls);
+                Ok(())
+            }
+            Transport::Tls(_) | Transport::TunnelTls(_) => {
+                let fd_opt = prev.raw_fd();
+                let tls = wrap_tls_generic(
+                    sys_cell,
+                    fd_opt,
+                    Box::new(prev),
+                    server_name,
+                    spec,
+                    is_proxy,
+                    offer_http_alpn,
+                )?;
+                *self = Transport::TunnelTls(tls);
+                Ok(())
+            }
+            Transport::Closed => Err(CURLE_SSL_CONNECT_ERROR),
+        }
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         match self {
+            Transport::Closed => Err(5),
             Transport::Plain(io) => io.read(buf),
             Transport::Tls(tls) => match tls.read(buf) {
                 Ok(n) => Ok(n),
                 Err(TlsError::Io(e)) => Err(e),
                 Err(_) => Err(5), // EIO
             },
+            Transport::TunnelTls(tls) => match tls.read(buf) {
+                Ok(n) => Ok(n),
+                Err(TlsError::Io(e)) => Err(e),
+                Err(_) => Err(5),
+            },
         }
     }
 
     fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
         match self {
+            Transport::Closed => Err(5),
             Transport::Plain(io) => io.write_all(buf),
             Transport::Tls(tls) => match tls.write_all(buf) {
+                Ok(()) => Ok(()),
+                Err(TlsError::Io(e)) => Err(e),
+                Err(_) => Err(5),
+            },
+            Transport::TunnelTls(tls) => match tls.write_all(buf) {
                 Ok(()) => Ok(()),
                 Err(TlsError::Io(e)) => Err(e),
                 Err(_) => Err(5),
@@ -2104,8 +2189,14 @@ impl<'a, 's> Transport<'a, 's> {
     }
 
     fn close_cleanly(&mut self) {
-        if let Transport::Tls(tls) = self {
-            let _ = tls.close_notify();
+        match self {
+            Transport::Tls(tls) => {
+                let _ = tls.close_notify();
+            }
+            Transport::TunnelTls(tls) => {
+                let _ = tls.close_notify();
+            }
+            Transport::Plain(_) | Transport::Closed => {}
         }
     }
 
@@ -2118,7 +2209,7 @@ impl<'a, 's> Transport<'a, 's> {
                     Err(_) => false,
                 }
             }
-            Transport::Tls(_) => false,
+            Transport::Tls(_) | Transport::TunnelTls(_) | Transport::Closed => false,
         }
     }
 }
@@ -2275,18 +2366,23 @@ fn connect_unix(sys: &mut dyn Sys, path: &[u8], io_timeout_ms: u32) -> Result<i3
     Ok(fd)
 }
 
-fn load_ca_pem(sys: &dyn Sys, spec: &TransferSpec) -> Result<Vec<u8>, i32> {
-    if spec.insecure {
+fn load_ca_pem_for(
+    sys: &dyn Sys,
+    insecure: bool,
+    cacert: Option<&[u8]>,
+    capath: Option<&[u8]>,
+) -> Result<Vec<u8>, i32> {
+    if insecure {
         return Ok(Vec::new());
     }
-    if let Some(path) = &spec.cacert {
+    if let Some(path) = cacert {
         return sys.read_file(path).map_err(|_| CURLE_SSL_CACERT_BADFILE);
     }
-    if let Some(dir) = &spec.capath {
+    if let Some(dir) = capath {
         if let Ok(entries) = sys.read_dir(dir) {
             let mut combined = Vec::new();
             for (name, _) in entries {
-                let mut p = dir.clone();
+                let mut p = dir.to_vec();
                 if !p.ends_with(b"/") {
                     p.push(b'/');
                 }
@@ -2328,6 +2424,11 @@ fn load_ca_pem(sys: &dyn Sys, spec: &TransferSpec) -> Result<Vec<u8>, i32> {
     Ok(Vec::new())
 }
 
+#[cfg(test)]
+fn load_ca_pem(sys: &dyn Sys, spec: &TransferSpec) -> Result<Vec<u8>, i32> {
+    load_ca_pem_for(sys, spec.insecure, spec.cacert.as_deref(), spec.capath.as_deref())
+}
+
 fn effective_io_timeout_ms(spec: &TransferSpec) -> u32 {
     if spec.max_time_ms > 0 {
         spec.max_time_ms
@@ -2345,20 +2446,35 @@ fn map_tls_error(err: TlsError) -> i32 {
     }
 }
 
-fn wrap_tls<'a, 's>(
+fn wrap_tls_generic<'a, 's, S: TlsIo>(
     sys_cell: &'a RefCell<&'s mut dyn Sys>,
-    io: SocketIo<'a, 's>,
+    fd_opt: Option<i32>,
+    io: S,
     server_name: &[u8],
     spec: &TransferSpec,
-) -> Result<Tls13ClientStream<SocketIo<'a, 's>>, i32> {
-    let fd = io.fd;
+    is_proxy: bool,
+    offer_http_alpn: bool,
+) -> Result<Tls13ClientStream<S>, i32> {
     let hs_timeout = effective_io_timeout_ms_for_connect(spec);
+    let insecure = if is_proxy { spec.proxy_insecure } else { spec.insecure };
+    let cacert = if is_proxy {
+        spec.proxy_cacert.as_deref()
+    } else {
+        spec.cacert.as_deref()
+    };
+    let capath = if is_proxy {
+        spec.proxy_capath.as_deref()
+    } else {
+        spec.capath.as_deref()
+    };
     let (ca_pem, now_sec, rand64) = {
         let mut sys = sys_cell.borrow_mut();
-        if hs_timeout > 0 {
-            let _ = sys.net_set_timeout_ms(fd, hs_timeout, hs_timeout);
+        if let Some(fd) = fd_opt {
+            if hs_timeout > 0 {
+                let _ = sys.net_set_timeout_ms(fd, hs_timeout, hs_timeout);
+            }
         }
-        let ca_pem = load_ca_pem(*sys, spec)?;
+        let ca_pem = load_ca_pem_for(*sys, insecure, cacert, capath)?;
         let now_sec = sys.clock_realtime_sec().unwrap_or(0);
         let mut rand64 = [0u8; 64];
         if sys.getrandom(&mut rand64).is_err() {
@@ -2366,7 +2482,7 @@ fn wrap_tls<'a, 's>(
         }
         (ca_pem, now_sec, rand64)
     };
-    let alpn = if spec.no_alpn {
+    let alpn = if !offer_http_alpn || spec.no_alpn {
         Vec::new()
     } else {
         vec![b"http/1.1".to_vec()]
@@ -2374,16 +2490,29 @@ fn wrap_tls<'a, 's>(
     let cfg = TlsConfig {
         server_name: server_name.to_vec(),
         ca_pem,
-        insecure: spec.insecure,
+        insecure,
         alpn,
         now_unix_sec: now_sec,
     };
     let tls = Tls13ClientStream::connect(io, &cfg, &rand64).map_err(map_tls_error)?;
     let io_to = effective_io_timeout_ms(spec);
-    if io_to != hs_timeout {
-        let _ = sys_cell.borrow_mut().net_set_timeout_ms(fd, io_to, io_to);
+    if let Some(fd) = fd_opt {
+        if io_to != hs_timeout {
+            let _ = sys_cell.borrow_mut().net_set_timeout_ms(fd, io_to, io_to);
+        }
     }
     Ok(tls)
+}
+
+fn wrap_tls<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    io: SocketIo<'a, 's>,
+    server_name: &[u8],
+    spec: &TransferSpec,
+    offer_http_alpn: bool,
+) -> Result<Tls13ClientStream<SocketIo<'a, 's>>, i32> {
+    let fd = io.fd;
+    wrap_tls_generic(sys_cell, Some(fd), io, server_name, spec, false, offer_http_alpn)
 }
 
 fn effective_io_timeout_ms_for_connect(spec: &TransferSpec) -> u32 {
@@ -2417,6 +2546,18 @@ impl ProtoIo for TransportProtoAdapter<'_, '_, '_> {
                 emit_verbose(*s, self.spec, msg);
             }
         }
+    }
+
+    fn upgrade_tls(&mut self, server_name: &[u8]) -> Result<(), i32> {
+        self.transport
+            .upgrade_to_tls(self.sys_cell, server_name, self.spec, false, false)
+            .map_err(|e| {
+                if e == CURLE_PEER_FAILED_VERIFICATION {
+                    e
+                } else {
+                    CURLE_USE_SSL_FAILED
+                }
+            })
     }
 }
 
@@ -4451,6 +4592,58 @@ struct ConnKey {
     port: u16,
     via_plain_proxy: bool,
     unix_path: Vec<u8>,
+    tls_insecure: bool,
+    tls_cacert: Option<Vec<u8>>,
+    tls_capath: Option<Vec<u8>>,
+    tls_ssl_version: Option<Vec<u8>>,
+    tls_no_alpn: bool,
+    ssl_policy: u8,
+    proxy_url: Option<Vec<u8>>,
+    proxy_user: Option<Vec<u8>>,
+    proxy_insecure: bool,
+    proxy_cacert: Option<Vec<u8>>,
+    proxy_capath: Option<Vec<u8>>,
+    proxy_ssl_version: Option<Vec<u8>>,
+    interface_spec: Option<Vec<u8>>,
+    resolve_entries: Vec<Vec<u8>>,
+    auth_identity: Option<Vec<u8>>,
+}
+
+fn make_conn_key(
+    spec: &TransferSpec,
+    scheme: Vec<u8>,
+    host: Vec<u8>,
+    port: u16,
+    via_plain_proxy: bool,
+    unix_path: Vec<u8>,
+    proxy_url: Option<Vec<u8>>,
+    auth_identity: Option<Vec<u8>>,
+) -> ConnKey {
+    let ssl_policy = (spec.ssl_try as u8)
+        | ((spec.ssl_reqd as u8) << 1)
+        | ((spec.ftp_ssl_control as u8) << 2);
+    ConnKey {
+        scheme,
+        host,
+        port,
+        via_plain_proxy,
+        unix_path,
+        tls_insecure: spec.insecure,
+        tls_cacert: spec.cacert.clone(),
+        tls_capath: spec.capath.clone(),
+        tls_ssl_version: spec.ssl_version.clone(),
+        tls_no_alpn: spec.no_alpn,
+        ssl_policy,
+        proxy_url,
+        proxy_user: spec.proxy_user.clone(),
+        proxy_insecure: spec.proxy_insecure,
+        proxy_cacert: spec.proxy_cacert.clone(),
+        proxy_capath: spec.proxy_capath.clone(),
+        proxy_ssl_version: spec.proxy_ssl_version.clone(),
+        interface_spec: spec.interface_spec.clone(),
+        resolve_entries: spec.resolve_entries.clone(),
+        auth_identity,
+    }
 }
 
 struct RawTransportIo<'t, 'a, 's>(&'t mut Transport<'a, 's>);
@@ -4478,6 +4671,7 @@ struct FtpSession {
     epsv_supported: bool,
     eprt_supported: bool,
     has_cwdd: bool,
+    data_tls: bool,
 }
 
 struct ActiveConn<'a, 's> {
@@ -4819,27 +5013,32 @@ fn connect_raw_transport<'a, 's>(
                 sp,
             )?;
         }
+        let offer_http_alpn = matches!(url.scheme.as_slice(), b"https" | b"wss");
         let Transport::Plain(sock_back) = transport else {
             unreachable!();
         };
         let final_t = if is_https {
-            Transport::Tls(wrap_tls(sys_cell, sock_back, &url.host, spec)?)
+            Transport::Tls(wrap_tls(sys_cell, sock_back, &url.host, spec, offer_http_alpn)?)
         } else {
             Transport::Plain(sock_back)
         };
         res.time_connect_us = now_us(*sys_cell.borrow()).saturating_sub(t0);
         res.num_connects += 1;
         res.local_ip = b"127.0.0.1".to_vec();
-        let key = ConnKey {
-            scheme: url.scheme.clone(),
-            host: url.host.clone(),
-            port: url.port,
-            via_plain_proxy: false,
-            unix_path: Vec::new(),
-        };
+        let key = make_conn_key(
+            spec,
+            ascii_lower(&url.scheme),
+            ascii_lower(&url.host),
+            url.port,
+            false,
+            Vec::new(),
+            Some(sraw),
+            None,
+        );
         return Ok((key, final_t, purl.host, purl.port, false, false, None));
     }
 
+    let offer_http_alpn = matches!(url.scheme.as_slice(), b"https" | b"wss");
     let proxy_opt = {
         let s = sys_cell.borrow();
         select_proxy(*s, spec, url)
@@ -4847,6 +5046,7 @@ fn connect_raw_transport<'a, 's>(
 
     if let Some((proxy_raw, p10)) = proxy_opt {
         let purl = parse_proxy_url(&proxy_raw)?;
+        let proxy_is_https = purl.scheme == b"https";
         let (thost, tport) = apply_connect_to(&spec.connect_to_entries, &url.host, url.port);
         let need_tunnel = is_https
             || spec.proxy_tunnel
@@ -4881,14 +5081,20 @@ fn connect_raw_transport<'a, 's>(
                 )
                 .as_bytes(),
             );
-            let key = ConnKey {
-                scheme: b"http".to_vec(),
-                host: purl.host.clone(),
-                port: conn_port,
-                via_plain_proxy: true,
-                unix_path: Vec::new(),
-            };
-            let transport = Transport::Plain(SocketIo::new(sys_cell, fd));
+            let mut transport = Transport::Plain(SocketIo::new(sys_cell, fd));
+            if proxy_is_https {
+                transport.upgrade_to_tls(sys_cell, &purl.host, spec, true, true)?;
+            }
+            let key = make_conn_key(
+                spec,
+                ascii_lower(&purl.scheme),
+                ascii_lower(&purl.host),
+                conn_port,
+                true,
+                Vec::new(),
+                Some(proxy_raw),
+                None,
+            );
             return Ok((key, transport, ip_s, conn_port, true, p10, Some(purl)));
         }
 
@@ -4914,10 +5120,10 @@ fn connect_raw_transport<'a, 's>(
         };
         let mut tried_basic = connect_auth.is_some();
         let mut tried_digest = false;
-        let mut opt_conn: Option<(i32, Vec<u8>)> = None;
+        let mut opt_conn: Option<(Transport<'a, 's>, Vec<u8>)> = None;
 
         for _attempt in 0..4 {
-            let (fd, ip_s) = if let Some(pair) = opt_conn.take() {
+            let (mut proxy_io, ip_s) = if let Some(pair) = opt_conn.take() {
                 pair
             } else {
                 let (fd, chosen_ip) = connect_tcp_addrs_spec(
@@ -4932,7 +5138,11 @@ fn connect_raw_transport<'a, 's>(
                 res.time_connect_us = now_us(*sys_cell.borrow()).saturating_sub(t0);
                 res.num_connects += 1;
                 res.local_ip = b"127.0.0.1".to_vec();
-                (fd, ip_s)
+                let mut t = Transport::Plain(SocketIo::new(sys_cell, fd));
+                if proxy_is_https {
+                    t.upgrade_to_tls(sys_cell, &purl.host, spec, true, true)?;
+                }
+                (t, ip_s)
             };
 
             let (thost, tport) = apply_connect_to(&spec.connect_to_entries, &url.host, url.port);
@@ -4998,8 +5208,7 @@ fn connect_raw_transport<'a, 's>(
             }
             creq.extend_from_slice(b"\r\n");
 
-            let mut socket_io = SocketIo::new(sys_cell, fd);
-            socket_io.write_all(&creq).map_err(|_| CURLE_SEND_ERROR)?;
+            proxy_io.write_all(&creq).map_err(|_| CURLE_SEND_ERROR)?;
             let mut cbuf = Vec::new();
             let mut tmp = [0u8; 4096];
             let hdr_end = loop {
@@ -5009,7 +5218,7 @@ fn connect_raw_transport<'a, 's>(
                 if cbuf.len() > 65536 {
                     return Err(CURLE_WEIRD_SERVER_REPLY);
                 }
-                match socket_io.read(&mut tmp) {
+                match proxy_io.read(&mut tmp) {
                     Ok(0) => {
                         return Err(if !cbuf.is_empty() && !cbuf.starts_with(b"HTTP/") {
                             CURLE_WEIRD_SERVER_REPLY
@@ -5059,7 +5268,7 @@ fn connect_raw_transport<'a, 's>(
                         if done_off.is_some() {
                             break;
                         }
-                        match socket_io.read(&mut tmp) {
+                        match proxy_io.read(&mut tmp) {
                             Ok(0) => break,
                             Ok(n) => crem.extend_from_slice(&tmp[..n]),
                             Err(_) => break,
@@ -5068,7 +5277,7 @@ fn connect_raw_transport<'a, 's>(
                 } else if let Some(cl) = c_cl {
                     let target = cl as usize;
                     while crem.len() < target {
-                        match socket_io.read(&mut tmp) {
+                        match proxy_io.read(&mut tmp) {
                             Ok(0) | Err(_) => break,
                             Ok(n) => crem.extend_from_slice(&tmp[..n]),
                         }
@@ -5097,21 +5306,22 @@ fn connect_raw_transport<'a, 's>(
                         res.local_port,
                         conn_port
                     );
-                    socket_io.write_all(hline.as_bytes()).map_err(|_| CURLE_SEND_ERROR)?;
+                    proxy_io.write_all(hline.as_bytes()).map_err(|_| CURLE_SEND_ERROR)?;
                 }
-                let transport = if is_https {
-                    Transport::Tls(wrap_tls(sys_cell, socket_io, &url.host, spec)?)
-                } else {
-                    Transport::Plain(socket_io)
-                };
-                let key = ConnKey {
-                    scheme: ascii_lower(&url.scheme),
-                    host: ascii_lower(&thost),
-                    port: tport,
-                    via_plain_proxy: false,
-                    unix_path: Vec::new(),
-                };
-                return Ok((key, transport, ip_s, conn_port, false, p10, Some(purl)));
+                if is_https {
+                    proxy_io.upgrade_to_tls(sys_cell, &url.host, spec, false, offer_http_alpn)?;
+                }
+                let key = make_conn_key(
+                    spec,
+                    ascii_lower(&url.scheme),
+                    ascii_lower(&thost),
+                    tport,
+                    false,
+                    Vec::new(),
+                    Some(proxy_raw),
+                    None,
+                );
+                return Ok((key, proxy_io, ip_s, conn_port, false, p10, Some(purl)));
             }
 
             if ccode == 407 {
@@ -5153,10 +5363,7 @@ fn connect_raw_transport<'a, 's>(
                     if let Some(na) = next_auth {
                         connect_auth = Some(na);
                         if !c_close {
-                            // Keep same FD across tunnel auth retry
-                            let reused_fd = socket_io.fd;
-                            socket_io.fd = -1;
-                            opt_conn = Some((reused_fd, ip_s));
+                            opt_conn = Some((proxy_io, ip_s));
                         }
                         continue;
                     }
@@ -5180,17 +5387,20 @@ fn connect_raw_transport<'a, 's>(
         }
         let sock_io = SocketIo::new(sys_cell, fd);
         let transport = if is_https {
-            Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec)?)
+            Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec, offer_http_alpn)?)
         } else {
             Transport::Plain(sock_io)
         };
-        let key = ConnKey {
-            scheme: url.scheme.clone(),
-            host: url.host.clone(),
-            port: url.port,
-            via_plain_proxy: false,
-            unix_path: unix_path.clone(),
-        };
+        let key = make_conn_key(
+            spec,
+            ascii_lower(&url.scheme),
+            ascii_lower(&url.host),
+            url.port,
+            false,
+            unix_path.clone(),
+            None,
+            None,
+        );
         return Ok((key, transport, unix_path.clone(), 0, false, false, None));
     }
     if let Some(abs_path) = &spec.abstract_unix_socket {
@@ -5207,17 +5417,20 @@ fn connect_raw_transport<'a, 's>(
         }
         let sock_io = SocketIo::new(sys_cell, fd);
         let transport = if is_https {
-            Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec)?)
+            Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec, offer_http_alpn)?)
         } else {
             Transport::Plain(sock_io)
         };
-        let key = ConnKey {
-            scheme: url.scheme.clone(),
-            host: url.host.clone(),
-            port: url.port,
-            via_plain_proxy: false,
-            unix_path: abs_path.clone(),
-        };
+        let key = make_conn_key(
+            spec,
+            ascii_lower(&url.scheme),
+            ascii_lower(&url.host),
+            url.port,
+            false,
+            abs_path.clone(),
+            None,
+            None,
+        );
         return Ok((key, transport, abs_path.clone(), 0, false, false, None));
     }
 
@@ -5285,41 +5498,55 @@ fn connect_raw_transport<'a, 's>(
     }
     let sock_io = SocketIo::new(sys_cell, fd);
     let transport = if is_https {
-        Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec)?)
+        Transport::Tls(wrap_tls(sys_cell, sock_io, &url.host, spec, offer_http_alpn)?)
     } else {
         Transport::Plain(sock_io)
     };
-    let key = ConnKey {
-        scheme: ascii_lower(&url.scheme),
-        host: ascii_lower(&conn_host),
-        port: conn_port,
-        via_plain_proxy: false,
-        unix_path: Vec::new(),
-    };
+    let key = make_conn_key(
+        spec,
+        ascii_lower(&url.scheme),
+        ascii_lower(&conn_host),
+        conn_port,
+        false,
+        Vec::new(),
+        None,
+        None,
+    );
     Ok((key, transport, ip_s, conn_port, false, false, None))
 }
 
-fn desired_conn_key(sys: &dyn Sys, spec: &TransferSpec, url: &ParsedUrl) -> Option<ConnKey> {
+fn desired_conn_key_with_auth(
+    sys: &dyn Sys,
+    spec: &TransferSpec,
+    url: &ParsedUrl,
+    auth_identity: Option<Vec<u8>>,
+) -> Option<ConnKey> {
     if spec.socks_proxy.is_some() {
         return None;
     }
     if let Some(unix_path) = &spec.unix_socket {
-        return Some(ConnKey {
-            scheme: ascii_lower(&url.scheme),
-            host: ascii_lower(&url.host),
-            port: url.port,
-            via_plain_proxy: false,
-            unix_path: unix_path.clone(),
-        });
+        return Some(make_conn_key(
+            spec,
+            ascii_lower(&url.scheme),
+            ascii_lower(&url.host),
+            url.port,
+            false,
+            unix_path.clone(),
+            None,
+            auth_identity,
+        ));
     }
     if let Some(abs_path) = &spec.abstract_unix_socket {
-        return Some(ConnKey {
-            scheme: ascii_lower(&url.scheme),
-            host: ascii_lower(&url.host),
-            port: url.port,
-            via_plain_proxy: false,
-            unix_path: abs_path.clone(),
-        });
+        return Some(make_conn_key(
+            spec,
+            ascii_lower(&url.scheme),
+            ascii_lower(&url.host),
+            url.port,
+            false,
+            abs_path.clone(),
+            None,
+            auth_identity,
+        ));
     }
     let (ch, cp) = apply_connect_to(&spec.connect_to_entries, &url.host, url.port);
     if let Some((proxy_raw, _)) = select_proxy(sys, spec, url) {
@@ -5329,31 +5556,44 @@ fn desired_conn_key(sys: &dyn Sys, spec: &TransferSpec, url: &ParsedUrl) -> Opti
                 || ch != url.host
                 || cp != url.port;
             if !need_tunnel {
-                return Some(ConnKey {
-                    scheme: b"http".to_vec(),
-                    host: ascii_lower(&purl.host),
-                    port: purl.port,
-                    via_plain_proxy: true,
-                    unix_path: Vec::new(),
-                });
+                return Some(make_conn_key(
+                    spec,
+                    ascii_lower(&purl.scheme),
+                    ascii_lower(&purl.host),
+                    purl.port,
+                    true,
+                    Vec::new(),
+                    Some(proxy_raw),
+                    auth_identity,
+                ));
             }
-            return Some(ConnKey {
-                scheme: ascii_lower(&url.scheme),
-                host: ascii_lower(&ch),
-                port: cp,
-                via_plain_proxy: false,
-                unix_path: Vec::new(),
-            });
+            return Some(make_conn_key(
+                spec,
+                ascii_lower(&url.scheme),
+                ascii_lower(&ch),
+                cp,
+                false,
+                Vec::new(),
+                Some(proxy_raw),
+                auth_identity,
+            ));
         }
         return None;
     }
-    Some(ConnKey {
-        scheme: ascii_lower(&url.scheme),
-        host: ascii_lower(&ch),
-        port: cp,
-        via_plain_proxy: false,
-        unix_path: Vec::new(),
-    })
+    Some(make_conn_key(
+        spec,
+        ascii_lower(&url.scheme),
+        ascii_lower(&ch),
+        cp,
+        false,
+        Vec::new(),
+        None,
+        auth_identity,
+    ))
+}
+
+fn desired_conn_key(sys: &dyn Sys, spec: &TransferSpec, url: &ParsedUrl) -> Option<ConnKey> {
+    desired_conn_key_with_auth(sys, spec, url, None)
 }
 
 fn encode_put_filename(name: &[u8]) -> Vec<u8> {
@@ -6519,9 +6759,9 @@ impl core::fmt::Display for StringLossy<'_> {
 // FTP (RFC 959) Client
 // ---------------------------------------------------------------------------
 
-fn ftp_send_cmd(
-    sys: &mut dyn Sys,
-    fd: i32,
+fn ftp_send_cmd<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     cmd: &[u8],
 ) -> Result<(), i32> {
@@ -6533,25 +6773,25 @@ fn ftp_send_cmd(
             msg.extend_from_slice(cmd);
         }
         msg.push(b'\n');
-        emit_verbose(sys, spec, &msg);
+        emit_verbose(*sys_cell.borrow_mut(), spec, &msg);
     }
     let mut line = cmd.to_vec();
     line.extend_from_slice(b"\r\n");
-    sys.write_fd(fd, &line).map_err(|_| CURLE_SEND_ERROR)
+    ctrl.write_all(&line).map_err(|_| CURLE_SEND_ERROR)
 }
 
-fn ftp_read_reply(
-    sys: &mut dyn Sys,
-    fd: i32,
+fn ftp_read_reply<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     buf: &mut Vec<u8>,
 ) -> Result<(u16, Vec<u8>), i32> {
-    ftp_read_reply_logged(sys, fd, spec, buf, None)
+    ftp_read_reply_logged(sys_cell, ctrl, spec, buf, None)
 }
 
-fn ftp_read_reply_raw(
-    sys: &mut dyn Sys,
-    fd: i32,
+fn ftp_read_reply_raw<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     buf: &mut Vec<u8>,
     mut hdr_log: Option<&mut Vec<u8>>,
@@ -6575,7 +6815,7 @@ fn ftp_read_reply_raw(
                 let mut msg = b"< ".to_vec();
                 msg.extend_from_slice(&line);
                 msg.push(b'\n');
-                emit_verbose(sys, spec, &msg);
+                emit_verbose(*sys_cell.borrow_mut(), spec, &msg);
             }
             if !full_msg.is_empty() {
                 full_msg.push(b'\n');
@@ -6602,7 +6842,7 @@ fn ftp_read_reply_raw(
                 return Ok((code, full_msg));
             }
         }
-        match sys.read_fd(fd, &mut tmp) {
+        match ctrl.read(&mut tmp) {
             Ok(0) => return Err(CURLE_WEIRD_SERVER_REPLY),
             Ok(n) => buf.extend_from_slice(&tmp[..n]),
             Err(e) => return Err(map_sock_err(e)),
@@ -6610,14 +6850,14 @@ fn ftp_read_reply_raw(
     }
 }
 
-fn ftp_read_reply_logged(
-    sys: &mut dyn Sys,
-    fd: i32,
+fn ftp_read_reply_logged<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     buf: &mut Vec<u8>,
     hdr_log: Option<&mut Vec<u8>>,
 ) -> Result<(u16, Vec<u8>), i32> {
-    let (code, msg) = ftp_read_reply_raw(sys, fd, spec, buf, hdr_log)?;
+    let (code, msg) = ftp_read_reply_raw(sys_cell, ctrl, spec, buf, hdr_log)?;
     if code == 421 {
         return Err(CURLE_OPERATION_TIMEDOUT);
     }
@@ -6705,9 +6945,9 @@ fn parse_ftp_pasv_addr(msg: &[u8]) -> Option<([u8; 4], u16)> {
     }
 }
 
-struct FtpDataChan {
-    fd: i32,
-    is_listener: bool,
+enum FtpDataChan<'a, 's> {
+    Connected(Transport<'a, 's>),
+    Listener(SocketIo<'a, 's>),
 }
 
 fn parse_ftp_mdtm_unix(ts_str: &[u8]) -> Option<i64> {
@@ -6772,33 +7012,17 @@ fn parse_time_cond(raw: &[u8]) -> Option<(bool, i64)> {
     parse_http_date_secs(rest).map(|ts| (is_unmod, ts))
 }
 
-struct FdProtoIo<'a> {
-    sys: &'a mut dyn Sys,
-    fd: i32,
-}
-
-impl crate::curl_proto::ProtoIo for FdProtoIo<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
-        self.sys.read_fd(self.fd, buf).map_err(|_| CURLE_RECV_ERROR)
-    }
-
-    fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
-        self.sys.write_fd(self.fd, buf).map(|_| ()).map_err(|_| CURLE_SEND_ERROR)
-    }
-
-    fn log_verbose(&mut self, _msg: &[u8]) {}
-}
-
-fn ftp_connect_stream(
-    sys: &mut dyn Sys,
+fn ftp_connect_stream<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
     spec: &TransferSpec,
     url_for_proxy: &ParsedUrl,
     target_host: &[u8],
     target_port: u16,
     connect_headers_dump: &mut Vec<u8>,
-) -> Result<(i32, IpAddr), i32> {
+) -> Result<(Transport<'a, 's>, IpAddr), i32> {
     let io_timeout = effective_io_timeout_ms(spec);
-    if let Some((skind, sraw)) = select_socks_proxy(sys, spec, url_for_proxy) {
+    let socks_opt = select_socks_proxy(*sys_cell.borrow(), spec, url_for_proxy);
+    if let Some((skind, sraw)) = socks_opt {
         let stripped = sraw
             .windows(3)
             .position(|w| w == b"://")
@@ -6807,15 +7031,23 @@ fn ftp_connect_stream(
         let mut dummy = b"http://".to_vec();
         dummy.extend_from_slice(stripped);
         let purl = parse_proxy_url_with_default_port(&dummy, 1080)?;
-        let addrs = resolve_host(sys, spec, &purl.host, purl.port)
+        let addrs = resolve_host(*sys_cell.borrow_mut(), spec, &purl.host, purl.port)
             .map_err(|_| CURLE_COULDNT_RESOLVE_PROXY)?;
-        let (fd, chosen_ip) =
-            connect_tcp_addrs_spec(sys, Some(spec), &addrs, purl.port, spec.connect_timeout_ms, io_timeout)?;
+        let (fd, chosen_ip) = connect_tcp_addrs_spec(
+            *sys_cell.borrow_mut(),
+            Some(spec),
+            &addrs,
+            purl.port,
+            spec.connect_timeout_ms,
+            io_timeout,
+        )?;
         let target_ip = match skind {
             SocksKind::Socks4a | SocksKind::Socks5Hostname => None,
-            SocksKind::Socks4 | SocksKind::Socks5 => resolve_host(sys, spec, target_host, target_port)
-                .ok()
-                .and_then(|v| v.first().copied()),
+            SocksKind::Socks4 | SocksKind::Socks5 => {
+                resolve_host(*sys_cell.borrow_mut(), spec, target_host, target_port)
+                    .ok()
+                    .and_then(|v| v.first().copied())
+            }
         };
         let pcred = spec.proxy_user.as_deref().map(|up| {
             if let Some(c) = up.iter().position(|&b| b == b':') {
@@ -6831,29 +7063,45 @@ fn ftp_connect_stream(
         } else {
             (None, None)
         };
-        let mut adapter = FdProtoIo { sys, fd };
-        if let Err(e) = socks_handshake(
-            &mut adapter,
-            skind,
-            target_host,
-            target_port,
-            target_ip,
-            su,
-            sp,
-        ) {
-            let _ = sys.close_fd(fd);
-            return Err(e);
+        let mut transport = Transport::Plain(SocketIo::new(sys_cell, fd));
+        {
+            let mut adapter = TransportProtoAdapter {
+                transport: &mut transport,
+                sys_cell,
+                spec,
+            };
+            socks_handshake(
+                &mut adapter,
+                skind,
+                target_host,
+                target_port,
+                target_ip,
+                su,
+                sp,
+            )?;
         }
-        return Ok((fd, chosen_ip));
+        return Ok((transport, chosen_ip));
     }
 
     if spec.proxy_tunnel {
-        if let Some((proxy_raw, p10)) = select_proxy(sys, spec, url_for_proxy) {
+        let proxy_opt = select_proxy(*sys_cell.borrow(), spec, url_for_proxy);
+        if let Some((proxy_raw, p10)) = proxy_opt {
             let purl = parse_proxy_url(&proxy_raw)?;
-            let addrs = resolve_host(sys, spec, &purl.host, purl.port)
+            let proxy_is_https = purl.scheme == b"https";
+            let addrs = resolve_host(*sys_cell.borrow_mut(), spec, &purl.host, purl.port)
                 .map_err(|_| CURLE_COULDNT_RESOLVE_PROXY)?;
-            let (fd, chosen_ip) =
-                connect_tcp_addrs_spec(sys, Some(spec), &addrs, purl.port, spec.connect_timeout_ms, io_timeout)?;
+            let (fd, chosen_ip) = connect_tcp_addrs_spec(
+                *sys_cell.borrow_mut(),
+                Some(spec),
+                &addrs,
+                purl.port,
+                spec.connect_timeout_ms,
+                io_timeout,
+            )?;
+            let mut proxy_io = Transport::Plain(SocketIo::new(sys_cell, fd));
+            if proxy_is_https {
+                proxy_io.upgrade_to_tls(sys_cell, &purl.host, spec, true, true)?;
+            }
             let target_hp = if target_host.contains(&b':') && !target_host.starts_with(b"[") {
                 [b"[", target_host, b"]:", format!("{target_port}").as_bytes()].concat()
             } else {
@@ -6898,10 +7146,7 @@ fn ftp_connect_stream(
                 creq.extend_from_slice(b"\r\n");
             }
             creq.extend_from_slice(b"\r\n");
-            if sys.write_fd(fd, &creq).is_err() {
-                let _ = sys.close_fd(fd);
-                return Err(CURLE_SEND_ERROR);
-            }
+            proxy_io.write_all(&creq).map_err(|_| CURLE_SEND_ERROR)?;
             let mut cbuf = Vec::new();
             let mut tmp = [0u8; 4096];
             let hdr_end = loop {
@@ -6909,35 +7154,21 @@ fn ftp_connect_stream(
                     break end;
                 }
                 if cbuf.len() > 65536 {
-                    let _ = sys.close_fd(fd);
                     return Err(CURLE_WEIRD_SERVER_REPLY);
                 }
-                match sys.read_fd(fd, &mut tmp) {
-                    Ok(0) => {
-                        let _ = sys.close_fd(fd);
-                        return Err(CURLE_RECV_ERROR);
-                    }
+                match proxy_io.read(&mut tmp) {
+                    Ok(0) => return Err(CURLE_RECV_ERROR),
                     Ok(n) => cbuf.extend_from_slice(&tmp[..n]),
-                    Err(_) => {
-                        let _ = sys.close_fd(fd);
-                        return Err(CURLE_RECV_ERROR);
-                    }
+                    Err(_) => return Err(CURLE_RECV_ERROR),
                 }
             };
-            let (ccode, _, _) = match parse_http_headers(&cbuf[..hdr_end]) {
-                Ok(v) => v,
-                Err(e) => {
-                    let _ = sys.close_fd(fd);
-                    return Err(e);
-                }
-            };
+            let (ccode, _, _) = parse_http_headers(&cbuf[..hdr_end])?;
             if !spec.suppress_connect_headers {
                 connect_headers_dump.extend_from_slice(&cbuf[..hdr_end]);
             }
             if (200..300).contains(&ccode) {
-                return Ok((fd, chosen_ip));
+                return Ok((proxy_io, chosen_ip));
             }
-            let _ = sys.close_fd(fd);
             return Err(CURLE_COULDNT_CONNECT);
         }
     }
@@ -6945,13 +7176,21 @@ fn ftp_connect_stream(
     if is_onion_host(target_host) {
         return Err(CURLE_COULDNT_RESOLVE_HOST);
     }
-    let addrs = resolve_host(sys, spec, target_host, target_port)?;
-    connect_tcp_addrs_spec(sys, Some(spec), &addrs, target_port, spec.connect_timeout_ms, io_timeout)
+    let addrs = resolve_host(*sys_cell.borrow_mut(), spec, target_host, target_port)?;
+    let (fd, chosen_ip) = connect_tcp_addrs_spec(
+        *sys_cell.borrow_mut(),
+        Some(spec),
+        &addrs,
+        target_port,
+        spec.connect_timeout_ms,
+        io_timeout,
+    )?;
+    Ok((Transport::Plain(SocketIo::new(sys_cell, fd)), chosen_ip))
 }
 
-fn ftp_open_data_conn(
-    sys: &mut dyn Sys,
-    ctrl_fd: i32,
+fn ftp_open_data_conn<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     ctrl_ip: IpAddr,
     target_host: &[u8],
     url_for_proxy: &ParsedUrl,
@@ -6963,7 +7202,7 @@ fn ftp_open_data_conn(
     eprt_supported: &mut bool,
     pret_cmd: Option<&[u8]>,
     res: &mut TransferResult,
-) -> Result<FtpDataChan, i32> {
+) -> Result<FtpDataChan<'a, 's>, i32> {
     if let Some(fp) = &spec.ftp_port {
         let bind_ip = parse_ipv4(trim_ascii(fp))
             .map(IpAddr::V4)
@@ -6971,22 +7210,27 @@ fn ftp_open_data_conn(
             .unwrap_or(ctrl_ip);
         match bind_ip {
             IpAddr::V4(v4) => {
-                let lfd = sys.net_socket(AF_INET, SOCK_STREAM, 0).map_err(|_| CURLE_FTP_PORT_FAILED)?;
-                let _ = sys.net_set_reuseaddr(lfd, true);
-                let lport = match sys.net_bind_v4(lfd, SockAddrIn4 { ip: v4, port: 0 }) {
-                    Ok(p) => p,
-                    Err(_) => match sys.net_bind_v4(lfd, SockAddrIn4 { ip: [0, 0, 0, 0], port: 0 }) {
+                let (lfd, lport) = {
+                    let mut sys = sys_cell.borrow_mut();
+                    let lfd = sys.net_socket(AF_INET, SOCK_STREAM, 0).map_err(|_| CURLE_FTP_PORT_FAILED)?;
+                    let _ = sys.net_set_reuseaddr(lfd, true);
+                    let lport = match sys.net_bind_v4(lfd, SockAddrIn4 { ip: v4, port: 0 }) {
                         Ok(p) => p,
-                        Err(_) => {
-                            let _ = sys.close_fd(lfd);
-                            return Err(CURLE_FTP_PORT_FAILED);
-                        }
-                    },
+                        Err(_) => match sys.net_bind_v4(lfd, SockAddrIn4 { ip: [0, 0, 0, 0], port: 0 }) {
+                            Ok(p) => p,
+                            Err(_) => {
+                                let _ = sys.close_fd(lfd);
+                                return Err(CURLE_FTP_PORT_FAILED);
+                            }
+                        },
+                    };
+                    if sys.net_listen(lfd, 1).is_err() {
+                        let _ = sys.close_fd(lfd);
+                        return Err(CURLE_FTP_PORT_FAILED);
+                    }
+                    (lfd, lport)
                 };
-                if sys.net_listen(lfd, 1).is_err() {
-                    let _ = sys.close_fd(lfd);
-                    return Err(CURLE_FTP_PORT_FAILED);
-                }
+                let lsock = SocketIo::new(sys_cell, lfd);
                 let adv = if v4 == [0, 0, 0, 0] { [127, 0, 0, 1] } else { v4 };
                 if !spec.disable_eprt && *eprt_supported {
                     let ecmd = format!(
@@ -6994,21 +7238,15 @@ fn ftp_open_data_conn(
                         adv[0], adv[1], adv[2], adv[3], lport
                     )
                     .into_bytes();
-                    if ftp_send_cmd(sys, ctrl_fd, spec, &ecmd).is_err() {
-                        let _ = sys.close_fd(lfd);
-                        return Err(CURLE_SEND_ERROR);
-                    }
-                    match ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs)) {
+                    ftp_send_cmd(sys_cell, ctrl, spec, &ecmd)?;
+                    match ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs)) {
                         Ok((code, _)) if (200..300).contains(&code) => {
-                            return Ok(FtpDataChan { fd: lfd, is_listener: true });
+                            return Ok(FtpDataChan::Listener(lsock));
                         }
                         Ok(_) => {
                             *eprt_supported = false;
                         }
-                        Err(e) => {
-                            let _ = sys.close_fd(lfd);
-                            return Err(e);
-                        }
+                        Err(e) => return Err(e),
                     }
                 }
                 let pcmd = format!(
@@ -7021,58 +7259,51 @@ fn ftp_open_data_conn(
                     lport & 0xff
                 )
                 .into_bytes();
-                if ftp_send_cmd(sys, ctrl_fd, spec, &pcmd).is_err() {
-                    let _ = sys.close_fd(lfd);
-                    return Err(CURLE_SEND_ERROR);
-                }
-                match ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs)) {
+                ftp_send_cmd(sys_cell, ctrl, spec, &pcmd)?;
+                match ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs)) {
                     Ok((code, _)) if (200..300).contains(&code) => {
-                        return Ok(FtpDataChan { fd: lfd, is_listener: true });
+                        return Ok(FtpDataChan::Listener(lsock));
                     }
-                    _ => {
-                        let _ = sys.close_fd(lfd);
-                        return Err(CURLE_FTP_PORT_FAILED);
-                    }
+                    _ => return Err(CURLE_FTP_PORT_FAILED),
                 }
             }
             IpAddr::V6(v6) => {
-                let lfd = sys.net_socket(AF_INET6, SOCK_STREAM, 0).map_err(|_| CURLE_FTP_PORT_FAILED)?;
-                let _ = sys.net_set_reuseaddr(lfd, true);
-                let lport = match sys.net_bind_v6(
-                    lfd,
-                    SockAddrIn6 { ip: v6, port: 0, flowinfo: 0, scope_id: 0 },
-                ) {
-                    Ok(p) => p,
-                    Err(_) => match sys.net_bind_v6(
+                let (lfd, lport) = {
+                    let mut sys = sys_cell.borrow_mut();
+                    let lfd = sys.net_socket(AF_INET6, SOCK_STREAM, 0).map_err(|_| CURLE_FTP_PORT_FAILED)?;
+                    let _ = sys.net_set_reuseaddr(lfd, true);
+                    let lport = match sys.net_bind_v6(
                         lfd,
-                        SockAddrIn6 { ip: [0; 16], port: 0, flowinfo: 0, scope_id: 0 },
+                        SockAddrIn6 { ip: v6, port: 0, flowinfo: 0, scope_id: 0 },
                     ) {
                         Ok(p) => p,
-                        Err(_) => {
-                            let _ = sys.close_fd(lfd);
-                            return Err(CURLE_FTP_PORT_FAILED);
-                        }
-                    },
-                };
-                if sys.net_listen(lfd, 1).is_err() {
-                    let _ = sys.close_fd(lfd);
-                    return Err(CURLE_FTP_PORT_FAILED);
-                }
-                let ip_b = format_ip(IpAddr::V6(v6));
-                let ip_s = core::str::from_utf8(&ip_b).unwrap_or("::1");
-                let ecmd = format!("EPRT |2|{ip_s}|{lport}|").into_bytes();
-                if ftp_send_cmd(sys, ctrl_fd, spec, &ecmd).is_err() {
-                    let _ = sys.close_fd(lfd);
-                    return Err(CURLE_SEND_ERROR);
-                }
-                match ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs)) {
-                    Ok((code, _)) if (200..300).contains(&code) => {
-                        return Ok(FtpDataChan { fd: lfd, is_listener: true });
-                    }
-                    _ => {
+                        Err(_) => match sys.net_bind_v6(
+                            lfd,
+                            SockAddrIn6 { ip: [0; 16], port: 0, flowinfo: 0, scope_id: 0 },
+                        ) {
+                            Ok(p) => p,
+                            Err(_) => {
+                                let _ = sys.close_fd(lfd);
+                                return Err(CURLE_FTP_PORT_FAILED);
+                            }
+                        },
+                    };
+                    if sys.net_listen(lfd, 1).is_err() {
                         let _ = sys.close_fd(lfd);
                         return Err(CURLE_FTP_PORT_FAILED);
                     }
+                    (lfd, lport)
+                };
+                let lsock = SocketIo::new(sys_cell, lfd);
+                let ip_b = format_ip(IpAddr::V6(v6));
+                let ip_s = core::str::from_utf8(&ip_b).unwrap_or("::1");
+                let ecmd = format!("EPRT |2|{ip_s}|{lport}|").into_bytes();
+                ftp_send_cmd(sys_cell, ctrl, spec, &ecmd)?;
+                match ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs)) {
+                    Ok((code, _)) if (200..300).contains(&code) => {
+                        return Ok(FtpDataChan::Listener(lsock));
+                    }
+                    _ => return Err(CURLE_FTP_PORT_FAILED),
                 }
             }
         }
@@ -7082,9 +7313,9 @@ fn ftp_open_data_conn(
         if let Some(pc) = pret_cmd {
             let mut pcmd = b"PRET ".to_vec();
             pcmd.extend_from_slice(pc);
-            ftp_send_cmd(sys, ctrl_fd, spec, &pcmd)?;
+            ftp_send_cmd(sys_cell, ctrl, spec, &pcmd)?;
             let (pcode, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs))?;
             if pcode != 200 {
                 res.errormsg = format!("PRET command not accepted: {pcode:03}").into_bytes();
                 return Err(CURLE_FTP_PRET_FAILED);
@@ -7094,19 +7325,19 @@ fn ftp_open_data_conn(
 
     let is_v6_ctrl = matches!(ctrl_ip, IpAddr::V6(_));
     if (!spec.disable_epsv || is_v6_ctrl) && *epsv_supported {
-        ftp_send_cmd(sys, ctrl_fd, spec, b"EPSV")?;
-        let (ecode, emsg) = ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs))?;
+        ftp_send_cmd(sys_cell, ctrl, spec, b"EPSV")?;
+        let (ecode, emsg) = ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs))?;
         if ecode == 229 {
             let dport = parse_ftp_epsv_port(&emsg).ok_or(CURLE_FTP_WEIRD_PASV_REPLY)?;
-            if let Ok((dfd, _)) = ftp_connect_stream(
-                sys,
+            if let Ok((dt, _)) = ftp_connect_stream(
+                sys_cell,
                 spec,
                 url_for_proxy,
                 target_host,
                 dport,
                 connect_headers_dump,
             ) {
-                return Ok(FtpDataChan { fd: dfd, is_listener: false });
+                return Ok(FtpDataChan::Connected(dt));
             }
         }
         *epsv_supported = false;
@@ -7116,8 +7347,8 @@ fn ftp_open_data_conn(
         return Err(CURLE_FTP_WEIRD_PASV_REPLY);
     }
 
-    ftp_send_cmd(sys, ctrl_fd, spec, b"PASV")?;
-    let (code, msg) = ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, Some(ftp_hdrs))?;
+    ftp_send_cmd(sys_cell, ctrl, spec, b"PASV")?;
+    let (code, msg) = ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, Some(ftp_hdrs))?;
     if code != 227 {
         return Err(CURLE_FTP_WEIRD_PASV_REPLY);
     }
@@ -7127,53 +7358,38 @@ fn ftp_open_data_conn(
     } else {
         format_ip(IpAddr::V4(pasv_ip))
     };
-    let (dfd, _) = ftp_connect_stream(
-        sys,
+    let (dt, _) = ftp_connect_stream(
+        sys_cell,
         spec,
         url_for_proxy,
         &data_host,
         dport,
         connect_headers_dump,
     )?;
-    Ok(FtpDataChan { fd: dfd, is_listener: false })
+    Ok(FtpDataChan::Connected(dt))
 }
 
-fn ftp_accept_data_chan(
-    sys: &mut dyn Sys,
-    chan: FtpDataChan,
-    ctrl_fd: i32,
+fn ftp_accept_data_chan<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    chan: FtpDataChan<'a, 's>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     ctrl_buf: &mut Vec<u8>,
     mut ftp_hdrs: Option<&mut Vec<u8>>,
     timeout_ms: u32,
     start_us: u64,
-) -> Result<i32, i32> {
-    if !chan.is_listener {
-        return Ok(chan.fd);
-    }
-    loop {
-        if ctrl_buf.contains(&b'\n') && !ctrl_buf.starts_with(b"226") {
-            let err = match ftp_read_reply_raw(sys, ctrl_fd, spec, ctrl_buf, ftp_hdrs.as_deref_mut()) {
-                Ok((code, _)) if code >= 400 => CURLE_FTP_ACCEPT_FAILED,
-                Ok(_) => CURLE_WEIRD_SERVER_REPLY,
-                Err(e) => e,
-            };
-            let _ = sys.close_fd(chan.fd);
-            return Err(err);
-        }
-        let rem = remaining_ms(sys, start_us, spec.max_time_ms);
-        if rem == Some(0) {
-            let _ = sys.close_fd(chan.fd);
-            return Err(CURLE_OPERATION_TIMEDOUT);
-        }
-        let slice_ms = rem.unwrap_or(timeout_ms).min(timeout_ms).min(50);
-        let mut pfds = [(ctrl_fd, 1i16, 0i16), (chan.fd, 1i16, 0i16)];
-        match sys.net_poll_fds(&mut pfds, slice_ms as i32) {
-            Ok(_) => {
-                if (pfds[0].2 & 1) != 0 {
+    data_tls: bool,
+    tls_host: &[u8],
+) -> Result<Transport<'a, 's>, i32> {
+    let mut data_t = match chan {
+        FtpDataChan::Connected(t) => t,
+        FtpDataChan::Listener(lsock) => {
+            let lfd = lsock.fd;
+            loop {
+                if ctrl_buf.contains(&b'\n') && !ctrl_buf.starts_with(b"226") {
                     let err = match ftp_read_reply_raw(
-                        sys,
-                        ctrl_fd,
+                        sys_cell,
+                        ctrl,
                         spec,
                         ctrl_buf,
                         ftp_hdrs.as_deref_mut(),
@@ -7182,29 +7398,73 @@ fn ftp_accept_data_chan(
                         Ok(_) => CURLE_WEIRD_SERVER_REPLY,
                         Err(e) => e,
                     };
-                    let _ = sys.close_fd(chan.fd);
                     return Err(err);
                 }
-                if (pfds[1].2 & 1) != 0 {
-                    let res = sys.net_accept(chan.fd, slice_ms).map(|(cfd, _, _)| cfd);
-                    let _ = sys.close_fd(chan.fd);
-                    return res.map_err(|_| CURLE_FTP_ACCEPT_FAILED);
+                let rem = remaining_ms(*sys_cell.borrow(), start_us, spec.max_time_ms);
+                if rem == Some(0) {
+                    return Err(CURLE_OPERATION_TIMEDOUT);
+                }
+                let slice_ms = rem.unwrap_or(timeout_ms).min(timeout_ms).min(50);
+                let poll_res = if let Some(cfd) = ctrl.raw_fd() {
+                    let mut pfds = [(cfd, 1i16, 0i16), (lfd, 1i16, 0i16)];
+                    sys_cell
+                        .borrow_mut()
+                        .net_poll_fds(&mut pfds, slice_ms as i32)
+                        .map(|_| (pfds[0].2, pfds[1].2))
+                } else {
+                    let mut pfds = [(lfd, 1i16, 0i16)];
+                    sys_cell
+                        .borrow_mut()
+                        .net_poll_fds(&mut pfds, slice_ms as i32)
+                        .map(|_| (0i16, pfds[0].2))
+                };
+                match poll_res {
+                    Ok((crev, lrev)) => {
+                        if (crev & 1) != 0 {
+                            let err = match ftp_read_reply_raw(
+                                sys_cell,
+                                ctrl,
+                                spec,
+                                ctrl_buf,
+                                ftp_hdrs.as_deref_mut(),
+                            ) {
+                                Ok((code, _)) if code >= 400 => CURLE_FTP_ACCEPT_FAILED,
+                                Ok(_) => CURLE_WEIRD_SERVER_REPLY,
+                                Err(e) => e,
+                            };
+                            return Err(err);
+                        }
+                        if (lrev & 1) != 0 {
+                            let cfd = sys_cell
+                                .borrow_mut()
+                                .net_accept(lfd, slice_ms)
+                                .map(|(cfd, _, _)| cfd)
+                                .map_err(|_| CURLE_FTP_ACCEPT_FAILED)?;
+                            break Transport::Plain(SocketIo::new(sys_cell, cfd));
+                        }
+                    }
+                    Err(_) => {
+                        let cfd = sys_cell
+                            .borrow_mut()
+                            .net_accept(lfd, rem.unwrap_or(timeout_ms))
+                            .map(|(cfd, _, _)| cfd)
+                            .map_err(|_| CURLE_FTP_WEIRD_PASV_REPLY)?;
+                        break Transport::Plain(SocketIo::new(sys_cell, cfd));
+                    }
+                }
+                if rem.is_none() && timeout_ms > 0 {
+                    let elapsed_ms = now_us(*sys_cell.borrow()).saturating_sub(start_us) / 1000;
+                    if elapsed_ms >= timeout_ms as u64 {
+                        return Err(CURLE_OPERATION_TIMEDOUT);
+                    }
                 }
             }
-            Err(_) => {
-                let res = sys.net_accept(chan.fd, rem.unwrap_or(timeout_ms)).map(|(cfd, _, _)| cfd);
-                let _ = sys.close_fd(chan.fd);
-                return res.map_err(|_| CURLE_FTP_WEIRD_PASV_REPLY);
-            }
         }
-        if rem.is_none() && timeout_ms > 0 {
-            let elapsed_ms = now_us(sys).saturating_sub(start_us) / 1000;
-            if elapsed_ms >= timeout_ms as u64 {
-                let _ = sys.close_fd(chan.fd);
-                return Err(CURLE_OPERATION_TIMEDOUT);
-            }
-        }
+    };
+    if data_tls {
+        data_t.upgrade_to_tls(sys_cell, tls_host, spec, false, false)?;
     }
+    Ok(data_t)
 }
 
 fn ftp_split_dirs_and_file(url_path: &[u8], is_dir: bool) -> (Vec<Vec<u8>>, Vec<u8>) {
@@ -7247,9 +7507,9 @@ enum FtpQuotePhase {
     Post,
 }
 
-fn ftp_run_quotes(
-    sys: &mut dyn Sys,
-    ctrl_fd: i32,
+fn ftp_run_quotes<'a, 's>(
+    sys_cell: &'a RefCell<&'s mut dyn Sys>,
+    ctrl: &mut Transport<'a, 's>,
     spec: &TransferSpec,
     ctrl_buf: &mut Vec<u8>,
     mut hdr_log: Option<&mut Vec<u8>>,
@@ -7274,9 +7534,9 @@ fn ftp_run_quotes(
         if cmd.iter().any(|&b| b == b'\r' || b == b'\n') {
             return Err(CURLE_BAD_FUNCTION_ARGUMENT);
         }
-        ftp_send_cmd(sys, ctrl_fd, spec, cmd)?;
+        ftp_send_cmd(sys_cell, ctrl, spec, cmd)?;
         let (qcode, _) =
-            ftp_read_reply_logged(sys, ctrl_fd, spec, ctrl_buf, hdr_log.as_deref_mut())?;
+            ftp_read_reply_logged(sys_cell, ctrl, spec, ctrl_buf, hdr_log.as_deref_mut())?;
         if qcode >= 400 && !ignore_err {
             return Err(CURLE_QUOT_ERROR);
         }
@@ -7340,7 +7600,7 @@ fn ftp_transfer<'a, 's>(
     let desired_key = if spec.no_keepalive {
         None
     } else {
-        desired_conn_key(*sys_cell.borrow(), spec, url)
+        desired_conn_key_with_auth(*sys_cell.borrow(), spec, url, Some(creds_key.clone()))
     };
     let matched_ftp = desired_key
         .as_ref()
@@ -7349,7 +7609,7 @@ fn ftp_transfer<'a, 's>(
     let mut connect_headers_dump = Vec::new();
     let (
         _conn_key,
-        ac_opt,
+        mut ac_opt,
         ctrl_ip,
         mut ctrl_buf,
         mut entry_dir,
@@ -7359,6 +7619,7 @@ fn ftp_transfer<'a, 's>(
         mut epsv_supported,
         mut eprt_supported,
         mut has_cwdd,
+        mut data_tls,
     ) = if let Some(mut ac) = matched_ftp {
         let fs = ac.ftp_state.take().unwrap();
         res.remote_ip = ac.peer_ip.clone();
@@ -7376,10 +7637,11 @@ fn ftp_transfer<'a, 's>(
             fs.epsv_supported,
             fs.eprt_supported,
             fs.has_cwdd,
+            fs.data_tls,
         )
     } else {
-        let (fd, cip) = ftp_connect_stream(
-            *sys_cell.borrow_mut(),
+        let (mut transport, cip) = ftp_connect_stream(
+            sys_cell,
             spec,
             url,
             &conn_host,
@@ -7390,19 +7652,22 @@ fn ftp_transfer<'a, 's>(
         res.num_connects += 1;
         res.remote_ip = ip_s.clone();
         res.remote_port = conn_port;
-        let key = desired_key.unwrap_or(ConnKey {
-            scheme: url.scheme.clone(),
-            host: conn_host.clone(),
-            port: conn_port,
-            via_plain_proxy: false,
-            unix_path: Vec::new(),
+        let key = desired_key.unwrap_or_else(|| {
+            make_conn_key(
+                spec,
+                ascii_lower(&url.scheme),
+                ascii_lower(&conn_host),
+                conn_port,
+                false,
+                Vec::new(),
+                None,
+                Some(creds_key.clone()),
+            )
         });
-        let sock = SocketIo::new(sys_cell, fd);
-        let transport = if url.scheme == b"ftps" {
-            Transport::Tls(wrap_tls(sys_cell, sock, &url.host, spec)?)
-        } else {
-            Transport::Plain(sock)
-        };
+        let implicit_ftps = url.scheme == b"ftps";
+        if implicit_ftps {
+            transport.upgrade_to_tls(sys_cell, &url.host, spec, false, false)?;
+        }
         let ac = ActiveConn {
             key: key.clone(),
             transport,
@@ -7426,12 +7691,8 @@ fn ftp_transfer<'a, 's>(
             true,
             true,
             false,
+            false,
         )
-    };
-
-    let ctrl_fd = match ac_opt.as_ref().map(|a| &a.transport) {
-        Some(Transport::Plain(s)) => s.fd,
-        _ => return Err(CURLE_COULDNT_CONNECT),
     };
 
     let mut keep_ctrl_open = !spec.no_keepalive;
@@ -7439,28 +7700,31 @@ fn ftp_transfer<'a, 's>(
     let mut ftp_hdrs = Vec::new();
 
     let result = (|| -> Result<(Vec<u8>, Vec<u8>), i32> {
-        let mut sys_ref = sys_cell.borrow_mut();
-        let sys: &mut dyn Sys = &mut **sys_ref;
+        let ctrl = &mut ac_opt
+            .as_mut()
+            .ok_or(CURLE_COULDNT_CONNECT)?
+            .transport;
         if fresh_login {
             let (code, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if code != 220 && code != 230 {
                 return Err(CURLE_WEIRD_SERVER_REPLY);
             }
 
-            if spec.ssl_try || spec.ssl_reqd || spec.ftp_ssl_control {
-                ftp_send_cmd(sys, ctrl_fd, spec, b"AUTH SSL")?;
+            let mut tls_active = url.scheme == b"ftps";
+            if !tls_active && (spec.ssl_try || spec.ssl_reqd || spec.ftp_ssl_control) {
+                ftp_send_cmd(sys_cell, ctrl, spec, b"AUTH SSL")?;
                 let (s1, _) =
-                    ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                    ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
                 if !ctrl_buf.is_empty() {
                     return Err(CURLE_WEIRD_SERVER_REPLY);
                 }
-                let mut upgraded = s1 == 234 || s1 == 334;
-                if !upgraded {
-                    ftp_send_cmd(sys, ctrl_fd, spec, b"AUTH TLS")?;
+                let mut accepted = s1 == 234 || s1 == 334;
+                if !accepted {
+                    ftp_send_cmd(sys_cell, ctrl, spec, b"AUTH TLS")?;
                     let (s2, _) = ftp_read_reply_logged(
-                        sys,
-                        ctrl_fd,
+                        sys_cell,
+                        ctrl,
                         spec,
                         &mut ctrl_buf,
                         Some(&mut ftp_hdrs),
@@ -7468,9 +7732,19 @@ fn ftp_transfer<'a, 's>(
                     if !ctrl_buf.is_empty() {
                         return Err(CURLE_WEIRD_SERVER_REPLY);
                     }
-                    upgraded = s2 == 234 || s2 == 334;
+                    accepted = s2 == 234 || s2 == 334;
                 }
-                if !upgraded && spec.ssl_reqd {
+                if accepted {
+                    ctrl.upgrade_to_tls(sys_cell, &url.host, spec, false, false)
+                        .map_err(|e| {
+                            if e == CURLE_PEER_FAILED_VERIFICATION {
+                                e
+                            } else {
+                                CURLE_USE_SSL_FAILED
+                            }
+                        })?;
+                    tls_active = true;
+                } else if spec.ssl_reqd || spec.ftp_ssl_control {
                     return Err(CURLE_USE_SSL_FAILED);
                 }
             }
@@ -7478,9 +7752,9 @@ fn ftp_transfer<'a, 's>(
             if code != 230 {
                 let mut ucmd = b"USER ".to_vec();
                 ucmd.extend_from_slice(&user);
-                ftp_send_cmd(sys, ctrl_fd, spec, &ucmd)?;
+                ftp_send_cmd(sys_cell, ctrl, spec, &ucmd)?;
                 let (mut ucode, _) =
-                    ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                    ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
                 let mut need_pass = ucode == 331;
                 if ucode == 530 {
                     if let Some(alt) = &spec.ftp_alt_to_user {
@@ -7488,10 +7762,10 @@ fn ftp_transfer<'a, 's>(
                             keep_ctrl_open = false;
                             return Err(CURLE_BAD_FUNCTION_ARGUMENT);
                         }
-                        ftp_send_cmd(sys, ctrl_fd, spec, alt)?;
+                        ftp_send_cmd(sys_cell, ctrl, spec, alt)?;
                         let (ac, _) = ftp_read_reply_logged(
-                            sys,
-                            ctrl_fd,
+                            sys_cell,
+                            ctrl,
                             spec,
                             &mut ctrl_buf,
                             Some(&mut ftp_hdrs),
@@ -7506,9 +7780,9 @@ fn ftp_transfer<'a, 's>(
                 if need_pass {
                     let mut pcmd = b"PASS ".to_vec();
                     pcmd.extend_from_slice(&pass);
-                    ftp_send_cmd(sys, ctrl_fd, spec, &pcmd)?;
+                    ftp_send_cmd(sys_cell, ctrl, spec, &pcmd)?;
                     let (pcode, _) =
-                        ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                        ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
                     if (400..500).contains(&pcode) {
                         res.ftp_transient = true;
                     }
@@ -7520,10 +7794,10 @@ fn ftp_transfer<'a, 's>(
                             }
                             let mut acmd = b"ACCT ".to_vec();
                             acmd.extend_from_slice(acct);
-                            ftp_send_cmd(sys, ctrl_fd, spec, &acmd)?;
+                            ftp_send_cmd(sys_cell, ctrl, spec, &acmd)?;
                             let (acode, _) = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
@@ -7543,9 +7817,26 @@ fn ftp_transfer<'a, 's>(
             }
             logged_in = true;
 
-            ftp_send_cmd(sys, ctrl_fd, spec, b"PWD")?;
+            if tls_active && !spec.ftp_ssl_control {
+                ftp_send_cmd(sys_cell, ctrl, spec, b"PBSZ 0")?;
+                let (pbsz_code, _) =
+                    ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                if !(200..300).contains(&pbsz_code) && (spec.ssl_reqd || url.scheme == b"ftps") {
+                    return Err(CURLE_USE_SSL_FAILED);
+                }
+                ftp_send_cmd(sys_cell, ctrl, spec, b"PROT P")?;
+                let (prot_code, _) =
+                    ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                if (200..300).contains(&prot_code) {
+                    data_tls = true;
+                } else if spec.ssl_reqd || url.scheme == b"ftps" {
+                    return Err(CURLE_USE_SSL_FAILED);
+                }
+            }
+
+            ftp_send_cmd(sys_cell, ctrl, spec, b"PWD")?;
             let (pcode, pwd_msg) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if pcode == 257 {
                 entry_dir = match extract_ftp_pwd_path(&pwd_msg) {
                     Ok(p) => p,
@@ -7555,23 +7846,23 @@ fn ftp_transfer<'a, 's>(
                     }
                 };
                 if !entry_dir.starts_with(b"/") {
-                    ftp_send_cmd(sys, ctrl_fd, spec, b"SYST")?;
+                    ftp_send_cmd(sys_cell, ctrl, spec, b"SYST")?;
                     if let Ok((215, syst_msg)) =
-                        ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
+                        ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
                     {
                         if syst_msg.windows(6).any(|w| w.eq_ignore_ascii_case(b"os/400")) {
-                            ftp_send_cmd(sys, ctrl_fd, spec, b"SITE NAMEFMT 1")?;
+                            ftp_send_cmd(sys_cell, ctrl, spec, b"SITE NAMEFMT 1")?;
                             let _ = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
                             );
-                            ftp_send_cmd(sys, ctrl_fd, spec, b"PWD")?;
+                            ftp_send_cmd(sys_cell, ctrl, spec, b"PWD")?;
                             if let Ok((257, pwd2_msg)) = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
@@ -7597,8 +7888,8 @@ fn ftp_transfer<'a, 's>(
         }
 
         ftp_run_quotes(
-            sys,
-            ctrl_fd,
+            sys_cell,
+            ctrl,
             spec,
             &mut ctrl_buf,
             Some(&mut ftp_hdrs),
@@ -7618,10 +7909,10 @@ fn ftp_transfer<'a, 's>(
             if !url.path.starts_with(b"//") && (cur_dir != entry_dir || has_cwdd) {
                 let mut ccmd = b"CWD ".to_vec();
                 ccmd.extend_from_slice(&entry_dir);
-                ftp_send_cmd(sys, ctrl_fd, spec, &ccmd)?;
+                ftp_send_cmd(sys_cell, ctrl, spec, &ccmd)?;
                 let (ccode, _) = ftp_read_reply_logged(
-                    sys,
-                    ctrl_fd,
+                    sys_cell,
+                    ctrl,
                     spec,
                     &mut ctrl_buf,
                     Some(&mut ftp_hdrs),
@@ -7650,10 +7941,10 @@ fn ftp_transfer<'a, 's>(
                 if !starts_at_root && (cur_dir != entry_dir || has_cwdd) {
                     let mut ccmd = b"CWD ".to_vec();
                     ccmd.extend_from_slice(&entry_dir);
-                    ftp_send_cmd(sys, ctrl_fd, spec, &ccmd)?;
+                    ftp_send_cmd(sys_cell, ctrl, spec, &ccmd)?;
                     let (ccode, _) = ftp_read_reply_logged(
-                        sys,
-                        ctrl_fd,
+                        sys_cell,
+                        ctrl,
                         spec,
                         &mut ctrl_buf,
                         Some(&mut ftp_hdrs),
@@ -7674,10 +7965,10 @@ fn ftp_transfer<'a, 's>(
                         }
                         let mut cwd = b"CWD ".to_vec();
                         cwd.extend_from_slice(&joined);
-                        ftp_send_cmd(sys, ctrl_fd, spec, &cwd)?;
+                        ftp_send_cmd(sys_cell, ctrl, spec, &cwd)?;
                         let (mut ccode, _) = ftp_read_reply_logged(
-                            sys,
-                            ctrl_fd,
+                            sys_cell,
+                            ctrl,
                             spec,
                             &mut ctrl_buf,
                             Some(&mut ftp_hdrs),
@@ -7685,18 +7976,18 @@ fn ftp_transfer<'a, 's>(
                         if !(200..300).contains(&ccode) && spec.ftp_create_dirs {
                             let mut mcmd = b"MKD ".to_vec();
                             mcmd.extend_from_slice(&joined);
-                            let _ = ftp_send_cmd(sys, ctrl_fd, spec, &mcmd);
+                            let _ = ftp_send_cmd(sys_cell, ctrl, spec, &mcmd);
                             let _ = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
                             );
-                            ftp_send_cmd(sys, ctrl_fd, spec, &cwd)?;
+                            ftp_send_cmd(sys_cell, ctrl, spec, &cwd)?;
                             (ccode, _) = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
@@ -7712,10 +8003,10 @@ fn ftp_transfer<'a, 's>(
                     for d in &cwd_dirs {
                         let mut cwd = b"CWD ".to_vec();
                         cwd.extend_from_slice(d);
-                        ftp_send_cmd(sys, ctrl_fd, spec, &cwd)?;
+                        ftp_send_cmd(sys_cell, ctrl, spec, &cwd)?;
                         let (mut ccode, _) = ftp_read_reply_logged(
-                            sys,
-                            ctrl_fd,
+                            sys_cell,
+                            ctrl,
                             spec,
                             &mut ctrl_buf,
                             Some(&mut ftp_hdrs),
@@ -7723,18 +8014,18 @@ fn ftp_transfer<'a, 's>(
                         if !(200..300).contains(&ccode) && spec.ftp_create_dirs {
                             let mut mcmd = b"MKD ".to_vec();
                             mcmd.extend_from_slice(d);
-                            let _ = ftp_send_cmd(sys, ctrl_fd, spec, &mcmd);
+                            let _ = ftp_send_cmd(sys_cell, ctrl, spec, &mcmd);
                             let _ = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
                             );
-                            ftp_send_cmd(sys, ctrl_fd, spec, &cwd)?;
+                            ftp_send_cmd(sys_cell, ctrl, spec, &cwd)?;
                             (ccode, _) = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
@@ -7759,9 +8050,9 @@ fn ftp_transfer<'a, 's>(
         if need_mdtm && !spec.head {
             let mut mcmd = b"MDTM ".to_vec();
             mcmd.extend_from_slice(&target_arg);
-            ftp_send_cmd(sys, ctrl_fd, spec, &mcmd)?;
+            ftp_send_cmd(sys_cell, ctrl, spec, &mcmd)?;
             if let Ok((213, mmsg)) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
             {
                 if let Some(ts) = mmsg
                     .splitn(2, |&b| b == b' ')
@@ -7792,8 +8083,8 @@ fn ftp_transfer<'a, 's>(
                 } else {
                     let mut mcmd = b"MDTM ".to_vec();
                     mcmd.extend_from_slice(&target_arg);
-                    ftp_send_cmd(sys, ctrl_fd, spec, &mcmd)?;
-                    if let Ok((213, mmsg)) = ftp_read_reply(sys, ctrl_fd, spec, &mut ctrl_buf) {
+                    ftp_send_cmd(sys_cell, ctrl, spec, &mcmd)?;
+                    if let Ok((213, mmsg)) = ftp_read_reply(sys_cell, ctrl, spec, &mut ctrl_buf) {
                         if let Some(ts) = mmsg
                             .splitn(2, |&b| b == b' ')
                             .nth(1)
@@ -7805,16 +8096,16 @@ fn ftp_transfer<'a, 's>(
                         }
                     }
                 }
-                ftp_send_cmd(sys, ctrl_fd, spec, type_cmd)?;
-                let (tcode, _) = ftp_read_reply(sys, ctrl_fd, spec, &mut ctrl_buf)?;
+                ftp_send_cmd(sys_cell, ctrl, spec, type_cmd)?;
+                let (tcode, _) = ftp_read_reply(sys_cell, ctrl, spec, &mut ctrl_buf)?;
                 if !(200..300).contains(&tcode) {
                     keep_ctrl_open = false;
                     return Err(CURLE_FTP_COULDNT_SET_TYPE);
                 }
                 let mut scmd = b"SIZE ".to_vec();
                 scmd.extend_from_slice(&target_arg);
-                ftp_send_cmd(sys, ctrl_fd, spec, &scmd)?;
-                let (scode, smsg) = ftp_read_reply(sys, ctrl_fd, spec, &mut ctrl_buf)?;
+                ftp_send_cmd(sys_cell, ctrl, spec, &scmd)?;
+                let (scode, smsg) = ftp_read_reply(sys_cell, ctrl, spec, &mut ctrl_buf)?;
                 if scode == 213 {
                     let sz_txt = smsg.splitn(2, |&b| b == b' ').nth(1).unwrap_or(b"0");
                     hdr.extend_from_slice(b"Content-Length: ");
@@ -7822,12 +8113,12 @@ fn ftp_transfer<'a, 's>(
                     hdr.extend_from_slice(b"\r\n");
                 }
                 hdr.extend_from_slice(b"Accept-ranges: bytes\r\n");
-                let _ = ftp_send_cmd(sys, ctrl_fd, spec, b"REST 0");
-                let _ = ftp_read_reply(sys, ctrl_fd, spec, &mut ctrl_buf);
+                let _ = ftp_send_cmd(sys_cell, ctrl, spec, b"REST 0");
+                let _ = ftp_read_reply(sys_cell, ctrl, spec, &mut ctrl_buf);
             }
             ftp_run_quotes(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 None,
@@ -7837,7 +8128,8 @@ fn ftp_transfer<'a, 's>(
         }
 
         if let Some(up_path) = &spec.upload_file {
-            let mut full_payload = read_input_or_stdin(up_path, sys).map_err(|_| CURLE_READ_ERROR)?;
+            let mut full_payload =
+                read_input_or_stdin(up_path, *sys_cell.borrow_mut()).map_err(|_| CURLE_READ_ERROR)?;
             if spec.crlf || is_ascii {
                 full_payload = convert_lf_to_crlf(&full_payload);
             }
@@ -7851,8 +8143,8 @@ fn ftp_transfer<'a, 's>(
             ]
             .concat();
             let dchan = ftp_open_data_conn(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 ctrl_ip,
                 &conn_host,
                 url,
@@ -7866,16 +8158,15 @@ fn ftp_transfer<'a, 's>(
                 res,
             )?;
             if fresh_login || last_type != Some(desired_type) {
-                ftp_send_cmd(sys, ctrl_fd, spec, type_cmd)?;
+                ftp_send_cmd(sys_cell, ctrl, spec, type_cmd)?;
                 let (tcode, _) = ftp_read_reply_logged(
-                    sys,
-                    ctrl_fd,
+                    sys_cell,
+                    ctrl,
                     spec,
                     &mut ctrl_buf,
                     Some(&mut ftp_hdrs),
                 )?;
                 if !(200..300).contains(&tcode) {
-                    let _ = sys.close_fd(dchan.fd);
                     keep_ctrl_open = false;
                     return Err(CURLE_FTP_COULDNT_SET_TYPE);
                 }
@@ -7886,8 +8177,8 @@ fn ftp_transfer<'a, 's>(
             } else if spec.continue_auto {
                 let mut scmd = b"SIZE ".to_vec();
                 scmd.extend_from_slice(&target_arg);
-                let _ = ftp_send_cmd(sys, ctrl_fd, spec, &scmd);
-                match ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs)) {
+                let _ = ftp_send_cmd(sys_cell, ctrl, spec, &scmd);
+                match ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs)) {
                     Ok((213, smsg)) => smsg
                         .splitn(2, |&b| b == b' ')
                         .nth(1)
@@ -7900,7 +8191,6 @@ fn ftp_transfer<'a, 's>(
             };
             let payload = if resume_off > 0 {
                 if resume_off > full_payload.len() {
-                    let _ = sys.close_fd(dchan.fd);
                     keep_ctrl_open = false;
                     return Err(CURLE_READ_ERROR);
                 }
@@ -7915,10 +8205,10 @@ fn ftp_transfer<'a, 's>(
                     if !dir.is_empty() {
                         let mut mcmd = b"MKD ".to_vec();
                         mcmd.extend_from_slice(dir);
-                        let _ = ftp_send_cmd(sys, ctrl_fd, spec, &mcmd);
+                        let _ = ftp_send_cmd(sys_cell, ctrl, spec, &mcmd);
                         let _ = ftp_read_reply_logged(
-                            sys,
-                            ctrl_fd,
+                            sys_cell,
+                            ctrl,
                             spec,
                             &mut ctrl_buf,
                             Some(&mut ftp_hdrs),
@@ -7928,10 +8218,10 @@ fn ftp_transfer<'a, 's>(
                 }
             }
             if resume_off > 0 && payload.is_empty() {
-                let _ = sys.close_fd(dchan.fd);
+                drop(dchan);
                 ftp_run_quotes(
-                    sys,
-                    ctrl_fd,
+                    sys_cell,
+                    ctrl,
                     spec,
                     &mut ctrl_buf,
                     Some(&mut ftp_hdrs),
@@ -7941,8 +8231,8 @@ fn ftp_transfer<'a, 's>(
                 return Ok((connect_headers_dump.clone(), Vec::new()));
             }
             ftp_run_quotes(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
@@ -7954,25 +8244,15 @@ fn ftp_transfer<'a, 's>(
                 b"STOR ".to_vec()
             };
             cmd.extend_from_slice(&target_arg);
-            if let Err(e) = ftp_send_cmd(sys, ctrl_fd, spec, &cmd) {
-                let _ = sys.close_fd(dchan.fd);
-                return Err(e);
-            }
-            let (code1, _) = match ftp_read_reply_logged(
-                sys,
-                ctrl_fd,
+            ftp_send_cmd(sys_cell, ctrl, spec, &cmd)?;
+            let (code1, _) = ftp_read_reply_logged(
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
-            ) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = sys.close_fd(dchan.fd);
-                    return Err(e);
-                }
-            };
+            )?;
             if code1 != 150 && code1 != 125 {
-                let _ = sys.close_fd(dchan.fd);
                 if (400..500).contains(&code1) {
                     res.ftp_transient = true;
                 }
@@ -7982,23 +8262,25 @@ fn ftp_transfer<'a, 's>(
                     CURLE_UPLOAD_FAILED
                 });
             }
-            let data_fd = ftp_accept_data_chan(
-                sys,
+            let mut data_t = ftp_accept_data_chan(
+                sys_cell,
                 dchan,
-                ctrl_fd,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
                 io_timeout,
                 transfer_start_us,
+                data_tls,
+                &url.host,
             )?;
-            let write_res = sys.write_fd(data_fd, payload);
-            let _ = sys.net_shutdown(data_fd, SHUT_RDWR);
-            let _ = sys.close_fd(data_fd);
+            let write_res = data_t.write_all(payload);
+            data_t.close_cleanly();
+            drop(data_t);
             write_res.map_err(|_| CURLE_SEND_ERROR)?;
             res.size_upload = payload.len();
             let (code2, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if code2 != 226 && code2 != 250 {
                 if (400..500).contains(&code2) {
                     res.ftp_transient = true;
@@ -8010,8 +8292,8 @@ fn ftp_transfer<'a, 's>(
                 });
             }
             ftp_run_quotes(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
@@ -8041,8 +8323,8 @@ fn ftp_transfer<'a, 's>(
                 lcmd.extend_from_slice(list_base);
             }
             let dchan = ftp_open_data_conn(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 ctrl_ip,
                 &conn_host,
                 url,
@@ -8056,52 +8338,41 @@ fn ftp_transfer<'a, 's>(
                 res,
             )?;
             if fresh_login || last_type != Some(b'A') {
-                ftp_send_cmd(sys, ctrl_fd, spec, b"TYPE A")?;
+                ftp_send_cmd(sys_cell, ctrl, spec, b"TYPE A")?;
                 let (tcode, _) = ftp_read_reply_logged(
-                    sys,
-                    ctrl_fd,
+                    sys_cell,
+                    ctrl,
                     spec,
                     &mut ctrl_buf,
                     Some(&mut ftp_hdrs),
                 )?;
                 if !(200..300).contains(&tcode) {
-                    let _ = sys.close_fd(dchan.fd);
                     keep_ctrl_open = false;
                     return Err(CURLE_FTP_COULDNT_SET_TYPE);
                 }
                 last_type = Some(b'A');
             }
             ftp_run_quotes(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
                 FtpQuotePhase::PreData,
             )?;
-            if let Err(e) = ftp_send_cmd(sys, ctrl_fd, spec, &lcmd) {
-                let _ = sys.close_fd(dchan.fd);
-                return Err(e);
-            }
-            let (code1, _) = match ftp_read_reply_logged(
-                sys,
-                ctrl_fd,
+            ftp_send_cmd(sys_cell, ctrl, spec, &lcmd)?;
+            let (code1, _) = ftp_read_reply_logged(
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
-            ) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = sys.close_fd(dchan.fd);
-                    return Err(e);
-                }
-            };
+            )?;
             if code1 != 150 && code1 != 125 {
-                let _ = sys.close_fd(dchan.fd);
                 if spec.list_only && code1 == 450 {
                     ftp_run_quotes(
-                        sys,
-                        ctrl_fd,
+                        sys_cell,
+                        ctrl,
                         spec,
                         &mut ctrl_buf,
                         Some(&mut ftp_hdrs),
@@ -8119,38 +8390,39 @@ fn ftp_transfer<'a, 's>(
                     CURLE_FTP_COULDNT_RETR_FILE
                 });
             }
-            let data_fd = ftp_accept_data_chan(
-                sys,
+            let mut data_t = ftp_accept_data_chan(
+                sys_cell,
                 dchan,
-                ctrl_fd,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
                 io_timeout,
                 transfer_start_us,
+                data_tls,
+                &url.host,
             )?;
             let mut out = Vec::new();
             let mut buf = [0u8; 8192];
             loop {
-                if let Some(rem) = remaining_ms(sys, transfer_start_us, spec.max_time_ms) {
+                if let Some(rem) = remaining_ms(*sys_cell.borrow(), transfer_start_us, spec.max_time_ms) {
                     if rem == 0 {
-                        let _ = sys.close_fd(data_fd);
                         return Err(CURLE_OPERATION_TIMEDOUT);
                     }
-                    let _ = sys.net_set_timeout_ms(data_fd, rem, rem);
-                }
-                match sys.read_fd(data_fd, &mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => out.extend_from_slice(&buf[..n]),
-                    Err(e) => {
-                        let _ = sys.close_fd(data_fd);
-                        return Err(map_sock_err(e));
+                    if let Some(dfd) = data_t.raw_fd() {
+                        let _ = sys_cell.borrow_mut().net_set_timeout_ms(dfd, rem, rem);
                     }
                 }
+                match data_t.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                    Err(e) => return Err(map_sock_err(e)),
+                }
             }
-            let _ = sys.close_fd(data_fd);
+            data_t.close_cleanly();
+            drop(data_t);
             let (code2, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if code2 != 226 && code2 != 250 {
                 if (400..500).contains(&code2) {
                     res.ftp_transient = true;
@@ -8158,8 +8430,8 @@ fn ftp_transfer<'a, 's>(
                 return Err(CURLE_FTP_COULDNT_RETR_FILE);
             }
             ftp_run_quotes(
-                sys,
-                ctrl_fd,
+                sys_cell,
+                ctrl,
                 spec,
                 &mut ctrl_buf,
                 Some(&mut ftp_hdrs),
@@ -8174,8 +8446,8 @@ fn ftp_transfer<'a, 's>(
         // File download (EPSV/PASV/PORT, TYPE I/A, optional SIZE/REST, RETR)
         let retr_pret = [b"RETR ".as_slice(), &target_arg].concat();
         let dchan = ftp_open_data_conn(
-            sys,
-            ctrl_fd,
+            sys_cell,
+            ctrl,
             ctrl_ip,
             &conn_host,
             url,
@@ -8193,7 +8465,6 @@ fn ftp_transfer<'a, 's>(
             match parse_ftp_curl_range(rr) {
                 Ok(r) => Some(r),
                 Err(_) => {
-                    let _ = sys.close_fd(dchan.fd);
                     res.dump_only_headers = core::mem::take(&mut ftp_hdrs);
                     return Ok((connect_headers_dump.clone(), Vec::new()));
                 }
@@ -8203,11 +8474,10 @@ fn ftp_transfer<'a, 's>(
         };
 
         if fresh_login || last_type != Some(desired_type) {
-            ftp_send_cmd(sys, ctrl_fd, spec, type_cmd)?;
+            ftp_send_cmd(sys_cell, ctrl, spec, type_cmd)?;
             let (tcode, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if !(200..300).contains(&tcode) {
-                let _ = sys.close_fd(dchan.fd);
                 keep_ctrl_open = false;
                 return Err(CURLE_FTP_COULDNT_SET_TYPE);
             }
@@ -8215,8 +8485,8 @@ fn ftp_transfer<'a, 's>(
         }
 
         ftp_run_quotes(
-            sys,
-            ctrl_fd,
+            sys_cell,
+            ctrl,
             spec,
             &mut ctrl_buf,
             Some(&mut ftp_hdrs),
@@ -8233,15 +8503,14 @@ fn ftp_transfer<'a, 's>(
         if need_size {
             let mut scmd = b"SIZE ".to_vec();
             scmd.extend_from_slice(&target_arg);
-            let _ = ftp_send_cmd(sys, ctrl_fd, spec, &scmd);
+            let _ = ftp_send_cmd(sys_cell, ctrl, spec, &scmd);
             if let Ok((213, smsg)) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))
             {
                 if let Some(sz) = smsg.splitn(2, |&b| b == b' ').nth(1).and_then(parse_u64_ascii) {
                     remote_size = Some(sz);
                     if let Some(max_f) = spec.max_filesize {
                         if sz > max_f {
-                            let _ = sys.close_fd(dchan.fd);
                             return Err(CURLE_FILESIZE_EXCEEDED);
                         }
                     }
@@ -8260,39 +8529,24 @@ fn ftp_transfer<'a, 's>(
         if let Some(off) = rest_offset {
             if let Some(sz) = remote_size {
                 if off > sz {
-                    let _ = sys.close_fd(dchan.fd);
                     return Err(CURLE_BAD_DOWNLOAD_RESUME);
                 }
                 if off == sz {
-                    let _ = sys.close_fd(dchan.fd);
                     res.dump_only_headers = core::mem::take(&mut ftp_hdrs);
                     return Ok((connect_headers_dump.clone(), Vec::new()));
                 }
             }
             let rcmd = format!("REST {off}").into_bytes();
-            if let Err(e) = ftp_send_cmd(sys, ctrl_fd, spec, &rcmd) {
-                let _ = sys.close_fd(dchan.fd);
-                return Err(e);
-            }
-            let _ = ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs));
+            ftp_send_cmd(sys_cell, ctrl, spec, &rcmd)?;
+            let _ = ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs));
         }
 
         let mut rcmd = b"RETR ".to_vec();
         rcmd.extend_from_slice(&target_arg);
-        if let Err(e) = ftp_send_cmd(sys, ctrl_fd, spec, &rcmd) {
-            let _ = sys.close_fd(dchan.fd);
-            return Err(e);
-        }
+        ftp_send_cmd(sys_cell, ctrl, spec, &rcmd)?;
         let (code1, _) =
-            match ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs)) {
-                Ok(r) => r,
-                Err(e) => {
-                    let _ = sys.close_fd(dchan.fd);
-                    return Err(e);
-                }
-            };
+            ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
         if code1 != 150 && code1 != 125 {
-            let _ = sys.close_fd(dchan.fd);
             if (400..500).contains(&code1) {
                 res.ftp_transient = true;
             }
@@ -8316,53 +8570,56 @@ fn ftp_transfer<'a, 's>(
             }
             _ => None,
         };
-        let data_fd = ftp_accept_data_chan(
-            sys,
+        let mut data_t = ftp_accept_data_chan(
+            sys_cell,
             dchan,
-            ctrl_fd,
+            ctrl,
             spec,
             &mut ctrl_buf,
             Some(&mut ftp_hdrs),
             io_timeout,
             transfer_start_us,
+            data_tls,
+            &url.host,
         )?;
         let mut out = Vec::new();
         let mut buf = [0u8; 8192];
         let mut aborted_early = false;
         loop {
-            if let Some(rem) = remaining_ms(sys, transfer_start_us, spec.max_time_ms) {
+            if let Some(rem) = remaining_ms(*sys_cell.borrow(), transfer_start_us, spec.max_time_ms) {
                 if rem == 0 {
-                    let _ = sys.close_fd(data_fd);
                     return Err(CURLE_OPERATION_TIMEDOUT);
                 }
-                let _ = sys.net_set_timeout_ms(data_fd, rem, rem);
+                if let Some(dfd) = data_t.raw_fd() {
+                    let _ = sys_cell.borrow_mut().net_set_timeout_ms(dfd, rem, rem);
+                }
             }
-            match sys.read_fd(data_fd, &mut buf) {
+            match data_t.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => {
                     out.extend_from_slice(&buf[..n]);
                     if let Some(max_f) = spec.max_filesize {
                         if out.len() as u64 > max_f {
-                            let _ = sys.close_fd(data_fd);
                             return Err(CURLE_FILESIZE_EXCEEDED);
                         }
                     }
                     if let Some(lim) = range_limit {
                         if out.len() >= lim {
                             out.truncate(lim);
-                            let _ = ftp_send_cmd(sys, ctrl_fd, spec, b"ABOR");
-                            let _ = sys.close_fd(data_fd);
+                            let _ = ftp_send_cmd(sys_cell, ctrl, spec, b"ABOR");
+                            data_t.close_cleanly();
+                            data_t = Transport::Closed;
                             if let Ok((acode, _)) = ftp_read_reply_logged(
-                                sys,
-                                ctrl_fd,
+                                sys_cell,
+                                ctrl,
                                 spec,
                                 &mut ctrl_buf,
                                 Some(&mut ftp_hdrs),
                             ) {
                                 if acode == 426 {
                                     let _ = ftp_read_reply_logged(
-                                        sys,
-                                        ctrl_fd,
+                                        sys_cell,
+                                        ctrl,
                                         spec,
                                         &mut ctrl_buf,
                                         Some(&mut ftp_hdrs),
@@ -8375,16 +8632,14 @@ fn ftp_transfer<'a, 's>(
                         }
                     }
                 }
-                Err(e) => {
-                    let _ = sys.close_fd(data_fd);
-                    return Err(map_sock_err(e));
-                }
+                Err(e) => return Err(map_sock_err(e)),
             }
         }
         if !aborted_early {
-            let _ = sys.close_fd(data_fd);
+            data_t.close_cleanly();
+            drop(data_t);
             let (code2, _) =
-                ftp_read_reply_logged(sys, ctrl_fd, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
+                ftp_read_reply_logged(sys_cell, ctrl, spec, &mut ctrl_buf, Some(&mut ftp_hdrs))?;
             if code2 != 226 && code2 != 250 {
                 if (400..500).contains(&code2) {
                     res.ftp_transient = true;
@@ -8409,8 +8664,8 @@ fn ftp_transfer<'a, 's>(
         }
 
         ftp_run_quotes(
-            sys,
-            ctrl_fd,
+            sys_cell,
+            ctrl,
             spec,
             &mut ctrl_buf,
             Some(&mut ftp_hdrs),
@@ -8456,6 +8711,7 @@ fn ftp_transfer<'a, 's>(
                 epsv_supported,
                 eprt_supported,
                 has_cwdd,
+                data_tls,
             });
             if keep_ctrl_open {
                 store_conn(conn_pool, ac);
@@ -8481,8 +8737,30 @@ fn proto_transfer<'a, 's>(
 
     let is_imap = matches!(url.scheme.as_slice(), b"imap" | b"imaps");
     let is_tls = matches!(url.scheme.as_slice(), b"imaps" | b"pop3s" | b"smtps" | b"wss");
+    let cred = resolve_user_creds(*sys_cell.borrow(), spec, url)?;
+    let imap_auth_identity = if is_imap {
+        let mut id = Vec::new();
+        if let Some(ref c) = cred {
+            id.extend_from_slice(c);
+        }
+        id.push(0);
+        if let Some(ref ob) = spec.oauth2_bearer {
+            id.extend_from_slice(ob);
+        }
+        id.push(0);
+        if let Some(ref az) = spec.sasl_authzid {
+            id.extend_from_slice(az);
+        }
+        id.push(0);
+        if let Some(lo) = effective_login_opts {
+            id.extend_from_slice(lo);
+        }
+        Some(id)
+    } else {
+        None
+    };
     let desired_key = if is_imap && !spec.no_keepalive {
-        desired_conn_key(*sys_cell.borrow(), spec, url)
+        desired_conn_key_with_auth(*sys_cell.borrow(), spec, url, imap_auth_identity.clone())
     } else {
         None
     };
@@ -8494,13 +8772,14 @@ fn proto_transfer<'a, 's>(
         None
     };
 
-    let (conn_key, mut transport, peer_ip, peer_port, mut imap_sess_opt) =
+    let (mut conn_key, mut transport, peer_ip, peer_port, mut imap_sess_opt) =
         if let Some(ac) = matched_imap {
             (ac.key, ac.transport, ac.peer_ip, ac.peer_port, ac.imap_state)
         } else {
             let mut dummy_hdrs = Vec::new();
-            let (k, t, ip, port, _, _, _) =
+            let (mut k, t, ip, port, _, _, _) =
                 connect_raw_transport(sys_cell, spec, url, is_tls, res, &mut dummy_hdrs)?;
+            k.auth_identity = imap_auth_identity.clone();
             let sess_init = if is_imap {
                 Some(ImapSession {
                     tag_prefix: b'A' + (res.num_connects.saturating_sub(1).min(25) as u8),
@@ -8511,12 +8790,12 @@ fn proto_transfer<'a, 's>(
             };
             (k, t, ip, port, sess_init)
         };
+    let _ = &mut conn_key;
     res.remote_ip = peer_ip.clone();
     res.remote_port = peer_port;
     res.scheme = url.scheme.clone();
     res.url_effective = url.effective_url();
 
-    let cred = resolve_user_creds(*sys_cell.borrow(), spec, url)?;
     let user_pass_owned: Option<(Vec<u8>, Vec<u8>)> = cred.map(|c| {
         if let Some(pos) = c.iter().position(|&b| b == b':') {
             (c[..pos].to_vec(), c[pos + 1..].to_vec())
@@ -10784,6 +11063,8 @@ fn apply_option(
         }
         b"--insecure" => cur.insecure = true,
         b"--no-insecure" => cur.insecure = false,
+        b"--proxy-insecure" => cur.proxy_insecure = true,
+        b"--no-proxy-insecure" => cur.proxy_insecure = false,
         b"--no-alpn" => cur.no_alpn = true,
         b"--list-only" => cur.list_only = true,
         b"--use-ascii" => cur.use_ascii = true,
@@ -11147,6 +11428,8 @@ fn apply_option(
         b"--ftp-port" => cur.ftp_port = val.map(|v| v.to_vec()),
         b"--cacert" => cur.cacert = val.map(|v| v.to_vec()),
         b"--capath" => cur.capath = val.map(|v| v.to_vec()),
+        b"--proxy-cacert" => cur.proxy_cacert = val.map(|v| v.to_vec()),
+        b"--proxy-capath" => cur.proxy_capath = val.map(|v| v.to_vec()),
         b"--ftp-account" => cur.ftp_account = val.map(|v| v.to_vec()),
         b"--ftp-alternative-to-user" => cur.ftp_alt_to_user = val.map(|v| v.to_vec()),
         b"--ftp-method" => cur.ftp_method = val.map(|v| v.to_vec()),
@@ -14291,5 +14574,188 @@ mod tests {
         assert!(cs.contains("curl_mime_init(curl)"));
         assert!(cs.contains("curl_mime_subparts(part1, mime2)"));
         assert!(cs.contains("(long)(CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_3)"));
+    }
+
+    #[test]
+    fn test_wave_d_conn_key_isolation_and_starttls_fail_closed() {
+        let sys = MockSys::default();
+        let url = parse_url(b"https://example.com/a", None, false, false).unwrap();
+
+        // C10: --insecure and verified specs MUST produce distinct ConnKeys
+        let mut s_ver = TransferSpec::default();
+        let mut s_ins = TransferSpec::default();
+        s_ins.insecure = true;
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &url),
+            desired_conn_key(&sys, &s_ins, &url)
+        );
+
+        // C10: different cacert / proxy / interface / resolve / auth_identity MUST not collide
+        let mut s_ca = TransferSpec::default();
+        s_ca.cacert = Some(b"/ca1.pem".to_vec());
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &url),
+            desired_conn_key(&sys, &s_ca, &url)
+        );
+        let mut s_px = TransferSpec::default();
+        s_px.proxy = Some(b"https://proxy.local:8443".to_vec());
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &url),
+            desired_conn_key(&sys, &s_px, &url)
+        );
+        let mut s_if = TransferSpec::default();
+        s_if.interface_spec = Some(b"eth0".to_vec());
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &url),
+            desired_conn_key(&sys, &s_if, &url)
+        );
+        let mut s_res = TransferSpec::default();
+        s_res.resolve_entries.push(b"example.com:443:127.0.0.1".to_vec());
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &url),
+            desired_conn_key(&sys, &s_res, &url)
+        );
+        let imap_url = parse_url(b"imap://mail.local/INBOX", None, false, false).unwrap();
+        assert_ne!(
+            desired_conn_key_with_auth(&sys, &s_ver, &imap_url, Some(b"alice:pw1".to_vec())),
+            desired_conn_key_with_auth(&sys, &s_ver, &imap_url, Some(b"bob:pw2".to_vec()))
+        );
+        s_ver.ssl_reqd = true;
+        let s_plain = TransferSpec::default();
+        assert_ne!(
+            desired_conn_key(&sys, &s_ver, &imap_url),
+            desired_conn_key(&sys, &s_plain, &imap_url)
+        );
+
+        // C09: https:// proxy attempts real TLS handshake (fails on plain HTTP server)
+        fn plain_proxy_srv(tx: &[u8], handled: usize, rx: &mut Vec<u8>) {
+            if !tx.is_empty() && handled == 0 {
+                // Must start with TLS ClientHello (0x16), NOT plaintext "GET "/"CONNECT "
+                assert_eq!(tx[0], 0x16, "https:// proxy must speak TLS, got plaintext");
+                rx.extend_from_slice(b"HTTP/1.1 400 Bad Request\r\n\r\n");
+            }
+        }
+        let mut sys2 = NetMockSys::new();
+        sys2.tcp_servers.insert(8443, plain_proxy_srv);
+        let rc_px = run_curl(
+            &mut sys2,
+            &[
+                b"curl",
+                b"-s",
+                b"--proxy-insecure",
+                b"-x",
+                b"https://127.0.0.1:8443",
+                b"http://example.com/",
+            ],
+        );
+        assert_eq!(rc_px, CURLE_SSL_CONNECT_ERROR);
+
+        // C11: POP3 STLS, SMTP STARTTLS, IMAP STARTTLS fail closed if TLS upgrade fails
+        struct PlainMockIo {
+            rx: Vec<u8>,
+            pos: usize,
+            tx: Vec<u8>,
+        }
+        impl ProtoIo for PlainMockIo {
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                let rem = self.rx.len() - self.pos;
+                if rem == 0 {
+                    return Ok(0);
+                }
+                let n = rem.min(buf.len());
+                buf[..n].copy_from_slice(&self.rx[self.pos..self.pos + n]);
+                self.pos += n;
+                Ok(n)
+            }
+            fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
+                self.tx.extend_from_slice(buf);
+                Ok(())
+            }
+            fn log_verbose(&mut self, _msg: &[u8]) {}
+        }
+
+        let mut pop_io = PlainMockIo {
+            rx: b"+OK ready\r\n+OK\r\nSTLS\r\n.\r\n+OK begin TLS\r\n".to_vec(),
+            pos: 0,
+            tx: Vec::new(),
+        };
+        let pop_res = run_pop3(
+            &mut pop_io,
+            b"/1",
+            b"mail.local",
+            110,
+            false,
+            false,
+            true,
+            Some((b"alice", b"secret")),
+            None,
+            false,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(pop_res, Err(CURLE_USE_SSL_FAILED));
+        assert!(
+            !pop_io.tx.windows(6).any(|w| w == b"secret"),
+            "POP3 must never leak password after failed STLS upgrade"
+        );
+
+        let mut smtp_io = PlainMockIo {
+            rx: b"220 ready\r\n250-mail.local\r\n250 STARTTLS\r\n220 Go ahead\r\n".to_vec(),
+            pos: 0,
+            tx: Vec::new(),
+        };
+        let smtp_res = run_smtp(
+            &mut smtp_io,
+            b"/",
+            b"mail.local",
+            25,
+            false,
+            false,
+            true,
+            Some((b"alice", b"secret")),
+            Some(b"a@b"),
+            &[b"c@d".to_vec()],
+            false,
+            Some(b"body"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(smtp_res, Err(CURLE_USE_SSL_FAILED));
+        assert!(!smtp_io.tx.windows(6).any(|w| w == b"secret"));
+
+        let mut imap_io = PlainMockIo {
+            rx: b"* OK ready\r\nA001 OK CAPABILITY STARTTLS\r\nA002 OK begin TLS\r\n".to_vec(),
+            pos: 0,
+            tx: Vec::new(),
+        };
+        let mut imap_sess = ImapSession::default();
+        let imap_res = run_imap_session(
+            &mut imap_io,
+            b"/INBOX",
+            None,
+            b"mail.local",
+            143,
+            false,
+            false,
+            true,
+            Some((b"alice", b"secret")),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+            &mut imap_sess,
+            false,
+        );
+        assert_eq!(imap_res, Err(CURLE_USE_SSL_FAILED));
+        assert!(!imap_io.tx.windows(6).any(|w| w == b"secret"));
     }
 }

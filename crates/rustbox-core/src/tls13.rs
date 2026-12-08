@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::base64::Base64Decoder;
-use crate::digest::{sha1, sha256, sha384, sha512};
+use crate::digest::{sha256, sha384, sha512};
 use crate::dns::{parse_ipv4, parse_ipv6};
 
 // ---------------------------------------------------------------------------
@@ -1014,7 +1014,6 @@ impl BigUint {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum HashAlg {
-    Sha1,
     Sha256,
     Sha384,
     Sha512,
@@ -1023,7 +1022,6 @@ enum HashAlg {
 impl HashAlg {
     fn digest_len(self) -> usize {
         match self {
-            HashAlg::Sha1 => 20,
             HashAlg::Sha256 => 32,
             HashAlg::Sha384 => 48,
             HashAlg::Sha512 => 64,
@@ -1032,7 +1030,6 @@ impl HashAlg {
 
     fn hash(self, data: &[u8]) -> Vec<u8> {
         match self {
-            HashAlg::Sha1 => sha1(data).to_vec(),
             HashAlg::Sha256 => sha256(data).to_vec(),
             HashAlg::Sha384 => sha384(data).to_vec(),
             HashAlg::Sha512 => sha512(data).to_vec(),
@@ -1041,10 +1038,6 @@ impl HashAlg {
 
     fn digest_info_prefix(self) -> &'static [u8] {
         match self {
-            HashAlg::Sha1 => &[
-                0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04,
-                0x14,
-            ],
             HashAlg::Sha256 => &[
                 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
                 0x01, 0x05, 0x00, 0x04, 0x20,
@@ -1061,14 +1054,34 @@ impl HashAlg {
     }
 }
 
+const MIN_RSA_MOD_BITS: usize = 2048;
+const MAX_RSA_MOD_BITS: usize = 8192;
+const MAX_RSA_EXP_BITS: usize = 32;
+
+fn validate_rsa_params(n_int: &BigUint, e_int: &BigUint) -> Result<usize, ()> {
+    let mod_bits = n_int.bit_len();
+    if !(MIN_RSA_MOD_BITS..=MAX_RSA_MOD_BITS).contains(&mod_bits) {
+        return Err(());
+    }
+    if n_int.bit(0) == 0 {
+        return Err(());
+    }
+    let exp_bits = e_int.bit_len();
+    if !(2..=MAX_RSA_EXP_BITS).contains(&exp_bits) || e_int.bit(0) == 0 {
+        return Err(());
+    }
+    Ok(mod_bits)
+}
+
 fn rsa_verify_pkcs1(n: &[u8], e: &[u8], alg: HashAlg, msg: &[u8], sig: &[u8]) -> Result<(), ()> {
     let n_int = BigUint::from_be_bytes(n);
     let e_int = BigUint::from_be_bytes(e);
+    let mod_bits = validate_rsa_params(&n_int, &e_int)?;
     let s_int = BigUint::from_be_bytes(sig);
-    if n_int.is_zero() || e_int.is_zero() || s_int.cmp_val(&n_int) != core::cmp::Ordering::Less {
+    if s_int.cmp_val(&n_int) != core::cmp::Ordering::Less {
         return Err(());
     }
-    let k = n_int.bit_len().div_ceil(8);
+    let k = mod_bits.div_ceil(8);
     if sig.len() != k || k < 11 {
         return Err(());
     }
@@ -1121,12 +1134,9 @@ fn rsa_verify_pss(
 ) -> Result<(), ()> {
     let n_int = BigUint::from_be_bytes(n);
     let e_int = BigUint::from_be_bytes(e);
+    let mod_bits = validate_rsa_params(&n_int, &e_int)?;
     let s_int = BigUint::from_be_bytes(sig);
-    if n_int.is_zero() || e_int.is_zero() || s_int.cmp_val(&n_int) != core::cmp::Ordering::Less {
-        return Err(());
-    }
-    let mod_bits = n_int.bit_len();
-    if mod_bits < 2 {
+    if s_int.cmp_val(&n_int) != core::cmp::Ordering::Less {
         return Err(());
     }
     let k = mod_bits.div_ceil(8);
@@ -1470,6 +1480,7 @@ struct X509Cert {
     nc_excluded_ip4: Vec<([u8; 4], [u8; 4])>,
     nc_permitted_ip6: Vec<([u8; 16], [u8; 16])>,
     nc_excluded_ip6: Vec<([u8; 16], [u8; 16])>,
+    has_san_extension: bool,
     sans: Vec<SanEntry>,
     common_name: Option<Vec<u8>>,
     sig_alg: SigAlg,
@@ -1477,8 +1488,8 @@ struct X509Cert {
 }
 
 const OID_RSA_ENCRYPTION: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01];
+const OID_RSA_MGF1: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x08];
 const OID_RSA_PSS: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a];
-const OID_SHA1_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x05];
 const OID_SHA256_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b];
 const OID_SHA384_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c];
 const OID_SHA512_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d];
@@ -1507,31 +1518,72 @@ fn parse_hash_oid(oid: &[u8]) -> Option<HashAlg> {
     }
 }
 
+fn is_canonical_pos_der_int(val: &[u8]) -> bool {
+    if val.is_empty() || (val[0] & 0x80) != 0 {
+        return false;
+    }
+    if val.len() > 1 && val[0] == 0 && (val[1] & 0x80) == 0 {
+        return false;
+    }
+    true
+}
+
 fn parse_pss_params(params: &[u8]) -> Option<(HashAlg, usize)> {
     let (tag, body, rest) = read_der_tlv(params)?;
     if tag != 0x30 || !rest.is_empty() {
         return None;
     }
-    let mut hash_alg = HashAlg::Sha1;
-    let mut salt_len = None;
+    let mut hash_alg: Option<HashAlg> = None;
+    let mut mgf_hash: Option<HashAlg> = None;
+    let mut salt_len: Option<usize> = None;
+    let mut saw_trailer = false;
     let mut cur = body;
     while !cur.is_empty() {
         let (ftag, fval, next) = read_der_tlv(cur)?;
         cur = next;
         match ftag {
             0xa0 => {
-                let (atag, abody, _) = read_der_tlv(fval)?;
-                if atag != 0x30 {
+                if hash_alg.is_some() {
+                    return None;
+                }
+                let (atag, abody, arem) = read_der_tlv(fval)?;
+                if atag != 0x30 || !arem.is_empty() {
                     return None;
                 }
                 let (otag, oval, _) = read_der_tlv(abody)?;
-                if otag == 0x06 {
-                    hash_alg = parse_hash_oid(oval)?;
+                if otag != 0x06 {
+                    return None;
                 }
+                hash_alg = Some(parse_hash_oid(oval)?);
+            }
+            0xa1 => {
+                if mgf_hash.is_some() {
+                    return None;
+                }
+                let (mtag, mbody, mrem) = read_der_tlv(fval)?;
+                if mtag != 0x30 || !mrem.is_empty() {
+                    return None;
+                }
+                let (motag, moid, mparams) = read_der_tlv(mbody)?;
+                if motag != 0x06 || moid != OID_RSA_MGF1 {
+                    return None;
+                }
+                let (htag, hbody, hrem) = read_der_tlv(mparams)?;
+                if htag != 0x30 || !hrem.is_empty() {
+                    return None;
+                }
+                let (hotag, hoid, _) = read_der_tlv(hbody)?;
+                if hotag != 0x06 {
+                    return None;
+                }
+                mgf_hash = Some(parse_hash_oid(hoid)?);
             }
             0xa2 => {
-                let (itag, ival, _) = read_der_tlv(fval)?;
-                if itag != 0x02 || ival.is_empty() || ival.len() > 4 {
+                if salt_len.is_some() {
+                    return None;
+                }
+                let (itag, ival, irem) = read_der_tlv(fval)?;
+                if itag != 0x02 || !irem.is_empty() || !is_canonical_pos_der_int(ival) || ival.len() > 4 {
                     return None;
                 }
                 let mut sl = 0usize;
@@ -1540,10 +1592,28 @@ fn parse_pss_params(params: &[u8]) -> Option<(HashAlg, usize)> {
                 }
                 salt_len = Some(sl);
             }
-            _ => {}
+            0xa3 => {
+                if saw_trailer {
+                    return None;
+                }
+                saw_trailer = true;
+                let (ttag, tval, trem) = read_der_tlv(fval)?;
+                if ttag != 0x02 || !trem.is_empty() || tval != [1] {
+                    return None;
+                }
+            }
+            _ => return None,
         }
     }
-    Some((hash_alg, salt_len.unwrap_or(hash_alg.digest_len())))
+    let h = hash_alg?;
+    if mgf_hash != Some(h) {
+        return None;
+    }
+    let sl = salt_len.unwrap_or(h.digest_len());
+    if sl > 256 {
+        return None;
+    }
+    Some((h, sl))
 }
 
 fn parse_sig_alg(alg_seq: &[u8]) -> Option<SigAlg> {
@@ -1552,7 +1622,6 @@ fn parse_sig_alg(alg_seq: &[u8]) -> Option<SigAlg> {
         return None;
     }
     match oid {
-        OID_SHA1_RSA => Some(SigAlg::RsaPkcs1(HashAlg::Sha1)),
         OID_SHA256_RSA => Some(SigAlg::RsaPkcs1(HashAlg::Sha256)),
         OID_SHA384_RSA => Some(SigAlg::RsaPkcs1(HashAlg::Sha384)),
         OID_SHA512_RSA => Some(SigAlg::RsaPkcs1(HashAlg::Sha512)),
@@ -1640,7 +1709,17 @@ fn parse_spki(spki_body: &[u8]) -> Option<PubKey> {
         }
         let (n_tag, n_val, after_n) = read_der_tlv(seq_body)?;
         let (e_tag, e_val, after_e) = read_der_tlv(after_n)?;
-        if n_tag != 0x02 || e_tag != 0x02 || !after_e.is_empty() {
+        if n_tag != 0x02
+            || e_tag != 0x02
+            || !after_e.is_empty()
+            || !is_canonical_pos_der_int(n_val)
+            || !is_canonical_pos_der_int(e_val)
+        {
+            return None;
+        }
+        let n_int = BigUint::from_be_bytes(n_val);
+        let e_int = BigUint::from_be_bytes(e_val);
+        if validate_rsa_params(&n_int, &e_int).is_err() {
             return None;
         }
         Some(PubKey::Rsa {
@@ -1685,6 +1764,9 @@ fn extract_cn(name_seq: &[u8]) -> Option<Vec<u8>> {
 
 fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     let err = || TlsError::Certificate("invalid X.509 DER");
+    if der.len() > 65536 {
+        return Err(TlsError::Certificate("certificate exceeds maximum size"));
+    }
     let (cert_tag, cert_body, rest) = read_der_tlv(der).ok_or_else(err)?;
     if cert_tag != 0x30 || !rest.is_empty() {
         return Err(err());
@@ -1714,10 +1796,10 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
         return Err(err());
     }
     cur = next;
-    // signature AlgorithmIdentifier
-    let (tbs_sa_tag, _, next) = read_der_tlv(cur).ok_or_else(err)?;
-    if tbs_sa_tag != 0x30 {
-        return Err(err());
+    // signature AlgorithmIdentifier (RFC 5280 §4.1.1.2: must match outer signatureAlgorithm)
+    let (tbs_sa_tag, tbs_sa_body, next) = read_der_tlv(cur).ok_or_else(err)?;
+    if tbs_sa_tag != 0x30 || tbs_sa_body != sa_body {
+        return Err(TlsError::Certificate("tbs signatureAlgorithm mismatch"));
     }
     cur = next;
     // issuer
@@ -1772,7 +1854,9 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
     let mut nc_excluded_ip4 = Vec::new();
     let mut nc_permitted_ip6 = Vec::new();
     let mut nc_excluded_ip6 = Vec::new();
+    let mut has_san_extension = false;
     let mut sans = Vec::new();
+    let mut seen_ext_oids: Vec<&[u8]> = Vec::new();
     while !cur.is_empty() {
         let (tag, body, next) = read_der_tlv(cur).ok_or_else(err)?;
         cur = next;
@@ -1792,6 +1876,10 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
                 if oid_tag != 0x06 {
                     return Err(err());
                 }
+                if seen_ext_oids.iter().any(|&seen| seen == oid) {
+                    return Err(TlsError::Certificate("duplicate X.509 extension"));
+                }
+                seen_ext_oids.push(oid);
                 let mut critical = false;
                 if let Some((ctag, cval, after_crit)) = read_der_tlv(rest_ext) {
                     if ctag == 0x01 {
@@ -1825,7 +1913,7 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
                     is_ca = Some(bc_ca);
                     if !bc_cur.is_empty() {
                         let (pl_tag, pl_val, pl_rem) = read_der_tlv(bc_cur).ok_or_else(err)?;
-                        if pl_tag != 0x02 || !pl_rem.is_empty() || pl_val.is_empty() || (pl_val[0] & 0x80) != 0 {
+                        if pl_tag != 0x02 || !pl_rem.is_empty() || !is_canonical_pos_der_int(pl_val) {
                             return Err(err());
                         }
                         if pl_val.len() > 4 {
@@ -1838,6 +1926,7 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
                         path_len = Some(pl);
                     }
                 } else if oid == OID_EXT_SAN {
+                    has_san_extension = true;
                     let (stag, mut sbody, srem) = read_der_tlv(vbody).ok_or_else(err)?;
                     if stag != 0x30 || !srem.is_empty() {
                         return Err(err());
@@ -1867,7 +1956,10 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
                         return Err(err());
                     }
                     has_key_usage = true;
-                    let bits0 = kuval[1];
+                    let mut bits0 = kuval[1];
+                    if kuval.len() == 2 && kuval[0] > 0 {
+                        bits0 &= !((1u8 << kuval[0]) - 1);
+                    }
                     ku_digital_signature = (bits0 & 0x80) != 0;
                     ku_key_cert_sign = (bits0 & 0x04) != 0;
                 } else if oid == OID_EXT_EXT_KEY_USAGE {
@@ -1976,6 +2068,7 @@ fn parse_x509_cert(der: &[u8]) -> Result<X509Cert, TlsError> {
         nc_excluded_ip4,
         nc_permitted_ip6,
         nc_excluded_ip6,
+        has_san_extension,
         sans,
         common_name,
         sig_alg,
@@ -2017,24 +2110,39 @@ fn dns_pattern_matches(pattern: &[u8], host: &[u8]) -> bool {
         return true;
     }
     if let Some(rest_pat) = pattern.strip_prefix(b"*.") {
-        // Must have at least 2 labels in rest_pat (contains '.') and no additional '*'
-        if !rest_pat.contains(&b'.') || rest_pat.contains(&b'*') {
+        // Must have at least 2 non-empty labels in rest_pat, no leading/trailing dot, and no '*'
+        if rest_pat.is_empty()
+            || rest_pat.starts_with(b".")
+            || rest_pat.ends_with(b".")
+            || rest_pat.contains(&b'*')
+        {
             return false;
         }
-        let Some(dot_pos) = host.iter().position(|&b| b == b'.') else {
+        let mut label_count = 0usize;
+        for lbl in rest_pat.split(|&b| b == b'.') {
+            if lbl.is_empty() {
+                return false;
+            }
+            label_count += 1;
+        }
+        if label_count < 2 {
+            return false;
+        }
+        let host_cmp = host.strip_suffix(b".").unwrap_or(host);
+        let Some(dot_pos) = host_cmp.iter().position(|&b| b == b'.') else {
             return false;
         };
         if dot_pos == 0 {
             return false;
         }
-        return host[dot_pos + 1..].eq_ignore_ascii_case(rest_pat);
+        return host_cmp[dot_pos + 1..].eq_ignore_ascii_case(rest_pat);
     }
     false
 }
 
 fn cert_matches_server_name(cert: &X509Cert, server_name: &[u8]) -> bool {
     if server_name.is_empty() {
-        return true;
+        return false;
     }
     if let Some(ip4) = parse_ipv4(server_name) {
         return cert
@@ -2048,7 +2156,7 @@ fn cert_matches_server_name(cert: &X509Cert, server_name: &[u8]) -> bool {
             .iter()
             .any(|s| matches!(s, SanEntry::Ip6(a) if *a == ip6));
     }
-    if !cert.sans.is_empty() {
+    if cert.has_san_extension {
         return cert
             .sans
             .iter()
@@ -2076,8 +2184,12 @@ fn verify_signature_with_pubkey(
 }
 
 fn dns_name_matches_constraint(host: &[u8], constraint: &[u8]) -> bool {
-    if host.is_empty() || constraint.is_empty() {
+    if host.is_empty() {
         return false;
+    }
+    // RFC 5280 §4.2.1.10: empty dNSName constraint matches every DNS name.
+    if constraint.is_empty() {
+        return true;
     }
     let clean_host = host.strip_prefix(b"*.").unwrap_or(host);
     if constraint.starts_with(b".") {
@@ -2126,6 +2238,9 @@ fn check_ca_constraints(
     }
     if issuer.has_key_usage && !issuer.ku_key_cert_sign {
         return Err(TlsError::Certificate("CA keyUsage lacks keyCertSign"));
+    }
+    if issuer.has_eku && !(issuer.eku_server_auth || issuer.eku_any) {
+        return Err(TlsError::Certificate("CA EKU lacks serverAuth"));
     }
     if let Some(max_pl) = issuer.path_len {
         if non_self_issued_below > max_pl {
@@ -2188,13 +2303,108 @@ fn check_ca_constraints(
                 SanEntry::Ip6(ip) => check_ip6(ip)?,
             }
         }
-        if leaf.sans.is_empty() {
+        if !leaf.has_san_extension {
             if let Some(cn) = &leaf.common_name {
                 check_dns(cn)?;
             }
         }
     }
     Ok(())
+}
+
+fn verify_chain_dfs(
+    cur: &X509Cert,
+    leaf: &X509Cert,
+    chain: &[X509Cert],
+    roots: &[X509Cert],
+    server_name: &[u8],
+    now: i64,
+    depth: usize,
+    non_self_issued: usize,
+    used: &mut [bool],
+    sig_budget: &mut usize,
+) -> Result<(), TlsError> {
+    if depth >= 8 {
+        return Err(TlsError::Certificate("certificate chain too deep"));
+    }
+    // 1. Check direct issuance by any trusted root first
+    for root in roots {
+        if now >= root.not_before
+            && now <= root.not_after
+            && root.subject_raw == cur.issuer_raw
+            && check_ca_constraints(root, non_self_issued, leaf, server_name, true).is_ok()
+        {
+            if *sig_budget == 0 {
+                return Err(TlsError::Certificate("signature verification budget exceeded"));
+            }
+            *sig_budget -= 1;
+            if verify_signature_with_pubkey(
+                &root.pub_key,
+                cur.sig_alg,
+                &cur.tbs_raw,
+                &cur.sig_bytes,
+            )
+            .is_ok()
+            {
+                return Ok(());
+            }
+        }
+    }
+    // 2. Try each matching, valid intermediate in `chain` with backtracking
+    for (idx, inter) in chain.iter().enumerate() {
+        if used[idx]
+            || now < inter.not_before
+            || now > inter.not_after
+            || inter.subject_raw != cur.issuer_raw
+        {
+            continue;
+        }
+        let is_pinned_root = roots.iter().any(|r| r.raw_der == inter.raw_der);
+        if check_ca_constraints(inter, non_self_issued, leaf, server_name, is_pinned_root).is_err() {
+            continue;
+        }
+        if *sig_budget == 0 {
+            return Err(TlsError::Certificate("signature verification budget exceeded"));
+        }
+        *sig_budget -= 1;
+        if verify_signature_with_pubkey(
+            &inter.pub_key,
+            cur.sig_alg,
+            &cur.tbs_raw,
+            &cur.sig_bytes,
+        )
+        .is_err()
+        {
+            continue;
+        }
+        if is_pinned_root {
+            return Ok(());
+        }
+        used[idx] = true;
+        let next_non_self = if inter.subject_raw != inter.issuer_raw {
+            non_self_issued + 1
+        } else {
+            non_self_issued
+        };
+        if verify_chain_dfs(
+            inter,
+            leaf,
+            chain,
+            roots,
+            server_name,
+            now,
+            depth + 1,
+            next_non_self,
+            used,
+            sig_budget,
+        )
+        .is_ok()
+        {
+            return Ok(());
+        }
+        used[idx] = false;
+    }
+    Err(TlsError::Certificate("untrusted certificate chain"))
 }
 
 fn verify_cert_chain(
@@ -2206,7 +2416,13 @@ fn verify_cert_chain(
     if chain.is_empty() {
         return Err(TlsError::Certificate("empty certificate chain"));
     }
+    if chain.len() > 16 {
+        return Err(TlsError::Certificate("certificate chain too long"));
+    }
     let leaf = &chain[0];
+    if now < leaf.not_before || now > leaf.not_after {
+        return Err(TlsError::Certificate("certificate expired or not yet valid"));
+    }
     if !cert_matches_server_name(leaf, server_name) {
         return Err(TlsError::Certificate("server name mismatch"));
     }
@@ -2216,67 +2432,16 @@ fn verify_cert_chain(
     if leaf.has_eku && !(leaf.eku_server_auth || leaf.eku_any) {
         return Err(TlsError::Certificate("leaf EKU lacks serverAuth"));
     }
-    for cert in chain {
-        if now < cert.not_before || now > cert.not_after {
-            return Err(TlsError::Certificate("certificate expired or not yet valid"));
-        }
-    }
 
     // Check if leaf is directly pinned in trust store
     if roots.iter().any(|r| r.raw_der == leaf.raw_der) {
         return Ok(());
     }
 
-    let mut cur = leaf;
-    let mut non_self_issued_intermediates = 0usize;
-    let mut used = Vec::with_capacity(chain.len());
-    used.resize(chain.len(), false);
+    let mut used = vec![false; chain.len()];
     used[0] = true;
-    for _depth in 0..8 {
-        // Check if a trusted root issued `cur`
-        for root in roots {
-            if now >= root.not_before
-                && now <= root.not_after
-                && root.subject_raw == cur.issuer_raw
-                && check_ca_constraints(root, non_self_issued_intermediates, leaf, server_name, true).is_ok()
-                && verify_signature_with_pubkey(
-                    &root.pub_key,
-                    cur.sig_alg,
-                    &cur.tbs_raw,
-                    &cur.sig_bytes,
-                )
-                .is_ok()
-            {
-                return Ok(());
-            }
-        }
-        // Otherwise find a valid unused intermediate in `chain`
-        let next_idx = chain.iter().enumerate().position(|(i, c)| {
-            !used[i]
-                && c.subject_raw == cur.issuer_raw
-                && check_ca_constraints(c, non_self_issued_intermediates, leaf, server_name, false).is_ok()
-                && verify_signature_with_pubkey(
-                    &c.pub_key,
-                    cur.sig_alg,
-                    &cur.tbs_raw,
-                    &cur.sig_bytes,
-                )
-                .is_ok()
-        });
-        let Some(idx) = next_idx else {
-            return Err(TlsError::Certificate("untrusted certificate chain"));
-        };
-        used[idx] = true;
-        if roots.iter().any(|r| r.raw_der == chain[idx].raw_der) {
-            return Ok(());
-        }
-        cur = &chain[idx];
-        if cur.subject_raw != cur.issuer_raw {
-            non_self_issued_intermediates += 1;
-        }
-    }
-
-    Err(TlsError::Certificate("certificate chain too deep"))
+    let mut sig_budget = 32usize;
+    verify_chain_dfs(leaf, leaf, chain, roots, server_name, now, 0, 0, &mut used, &mut sig_budget)
 }
 
 // ---------------------------------------------------------------------------
@@ -2505,13 +2670,26 @@ fn push_u16_vec(out: &mut Vec<u8>, data: &[u8]) {
     out.extend_from_slice(data);
 }
 
+fn push_u16_vec_checked(out: &mut Vec<u8>, data: &[u8]) -> Result<(), TlsError> {
+    if data.len() > u16::MAX as usize {
+        return Err(TlsError::InvalidInput);
+    }
+    push_u16_vec(out, data);
+    Ok(())
+}
+
 fn push_u24_len(out: &mut Vec<u8>, len: usize) {
     out.push(((len >> 16) & 0xff) as u8);
     out.push(((len >> 8) & 0xff) as u8);
     out.push((len & 0xff) as u8);
 }
 
-fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32], x25519_pub: &[u8; 32]) -> Vec<u8> {
+fn build_client_hello(
+    config: &TlsConfig,
+    random: &[u8; 32],
+    sess_id: &[u8; 32],
+    x25519_pub: &[u8; 32],
+) -> Result<Vec<u8>, TlsError> {
     let mut exts = Vec::new();
 
     // SNI (0x0000) - omitted for IP literals per RFC 6066
@@ -2519,13 +2697,16 @@ fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32],
         && parse_ipv4(&config.server_name).is_none()
         && parse_ipv6(&config.server_name).is_none()
     {
+        if config.server_name.len() > 255 {
+            return Err(TlsError::InvalidInput);
+        }
         let mut sni_list = Vec::new();
         sni_list.push(0x00); // host_name
-        push_u16_vec(&mut sni_list, &config.server_name);
+        push_u16_vec_checked(&mut sni_list, &config.server_name)?;
         let mut sni_ext = Vec::new();
-        push_u16_vec(&mut sni_ext, &sni_list);
+        push_u16_vec_checked(&mut sni_ext, &sni_list)?;
         exts.extend_from_slice(&0x0000u16.to_be_bytes());
-        push_u16_vec(&mut exts, &sni_ext);
+        push_u16_vec_checked(&mut exts, &sni_ext)?;
     }
 
     // supported_groups (0x000a): x25519 (0x001d)
@@ -2534,15 +2715,12 @@ fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32],
     exts.extend_from_slice(&2u16.to_be_bytes());
     exts.extend_from_slice(&0x001du16.to_be_bytes());
 
-    // signature_algorithms (0x000d)
-    const SIG_ALGS: [u16; 7] = [
+    // signature_algorithms (0x000d): TLS 1.3 handshake CertificateVerify schemes only (RFC 8446 §4.2.3)
+    const SIG_ALGS: [u16; 4] = [
         0x0403, // ecdsa_secp256r1_sha256
         0x0804, // rsa_pss_rsae_sha256
         0x0805, // rsa_pss_rsae_sha384
         0x0806, // rsa_pss_rsae_sha512
-        0x0401, // rsa_pkcs1_sha256
-        0x0501, // rsa_pkcs1_sha384
-        0x0601, // rsa_pkcs1_sha512
     ];
     exts.extend_from_slice(&0x000du16.to_be_bytes());
     exts.extend_from_slice(&((2 + SIG_ALGS.len() * 2) as u16).to_be_bytes());
@@ -2551,21 +2729,37 @@ fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32],
         exts.extend_from_slice(&alg.to_be_bytes());
     }
 
+    // signature_algorithms_cert (0x0032): schemes accepted in X.509 certificate chains
+    const SIG_ALGS_CERT: [u16; 7] = [
+        0x0403, // ecdsa_secp256r1_sha256
+        0x0804, // rsa_pss_rsae_sha256
+        0x0805, // rsa_pss_rsae_sha384
+        0x0806, // rsa_pss_rsae_sha512
+        0x0401, // rsa_pkcs1_sha256 (X.509 cert chains only)
+        0x0501, // rsa_pkcs1_sha384 (X.509 cert chains only)
+        0x0601, // rsa_pkcs1_sha512 (X.509 cert chains only)
+    ];
+    exts.extend_from_slice(&0x0032u16.to_be_bytes());
+    exts.extend_from_slice(&((2 + SIG_ALGS_CERT.len() * 2) as u16).to_be_bytes());
+    exts.extend_from_slice(&((SIG_ALGS_CERT.len() * 2) as u16).to_be_bytes());
+    for alg in SIG_ALGS_CERT {
+        exts.extend_from_slice(&alg.to_be_bytes());
+    }
+
     // ALPN (0x0010)
     if !config.alpn.is_empty() {
         let mut proto_list = Vec::new();
         for p in &config.alpn {
-            if !p.is_empty() && p.len() <= 255 {
-                proto_list.push(p.len() as u8);
-                proto_list.extend_from_slice(p);
+            if p.is_empty() || p.len() > 255 {
+                return Err(TlsError::InvalidInput);
             }
+            proto_list.push(p.len() as u8);
+            proto_list.extend_from_slice(p);
         }
-        if !proto_list.is_empty() {
-            let mut alpn_ext = Vec::new();
-            push_u16_vec(&mut alpn_ext, &proto_list);
-            exts.extend_from_slice(&0x0010u16.to_be_bytes());
-            push_u16_vec(&mut exts, &alpn_ext);
-        }
+        let mut alpn_ext = Vec::new();
+        push_u16_vec_checked(&mut alpn_ext, &proto_list)?;
+        exts.extend_from_slice(&0x0010u16.to_be_bytes());
+        push_u16_vec_checked(&mut exts, &alpn_ext)?;
     }
 
     // supported_versions (0x002b): TLS 1.3 (0x0304)
@@ -2580,14 +2774,14 @@ fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32],
     exts.push(1);
     exts.push(1);
 
-    // key_share (0x0033): x25519
+    // key_share (0x0033): x25519 (kept last)
     let mut ks_entry = Vec::new();
     ks_entry.extend_from_slice(&0x001du16.to_be_bytes());
-    push_u16_vec(&mut ks_entry, x25519_pub);
+    push_u16_vec_checked(&mut ks_entry, x25519_pub)?;
     let mut ks_ext = Vec::new();
-    push_u16_vec(&mut ks_ext, &ks_entry);
+    push_u16_vec_checked(&mut ks_ext, &ks_entry)?;
     exts.extend_from_slice(&0x0033u16.to_be_bytes());
-    push_u16_vec(&mut exts, &ks_ext);
+    push_u16_vec_checked(&mut exts, &ks_ext)?;
 
     let mut body = Vec::new();
     body.extend_from_slice(&0x0303u16.to_be_bytes()); // legacy_version
@@ -2602,13 +2796,16 @@ fn build_client_hello(config: &TlsConfig, random: &[u8; 32], sess_id: &[u8; 32],
     // legacy_compression_methods: [1, 0]
     body.push(1);
     body.push(0);
-    push_u16_vec(&mut body, &exts);
+    push_u16_vec_checked(&mut body, &exts)?;
 
     let mut hs = Vec::with_capacity(4 + body.len());
     hs.push(0x01); // ClientHello
     push_u24_len(&mut hs, body.len());
     hs.extend_from_slice(&body);
-    hs
+    if hs.len() > 16384 {
+        return Err(TlsError::InvalidInput);
+    }
+    Ok(hs)
 }
 
 const HRR_RANDOM: [u8; 32] = [
@@ -2616,8 +2813,11 @@ const HRR_RANDOM: [u8; 32] = [
     0xc2, 0xa2, 0x11, 0x16, 0x7a, 0xbb, 0x8c, 0x5e, 0x07, 0x9e, 0x09, 0xe2, 0xc8, 0xa8, 0x33, 0x9c,
 ];
 
-fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
-    if msg.len() < 38 || msg[0] != 0x02 {
+fn parse_server_hello(
+    msg: &[u8],
+    expected_sess_id: &[u8; 32],
+) -> Result<(CipherSuite, [u8; 32]), TlsError> {
+    if msg.len() < 42 || msg[0] != 0x02 {
         return Err(TlsError::Protocol("expected ServerHello"));
     }
     let body_len = ((msg[1] as usize) << 16) | ((msg[2] as usize) << 8) | (msg[3] as usize);
@@ -2628,6 +2828,9 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
     if body.len() < 38 {
         return Err(TlsError::Protocol("truncated ServerHello"));
     }
+    if body[0..2] != [0x03, 0x03] {
+        return Err(TlsError::Protocol("invalid ServerHello legacy_version"));
+    }
     if body[2..34] == HRR_RANDOM {
         return Err(TlsError::Protocol("HelloRetryRequest unsupported"));
     }
@@ -2636,8 +2839,14 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
     if off + 5 > body.len() {
         return Err(TlsError::Protocol("truncated ServerHello fields"));
     }
+    if &body[35..off] != expected_sess_id {
+        return Err(TlsError::Protocol("ServerHello legacy_session_id_echo mismatch"));
+    }
     let cs_id = u16::from_be_bytes([body[off], body[off + 1]]);
     let suite = CipherSuite::from_u16(cs_id).ok_or(TlsError::Protocol("unsupported cipher suite"))?;
+    if body[off + 2] != 0 {
+        return Err(TlsError::Protocol("invalid ServerHello legacy_compression_method"));
+    }
     let ext_len = u16::from_be_bytes([body[off + 3], body[off + 4]]) as usize;
     let ext_start = off + 5;
     if ext_start + ext_len != body.len() {
@@ -2647,6 +2856,7 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
     let mut exts = &body[ext_start..];
     let mut got_tls13 = false;
     let mut server_pub: Option<[u8; 32]> = None;
+    let mut seen_exts: Vec<u16> = Vec::new();
     while !exts.is_empty() {
         if exts.len() < 4 {
             return Err(TlsError::Protocol("truncated ServerHello extension"));
@@ -2656,13 +2866,18 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
         if 4 + elen > exts.len() {
             return Err(TlsError::Protocol("truncated ServerHello extension body"));
         }
+        if seen_exts.contains(&etype) {
+            return Err(TlsError::Protocol("duplicate ServerHello extension"));
+        }
+        seen_exts.push(etype);
         let edata = &exts[4..4 + elen];
         exts = &exts[4 + elen..];
         match etype {
             0x002b => {
-                if edata == [0x03, 0x04] {
-                    got_tls13 = true;
+                if edata != [0x03, 0x04] {
+                    return Err(TlsError::Protocol("server did not negotiate TLS 1.3"));
                 }
+                got_tls13 = true;
             }
             0x0033 => {
                 if edata.len() < 4 {
@@ -2677,7 +2892,7 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
                 pk.copy_from_slice(&edata[4..36]);
                 server_pub = Some(pk);
             }
-            _ => {}
+            _ => return Err(TlsError::Protocol("unexpected ServerHello extension")),
         }
     }
     if !got_tls13 {
@@ -2687,7 +2902,10 @@ fn parse_server_hello(msg: &[u8]) -> Result<(CipherSuite, [u8; 32]), TlsError> {
     Ok((suite, pub_key))
 }
 
-fn parse_encrypted_extensions_alpn(body: &[u8]) -> Result<Option<Vec<u8>>, TlsError> {
+fn parse_encrypted_extensions_alpn(
+    body: &[u8],
+    offered_alpn: &[Vec<u8>],
+) -> Result<Option<Vec<u8>>, TlsError> {
     if body.len() < 2 {
         return Err(TlsError::Protocol("truncated EncryptedExtensions"));
     }
@@ -2697,6 +2915,7 @@ fn parse_encrypted_extensions_alpn(body: &[u8]) -> Result<Option<Vec<u8>>, TlsEr
     }
     let mut exts = &body[2..];
     let mut alpn = None;
+    let mut seen_exts: Vec<u16> = Vec::new();
     while !exts.is_empty() {
         if exts.len() < 4 {
             return Err(TlsError::Protocol("truncated EncryptedExtensions item"));
@@ -2706,9 +2925,16 @@ fn parse_encrypted_extensions_alpn(body: &[u8]) -> Result<Option<Vec<u8>>, TlsEr
         if 4 + elen > exts.len() {
             return Err(TlsError::Protocol("truncated EncryptedExtensions body"));
         }
+        if seen_exts.contains(&etype) {
+            return Err(TlsError::Protocol("duplicate EncryptedExtensions item"));
+        }
+        seen_exts.push(etype);
         let edata = &exts[4..4 + elen];
         exts = &exts[4 + elen..];
         if etype == 0x0010 {
+            if offered_alpn.is_empty() {
+                return Err(TlsError::Protocol("unsolicited ALPN extension"));
+            }
             if edata.len() < 3 {
                 return Err(TlsError::Protocol("malformed ALPN extension"));
             }
@@ -2717,10 +2943,14 @@ fn parse_encrypted_extensions_alpn(body: &[u8]) -> Result<Option<Vec<u8>>, TlsEr
                 return Err(TlsError::Protocol("malformed ALPN list"));
             }
             let plen = edata[2] as usize;
-            if 1 + plen > list_len {
+            if plen == 0 || 1 + plen != list_len {
                 return Err(TlsError::Protocol("malformed ALPN protocol"));
             }
-            alpn = Some(edata[3..3 + plen].to_vec());
+            let selected = &edata[3..3 + plen];
+            if !offered_alpn.iter().any(|p| p.as_slice() == selected) {
+                return Err(TlsError::Protocol("unoffered ALPN protocol selected"));
+            }
+            alpn = Some(selected.to_vec());
         }
     }
     Ok(alpn)
@@ -2743,6 +2973,9 @@ fn parse_certificate_msg(body: &[u8]) -> Result<Vec<X509Cert>, TlsError> {
     let mut cur = &body[off + 3..];
     let mut certs = Vec::new();
     while !cur.is_empty() {
+        if certs.len() >= 16 {
+            return Err(TlsError::Certificate("too many certificates in chain"));
+        }
         if cur.len() < 3 {
             return Err(TlsError::Protocol("truncated Certificate entry"));
         }
@@ -2763,17 +2996,21 @@ fn parse_certificate_msg(body: &[u8]) -> Result<Vec<X509Cert>, TlsError> {
 }
 
 fn sig_alg_from_tls13_scheme(scheme: u16) -> Option<SigAlg> {
+    // RFC 8446 §4.2.3: RSASSA-PKCS1-v1_5 schemes (0x0401/0x0501/0x0601) are
+    // forbidden in TLS 1.3 CertificateVerify handshake signatures.
     match scheme {
         0x0403 => Some(SigAlg::EcdsaP256(HashAlg::Sha256)),
         0x0804 => Some(SigAlg::RsaPss(HashAlg::Sha256, 32)),
         0x0805 => Some(SigAlg::RsaPss(HashAlg::Sha384, 48)),
         0x0806 => Some(SigAlg::RsaPss(HashAlg::Sha512, 64)),
-        0x0401 => Some(SigAlg::RsaPkcs1(HashAlg::Sha256)),
-        0x0501 => Some(SigAlg::RsaPkcs1(HashAlg::Sha384)),
-        0x0601 => Some(SigAlg::RsaPkcs1(HashAlg::Sha512)),
         _ => None,
     }
 }
+
+const MAX_TLS_HS_BUF: usize = 256 * 1024;
+const MAX_TLS_HS_RECORDS: usize = 64;
+const MAX_TLS_EMPTY_RECORDS: usize = 64;
+const MAX_TLS_KEY_UPDATES: usize = 64;
 
 pub struct Tls13ClientStream<S: TlsIo> {
     io: S,
@@ -2785,6 +3022,8 @@ pub struct Tls13ClientStream<S: TlsIo> {
     alpn: Option<Vec<u8>>,
     read_buf: Vec<u8>,
     read_pos: usize,
+    post_hs_buf: Vec<u8>,
+    key_updates_seen: usize,
     eof: bool,
 }
 
@@ -2816,7 +3055,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         sess_seed.extend_from_slice(&client_random);
         let sess_id = sha256(&sess_seed);
 
-        let ch_msg = build_client_hello(config, &client_random, &sess_id, &ecdhe_pub);
+        let ch_msg = build_client_hello(config, &client_random, &sess_id, &ecdhe_pub)?;
         let mut transcript = Vec::with_capacity(2048);
         transcript.extend_from_slice(&ch_msg);
 
@@ -2827,34 +3066,59 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         ch_rec.extend_from_slice(&ch_msg);
         io.write_all(&ch_rec).map_err(TlsError::Io)?;
 
-        // Read ServerHello (may span or share handshake buffer; skip middlebox CCS)
+        // Read ServerHello (bounded handshake records; at most one middlebox CCS [1])
         let mut hs_plain_buf = Vec::new();
+        let mut ccs_seen = false;
+        let mut hs_recs_seen = 0usize;
         let sh_msg = loop {
             if hs_plain_buf.len() >= 4 {
                 let mlen = ((hs_plain_buf[1] as usize) << 16)
                     | ((hs_plain_buf[2] as usize) << 8)
                     | (hs_plain_buf[3] as usize);
+                if mlen > MAX_TLS_HS_BUF {
+                    return Err(TlsError::Protocol("ServerHello exceeds maximum size"));
+                }
                 if hs_plain_buf.len() >= 4 + mlen {
                     let msg = hs_plain_buf[..4 + mlen].to_vec();
                     hs_plain_buf.drain(..4 + mlen);
                     break msg;
                 }
             }
+            if hs_recs_seen >= MAX_TLS_HS_RECORDS {
+                return Err(TlsError::Protocol("too many handshake records before ServerHello"));
+            }
+            hs_recs_seen += 1;
             let (rtype, _hdr, payload) = read_tls_record(&mut io)?;
             match rtype {
-                0x14 => continue, // ChangeCipherSpec
+                0x14 => {
+                    if ccs_seen || payload != [1] {
+                        return Err(TlsError::Protocol("unexpected ChangeCipherSpec"));
+                    }
+                    ccs_seen = true;
+                }
                 0x15 => {
-                    if payload.len() >= 2 {
+                    if payload.len() == 2 {
                         return Err(TlsError::Alert(payload[0], payload[1]));
                     }
                     return Err(TlsError::Protocol("malformed alert"));
                 }
-                0x16 => hs_plain_buf.extend_from_slice(&payload),
+                0x16 => {
+                    if payload.is_empty() {
+                        return Err(TlsError::Protocol("zero-length handshake record"));
+                    }
+                    if hs_plain_buf.len().saturating_add(payload.len()) > MAX_TLS_HS_BUF {
+                        return Err(TlsError::Protocol("handshake buffer limit exceeded"));
+                    }
+                    hs_plain_buf.extend_from_slice(&payload);
+                }
                 _ => return Err(TlsError::Protocol("unexpected record before ServerHello")),
             }
         };
+        if !hs_plain_buf.is_empty() {
+            return Err(TlsError::Protocol("trailing plaintext handshake bytes after ServerHello"));
+        }
 
-        let (suite, server_pub) = parse_server_hello(&sh_msg)?;
+        let (suite, server_pub) = parse_server_hello(&sh_msg, &sess_id)?;
         transcript.extend_from_slice(&sh_msg);
 
         let shared_secret = x25519(ecdhe_priv, server_pub);
@@ -2874,37 +3138,51 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         let mut s_hs_keys = suite.derive_traffic_keys(&s_hs_secret);
 
         let mut hs_enc_buf = Vec::new();
-        let next_hs_msg = |io: &mut S,
-                           s_hs_keys: &mut TrafficKeys,
-                           buf: &mut Vec<u8>|
+        let mut next_hs_msg = |io: &mut S,
+                               s_hs_keys: &mut TrafficKeys,
+                               buf: &mut Vec<u8>|
          -> Result<Vec<u8>, TlsError> {
             loop {
                 if buf.len() >= 4 {
                     let mlen = ((buf[1] as usize) << 16)
                         | ((buf[2] as usize) << 8)
                         | (buf[3] as usize);
+                    if mlen > MAX_TLS_HS_BUF {
+                        return Err(TlsError::Protocol("handshake message exceeds maximum size"));
+                    }
                     if buf.len() >= 4 + mlen {
                         let msg = buf[..4 + mlen].to_vec();
                         buf.drain(..4 + mlen);
                         return Ok(msg);
                     }
                 }
+                if hs_recs_seen >= MAX_TLS_HS_RECORDS {
+                    return Err(TlsError::Protocol("too many handshake records"));
+                }
+                hs_recs_seen += 1;
                 let (rtype, hdr, payload) = read_tls_record(io)?;
                 match rtype {
-                    0x14 => continue,
-                    0x15 => {
-                        if payload.len() >= 2 {
-                            return Err(TlsError::Alert(payload[0], payload[1]));
+                    0x14 => {
+                        if ccs_seen || payload != [1] {
+                            return Err(TlsError::Protocol("unexpected ChangeCipherSpec"));
                         }
-                        return Err(TlsError::Protocol("malformed plaintext alert"));
+                        ccs_seen = true;
                     }
                     0x17 => {
                         let (inner_type, inner_data) =
                             decrypt_inner_record(suite, s_hs_keys, &hdr, &payload)?;
                         match inner_type {
-                            0x16 => buf.extend_from_slice(&inner_data),
+                            0x16 => {
+                                if inner_data.is_empty() {
+                                    return Err(TlsError::Protocol("zero-length encrypted handshake record"));
+                                }
+                                if buf.len().saturating_add(inner_data.len()) > MAX_TLS_HS_BUF {
+                                    return Err(TlsError::Protocol("handshake buffer limit exceeded"));
+                                }
+                                buf.extend_from_slice(&inner_data);
+                            }
                             0x15 => {
-                                if inner_data.len() >= 2 {
+                                if inner_data.len() == 2 {
                                     return Err(TlsError::Alert(inner_data[0], inner_data[1]));
                                 }
                                 return Err(TlsError::Protocol("malformed encrypted alert"));
@@ -2912,7 +3190,7 @@ impl<S: TlsIo> Tls13ClientStream<S> {
                             _ => return Err(TlsError::Protocol("unexpected handshake record type")),
                         }
                     }
-                    _ => return Err(TlsError::Protocol("unexpected record during handshake")),
+                    _ => return Err(TlsError::Protocol("unexpected plaintext record during encrypted handshake")),
                 }
             }
         };
@@ -2922,14 +3200,21 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         if ee_msg[0] != 0x08 {
             return Err(TlsError::Protocol("expected EncryptedExtensions"));
         }
-        let alpn = parse_encrypted_extensions_alpn(&ee_msg[4..])?;
+        let alpn = parse_encrypted_extensions_alpn(&ee_msg[4..], &config.alpn)?;
         transcript.extend_from_slice(&ee_msg);
 
         // 2. Optional CertificateRequest (0x0d), then Certificate (0x0b)
-        let mut got_cert_req = false;
+        let mut cert_req_ctx: Option<Vec<u8>> = None;
         let mut msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
         if msg[0] == 0x0d {
-            got_cert_req = true;
+            if msg.len() < 5 {
+                return Err(TlsError::Protocol("truncated CertificateRequest"));
+            }
+            let ctx_len = msg[4] as usize;
+            if 5 + ctx_len > msg.len() {
+                return Err(TlsError::Protocol("malformed CertificateRequest context"));
+            }
+            cert_req_ctx = Some(msg[5..5 + ctx_len].to_vec());
             transcript.extend_from_slice(&msg);
             msg = next_hs_msg(&mut io, &mut s_hs_keys, &mut hs_enc_buf)?;
         }
@@ -2973,6 +3258,9 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         if sf_msg[0] != 0x14 || sf_msg.len() != 4 + hlen {
             return Err(TlsError::Protocol("expected Server Finished"));
         }
+        if !hs_enc_buf.is_empty() {
+            return Err(TlsError::Protocol("trailing handshake bytes after Server Finished"));
+        }
         let s_fin_key = hkdf_expand_label(suite.is_sha384(), &s_hs_secret, b"finished", b"", hlen);
         let expected_sf = suite.hmac(&s_fin_key, &suite.hash(&transcript));
         if !ct_eq(&expected_sf, &sf_msg[4..]) {
@@ -2988,8 +3276,13 @@ impl<S: TlsIo> Tls13ClientStream<S> {
         let client_app_keys = suite.derive_traffic_keys(&client_app_secret);
         let server_app_keys = suite.derive_traffic_keys(&server_app_secret);
 
-        if got_cert_req {
-            let empty_cert = [0x0b, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00];
+        if let Some(ctx) = cert_req_ctx {
+            let mut empty_cert = Vec::with_capacity(8 + ctx.len());
+            empty_cert.push(0x0b);
+            push_u24_len(&mut empty_cert, 1 + ctx.len() + 3);
+            empty_cert.push(ctx.len() as u8);
+            empty_cert.extend_from_slice(&ctx);
+            empty_cert.extend_from_slice(&[0x00, 0x00, 0x00]);
             transcript.extend_from_slice(&empty_cert);
             write_encrypted_record(&mut io, suite, &mut c_hs_keys, 0x16, &empty_cert)?;
         }
@@ -3013,6 +3306,8 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             alpn,
             read_buf: Vec::new(),
             read_pos: 0,
+            post_hs_buf: Vec::new(),
+            key_updates_seen: 0,
             eof: false,
         })
     }
@@ -3049,113 +3344,127 @@ impl<S: TlsIo> Tls13ClientStream<S> {
             return Ok(0);
         }
 
+        let mut non_app_records = 0usize;
         loop {
-            let (rtype, hdr, payload) = match read_tls_record(&mut self.io) {
-                Ok(r) => r,
-                Err(TlsError::UnexpectedEof) => {
-                    self.eof = true;
-                    return Ok(0);
+            // RFC 8446 §6.1: TCP EOF without an authenticated encrypted close_notify
+            // MUST NOT be treated as a clean EOF (truncation attack).
+            let (rtype, hdr, payload) = read_tls_record(&mut self.io)?;
+            // RFC 8446 §5: Post-handshake records MUST be TLSCiphertext (0x17).
+            if rtype != 0x17 {
+                return Err(TlsError::Protocol("unexpected plaintext record after handshake"));
+            }
+            let (inner_type, inner_data) =
+                decrypt_inner_record(self.suite, &mut self.server_app_keys, &hdr, &payload)?;
+            match inner_type {
+                0x17 => {
+                    if inner_data.is_empty() {
+                        non_app_records += 1;
+                        if non_app_records > MAX_TLS_EMPTY_RECORDS {
+                            return Err(TlsError::Protocol("too many empty application records"));
+                        }
+                        continue;
+                    }
+                    let n = inner_data.len().min(buf.len());
+                    buf[..n].copy_from_slice(&inner_data[..n]);
+                    if n < inner_data.len() {
+                        self.read_buf.extend_from_slice(&inner_data[n..]);
+                        self.read_pos = 0;
+                    }
+                    return Ok(n);
                 }
-                Err(e) => return Err(e),
-            };
-            match rtype {
-                0x14 => continue,
                 0x15 => {
-                    if payload.len() >= 2 {
-                        if payload[0] == 1 && payload[1] == 0 {
+                    if inner_data.len() == 2 {
+                        if inner_data[0] == 1 && inner_data[1] == 0 {
                             self.eof = true;
                             return Ok(0);
                         }
-                        return Err(TlsError::Alert(payload[0], payload[1]));
+                        return Err(TlsError::Alert(inner_data[0], inner_data[1]));
                     }
-                    return Err(TlsError::Protocol("malformed alert"));
+                    return Err(TlsError::Protocol("malformed encrypted alert"));
                 }
-                0x17 => {
-                    let (inner_type, inner_data) =
-                        decrypt_inner_record(self.suite, &mut self.server_app_keys, &hdr, &payload)?;
-                    match inner_type {
-                        0x17 => {
-                            if inner_data.is_empty() {
-                                continue;
-                            }
-                            let n = inner_data.len().min(buf.len());
-                            buf[..n].copy_from_slice(&inner_data[..n]);
-                            if n < inner_data.len() {
-                                self.read_buf.extend_from_slice(&inner_data[n..]);
-                                self.read_pos = 0;
-                            }
-                            return Ok(n);
-                        }
-                        0x15 => {
-                            if inner_data.len() >= 2 {
-                                if inner_data[0] == 1 && inner_data[1] == 0 {
-                                    self.eof = true;
-                                    return Ok(0);
-                                }
-                                return Err(TlsError::Alert(inner_data[0], inner_data[1]));
-                            }
-                            return Err(TlsError::Protocol("malformed encrypted alert"));
-                        }
-                        0x16 => {
-                            self.handle_post_handshake(&inner_data)?;
-                        }
-                        _ => return Err(TlsError::Protocol("unexpected inner content type")),
+                0x16 => {
+                    non_app_records += 1;
+                    if non_app_records > MAX_TLS_EMPTY_RECORDS {
+                        return Err(TlsError::Protocol("too many post-handshake records"));
                     }
+                    self.handle_post_handshake(&inner_data)?;
                 }
-                _ => return Err(TlsError::Protocol("unexpected application record type")),
+                _ => return Err(TlsError::Protocol("unexpected inner content type")),
             }
         }
     }
 
-    fn handle_post_handshake(&mut self, mut data: &[u8]) -> Result<(), TlsError> {
+    fn handle_post_handshake(&mut self, data: &[u8]) -> Result<(), TlsError> {
+        if data.is_empty() {
+            return Err(TlsError::Protocol("zero-length post-handshake record"));
+        }
+        if self.post_hs_buf.len().saturating_add(data.len()) > 65536 {
+            return Err(TlsError::Protocol("post-handshake buffer exceeded"));
+        }
+        self.post_hs_buf.extend_from_slice(data);
         let hlen = self.suite.hash_len();
-        while !data.is_empty() {
-            if data.len() < 4 {
-                return Err(TlsError::Protocol("truncated post-handshake message"));
+        loop {
+            if self.post_hs_buf.len() < 4 {
+                break;
             }
-            let htype = data[0];
-            let mlen = ((data[1] as usize) << 16) | ((data[2] as usize) << 8) | (data[3] as usize);
-            if 4 + mlen > data.len() {
-                return Err(TlsError::Protocol("fragmented post-handshake message"));
+            let htype = self.post_hs_buf[0];
+            let mlen = ((self.post_hs_buf[1] as usize) << 16)
+                | ((self.post_hs_buf[2] as usize) << 8)
+                | (self.post_hs_buf[3] as usize);
+            if mlen > 65536 {
+                return Err(TlsError::Protocol("oversized post-handshake message"));
             }
-            let body = &data[4..4 + mlen];
-            data = &data[4 + mlen..];
-            if htype == 0x18 {
-                if body.len() != 1 {
-                    return Err(TlsError::Protocol("malformed KeyUpdate"));
-                }
-                let req_update = body[0];
-                if req_update > 1 {
-                    return Err(TlsError::Protocol("invalid KeyUpdate value"));
-                }
-                self.server_app_secret = hkdf_expand_label(
-                    self.suite.is_sha384(),
-                    &self.server_app_secret,
-                    b"traffic upd",
-                    b"",
-                    hlen,
-                );
-                self.server_app_keys = self.suite.derive_traffic_keys(&self.server_app_secret);
-                if req_update == 1 {
-                    let ku = [0x18, 0x00, 0x00, 0x01, 0x00];
-                    write_encrypted_record(
-                        &mut self.io,
-                        self.suite,
-                        &mut self.client_app_keys,
-                        0x16,
-                        &ku,
-                    )?;
-                    self.client_app_secret = hkdf_expand_label(
+            if 4 + mlen > self.post_hs_buf.len() {
+                break;
+            }
+            let body = self.post_hs_buf[4..4 + mlen].to_vec();
+            self.post_hs_buf.drain(..4 + mlen);
+            match htype {
+                0x18 => {
+                    self.key_updates_seen += 1;
+                    if self.key_updates_seen > MAX_TLS_KEY_UPDATES {
+                        return Err(TlsError::Protocol("too many KeyUpdate messages"));
+                    }
+                    if body.len() != 1 {
+                        return Err(TlsError::Protocol("malformed KeyUpdate"));
+                    }
+                    let req_update = body[0];
+                    if req_update > 1 {
+                        return Err(TlsError::Protocol("invalid KeyUpdate value"));
+                    }
+                    self.server_app_secret = hkdf_expand_label(
                         self.suite.is_sha384(),
-                        &self.client_app_secret,
+                        &self.server_app_secret,
                         b"traffic upd",
                         b"",
                         hlen,
                     );
-                    self.client_app_keys = self.suite.derive_traffic_keys(&self.client_app_secret);
+                    self.server_app_keys = self.suite.derive_traffic_keys(&self.server_app_secret);
+                    if req_update == 1 {
+                        let ku = [0x18, 0x00, 0x00, 0x01, 0x00];
+                        write_encrypted_record(
+                            &mut self.io,
+                            self.suite,
+                            &mut self.client_app_keys,
+                            0x16,
+                            &ku,
+                        )?;
+                        self.client_app_secret = hkdf_expand_label(
+                            self.suite.is_sha384(),
+                            &self.client_app_secret,
+                            b"traffic upd",
+                            b"",
+                            hlen,
+                        );
+                        self.client_app_keys =
+                            self.suite.derive_traffic_keys(&self.client_app_secret);
+                    }
                 }
+                0x04 => {
+                    // NewSessionTicket (0x04) is accepted and ignored.
+                }
+                _ => return Err(TlsError::Protocol("unexpected post-handshake message type")),
             }
-            // NewSessionTicket (0x04) is ignored gracefully.
         }
         Ok(())
     }
@@ -3176,6 +3485,10 @@ impl<S: TlsIo> Tls13ClientStream<S> {
 
     pub fn cipher_suite_name(&self) -> &'static [u8] {
         self.suite.name()
+    }
+
+    pub fn get_ref(&self) -> &S {
+        &self.io
     }
 }
 
@@ -4038,5 +4351,146 @@ mod tests {
         .unwrap();
         assert!(verify_cert_chain(&[leaf_bad_nc], &[nc_ca.clone()], b"evil.org", now).is_err());
         assert!(verify_cert_chain(&[leaf_good_nc], &[nc_ca], b"api.allowed.example", now).is_ok());
+
+        // 6. Intermediate CA with non-serverAuth EKU rejected (F889)
+        let inter_client_eku = parse_x509_cert(&build_signed_cert(
+            b"InterClientOnly",
+            b"RootCA",
+            b"",
+            vec![
+                mk_bc(true, None),
+                mk_ku(0x04),
+                mk_eku(&[0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x03, 0x02]),
+            ],
+        ))
+        .unwrap();
+        let leaf_under_client_inter = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"InterClientOnly",
+            b"srv.local",
+            vec![mk_bc(false, None), mk_ku(0x80), mk_eku(OID_KP_SERVER_AUTH)],
+        ))
+        .unwrap();
+        assert!(verify_cert_chain(
+            &[leaf_under_client_inter, inter_client_eku],
+            &[root_ok.clone()],
+            b"srv.local",
+            now
+        )
+        .is_err());
+
+        // 7. Empty dNSName excludedSubtree excludes ALL DNS names (RFC 5280 §4.2.1.10)
+        assert!(dns_name_matches_constraint(b"any.example.com", b""));
+        // Trailing-dot single-label wildcard rejected
+        assert!(!dns_pattern_matches(b"*.com.", b"foo.com."));
+        // Empty server_name fails closed
+        assert!(!cert_matches_server_name(&leaf_ok, b""));
+
+        // 8. SAN present with non-DNS entry does NOT fall back to CN
+        let non_dns_san = der_tlv(0x30, &der_tlv(0x86, b"https://uri.example"));
+        let leaf_uri_san = parse_x509_cert(&build_signed_cert(
+            b"srv.local",
+            b"RootCA",
+            b"",
+            vec![
+                mk_bc(false, None),
+                mk_ku(0x80),
+                mk_ext(OID_EXT_SAN, false, &non_dns_san),
+            ],
+        ))
+        .unwrap();
+        assert!(!cert_matches_server_name(&leaf_uri_san, b"srv.local"));
+    }
+
+    #[test]
+    fn tls13_rejects_plaintext_close_notify_truncation_and_pkcs1_cv() {
+        // RFC 8446 §4.2.3: PKCS#1 v1.5 schemes forbidden in TLS 1.3 CertificateVerify
+        assert!(sig_alg_from_tls13_scheme(0x0401).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0501).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0601).is_none());
+        assert!(sig_alg_from_tls13_scheme(0x0403).is_some());
+        assert!(sig_alg_from_tls13_scheme(0x0804).is_some());
+
+        // Unsolicited / mismatched ALPN rejected
+        let ee_alpn = {
+            let mut b = Vec::new();
+            b.extend_from_slice(&15u16.to_be_bytes());
+            b.extend_from_slice(&0x0010u16.to_be_bytes());
+            b.extend_from_slice(&11u16.to_be_bytes());
+            b.extend_from_slice(&9u16.to_be_bytes());
+            b.push(8);
+            b.extend_from_slice(b"http/1.1");
+            b
+        };
+        assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[]).is_err());
+        assert!(parse_encrypted_extensions_alpn(&ee_alpn, &[b"h2".to_vec()]).is_err());
+        assert_eq!(
+            parse_encrypted_extensions_alpn(&ee_alpn, &[b"http/1.1".to_vec()]).unwrap(),
+            Some(b"http/1.1".to_vec())
+        );
+
+        // C48: Post-handshake plaintext close_notify (0x15), plaintext CCS (0x14),
+        // and unauthenticated TCP EOF must all return Err (never Ok(0)).
+        struct ReplayIo {
+            data: Vec<u8>,
+            pos: usize,
+        }
+        impl TlsIo for ReplayIo {
+            fn write_all(&mut self, _buf: &[u8]) -> Result<(), i32> {
+                Ok(())
+            }
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                let rem = self.data.len() - self.pos;
+                if rem == 0 {
+                    return Ok(0);
+                }
+                let n = rem.min(buf.len());
+                buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+                self.pos += n;
+                Ok(n)
+            }
+        }
+
+        let make_stream = |wire: Vec<u8>| Tls13ClientStream {
+            io: ReplayIo { data: wire, pos: 0 },
+            suite: CipherSuite::ChaCha20Poly1305Sha256,
+            client_app_secret: vec![0x11; 32],
+            server_app_secret: vec![0x22; 32],
+            client_app_keys: TrafficKeys {
+                key: vec![0x33; 32],
+                iv: [0x44; 12],
+                seq: 0,
+            },
+            server_app_keys: TrafficKeys {
+                key: vec![0x55; 32],
+                iv: [0x66; 12],
+                seq: 0,
+            },
+            alpn: None,
+            read_buf: Vec::new(),
+            read_pos: 0,
+            post_hs_buf: Vec::new(),
+            key_updates_seen: 0,
+            eof: false,
+        };
+
+        let mut buf = [0u8; 32];
+        // 1. Injected plaintext close_notify record (0x15 0x03 0x03 0x00 0x02 0x01 0x00)
+        let mut s_alert = make_stream(vec![0x15, 0x03, 0x03, 0x00, 0x02, 0x01, 0x00]);
+        assert!(matches!(s_alert.read(&mut buf), Err(TlsError::Protocol(_))));
+
+        // 2. Post-handshake plaintext CCS (0x14 0x03 0x03 0x00 0x01 0x01)
+        let mut s_ccs = make_stream(vec![0x14, 0x03, 0x03, 0x00, 0x01, 0x01]);
+        assert!(matches!(s_ccs.read(&mut buf), Err(TlsError::Protocol(_))));
+
+        // 3. Raw TCP FIN / EOF without encrypted close_notify
+        let mut s_eof = make_stream(Vec::new());
+        assert!(matches!(s_eof.read(&mut buf), Err(TlsError::UnexpectedEof)));
+
+        // 4. RSA modulus < 2048 bits or > 8192 bits or even/1 exponent rejected (F889/F891)
+        assert!(rsa_verify_pkcs1(&[0xff; 128], &[1, 0, 1], HashAlg::Sha256, b"m", &[0; 128]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 1025], &[1, 0, 1], HashAlg::Sha256, b"m", &[0; 1025]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 256], &[1], HashAlg::Sha256, b"m", &[0; 256]).is_err());
+        assert!(rsa_verify_pkcs1(&[0xff; 256], &[2], HashAlg::Sha256, b"m", &[0; 256]).is_err());
     }
 }
