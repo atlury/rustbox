@@ -18,10 +18,51 @@ members = [
 [dependencies]
 rustbox-core = { path = "crates/rustbox-core" }
 rustbox-sys = { path = "crates/rustbox-sys" }
-rustbox-applets = { path = "crates/rustbox-applets" }
+rustbox-applets = { path = "crates/rustbox-applets", default-features = false }
 
 [features]
+default = ["profile-rustbox-target"]
 freestanding = ["rustbox-sys/freestanding"]
+
+# Fine-grained family features
+fam-coreutils = ["rustbox-applets/fam-coreutils"]
+fam-pagers = ["fam-coreutils", "rustbox-applets/fam-pagers"]
+fam-sys-util = ["fam-coreutils", "rustbox-applets/fam-sys-util"]
+fam-archives = ["fam-coreutils", "fam-pagers", "rustbox-applets/fam-archives"]
+fam-kernel-build = ["fam-coreutils", "rustbox-applets/fam-kernel-build"]
+fam-file-magic = ["fam-coreutils", "rustbox-applets/fam-file-magic"]
+fam-storage = ["fam-coreutils", "rustbox-applets/fam-storage"]
+fam-acl-attr = ["fam-coreutils", "rustbox-applets/fam-acl-attr"]
+fam-namespaces-admin = ["fam-coreutils", "rustbox-applets/fam-namespaces-admin"]
+
+# Deterministic build profiles
+profile-kernel-builder = [
+    "fam-coreutils",
+    "fam-pagers",
+    "fam-sys-util",
+    "fam-archives",
+    "fam-kernel-build",
+    "fam-file-magic",
+    "rustbox-applets/profile-kernel-builder",
+]
+profile-modern-storage = [
+    "fam-coreutils",
+    "fam-pagers",
+    "fam-sys-util",
+    "fam-storage",
+    "fam-acl-attr",
+    "fam-namespaces-admin",
+    "rustbox-applets/profile-modern-storage",
+]
+profile-rustbox-target = [
+    "profile-kernel-builder",
+    "profile-modern-storage",
+    "rustbox-applets/profile-rustbox-target",
+]
+profile-audit-all = [
+    "profile-rustbox-target",
+    "rustbox-applets/profile-audit-all",
+]
 
 [profile.release]
 opt-level = "z"

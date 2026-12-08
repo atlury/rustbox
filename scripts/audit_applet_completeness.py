@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APPLETS_LIB = ROOT / "crates" / "rustbox-applets" / "src" / "lib.rs"
+APPLETS_LIB = ROOT / "crates" / "rustbox-applets" / "src" / "generated_registry.rs"
 APPLETS_SRC = ROOT / "crates" / "rustbox-applets" / "src"
 XCU_PATH = ROOT / "specs" / "posix-2024" / "xcu.json"
 BOOTSTRAP_PATH = ROOT / "specs" / "overlays" / "gnu-bootstrap.json"
@@ -32,7 +32,7 @@ REAL_SYS_OR_ENGINE_RE = re.compile(
 def parse_native_applets() -> list[tuple[str, str, str]]:
     text = APPLETS_LIB.read_text(encoding="utf-8")
     entries = re.findall(
-        r'NativeApplet\s*\{\s*name:\s*"([^"]+)"\s*,\s*run:\s*([a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)\s*,?\s*\}',
+        r'NativeApplet\s*\{\s*name:\s*"([^"]+)"\s*,\s*run:\s*([a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)\s*,',
         text,
     )
     return entries

@@ -28,8 +28,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TOP_LIB = ROOT / "src" / "lib.rs"
-APPLETS_LIB = ROOT / "crates" / "rustbox-applets" / "src" / "lib.rs"
+TOP_LIB = ROOT / "src" / "generated_applets.rs"
+APPLETS_LIB = ROOT / "crates" / "rustbox-applets" / "src" / "generated_registry.rs"
 ELF_PATH = ROOT / "work" / "tmp" / "candidate-elf" / "rustbox"
 CACHE_DIR = ROOT / "work" / "vm" / "cache"
 RUN_DIR = ROOT / "work" / "vm" / "run"

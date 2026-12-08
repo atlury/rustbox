@@ -874,6 +874,7 @@ pub fn fill_random_checked(sys: &mut dyn Sys, buf: &mut [u8]) -> Result<(), i32>
 }
 
 /// Look up a user entry in `/etc/passwd` by numeric UID.
+#[cfg(feature = "fam-namespaces-admin")]
 pub(crate) fn lookup_passwd_uid_entry(
     sys: &dyn Sys,
     uid: u32,
@@ -907,6 +908,7 @@ pub(crate) fn lookup_passwd_uid_entry(
 }
 
 /// Collect primary + supplementary group IDs for `username` from `/etc/group`.
+#[cfg(feature = "fam-namespaces-admin")]
 pub(crate) fn collect_user_supp_gids(
     sys: &dyn Sys,
     username: &[u8],

@@ -25,6 +25,8 @@ TOP_LIB = ROOT / "src" / "lib.rs"
 RELEASES_PATH = ROOT / "upstream" / "releases.json"
 MANIFEST_PATH = ROOT / "specs" / "applet-security-manifest.json"
 POLICY_DOC_PATH = ROOT / "docs" / "security-policy.md"
+GEN_APPLETS_RS = ROOT / "crates" / "rustbox-applets" / "src" / "generated_registry.rs"
+GEN_TOP_RS = ROOT / "src" / "generated_applets.rs"
 
 VALID_PROFILES = ("kernel-builder", "modern-storage", "rustbox-target", "audit-all")
 VALID_MATURITY = ("experimental", "quarantined", "verified", "releasable")
@@ -393,15 +395,17 @@ PRIVILEGED_EFFECTS = {
 
 
 def parse_native_applets() -> list[tuple[str, str, str]]:
-    text = APPLETS_LIB.read_text(encoding="utf-8")
+    src = GEN_APPLETS_RS if GEN_APPLETS_RS.is_file() else APPLETS_LIB
+    text = src.read_text(encoding="utf-8")
     return re.findall(
-        r'NativeApplet\s*\{\s*name:\s*"([^"]+)"\s*,\s*run:\s*([a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)\s*,?\s*\}',
+        r'NativeApplet\s*\{\s*name:\s*"([^"]+)"\s*,\s*run:\s*([a-zA-Z0-9_]+)::([a-zA-Z0-9_]+)\s*,',
         text,
     )
 
 
 def parse_top_applets() -> list[str]:
-    text = TOP_LIB.read_text(encoding="utf-8")
+    src = GEN_TOP_RS if GEN_TOP_RS.is_file() else TOP_LIB
+    text = src.read_text(encoding="utf-8")
     return re.findall(r'native_applet!\("([^"]+)"\)', text)
 
 
@@ -988,6 +992,275 @@ def render_policy_doc(manifest: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _rust_priv(priv: Any) -> str:
+    if priv == "unprivileged-only":
+        return "PrivilegeClass::UnprivilegedOnly"
+    if priv == "root-required":
+        return "PrivilegeClass::RootRequired"
+    if priv == "root-optional":
+        return "PrivilegeClass::RootOptional"
+    return "PrivilegeClass::RootOptional"
+
+
+def _rust_exec(ex: str) -> str:
+    return {
+        "in-process-required": "ExecutionClass::InProcessRequired",
+        "in-process-safe": "ExecutionClass::InProcessSafe",
+        "exec-self": "ExecutionClass::ExecSelf",
+    }[ex]
+
+
+def _rust_syscall(sc: str) -> str:
+    return {
+        "pure-filter": "SyscallClass::PureFilter",
+        "filesystem-reader": "SyscallClass::FilesystemReader",
+        "filesystem-writer": "SyscallClass::FilesystemWriter",
+        "build-tool": "SyscallClass::BuildTool",
+        "archive-tool": "SyscallClass::ArchiveTool",
+        "process-inspector": "SyscallClass::ProcessInspector",
+        "block-inspector": "SyscallClass::BlockInspector",
+        "block-mutator": "SyscallClass::BlockMutator",
+        "mount-admin": "SyscallClass::MountAdmin",
+    }[sc]
+
+
+def _rust_landlock(ll: str) -> str:
+    return {
+        "none-pure": "LandlockClass::NonePure",
+        "read-only-inputs": "LandlockClass::ReadOnlyInputs",
+        "write-targets": "LandlockClass::WriteTargets",
+        "archive-extract": "LandlockClass::ArchiveExtract",
+        "none-privileged-mount": "LandlockClass::NonePrivilegedMount",
+        "none-raw-block": "LandlockClass::NoneRawBlock",
+        "none-process-control": "LandlockClass::NoneProcessControl",
+        "none-exec-children": "LandlockClass::NoneExecChildren",
+    }[ll]
+
+
+def _rust_child(ch: str) -> str:
+    return {
+        "no-child": "ChildClass::NoChild",
+        "fixed-child-list": "ChildClass::FixedChildList",
+        "unrestricted-reviewed": "ChildClass::UnrestrictedReviewed",
+    }[ch]
+
+
+def _rust_env(ev: str) -> str:
+    return {
+        "inherit": "EnvClass::Inherit",
+        "sanitized": "EnvClass::Sanitized",
+        "exact-allowlist": "EnvClass::ExactAllowlist",
+        "empty": "EnvClass::Empty",
+    }[ev]
+
+
+def _rust_maturity(mat: str) -> str:
+    return {
+        "experimental": "MaturityClass::Experimental",
+        "quarantined": "MaturityClass::Quarantined",
+        "verified": "MaturityClass::Verified",
+        "releasable": "MaturityClass::Releasable",
+    }[mat]
+
+
+def _cfg_for_families(fams: list[str]) -> str:
+    uniq = sorted(set(fams))
+    if len(uniq) == 1:
+        return f'#[cfg(feature = "{uniq[0]}")]'
+    inner = ", ".join(f'feature = "{f}"' for f in uniq)
+    return f"#[cfg(any({inner}))]"
+
+
+def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
+    applets = manifest["applets"]
+    shared = manifest["shared_helper_modules"]
+    mod_fams: dict[str, set[str]] = {}
+    for a in applets:
+        mod_fams.setdefault(a["module"], set()).add(a["family"])
+    for hm, hfams in shared.items():
+        mod_fams.setdefault(hm, set()).update(hfams)
+
+    private_mods = {"bison_cex", "bison_diag", "bison_ielr", "dircolors_db", "tar_inc"}
+
+    lines = [
+        "// SPDX-License-Identifier: GPL-3.0-or-later",
+        "// AUTO-GENERATED from specs/applet-security-manifest.json by scripts/gen_security_manifest.py.",
+        "// Do not hand-edit this file.",
+        "",
+        "use rustbox_sys::Sys;",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum PrivilegeClass {",
+        "    UnprivilegedOnly,",
+        "    RootOptional,",
+        "    RootRequired,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum ExecutionClass {",
+        "    InProcessRequired,",
+        "    InProcessSafe,",
+        "    ExecSelf,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum SyscallClass {",
+        "    PureFilter,",
+        "    FilesystemReader,",
+        "    FilesystemWriter,",
+        "    BuildTool,",
+        "    ArchiveTool,",
+        "    ProcessInspector,",
+        "    BlockInspector,",
+        "    BlockMutator,",
+        "    MountAdmin,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum LandlockClass {",
+        "    NonePure,",
+        "    ReadOnlyInputs,",
+        "    WriteTargets,",
+        "    ArchiveExtract,",
+        "    NonePrivilegedMount,",
+        "    NoneRawBlock,",
+        "    NoneProcessControl,",
+        "    NoneExecChildren,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum ChildClass {",
+        "    NoChild,",
+        "    FixedChildList,",
+        "    UnrestrictedReviewed,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum EnvClass {",
+        "    Inherit,",
+        "    Sanitized,",
+        "    ExactAllowlist,",
+        "    Empty,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub enum MaturityClass {",
+        "    Experimental,",
+        "    Quarantined,",
+        "    Verified,",
+        "    Releasable,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub struct InputLimitsPolicy {",
+        "    pub max_item_bytes: u64,",
+        "    pub max_nesting: u32,",
+        "    pub max_entries: u64,",
+        "    pub max_expansion_ratio: u32,",
+        "}",
+        "",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "pub struct AppletPolicy {",
+        "    pub canonical: &'static str,",
+        "    pub family: &'static str,",
+        "    pub maturity: MaturityClass,",
+        "    pub privilege: PrivilegeClass,",
+        "    pub execution: ExecutionClass,",
+        "    pub syscall: SyscallClass,",
+        "    pub landlock: LandlockClass,",
+        "    pub child: ChildClass,",
+        "    pub env: EnvClass,",
+        "    pub close_extra_fds: bool,",
+        "    pub cloexec_internal: bool,",
+        "    pub limits: InputLimitsPolicy,",
+        "}",
+        "",
+        "pub type NativeAppletFn = fn(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32;",
+        "",
+        "pub struct NativeApplet {",
+        "    pub name: &'static str,",
+        "    pub run: NativeAppletFn,",
+        "    pub policy: AppletPolicy,",
+        "}",
+        "",
+        "pub const fn active_profile_name() -> &'static str {",
+        '    #[cfg(feature = "profile-audit-all")]',
+        '    { return "audit-all"; }',
+        '    #[cfg(all(not(feature = "profile-audit-all"), feature = "profile-rustbox-target"))]',
+        '    { return "rustbox-target"; }',
+        '    #[cfg(all(not(feature = "profile-rustbox-target"), feature = "profile-kernel-builder"))]',
+        '    { return "kernel-builder"; }',
+        '    #[cfg(all(not(feature = "profile-rustbox-target"), not(feature = "profile-kernel-builder"), feature = "profile-modern-storage"))]',
+        '    { return "modern-storage"; }',
+        '    #[cfg(not(any(feature = "profile-audit-all", feature = "profile-rustbox-target", feature = "profile-kernel-builder", feature = "profile-modern-storage")))]',
+        '    { return "custom-minimal"; }',
+        "}",
+        "",
+        "// Feature-gated applet and shared-helper modules (S-03: unselected families are not compiled or linked).",
+    ]
+
+    for mod_name in sorted(mod_fams.keys()):
+        vis = "pub(crate) mod" if mod_name in private_mods else "pub mod"
+        if mod_name == "common":
+            lines.append(f"{vis} {mod_name};")
+        else:
+            lines.append(_cfg_for_families(sorted(mod_fams[mod_name])))
+            lines.append(f"{vis} {mod_name};")
+
+    lines += [
+        "",
+        "// Sorted registry with mandatory immutable AppletPolicy per compiled applet (S-01, S-02).",
+        "pub static NATIVE_APPLETS: &[NativeApplet] = &[",
+    ]
+    for a in applets:
+        lim = a["input_limits"]
+        fdp = a["fd_policy"]
+        lines.append(f'    #[cfg(feature = "{a["family"]}")]')
+        lines.append(
+            f'    NativeApplet {{ name: "{a["name"]}", run: {a["entry"]}, policy: AppletPolicy {{ '
+            f'canonical: "{a["canonical"]}", family: "{a["family"]}", '
+            f'maturity: {_rust_maturity(a["maturity"])}, '
+            f'privilege: {_rust_priv(a["privilege"])}, '
+            f'execution: {_rust_exec(a["execution"])}, '
+            f'syscall: {_rust_syscall(a["syscall_profile"])}, '
+            f'landlock: {_rust_landlock(a["landlock_profile"])}, '
+            f'child: {_rust_child(a["child_policy"])}, '
+            f'env: {_rust_env(a["environment_policy"])}, '
+            f'close_extra_fds: {"true" if fdp["close_extra_fds"] else "false"}, '
+            f'cloexec_internal: {"true" if fdp["cloexec_internal"] else "false"}, '
+            f'limits: InputLimitsPolicy {{ '
+            f'max_item_bytes: {lim["max_item_bytes"]}, '
+            f'max_nesting: {lim["max_nesting"]}, '
+            f'max_entries: {lim["max_entries"]}, '
+            f'max_expansion_ratio: {lim["max_expansion_ratio"]} '
+            f'}} }} }},'
+        )
+    lines += [
+        "];",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_generated_top_rs(manifest: dict[str, Any]) -> str:
+    applets = manifest["applets"]
+    lines = [
+        "// SPDX-License-Identifier: GPL-3.0-or-later",
+        "// AUTO-GENERATED from specs/applet-security-manifest.json by scripts/gen_security_manifest.py.",
+        "// Do not hand-edit this file.",
+        "",
+        "pub static APPLETS: &[Applet] = &[",
+    ]
+    for a in applets:
+        lines.append(f'    #[cfg(feature = "{a["family"]}")]')
+        lines.append(f'    native_applet!("{a["name"]}"),')
+    lines += [
+        "];",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Rustbox applet security manifest generator & validator")
     ap.add_argument("--bootstrap", action="store_true", help="Generate specs/applet-security-manifest.json and docs/security-policy.md")
@@ -995,6 +1268,7 @@ def main() -> int:
     ap.add_argument("--validate", action="store_true", help="Validate specs/applet-security-manifest.json")
     ap.add_argument("--check-release", action="store_true", help="Also enforce Rule 8 (no quarantined/experimental applets in release profiles)")
     ap.add_argument("--emit-doc", action="store_true", help="Regenerate docs/security-policy.md from existing manifest")
+    ap.add_argument("--generate-rust", action="store_true", help="Generate Rust registry & policy tables from existing manifest")
     args = ap.parse_args()
 
     if args.bootstrap:
@@ -1016,12 +1290,22 @@ def main() -> int:
         return 1
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
+    if args.generate_rust:
+        errs = validate_manifest(manifest, check_repo_bijection=False, check_release=args.check_release)
+        if errs:
+            for e in errs:
+                print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        GEN_APPLETS_RS.write_text(render_generated_registry_rs(manifest), encoding="utf-8")
+        GEN_TOP_RS.write_text(render_generated_top_rs(manifest), encoding="utf-8")
+        print(f"Wrote {GEN_APPLETS_RS} and {GEN_TOP_RS} ({len(manifest['applets'])} applets)")
+
     if args.emit_doc:
         POLICY_DOC_PATH.parent.mkdir(parents=True, exist_ok=True)
         POLICY_DOC_PATH.write_text(render_policy_doc(manifest), encoding="utf-8")
         print(f"Wrote {POLICY_DOC_PATH}")
 
-    if args.validate or args.check_release or not args.emit_doc:
+    if args.validate or args.check_release or (not args.emit_doc and not args.generate_rust):
         errs = validate_manifest(manifest, check_repo_bijection=True, check_release=args.check_release)
         if errs:
             for e in errs:

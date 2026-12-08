@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "all_pass": true,
+  "profiles": [
+    {
+      "profile": "kernel-builder",
+      "cargo_features": "profile-kernel-builder",
+      "expected_count": 240,
+      "actual_count": 240,
+      "binary_bytes": 32163128,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "modern-storage",
+      "cargo_features": "profile-modern-storage",
+      "expected_count": 197,
+      "actual_count": 197,
+      "binary_bytes": 21122696,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "fam-coreutils",
+      "cargo_features": "fam-coreutils",
+      "expected_count": 149,
+      "actual_count": 149,
+      "binary_bytes": 13145112,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "rustbox-target",
+      "cargo_features": "profile-rustbox-target",
+      "expected_count": 278,
+      "actual_count": 278,
+      "binary_bytes": 39073304,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    }
+  ]
+}

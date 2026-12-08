@@ -10,3 +10,37 @@ description = "Pointer-free safe no_std Rust applet implementations for rustbox"
 [dependencies]
 rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }
+
+[features]
+default = ["profile-rustbox-target"]
+
+# Fine-grained family features (generated/validated against specs/applet-security-manifest.json)
+fam-coreutils = []
+fam-pagers = ["fam-coreutils"]
+fam-sys-util = ["fam-coreutils"]
+fam-archives = ["fam-coreutils", "fam-pagers"]
+fam-kernel-build = ["fam-coreutils"]
+fam-file-magic = ["fam-coreutils"]
+fam-storage = ["fam-coreutils"]
+fam-acl-attr = ["fam-coreutils"]
+fam-namespaces-admin = ["fam-coreutils"]
+
+# Deterministic build profiles (Section 7 of rustbox-security-plan.txt)
+profile-kernel-builder = [
+    "fam-coreutils",
+    "fam-pagers",
+    "fam-sys-util",
+    "fam-archives",
+    "fam-kernel-build",
+    "fam-file-magic",
+]
+profile-modern-storage = [
+    "fam-coreutils",
+    "fam-pagers",
+    "fam-sys-util",
+    "fam-storage",
+    "fam-acl-attr",
+    "fam-namespaces-admin",
+]
+profile-rustbox-target = ["profile-kernel-builder", "profile-modern-storage"]
+profile-audit-all = ["profile-rustbox-target"]

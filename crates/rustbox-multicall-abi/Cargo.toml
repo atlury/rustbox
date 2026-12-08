@@ -8,12 +8,28 @@ publish = false
 description = "Quarantined #![no_main] freestanding ELF entrypoint (rustbox-freestanding)"
 
 [dependencies]
-rustbox = { path = "../.." }
-rustbox-applets = { path = "../rustbox-applets" }
+rustbox = { path = "../..", default-features = false }
+rustbox-applets = { path = "../rustbox-applets", default-features = false }
 rustbox-sys = { path = "../rustbox-sys" }
 
 [features]
+default = ["profile-rustbox-target"]
 freestanding = ["rustbox/freestanding", "rustbox-sys/freestanding"]
+
+fam-coreutils = ["rustbox/fam-coreutils", "rustbox-applets/fam-coreutils"]
+fam-pagers = ["fam-coreutils", "rustbox/fam-pagers", "rustbox-applets/fam-pagers"]
+fam-sys-util = ["fam-coreutils", "rustbox/fam-sys-util", "rustbox-applets/fam-sys-util"]
+fam-archives = ["fam-coreutils", "fam-pagers", "rustbox/fam-archives", "rustbox-applets/fam-archives"]
+fam-kernel-build = ["fam-coreutils", "rustbox/fam-kernel-build", "rustbox-applets/fam-kernel-build"]
+fam-file-magic = ["fam-coreutils", "rustbox/fam-file-magic", "rustbox-applets/fam-file-magic"]
+fam-storage = ["fam-coreutils", "rustbox/fam-storage", "rustbox-applets/fam-storage"]
+fam-acl-attr = ["fam-coreutils", "rustbox/fam-acl-attr", "rustbox-applets/fam-acl-attr"]
+fam-namespaces-admin = ["fam-coreutils", "rustbox/fam-namespaces-admin", "rustbox-applets/fam-namespaces-admin"]
+
+profile-kernel-builder = ["rustbox/profile-kernel-builder", "rustbox-applets/profile-kernel-builder"]
+profile-modern-storage = ["rustbox/profile-modern-storage", "rustbox-applets/profile-modern-storage"]
+profile-rustbox-target = ["rustbox/profile-rustbox-target", "rustbox-applets/profile-rustbox-target"]
+profile-audit-all = ["rustbox/profile-audit-all", "rustbox-applets/profile-audit-all"]
 
 [[bin]]
 name = "rustbox-freestanding"
