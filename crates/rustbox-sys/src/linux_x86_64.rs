@@ -10475,7 +10475,7 @@ impl Sys for LinuxX86_64Sys {
         }
 
         let base_dev = if no_xdev {
-            let st_res = if cur_fd == AT_FDCWD {
+            let st_res = if cur_fd == AT_FDCWD as i32 {
                 let mut st = [0u8; 144];
                 cvt(unsafe {
                     syscall4(
