@@ -1254,7 +1254,7 @@ fn parse_uuid_arg(sys: &mut dyn Sys, s: &[u8]) -> Option<[u8; 16]> {
         b"clear" => Some([0u8; 16]),
         b"random" | b"time" => {
             let mut u = [0u8; 16];
-            let _ = sys.getrandom(&mut u);
+            crate::common::fill_random_checked(sys, &mut u).ok()?;
             u[6] = (u[6] & 0x0F) | 0x40;
             u[8] = (u[8] & 0x3F) | 0x80;
             Some(u)
@@ -4492,7 +4492,8 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
         let now = sys.clock_realtime_sec().unwrap_or(0) as u32;
         let mut uuid = opts.uuid.unwrap_or([0u8; 16]);
         if opts.uuid.is_none() {
-            let _ = sys.getrandom(&mut uuid);
+            crate::common::fill_random_checked(sys, &mut uuid)
+                .map_err(|e| (e, b"Unable to obtain random bytes for journal UUID".to_vec()))?;
             uuid[6] = (uuid[6] & 0x0F) | 0x40;
             uuid[8] = (uuid[8] & 0x3F) | 0x80;
         }
@@ -4806,7 +4807,8 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
 
     let mut uuid = opts.uuid.unwrap_or([0u8; 16]);
     if opts.uuid.is_none() {
-        let _ = sys.getrandom(&mut uuid);
+        crate::common::fill_random_checked(sys, &mut uuid)
+            .map_err(|e| (e, b"Unable to obtain random bytes for filesystem UUID".to_vec()))?;
         uuid[6] = (uuid[6] & 0x0F) | 0x40;
         uuid[8] = (uuid[8] & 0x3F) | 0x80;
     }
@@ -4883,7 +4885,8 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     // Directory hash + signed hash flag + kbytes_written
     sb.raw[0xFC] = 1; // EXT2_HASH_HALF_MD4
     let mut hseed = [0u8; 16];
-    let _ = sys.getrandom(&mut hseed);
+    crate::common::fill_random_checked(sys, &mut hseed)
+        .map_err(|e| (e, b"Unable to obtain random bytes for hash seed".to_vec()))?;
     sb.raw[0xEC..0xFC].copy_from_slice(&hseed);
     sb.set_flags(sb.flags() | EXT2_FLAGS_SIGNED_HASH);
     if (compat & COMPAT_SPARSE_SUPER2) != 0 {
@@ -8409,7 +8412,11 @@ fn run_tune2fs_impl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     if fs.sb.hash_seed() == [0u32; 4] {
                         let mut hs = [0u8; 16];
-                        let _ = fs.sys.getrandom(&mut hs);
+                        if crate::common::fill_random_checked(fs.sys, &mut hs).is_err() {
+                            err_bytes(fs.sys, b"tune2fs: unable to obtain random bytes for hash seed\n");
+                            let _ = fd;
+                            return 1;
+                        }
                         fs.sb.raw[0xEC..0xFC].copy_from_slice(&hs);
                     }
                 }
@@ -15835,16 +15842,41 @@ fn run_e4defrag_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             verbose = true;
         } else if !a.starts_with(b"-") {
             targets.push(a);
+        } else {
+            err_bytes(sys, b"Usage: e4defrag [-c] [-v] target ...\n");
+            return 1;
         }
     }
     if targets.is_empty() {
         err_bytes(sys, b"Usage: e4defrag [-c] [-v] target ...\n");
         return 1;
     }
+    if !check_only {
+        // N62: Do not silently exit 0 without executing EXT4_IOC_MOVE_EXT defragmentation.
+        err_bytes(
+            sys,
+            b"e4defrag: online extent defragmentation (EXT4_IOC_MOVE_EXT) is not supported (ENOTSUP); use -c to check fragmentation\n",
+        );
+        return 1;
+    }
     let mut rc = 0;
     let mut total_extents = 0usize;
     let mut total_files = 0usize;
     for tgt in targets {
+        let Ok(st) = sys.stat(tgt, true) else {
+            err_bytes(sys, b"e4defrag: cannot stat ");
+            err_bytes(sys, tgt);
+            err_bytes(sys, b"\n");
+            rc = 1;
+            continue;
+        };
+        if (st.mode & 0o170000) != 0o100000 {
+            err_bytes(sys, b"e4defrag: not a regular file: ");
+            err_bytes(sys, tgt);
+            err_bytes(sys, b"\n");
+            rc = 1;
+            continue;
+        }
         let Ok(fd) = sys.open_file_read(tgt) else {
             err_bytes(sys, b"e4defrag: cannot open ");
             err_bytes(sys, tgt);
@@ -15852,8 +15884,18 @@ fn run_e4defrag_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             rc = 1;
             continue;
         };
-        let fsize = sys.fstat_fd(fd).map(|s| s.size.max(0) as u64).unwrap_or(0);
-        let exts = sys.fs_ioc_fiemap(fd, 0, fsize.max(1), 1024).unwrap_or_default();
+        let fsize = st.size.max(0) as u64;
+        let exts = match sys.fs_ioc_fiemap(fd, 0, fsize.max(1), 1024) {
+            Ok(e) => e,
+            Err(_) => {
+                let _ = sys.close_fd(fd);
+                err_bytes(sys, b"e4defrag: FIEMAP failed on ");
+                err_bytes(sys, tgt);
+                err_bytes(sys, b"\n");
+                rc = 1;
+                continue;
+            }
+        };
         let _ = sys.close_fd(fd);
         total_files += 1;
         total_extents += exts.len();
@@ -15869,7 +15911,7 @@ fn run_e4defrag_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             );
         }
     }
-    if check_only {
+    if check_only && total_files > 0 {
         out_bytes(
             sys,
             format!("Total/best extents\t\t{total_extents}/{total_files}\n").as_bytes(),
@@ -15945,13 +15987,12 @@ fn run_e2initrd_helper_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 fn run_fuse2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut pos: Vec<&[u8]> = Vec::new();
-    let mut opts_arg: Option<&[u8]> = None;
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i];
         if a == b"-o" && i + 1 < args.len() {
-            i += 1;
-            opts_arg = Some(args[i]);
+            i += 2;
+            continue;
         } else if !a.starts_with(b"-") {
             pos.push(a);
         }
@@ -15962,7 +16003,6 @@ fn run_fuse2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
     let dev = pos[0];
-    let mp = pos[1];
     let Ok(fd) = sys.open_file_read(dev) else {
         err_bytes(sys, b"fuse2fs: cannot open device/image\n");
         return 1;
@@ -15973,17 +16013,87 @@ fn run_fuse2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         err_bytes(sys, b"fuse2fs: Bad magic number in super-block\n");
         return 1;
     }
-    if sys.mount_fs(Some(dev), mp, Some(b"ext4"), 0, opts_arg).is_ok() {
-        0
-    } else {
-        err_bytes(sys, b"fuse2fs: FUSE mount requires /dev/fuse\n");
-        1
+    // N65: Never substitute a privileged kernel ext4 mount for a userspace FUSE server.
+    err_bytes(
+        sys,
+        b"fuse2fs: userspace FUSE server is not supported in this build (ENOTSUP)\n",
+    );
+    1
+}
+
+fn run_mklost_found_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    if !args.is_empty() {
+        err_bytes(sys, b"Usage: mklost+found\n");
+        return 1;
     }
+    err_bytes(sys, b"mklost+found 1.47.4 (6-Mar-2025)\n");
+    if let Err(e) = sys.mkdir(b"lost+found", 0o700) {
+        err_bytes(
+            sys,
+            format!("mklost+found: cannot create directory 'lost+found': errno {e}\n").as_bytes(),
+        );
+        return 1;
+    }
+    if let Err(e) = sys.chmod_path(b"lost+found", 0o700) {
+        err_bytes(
+            sys,
+            format!("mklost+found: cannot chmod 'lost+found': errno {e}\n").as_bytes(),
+        );
+        return 1;
+    }
+    // N66: Preallocate directory blocks by creating maximum-length temporary entries
+    // and verifying every creation and cleanup unlink succeeds.
+    const PREALLOC_ENTRIES: usize = 64;
+    let mut created: Vec<Vec<u8>> = Vec::with_capacity(PREALLOC_ENTRIES);
+    let mut pad = [b'x'; 232];
+    pad[0] = b'_';
+    let mut create_err: Option<i32> = None;
+    for idx in 0..PREALLOC_ENTRIES {
+        let mut path = format!("lost+found/tmp{idx:04}").into_bytes();
+        path.extend_from_slice(&pad);
+        match sys.open_create_mode(&path, 0o600, false, true) {
+            Ok(fd) => {
+                created.push(path);
+                if let Err(e) = sys.close_fd(fd) {
+                    create_err = Some(e);
+                    break;
+                }
+            }
+            Err(e) => {
+                create_err = Some(e);
+                break;
+            }
+        }
+    }
+    let mut unlink_err: Option<i32> = None;
+    for path in &created {
+        if let Err(e) = sys.unlink(path) {
+            if unlink_err.is_none() {
+                unlink_err = Some(e);
+            }
+        }
+    }
+    if let Some(e) = create_err {
+        err_bytes(
+            sys,
+            format!("mklost+found: failed to preallocate lost+found: errno {e}\n").as_bytes(),
+        );
+        return 1;
+    }
+    if let Some(e) = unlink_err {
+        err_bytes(
+            sys,
+            format!("mklost+found: failed to clean up temporary entry in lost+found: errno {e}\n")
+                .as_bytes(),
+        );
+        return 1;
+    }
+    0
 }
 
 fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(entry) = E2_CATALOG.iter().find(|e| e.name == canon) {
-        let spec = if args.is_empty() {
+        let spec = if args.is_empty() && canon != b"mklost+found" {
             Some(&entry.empty)
         } else if args == [b"--help".as_slice()] {
             Some(&entry.help)
@@ -15995,10 +16105,6 @@ fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sy
             None
         };
         if let Some(s) = spec {
-            if args.is_empty() && canon == b"mklost+found" {
-                let _ = sys.mkdir(b"lost+found", 0o700);
-                let _ = sys.chmod_path(b"lost+found", 0o700);
-            }
             let cwd = sys.getcwd().unwrap_or_else(|_| b".".to_vec());
             let out = decompress(s.out.0, s.out.1);
             let err = decompress(s.err.0, s.err.1);
@@ -16009,17 +16115,7 @@ fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sy
     }
 
     match canon {
-        b"mklost+found" => {
-            if args.is_empty() {
-                let _ = sys.mkdir(b"lost+found", 0o700);
-                let _ = sys.chmod_path(b"lost+found", 0o700);
-                err_bytes(sys, b"mklost+found 1.47.4 (6-Mar-2025)\n");
-                0
-            } else {
-                err_bytes(sys, b"Usage: mklost+found\n");
-                1
-            }
-        }
+        b"mklost+found" => run_mklost_found_impl(args, sys),
         b"logsave" if args.len() >= 2 => {
             let mut idx = 0;
             let mut append = false;
@@ -16039,9 +16135,38 @@ fn run_e2fs_c_applet(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sy
             let cmd_argv = &args[idx + 1..];
             let (rc, cap) = run_external_capture(sys, cmd, cmd_argv, false);
             out_bytes(sys, &cap);
-            if let Ok(fd) = sys.open_write_target(log_path, append) {
-                let _ = sys.write_fd(fd, &cap);
-                let _ = sys.close_fd(fd);
+            // N67: Surface log open, write, sync, and close failures in the exit status.
+            let log_ok = match sys.open_write_target(log_path, append) {
+                Ok(fd) => {
+                    let mut write_ok = true;
+                    let mut off = 0usize;
+                    while off < cap.len() {
+                        let chunk = (cap.len() - off).min(65_536);
+                        if sys.write_fd(fd, &cap[off..off + chunk]).is_err() {
+                            write_ok = false;
+                            break;
+                        }
+                        off += chunk;
+                    }
+                    if write_ok {
+                        if let Err(e) = sys.fsync_fd(fd, false) {
+                            if !matches!(e, 9 | 22 | 30 | 38 | 95) {
+                                write_ok = false;
+                            }
+                        }
+                    }
+                    if sys.close_fd(fd).is_err() {
+                        write_ok = false;
+                    }
+                    write_ok
+                }
+                Err(_) => false,
+            };
+            if !log_ok {
+                err_bytes(sys, b"logsave: failed to write log file ");
+                err_bytes(sys, log_path);
+                err_bytes(sys, b"\n");
+                return if rc != 0 { rc } else { 1 };
             }
             rc
         }

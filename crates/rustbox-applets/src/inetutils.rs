@@ -986,7 +986,7 @@ fn dns_resolve_name(
     out
 }
 
-fn resolve_host_addrs(sys: &mut dyn Sys, host: &[u8], family_pref: u8) -> Result<Vec<IpAddr>, i32> {
+pub(crate) fn resolve_host_addrs(sys: &mut dyn Sys, host: &[u8], family_pref: u8) -> Result<Vec<IpAddr>, i32> {
     if let Some(ip) = parse_ip_literal(host) {
         match (ip, family_pref) {
             (IpAddr::V4(_), 6) | (IpAddr::V6(_), 4) => return Err(22),
@@ -7292,7 +7292,9 @@ fn syslog_parse_packet(pkt: &[u8]) -> (usize, usize, &[u8]) {
             if gt > 0 && gt <= 4 {
                 if let Some(pri) = parse_pos_u64(&pkt[1..1 + gt]) {
                     let p = pri as usize;
-                    let fac = (p >> 3).min(23);
+                    let raw_fac = (p >> 3).min(23);
+                    // N25: Remap user/network-supplied LOG_KERN (facility 0) to LOG_USER (facility 1).
+                    let fac = if raw_fac == 0 { 1 } else { raw_fac };
                     let sev = p & 7;
                     return (fac, sev, &pkt[2 + gt..]);
                 }
@@ -7302,6 +7304,28 @@ fn syslog_parse_packet(pkt: &[u8]) -> (usize, usize, &[u8]) {
     (1, 5, pkt)
 }
 
+fn syslog_sanitize_body(body: &[u8]) -> Vec<u8> {
+    // N25: Prevent multiline/control log forgery (matches inetutils syslogd.c).
+    let mut out = Vec::with_capacity(body.len());
+    for &b in body {
+        match b {
+            0 => {}
+            b'\r' | b'\n' => out.push(b' '),
+            b'\t' => out.push(b'\t'),
+            0x01..=0x1f => {
+                out.push(b'^');
+                out.push(b + 0x40);
+            }
+            0x7f => {
+                out.push(b'^');
+                out.push(b'?');
+            }
+            _ => out.push(b),
+        }
+    }
+    out
+}
+
 fn applet_syslogd(
     prog: &[u8],
     opts: &[(Vec<u8>, Option<Vec<u8>>)],
@@ -7309,6 +7333,7 @@ fn applet_syslogd(
     sys: &mut dyn Sys,
 ) -> i32 {
     let mut rcfile = b"/etc/syslog.conf".to_vec();
+    let mut explicit_rcfile = false;
     let mut rcdir: Option<Vec<u8>> = None;
     let mut unix_socks = Vec::new();
     let mut primary_unix = b"/dev/log".to_vec();
@@ -7326,6 +7351,7 @@ fn applet_syslogd(
             b"f" | b"rcfile" => {
                 if let Some(val) = v {
                     rcfile = val.clone();
+                    explicit_rcfile = true;
                 }
             }
             b"D" | b"rcdir" => rcdir = v.clone(),
@@ -7362,20 +7388,55 @@ fn applet_syslogd(
     }
 
     let mut rules = Vec::new();
-    if let Ok(conf_data) = sys.read_file(&rcfile) {
-        rules.extend(parse_syslog_conf(&conf_data));
+    match sys.read_file(&rcfile) {
+        Ok(conf_data) => {
+            rules.extend(parse_syslog_conf(&conf_data));
+        }
+        Err(e) => {
+            if explicit_rcfile {
+                return simple_err(sys, prog, b"cannot read syslog configuration file", e.max(1));
+            }
+            let _ = simple_err(
+                sys,
+                prog,
+                b"warning: cannot read default /etc/syslog.conf",
+                1,
+            );
+        }
     }
     if let Some(ref dir) = rcdir {
-        if let Ok(entries) = sys.read_dir(dir) {
-            for (name, _) in entries {
-                if name.ends_with(b".conf") {
-                    let p = path_join(dir, &name);
-                    if let Ok(d) = sys.read_file(&p) {
-                        rules.extend(parse_syslog_conf(&d));
+        match sys.read_dir(dir) {
+            Ok(entries) => {
+                for (name, _) in entries {
+                    if name.ends_with(b".conf") {
+                        let p = path_join(dir, &name);
+                        if let Ok(d) = sys.read_file(&p) {
+                            rules.extend(parse_syslog_conf(&d));
+                        }
                     }
                 }
             }
+            Err(e) => {
+                return simple_err(sys, prog, b"cannot read syslog configuration directory", e.max(1));
+            }
         }
+    }
+    if rules.is_empty() {
+        // N26: Never silently turn into a black hole when no valid rules are configured;
+        // install emergency *.err -> /dev/console fallback (matching inetutils syslogd.c).
+        let _ = simple_err(
+            sys,
+            prog,
+            b"warning: no valid logging rules configured; routing *.err to /dev/console",
+            1,
+        );
+        rules.push(SyslogRule {
+            mask: [0x0F; 24], // severities 0..=3 (emerg, alert, crit, err)
+            dest: SyslogDest::File {
+                path: b"/dev/console".to_vec(),
+                sync: true,
+            },
+        });
     }
 
     let mut fds: Vec<(i32, bool)> = Vec::new();
@@ -7437,32 +7498,28 @@ fn applet_syslogd(
                     }
                     let msg = buf[..n].trim_ascii_end();
                     let (fac, sev, body) = syslog_parse_packet(msg);
-                    let mut line = Vec::new();
-                    let body_has_ts = body.len() > 16
-                        && body[3] == b' '
-                        && body[6] == b' '
-                        && body[9] == b':'
-                        && body[12] == b':';
-                    if body_has_ts {
-                        line.extend_from_slice(body);
+                    let safe_body = syslog_sanitize_body(body);
+                    // N25: Always attach trusted server timestamp and source host metadata.
+                    let now_sec = sys.clock_realtime_sec().unwrap_or(0);
+                    let mut line = Vec::with_capacity(safe_body.len() + 64);
+                    line.extend_from_slice(&format_rfc3164_ts(now_sec));
+                    line.push(b' ');
+                    if is_inet && peer_bytes.len() >= 4 {
+                        line.extend_from_slice(&format_ipv4([
+                            peer_bytes[0],
+                            peer_bytes[1],
+                            peer_bytes[2],
+                            peer_bytes[3],
+                        ]));
                     } else {
-                        let now_sec = sys.clock_realtime_sec().unwrap_or(0);
-                        line.extend_from_slice(&format_rfc3164_ts(now_sec));
-                        line.push(b' ');
-                        if is_inet && peer_bytes.len() >= 4 {
-                            line.extend_from_slice(&format_ipv4([
-                                peer_bytes[0],
-                                peer_bytes[1],
-                                peer_bytes[2],
-                                peer_bytes[3],
-                            ]));
-                        } else {
-                            line.extend_from_slice(&host_fallback);
-                        }
-                        line.push(b' ');
-                        line.extend_from_slice(body);
+                        line.extend_from_slice(&host_fallback);
                     }
+                    line.push(b' ');
+                    line.extend_from_slice(&safe_body);
                     line.push(b'\n');
+
+                    let mut fwd_pkt = format!("<{}>", (fac << 3) | (sev & 7)).into_bytes();
+                    fwd_pkt.extend_from_slice(&line[..line.len().saturating_sub(1)]);
 
                     for rule in &rules {
                         if fac < 24 && (rule.mask[fac] & (1u8 << sev.min(7))) != 0 {
@@ -7477,7 +7534,7 @@ fn applet_syslogd(
                                                 if let Ok(ufd) = sys.net_socket(AF_INET, SOCK_DGRAM, 0) {
                                                     let _ = sys.net_sendto_v4(
                                                         ufd,
-                                                        msg,
+                                                        &fwd_pkt,
                                                         0,
                                                         SockAddrIn4 { ip: v4, port: *port },
                                                     );
@@ -7700,6 +7757,7 @@ struct InetdService {
     server_prog: Vec<u8>,
     server_args: Vec<Vec<u8>>,
     fd: i32,
+    wait_pid: Option<i32>,
     invocations_in_min: u64,
     window_start_sec: i64,
 }
@@ -7771,6 +7829,7 @@ fn parse_inetd_conf(sys: &mut dyn Sys, data: &[u8], default_rate: u64) -> Vec<In
             server_prog: server_prog.to_vec(),
             server_args,
             fd: -1,
+            wait_pid: None,
             invocations_in_min: 0,
             window_start_sec: 0,
         });
@@ -7998,7 +8057,21 @@ fn applet_inetd(
         let _ = write_file_all(sys, pf, pid_str.as_bytes());
     }
 
+    let mut nowait_pids: Vec<i32> = Vec::new();
+    let mut drain_buf = [0u8; 2048];
     loop {
+        // Reap finished wait-mode children non-blockingly so their service sockets resume polling
+        // without blocking unrelated services (N20).
+        for svc in &mut services {
+            if let Some(wpid) = svc.wait_pid {
+                match sys.wait_pid_status(wpid, true) {
+                    Ok(Some(_)) | Err(10) => svc.wait_pid = None,
+                    _ => {}
+                }
+            }
+        }
+        nowait_pids.retain(|&pid| !matches!(sys.wait_pid_status(pid, true), Ok(Some(_)) | Err(10)));
+
         if inetd_confs_changed(sys, &conf_paths, &snapshot) {
             let (new_svcs, new_snap) = inetd_load_and_bind(sys, &conf_paths, max_rate);
             if !new_svcs.is_empty() {
@@ -8011,78 +8084,62 @@ fn applet_inetd(
                 snapshot = new_snap;
             }
         }
-        let mut pfds: Vec<(i32, i16, i16)> = services.iter().map(|s| (s.fd, POLLIN, 0)).collect();
+        let mut active_indices: Vec<usize> = Vec::with_capacity(services.len());
+        let mut pfds: Vec<(i32, i16, i16)> = Vec::with_capacity(services.len());
+        for (idx, svc) in services.iter().enumerate() {
+            if svc.wait_pid.is_none() {
+                active_indices.push(idx);
+                pfds.push((svc.fd, POLLIN, 0));
+            }
+        }
+        if pfds.is_empty() {
+            let mut empty: [(i32, i16, i16); 0] = [];
+            let _ = sys.net_poll_fds(&mut empty, 50);
+            continue;
+        }
         match sys.net_poll_fds(&mut pfds, 200) {
             Ok(0) => continue,
             Ok(_) => {
                 let now_sec = sys.clock_realtime_sec().unwrap_or(0);
-                for (svc, &(_, _, rev)) in services.iter_mut().zip(pfds.iter()) {
+                for (&svc_idx, &(_, _, rev)) in active_indices.iter().zip(pfds.iter()) {
                     if (rev & POLLIN) == 0 {
                         continue;
                     }
+                    let svc = &mut services[svc_idx];
                     if now_sec - svc.window_start_sec >= 60 {
                         svc.window_start_sec = now_sec;
                         svc.invocations_in_min = 0;
                     }
                     if svc.max_rate > 0 && svc.invocations_in_min >= svc.max_rate {
+                        // Drain pending trigger so rate-limited sockets do not hot-spin.
+                        if svc.is_tcp {
+                            if !svc.wait {
+                                if let Ok((cfd, _, _)) = sys.net_accept(svc.fd, 0) {
+                                    let _ = sys.close_fd(cfd);
+                                }
+                            }
+                        } else {
+                            let _ = sys.net_recvfrom(svc.fd, &mut drain_buf, 0, 0);
+                        }
                         continue;
                     }
                     svc.invocations_in_min += 1;
 
-                    if svc.is_tcp {
+                    if svc.is_tcp && svc.server_prog == b"internal" {
                         let Ok((cfd, _, _)) = sys.net_accept(svc.fd, 500) else {
                             continue;
                         };
-                        if svc.server_prog == b"internal" {
-                            inetd_handle_internal(sys, &svc.service, cfd, true);
-                            let _ = sys.close_fd(cfd);
-                        } else {
-                            let Some((uname, uid, gid)) = inetd_parse_user_group(sys, &svc.user_spec) else {
-                                let _ = sys.close_fd(cfd);
-                                continue;
-                            };
-                            let mut argv_refs: Vec<&[u8]> = Vec::new();
-                            for a in &svc.server_args {
-                                argv_refs.push(a.as_slice());
-                            }
-                            if argv_refs.is_empty() {
-                                argv_refs.push(svc.server_prog.as_slice());
-                            }
-                            while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
-                            match sys.fork_process() {
-                                Ok(0) => {
-                                    let _ = sys.close_fd(svc.fd);
-                                    if sys.dup2_fd(cfd, 0).is_err()
-                                        || sys.dup2_fd(cfd, 1).is_err()
-                                        || sys.dup2_fd(cfd, 2).is_err()
-                                    {
-                                        let _ = sys.exit_process(126);
-                                    }
-                                    if cfd > 2 {
-                                        let _ = sys.close_fd(cfd);
-                                    }
-                                    if drop_privileges_fail_closed(sys, &uname, uid, gid).is_err() {
-                                        let _ = sys.exit_process(126);
-                                    }
-                                    let rc = sys.execvp(&svc.server_prog, &argv_refs);
-                                    let _ = sys.exit_process(if rc == 0 { 127 } else { rc });
-                                    return 127;
-                                }
-                                Ok(pid) => {
-                                    let _ = sys.close_fd(cfd);
-                                    if svc.wait {
-                                        let _ = sys.wait_pid_status(pid, false);
-                                    }
-                                }
-                                Err(_) => {
-                                    let _ = sys.close_fd(cfd);
-                                }
-                            }
-                        }
-                    } else if svc.server_prog == b"internal" {
+                        inetd_handle_internal(sys, &svc.service, cfd, true);
+                        let _ = sys.close_fd(cfd);
+                    } else if !svc.is_tcp && svc.server_prog == b"internal" {
                         inetd_handle_internal(sys, &svc.service, svc.fd, false);
-                    } else {
+                    } else if svc.is_tcp && !svc.wait {
+                        // TCP nowait: accept connection and hand connected fd to child.
+                        let Ok((cfd, _, _)) = sys.net_accept(svc.fd, 500) else {
+                            continue;
+                        };
                         let Some((uname, uid, gid)) = inetd_parse_user_group(sys, &svc.user_spec) else {
+                            let _ = sys.close_fd(cfd);
                             continue;
                         };
                         let mut argv_refs: Vec<&[u8]> =
@@ -8090,7 +8147,47 @@ fn applet_inetd(
                         if argv_refs.is_empty() {
                             argv_refs.push(svc.server_prog.as_slice());
                         }
-                        while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
+                        match sys.fork_process() {
+                            Ok(0) => {
+                                let _ = sys.close_fd(svc.fd);
+                                if sys.dup2_fd(cfd, 0).is_err()
+                                    || sys.dup2_fd(cfd, 1).is_err()
+                                    || sys.dup2_fd(cfd, 2).is_err()
+                                {
+                                    let _ = sys.exit_process(126);
+                                }
+                                if cfd > 2 {
+                                    let _ = sys.close_fd(cfd);
+                                }
+                                if drop_privileges_fail_closed(sys, &uname, uid, gid).is_err() {
+                                    let _ = sys.exit_process(126);
+                                }
+                                let rc = sys.execvp(&svc.server_prog, &argv_refs);
+                                let _ = sys.exit_process(if rc == 0 { 127 } else { rc });
+                                return 127;
+                            }
+                            Ok(pid) => {
+                                let _ = sys.close_fd(cfd);
+                                nowait_pids.push(pid);
+                            }
+                            Err(_) => {
+                                let _ = sys.close_fd(cfd);
+                            }
+                        }
+                    } else {
+                        // TCP wait OR UDP (wait/nowait): hand listening/datagram socket directly
+                        // to child on fds 0..=2; drain pending UDP datagram on launch failure (N20).
+                        let Some((uname, uid, gid)) = inetd_parse_user_group(sys, &svc.user_spec) else {
+                            if !svc.is_tcp {
+                                let _ = sys.net_recvfrom(svc.fd, &mut drain_buf, 0, 0);
+                            }
+                            continue;
+                        };
+                        let mut argv_refs: Vec<&[u8]> =
+                            svc.server_args.iter().map(|a| a.as_slice()).collect();
+                        if argv_refs.is_empty() {
+                            argv_refs.push(svc.server_prog.as_slice());
+                        }
                         match sys.fork_process() {
                             Ok(0) => {
                                 if sys.dup2_fd(svc.fd, 0).is_err()
@@ -8111,10 +8208,16 @@ fn applet_inetd(
                             }
                             Ok(pid) => {
                                 if svc.wait {
-                                    let _ = sys.wait_pid_status(pid, false);
+                                    svc.wait_pid = Some(pid);
+                                } else {
+                                    nowait_pids.push(pid);
                                 }
                             }
-                            Err(_) => {}
+                            Err(_) => {
+                                if !svc.is_tcp {
+                                    let _ = sys.net_recvfrom(svc.fd, &mut drain_buf, 0, 0);
+                                }
+                            }
                         }
                     }
                 }

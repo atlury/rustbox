@@ -2,16 +2,38 @@
 
 use alloc::format;
 use alloc::vec::Vec;
+use rustbox_core::dns::{IpAddr, parse_ipv4, parse_ipv6};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_u64_or_err, syslog_make_pri,
     utc_parts_from_unix,
 };
-use rustbox_sys::Sys;
+use rustbox_sys::{SockAddrIn4, SockAddrIn6, Sys};
 
 use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, read_all_stdin, write_stdout_checked,
 };
+
+const AF_INET: i32 = 2;
+const AF_INET6: i32 = 10;
+const SOCK_STREAM: i32 = 1;
+const SOCK_DGRAM: i32 = 2;
+
+fn parse_syslog_port(raw: &[u8]) -> Option<u16> {
+    if raw.eq_ignore_ascii_case(b"syslog") {
+        return Some(514);
+    }
+    if raw.eq_ignore_ascii_case(b"syslog-tls") {
+        return Some(6514);
+    }
+    let s = core::str::from_utf8(raw).ok()?;
+    let p = s.parse::<u16>().ok()?;
+    if p == 0 { None } else { Some(p) }
+}
+
+fn write_all_checked(sys: &mut dyn Sys, fd: i32, data: &[u8]) -> Result<(), i32> {
+    sys.write_fd(fd, data)
+}
 
 const FAC_NAMES: &[(&[u8], u32)] = &[
     (b"kern", 0), (b"user", 1), (b"mail", 2), (b"daemon", 3), (b"auth", 4),
@@ -299,13 +321,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut no_act = false;
     let mut stderr_out = false;
     let mut socket_path: Vec<u8> = b"/dev/log".to_vec();
-    let mut sock_mode: u8 = 0; // auto
+    let mut sock_mode: u8 = 0; // 0 = auto, 1 = dgram/udp, 2 = stream/tcp
     let mut sock_err_mode = SockErrMode::Auto;
     let mut journald: Option<Option<Vec<u8>>> = None;
     let mut _output_fmt: Option<Vec<u8>> = None;
-    let mut _host_family: u8 = 0; // 0 = unspec, 4 = ipv4, 6 = ipv6
-    let mut _remote_host: Option<Vec<u8>> = None;
-    let mut _source_addr: Option<Vec<u8>> = None;
+    let mut host_family: u8 = 0; // 0 = unspec, 4 = ipv4, 6 = ipv6
+    let mut remote_host: Option<Vec<u8>> = None;
+    let mut remote_port: u16 = 514;
+    let mut source_addr: Option<Vec<u8>> = None;
+    let mut octet_count = false;
+    let mut rfc5424 = false;
 
     for ev in &parsed.events {
         match ev {
@@ -352,6 +377,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             return 1;
                         }
                     }
+                } else if v == OPT_OCTET {
+                    octet_count = true;
+                } else if v == OPT_RFC5424 {
+                    rfc5424 = true;
+                } else if v == OPT_RFC3164 {
+                    rfc5424 = false;
                 } else if v == b's' as i32 {
                     stderr_out = true;
                 } else if v == b'S' as i32 {
@@ -361,12 +392,28 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 } else if v == b't' as i32 {
                     tag = arg.map(|a| a.to_vec());
+                } else if v == b'n' as i32 {
+                    remote_host = arg.map(|a| a.to_vec());
+                } else if v == b'P' as i32 {
+                    let raw_p = arg.as_deref().unwrap_or(b"");
+                    match parse_syslog_port(raw_p) {
+                        Some(p) => remote_port = p,
+                        None => {
+                            let msg = format!(
+                                "invalid port '{}'",
+                                core::str::from_utf8(raw_p).unwrap_or("")
+                            );
+                            emit_stderr(sys, &format_ul_warnx(program_name, msg.as_bytes()));
+                            return 1;
+                        }
+                    }
                 } else if v == b'T' as i32 {
                     sock_mode = 2;
                 } else if v == b'd' as i32 {
                     sock_mode = 1;
                 } else if v == b'u' as i32 {
                     socket_path = arg.unwrap_or_default().to_vec();
+                    remote_host = None;
                 } else if v == OPT_SOCK_ERR {
                     let s = arg.as_deref().unwrap_or(b"");
                     sock_err_mode = match s {
@@ -387,18 +434,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else if v == OPT_OUTPUT {
                     _output_fmt = arg.map(|a| a.to_vec());
                 } else if v == OPT_IPV4 {
-                    _host_family = 4;
+                    host_family = 4;
                 } else if v == OPT_IPV6 {
-                    _host_family = 6;
+                    host_family = 6;
                 } else if v == OPT_HOST {
                     let h = arg.unwrap_or_default();
                     if h.contains(&b'/') {
                         socket_path = h.to_vec();
+                        remote_host = None;
                     } else {
-                        _remote_host = Some(h.to_vec());
+                        remote_host = Some(h.to_vec());
                     }
                 } else if v == OPT_SOURCE {
-                    _source_addr = arg.map(|a| a.to_vec());
+                    source_addr = arg.map(|a| a.to_vec());
                 } else if v == OPT_USAGE {
                     let prog = core::str::from_utf8(rustbox_core::diag::short_program_name(program_name))
                         .unwrap_or("logger");
@@ -419,11 +467,156 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         SockErrMode::Auto => no_act || stderr_out || sys.stat(b"/run/systemd/system", true).is_ok(),
     };
 
-    let sock_fd = if no_act {
-        None
+    enum LogTransport {
+        None,
+        Unix(i32),
+        Tcp(i32),
+        UdpV4(i32, SockAddrIn4),
+        UdpV6(i32, SockAddrIn6),
+    }
+
+    let transport = if no_act {
+        LogTransport::None
+    } else if let Some(ref host) = remote_host {
+        // N40: Connect to the requested remote syslog collector instead of /dev/log,
+        // and fail closed on resolution, bind, or connect error.
+        let addrs = match crate::inetutils::resolve_host_addrs(sys, host, host_family) {
+            Ok(a) if !a.is_empty() => a,
+            Ok(_) => {
+                let mut msg = b"failed to resolve host ".to_vec();
+                msg.extend_from_slice(host);
+                emit_stderr(sys, &format_ul_warnx(program_name, &msg));
+                return 1;
+            }
+            Err(e) => {
+                let mut msg = b"failed to resolve host ".to_vec();
+                msg.extend_from_slice(host);
+                emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                return 1;
+            }
+        };
+        let use_tcp = sock_mode == 2;
+        let sock_type = if use_tcp { SOCK_STREAM } else { SOCK_DGRAM };
+        let mut connected: Option<LogTransport> = None;
+        let mut last_err = 111i32; // ECONNREFUSED
+        for ip in addrs {
+            match ip {
+                IpAddr::V4(v4) => {
+                    let fd = match sys.net_socket(AF_INET, sock_type, 0) {
+                        Ok(fd) => fd,
+                        Err(e) => {
+                            last_err = e;
+                            continue;
+                        }
+                    };
+                    if let Some(ref src) = source_addr {
+                        let Some(src_v4) = parse_ipv4(src) else {
+                            let _ = sys.close_fd(fd);
+                            emit_stderr(
+                                sys,
+                                &format_ul_warnx(program_name, b"invalid IPv4 --source address"),
+                            );
+                            return 1;
+                        };
+                        if let Err(e) = sys.net_bind_v4(fd, SockAddrIn4 { ip: src_v4, port: 0 }) {
+                            let _ = sys.close_fd(fd);
+                            emit_stderr(
+                                sys,
+                                &format_ul_warn(program_name, b"failed to bind --source", e),
+                            );
+                            return 1;
+                        }
+                    }
+                    let dst = SockAddrIn4 {
+                        ip: v4,
+                        port: remote_port,
+                    };
+                    if use_tcp {
+                        match sys.net_connect_v4(fd, dst, 5000) {
+                            Ok(()) => {
+                                connected = Some(LogTransport::Tcp(fd));
+                                break;
+                            }
+                            Err(e) => {
+                                last_err = e;
+                                let _ = sys.close_fd(fd);
+                            }
+                        }
+                    } else {
+                        connected = Some(LogTransport::UdpV4(fd, dst));
+                        break;
+                    }
+                }
+                IpAddr::V6(v6) => {
+                    let fd = match sys.net_socket(AF_INET6, sock_type, 0) {
+                        Ok(fd) => fd,
+                        Err(e) => {
+                            last_err = e;
+                            continue;
+                        }
+                    };
+                    if let Some(ref src) = source_addr {
+                        let Some(src_v6) = parse_ipv6(src) else {
+                            let _ = sys.close_fd(fd);
+                            emit_stderr(
+                                sys,
+                                &format_ul_warnx(program_name, b"invalid IPv6 --source address"),
+                            );
+                            return 1;
+                        };
+                        if let Err(e) = sys.net_bind_v6(
+                            fd,
+                            SockAddrIn6 {
+                                ip: src_v6,
+                                port: 0,
+                                flowinfo: 0,
+                                scope_id: 0,
+                            },
+                        ) {
+                            let _ = sys.close_fd(fd);
+                            emit_stderr(
+                                sys,
+                                &format_ul_warn(program_name, b"failed to bind --source", e),
+                            );
+                            return 1;
+                        }
+                    }
+                    let dst = SockAddrIn6 {
+                        ip: v6,
+                        port: remote_port,
+                        flowinfo: 0,
+                        scope_id: 0,
+                    };
+                    if use_tcp {
+                        match sys.net_connect_v6(fd, dst, 5000) {
+                            Ok(()) => {
+                                connected = Some(LogTransport::Tcp(fd));
+                                break;
+                            }
+                            Err(e) => {
+                                last_err = e;
+                                let _ = sys.close_fd(fd);
+                            }
+                        }
+                    } else {
+                        connected = Some(LogTransport::UdpV6(fd, dst));
+                        break;
+                    }
+                }
+            }
+        }
+        match connected {
+            Some(t) => t,
+            None => {
+                let mut msg = b"failed to connect to ".to_vec();
+                msg.extend_from_slice(host);
+                emit_stderr(sys, &format_ul_warn(program_name, &msg, last_err));
+                return 1;
+            }
+        }
     } else {
         match sys.unix_socket_connect(&socket_path, sock_mode) {
-            Ok(fd) => Some(fd),
+            Ok(fd) => LogTransport::Unix(fd),
             Err(e) => {
                 if report_sock_err {
                     let mut msg = b"socket ".to_vec();
@@ -431,8 +624,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
                     return 1;
                 }
-                None
+                LogTransport::None
             }
+        }
+    };
+
+    let close_transport = |sys: &mut dyn Sys, t: &LogTransport| -> Result<(), i32> {
+        match *t {
+            LogTransport::None => Ok(()),
+            LogTransport::Unix(fd)
+            | LogTransport::Tcp(fd)
+            | LogTransport::UdpV4(fd, _)
+            | LogTransport::UdpV6(fd, _) => sys.close_fd(fd),
         }
     };
 
@@ -457,9 +660,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(d) => d,
                 Err(e) => {
                     emit_stderr(sys, &format_ul_warn(program_name, p, e));
-                    if let Some(fd) = sock_fd {
-                        let _ = sys.close_fd(fd);
-                    }
+                    let _ = close_transport(sys, &transport);
                     return 1;
                 }
             },
@@ -467,9 +668,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(d) => d,
                 Err(e) => {
                     emit_stderr(sys, &format_ul_warn(program_name, b"stdin", e));
-                    if let Some(fd) = sock_fd {
-                        let _ = sys.close_fd(fd);
-                    }
+                    let _ = close_transport(sys, &transport);
                     return 1;
                 }
             },
@@ -484,35 +683,87 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let now = sys.clock_realtime_sec().unwrap_or(0);
-    let (_yr, mo, dy, hr, mn, sc, _wday) = utc_parts_from_unix(now);
+    let (yr, mo, dy, hr, mn, sc, _wday) = utc_parts_from_unix(now);
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mon_name = MONTHS[(mo.saturating_sub(1) as usize).min(11)];
+    let hostname = sys
+        .uname()
+        .map(|u| u.nodename)
+        .unwrap_or_else(|_| b"localhost".to_vec());
 
+    let mut send_failed = false;
     for line in &lines {
-        let mut pkt = format!("<{pri}>{mon_name} {dy:2} {hr:02}:{mn:02}:{sc:02} ").into_bytes();
-        pkt.extend_from_slice(&effective_tag);
-        if let Some(ref ps) = pid_str {
-            pkt.push(b'[');
-            pkt.extend_from_slice(ps);
-            pkt.push(b']');
-        }
-        pkt.extend_from_slice(b": ");
-        pkt.extend_from_slice(line);
+        let mut pkt = if rfc5424 {
+            let pid_part = pid_str
+                .as_deref()
+                .and_then(|p| core::str::from_utf8(p).ok())
+                .unwrap_or("-");
+            let mut p = format!(
+                "<{pri}>1 {yr:04}-{mo:02}-{dy:02}T{hr:02}:{mn:02}:{sc:02}Z "
+            )
+            .into_bytes();
+            p.extend_from_slice(&hostname);
+            p.push(b' ');
+            p.extend_from_slice(&effective_tag);
+            p.push(b' ');
+            p.extend_from_slice(pid_part.as_bytes());
+            p.extend_from_slice(b" - - ");
+            p.extend_from_slice(line);
+            p
+        } else {
+            let mut p = format!("<{pri}>{mon_name} {dy:2} {hr:02}:{mn:02}:{sc:02} ").into_bytes();
+            if remote_host.is_some() {
+                p.extend_from_slice(&hostname);
+                p.push(b' ');
+            }
+            p.extend_from_slice(&effective_tag);
+            if let Some(ref ps) = pid_str {
+                p.push(b'[');
+                p.extend_from_slice(ps);
+                p.push(b']');
+            }
+            p.extend_from_slice(b": ");
+            p.extend_from_slice(line);
+            p
+        };
 
         if stderr_out {
             let mut serr = pkt.clone();
             serr.push(b'\n');
             emit_stderr(sys, &serr);
         }
-        if let Some(fd) = sock_fd {
-            if !no_act {
-                let _ = sys.write_fd(fd, &pkt);
+        if !no_act {
+            let send_res = match transport {
+                LogTransport::None => Ok(()),
+                LogTransport::Unix(fd) => write_all_checked(sys, fd, &pkt),
+                LogTransport::Tcp(fd) => {
+                    if octet_count {
+                        let mut framed = format!("{} ", pkt.len()).into_bytes();
+                        framed.extend_from_slice(&pkt);
+                        write_all_checked(sys, fd, &framed)
+                    } else {
+                        pkt.push(b'\n');
+                        write_all_checked(sys, fd, &pkt)
+                    }
+                }
+                LogTransport::UdpV4(fd, dst) => sys
+                    .net_sendto_v4(fd, &pkt, 0, dst)
+                    .and_then(|n| if n == pkt.len() { Ok(()) } else { Err(5) }),
+                LogTransport::UdpV6(fd, dst) => sys
+                    .net_sendto_v6(fd, &pkt, 0, dst)
+                    .and_then(|n| if n == pkt.len() { Ok(()) } else { Err(5) }),
+            };
+            if let Err(e) = send_res {
+                emit_stderr(sys, &format_ul_warn(program_name, b"send failed", e));
+                send_failed = true;
+                break;
             }
         }
     }
 
-    if let Some(fd) = sock_fd {
-        let _ = sys.close_fd(fd);
+    if let Err(e) = close_transport(sys, &transport) {
+        emit_stderr(sys, &format_ul_warn(program_name, b"close failed", e));
+        return 1;
     }
-    0
+    if send_failed { 1 } else { 0 }
 }

@@ -8,7 +8,10 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::util_linux::{format_ul_version, parse_ul_size_or_err};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    DeviceLockMode, apply_device_lock, current_locale, emit_stderr, is_posixly_correct,
+    parse_device_lock_mode, write_stdout_checked,
+};
 
 const SPECS: [OptSpec<'static>; 7] = [
     OptSpec { long: "color", short: Some(b'L'), arg_kind: OptArgKind::Optional, val: b'L' as i32 },
@@ -52,6 +55,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut lock_mode = DeviceLockMode::No;
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
@@ -63,6 +67,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return emit_out(sys, prog, &v);
             }
             OptEvent::Option { val, arg } => match val {
+                76 => {
+                    if let Some(when) = arg {
+                        if !matches!(when, b"auto" | b"always" | b"never") {
+                            let msg = format!(
+                                "{}: unsupported color mode: {}\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(when)
+                            );
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        }
+                    }
+                }
+                256 => match parse_device_lock_mode(arg) {
+                    Ok(m) => lock_mode = m,
+                    Err(_) => {
+                        let msg = format!(
+                            "{}: unsupported lock mode\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                },
                 98 => {
                     if let Err(err) = parse_ul_size_or_err(prog, arg.unwrap_or(b""), b"invalid sector size argument") {
                         let _ = emit_stderr(sys, &err);
@@ -90,6 +118,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     match sys.open_file_read(dev) {
         Ok(fd) => {
+            if let Err(e) = apply_device_lock(sys, fd, lock_mode) {
+                let _ = sys.close_fd(fd);
+                let msg = format_error(prog, Some(e), dev);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
             let _ = sys.close_fd(fd);
         }
         Err(e) => {
@@ -107,5 +141,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let _ = emit_stderr(sys, msg.as_bytes());
         return 1;
     }
-    0
+    // N35: Never exit 0 without running an interactive partition-table UI.
+    let msg = format!(
+        "{}: interactive curses partition editor is not supported in this build (ENOTSUP); use fdisk or sfdisk\n",
+        String::from_utf8_lossy(prog)
+    );
+    let _ = emit_stderr(sys, msg.as_bytes());
+    1
 }

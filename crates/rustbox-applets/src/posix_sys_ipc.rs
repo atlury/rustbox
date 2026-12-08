@@ -3264,6 +3264,8 @@ fn mailx_commit_mailbox(
     mbox_path: &[u8],
     is_system_mbox: bool,
     msgs: &[MailMsg],
+    initial_raw: &[u8],
+    initial_id: Option<(u64, u64)>,
 ) -> Result<(), i32> {
     let mut retained = Vec::new();
     let mut to_mbox_save = Vec::new();
@@ -3285,14 +3287,111 @@ fn mailx_commit_mailbox(
         }
     }
 
+    // N19: Lock the live mailbox, verify identity, merge any newly appended mail
+    // delivered during the interactive session, and commit with checked I/O.
+    let fd = match sys.open_file_rdwr(mbox_path) {
+        Ok(fd) => fd,
+        Err(2) => {
+            // Mailbox removed during session: write to_mbox_save if needed and create fresh.
+            if !to_mbox_save.is_empty() {
+                let mbox_save_path = resolve_env_nonempty(sys, b"MBOX")
+                    .or_else(|| resolve_env_nonempty(sys, b"HOME").map(|h| join_path(&h, b"mbox")))
+                    .unwrap_or_else(|| b"mbox".to_vec());
+                append_file_bytes(sys, &mbox_save_path, &to_mbox_save)?;
+            }
+            return write_file_create(sys, mbox_path, &retained, 0o600, false);
+        }
+        Err(e) => return Err(e),
+    };
+
+    if let Err(e) = sys.flock_exclusive(fd) {
+        let _ = sys.close_fd(fd);
+        return Err(e);
+    }
+
+    if let Some((init_dev, init_ino)) = initial_id {
+        if init_dev != 0 || init_ino != 0 {
+            match sys.fstat_fd(fd) {
+                Ok(st) if st.dev == init_dev && st.ino == init_ino => {}
+                Ok(_) => {
+                    let _ = sys.close_fd(fd);
+                    return Err(11); // EAGAIN: mailbox replaced during session
+                }
+                Err(38) => {} // mock without fstat_fd
+                Err(e) => {
+                    let _ = sys.close_fd(fd);
+                    return Err(e);
+                }
+            }
+        }
+    }
+
+    let mut live = Vec::new();
+    let mut off = 0i64;
+    let mut rbuf = [0u8; 8192];
+    loop {
+        match sys.pread_fd(fd, &mut rbuf, off) {
+            Ok(0) => break,
+            Ok(n) => {
+                live.extend_from_slice(&rbuf[..n]);
+                off += n as i64;
+            }
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+
+    if live.len() >= initial_raw.len() && &live[..initial_raw.len()] == initial_raw {
+        if live.len() > initial_raw.len() {
+            if !retained.is_empty() && !retained.ends_with(b"\n") {
+                retained.push(b'\n');
+            }
+            retained.extend_from_slice(&live[initial_raw.len()..]);
+        }
+    } else if live != initial_raw {
+        // Prefix of live mailbox changed concurrently; refuse to overwrite.
+        let _ = sys.close_fd(fd);
+        return Err(11); // EAGAIN
+    }
+
     if !to_mbox_save.is_empty() {
         let mbox_save_path = resolve_env_nonempty(sys, b"MBOX")
             .or_else(|| resolve_env_nonempty(sys, b"HOME").map(|h| join_path(&h, b"mbox")))
             .unwrap_or_else(|| b"mbox".to_vec());
-        append_file_bytes(sys, &mbox_save_path, &to_mbox_save)?;
+        if let Err(e) = append_file_bytes(sys, &mbox_save_path, &to_mbox_save) {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
     }
 
-    write_file_create(sys, mbox_path, &retained, 0o600, false)
+    let mut woff = 0usize;
+    while woff < retained.len() {
+        let chunk = (retained.len() - woff).min(65_536);
+        match sys.pwrite_fd(fd, &retained[woff..woff + chunk], woff as i64) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                return Err(5); // EIO
+            }
+            Ok(n) => woff += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+    if let Err(e) = sys.ftruncate_fd(fd, retained.len() as i64) {
+        let _ = sys.close_fd(fd);
+        return Err(e);
+    }
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if !matches!(e, 9 | 22 | 30 | 38 | 95) {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+    }
+    sys.close_fd(fd)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3321,6 +3420,7 @@ fn mailx_receive_mode(
     };
     let is_system_mbox = !flag_f;
 
+    let initial_id = sys.stat(&mbox_path, true).ok().map(|st| (st.dev, st.ino));
     let raw = match sys.read_file(&mbox_path) {
         Ok(b) => b,
         Err(errno) => {
@@ -3381,7 +3481,12 @@ fn mailx_receive_mode(
             let _ = write_stdout_checked(sys, program_name, b"? ", 1);
         }
         let Some(line) = read_stdin_line(sys) else {
-            let _ = mailx_commit_mailbox(sys, &mbox_path, is_system_mbox, &msgs);
+            if let Err(errno) =
+                mailx_commit_mailbox(sys, &mbox_path, is_system_mbox, &msgs, &raw, initial_id)
+            {
+                emit_stderr(sys, &format_error(program_name, Some(errno), &mbox_path));
+                return 1;
+            }
             return 0;
         };
         let trimmed = trim_ascii_ws(&line);
@@ -3411,7 +3516,9 @@ fn mailx_receive_mode(
         let arg1 = parts.get(1).copied();
 
         if cmd == b"q" || cmd == b"quit" {
-            if let Err(errno) = mailx_commit_mailbox(sys, &mbox_path, is_system_mbox, &msgs) {
+            if let Err(errno) =
+                mailx_commit_mailbox(sys, &mbox_path, is_system_mbox, &msgs, &raw, initial_id)
+            {
                 emit_stderr(sys, &format_error(program_name, Some(errno), &mbox_path));
                 return 1;
             }

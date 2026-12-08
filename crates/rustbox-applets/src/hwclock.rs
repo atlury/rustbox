@@ -215,6 +215,46 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mode = func.unwrap_or(HwFunc::Show);
+    if mode == HwFunc::Set {
+        let Some(ref d) = date_opt else {
+            let msg = format!(
+                "{}: --date is required for --set option\n",
+                String::from_utf8_lossy(prog)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        };
+        if parse_date_iso(d).is_none() {
+            let msg = format!(
+                "{}: invalid date '{}'\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(d)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+    }
+    if !matches!(mode, HwFunc::Show | HwFunc::Get | HwFunc::Predict) {
+        // N39: Reject unsupported mutating/control modes explicitly instead of silently returning 0.
+        let mode_name = match mode {
+            HwFunc::Set => "--set",
+            HwFunc::HcToSys => "--hctosys",
+            HwFunc::SysToHc => "--systohc",
+            HwFunc::Systz => "--systz",
+            HwFunc::Adjust => "--adjust",
+            HwFunc::ParamGet => "--param-get",
+            HwFunc::ParamSet => "--param-set",
+            HwFunc::VlRead => "--vl-read",
+            HwFunc::VlClear => "--vl-clear",
+            HwFunc::Show | HwFunc::Get | HwFunc::Predict => "",
+        };
+        let msg = format!(
+            "{}: {mode_name} operation is not supported in this build (ENOTSUP)\n",
+            String::from_utf8_lossy(prog)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return 1;
+    }
     if mode == HwFunc::Predict {
         let Some(ref d) = date_opt else {
             let msg = format!(

@@ -12843,7 +12843,8 @@ pub fn format_fs(sys: &mut dyn Sys, fd: i32, opts: &FormatOpts) -> Result<Vec<u8
 
     let mut uuid = opts.uuid.unwrap_or([0u8; 16]);
     if opts.uuid.is_none() {
-        let _ = sys.getrandom(&mut uuid);
+        crate::common::fill_random_checked(sys, &mut uuid)
+            .map_err(|e| (e, b"Unable to obtain random bytes for filesystem UUID".to_vec()))?;
         uuid[6] = (uuid[6] & 0x0F) | 0x40;
         uuid[8] = (uuid[8] & 0x3F) | 0x80;
     }
@@ -21749,7 +21750,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
             );
         }
         let mut new_uuid = [0u8; 16];
-        let _ = fs.sys.getrandom(&mut new_uuid);
+        crate::common::fill_random_checked(fs.sys, &mut new_uuid)?;
         new_uuid[6] = (new_uuid[6] & 0x0F) | 0x40;
         new_uuid[8] = (new_uuid[8] & 0x3F) | 0x80;
         fs.sb.set_uuid(&new_uuid);
@@ -21757,7 +21758,7 @@ pub fn fsck_fs_on_open(fs: &mut Ext2Fs<'_>, opts: &FsckOpts) -> Result<FsckRepor
         if fs.sb.has_ro_compat(RO_COMPAT_GDT_CSUM) {
             fs.dirty_gdt = true;
         }
-        let _ = fs.flush();
+        fs.flush()?;
     }
 
     let (mut bad_blocks, bb_read_err) =

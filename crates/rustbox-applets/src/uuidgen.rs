@@ -4,13 +4,15 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warnx,
-    parse_ul_u32_or_err, uuid_namespace_alias, uuid_parse, uuid_unparse_lower, uuid_v1_time,
-    uuid_v3_md5, uuid_v4_random, uuid_v5_sha1, uuid_v6_time, uuid_v7_time,
+    format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
+    format_ul_warnx, parse_ul_u32_or_err, uuid_namespace_alias, uuid_parse, uuid_unparse_lower,
+    uuid_v1_time, uuid_v3_md5, uuid_v4_random, uuid_v5_sha1, uuid_v6_time, uuid_v7_time,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, fill_random_checked, is_posixly_correct, write_stdout_checked,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum UuidType {
@@ -320,7 +322,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             UuidType::Time => {
                 let (secs, nsec) = sys.clock_realtime_timespec().unwrap_or((0, 0));
                 let mut rnd = [0u8; 8];
-                let _ = sys.getrandom(&mut rnd);
+                if let Err(errno) = fill_random_checked(sys, &mut rnd) {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warn(program_name, b"cannot obtain cryptographic randomness", errno),
+                    );
+                    return 1;
+                }
                 let clock_seq = u16::from_be_bytes([rnd[0], rnd[1]]);
                 let mut node = [0u8; 6];
                 node.copy_from_slice(&rnd[2..8]);
@@ -329,7 +337,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             UuidType::TimeV6 => {
                 let (secs, nsec) = sys.clock_realtime_timespec().unwrap_or((0, 0));
                 let mut rnd = [0u8; 8];
-                let _ = sys.getrandom(&mut rnd);
+                if let Err(errno) = fill_random_checked(sys, &mut rnd) {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warn(program_name, b"cannot obtain cryptographic randomness", errno),
+                    );
+                    return 1;
+                }
                 let clock_seq = u16::from_be_bytes([rnd[0], rnd[1]]);
                 let mut node = [0u8; 6];
                 node.copy_from_slice(&rnd[2..8]);
@@ -338,12 +352,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             UuidType::TimeV7 => {
                 let (secs, nsec) = sys.clock_realtime_timespec().unwrap_or((0, 0));
                 let mut rand10 = [0u8; 10];
-                let _ = sys.getrandom(&mut rand10);
+                if let Err(errno) = fill_random_checked(sys, &mut rand10) {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warn(program_name, b"cannot obtain cryptographic randomness", errno),
+                    );
+                    return 1;
+                }
                 uuid_v7_time(secs, nsec, rand10)
             }
             UuidType::Random | UuidType::Default => {
                 let mut rnd = [0u8; 16];
-                let _ = sys.getrandom(&mut rnd);
+                if let Err(errno) = fill_random_checked(sys, &mut rnd) {
+                    emit_stderr(
+                        sys,
+                        &format_ul_warn(program_name, b"cannot obtain cryptographic randomness", errno),
+                    );
+                    return 1;
+                }
                 uuid_v4_random(rnd)
             }
             UuidType::Md5 | UuidType::Sha1 => {

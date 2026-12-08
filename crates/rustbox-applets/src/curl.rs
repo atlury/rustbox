@@ -899,37 +899,30 @@ fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
     }
 }
 
+fn write_fd_all_and_close(sys: &mut dyn Sys, fd: i32, data: &[u8]) -> Result<(), i32> {
+    let mut off = 0usize;
+    while off < data.len() {
+        let chunk = (data.len() - off).min(65536);
+        if let Err(e) = sys.write_fd(fd, &data[off..off + chunk]) {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+        off += chunk;
+    }
+    sys.close_fd(fd)
+}
+
 fn write_file_trunc(sys: &mut dyn Sys, path: &[u8], data: &[u8], create_dirs: bool) -> Result<(), i32> {
     if create_dirs {
         ensure_parent_dirs(sys, path);
     }
     let fd = sys.open_create_mode(path, 0o666, true, false)?;
-    let mut off = 0usize;
-    while off < data.len() {
-        let chunk = (data.len() - off).min(65536);
-        if let Err(e) = sys.write_fd(fd, &data[off..off + chunk]) {
-            let _ = sys.close_fd(fd);
-            return Err(e);
-        }
-        off += chunk;
-    }
-    let _ = sys.close_fd(fd);
-    Ok(())
+    write_fd_all_and_close(sys, fd, data)
 }
 
 fn write_file_append(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
     let fd = sys.open_write_target(path, true)?;
-    let mut off = 0usize;
-    while off < data.len() {
-        let chunk = (data.len() - off).min(65536);
-        if let Err(e) = sys.write_fd(fd, &data[off..off + chunk]) {
-            let _ = sys.close_fd(fd);
-            return Err(e);
-        }
-        off += chunk;
-    }
-    let _ = sys.close_fd(fd);
-    Ok(())
+    write_fd_all_and_close(sys, fd, data)
 }
 
 // ---------------------------------------------------------------------------
@@ -2689,7 +2682,26 @@ impl RawHuffTree {
     }
 }
 
-fn raw_deflate_decompress_with_consumed(src: &[u8], max_out: usize) -> Result<(Vec<u8>, usize), ()> {
+const DEFAULT_MAX_BODY_MEM: usize = 64 * 1024 * 1024;
+const HARD_MAX_BODY_MEM: usize = 256 * 1024 * 1024;
+
+fn effective_body_budget(max_filesize: Option<u64>) -> (usize, bool) {
+    match max_filesize {
+        Some(m) => ((m.min(HARD_MAX_BODY_MEM as u64)) as usize, true),
+        None => (DEFAULT_MAX_BODY_MEM, false),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeflateErr {
+    Corrupt,
+    TooLarge,
+}
+
+fn raw_deflate_decompress_with_consumed(
+    src: &[u8],
+    max_out: usize,
+) -> Result<(Vec<u8>, usize), DeflateErr> {
     const LEN_BASE: [u16; 29] = [
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
         131, 163, 195, 227, 258,
@@ -2712,21 +2724,21 @@ fn raw_deflate_decompress_with_consumed(src: &[u8], max_out: usize) -> Result<(V
     let mut br = RawBitReader::new(src);
     let mut out = Vec::new();
     loop {
-        let bfinal = br.read_bits(1)?;
-        let btype = br.read_bits(2)?;
+        let bfinal = br.read_bits(1).map_err(|_| DeflateErr::Corrupt)?;
+        let btype = br.read_bits(2).map_err(|_| DeflateErr::Corrupt)?;
         match btype {
             0 => {
                 br.align_byte();
-                let len = br.read_aligned_u16()? as usize;
-                let nlen = br.read_aligned_u16()?;
+                let len = br.read_aligned_u16().map_err(|_| DeflateErr::Corrupt)? as usize;
+                let nlen = br.read_aligned_u16().map_err(|_| DeflateErr::Corrupt)?;
                 if (len as u16) ^ nlen != 0xffff {
-                    return Err(());
+                    return Err(DeflateErr::Corrupt);
                 }
                 if out.len().saturating_add(len) > max_out {
-                    return Err(());
+                    return Err(DeflateErr::TooLarge);
                 }
                 for _ in 0..len {
-                    out.push(br.read_aligned_byte()?);
+                    out.push(br.read_aligned_byte().map_err(|_| DeflateErr::Corrupt)?);
                 }
             }
             1 | 2 => {
@@ -2737,77 +2749,89 @@ fn raw_deflate_decompress_with_consumed(src: &[u8], max_out: usize) -> Result<(V
                     ll[256..280].fill(7);
                     ll[280..288].fill(8);
                     let dl = [5u8; 32];
-                    (RawHuffTree::from_lengths(&ll)?, RawHuffTree::from_lengths(&dl)?)
+                    (
+                        RawHuffTree::from_lengths(&ll).map_err(|_| DeflateErr::Corrupt)?,
+                        RawHuffTree::from_lengths(&dl).map_err(|_| DeflateErr::Corrupt)?,
+                    )
                 } else {
-                    let hlit = br.read_bits(5)? as usize + 257;
-                    let hdist = br.read_bits(5)? as usize + 1;
-                    let hclen = br.read_bits(4)? as usize + 4;
+                    let hlit = br.read_bits(5).map_err(|_| DeflateErr::Corrupt)? as usize + 257;
+                    let hdist = br.read_bits(5).map_err(|_| DeflateErr::Corrupt)? as usize + 1;
+                    let hclen = br.read_bits(4).map_err(|_| DeflateErr::Corrupt)? as usize + 4;
                     let mut cl_lens = [0u8; 19];
                     for i in 0..hclen {
-                        cl_lens[CL_ORDER[i]] = br.read_bits(3)? as u8;
+                        cl_lens[CL_ORDER[i]] =
+                            br.read_bits(3).map_err(|_| DeflateErr::Corrupt)? as u8;
                     }
-                    let cl_tree = RawHuffTree::from_lengths(&cl_lens)?;
+                    let cl_tree =
+                        RawHuffTree::from_lengths(&cl_lens).map_err(|_| DeflateErr::Corrupt)?;
                     let total = hlit + hdist;
                     let mut lens = Vec::with_capacity(total);
                     while lens.len() < total {
-                        let sym = cl_tree.decode(&mut br)?;
+                        let sym = cl_tree.decode(&mut br).map_err(|_| DeflateErr::Corrupt)?;
                         match sym {
                             0..=15 => lens.push(sym as u8),
                             16 => {
-                                let prev = *lens.last().ok_or(())?;
-                                let rep = br.read_bits(2)? as usize + 3;
+                                let prev = *lens.last().ok_or(DeflateErr::Corrupt)?;
+                                let rep =
+                                    br.read_bits(2).map_err(|_| DeflateErr::Corrupt)? as usize + 3;
                                 for _ in 0..rep {
                                     lens.push(prev);
                                 }
                             }
                             17 => {
-                                let rep = br.read_bits(3)? as usize + 3;
+                                let rep =
+                                    br.read_bits(3).map_err(|_| DeflateErr::Corrupt)? as usize + 3;
                                 for _ in 0..rep {
                                     lens.push(0);
                                 }
                             }
                             18 => {
-                                let rep = br.read_bits(7)? as usize + 11;
+                                let rep =
+                                    br.read_bits(7).map_err(|_| DeflateErr::Corrupt)? as usize + 11;
                                 for _ in 0..rep {
                                     lens.push(0);
                                 }
                             }
-                            _ => return Err(()),
+                            _ => return Err(DeflateErr::Corrupt),
                         }
                     }
                     if lens.len() != total {
-                        return Err(());
+                        return Err(DeflateErr::Corrupt);
                     }
                     (
-                        RawHuffTree::from_lengths(&lens[..hlit])?,
-                        RawHuffTree::from_lengths(&lens[hlit..])?,
+                        RawHuffTree::from_lengths(&lens[..hlit]).map_err(|_| DeflateErr::Corrupt)?,
+                        RawHuffTree::from_lengths(&lens[hlit..]).map_err(|_| DeflateErr::Corrupt)?,
                     )
                 };
                 loop {
-                    let sym = lit_tree.decode(&mut br)?;
+                    let sym = lit_tree.decode(&mut br).map_err(|_| DeflateErr::Corrupt)?;
                     if sym < 256 {
                         if out.len() >= max_out {
-                            return Err(());
+                            return Err(DeflateErr::TooLarge);
                         }
                         out.push(sym as u8);
                     } else if sym == 256 {
                         break;
                     } else {
-                        let lidx = (sym as usize).checked_sub(257).ok_or(())?;
+                        let lidx = (sym as usize).checked_sub(257).ok_or(DeflateErr::Corrupt)?;
                         if lidx >= LEN_BASE.len() {
-                            return Err(());
+                            return Err(DeflateErr::Corrupt);
                         }
-                        let length =
-                            LEN_BASE[lidx] as usize + br.read_bits(LEN_EXTRA[lidx])? as usize;
-                        let dsym = dist_tree.decode(&mut br)? as usize;
+                        let length = LEN_BASE[lidx] as usize
+                            + br.read_bits(LEN_EXTRA[lidx]).map_err(|_| DeflateErr::Corrupt)?
+                                as usize;
+                        let dsym = dist_tree.decode(&mut br).map_err(|_| DeflateErr::Corrupt)? as usize;
                         if dsym >= DIST_BASE.len() {
-                            return Err(());
+                            return Err(DeflateErr::Corrupt);
                         }
-                        let dist =
-                            DIST_BASE[dsym] as usize + br.read_bits(DIST_EXTRA[dsym])? as usize;
-                        if dist == 0 || dist > out.len() || out.len().saturating_add(length) > max_out
-                        {
-                            return Err(());
+                        let dist = DIST_BASE[dsym] as usize
+                            + br.read_bits(DIST_EXTRA[dsym]).map_err(|_| DeflateErr::Corrupt)?
+                                as usize;
+                        if dist == 0 || dist > out.len() {
+                            return Err(DeflateErr::Corrupt);
+                        }
+                        if out.len().saturating_add(length) > max_out {
+                            return Err(DeflateErr::TooLarge);
                         }
                         for _ in 0..length {
                             let b = out[out.len() - dist];
@@ -2816,7 +2840,7 @@ fn raw_deflate_decompress_with_consumed(src: &[u8], max_out: usize) -> Result<(V
                     }
                 }
             }
-            _ => return Err(()),
+            _ => return Err(DeflateErr::Corrupt),
         }
         if bfinal != 0 {
             break;
@@ -2827,7 +2851,11 @@ fn raw_deflate_decompress_with_consumed(src: &[u8], max_out: usize) -> Result<(V
     Ok((out, consumed))
 }
 
-fn gzip_single_member_decompress(src: &[u8]) -> Result<Vec<u8>, (i32, Vec<u8>)> {
+fn gzip_single_member_decompress(
+    src: &[u8],
+    max_out: usize,
+    explicit_limit: bool,
+) -> Result<Vec<u8>, (i32, Vec<u8>)> {
     if src.len() < 18 || src[0] != 0x1f || src[1] != 0x8b || src[2] != 8 {
         return Err((
             CURLE_BAD_CONTENT_ENCODING,
@@ -2867,13 +2895,23 @@ fn gzip_single_member_decompress(src: &[u8]) -> Result<Vec<u8>, (i32, Vec<u8>)> 
             b"Error while processing content unencoding: invalid gzip header".to_vec(),
         ));
     }
-    let (out, consumed) = raw_deflate_decompress_with_consumed(&src[off..], 256 * 1024 * 1024)
-        .map_err(|_| {
-            (
+    let (out, consumed) = raw_deflate_decompress_with_consumed(&src[off..], max_out).map_err(|e| {
+        match e {
+            DeflateErr::TooLarge if explicit_limit => (
+                CURLE_FILESIZE_EXCEEDED,
+                b"Maximum file size exceeded".to_vec(),
+            ),
+            DeflateErr::TooLarge => (
+                CURLE_TOO_LARGE,
+                b"Decompressed response exceeds client memory budget".to_vec(),
+            ),
+            DeflateErr::Corrupt => (
                 CURLE_BAD_CONTENT_ENCODING,
-                b"Error while processing content unencoding: invalid distance too far back".to_vec(),
-            )
-        })?;
+                b"Error while processing content unencoding: invalid distance too far back"
+                    .to_vec(),
+            ),
+        }
+    })?;
     let end_pos = off + consumed + 8;
     if end_pos > src.len() {
         return Err((
@@ -2890,7 +2928,12 @@ fn gzip_single_member_decompress(src: &[u8]) -> Result<Vec<u8>, (i32, Vec<u8>)> 
     Ok(out)
 }
 
-fn decompress_http_body_detailed(body: &[u8], encoding: &[u8]) -> Result<Vec<u8>, (i32, Vec<u8>)> {
+fn decompress_http_body_detailed(
+    body: &[u8],
+    encoding: &[u8],
+    max_filesize: Option<u64>,
+) -> Result<Vec<u8>, (i32, Vec<u8>)> {
+    let (max_out, explicit_limit) = effective_body_budget(max_filesize);
     let mut cur = body.to_vec();
     for raw_tok in encoding.rsplit(|&b| b == b',') {
         let enc = ascii_lower(trim_ascii(raw_tok));
@@ -2898,19 +2941,36 @@ fn decompress_http_body_detailed(body: &[u8], encoding: &[u8]) -> Result<Vec<u8>
             continue;
         }
         if enc == b"gzip" || enc == b"x-gzip" {
-            cur = gzip_single_member_decompress(&cur)?;
+            cur = gzip_single_member_decompress(&cur, max_out, explicit_limit)?;
         } else if enc == b"deflate" {
-            if let Ok(dec) = zlib_decompress(&cur, 256 * 1024 * 1024) {
+            if let Ok(dec) = zlib_decompress(&cur, max_out) {
                 cur = dec;
             } else {
-                cur = raw_deflate_decompress_with_consumed(&cur, 256 * 1024 * 1024)
+                let raw_slice = if cur.len() >= 6
+                    && (cur[0] & 0x0f) == 8
+                    && ((u16::from(cur[0]) << 8) | u16::from(cur[1])) % 31 == 0
+                {
+                    let start = if (cur[1] & 0x20) != 0 { 6 } else { 2 };
+                    &cur[start.min(cur.len())..]
+                } else {
+                    cur.as_slice()
+                };
+                cur = raw_deflate_decompress_with_consumed(raw_slice, max_out)
                     .map(|(v, _)| v)
-                    .map_err(|_| {
-                        (
+                    .map_err(|e| match e {
+                        DeflateErr::TooLarge if explicit_limit => (
+                            CURLE_FILESIZE_EXCEEDED,
+                            b"Maximum file size exceeded".to_vec(),
+                        ),
+                        DeflateErr::TooLarge => (
+                            CURLE_TOO_LARGE,
+                            b"Decompressed response exceeds client memory budget".to_vec(),
+                        ),
+                        DeflateErr::Corrupt => (
                             CURLE_BAD_CONTENT_ENCODING,
                             b"Error while processing content unencoding: invalid stored block lengths"
                                 .to_vec(),
-                        )
+                        ),
                     })?;
             }
         }
@@ -2920,7 +2980,7 @@ fn decompress_http_body_detailed(body: &[u8], encoding: &[u8]) -> Result<Vec<u8>
 
 #[cfg(test)]
 fn decompress_http_body(body: &[u8], encoding: &[u8]) -> Result<Vec<u8>, i32> {
-    decompress_http_body_detailed(body, encoding).map_err(|(c, _)| c)
+    decompress_http_body_detailed(body, encoding, None).map_err(|(c, _)| c)
 }
 
 // ---------------------------------------------------------------------------
@@ -3186,90 +3246,213 @@ fn header_has_token(headers: &[(Vec<u8>, Vec<u8>)], name: &[u8], token: &[u8]) -
     false
 }
 
-fn decode_chunked_partial_with_trailers(
-    data: &[u8],
-) -> Result<(Vec<u8>, Option<(usize, Vec<u8>)>), (i32, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut pos = 0usize;
-    loop {
-        let line_rel = match data[pos..].iter().position(|&b| b == b'\n') {
-            Some(p) => p,
-            None => return Ok((out, None)),
-        };
-        let mut line = &data[pos..pos + line_rel];
-        if let Some(s) = line.strip_suffix(b"\r") {
-            line = s;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChunkedState {
+    ReadSizeLine,
+    ReadData { remaining: usize },
+    ExpectCrLf,
+    ReadTrailers,
+    Done,
+}
+
+struct IncrementalChunkedDecoder {
+    state: ChunkedState,
+    inbuf: Vec<u8>,
+    in_pos: usize,
+    decoded: Vec<u8>,
+    capture_decoded: bool,
+    max_decoded: usize,
+    explicit_max: bool,
+}
+
+impl IncrementalChunkedDecoder {
+    fn new(
+        initial: Vec<u8>,
+        capture_decoded: bool,
+        max_decoded: usize,
+        explicit_max: bool,
+    ) -> Self {
+        Self {
+            state: ChunkedState::ReadSizeLine,
+            inbuf: initial,
+            in_pos: 0,
+            decoded: Vec::new(),
+            capture_decoded,
+            max_decoded,
+            explicit_max,
         }
-        let size_hex = if let Some(semi) = line.iter().position(|&b| b == b';') {
-            trim_ascii(&line[..semi])
-        } else {
-            trim_ascii(line)
-        };
-        if size_hex.is_empty() {
-            return Err((CURLE_RECV_ERROR, out));
+    }
+
+    fn feed(&mut self, bytes: &[u8]) {
+        self.inbuf.extend_from_slice(bytes);
+    }
+
+    fn compact(&mut self) {
+        if self.in_pos > 0 && (self.in_pos >= 4096 || self.in_pos == self.inbuf.len()) {
+            self.inbuf.drain(..self.in_pos);
+            self.in_pos = 0;
         }
-        let mut chunk_size = 0usize;
-        for &b in size_hex {
-            let Some(d) = hex_val(b) else {
-                return Err((CURLE_RECV_ERROR, out));
-            };
-            let Some(next) = chunk_size.checked_mul(16).and_then(|v| v.checked_add(d as usize)) else {
-                return Err((CURLE_RECV_ERROR, out));
-            };
-            chunk_size = next;
-        }
-        pos += line_rel + 1;
-        if chunk_size == 0 {
-            if pos >= data.len() {
-                return Ok((out, None));
-            }
-            if data[pos..].starts_with(b"\r\n") {
-                return Ok((out, Some((pos + 2, Vec::new()))));
-            }
-            if data[pos..].starts_with(b"\n") {
-                return Ok((out, Some((pos + 1, Vec::new()))));
-            }
-            if let Some((end, sep_len)) = find_header_end(&data[pos..]) {
-                let trailer_end = pos + end - sep_len;
-                let mut tr = data[pos..trailer_end].to_vec();
-                if tr.contains(&0) {
-                    return Err((CURLE_WEIRD_SERVER_REPLY, out));
+    }
+
+    fn has_trailing_unconsumed(&self) -> bool {
+        self.in_pos < self.inbuf.len()
+    }
+
+    /// Advances the chunked state machine over buffered input in O(n) total work.
+    /// Returns `Ok(Some(raw_trailers))` when the terminating chunk + trailers are complete,
+    /// `Ok(None)` when more bytes are needed, or `Err(curl_err)` on framing or size error.
+    fn step(&mut self) -> Result<Option<Vec<u8>>, i32> {
+        loop {
+            match self.state {
+                ChunkedState::Done => return Ok(Some(Vec::new())),
+                ChunkedState::ReadSizeLine => {
+                    let rem = &self.inbuf[self.in_pos..];
+                    let Some(line_rel) = rem.iter().position(|&b| b == b'\n') else {
+                        if rem.len() > 65_536 {
+                            return Err(CURLE_TOO_LARGE);
+                        }
+                        self.compact();
+                        return Ok(None);
+                    };
+                    let mut line = &rem[..line_rel];
+                    if let Some(s) = line.strip_suffix(b"\r") {
+                        line = s;
+                    }
+                    let size_hex = if let Some(semi) = line.iter().position(|&b| b == b';') {
+                        trim_ascii(&line[..semi])
+                    } else {
+                        trim_ascii(line)
+                    };
+                    if size_hex.is_empty() {
+                        return Err(CURLE_RECV_ERROR);
+                    }
+                    let mut chunk_size = 0usize;
+                    for &b in size_hex {
+                        let Some(d) = hex_val(b) else {
+                            return Err(CURLE_RECV_ERROR);
+                        };
+                        let Some(next) = chunk_size
+                            .checked_mul(16)
+                            .and_then(|v| v.checked_add(d as usize))
+                        else {
+                            return Err(CURLE_RECV_ERROR);
+                        };
+                        chunk_size = next;
+                    }
+                    self.in_pos += line_rel + 1;
+                    if chunk_size == 0 {
+                        self.state = ChunkedState::ReadTrailers;
+                    } else {
+                        self.state = ChunkedState::ReadData {
+                            remaining: chunk_size,
+                        };
+                    }
                 }
-                if !tr.is_empty() && !tr.ends_with(b"\n") {
-                    tr.extend_from_slice(b"\r\n");
+                ChunkedState::ReadData { remaining } => {
+                    let avail = self.inbuf.len().saturating_sub(self.in_pos);
+                    if avail == 0 {
+                        self.compact();
+                        return Ok(None);
+                    }
+                    let take = avail.min(remaining);
+                    if self.capture_decoded {
+                        let new_len = self.decoded.len().saturating_add(take);
+                        if new_len > self.max_decoded {
+                            let room = self.max_decoded.saturating_sub(self.decoded.len());
+                            if room > 0 {
+                                self.decoded
+                                    .extend_from_slice(&self.inbuf[self.in_pos..self.in_pos + room]);
+                            }
+                            return Err(if self.explicit_max {
+                                CURLE_FILESIZE_EXCEEDED
+                            } else {
+                                CURLE_TOO_LARGE
+                            });
+                        }
+                        self.decoded
+                            .extend_from_slice(&self.inbuf[self.in_pos..self.in_pos + take]);
+                    }
+                    self.in_pos += take;
+                    if take == remaining {
+                        self.state = ChunkedState::ExpectCrLf;
+                    } else {
+                        self.state = ChunkedState::ReadData {
+                            remaining: remaining - take,
+                        };
+                        self.compact();
+                        return Ok(None);
+                    }
                 }
-                return Ok((out, Some((pos + end, tr))));
+                ChunkedState::ExpectCrLf => {
+                    let rem = &self.inbuf[self.in_pos..];
+                    if rem.is_empty() {
+                        self.compact();
+                        return Ok(None);
+                    }
+                    if rem.starts_with(b"\r\n") {
+                        self.in_pos += 2;
+                        self.state = ChunkedState::ReadSizeLine;
+                    } else if rem.starts_with(b"\n") {
+                        self.in_pos += 1;
+                        self.state = ChunkedState::ReadSizeLine;
+                    } else if rem == b"\r" {
+                        self.compact();
+                        return Ok(None);
+                    } else {
+                        return Err(CURLE_RECV_ERROR);
+                    }
+                }
+                ChunkedState::ReadTrailers => {
+                    let rem = &self.inbuf[self.in_pos..];
+                    if rem.is_empty() {
+                        self.compact();
+                        return Ok(None);
+                    }
+                    if rem.starts_with(b"\r\n") {
+                        self.in_pos += 2;
+                        self.state = ChunkedState::Done;
+                        return Ok(Some(Vec::new()));
+                    }
+                    if rem.starts_with(b"\n") {
+                        self.in_pos += 1;
+                        self.state = ChunkedState::Done;
+                        return Ok(Some(Vec::new()));
+                    }
+                    if let Some((end, sep_len)) = find_header_end(rem) {
+                        let trailer_end = end - sep_len;
+                        let mut tr = rem[..trailer_end].to_vec();
+                        if tr.contains(&0) {
+                            return Err(CURLE_WEIRD_SERVER_REPLY);
+                        }
+                        if !tr.is_empty() && !tr.ends_with(b"\n") {
+                            tr.extend_from_slice(b"\r\n");
+                        }
+                        self.in_pos += end;
+                        self.state = ChunkedState::Done;
+                        return Ok(Some(tr));
+                    }
+                    if rem.len() > 307_200 {
+                        return Err(CURLE_TOO_LARGE);
+                    }
+                    self.compact();
+                    return Ok(None);
+                }
             }
-            return Ok((out, None));
-        }
-        if pos + chunk_size > data.len() {
-            return Ok((out, None));
-        }
-        out.extend_from_slice(&data[pos..pos + chunk_size]);
-        pos += chunk_size;
-        if pos >= data.len() {
-            return Ok((out, None));
-        }
-        if data[pos..].starts_with(b"\r\n") {
-            pos += 2;
-        } else if data[pos..].starts_with(b"\n") {
-            pos += 1;
-        } else if &data[pos..] == b"\r" {
-            return Ok((out, None));
-        } else {
-            return Err((CURLE_RECV_ERROR, out));
         }
     }
 }
 
-#[cfg(test)]
-fn decode_chunked_body(data: &[u8]) -> Result<(Vec<u8>, Option<usize>), i32> {
-    decode_chunked_partial_with_trailers(data)
-        .map(|(v, o)| (v, o.map(|(n, _)| n)))
-        .map_err(|(e, _)| e)
+fn decode_chunked_partial_with_trailers(
+    data: &[u8],
+) -> Result<(Vec<u8>, Option<(usize, Vec<u8>)>), (i32, Vec<u8>)> {
+    let mut dec = IncrementalChunkedDecoder::new(data.to_vec(), true, HARD_MAX_BODY_MEM, false);
+    match dec.step() {
+        Ok(Some(tr)) => Ok((dec.decoded, Some((dec.in_pos, tr)))),
+        Ok(None) => Ok((dec.decoded, None)),
+        Err(e) => Err((e, dec.decoded)),
+    }
 }
 
-#[cfg(not(test))]
 fn decode_chunked_body(data: &[u8]) -> Result<(Vec<u8>, Option<usize>), i32> {
     decode_chunked_partial_with_trailers(data)
         .map(|(v, o)| (v, o.map(|(n, _)| n)))
@@ -3395,11 +3578,33 @@ fn read_http_response(
                 let rem = buf[hdr_end..].to_vec();
                 break (code, is_10, raw_hdrs, hdrs, rem);
             } else if allow_http09 && !is_head && !reused_conn && interim_hdrs.is_empty() {
+                let (h09_budget, h09_explicit) = effective_body_budget(max_filesize);
                 let mut rest = buf;
+                if rest.len() > h09_budget {
+                    rest.truncate(h09_budget);
+                    *out_partial_body = rest;
+                    return Err(if h09_explicit {
+                        CURLE_FILESIZE_EXCEEDED
+                    } else {
+                        CURLE_TOO_LARGE
+                    });
+                }
                 loop {
                     match transport.read(&mut chunk) {
                         Ok(0) => break,
-                        Ok(n) => rest.extend_from_slice(&chunk[..n]),
+                        Ok(n) => {
+                            if rest.len().saturating_add(n) > h09_budget {
+                                let room = h09_budget.saturating_sub(rest.len());
+                                rest.extend_from_slice(&chunk[..room]);
+                                *out_partial_body = rest;
+                                return Err(if h09_explicit {
+                                    CURLE_FILESIZE_EXCEEDED
+                                } else {
+                                    CURLE_TOO_LARGE
+                                });
+                            }
+                            rest.extend_from_slice(&chunk[..n]);
+                        }
                         Err(e) => return Err(map_sock_err(e)),
                     }
                 }
@@ -3476,6 +3681,16 @@ fn read_http_response(
                     return Err(CURLE_WEIRD_SERVER_REPLY);
                 }
                 if allow_http09 && !is_head && !reused_conn && interim_hdrs.is_empty() && !buf.starts_with(b"HTTP/") {
+                    let (h09_budget, h09_explicit) = effective_body_budget(max_filesize);
+                    if buf.len() > h09_budget {
+                        buf.truncate(h09_budget);
+                        *out_partial_body = buf;
+                        return Err(if h09_explicit {
+                            CURLE_FILESIZE_EXCEEDED
+                        } else {
+                            CURLE_TOO_LARGE
+                        });
+                    }
                     let blen = buf.len();
                     return Ok(HttpResponse {
                         status_code: 200,
@@ -3615,85 +3830,151 @@ fn read_http_response(
         });
     }
 
+    let (body_budget, explicit_budget) = effective_body_budget(if will_redirect {
+        None
+    } else {
+        max_filesize
+    });
     if !will_redirect {
-        if let Some(max_f) = max_filesize {
-            match content_length_ex {
-                Some(ParsedCl::Overflow) => return Err(CURLE_FILESIZE_EXCEEDED),
-                Some(ParsedCl::Exact(cl)) if cl > max_f => return Err(CURLE_FILESIZE_EXCEEDED),
-                _ => {}
+        match content_length_ex {
+            Some(ParsedCl::Overflow) => {
+                return Err(if explicit_budget {
+                    CURLE_FILESIZE_EXCEEDED
+                } else {
+                    CURLE_TOO_LARGE
+                });
             }
+            Some(ParsedCl::Exact(cl)) if cl > body_budget as u64 => {
+                return Err(if explicit_budget {
+                    CURLE_FILESIZE_EXCEEDED
+                } else {
+                    CURLE_TOO_LARGE
+                });
+            }
+            _ => {}
         }
     }
 
     let (mut body, wire_len, reusable, trailers) = if is_chunked {
+        let mut dec = IncrementalChunkedDecoder::new(
+            leftover,
+            true,
+            body_budget,
+            explicit_budget,
+        );
         loop {
-            match decode_chunked_partial_with_trailers(&leftover) {
-                Ok((decoded, done_info)) => {
-                    if !will_redirect {
-                        if let Some(max_f) = max_filesize {
-                            if decoded.len() as u64 > max_f {
-                                *out_partial_body = decoded[..max_f as usize].to_vec();
-                                return Err(CURLE_FILESIZE_EXCEEDED);
+            match dec.step() {
+                Ok(Some(raw_trailers)) => {
+                    let clean = !conn_close && !dec.has_trailing_unconsumed();
+                    let decoded = dec.decoded;
+                    let dlen = decoded.len();
+                    let norm_trailers = if raw_trailers.is_empty() {
+                        Vec::new()
+                    } else {
+                        let mut nt = Vec::new();
+                        for raw_l in raw_trailers.split(|&b| b == b'\n') {
+                            let line = raw_l.strip_suffix(b"\r").unwrap_or(raw_l);
+                            if !line.is_empty() {
+                                nt.extend_from_slice(line);
+                                nt.extend_from_slice(b"\r\n");
                             }
                         }
-                    }
-                    if let Some((consumed, raw_trailers)) = done_info {
-                        let dlen = decoded.len();
-                        let clean = !conn_close && consumed == leftover.len();
-                        let norm_trailers = if raw_trailers.is_empty() {
-                            Vec::new()
-                        } else {
-                            let mut nt = Vec::new();
-                            for raw_l in raw_trailers.split(|&b| b == b'\n') {
-                                let line = raw_l.strip_suffix(b"\r").unwrap_or(raw_l);
-                                if !line.is_empty() {
-                                    nt.extend_from_slice(line);
-                                    nt.extend_from_slice(b"\r\n");
-                                }
-                            }
-                            nt
-                        };
-                        break (decoded, dlen, clean, norm_trailers);
-                    }
-                    match transport.read(&mut chunk) {
-                        Ok(0) => {
-                            *out_partial_body = decoded;
-                            return Err(CURLE_PARTIAL_FILE);
-                        }
-                        Ok(n) => leftover.extend_from_slice(&chunk[..n]),
-                        Err(e) => {
-                            *out_partial_body = decoded;
-                            return Err(map_sock_err(e));
-                        }
-                    }
+                        nt
+                    };
+                    break (decoded, dlen, clean, norm_trailers);
                 }
-                Err((e, partial)) => {
-                    *out_partial_body = partial;
+                Ok(None) => match transport.read(&mut chunk) {
+                    Ok(0) => {
+                        *out_partial_body = dec.decoded;
+                        return Err(CURLE_PARTIAL_FILE);
+                    }
+                    Ok(n) => dec.feed(&chunk[..n]),
+                    Err(e) => {
+                        *out_partial_body = dec.decoded;
+                        return Err(map_sock_err(e));
+                    }
+                },
+                Err(e) => {
+                    *out_partial_body = dec.decoded;
                     return Err(e);
                 }
             }
         }
     } else if raw_mode && is_chunked_wire {
+        let mut raw_body = leftover.clone();
+        if raw_body.len() > body_budget {
+            *out_partial_body = raw_body[..body_budget].to_vec();
+            return Err(if explicit_budget {
+                CURLE_FILESIZE_EXCEEDED
+            } else {
+                CURLE_TOO_LARGE
+            });
+        }
+        let mut dec = IncrementalChunkedDecoder::new(leftover, false, body_budget, explicit_budget);
         loop {
-            if let Ok((_, Some((consumed, _)))) = decode_chunked_partial_with_trailers(&leftover) {
-                let blen = leftover.len();
-                let clean = !conn_close && consumed == leftover.len();
-                break (leftover, blen, clean, Vec::new());
-            }
-            match transport.read(&mut chunk) {
-                Ok(0) => {
-                    let blen = leftover.len();
-                    break (leftover, blen, false, Vec::new());
+            match dec.step() {
+                Ok(Some(_)) => {
+                    let blen = raw_body.len();
+                    let clean = !conn_close && !dec.has_trailing_unconsumed();
+                    break (raw_body, blen, clean, Vec::new());
                 }
-                Ok(n) => leftover.extend_from_slice(&chunk[..n]),
-                Err(e) => {
-                    *out_partial_body = leftover;
-                    return Err(map_sock_err(e));
+                Ok(None) => match transport.read(&mut chunk) {
+                    Ok(0) => {
+                        let blen = raw_body.len();
+                        break (raw_body, blen, false, Vec::new());
+                    }
+                    Ok(n) => {
+                        if raw_body.len().saturating_add(n) > body_budget {
+                            *out_partial_body = raw_body;
+                            return Err(if explicit_budget {
+                                CURLE_FILESIZE_EXCEEDED
+                            } else {
+                                CURLE_TOO_LARGE
+                            });
+                        }
+                        raw_body.extend_from_slice(&chunk[..n]);
+                        dec.feed(&chunk[..n]);
+                    }
+                    Err(e) => {
+                        *out_partial_body = raw_body;
+                        return Err(map_sock_err(e));
+                    }
+                },
+                Err(_) => {
+                    // In --raw mode, pass malformed wire data through until EOF within budget.
+                    match transport.read(&mut chunk) {
+                        Ok(0) => {
+                            let blen = raw_body.len();
+                            break (raw_body, blen, false, Vec::new());
+                        }
+                        Ok(n) => {
+                            if raw_body.len().saturating_add(n) > body_budget {
+                                *out_partial_body = raw_body;
+                                return Err(if explicit_budget {
+                                    CURLE_FILESIZE_EXCEEDED
+                                } else {
+                                    CURLE_TOO_LARGE
+                                });
+                            }
+                            raw_body.extend_from_slice(&chunk[..n]);
+                        }
+                        Err(e) => {
+                            *out_partial_body = raw_body;
+                            return Err(map_sock_err(e));
+                        }
+                    }
                 }
             }
         }
     } else if let Some(cl) = content_length {
         let target = cl as usize;
+        if target > body_budget {
+            return Err(if explicit_budget {
+                CURLE_FILESIZE_EXCEEDED
+            } else {
+                CURLE_TOO_LARGE
+            });
+        }
         if compressed_active && !raw_mode && has_invalid_deflate_header(&leftover, &headers) {
             return Err(CURLE_BAD_CONTENT_ENCODING);
         }
@@ -3708,13 +3989,13 @@ fn read_http_response(
                     if compressed_active && !raw_mode && has_invalid_deflate_header(&leftover, &headers) {
                         return Err(CURLE_BAD_CONTENT_ENCODING);
                     }
-                    if !will_redirect {
-                        if let Some(max_f) = max_filesize {
-                            if leftover.len() as u64 > max_f {
-                                *out_partial_body = leftover;
-                                return Err(CURLE_FILESIZE_EXCEEDED);
-                            }
-                        }
+                    if leftover.len() > body_budget {
+                        *out_partial_body = leftover;
+                        return Err(if explicit_budget {
+                            CURLE_FILESIZE_EXCEEDED
+                        } else {
+                            CURLE_TOO_LARGE
+                        });
                     }
                 }
                 Err(e) => {
@@ -3728,20 +4009,32 @@ fn read_http_response(
         (leftover, target, !conn_close && exact, Vec::new())
     } else {
         loop {
-            if !will_redirect {
-                if let Some(max_f) = max_filesize {
-                    if leftover.len() as u64 > max_f {
-                        *out_partial_body = leftover;
-                        return Err(CURLE_FILESIZE_EXCEEDED);
-                    }
-                }
+            if leftover.len() > body_budget {
+                *out_partial_body = leftover;
+                return Err(if explicit_budget {
+                    CURLE_FILESIZE_EXCEEDED
+                } else {
+                    CURLE_TOO_LARGE
+                });
             }
             match transport.read(&mut chunk) {
                 Ok(0) => {
                     let blen = leftover.len();
                     break (leftover, blen, false, Vec::new());
                 }
-                Ok(n) => leftover.extend_from_slice(&chunk[..n]),
+                Ok(n) => {
+                    if leftover.len().saturating_add(n) > body_budget {
+                        let room = body_budget.saturating_sub(leftover.len());
+                        leftover.extend_from_slice(&chunk[..room]);
+                        *out_partial_body = leftover;
+                        return Err(if explicit_budget {
+                            CURLE_FILESIZE_EXCEEDED
+                        } else {
+                            CURLE_TOO_LARGE
+                        });
+                    }
+                    leftover.extend_from_slice(&chunk[..n]);
+                }
                 Err(e) => {
                     if e == EAGAIN && is_unframed && will_abort_fail {
                         return Ok(HttpResponse {
@@ -3765,7 +4058,7 @@ fn read_http_response(
     if !raw_mode && tr_encoding && !body.is_empty() {
         for tok in te_tokens.iter().rev() {
             if matches!(tok.as_slice(), b"gzip" | b"x-gzip" | b"deflate") {
-                match decompress_http_body_detailed(&body, tok) {
+                match decompress_http_body_detailed(&body, tok, if will_redirect { None } else { max_filesize }) {
                     Ok(dec) => body = dec,
                     Err((e, msg)) => {
                         *out_err_msg = msg;
@@ -6712,7 +7005,7 @@ fn http_transfer<'a, 's>(
 
         let final_body = if spec.compressed && !spec.raw && !resp.body.is_empty() {
             if let Some(ce) = header_get(&resp.headers, b"content-encoding") {
-                match decompress_http_body_detailed(&resp.body, ce) {
+                match decompress_http_body_detailed(&resp.body, ce, spec.max_filesize) {
                     Ok(b) => b,
                     Err((e, msg)) => {
                         res.errormsg = msg;
@@ -11847,9 +12140,18 @@ fn derive_remote_filename(url: &ParsedUrl) -> Option<Vec<u8>> {
     derive_remote_filename_from_path(&url.scheme, &url.path)
 }
 
-fn next_noclobber_path(sys: &dyn Sys, base_path: &[u8]) -> Result<Vec<u8>, i32> {
-    if sys.stat(base_path, true).is_err() {
-        return Ok(base_path.to_vec());
+fn open_noclobber_excl(
+    sys: &mut dyn Sys,
+    base_path: &[u8],
+    create_dirs: bool,
+) -> Result<(Vec<u8>, i32), i32> {
+    if create_dirs {
+        ensure_parent_dirs(sys, base_path);
+    }
+    match sys.open_create_mode(base_path, 0o666, false, true) {
+        Ok(fd) => return Ok((base_path.to_vec(), fd)),
+        Err(17) | Err(21) => {} // EEXIST or EISDIR -> try numbered suffix
+        Err(_) => return Err(CURLE_WRITE_ERROR),
     }
     let slash_pos = base_path.iter().rposition(|&b| b == b'/');
     let base_start = slash_pos.map(|p| p + 1).unwrap_or(0);
@@ -11869,11 +12171,21 @@ fn next_noclobber_path(sys: &dyn Sys, base_path: &[u8]) -> Result<Vec<u8>, i32> 
             cand.extend_from_slice(base_path);
             cand.extend_from_slice(format!(".{n}").as_bytes());
         }
-        if sys.stat(&cand, true).is_err() {
-            return Ok(cand);
+        match sys.open_create_mode(&cand, 0o666, false, true) {
+            Ok(fd) => return Ok((cand, fd)),
+            Err(17) | Err(21) => continue,
+            Err(_) => return Err(CURLE_WRITE_ERROR),
         }
     }
     Err(CURLE_WRITE_ERROR)
+}
+
+fn open_excl_exact(sys: &mut dyn Sys, path: &[u8], create_dirs: bool) -> Result<i32, i32> {
+    if create_dirs {
+        ensure_parent_dirs(sys, path);
+    }
+    sys.open_create_mode(path, 0o666, false, true)
+        .map_err(|_| CURLE_WRITE_ERROR)
 }
 
 fn resolve_output_target(
@@ -12386,25 +12698,35 @@ fn execute_single_url_once<'a, 's>(
         return res;
     }
 
-    let mut payload = Vec::new();
-    if interleave_dump_and_include {
-        let mut combined_hdrs = raw_hdrs.clone();
-        combined_hdrs.extend_from_slice(&res.dump_only_headers);
-        for line in combined_hdrs.split_inclusive(|&b| b == b'\n') {
-            payload.extend_from_slice(line);
-            payload.extend_from_slice(line);
+    let body_non_empty = !body.is_empty();
+    let payload = if !interleave_dump_and_include
+        && !spec.include_headers
+        && !spec.head
+        && res.trailers.is_empty()
+    {
+        body
+    } else {
+        let mut p = Vec::new();
+        if interleave_dump_and_include {
+            let mut combined_hdrs = raw_hdrs.clone();
+            combined_hdrs.extend_from_slice(&res.dump_only_headers);
+            for line in combined_hdrs.split_inclusive(|&b| b == b'\n') {
+                p.extend_from_slice(line);
+                p.extend_from_slice(line);
+            }
+        } else if spec.include_headers {
+            p.extend_from_slice(&raw_hdrs);
         }
-    } else if spec.include_headers {
-        payload.extend_from_slice(&raw_hdrs);
-    }
-    if !spec.head {
-        payload.extend_from_slice(&body);
-    } else if !spec.include_headers {
-        payload.extend_from_slice(&raw_hdrs);
-    }
-    if spec.include_headers && !res.trailers.is_empty() {
-        payload.extend_from_slice(&res.trailers);
-    }
+        if !spec.head {
+            p.extend_from_slice(&body);
+        } else if !spec.include_headers {
+            p.extend_from_slice(&raw_hdrs);
+        }
+        if spec.include_headers && !res.trailers.is_empty() {
+            p.extend_from_slice(&res.trailers);
+        }
+        p
+    };
 
     if !spec.out_null {
         let out_path_opt = match resolve_output_target(eff_spec, &final_parsed, cd_fname.as_deref()) {
@@ -12427,23 +12749,6 @@ fn execute_single_url_once<'a, 's>(
                 res.exit_code = CURLE_OK;
                 return res;
             }
-            if spec.remote_header_name && !spec.explicit_clobber && !spec.no_clobber && s.stat(&out_path, true).is_ok() {
-                res.filename_effective = out_path.clone();
-                res.exit_code = CURLE_WRITE_ERROR;
-                emit_err_if_allowed(*s, spec, b"curl: (23) Failed writing body\n");
-                return res;
-            }
-            if spec.no_clobber {
-                match next_noclobber_path(*s, &out_path) {
-                    Ok(cand) => out_path = cand,
-                    Err(code) => {
-                        res.exit_code = code;
-                        emit_err_if_allowed(*s, spec, b"curl: (23) Failed writing body\n");
-                        return res;
-                    }
-                }
-            }
-            res.filename_effective = out_path.clone();
             let do_append = (spec.append && spec.upload_file.is_none())
                 || ((resolved_continue_at.is_some() || append_retry)
                     && !spec.head
@@ -12456,14 +12761,35 @@ fn execute_single_url_once<'a, 's>(
                 && payload.is_empty()
                 && s.stat(&out_path, true).is_ok();
             let write_res = if skip_empty_resume_overwrite || skip_unmodified_overwrite {
+                res.filename_effective = out_path.clone();
                 Ok(())
+            } else if spec.no_clobber {
+                match open_noclobber_excl(*s, &out_path, spec.create_dirs) {
+                    Ok((cand, fd)) => {
+                        out_path = cand;
+                        res.filename_effective = out_path.clone();
+                        write_fd_all_and_close(*s, fd, &payload)
+                    }
+                    Err(code) => {
+                        res.filename_effective = out_path.clone();
+                        Err(code)
+                    }
+                }
+            } else if spec.remote_header_name && !spec.explicit_clobber {
+                res.filename_effective = out_path.clone();
+                match open_excl_exact(*s, &out_path, spec.create_dirs) {
+                    Ok(fd) => write_fd_all_and_close(*s, fd, &payload),
+                    Err(code) => Err(code),
+                }
             } else if do_append && s.stat(&out_path, true).is_ok() {
+                res.filename_effective = out_path.clone();
                 write_file_append(*s, &out_path, &payload)
             } else {
+                res.filename_effective = out_path.clone();
                 write_file_trunc(*s, &out_path, &payload, spec.create_dirs)
             };
             if write_res.is_err() {
-                if spec.remove_on_error {
+                if spec.remove_on_error && !spec.no_clobber && !(spec.remote_header_name && !spec.explicit_clobber) {
                     let _ = s.unlink(&out_path);
                 }
                 res.exit_code = CURLE_WRITE_ERROR;
@@ -12472,7 +12798,7 @@ fn execute_single_url_once<'a, 's>(
             }
             if !skip_empty_resume_overwrite && !skip_unmodified_overwrite {
                 res.wrote_file = true;
-                res.wrote_file_body = !spec.head && !body.is_empty();
+                res.wrote_file_body = !spec.head && body_non_empty;
             }
             if spec.remote_time {
                 if let Some(mtime) = res.remote_mtime {

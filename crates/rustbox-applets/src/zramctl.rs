@@ -434,12 +434,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
             if nstreams > 0 {
-                let _ = write_sys_str(sys, &sdir, b"max_comp_streams", format!("{nstreams}\n").as_bytes());
+                if let Err(e) = write_sys_str(
+                    sys,
+                    &sdir,
+                    b"max_comp_streams",
+                    format!("{nstreams}\n").as_bytes(),
+                ) {
+                    let mut msg = devname;
+                    msg.extend_from_slice(b": failed to set number of streams");
+                    emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                    return 1;
+                }
             }
             if let Some(ref alg) = algorithm {
                 if let Err(e) = write_sys_str(sys, &sdir, b"comp_algorithm", alg) {
                     let mut msg = devname;
                     msg.extend_from_slice(b": failed to set algorithm");
+                    emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                    return 1;
+                }
+            }
+            if let Some(ref params) = algorithm_params {
+                if let Err(e) = write_sys_str(sys, &sdir, b"algorithm_params", params) {
+                    let mut msg = devname;
+                    msg.extend_from_slice(b": failed to set algorithm parameters");
                     emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
                     return 1;
                 }
