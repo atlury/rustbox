@@ -14131,8 +14131,11 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let gdt_dev_off = dst_off.saturating_add((fdb + 1).saturating_mul(bsize as u64));
             pwrite_exact(sys, dev_fd, &gdt_buf, gdt_dev_off)?;
 
-            // 2. Restore per-group block bitmaps.
-            let cpg_bytes = (sb.clusters_per_group() as usize).div_ceil(8);
+            // 2. Restore per-group block bitmaps with ext2/3/4 0xFF tail padding.
+            let cpg = sb.clusters_per_group() as usize;
+            let cpg_bytes = cpg.div_ceil(8);
+            let total_blocks = sb.blocks_count();
+            let bpg = sb.blocks_per_group() as u64;
             let mut bbm_blk = vec![0u8; bsize];
             for (g, gd) in groups.iter().enumerate() {
                 let mut raw_bm = vec![0u8; cpg_bytes];
@@ -14143,9 +14146,16 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     off_blockmap.saturating_add((g * cpg_bytes) as u64),
                 )?;
                 if gd.block_bitmap != 0 {
-                    bbm_blk.fill(0);
+                    bbm_blk.fill(0xFF);
                     let n = cpg_bytes.min(bsize);
                     bbm_blk[..n].copy_from_slice(&raw_bm[..n]);
+                    let group_start = fdb.saturating_add((g as u64).saturating_mul(bpg));
+                    let valid_bits = total_blocks
+                        .saturating_sub(group_start)
+                        .min(cpg as u64) as usize;
+                    for bit in valid_bits..(bsize * 8) {
+                        bbm_blk[bit / 8] |= 1u8 << (bit % 8);
+                    }
                     pwrite_exact(
                         sys,
                         dev_fd,
@@ -14155,8 +14165,9 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
 
-            // 3. Restore per-group inode bitmaps.
-            let ipg_bytes = (sb.inodes_per_group() as usize).div_ceil(8);
+            // 3. Restore per-group inode bitmaps with ext2/3/4 0xFF tail padding.
+            let ipg = sb.inodes_per_group() as usize;
+            let ipg_bytes = ipg.div_ceil(8);
             let mut ibm_blk = vec![0u8; bsize];
             for (g, gd) in groups.iter().enumerate() {
                 let mut raw_im = vec![0u8; ipg_bytes];
@@ -14167,9 +14178,12 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     off_inodemap.saturating_add((g * ipg_bytes) as u64),
                 )?;
                 if gd.inode_bitmap != 0 {
-                    ibm_blk.fill(0);
+                    ibm_blk.fill(0xFF);
                     let n = ipg_bytes.min(bsize);
                     ibm_blk[..n].copy_from_slice(&raw_im[..n]);
+                    for bit in ipg..(bsize * 8) {
+                        ibm_blk[bit / 8] |= 1u8 << (bit % 8);
+                    }
                     pwrite_exact(
                         sys,
                         dev_fd,

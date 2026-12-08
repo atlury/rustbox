@@ -1307,6 +1307,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut created = false;
         let mut force_empty_label = false;
         let mut gpt_parts: Vec<PendingGptPart> = Vec::new();
+        let mut dos_types: Vec<(u8, bool)> = Vec::new();
+        let mut dos_disk_id: Option<u32> = None;
         let mut cursor = 0u64;
 
         if !quiet {
@@ -1329,6 +1331,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         force_empty_label = true;
                     } else if kt == "label-id" {
                         disk_guid = parse_gpt_guid(vt.as_bytes());
+                        let hex_s = vt.strip_prefix("0x").or_else(|| vt.strip_prefix("0X")).unwrap_or(vt);
+                        if let Ok(id) = u32::from_str_radix(hex_s, 16) {
+                            dos_disk_id = Some(id);
+                        }
                     } else if kt == "first-lba" {
                         if let Ok(v) = vt.parse::<u64>() {
                             first_usable = v;
@@ -1380,14 +1386,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut p_start: Option<u64> = None;
             let mut p_size: Option<u64> = None;
             let mut p_type_guid = parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4").unwrap_or([0; 16]);
+            let mut p_dos_type: u8 = 0x83;
+            let mut p_bootable = false;
             let mut p_uuid: Option<[u8; 16]> = None;
             let mut p_attrs = 0u64;
             let mut p_name: Vec<u16> = Vec::new();
             let mut pos_idx = 0usize;
 
+            let parse_dos_type_byte = |s: &str| -> Option<u8> {
+                match s.to_ascii_uppercase().as_str() {
+                    "L" | "LINUX" => Some(0x83),
+                    "S" | "SWAP" => Some(0x82),
+                    "E" | "EXTENDED" => Some(0x05),
+                    "U" | "UEFI" => Some(0xef),
+                    _ => {
+                        let hs = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+                        u8::from_str_radix(hs, 16).ok().filter(|&b| b != 0)
+                    }
+                }
+            };
+
             for raw_f in split_csv_quoted(rhs) {
                 let f = raw_f.trim();
                 if f.is_empty() {
+                    continue;
+                }
+                if f.eq_ignore_ascii_case("bootable") || f == "*" {
+                    p_bootable = true;
                     continue;
                 }
                 if let Some((k, v)) = f.split_once('=') {
@@ -1400,6 +1425,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else if kt.eq_ignore_ascii_case("type") || kt.eq_ignore_ascii_case("id") {
                         if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
                             p_type_guid = tg;
+                        }
+                        if let Some(dt) = parse_dos_type_byte(vt) {
+                            p_dos_type = dt;
                         }
                     } else if kt.eq_ignore_ascii_case("uuid") {
                         p_uuid = parse_gpt_guid(vt.as_bytes());
@@ -1425,13 +1453,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
                             p_type_guid = tg;
                         }
+                        if let Some(dt) = parse_dos_type_byte(vt) {
+                            p_dos_type = dt;
+                        }
                     }
                     pos_idx += 1;
                 }
             }
 
             let start = p_start.unwrap_or_else(|| ((cursor + grain - 1) / grain) * grain);
-            let aligned_last = ((last_usable + 1) / grain) * grain;
+            let aligned_last = if label_name == "gpt" {
+                ((last_usable + 1) / grain) * grain
+            } else {
+                total_sectors
+            };
             let size = p_size.unwrap_or_else(|| aligned_last.saturating_sub(start));
             let nr = (gpt_parts.len() as u32) + 1;
             let part_guid = p_uuid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ u64::from(nr) ^ start));
@@ -1454,6 +1489,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 attrs: p_attrs,
                 name: p_name,
             });
+            dos_types.push((p_dos_type, p_bootable));
             cursor = start.saturating_add(size);
 
             if !quiet {
@@ -1498,6 +1534,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
                 let ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
+                if ok && !no_reread {
+                    if let Ok(st) = sys.fstat_fd(fd) {
+                        if (st.mode & 0o170000) == 0o060000 {
+                            let _ = sys.ioctl_val(fd, 0x125f, 0);
+                            sys.sync_all();
+                        }
+                    }
+                }
                 let cl = sys.close_fd(fd);
                 if !ok || cl.is_err() {
                     let msg = format!(
@@ -1534,9 +1578,132 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             return emit_out(sys, prog, out.as_bytes());
+        } else if (created || force_empty_label) && label_name == "dos" {
+            if gpt_parts.len() > 4 {
+                let msg = format!(
+                    "{}: DOS primary partition limit (4) exceeded\n",
+                    String::from_utf8_lossy(prog)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+            let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(gpt_parts.len());
+            for p in &gpt_parts {
+                if p.size == 0 || p.start < 1 {
+                    let msg = format!(
+                        "{}: invalid DOS partition {} geometry\n",
+                        String::from_utf8_lossy(prog),
+                        p.nr
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+                let Some(end) = p.start.checked_add(p.size) else {
+                    let msg = format!(
+                        "{}: DOS partition {} size overflow\n",
+                        String::from_utf8_lossy(prog),
+                        p.nr
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                if end > total_sectors || p.start > u64::from(u32::MAX) || p.size > u64::from(u32::MAX) {
+                    let msg = format!(
+                        "{}: DOS partition {} exceeds disk/MBR bounds\n",
+                        String::from_utf8_lossy(prog),
+                        p.nr
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+                ranges.push((p.start, end));
+            }
+            ranges.sort_unstable();
+            for win in ranges.windows(2) {
+                if win[0].1 > win[1].0 {
+                    let msg = format!(
+                        "{}: DOS partitions overlap\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+            }
+            let mut mbr = [0u8; 512];
+            let disk_id = match dos_disk_id {
+                Some(id) => id,
+                None => {
+                    let mut rnd = [0u8; 4];
+                    if crate::common::fill_random_checked(sys, &mut rnd).is_ok() {
+                        u32::from_le_bytes(rnd)
+                    } else {
+                        ((total_bytes as u32) ^ 0x5242_4D42).max(1)
+                    }
+                }
+            };
+            mbr[440..444].copy_from_slice(&disk_id.to_le_bytes());
+            for (idx, (p, &(ptype, bootable))) in gpt_parts.iter().zip(dos_types.iter()).enumerate() {
+                let off = 446 + idx * 16;
+                mbr[off] = if bootable { 0x80 } else { 0x00 };
+                mbr[off + 1] = 0xFE;
+                mbr[off + 2] = 0xFF;
+                mbr[off + 3] = 0xFF;
+                mbr[off + 4] = ptype;
+                mbr[off + 5] = 0xFE;
+                mbr[off + 6] = 0xFF;
+                mbr[off + 7] = 0xFF;
+                mbr[off + 8..off + 12].copy_from_slice(&(p.start as u32).to_le_bytes());
+                mbr[off + 12..off + 16].copy_from_slice(&(p.size as u32).to_le_bytes());
+            }
+            mbr[510] = 0x55;
+            mbr[511] = 0xAA;
+            if !quiet {
+                out.push_str("Done.\n");
+            }
+            if !no_act {
+                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let mut err_ctx = b"cannot open ".to_vec();
+                    err_ctx.extend_from_slice(dev);
+                    let _ = emit_stderr(sys, &format_error(prog, Some(13), &err_ctx));
+                    return 1;
+                };
+                if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+                    let _ = sys.close_fd(fd);
+                    let mut err_ctx = b"cannot lock ".to_vec();
+                    err_ctx.extend_from_slice(dev);
+                    let _ = emit_stderr(sys, &format_error(prog, Some(e), &err_ctx));
+                    return 1;
+                }
+                let wr_ok = sys.pwrite_fd(fd, &mbr, 0).is_ok_and(|n| n == mbr.len());
+                let sync_ok = match sys.fsync_fd(fd, false) {
+                    Ok(()) | Err(22) | Err(38) => true,
+                    Err(_) => false,
+                };
+                if wr_ok && sync_ok && !no_reread {
+                    if let Ok(st) = sys.fstat_fd(fd) {
+                        if (st.mode & 0o170000) == 0o060000 {
+                            let _ = sys.ioctl_val(fd, 0x125f, 0);
+                            sys.sync_all();
+                        }
+                    }
+                }
+                let cl_ok = sys.close_fd(fd).is_ok();
+                if !wr_ok || !sync_ok || !cl_ok {
+                    let msg = format!(
+                        "{}: failed to write DOS partition table\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+            }
+            if !quiet {
+                out.push_str("\nThe partition table has been altered.\n");
+            }
+            return emit_out(sys, prog, out.as_bytes());
         } else if created || force_empty_label {
             let msg = format!(
-                "{}: writing '{label_name}' partition tables is not supported; use 'label: gpt'\n",
+                "{}: writing '{label_name}' partition tables is not supported; use 'label: gpt' or 'label: dos'\n",
                 String::from_utf8_lossy(prog)
             );
             let _ = emit_stderr(sys, msg.as_bytes());
