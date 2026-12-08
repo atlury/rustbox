@@ -70,6 +70,7 @@ int main(int argc, char **argv) {
 VM_MODULES = (
     "kernel/drivers/block/virtio_blk.ko.gz",
     "kernel/drivers/block/loop.ko.gz",
+    "kernel/crypto/crc32c_generic.ko.gz",
     "kernel/lib/crc16.ko.gz",
     "kernel/fs/mbcache.ko.gz",
     "kernel/fs/jbd2/jbd2.ko.gz",
@@ -308,8 +309,8 @@ else
     emit "pid1_early_mounts" "FAIL" "early mount syscall failed"
 fi
 
-# Bring up QEMU virtio_blk, loop, and ext4 kernel drivers (hardware bringup helper)
-/usr/libexec/vm-insmod /lib/modules/virtio_blk.ko /lib/modules/loop.ko /lib/modules/crc16.ko /lib/modules/mbcache.ko /lib/modules/jbd2.ko /lib/modules/ext4.ko
+# Bring up QEMU virtio_blk, loop, crc32c, and ext4 kernel drivers (hardware bringup helper)
+/usr/libexec/vm-insmod /lib/modules/virtio_blk.ko /lib/modules/loop.ko /lib/modules/crc32c_generic.ko /lib/modules/crc16.ko /lib/modules/mbcache.ko /lib/modules/jbd2.ko /lib/modules/ext4.ko
 i=0
 while [ "$i" -lt 30 ] && [ ! -b /dev/vdc ]; do
     sleep 0.1
@@ -447,7 +448,14 @@ fi
 sleep 60 &
 BG_PID=$!
 sleep 0.2
-if kill -0 "$BG_PID" 2>/dev/null && kill -TERM "$BG_PID" && (wait "$BG_PID" 2>/dev/null || true) && ! kill -0 "$BG_PID" 2>/dev/null; then
+SIG_OK=0
+if kill -0 "$BG_PID" 2>/dev/null && kill -TERM "$BG_PID"; then
+    wait "$BG_PID" 2>/dev/null || true
+    if ! kill -0 "$BG_PID" 2>/dev/null; then
+        SIG_OK=1
+    fi
+fi
+if [ "$SIG_OK" = "1" ]; then
     emit "signals_kill_and_wait" "PASS" "background sleep pid=$BG_PID terminated cleanly via kill -TERM"
 else
     emit "signals_kill_and_wait" "FAIL" "kill/wait check failed"
@@ -468,16 +476,16 @@ else
     emit "archives_tar_cpio_all_codecs" "FAIL" "archive/codec roundtrip failed"
 fi
 
-# 15. Developer/inspection utilities (file with externalized magic DB, readelf, which, hexdump, more/less)
+# 15. Developer/inspection utilities (file with externalized magic DB, readelf, command -v, hexdump, more/less)
 if file /bin/rustbox | grep -q "ELF" && \
    readelf -h /bin/rustbox | grep -q "ELF64" && \
-   [ "$(which sh)" = "/bin/sh" ] && \
+   [ "$(command -v sh)" = "/bin/sh" ] && \
    printf "ABCD" | hexdump -C | grep -q "41 42 43 44" && \
    printf "line1\nline2\n" | more >/dev/null && \
    printf "line1\nline2\n" | less >/dev/null; then
-    emit "dev_tools_file_readelf_which_pagers" "PASS" "file (embedded magic), readelf, which, hexdump, more & less OK"
+    emit "dev_tools_file_readelf_command_pagers" "PASS" "file (embedded magic), readelf, command -v, hexdump, more & less OK"
 else
-    emit "dev_tools_file_readelf_which_pagers" "FAIL" "dev tools check failed"
+    emit "dev_tools_file_readelf_command_pagers" "FAIL" "dev tools check failed"
 fi
 
 # 16. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l

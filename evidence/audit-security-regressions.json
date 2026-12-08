@@ -1,26 +1,14 @@
 {
-  "total": 21,
-  "passed": 21,
+  "total": 11,
+  "passed": 11,
   "failed": 0,
   "failures": [],
   "results": [
     {
       "id": "ELF01",
-      "title": "Freestanding static ELF has zero DT_NEEDED",
+      "title": "Freestanding static ELF has zero DT_NEEDED, 278 applets, and pruned surfaces absent",
       "pass": true,
-      "detail": "rc=0 needed=False"
-    },
-    {
-      "id": "A01",
-      "title": "chfn/chsh deny cross-user edits and colon/newline injection",
-      "pass": true,
-      "detail": "chfn_other=1 chfn_inj=1 chsh_other=1 chsh_inj=1"
-    },
-    {
-      "id": "A02",
-      "title": "newgrp denies unauthorized non-member group transition",
-      "pass": true,
-      "detail": "rc=1 err=b'newgrp: permission denied\\n'"
+      "detail": "rc=0 needed=False applets=278 pruned_ok=True"
     },
     {
       "id": "B01",
@@ -35,100 +23,52 @@
       "detail": "rc=1 err=b'find: The relative path or empty entry is included in the PATH environment variable, which is insecure in combination wi'"
     },
     {
-      "id": "B03",
-      "title": "chattr -R handles symlinks without dereferencing",
+      "id": "A01",
+      "title": "setpriv rejects unsupported MAC flags and enforces uid/gid transition",
       "pass": true,
-      "detail": "chattr_rc=1"
+      "detail": "sel=127 aa=127 sp=(0,b'65534')"
     },
     {
       "id": "C01",
-      "title": "mailx locks mailbox and preserves concurrently delivered mail",
+      "title": "cpio and tar prevent symlink directory escape during extraction",
       "pass": true,
-      "detail": "rc=0 has_b1=False has_b2=True err=b''"
-    },
-    {
-      "id": "D01",
-      "title": "curl --no-clobber uses atomic O_CREAT|O_EXCL without clobbering",
-      "pass": true,
-      "detail": "rc=0 orig=b'ORIGINAL' alt_exists=True"
-    },
-    {
-      "id": "D02",
-      "title": "curl -J -O refuses to overwrite existing Content-Disposition target",
-      "pass": true,
-      "detail": "rc=23 content=b'KEEP_CD'"
-    },
-    {
-      "id": "D03",
-      "title": "curl incremental chunked decoder & --max-filesize on decoded/gzip output",
-      "pass": true,
-      "detail": "chk=0 chk_lim=63 gz_lim=63 gz_ok=0"
-    },
-    {
-      "id": "D04",
-      "title": "syslogd sanitizes multiline/control, remaps LOG_KERN->LOG_USER, fails bad -f",
-      "pass": true,
-      "detail": "bad_rc=2 kern_len=0 user_lines=1 user=b'Dec  8 05:33:53 bb261abaaa30 Jan  1 00:00:00 forged line1 Jan  1 00:00:01 fake line2^G\\n'"
-    },
-    {
-      "id": "D05",
-      "title": "logger delivers remote UDP (-n/-P) and fails closed on unreachable TCP",
-      "pass": true,
-      "detail": "udp_rc=0 pkt=b'<13>Dec  8 05:33:54 bb261abaaa30 audit: hello-remote' tcp_fail_rc=1"
+      "detail": "cpio=(0,2) tar=(0,0) untouched=True"
     },
     {
       "id": "E01",
-      "title": "mkfs.minix & fsck.minix validate metadata and report corruption non-zero",
+      "title": "mkswap -c --lock=yes creates probeable swap and wipefs -a --lock=yes clears it",
       "pass": true,
-      "detail": "mk=0 ok=0 bad=4"
+      "detail": "mk=0 blkid=0 wipe=0 after=2"
     },
     {
       "id": "E02",
-      "title": "mkfs.cramfs builds locked image and enforces -E strict errors",
+      "title": "sfdisk full GPT workflow (-r/--part-label/-A/-a/-N/--delete/--relocate/-B) & locked fdisk -l",
       "pass": true,
-      "detail": "cram_rc=0 size=4096 err_rc=8"
+      "detail": "rcs=[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] lbl=b'sysroot'"
     },
     {
       "id": "E03",
-      "title": "fsck fails closed on unknown target; mkswap -c & wipefs --lock succeed",
+      "title": "fdisk --wipe=always & --wipe-partitions=always wipe real mkswap superblocks",
       "pass": true,
-      "detail": "fsck_unk=8 mkswap=0 wipe=0"
+      "detail": "wm1=0 fw1=0 disk_wiped=True fw2=0 part_wiped=True"
     },
     {
       "id": "E04",
-      "title": "sfdisk creates locked GPT; fdisk rejects unsupported --wipe=always & lists locked GPT",
+      "title": "file(1) detects ELF64 and gzip magic via embedded file_magic.mgc.zlib",
       "pass": true,
-      "detail": "sf=0 fd_wipe=1 fd_list=0"
+      "detail": "elf=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version' gz=b'/tmp/rb-audit-sec-bgjqv4ie/sample.gz: gzip compressed data, from Unix, original '"
     },
     {
       "id": "E05",
-      "title": "mke2fs + e2image/-I full metadata restore passes e2fsck -fn",
+      "title": "sed -i preserves mode cleanly and sh streams pipelines without hang",
       "pass": true,
-      "detail": "mk=0 save=0 rest=0 fsck=0"
+      "detail": "sed=0 sh=(0,b'y\\ny\\ny\\n')"
     },
     {
       "id": "E06",
-      "title": "cfdisk, hwclock mutating, e4defrag (non-check), and fuse2fs fail closed",
+      "title": "uuidgen emits distinct v4/v7 UUIDs from CSPRNG",
       "pass": true,
-      "detail": "cf=1 hw_set=1 hw_sys=1 e4d=1 f2fs=1"
-    },
-    {
-      "id": "E07",
-      "title": "mklost+found creates/preallocates cleanly and propagates EEXIST failure",
-      "pass": true,
-      "detail": "rc1=0 rc2=1 entries=[]"
-    },
-    {
-      "id": "E08",
-      "title": "logsave captures output and surfaces unwritable log failure in exit status",
-      "pass": true,
-      "detail": "ok_rc=0 bad_rc=1"
-    },
-    {
-      "id": "E09",
-      "title": "uuidgen emits distinct v4/v7 UUIDs; wdctl/zramctl fail closed on bad devices",
-      "pass": true,
-      "detail": "u1=b'bc60565c-71ee-4b99-9cb6-0b5a05acc9a5' u2=b'67c10d31-3c84-400f-81c6-80f43802678e' wd=1 zr=1"
+      "detail": "u1=b'ebcea8fc-2ecb-465c-98a9-33ffd4abc0d4' u2=b'dfc71114-b944-496f-9cb4-51c0525b2027' u7=b'01a25653-21ce-7419-ba3c-98aa5989ec71'"
     }
   ]
 }

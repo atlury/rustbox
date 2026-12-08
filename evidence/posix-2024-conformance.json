@@ -3,8 +3,8 @@
     "dt_needed": [],
     "dt_needed_count": 0,
     "path": "/work/work/tmp/candidate-elf/rustbox",
-    "sha256": "867ef36476fbbd2852b61682974c8ab2373af0a69818f849aaa6b9a756ed6b2e",
-    "size_bytes": 13013128,
+    "sha256": "93e700e76a3dda3f52be62e72daf7847cebc22c38b7d6d4a542ed1c319a56719",
+    "size_bytes": 8097464,
     "static_no_dt_needed": true
   },
   "os_test_integration": {
@@ -199,63 +199,39 @@
         "passed": true
       },
       {
-        "applet": "asa",
-        "detail": "rc=0 out=b'alpha\\n\\nbeta\\n\\x0cgamma\\rdelta\\n'",
-        "id": "asa-fortran-carriage",
+        "applet": "bc",
+        "detail": "rc=0 out=b'3.1415\\n18446744073709551616\\n'",
+        "id": "bc-arbitrary-precision-math",
         "passed": true
       },
       {
-        "applet": "uudecode",
-        "detail": "rc1=0 rc2=0 eq=True",
-        "id": "uuencode-uudecode-base64-roundtrip",
+        "applet": "m4",
+        "detail": "rc=0 out=b'hello posix\\n'",
+        "id": "m4-macro-expansion",
         "passed": true
       },
       {
-        "applet": "compress",
-        "detail": "rc1=0 rc2=0 magic=b'\\x1f\\x9d' eq=True",
-        "id": "compress-lzw-roundtrip",
+        "applet": "gzip/bzip2/xz/zstd",
+        "detail": "gzip=(0,0,True) bzip2=(0,0,True) xz=(0,0,True) zstd=(0,0,True)",
+        "id": "codecs-gzip-bzip2-xz-zstd-roundtrip",
         "passed": true
       },
       {
-        "applet": "getconf",
-        "detail": "rc=0 out=b'202405\\n'",
-        "id": "getconf-posix-version-and-path",
+        "applet": "tar/cpio",
+        "detail": "rcs=(0,0,0,0)",
+        "id": "tar-cpio-roundtrip",
         "passed": true
       },
       {
-        "applet": "iconv",
-        "detail": "rc=0 out=b'caf\\xc3\\xa9\\n'",
-        "id": "iconv-latin1-to-utf8",
+        "applet": "file",
+        "detail": "rc=0 out=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version'",
+        "id": "file-elf-magic-detection",
         "passed": true
       },
       {
-        "applet": "locale",
-        "detail": "rc=0 out=b'C\\nC.UTF-8\\nPOSIX\\n'",
-        "id": "locale-all-c-posix",
-        "passed": true
-      },
-      {
-        "applet": "time",
-        "detail": "rc=0 err=b'real 0.01\\nuser 0.00\\nsys 0.00\\n'",
-        "id": "time-p-true",
-        "passed": true
-      },
-      {
-        "applet": "pax",
-        "detail": "rcs=(0,0,0) lst=b'hello.txt\\n' eq=True",
-        "id": "pax-ustar-roundtrip",
-        "passed": true
-      },
-      {
-        "applet": "ed",
-        "detail": "rc=0 content=b'hello posix\\n'",
-        "id": "ed-s-substitute-write",
-        "passed": true
-      },
-      {
-        "applet": "ex",
-        "detail": "rc=0 content=b'hello rustbox\\n'",
-        "id": "ex-s-c-substitute-wq",
+        "applet": "readelf",
+        "detail": "rc=0 out=b'ELF Header:\\n  Magic:   7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 \\n  Class:'",
+        "id": "readelf-header-inspection",
         "passed": true
       },
       {
@@ -274,18 +250,6 @@
         "applet": "ar/nm/strings/strip",
         "detail": "ar=(0,0) str=0 nm=0 strip=0",
         "id": "bintools-ar-nm-strings-strip",
-        "passed": true
-      },
-      {
-        "applet": "xgettext/msgfmt/gettext",
-        "detail": "xg=0 mf=0 gt=(0,b'bonjour')",
-        "id": "gettext-xgettext-msgfmt-roundtrip",
-        "passed": true
-      },
-      {
-        "applet": "admin/get/delta/what/val",
-        "detail": "adm=0 get_e=0 del=0 get_p=0 what=0 val=0",
-        "id": "sccs-admin-get-delta-what-val",
         "passed": true
       }
     ],
@@ -350,7 +314,7 @@
   "spec_digests": {
     "applet_completeness": {
       "path": "specs/applet-completeness.json",
-      "sha256": "bbbb8b511f6f5af4a898102ba3753e6e4df1569aea6959da8fc51d2292d8965b"
+      "sha256": "d7af362c792206c3f004b0113fafddc605a5c0e06e202e0a5c1b15e5e81c4d60"
     },
     "gnu_bootstrap": {
       "path": "specs/overlays/gnu-bootstrap.json",
@@ -380,15 +344,15 @@
   "specification_surface": {
     "applet_tiers": {
       "tier1_complete": 38,
-      "tier2_partial_engine": 562,
+      "tier2_partial_engine": 240,
       "tier3_catalog_stub": 0
     },
     "gnu_bootstrap_catalog_stubs": [],
     "gnu_bootstrap_required_count": 108,
-    "rustbox_native_applets": 600,
+    "rustbox_native_applets": 278,
     "xbd_headers": 86,
     "xcu_utilities": 171,
-    "xcu_utilities_in_rustbox": 171,
+    "xcu_utilities_in_rustbox": 117,
     "xrat_chapters": 5,
     "xsh_functions": 1244
   },
@@ -408,8 +372,8 @@
       },
       "xcu_xrat_conformance": {
         "failed": 0,
-        "passed": 21,
-        "total": 21
+        "passed": 15,
+        "total": 15
       },
       "xsh_conformance": {
         "failed": 0,
@@ -417,7 +381,7 @@
         "total": 9
       }
     },
-    "passed": 53,
-    "total": 53
+    "passed": 47,
+    "total": 47
   }
 }

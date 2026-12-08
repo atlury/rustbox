@@ -66,8 +66,8 @@
       "infra_error": false,
       "verdict": "CAUGHT",
       "matched_expectation": true,
-      "states_generated": 35,
-      "distinct_states": 24,
+      "states_generated": 34,
+      "distinct_states": 23,
       "error_summary": "Error: Invariant InvMmpIntegrity is violated."
     },
     {
