@@ -1427,7 +1427,7 @@ pub fn run_unzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 break;
             }
             if let Some(ts) = m.mtime_unix {
-                let _ = sys.utimensat_path(None, Some(&disp), Some([(ts, 0), (ts, 0)]), false);
+                let _ = sys.utimensat_path(None, Some(&disp), Some([(ts, 0), (ts, 0)]), true);
             }
             if quiet == 0 {
                 let msg = format!("  inflating: {}\n", String::from_utf8_lossy(&disp));
@@ -1484,7 +1484,7 @@ pub fn run_unzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     emit_stderr(sys, &format_error(program_name, Some(e), &sym.display_path));
                     err_rc = 50;
                 } else if let Some(ts) = sym.mtime_unix {
-                    let _ = sys.utimensat_path(None, Some(&sym.display_path), Some([(ts, 0), (ts, 0)]), false);
+                    let _ = sys.utimensat_path(None, Some(&sym.display_path), Some([(ts, 0), (ts, 0)]), true);
                 }
             }
             if owns_pfd {

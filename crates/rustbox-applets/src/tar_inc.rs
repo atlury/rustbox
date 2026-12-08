@@ -1095,16 +1095,84 @@ pub(crate) fn remove_any_recursive(sys: &mut dyn Sys, path: &[u8]) {
     }
 }
 
-fn clean_rel_subpath(raw: &[u8], absolute_names: bool) -> Vec<u8> {
+fn clean_rel_subpath(raw: &[u8], absolute_names: bool) -> Option<Vec<u8>> {
+    if raw.contains(&0) {
+        return None;
+    }
     if absolute_names {
-        return raw.to_vec();
+        return Some(raw.to_vec());
     }
-    let mut idx = 0usize;
-    while idx < raw.len() && raw[idx] == b'/' {
-        idx += 1;
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for seg in raw.split(|&b| b == b'/') {
+        if seg.is_empty() || seg == b"." {
+            continue;
+        }
+        if seg == b".." {
+            return None;
+        }
+        parts.push(seg);
     }
-    let trimmed = &raw[idx..];
-    trimmed.strip_prefix(b"./").unwrap_or(trimmed).to_vec()
+    if parts.is_empty() {
+        return Some(b".".to_vec());
+    }
+    let mut out = Vec::new();
+    for (idx, p) in parts.iter().enumerate() {
+        if idx > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(p);
+    }
+    Some(out)
+}
+
+fn open_inc_parent_nofollow(
+    sys: &mut dyn Sys,
+    dest_root: &[u8],
+    rel: &[u8],
+    create_missing: bool,
+) -> Result<(i32, bool, Vec<u8>), i32> {
+    let comps: Vec<&[u8]> = rel
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() {
+        return Err(22);
+    }
+    if comps.contains(&b"..".as_slice()) {
+        return Err(1);
+    }
+    let mut cur_dfd = match sys.open_dir_at(rustbox_sys::AT_FDCWD, dest_root, false) {
+        Ok(d) => d,
+        Err(e) => return Err(e),
+    };
+    for &part in &comps[..comps.len() - 1] {
+        let next = match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(fd) => fd,
+            Err(2) if create_missing => {
+                match sys.mkdir_at(cur_dfd, part, 0o755) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        let _ = sys.close_fd(cur_dfd);
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        let _ = sys.close_fd(cur_dfd);
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = sys.close_fd(cur_dfd);
+                return Err(e);
+            }
+        };
+        let _ = sys.close_fd(cur_dfd);
+        cur_dfd = next;
+    }
+    Ok((cur_dfd, true, comps[comps.len() - 1].to_vec()))
 }
 
 fn rename_deferred_prefix(
@@ -1149,26 +1217,59 @@ pub(crate) fn try_purge_directory(
         return Ok(());
     }
     let entries = dumpdir_entries(dumpdir_bytes);
-    let mut temp_dir: Option<Vec<u8>> = None;
+    let mut temp_dir_rel: Option<Vec<u8>> = None;
+    let mut temp_dir_fs: Option<Vec<u8>> = None;
     let pid = sys.getpid();
 
-    // 1. Execute X / R / T renames in dumpdir
+    // 1. Execute X / R / T renames in dumpdir (strictly confined to dest_root, no symlink follow)
     let mut i = 0usize;
     while i < entries.len() {
         match entries[i].0 {
             b'X' => {
                 *rename_seq += 1;
-                let clean_x = clean_rel_subpath(&entries[i].1, opts.absolute_names);
-                let base_dir = if clean_x == b"." || clean_x.is_empty() {
-                    dest_root.to_vec()
-                } else if opts.absolute_names && clean_x.starts_with(b"/") {
-                    clean_x
-                } else {
-                    join_path(dest_root, &clean_x)
+                let Some(clean_x) = clean_rel_subpath(&entries[i].1, opts.absolute_names) else {
+                    return Err(1);
                 };
-                let tpath = join_path(&base_dir, format!("tarTMP.{pid}.{rename_seq}").as_bytes());
-                if sys.mkdir(&tpath, 0o700).is_ok() {
-                    temp_dir = Some(tpath);
+                let mut rnd = [0u8; 8];
+                let _ = sys.getrandom(&mut rnd);
+                let mut hex = [0u8; 16];
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                for (k, &b) in rnd.iter().enumerate() {
+                    hex[k * 2] = HEX[(b >> 4) as usize];
+                    hex[k * 2 + 1] = HEX[(b & 0x0f) as usize];
+                }
+                let tname = format!(
+                    ".tarTMP.{pid}.{}.{}",
+                    *rename_seq,
+                    core::str::from_utf8(&hex).unwrap_or("0")
+                )
+                .into_bytes();
+                let rel_tpath = if clean_x == b"." || clean_x.is_empty() {
+                    tname
+                } else {
+                    join_path(&clean_x, &tname)
+                };
+                let full_tpath = if opts.absolute_names && rel_tpath.starts_with(b"/") {
+                    rel_tpath.clone()
+                } else {
+                    join_path(dest_root, &rel_tpath)
+                };
+                let created = if !opts.absolute_names || !rel_tpath.starts_with(b"/") {
+                    match open_inc_parent_nofollow(sys, dest_root, &rel_tpath, false) {
+                        Ok((pfd, _, leaf)) => {
+                            let ok = sys.mkdir_at(pfd, &leaf, 0o700).is_ok();
+                            let _ = sys.close_fd(pfd);
+                            ok
+                        }
+                        Err(38) => sys.mkdir(&full_tpath, 0o700).is_ok(),
+                        Err(_) => false,
+                    }
+                } else {
+                    sys.mkdir(&full_tpath, 0o700).is_ok()
+                };
+                if created {
+                    temp_dir_rel = Some(rel_tpath);
+                    temp_dir_fs = Some(full_tpath);
                 }
                 i += 1;
             }
@@ -1180,38 +1281,97 @@ pub(crate) fn try_purge_directory(
                     i += 1;
                     continue;
                 };
-                let src_fs = if raw_from.is_empty() {
-                    temp_dir.clone().unwrap_or_default()
-                } else {
-                    let cf = clean_rel_subpath(raw_from, opts.absolute_names);
-                    if cf == b"." || cf.is_empty() {
-                        dest_root.to_vec()
-                    } else if opts.absolute_names && cf.starts_with(b"/") {
-                        cf
-                    } else {
-                        join_path(dest_root, &cf)
-                    }
-                };
-                let dst_fs = if raw_to.is_empty() {
-                    temp_dir.clone().unwrap_or_default()
-                } else {
-                    let ct = clean_rel_subpath(raw_to, opts.absolute_names);
-                    if ct == b"." || ct.is_empty() {
-                        dest_root.to_vec()
-                    } else if opts.absolute_names && ct.starts_with(b"/") {
-                        ct
-                    } else {
-                        join_path(dest_root, &ct)
-                    }
-                };
-                if !src_fs.is_empty() && !dst_fs.is_empty() {
-                    if let Some(sl) = dst_fs.iter().rposition(|&b| b == b'/') {
-                        let parent = &dst_fs[..sl];
-                        if !parent.is_empty() {
-                            let _ = sys.mkdir(parent, 0o755);
+                let (src_rel, src_fs) = if raw_from.is_empty() {
+                    match (&temp_dir_rel, &temp_dir_fs) {
+                        (Some(r), Some(f)) => (r.clone(), f.clone()),
+                        _ => {
+                            i += 2;
+                            continue;
                         }
                     }
-                    if sys.rename_noreplace(&src_fs, &dst_fs, false).is_ok() {
+                } else {
+                    let Some(cf) = clean_rel_subpath(raw_from, opts.absolute_names) else {
+                        return Err(1);
+                    };
+                    if cf == b"." || cf.is_empty() {
+                        return Err(1);
+                    }
+                    let fs = if opts.absolute_names && cf.starts_with(b"/") {
+                        cf.clone()
+                    } else if dest_root == b"." {
+                        cf.clone()
+                    } else {
+                        join_path(dest_root, &cf)
+                    };
+                    (cf, fs)
+                };
+                let (dst_rel, dst_fs) = if raw_to.is_empty() {
+                    match (&temp_dir_rel, &temp_dir_fs) {
+                        (Some(r), Some(f)) => (r.clone(), f.clone()),
+                        _ => {
+                            i += 2;
+                            continue;
+                        }
+                    }
+                } else {
+                    let Some(ct) = clean_rel_subpath(raw_to, opts.absolute_names) else {
+                        return Err(1);
+                    };
+                    if ct == b"." || ct.is_empty() {
+                        return Err(1);
+                    }
+                    let fs = if opts.absolute_names && ct.starts_with(b"/") {
+                        ct.clone()
+                    } else if dest_root == b"." {
+                        ct.clone()
+                    } else {
+                        join_path(dest_root, &ct)
+                    };
+                    (ct, fs)
+                };
+                if !src_fs.is_empty() && !dst_fs.is_empty() {
+                    let renamed = if !opts.absolute_names
+                        || (!src_rel.starts_with(b"/") && !dst_rel.starts_with(b"/"))
+                    {
+                        match (
+                            open_inc_parent_nofollow(sys, dest_root, &src_rel, false),
+                            open_inc_parent_nofollow(sys, dest_root, &dst_rel, true),
+                        ) {
+                            (Ok((sfd, _, sleaf)), Ok((dfd, _, dleaf))) => {
+                                let ok = sys.rename_at(sfd, &sleaf, dfd, &dleaf).is_ok();
+                                let _ = sys.close_fd(sfd);
+                                let _ = sys.close_fd(dfd);
+                                ok
+                            }
+                            (Err(38), _) | (_, Err(38)) => {
+                                if let Some(sl) = dst_fs.iter().rposition(|&b| b == b'/') {
+                                    let parent = &dst_fs[..sl];
+                                    if !parent.is_empty() {
+                                        let _ = sys.mkdir(parent, 0o755);
+                                    }
+                                }
+                                sys.rename_noreplace(&src_fs, &dst_fs, false).is_ok()
+                            }
+                            (Ok((sfd, _, _)), Err(_)) => {
+                                let _ = sys.close_fd(sfd);
+                                false
+                            }
+                            (Err(_), Ok((dfd, _, _))) => {
+                                let _ = sys.close_fd(dfd);
+                                false
+                            }
+                            (Err(_), Err(_)) => false,
+                        }
+                    } else {
+                        if let Some(sl) = dst_fs.iter().rposition(|&b| b == b'/') {
+                            let parent = &dst_fs[..sl];
+                            if !parent.is_empty() {
+                                let _ = sys.mkdir(parent, 0o755);
+                            }
+                        }
+                        sys.rename_noreplace(&src_fs, &dst_fs, false).is_ok()
+                    };
+                    if renamed {
                         rename_deferred_prefix(deferred_dirs, &src_fs, &dst_fs);
                     }
                 }
@@ -1220,7 +1380,7 @@ pub(crate) fn try_purge_directory(
             _ => i += 1,
         }
     }
-    if let Some(tp) = temp_dir {
+    if let Some(tp) = temp_dir_fs {
         let _ = sys.rmdir(&tp);
     }
 

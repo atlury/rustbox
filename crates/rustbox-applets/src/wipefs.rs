@@ -382,31 +382,63 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let sz = dev_size_of(sys, fd);
         let found = scan_all_signatures(sys, fd, sz, &types_filter, &offsets);
         for d in &found {
-            if let Some(ref bdir) = backup_dir {
-                let base = rustbox_core::diag::short_program_name(dev);
-                let bak_path = format!(
-                    "{}/wipefs-{}-0x{:08x}.bak",
-                    core::str::from_utf8(bdir).unwrap_or(""),
-                    core::str::from_utf8(base).unwrap_or(""),
-                    d.offset
-                );
-                let bfd = match sys.open_write_target(bak_path.as_bytes(), false) {
-                    Ok(fd) => fd,
-                    Err(e) => {
-                        let msg = format!("failed to create backup file {bak_path}");
-                        emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
+            if !noact {
+                if let Some(ref bdir) = backup_dir {
+                    let base = rustbox_core::diag::short_program_name(dev);
+                    let mut bak_name = Vec::with_capacity(base.len() + 24);
+                    bak_name.extend_from_slice(b"wipefs-");
+                    bak_name.extend_from_slice(base);
+                    bak_name.extend_from_slice(format!("-0x{:08x}.bak", d.offset).as_bytes());
+                    let mut bak_path = bdir.clone();
+                    if !bak_path.ends_with(b"/") {
+                        bak_path.push(b'/');
+                    }
+                    bak_path.extend_from_slice(&bak_name);
+                    let bfd = match sys.open_dir_at(rustbox_sys::AT_FDCWD, bdir, false) {
+                        Ok(dfd) => {
+                            let r = sys.open_create_at_nofollow(dfd, &bak_name, 0o600, false, true);
+                            let _ = sys.close_fd(dfd);
+                            r
+                        }
+                        Err(38) => sys.open_create_mode(&bak_path, 0o600, false, true),
+                        Err(e) => Err(e),
+                    };
+                    let bfd = match bfd {
+                        Ok(fd) => fd,
+                        Err(e) => {
+                            let mut msg = b"failed to create backup file ".to_vec();
+                            msg.extend_from_slice(&bak_path);
+                            emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                            let _ = sys.close_fd(fd);
+                            return 1;
+                        }
+                    };
+                    if let Err(e) = sys.write_fd(bfd, &d.magic) {
+                        let mut msg = b"failed to write backup file ".to_vec();
+                        msg.extend_from_slice(&bak_path);
+                        emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                        let _ = sys.close_fd(bfd);
                         let _ = sys.close_fd(fd);
                         return 1;
                     }
-                };
-                if let Err(e) = sys.write_fd(bfd, &d.magic) {
-                    let msg = format!("failed to write backup file {bak_path}");
-                    emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), e));
-                    let _ = sys.close_fd(bfd);
-                    let _ = sys.close_fd(fd);
-                    return 1;
+                    if let Err(e) = sys.fsync_fd(bfd, false) {
+                        if e != 38 && e != 22 {
+                            let mut msg = b"failed to sync backup file ".to_vec();
+                            msg.extend_from_slice(&bak_path);
+                            emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                            let _ = sys.close_fd(bfd);
+                            let _ = sys.close_fd(fd);
+                            return 1;
+                        }
+                    }
+                    if let Err(e) = sys.close_fd(bfd) {
+                        let mut msg = b"failed to close backup file ".to_vec();
+                        msg.extend_from_slice(&bak_path);
+                        emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
                 }
-                let _ = sys.close_fd(bfd);
             }
             if !noact && d.len > 0 {
                 let zeros = vec![0u8; d.len];

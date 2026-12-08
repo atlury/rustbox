@@ -2143,15 +2143,108 @@ fn join_path(dir: &[u8], child: &[u8]) -> Vec<u8> {
     out
 }
 
-fn join_dest_path(dest_dir: &[u8], rel: &[u8]) -> Vec<u8> {
+fn pax_rel_is_safe(rel: &[u8]) -> bool {
+    if rel.is_empty() || rel.contains(&0) || rel.starts_with(b"/") {
+        return false;
+    }
+    !rel.split(|&b| b == b'/').any(|seg| seg == b"..")
+}
+
+fn join_dest_path_safe(dest_dir: &[u8], rel: &[u8]) -> Option<Vec<u8>> {
+    if rel.contains(&0) {
+        return None;
+    }
     let mut r = rel;
     while r.starts_with(b"/") {
         r = &r[1..];
     }
-    if r.is_empty() || r == b"." {
-        return dest_dir.to_vec();
+    if r.split(|&b| b == b'/').any(|seg| seg == b"..") {
+        return None;
     }
-    join_path(dest_dir, r)
+    if r.is_empty() || r == b"." {
+        return Some(dest_dir.to_vec());
+    }
+    Some(join_path(dest_dir, r))
+}
+
+fn open_pax_parent_nofollow(
+    sys: &mut dyn Sys,
+    anchor_dir: Option<&[u8]>,
+    rel_target: &[u8],
+    create_missing: bool,
+) -> Result<(i32, bool, Vec<u8>), i32> {
+    if rel_target.contains(&0) {
+        return Err(22);
+    }
+    let (mut cur_dfd, mut owns_fd, rel_slice) = match anchor_dir {
+        Some(dir) => {
+            let d = sys.open_dir_at(rustbox_sys::AT_FDCWD, dir, false)?;
+            let mut r = rel_target;
+            while r.starts_with(b"/") {
+                r = &r[1..];
+            }
+            (d, true, r)
+        }
+        None => {
+            if rel_target.starts_with(b"/") {
+                return Err(1);
+            }
+            (rustbox_sys::AT_FDCWD, false, rel_target)
+        }
+    };
+    let comps: Vec<&[u8]> = rel_slice
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() || comps.contains(&b"..".as_slice()) {
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        return Err(1);
+    }
+    for &part in &comps[..comps.len() - 1] {
+        let next = match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(fd) => fd,
+            Err(2) if create_missing => {
+                match sys.mkdir_at(cur_dfd, part, 0o777) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                if owns_fd {
+                    let _ = sys.close_fd(cur_dfd);
+                }
+                return Err(e);
+            }
+        };
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        cur_dfd = next;
+        owns_fd = true;
+    }
+    Ok((cur_dfd, owns_fd, comps[comps.len() - 1].to_vec()))
+}
+
+fn close_pax_dfd(sys: &mut dyn Sys, dfd: i32, owns: bool) {
+    if owns {
+        let _ = sys.close_fd(dfd);
+    }
 }
 
 fn make_parent_dirs(sys: &mut dyn Sys, dir_path: &[u8]) {
@@ -2162,6 +2255,9 @@ fn make_parent_dirs(sys: &mut dyn Sys, dir_path: &[u8]) {
         }
         cur.extend_from_slice(part);
         if !cur.is_empty() && cur != b"." && cur != b"/" {
+            if sys.lstat_kind(&cur) == Ok(FileKind::Symlink) {
+                return;
+            }
             let _ = sys.mkdir(&cur, 0o777);
         }
     }
@@ -2448,8 +2544,73 @@ fn is_entry_newer(entry_sec: i64, entry_nsec: i64, existing: &FileStat) -> bool 
     (entry_sec, entry_nsec) > (existing.mtime_sec, existing.mtime_nsec)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn apply_times_and_perms_fd(
+    sys: &mut dyn Sys,
+    fd: i32,
+    target: &[u8],
+    mode: u32,
+    uid: u32,
+    gid: u32,
+    atime: Option<(i64, i64)>,
+    mtime: (i64, i64),
+    privs: PrivFlags,
+    prog: &[u8],
+    had_err: &mut bool,
+) {
+    let mut owner_ok = false;
+    if privs.preserve_owner {
+        let u = (uid != u32::MAX).then_some(uid);
+        let g = (gid != u32::MAX).then_some(gid);
+        match sys.fchown_fd(fd, u, g) {
+            Ok(()) => owner_ok = true,
+            Err(38) => {
+                if sys.chown_path(target, u, g, false).is_ok() {
+                    owner_ok = true;
+                } else {
+                    *had_err = true;
+                }
+            }
+            Err(e) => {
+                let mut msg = target.to_vec();
+                msg.extend_from_slice(b": cannot set owner/group");
+                emit_diag(sys, prog, Some(e), &msg);
+                *had_err = true;
+            }
+        }
+    }
+    if privs.preserve_mode {
+        let masked_mode = if owner_ok { mode & 0o7777 } else { mode & 0o0777 };
+        match sys.fchmod_fd(fd, masked_mode) {
+            Ok(()) | Err(38) => {}
+            Err(e) => {
+                let mut msg = target.to_vec();
+                msg.extend_from_slice(b": cannot set permissions");
+                emit_diag(sys, prog, Some(e), &msg);
+                *had_err = true;
+            }
+        }
+    }
+    if privs.preserve_atime || privs.preserve_mtime {
+        let a_ts = if privs.preserve_atime {
+            atime.unwrap_or(mtime)
+        } else {
+            (0, UTIME_OMIT)
+        };
+        let m_ts = if privs.preserve_mtime {
+            mtime
+        } else {
+            (0, UTIME_OMIT)
+        };
+        let _ = sys.utimensat_path(Some(fd), None, Some([a_ts, m_ts]), false);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn extract_one_entry(
     sys: &mut dyn Sys,
+    anchor_dir: Option<&[u8]>,
+    rel_target: &[u8],
     target: &[u8],
     kind: EntryKind,
     mode: u32,
@@ -2459,20 +2620,52 @@ fn extract_one_entry(
     mtime: (i64, i64),
     devmajor: u32,
     devminor: u32,
+    link_rel: &[u8],
     link_target: &[u8],
     data: &[u8],
     opts: &PaxOpts<'_>,
     deferred_dirs: &mut Vec<(Vec<u8>, u32, u32, u32, Option<(i64, i64)>, (i64, i64))>,
     prog: &[u8],
 ) -> Result<bool, ()> {
-    let existing_kind = sys.lstat_kind(target);
+    let parent_res = open_pax_parent_nofollow(sys, anchor_dir, rel_target, true);
+    let use_at = match &parent_res {
+        Ok(_) => true,
+        Err(38) => false,
+        Err(e) => {
+            emit_diag(sys, prog, Some(*e), target);
+            return Err(());
+        }
+    };
+    let existing_kind = if let Ok((pfd, _, ref leaf)) = parent_res {
+        match sys.fstat_at(pfd, leaf, false) {
+            Ok(st) => match st.mode & 0o170000 {
+                0o040000 => Ok(FileKind::Dir),
+                0o120000 => Ok(FileKind::Symlink),
+                _ => Ok(FileKind::Other),
+            },
+            Err(e) => Err(e),
+        }
+    } else {
+        sys.lstat_kind(target)
+    };
     if existing_kind.is_ok() {
         if opts.keep_existing {
+            if let Ok((pfd, owns, _)) = parent_res {
+                close_pax_dfd(sys, pfd, owns);
+            }
             return Ok(false);
         }
         if opts.update {
-            if let Ok(ex_st) = sys.stat(target, false) {
+            let ex_st_opt = if let Ok((pfd, _, ref leaf)) = parent_res {
+                sys.fstat_at(pfd, leaf, false).ok()
+            } else {
+                sys.stat(target, false).ok()
+            };
+            if let Some(ex_st) = ex_st_opt {
                 if !is_entry_newer(mtime.0, mtime.1, &ex_st) {
+                    if let Ok((pfd, owns, _)) = parent_res {
+                        close_pax_dfd(sys, pfd, owns);
+                    }
                     return Ok(false);
                 }
             }
@@ -2483,15 +2676,33 @@ fn extract_one_entry(
     match kind {
         EntryKind::Dir => {
             if existing_kind.is_ok() && existing_kind != Ok(FileKind::Dir) {
-                if let Err(e) = sys.unlink(target) {
+                let ur = if let Ok((pfd, _, ref leaf)) = parent_res {
+                    sys.unlink_at(pfd, leaf, false)
+                } else {
+                    sys.unlink(target)
+                };
+                if let Err(e) = ur {
+                    if let Ok((pfd, owns, _)) = parent_res {
+                        close_pax_dfd(sys, pfd, owns);
+                    }
                     emit_diag(sys, prog, Some(e), target);
                     return Err(());
                 }
             }
-            ensure_parents_for_file(sys, target);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
+            }
             if existing_kind != Ok(FileKind::Dir) {
-                if let Err(e) = sys.mkdir(target, 0o777) {
+                let mr = if let Ok((pfd, _, ref leaf)) = parent_res {
+                    sys.mkdir_at(pfd, leaf, 0o777)
+                } else {
+                    sys.mkdir(target, 0o777)
+                };
+                if let Err(e) = mr {
                     if e != 17 {
+                        if let Ok((pfd, owns, _)) = parent_res {
+                            close_pax_dfd(sys, pfd, owns);
+                        }
                         emit_diag(sys, prog, Some(e), target);
                         return Err(());
                     }
@@ -2500,49 +2711,131 @@ fn extract_one_entry(
             deferred_dirs.push((target.to_vec(), mode, uid, gid, atime, mtime));
         }
         EntryKind::Symlink => {
-            ensure_parents_for_file(sys, target);
-            if existing_kind.is_ok() {
-                let _ = sys.unlink(target);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
             }
-            if let Err(e) = sys.symlink(link_target, target) {
+            if existing_kind.is_ok() {
+                if let Ok((pfd, _, ref leaf)) = parent_res {
+                    let _ = sys.unlink_at(pfd, leaf, false);
+                } else {
+                    let _ = sys.unlink(target);
+                }
+            }
+            let sr = if let Ok((pfd, _, ref leaf)) = parent_res {
+                sys.symlink_at(link_target, pfd, leaf)
+            } else {
+                sys.symlink(link_target, target)
+            };
+            if let Err(e) = sr {
+                if let Ok((pfd, owns, _)) = parent_res {
+                    close_pax_dfd(sys, pfd, owns);
+                }
                 emit_diag(sys, prog, Some(e), target);
                 return Err(());
             }
-            apply_times_and_perms(
-                sys,
-                target,
-                mode,
-                uid,
-                gid,
-                atime,
-                mtime,
-                true,
-                opts.privs,
-                prog,
-                &mut had_err,
-            );
+            if let Ok((pfd, _, ref leaf)) = parent_res {
+                if opts.privs.preserve_owner {
+                    let u = (uid != u32::MAX).then_some(uid);
+                    let g = (gid != u32::MAX).then_some(gid);
+                    if let Err(e) = sys.fchown_at(pfd, leaf, u, g, false) {
+                        if e != 38 {
+                            had_err = true;
+                        }
+                    }
+                }
+                if opts.privs.preserve_atime || opts.privs.preserve_mtime {
+                    let a_ts = if opts.privs.preserve_atime {
+                        atime.unwrap_or(mtime)
+                    } else {
+                        (0, UTIME_OMIT)
+                    };
+                    let m_ts = if opts.privs.preserve_mtime {
+                        mtime
+                    } else {
+                        (0, UTIME_OMIT)
+                    };
+                    let _ = sys.utimensat_at(pfd, leaf, Some([a_ts, m_ts]), true);
+                }
+            } else {
+                apply_times_and_perms(
+                    sys,
+                    target,
+                    mode,
+                    uid,
+                    gid,
+                    atime,
+                    mtime,
+                    true,
+                    opts.privs,
+                    prog,
+                    &mut had_err,
+                );
+            }
         }
         EntryKind::HardLink => {
-            ensure_parents_for_file(sys, target);
-            if existing_kind.is_ok() {
-                let _ = sys.unlink(target);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
             }
-            if let Err(e) = sys.linkat_follow(link_target, target, false) {
+            if existing_kind.is_ok() {
+                if let Ok((pfd, _, ref leaf)) = parent_res {
+                    let _ = sys.unlink_at(pfd, leaf, false);
+                } else {
+                    let _ = sys.unlink(target);
+                }
+            }
+            let lr = if let Ok((dpfd, _, ref dleaf)) = parent_res {
+                match open_pax_parent_nofollow(sys, anchor_dir, link_rel, false) {
+                    Ok((spfd, sowns, sleaf)) => {
+                        let r = sys.link_at(spfd, &sleaf, dpfd, dleaf, false);
+                        close_pax_dfd(sys, spfd, sowns);
+                        r
+                    }
+                    Err(e) => Err(e),
+                }
+            } else {
+                sys.linkat_follow(link_target, target, false)
+            };
+            if let Err(e) = lr {
+                if let Ok((pfd, owns, _)) = parent_res {
+                    close_pax_dfd(sys, pfd, owns);
+                }
                 emit_diag(sys, prog, Some(e), target);
                 return Err(());
             }
         }
         EntryKind::Fifo => {
-            ensure_parents_for_file(sys, target);
-            let already_fifo = sys
-                .stat(target, false)
-                .map(|s| (s.mode & 0o170000) == 0o010000)
-                .unwrap_or(false);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
+            }
+            let already_fifo = if let Ok((pfd, _, ref leaf)) = parent_res {
+                sys.fstat_at(pfd, leaf, false)
+                    .map(|s| (s.mode & 0o170000) == 0o010000)
+                    .unwrap_or(false)
+            } else {
+                sys.stat(target, false)
+                    .map(|s| (s.mode & 0o170000) == 0o010000)
+                    .unwrap_or(false)
+            };
             if !already_fifo {
                 if existing_kind.is_ok() {
-                    let _ = sys.unlink(target);
+                    if let Ok((pfd, _, ref leaf)) = parent_res {
+                        let _ = sys.unlink_at(pfd, leaf, false);
+                    } else {
+                        let _ = sys.unlink(target);
+                    }
                 }
-                if let Err(e) = sys.mkfifo(target, mode & 0o777) {
+                let fr = if let Ok((pfd, _, ref leaf)) = parent_res {
+                    match sys.mkfifo_at(pfd, leaf, mode & 0o777) {
+                        Err(38) => sys.mkfifo(target, mode & 0o777),
+                        other => other,
+                    }
+                } else {
+                    sys.mkfifo(target, mode & 0o777)
+                };
+                if let Err(e) = fr {
+                    if let Ok((pfd, owns, _)) = parent_res {
+                        close_pax_dfd(sys, pfd, owns);
+                    }
                     emit_diag(sys, prog, Some(e), target);
                     return Err(());
                 }
@@ -2562,12 +2855,32 @@ fn extract_one_entry(
             );
         }
         EntryKind::CharDev | EntryKind::BlockDev => {
-            ensure_parents_for_file(sys, target);
-            if existing_kind.is_ok() {
-                let _ = sys.unlink(target);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
             }
-            let dev = ((devmajor as u64 & 0xff) << 8) | (devminor as u64 & 0xff);
-            if let Err(e) = sys.mknod(target, kind.s_ifmt() | (mode & 0o777), dev) {
+            if existing_kind.is_ok() {
+                if let Ok((pfd, _, ref leaf)) = parent_res {
+                    let _ = sys.unlink_at(pfd, leaf, false);
+                } else {
+                    let _ = sys.unlink(target);
+                }
+            }
+            let dev = ((devminor as u64) & 0xff)
+                | (((devmajor as u64) & 0xfff) << 8)
+                | (((devminor as u64) & !0xff) << 12)
+                | (((devmajor as u64) & !0xfff) << 32);
+            let mr = if let Ok((pfd, _, ref leaf)) = parent_res {
+                match sys.mknod_at(pfd, leaf, kind.s_ifmt() | (mode & 0o777), dev) {
+                    Err(38) => sys.mknod(target, kind.s_ifmt() | (mode & 0o777), dev),
+                    other => other,
+                }
+            } else {
+                sys.mknod(target, kind.s_ifmt() | (mode & 0o777), dev)
+            };
+            if let Err(e) = mr {
+                if let Ok((pfd, owns, _)) = parent_res {
+                    close_pax_dfd(sys, pfd, owns);
+                }
                 emit_diag(sys, prog, Some(e), target);
                 return Err(());
             }
@@ -2586,16 +2899,32 @@ fn extract_one_entry(
             );
         }
         EntryKind::Regular | EntryKind::Socket => {
-            ensure_parents_for_file(sys, target);
-            if existing_kind.is_ok() {
-                let _ = sys.unlink(target);
+            if !use_at {
+                ensure_parents_for_file(sys, target);
             }
-            let create_mode = mode & 0o777;
-            let fd = match sys.open_create_mode(target, create_mode, true, false) {
-                Ok(fd) => fd,
-                Err(e) => {
-                    emit_diag(sys, prog, Some(e), target);
-                    return Err(());
+            if existing_kind.is_ok() {
+                if let Ok((pfd, _, ref leaf)) = parent_res {
+                    let _ = sys.unlink_at(pfd, leaf, false);
+                } else {
+                    let _ = sys.unlink(target);
+                }
+            }
+            let fd = if let Ok((pfd, _, ref leaf)) = parent_res {
+                match sys.open_create_at_nofollow(pfd, leaf, 0o600, true, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        close_pax_dfd(sys, pfd, parent_res.as_ref().map(|x| x.1).unwrap_or(false));
+                        emit_diag(sys, prog, Some(e), target);
+                        return Err(());
+                    }
+                }
+            } else {
+                match sys.open_create_mode(target, 0o600, true, false) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        emit_diag(sys, prog, Some(e), target);
+                        return Err(());
+                    }
                 }
             };
             let mut off = 0usize;
@@ -2603,26 +2932,57 @@ fn extract_one_entry(
                 let chunk = (data.len() - off).min(65536);
                 if let Err(e) = sys.write_fd(fd, &data[off..off + chunk]) {
                     let _ = sys.close_fd(fd);
+                    if let Ok((pfd, owns, _)) = parent_res {
+                        close_pax_dfd(sys, pfd, owns);
+                    }
                     emit_diag(sys, prog, Some(e), target);
                     return Err(());
                 }
                 off += chunk;
             }
-            let _ = sys.close_fd(fd);
-            apply_times_and_perms(
-                sys,
-                target,
-                mode,
-                uid,
-                gid,
-                atime,
-                mtime,
-                false,
-                opts.privs,
-                prog,
-                &mut had_err,
-            );
+            if use_at {
+                apply_times_and_perms_fd(
+                    sys,
+                    fd,
+                    target,
+                    mode,
+                    uid,
+                    gid,
+                    atime,
+                    mtime,
+                    opts.privs,
+                    prog,
+                    &mut had_err,
+                );
+                if !opts.privs.preserve_mode {
+                    let _ = sys.fchmod_fd(fd, mode & 0o0777);
+                }
+                if let Err(e) = sys.close_fd(fd) {
+                    emit_diag(sys, prog, Some(e), target);
+                    had_err = true;
+                }
+            } else {
+                let _ = sys.fchmod_fd(fd, mode & 0o0777);
+                let _ = sys.close_fd(fd);
+                apply_times_and_perms(
+                    sys,
+                    target,
+                    mode,
+                    uid,
+                    gid,
+                    atime,
+                    mtime,
+                    false,
+                    opts.privs,
+                    prog,
+                    &mut had_err,
+                );
+            }
         }
+    }
+
+    if let Ok((pfd, owns, _)) = parent_res {
+        close_pax_dfd(sys, pfd, owns);
     }
 
     if had_err { Err(()) } else { Ok(true) }
@@ -2636,19 +2996,42 @@ fn flush_deferred_dirs(
     had_err: &mut bool,
 ) {
     for (dpath, mode, uid, gid, atime, mtime) in deferred_dirs.into_iter().rev() {
-        apply_times_and_perms(
-            sys,
-            &dpath,
-            mode,
-            uid,
-            gid,
-            atime,
-            mtime,
-            false,
-            opts.privs,
-            prog,
-            had_err,
-        );
+        match sys.open_dir_at(rustbox_sys::AT_FDCWD, &dpath, true) {
+            Ok(dfd) => {
+                apply_times_and_perms_fd(
+                    sys,
+                    dfd,
+                    &dpath,
+                    mode,
+                    uid,
+                    gid,
+                    atime,
+                    mtime,
+                    opts.privs,
+                    prog,
+                    had_err,
+                );
+                let _ = sys.close_fd(dfd);
+            }
+            Err(38) => {
+                if sys.lstat_kind(&dpath) == Ok(FileKind::Dir) {
+                    apply_times_and_perms(
+                        sys,
+                        &dpath,
+                        mode,
+                        uid,
+                        gid,
+                        atime,
+                        mtime,
+                        false,
+                        opts.privs,
+                        prog,
+                        had_err,
+                    );
+                }
+            }
+            Err(_) => {}
+        }
     }
 }
 
@@ -2819,6 +3202,12 @@ fn run_read_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
             }
         }
 
+        if !pax_rel_is_safe(&target) {
+            emit_diag(sys, prog, Some(1), &target);
+            had_err = true;
+            continue;
+        }
+
         let link_target = if entry.kind == EntryKind::HardLink {
             if let Some(mapped) = hardlink_renames.get(&entry.linkname) {
                 mapped.clone()
@@ -2830,11 +3219,18 @@ fn run_read_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
         } else {
             entry.linkname.clone()
         };
+        if entry.kind == EntryKind::HardLink && !pax_rel_is_safe(&link_target) {
+            emit_diag(sys, prog, Some(1), &link_target);
+            had_err = true;
+            continue;
+        }
 
         hardlink_renames.insert(entry.path.clone(), target.clone());
 
         match extract_one_entry(
             sys,
+            None,
+            &target,
             &target,
             entry.kind,
             entry.mode,
@@ -2844,6 +3240,7 @@ fn run_read_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
             (entry.mtime_sec, entry.mtime_nsec),
             entry.devmajor,
             entry.devminor,
+            &link_target,
             &link_target,
             &entry.data,
             opts,
@@ -3167,7 +3564,7 @@ fn run_copy_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
     };
 
     let (items, mut had_err) = collect_write_items(sys, &input_paths, opts, prog);
-    let mut seen_inodes: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
+    let mut seen_inodes: BTreeMap<(u64, u64), (Vec<u8>, Vec<u8>)> = BTreeMap::new();
     let mut deferred_dirs = Vec::new();
     let mut created_dirs: BTreeSet<Vec<u8>> = BTreeSet::new();
 
@@ -3187,7 +3584,11 @@ fn run_copy_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
             }
         }
 
-        let target = join_dest_path(dest_dir, &rel_name);
+        let Some(target) = join_dest_path_safe(dest_dir, &rel_name) else {
+            emit_diag(sys, prog, Some(1), &rel_name);
+            had_err = true;
+            continue;
+        };
         let mut kind = EntryKind::from_mode(item.stat.mode);
         let link_target = match item.symlink_target {
             Some(ref tgt) => apply_substs(&opts.substs, tgt, true, sys),
@@ -3227,14 +3628,16 @@ fn run_copy_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
         }
 
         let mut hardlink_src = Vec::new();
+        let mut hardlink_src_rel = Vec::new();
         let mut data = Vec::new();
         if kind == EntryKind::Regular {
             if item.stat.nlink > 1 {
-                if let Some(first_dest) = seen_inodes.get(&(item.stat.dev, item.stat.ino)) {
+                if let Some((first_dest, first_rel)) = seen_inodes.get(&(item.stat.dev, item.stat.ino)) {
                     kind = EntryKind::HardLink;
                     hardlink_src = first_dest.clone();
+                    hardlink_src_rel = first_rel.clone();
                 } else {
-                    seen_inodes.insert((item.stat.dev, item.stat.ino), target.clone());
+                    seen_inodes.insert((item.stat.dev, item.stat.ino), (target.clone(), rel_name.clone()));
                 }
             }
             if kind == EntryKind::Regular {
@@ -3267,9 +3670,16 @@ fn run_copy_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
         } else {
             &link_target
         };
+        let eff_link_rel = if kind == EntryKind::HardLink {
+            &hardlink_src_rel
+        } else {
+            &link_target
+        };
 
         match extract_one_entry(
             sys,
+            Some(dest_dir),
+            &rel_name,
             &target,
             kind,
             item.stat.mode & 0o7777,
@@ -3279,6 +3689,7 @@ fn run_copy_mode(sys: &mut dyn Sys, opts: &PaxOpts<'_>, prog: &[u8]) -> i32 {
             (item.stat.mtime_sec, item.stat.mtime_nsec),
             ((item.stat.rdev >> 8) & 0xff) as u32,
             (item.stat.rdev & 0xff) as u32,
+            eff_link_rel,
             eff_link,
             &data,
             opts,

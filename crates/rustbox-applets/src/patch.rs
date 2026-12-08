@@ -295,6 +295,89 @@ fn emit_patch_write_fatal(
 
 static PATCH_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+fn normalize_patch_key(path: &[u8]) -> Vec<u8> {
+    let is_abs = path.starts_with(b"/");
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for seg in path.split(|&b| b == b'/') {
+        if seg.is_empty() || seg == b"." {
+            continue;
+        }
+        parts.push(seg);
+    }
+    let mut out = Vec::new();
+    if is_abs {
+        out.push(b'/');
+    }
+    for (idx, p) in parts.iter().enumerate() {
+        if idx > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(p);
+    }
+    if out.is_empty() {
+        out.push(b'.');
+    }
+    out
+}
+
+fn open_patch_parent_nofollow(sys: &mut dyn Sys, dest: &[u8]) -> Result<(i32, bool, Vec<u8>), i32> {
+    if dest.is_empty() || dest.contains(&0) {
+        return Err(22);
+    }
+    let (mut cur_dfd, mut owns_fd, sub) = if dest.starts_with(b"/") {
+        (sys.open_dir_at(rustbox_sys::AT_FDCWD, b"/", false)?, true, &dest[1..])
+    } else {
+        (rustbox_sys::AT_FDCWD, false, dest)
+    };
+    let comps: Vec<&[u8]> = sub
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() || (!dest.starts_with(b"/") && comps.contains(&b"..".as_slice())) {
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        return Err(1);
+    }
+    for &part in &comps[..comps.len() - 1] {
+        let next = match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(fd) => fd,
+            Err(2) => {
+                match sys.mkdir_at(cur_dfd, part, 0o777) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, true) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        if owns_fd {
+                            let _ = sys.close_fd(cur_dfd);
+                        }
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                if owns_fd {
+                    let _ = sys.close_fd(cur_dfd);
+                }
+                return Err(e);
+            }
+        };
+        if owns_fd {
+            let _ = sys.close_fd(cur_dfd);
+        }
+        cur_dfd = next;
+        owns_fd = true;
+    }
+    Ok((cur_dfd, owns_fd, comps[comps.len() - 1].to_vec()))
+}
+
 fn write_patch_target_atomic(
     sys: &mut dyn Sys,
     dest: &[u8],
@@ -303,6 +386,89 @@ fn write_patch_target_atomic(
     mode: Option<u32>,
     mtime: Option<(i64, i64)>,
 ) -> Result<(), i32> {
+    if !append && !dest.starts_with(b"/") {
+        match open_patch_parent_nofollow(sys, dest) {
+            Ok((pfd, owns, leaf)) => {
+                if let Ok(st) = sys.fstat_at(pfd, &leaf, false) {
+                    if (st.mode & 0o170000) == 0o040000 {
+                        if owns {
+                            let _ = sys.close_fd(pfd);
+                        }
+                        return Err(21);
+                    }
+                }
+                let pid = sys.getpid();
+                let mut opened: Option<(Vec<u8>, i32)> = None;
+                let mut last_err = 17i32;
+                for _ in 0..64 {
+                    let seq = PATCH_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+                    let tmp_leaf = format!(".patch.tmp.{pid}.{seq}").into_bytes();
+                    match sys.open_create_at_nofollow(pfd, &tmp_leaf, 0o600, true, true) {
+                        Ok(fd) => {
+                            opened = Some((tmp_leaf, fd));
+                            break;
+                        }
+                        Err(e) => last_err = e,
+                    }
+                }
+                if let Some((tmp_leaf, fd)) = opened {
+                    let mut off = 0usize;
+                    while off < data.len() {
+                        match sys.write_fd_partial(fd, &data[off..]) {
+                            Ok(0) => {
+                                let _ = sys.close_fd(fd);
+                                let _ = sys.unlink_at(pfd, &tmp_leaf, false);
+                                if owns {
+                                    let _ = sys.close_fd(pfd);
+                                }
+                                return Err(5);
+                            }
+                            Ok(n) => off += n,
+                            Err(e) => {
+                                let _ = sys.close_fd(fd);
+                                let _ = sys.unlink_at(pfd, &tmp_leaf, false);
+                                if owns {
+                                    let _ = sys.close_fd(pfd);
+                                }
+                                return Err(e);
+                            }
+                        }
+                    }
+                    if let Some(m) = mode {
+                        let _ = sys.fchmod_fd(fd, m & 0o0777);
+                    } else {
+                        let _ = sys.fchmod_fd(fd, 0o644);
+                    }
+                    if let Some(ts) = mtime {
+                        let _ = sys.utimensat_path(Some(fd), None, Some([ts, ts]), false);
+                    }
+                    if let Err(e) = sys.close_fd(fd) {
+                        let _ = sys.unlink_at(pfd, &tmp_leaf, false);
+                        if owns {
+                            let _ = sys.close_fd(pfd);
+                        }
+                        return Err(e);
+                    }
+                    let ren = sys.rename_at(pfd, &tmp_leaf, pfd, &leaf);
+                    if ren.is_err() {
+                        let _ = sys.unlink_at(pfd, &tmp_leaf, false);
+                    }
+                    if owns {
+                        let _ = sys.close_fd(pfd);
+                    }
+                    return ren;
+                }
+                if owns {
+                    let _ = sys.close_fd(pfd);
+                }
+                if last_err != 38 {
+                    return Err(last_err);
+                }
+            }
+            Err(38) => {}
+            Err(e) => return Err(e),
+        }
+    }
     if let Ok(st) = sys.stat(dest, false) {
         if (st.mode & 0o170000) == 0o040000 {
             return Err(21);
@@ -3401,14 +3567,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut queued_order: Vec<Vec<u8>> = Vec::new();
 
     let queued_hits = |qw: &BTreeMap<Vec<u8>, QueuedWrite>, path: &[u8]| -> bool {
-        qw.keys().any(|k| {
-            k.as_slice() == path
-                || (path.len() > k.len()
-                    && path.starts_with(k)
-                    && path[k.len()] == b'/')
-                || (k.len() > path.len()
-                    && k.starts_with(path)
-                    && k[path.len()] == b'/')
+        let norm_p = normalize_patch_key(path);
+        qw.iter().any(|(k, v)| {
+            v.symlink_target.is_some()
+                || k.as_slice() == norm_p.as_slice()
+                || (norm_p.len() > k.len()
+                    && norm_p.starts_with(k)
+                    && norm_p[k.len()] == b'/')
+                || (k.len() > norm_p.len()
+                    && k.starts_with(&norm_p)
+                    && k[norm_p.len()] == b'/')
         })
     };
 
@@ -3568,8 +3736,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                     .as_deref()
                                     .is_some_and(|s| queued_hits(&queued_writes, s));
                                 let prefix_hit = stripped_cands.iter().flatten().any(|s| {
-                                    queued_writes.keys().any(|k| {
-                                        s.len() > k.len() && s.starts_with(k) && s[k.len()] == b'/'
+                                    let ns = normalize_patch_key(s);
+                                    queued_writes.iter().any(|(k, v)| {
+                                        v.symlink_target.is_some()
+                                            || (ns.len() > k.len()
+                                                && ns.starts_with(k)
+                                                && ns[k.len()] == b'/')
                                     })
                                 });
                                 out_hit || prefix_hit
@@ -4497,11 +4669,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if is_rename && in_target != dest {
                         let _ = sys.unlink(&in_target);
                     }
-                    if !queued_writes.contains_key(&dest) {
-                        queued_order.push(dest.clone());
+                    let qkey = normalize_patch_key(&dest);
+                    if !queued_writes.contains_key(&qkey) {
+                        queued_order.push(qkey.clone());
                     }
                     queued_writes.insert(
-                        dest.clone(),
+                        qkey,
                         QueuedWrite {
                             deleted: false,
                             data: final_bytes.clone(),
@@ -4520,6 +4693,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             clean_empty_dirs: remove_empty,
                         },
                     );
+                    if is_git_symlink {
+                        if let Err((fp_path, e)) =
+                            flush_queued(sys, &mut queued_writes, &mut queued_order)
+                        {
+                            let _ = flush_info_msgs(sys, &stdout_msg);
+                            return emit_patch_write_fatal(
+                                sys,
+                                program_name,
+                                &fp_path,
+                                e,
+                                quoting_style,
+                                loc,
+                            );
+                        }
+                    }
                 } else if should_delete && output_file.is_none() {
                     if let Err(e) = sys.unlink(&dest) {
                         if e != 2 {

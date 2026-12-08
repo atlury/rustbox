@@ -676,6 +676,9 @@ fn write_all_file_at(
     data: &[u8],
     mode: u32,
     unlink_existing: bool,
+    owner: Option<(Option<u32>, Option<u32>)>,
+    allow_special_bits: bool,
+    mtime: Option<(i64, i64)>,
 ) -> Result<(), i32> {
     if unlink_existing {
         match sys.unlink_at(dirfd, leaf, false) {
@@ -683,7 +686,7 @@ fn write_all_file_at(
             Err(e) => return Err(e),
         }
     }
-    let fd = sys.open_create_at_nofollow(dirfd, leaf, mode & 0o7777, true, true)?;
+    let fd = sys.open_create_at_nofollow(dirfd, leaf, 0o600, true, true)?;
     let mut off = 0usize;
     while off < data.len() {
         match sys.write_fd_partial(fd, &data[off..]) {
@@ -700,12 +703,31 @@ fn write_all_file_at(
             }
         }
     }
-    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
+    let mut chown_ok = true;
+    if let Some((u, g)) = owner {
+        let u_clean = u.filter(|&v| v != u32::MAX);
+        let g_clean = g.filter(|&v| v != u32::MAX);
+        if u_clean.is_some() || g_clean.is_some() {
+            match sys.fchown_fd(fd, u_clean, g_clean) {
+                Ok(()) | Err(38) => {}
+                Err(_) => chown_ok = false,
+            }
+        }
+    }
+    let final_mode = if allow_special_bits && chown_ok {
+        mode & 0o7777
+    } else {
+        mode & 0o0777
+    };
+    if let Err(e) = sys.fchmod_fd(fd, final_mode) {
         if e != 38 {
             let _ = sys.close_fd(fd);
             let _ = sys.unlink_at(dirfd, leaf, false);
             return Err(e);
         }
+    }
+    if let Some((sec, nsec)) = mtime {
+        let _ = sys.utimensat_path(Some(fd), None, Some([(sec, nsec), (sec, nsec)]), false);
     }
     if let Err(e) = sys.close_fd(fd) {
         let _ = sys.unlink_at(dirfd, leaf, false);
@@ -942,18 +964,80 @@ fn sanitize_extract_path(raw: &[u8], no_abs: bool) -> Vec<u8> {
     out
 }
 
-fn join_dir_file(dir: &[u8], file: &[u8]) -> Vec<u8> {
-    let rel = file.strip_prefix(b"/").unwrap_or(file);
-    let rel = rel.strip_prefix(b"./").unwrap_or(rel);
-    if dir == b"." {
-        return rel.to_vec();
+fn join_dir_file_safe(dir: &[u8], file: &[u8]) -> Result<Vec<u8>, i32> {
+    if file.contains(&0) {
+        return Err(22);
     }
-    let mut out = dir.to_vec();
-    if !out.ends_with(b"/") && !rel.is_empty() {
-        out.push(b'/');
+    let mut rel_parts: Vec<&[u8]> = Vec::new();
+    for seg in file.split(|&b| b == b'/') {
+        if seg.is_empty() || seg == b"." {
+            continue;
+        }
+        if seg == b".." {
+            return Err(1);
+        }
+        rel_parts.push(seg);
     }
-    out.extend_from_slice(rel);
-    out
+    if rel_parts.is_empty() {
+        return Ok(dir.to_vec());
+    }
+    let mut out = if dir == b"." {
+        Vec::new()
+    } else {
+        let mut v = dir.to_vec();
+        if !v.ends_with(b"/") {
+            v.push(b'/');
+        }
+        v
+    };
+    for (idx, p) in rel_parts.iter().enumerate() {
+        if idx > 0 {
+            out.push(b'/');
+        }
+        out.extend_from_slice(p);
+    }
+    Ok(out)
+}
+
+fn cpio_chown_nofollow_at(
+    sys: &mut dyn Sys,
+    parent_dfd: i32,
+    leaf: &[u8],
+    full_path: &[u8],
+    uid: Option<u32>,
+    gid: Option<u32>,
+) -> Result<(), i32> {
+    let u = uid.filter(|&v| v != u32::MAX);
+    let g = gid.filter(|&v| v != u32::MAX);
+    if u.is_none() && g.is_none() {
+        return Ok(());
+    }
+    match sys.fchown_at(parent_dfd, leaf, u, g, false) {
+        Ok(()) => Ok(()),
+        Err(38) => sys.chown_path(full_path, u, g, false),
+        Err(e) => Err(e),
+    }
+}
+
+fn cpio_effective_owner(
+    sys: &dyn Sys,
+    forced_owner: (Option<u32>, Option<u32>),
+    preserve_owner: bool,
+    ent_uid: u32,
+    ent_gid: u32,
+) -> Option<(Option<u32>, Option<u32>)> {
+    if let (Some(u), g) = forced_owner {
+        Some((Some(u), g))
+    } else if let Some(g) = forced_owner.1 {
+        Some((None, Some(g)))
+    } else if preserve_owner && sys.geteuid() == 0 {
+        Some((
+            (ent_uid != u32::MAX).then_some(ent_uid),
+            (ent_gid != u32::MAX).then_some(ent_gid),
+        ))
+    } else {
+        None
+    }
 }
 
 pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -980,6 +1064,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut to_stdout = false;
     let mut only_verify_crc = false;
     let mut reproducible = false;
+    let mut preserve_owner = true;
     let mut patterns: Vec<Vec<u8>> = Vec::new();
 
     let mut i = 0usize;
@@ -1023,7 +1108,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b"--to-stdout" => to_stdout = true,
                 b"--only-verify-crc" => only_verify_crc = true,
                 b"--reproducible" | b"--ignore-devno" | b"--renumber-inodes" => reproducible = true,
-                b"--no-preserve-owner" => {}
+                b"--no-preserve-owner" => preserve_owner = false,
                 b"--reset-access-time" => {}
                 b"--format" => {
                     let v = match val {
@@ -1492,7 +1577,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             let mut deferred_links: BTreeMap<(u64, u64), Vec<Vec<u8>>> = BTreeMap::new();
             let mut extracted_by_ino: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
-            let mut deferred_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(u32, u32)>)> = Vec::new();
+            let mut deferred_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(Option<u32>, Option<u32>)>)> = Vec::new();
             let mut err_rc = 0i32;
 
             for ent in &entries {
@@ -1540,17 +1625,12 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
 
                 let ftype = ent.mode & 0o170000;
+                let desired_owner =
+                    cpio_effective_owner(sys, forced_owner, preserve_owner, ent.uid, ent.gid);
+                let allow_special_bits =
+                    sys.geteuid() != 0 || preserve_owner || forced_owner.0.is_some() || forced_owner.1.is_some();
                 if ftype == 0o120000 {
-                    let owner = if let (Some(u), g) = forced_owner {
-                        Some((u, g.unwrap_or(ent.gid)))
-                    } else if let Some(g) = forced_owner.1 {
-                        Some((ent.uid, g))
-                    } else if sys.geteuid() == 0 {
-                        Some((ent.uid, ent.gid))
-                    } else {
-                        None
-                    };
-                    deferred_symlinks.push((dst_path, ent.data.clone(), owner));
+                    deferred_symlinks.push((dst_path, ent.data.clone(), desired_owner));
                     if verbose {
                         let mut l = ent.name.clone();
                         l.push(b'\n');
@@ -1581,19 +1661,37 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
 
                 let perm = ent.mode & 0o7777;
+                let mut meta_applied = false;
                 match ftype {
                     0o040000 => {
-                        match sys.mkdir_at(parent_dfd, &leaf, perm) {
-                            Ok(()) => {
+                        match sys.mkdir_at(parent_dfd, &leaf, perm & 0o0777) {
+                            Ok(()) | Err(17) => {
                                 if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
-                                    let _ = sys.fchmod_fd(dfd, perm);
+                                    let mut chown_ok = true;
+                                    if let Some((u, g)) = desired_owner {
+                                        if let Err(e) = sys.fchown_fd(dfd, u, g) {
+                                            if e != 38 {
+                                                chown_ok = false;
+                                            }
+                                        }
+                                    }
+                                    let dmode = if allow_special_bits && chown_ok {
+                                        perm
+                                    } else {
+                                        perm & 0o0777
+                                    };
+                                    let _ = sys.fchmod_fd(dfd, dmode);
+                                    if preserve_mtime {
+                                        let t = ent.mtime as i64;
+                                        let _ = sys.utimensat_path(
+                                            Some(dfd),
+                                            None,
+                                            Some([(t, 0), (t, 0)]),
+                                            false,
+                                        );
+                                    }
                                     let _ = sys.close_fd(dfd);
-                                }
-                            }
-                            Err(17) => {
-                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
-                                    let _ = sys.fchmod_fd(dfd, perm);
-                                    let _ = sys.close_fd(dfd);
+                                    meta_applied = true;
                                 } else {
                                     close_cpio_parent(sys, parent_dfd, parent_owns);
                                     emit_stderr(sys, &format_error(program_name, Some(20), &dst_path));
@@ -1611,7 +1709,11 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     0o010000 => {
                         let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                        if let Err(e) = sys.mkfifo(&dst_path, perm) {
+                        let res = match sys.mkfifo_at(parent_dfd, &leaf, perm & 0o0777) {
+                            Err(38) => sys.mkfifo(&dst_path, perm & 0o0777),
+                            other => other,
+                        };
+                        if let Err(e) = res {
                             close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
@@ -1621,7 +1723,11 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     0o020000 | 0o060000 => {
                         let _ = sys.unlink_at(parent_dfd, &leaf, false);
                         let rdev = make_dev(ent.rdev_maj, ent.rdev_min);
-                        if let Err(e) = sys.mknod(&dst_path, ftype | perm, rdev) {
+                        let res = match sys.mknod_at(parent_dfd, &leaf, ftype | (perm & 0o0777), rdev) {
+                            Err(38) => sys.mknod(&dst_path, ftype | (perm & 0o0777), rdev),
+                            other => other,
+                        };
+                        if let Err(e) = res {
                             close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
@@ -1653,6 +1759,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             continue;
                         }
 
+                        let mtime_opt = preserve_mtime.then_some((ent.mtime as i64, 0i64));
                         if let Err(e) = write_all_file_at(
                             sys,
                             parent_dfd,
@@ -1660,12 +1767,16 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             &ent.data,
                             perm,
                             unconditional || existing_older,
+                            desired_owner,
+                            allow_special_bits,
+                            mtime_opt,
                         ) {
                             close_cpio_parent(sys, parent_dfd, parent_owns);
                             emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                             err_rc = 2;
                             continue;
                         }
+                        meta_applied = true;
                         if ent.nlink > 1 {
                             extracted_by_ino.insert(key, dst_path.clone());
                             if let Some(links) = deferred_links.remove(&key) {
@@ -1680,19 +1791,18 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
 
+                if !meta_applied {
+                    if let Some((u, g)) = desired_owner {
+                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
+                    }
+                    if preserve_mtime {
+                        let t = ent.mtime as i64;
+                        if sys.utimensat_at(parent_dfd, &leaf, Some([(t, 0), (t, 0)]), true) == Err(38) {
+                            let _ = sys.utimensat_path(None, Some(&dst_path), Some([(t, 0), (t, 0)]), true);
+                        }
+                    }
+                }
                 close_cpio_parent(sys, parent_dfd, parent_owns);
-
-                if let (Some(u), g) = forced_owner {
-                    let _ = sys.chown_path(&dst_path, Some(u), g, true);
-                } else if let Some(g) = forced_owner.1 {
-                    let _ = sys.chown_path(&dst_path, None, Some(g), true);
-                } else if sys.geteuid() == 0 {
-                    let _ = sys.chown_path(&dst_path, Some(ent.uid), Some(ent.gid), true);
-                }
-                if preserve_mtime {
-                    let t = ent.mtime as i64;
-                    let _ = sys.utimensat_path(None, Some(&dst_path), Some([(t, 0), (t, 0)]), true);
-                }
                 if verbose {
                     let mut l = ent.name.clone();
                     l.push(b'\n');
@@ -1704,7 +1814,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             for (_key, paths) in deferred_links {
                 if let Some(first) = paths.first() {
                     let first_res = open_cpio_dst_parent(sys, first, make_dirs).and_then(|(dfd, owns, leaf)| {
-                        let r = write_all_file_at(sys, dfd, &leaf, b"", 0o644, unconditional);
+                        let r = write_all_file_at(sys, dfd, &leaf, b"", 0o644, unconditional, None, false, None);
                         close_cpio_parent(sys, dfd, owns);
                         r
                     });
@@ -1737,7 +1847,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                                 err_rc = 2;
                             } else if let Some((u, g)) = owner {
-                                let _ = sys.chown_path(&dst_path, Some(u), Some(g), true);
+                                let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
                             }
                         }
                         close_cpio_parent(sys, parent_dfd, parent_owns);
@@ -1785,6 +1895,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let sep = if null_term { b'\0' } else { b'\n' };
             let mut copied_bytes = 0usize;
             let mut err_rc = 0i32;
+            let mut deferred_pass_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(Option<u32>, Option<u32>)>)> = Vec::new();
             for raw in input_list.split(|&b| b == sep) {
                 let src = if null_term { raw } else { raw.strip_suffix(b"\r").unwrap_or(raw) };
                 if src.is_empty() {
@@ -1798,73 +1909,217 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         continue;
                     }
                 };
-                let dst = join_dir_file(dst_dir, src);
-                if make_dirs {
-                    let _ = ensure_parent_dirs(sys, &dst);
-                }
+                let dst = match join_dir_file_safe(dst_dir, src) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), src));
+                        err_rc = 2;
+                        continue;
+                    }
+                };
                 let ftype = st.mode & 0o170000;
                 let perm = st.mode & 0o7777;
-                if ftype == 0o040000 {
-                    let _ = sys.mkdir(&dst, perm);
-                } else if ftype == 0o120000 {
+                let desired_owner =
+                    cpio_effective_owner(sys, forced_owner, preserve_owner, st.uid, st.gid);
+                let allow_special_bits =
+                    sys.geteuid() != 0 || preserve_owner || forced_owner.0.is_some() || forced_owner.1.is_some();
+
+                if ftype == 0o120000 {
                     if let Ok(target) = sys.readlink(src) {
-                        let _ = sys.unlink(&dst);
-                        if let Err(e) = sys.symlink(&target, &dst) {
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                            err_rc = 2;
+                        deferred_pass_symlinks.push((dst, target, desired_owner));
+                    }
+                    continue;
+                }
+
+                let (parent_dfd, parent_owns, leaf) = match open_cpio_dst_parent(sys, &dst, make_dirs) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                        err_rc = 2;
+                        continue;
+                    }
+                };
+
+                let mut existing_older = false;
+                if ftype != 0o040000 {
+                    if let Ok(existing_st) = sys.fstat_at(parent_dfd, &leaf, false) {
+                        if !unconditional && existing_st.mtime_sec >= st.mtime_sec {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
                             continue;
                         }
+                        existing_older = true;
                     }
-                } else if hardlink_pass {
-                    if unconditional {
-                        let _ = sys.unlink(&dst);
-                    }
-                    if sys.link(src, &dst).is_err() {
-                        match sys.read_file(src) {
-                            Ok(bytes) => {
-                                copied_bytes += bytes.len();
-                                if let Err(e) = write_all_file(sys, &dst, &bytes, perm) {
-                                    emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                }
+
+                let mtime_opt = preserve_mtime.then_some((st.mtime_sec, st.mtime_nsec));
+                let mut meta_applied = false;
+                match ftype {
+                    0o040000 => {
+                        match sys.mkdir_at(parent_dfd, &leaf, perm & 0o0777) {
+                            Ok(()) | Err(17) => {
+                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
+                                    let mut chown_ok = true;
+                                    if let Some((u, g)) = desired_owner {
+                                        if let Err(e) = sys.fchown_fd(dfd, u, g) {
+                                            if e != 38 {
+                                                chown_ok = false;
+                                            }
+                                        }
+                                    }
+                                    let dmode = if allow_special_bits && chown_ok {
+                                        perm
+                                    } else {
+                                        perm & 0o0777
+                                    };
+                                    let _ = sys.fchmod_fd(dfd, dmode);
+                                    if let Some((sec, nsec)) = mtime_opt {
+                                        let _ = sys.utimensat_path(
+                                            Some(dfd),
+                                            None,
+                                            Some([(sec, nsec), (sec, nsec)]),
+                                            false,
+                                        );
+                                    }
+                                    let _ = sys.close_fd(dfd);
+                                    meta_applied = true;
+                                } else {
+                                    close_cpio_parent(sys, parent_dfd, parent_owns);
+                                    emit_stderr(sys, &format_error(program_name, Some(20), &dst));
                                     err_rc = 2;
                                     continue;
                                 }
                             }
                             Err(e) => {
-                                emit_stderr(sys, &format_error(program_name, Some(e), src));
-                                err_rc = 2;
-                                continue;
-                            }
-                        }
-                    }
-                } else {
-                    match sys.read_file(src) {
-                        Ok(bytes) => {
-                            copied_bytes += bytes.len();
-                            if let Err(e) = write_all_file(sys, &dst, &bytes, perm) {
+                                close_cpio_parent(sys, parent_dfd, parent_owns);
                                 emit_stderr(sys, &format_error(program_name, Some(e), &dst));
                                 err_rc = 2;
                                 continue;
                             }
                         }
-                        Err(e) => {
-                            emit_stderr(sys, &format_error(program_name, Some(e), src));
+                    }
+                    0o010000 => {
+                        if unconditional || existing_older {
+                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                        }
+                        let res = match sys.mkfifo_at(parent_dfd, &leaf, perm & 0o0777) {
+                            Err(38) => sys.mkfifo(&dst, perm & 0o0777),
+                            other => other,
+                        };
+                        if let Err(e) = res {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
+                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
                             err_rc = 2;
                             continue;
                         }
                     }
+                    0o020000 | 0o060000 => {
+                        if unconditional || existing_older {
+                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                        }
+                        let res = match sys.mknod_at(parent_dfd, &leaf, ftype | (perm & 0o0777), st.rdev) {
+                            Err(38) => sys.mknod(&dst, ftype | (perm & 0o0777), st.rdev),
+                            other => other,
+                        };
+                        if let Err(e) = res {
+                            close_cpio_parent(sys, parent_dfd, parent_owns);
+                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                            err_rc = 2;
+                            continue;
+                        }
+                    }
+                    0o140000 => {
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        emit_stderr(sys, &format_error(program_name, None, b"socket ignored"));
+                        continue;
+                    }
+                    _ => {
+                        let linked = if hardlink_pass {
+                            if unconditional || existing_older {
+                                let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                            }
+                            link_cpio_paths_at(sys, src, &dst, make_dirs).is_ok()
+                        } else {
+                            false
+                        };
+                        if !linked {
+                            match sys.read_file(src) {
+                                Ok(bytes) => {
+                                    copied_bytes += bytes.len();
+                                    if let Err(e) = write_all_file_at(
+                                        sys,
+                                        parent_dfd,
+                                        &leaf,
+                                        &bytes,
+                                        perm,
+                                        unconditional || existing_older,
+                                        desired_owner,
+                                        allow_special_bits,
+                                        mtime_opt,
+                                    ) {
+                                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                                        err_rc = 2;
+                                        continue;
+                                    }
+                                    meta_applied = true;
+                                }
+                                Err(e) => {
+                                    close_cpio_parent(sys, parent_dfd, parent_owns);
+                                    emit_stderr(sys, &format_error(program_name, Some(e), src));
+                                    err_rc = 2;
+                                    continue;
+                                }
+                            }
+                        } else {
+                            meta_applied = true;
+                        }
+                    }
                 }
-                if preserve_mtime && ftype != 0o120000 {
-                    let _ = sys.utimensat_path(
-                        None,
-                        Some(&dst),
-                        Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]),
-                        true,
-                    );
+                if !meta_applied {
+                    if let Some((u, g)) = desired_owner {
+                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst, u, g);
+                    }
+                    if let Some((sec, nsec)) = mtime_opt {
+                        if sys.utimensat_at(parent_dfd, &leaf, Some([(sec, nsec), (sec, nsec)]), true) == Err(38) {
+                            let _ = sys.utimensat_path(None, Some(&dst), Some([(sec, nsec), (sec, nsec)]), true);
+                        }
+                    }
                 }
+                close_cpio_parent(sys, parent_dfd, parent_owns);
                 if verbose {
                     let mut l = dst;
                     l.push(b'\n');
                     emit_stderr(sys, &l);
+                }
+            }
+            for (dst, target, owner) in deferred_pass_symlinks {
+                match open_cpio_dst_parent(sys, &dst, make_dirs) {
+                    Ok((parent_dfd, parent_owns, leaf)) => {
+                        let skip = if !unconditional {
+                            sys.fstat_at(parent_dfd, &leaf, false).is_ok()
+                        } else {
+                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                            false
+                        };
+                        if !skip {
+                            if let Err(e) = sys.symlink_at(&target, parent_dfd, &leaf) {
+                                emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                                err_rc = 2;
+                            } else if let Some((u, g)) = owner {
+                                let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst, u, g);
+                            }
+                        }
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        if verbose {
+                            let mut l = dst;
+                            l.push(b'\n');
+                            emit_stderr(sys, &l);
+                        }
+                    }
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                        err_rc = 2;
+                    }
                 }
             }
             if !quiet {

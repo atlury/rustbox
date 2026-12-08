@@ -605,8 +605,16 @@ fn terminfo_search_dirs(sys: &dyn Sys) -> Vec<Vec<u8>> {
     unique
 }
 
+fn is_valid_terminfo_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.starts_with(b".")
+        && !name.iter().any(|&b| b == b'/' || b == 0)
+}
+
 fn lookup_terminfo_in_dir(sys: &dyn Sys, dir: &[u8], term: &[u8]) -> Option<(Vec<u8>, TermInfo)> {
-    if term.is_empty() {
+    if !is_valid_terminfo_name(term) {
         return None;
     }
     let first = term[0];
@@ -3168,16 +3176,64 @@ pub fn run_tset_family(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     finish_stdout(sys, raw_prog, 0, 1)
 }
 
-fn make_terminfo_entry_path(sys: &mut dyn Sys, dir: &[u8], name: &[u8]) -> Vec<u8> {
+fn make_terminfo_entry_path(sys: &mut dyn Sys, dir: &[u8], name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    if !is_valid_terminfo_name(name) {
+        return None;
+    }
     let mut sub = dir.to_vec();
     if !sub.ends_with(b"/") {
         sub.push(b'/');
     }
     sub.push(name[0]);
     let _ = sys.mkdir(&sub, 0o755);
-    sub.push(b'/');
-    sub.extend_from_slice(name);
-    sub
+    let mut full = sub.clone();
+    full.push(b'/');
+    full.extend_from_slice(name);
+    Some((sub, full))
+}
+
+fn write_terminfo_atomic_file(sys: &mut dyn Sys, sub_dir: &[u8], leaf: &[u8], full_path: &[u8], bin: &[u8]) -> Result<(), ()> {
+    let pid = sys.getpid();
+    let mut rnd = [0u8; 4];
+    let _ = sys.getrandom(&mut rnd);
+    let suffix = u32::from_le_bytes(rnd);
+    let tmp_leaf = format!(".tic.{pid}.{suffix:08x}").into_bytes();
+    match sys.open_dir_at(rustbox_sys::AT_FDCWD, sub_dir, true) {
+        Ok(dfd) => {
+            let Ok(fd) = sys.open_create_at_nofollow(dfd, &tmp_leaf, 0o644, true, true) else {
+                let _ = sys.close_fd(dfd);
+                return Err(());
+            };
+            let wr = sys.write_fd(fd, bin);
+            let cl = sys.close_fd(fd);
+            if wr.is_err() || cl.is_err() {
+                let _ = sys.unlink_at(dfd, &tmp_leaf, false);
+                let _ = sys.close_fd(dfd);
+                return Err(());
+            }
+            let ren = sys.rename_at(dfd, &tmp_leaf, dfd, leaf);
+            if ren.is_err() {
+                let _ = sys.unlink_at(dfd, &tmp_leaf, false);
+            }
+            let _ = sys.close_fd(dfd);
+            ren.map_err(|_| ())
+        }
+        Err(38) => {
+            if sys.lstat_kind(full_path) == Ok(rustbox_sys::FileKind::Symlink) {
+                return Err(());
+            }
+            let Ok(fd) = sys.open_create_mode(full_path, 0o644, true, false) else {
+                return Err(());
+            };
+            let wr = sys.write_fd(fd, bin);
+            let cl = sys.close_fd(fd);
+            if wr.is_err() || cl.is_err() {
+                return Err(());
+            }
+            Ok(())
+        }
+        Err(_) => Err(()),
+    }
 }
 
 fn write_compiled_entry(sys: &mut dyn Sys, dir: &[u8], ti: &TermInfo) -> Result<(), ()> {
@@ -3185,32 +3241,23 @@ fn write_compiled_entry(sys: &mut dyn Sys, dir: &[u8], ti: &TermInfo) -> Result<
     let Some(primary) = aliases.first() else {
         return Err(());
     };
-    if primary.is_empty() {
+    if !is_valid_terminfo_name(primary) {
         return Err(());
     }
     let _ = sys.mkdir(dir, 0o755);
-    let primary_path = make_terminfo_entry_path(sys, dir, primary);
-    let bin = encode_terminfo_binary(ti);
-    let Ok(fd) = sys.open_create_mode(&primary_path, 0o644, true, false) else {
+    let Some((primary_sub, primary_path)) = make_terminfo_entry_path(sys, dir, primary) else {
         return Err(());
     };
-    let wr = sys.write_fd(fd, &bin);
-    let _ = sys.close_fd(fd);
-    if wr.is_err() {
-        return Err(());
-    }
+    let bin = encode_terminfo_binary(ti);
+    write_terminfo_atomic_file(sys, &primary_sub, primary, &primary_path, &bin)?;
     for alias in aliases.iter().skip(1) {
-        if alias.is_empty() {
-            continue;
+        if !is_valid_terminfo_name(alias) {
+            return Err(());
         }
-        let alias_path = make_terminfo_entry_path(sys, dir, alias);
-        let _ = sys.unlink(&alias_path);
-        if sys.link(&primary_path, &alias_path).is_err() {
-            if let Ok(afd) = sys.open_create_mode(&alias_path, 0o644, true, false) {
-                let _ = sys.write_fd(afd, &bin);
-                let _ = sys.close_fd(afd);
-            }
-        }
+        let Some((alias_sub, alias_path)) = make_terminfo_entry_path(sys, dir, alias) else {
+            return Err(());
+        };
+        write_terminfo_atomic_file(sys, &alias_sub, alias, &alias_path, &bin)?;
     }
     Ok(())
 }

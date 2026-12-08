@@ -1954,6 +1954,51 @@ impl Sys for MockSys {
         self.linkat_follow(&opath, &npath, follow)
     }
 
+    fn rename_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+    ) -> Result<(), i32> {
+        let opath = self.resolve_mock_at(olddirfd, oldname)?;
+        let npath = self.resolve_mock_at(newdirfd, newname)?;
+        self.rename_noreplace(&opath, &npath, false)
+    }
+
+    fn fchown_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        uid: Option<u32>,
+        gid: Option<u32>,
+        follow: bool,
+    ) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.chown_path(&path, uid, gid, follow)
+    }
+
+    fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.mkfifo(&path, mode)
+    }
+
+    fn mknod_at(&mut self, dirfd: i32, name: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.mknod(&path, kind_and_mode, dev)
+    }
+
+    fn utimensat_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        times: Option<[(i64, i64); 2]>,
+        no_deref: bool,
+    ) -> Result<(), i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        self.utimensat_path(None, Some(&path), times, no_deref)
+    }
+
     fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
         Ok(())
     }

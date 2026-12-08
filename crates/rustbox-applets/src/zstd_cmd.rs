@@ -4136,37 +4136,53 @@ fn write_file_bytes(
     force: bool,
     meta: Option<&rustbox_sys::FileStat>,
 ) -> Result<(), &'static str> {
-    if force {
+    let is_special = is_special_device_path(sys, path);
+    let fd = if is_special {
+        sys.open_create_mode(path, 0o600, true, false)
+            .map_err(|_| "cannot open output")?
+    } else {
         if let Ok(st) = sys.stat(path, false) {
-            if (st.mode & 0o170000) == 0o100000 {
+            let kind = st.mode & 0o170000;
+            if kind == 0o120000 && !force {
+                return Err("destination is a symlink");
+            }
+            if force && (kind == 0o100000 || kind == 0o120000) {
                 let _ = sys.unlink(path);
+            } else if !force {
+                return Err("destination file exists");
             }
         }
-    }
-    let fd = sys
-        .open_create_mode(path, 0o666, true, false)
-        .map_err(|_| "cannot open output")?;
-    let res = sys.write_fd(fd, data).map_err(|_| "write error");
-    let is_reg = sys
-        .stat(path, false)
-        .map_or(true, |st| (st.mode & 0o170000) == 0o100000);
-    if res.is_ok() && is_reg {
-        if let Some(st) = meta {
-            let _ = sys.fchmod_fd(fd, st.mode & 0o777);
+        match sys.open_create_at_nofollow(rustbox_sys::AT_FDCWD, path, 0o600, true, true) {
+            Ok(fd) => fd,
+            Err(38) => sys
+                .open_create_mode(path, 0o600, true, true)
+                .map_err(|_| "cannot open output")?,
+            Err(_) => return Err("cannot open output"),
         }
-    }
-    let _ = sys.close_fd(fd);
+    };
+    let res = sys.write_fd(fd, data).map_err(|_| "write error");
+    let is_reg = !is_special
+        && sys
+            .fstat_fd(fd)
+            .map_or(true, |st| (st.mode & 0o170000) == 0o100000);
     if res.is_ok() && is_reg {
+        let final_mode = match meta {
+            Some(st) if (st.mode & 0o170000) != 0o120000 => st.mode & 0o777,
+            _ => 0o644,
+        };
+        let _ = sys.fchmod_fd(fd, final_mode);
         if let Some(st) = meta {
             let _ = sys.utimensat_path(
+                Some(fd),
                 None,
-                Some(path),
                 Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]),
-                true,
+                false,
             );
         }
     }
-    res
+    let cl = sys.close_fd(fd).map_err(|_| "close error");
+    res?;
+    cl
 }
 
 fn is_dir_path(sys: &mut dyn Sys, path: &[u8]) -> bool {
@@ -4177,7 +4193,7 @@ fn is_dir_path(sys: &mut dyn Sys, path: &[u8]) -> bool {
 fn is_special_device_path(sys: &mut dyn Sys, path: &[u8]) -> bool {
     sys.stat(path, false).map_or(false, |st| {
         let kind = st.mode & 0o170000;
-        kind != 0o100000 && kind != 0o040000
+        kind != 0o100000 && kind != 0o040000 && kind != 0o120000
     })
 }
 
@@ -6023,7 +6039,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         if op.as_slice() != b"-"
             && !force
             && !to_stdout
-            && sys.stat(op, true).is_ok()
+            && sys.stat(op, false).is_ok()
             && !is_special_device_path(sys, op)
         {
             let has_stdin = inputs.iter().any(|p| p.as_slice() == b"-");
@@ -6316,7 +6332,7 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
                 exit_code = 1;
                 continue;
             }
-            if !force && sys.stat(&dest, true).is_ok() && !is_special_device_path(sys, &dest) {
+            if !force && sys.stat(&dest, false).is_ok() && !is_special_device_path(sys, &dest) {
                 if !confirm_prompt(
                     sys,
                     b"zstd: destination file exists; overwrite (y/n) ? ",

@@ -59,15 +59,52 @@ fn read_all_image(sys: &mut dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
     Ok(data)
 }
 
-fn write_file_bytes(sys: &mut dyn Sys, path: &[u8], mode: u32, content: &[u8]) -> Result<(), i32> {
-    let fd = sys.open_create_mode(path, mode, true, false)?;
+fn write_file_bytes_at(
+    sys: &mut dyn Sys,
+    dirfd: Option<i32>,
+    leaf: &[u8],
+    path: &[u8],
+    mode: u32,
+    content: &[u8],
+) -> Result<(), i32> {
+    let safe_mode = mode & 0o0777;
+    let fd = if let Some(dfd) = dirfd {
+        sys.open_create_at_nofollow(dfd, leaf, 0o600, true, true)?
+    } else {
+        match sys.open_create_at_nofollow(rustbox_sys::AT_FDCWD, path, 0o600, true, true) {
+            Ok(fd) => fd,
+            Err(38) => {
+                if sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Symlink) {
+                    return Err(40);
+                }
+                sys.open_create_mode(path, 0o600, true, true)?
+            }
+            Err(e) => return Err(e),
+        }
+    };
     let mut off = 0;
     while off < content.len() {
         let end = (off + 8192).min(content.len());
-        sys.write_fd(fd, &content[off..end])?;
+        if let Err(e) = sys.write_fd(fd, &content[off..end]) {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
         off = end;
     }
+    if let Err(e) = sys.fchmod_fd(fd, safe_mode) {
+        if e != 38 {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+    }
     sys.close_fd(fd)
+}
+
+fn is_valid_cramfs_entry_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.iter().any(|&b| b == b'/' || b == 0)
 }
 
 fn join_path(base: &[u8], name: &[u8]) -> Vec<u8> {
@@ -221,18 +258,37 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let extract_root_dfd = if let Some(ed) = extract_dir {
+        match sys.open_dir_at(rustbox_sys::AT_FDCWD, ed, false) {
+            Ok(dfd) => Some(dfd),
+            Err(38) => None,
+            Err(e) => {
+                emit_stderr(sys, &format_ul_warn(prog, ed, e));
+                return FSCK_ERROR;
+            }
+        }
+    } else {
+        None
+    };
+
     let res = walk_inode(
         sys,
         prog,
         fs_data,
         &sb.root,
         b"",
+        b"",
         extract_dir,
+        extract_root_dfd,
         blksize,
         (sb.flags & CRAMFS_FLAG_SORTED_DIRS) != 0,
         verbose,
         &mut out,
+        0,
     );
+    if let Some(dfd) = extract_root_dfd {
+        let _ = sys.close_fd(dfd);
+    }
 
     if let Err(code) = res {
         return code;
@@ -251,12 +307,19 @@ fn walk_inode(
     fs: &[u8],
     inode: &CramfsInode,
     rel_path: &[u8],
+    leaf_name: &[u8],
     extract_root: Option<&[u8]>,
+    parent_dfd: Option<i32>,
     blksize: usize,
     sorted_dirs: bool,
     verbose: bool,
     out: &mut Vec<u8>,
+    depth: usize,
 ) -> Result<(), i32> {
+    if depth > 512 {
+        emit_stderr(sys, &format_ul_warnx(prog, b"directory nesting too deep"));
+        return Err(FSCK_UNCORRECTED);
+    }
     let ftype = inode.mode & 0o170000;
     if verbose {
         let mode_s = xstrmode_bytes(inode.mode as u32);
@@ -272,15 +335,47 @@ fn walk_inode(
 
     match ftype {
         0o040000 => {
+            let mut cur_dir_fd: Option<i32> = None;
+            let mut owns_dir_fd = false;
             if let Some(root) = extract_root {
                 if !rel_path.is_empty() {
-                    let target = join_path(root, rel_path);
-                    let _ = sys.mkdir(&target, (inode.mode as u32) & 0o777);
+                    if let Some(pfd) = parent_dfd {
+                        if let Err(e) = sys.mkdir_at(pfd, leaf_name, 0o700) {
+                            if e != 17 {
+                                emit_stderr(sys, &format_ul_warn(prog, b"mkdir failed", e));
+                                return Err(FSCK_ERROR);
+                            }
+                        }
+                        match sys.open_dir_at(pfd, leaf_name, true) {
+                            Ok(dfd) => {
+                                cur_dir_fd = Some(dfd);
+                                owns_dir_fd = true;
+                            }
+                            Err(e) => {
+                                emit_stderr(sys, &format_ul_warn(prog, b"open dir failed", e));
+                                return Err(FSCK_ERROR);
+                            }
+                        }
+                    } else {
+                        let target = join_path(root, rel_path);
+                        if sys.lstat_kind(&target) == Ok(rustbox_sys::FileKind::Symlink) {
+                            emit_stderr(sys, &format_ul_warnx(prog, b"refusing symlink directory"));
+                            return Err(FSCK_ERROR);
+                        }
+                        let _ = sys.mkdir(&target, (inode.mode as u32) & 0o0777);
+                    }
+                } else {
+                    cur_dir_fd = parent_dfd;
                 }
             }
             let start = (inode.offset as usize) * 4;
             let end = start.saturating_add(inode.size as usize);
             if end > fs.len() {
+                if owns_dir_fd {
+                    if let Some(dfd) = cur_dir_fd {
+                        let _ = sys.close_fd(dfd);
+                    }
+                }
                 emit_stderr(sys, &format_ul_warnx(prog, b"directory data out of bounds"));
                 return Err(FSCK_UNCORRECTED);
             }
@@ -288,6 +383,11 @@ fn walk_inode(
             let mut prev_name: Option<Vec<u8>> = None;
             while pos < end {
                 if pos + 12 > end {
+                    if owns_dir_fd {
+                        if let Some(dfd) = cur_dir_fd {
+                            let _ = sys.close_fd(dfd);
+                        }
+                    }
                     emit_stderr(sys, &format_ul_warnx(prog, b"truncated child inode"));
                     return Err(FSCK_UNCORRECTED);
                 }
@@ -295,6 +395,11 @@ fn walk_inode(
                 pos += 12;
                 let nlen = (child.namelen as usize) * 4;
                 if pos + nlen > end || nlen == 0 {
+                    if owns_dir_fd {
+                        if let Some(dfd) = cur_dir_fd {
+                            let _ = sys.close_fd(dfd);
+                        }
+                    }
                     emit_stderr(sys, &format_ul_warnx(prog, b"invalid filename length"));
                     return Err(FSCK_UNCORRECTED);
                 }
@@ -305,9 +410,23 @@ fn walk_inode(
                     .position(|&b| b == 0)
                     .map(|p| &raw_name[..p])
                     .unwrap_or(raw_name);
+                if !is_valid_cramfs_entry_name(name) {
+                    if owns_dir_fd {
+                        if let Some(dfd) = cur_dir_fd {
+                            let _ = sys.close_fd(dfd);
+                        }
+                    }
+                    emit_stderr(sys, &format_ul_warnx(prog, b"invalid directory entry name"));
+                    return Err(FSCK_UNCORRECTED);
+                }
                 if sorted_dirs {
                     if let Some(prev) = &prev_name {
                         if prev.as_slice() >= name {
+                            if owns_dir_fd {
+                                if let Some(dfd) = cur_dir_fd {
+                                    let _ = sys.close_fd(dfd);
+                                }
+                            }
                             emit_stderr(sys, &format_ul_warnx(prog, b"unsorted directory entry"));
                             return Err(FSCK_UNCORRECTED);
                         }
@@ -315,18 +434,35 @@ fn walk_inode(
                     prev_name = Some(name.to_vec());
                 }
                 let child_rel = join_path(rel_path, name);
-                walk_inode(
+                let child_res = walk_inode(
                     sys,
                     prog,
                     fs,
                     &child,
                     &child_rel,
+                    name,
                     extract_root,
+                    cur_dir_fd,
                     blksize,
                     sorted_dirs,
                     verbose,
                     out,
-                )?;
+                    depth + 1,
+                );
+                if child_res.is_err() {
+                    if owns_dir_fd {
+                        if let Some(dfd) = cur_dir_fd {
+                            let _ = sys.close_fd(dfd);
+                        }
+                    }
+                    return child_res;
+                }
+            }
+            if owns_dir_fd {
+                if let Some(dfd) = cur_dir_fd {
+                    let _ = sys.fchmod_fd(dfd, (inode.mode as u32) & 0o0777);
+                    let _ = sys.close_fd(dfd);
+                }
             }
         }
         0o100000 | 0o120000 => {
@@ -334,13 +470,25 @@ fn walk_inode(
             if let Some(root) = extract_root {
                 let target = join_path(root, rel_path);
                 if ftype == 0o120000 {
-                    if let Err(e) = sys.symlink(&content, &target) {
+                    let sr = if let Some(pfd) = parent_dfd {
+                        sys.symlink_at(&content, pfd, leaf_name)
+                    } else {
+                        sys.symlink(&content, &target)
+                    };
+                    if let Err(e) = sr {
                         if e != 17 {
                             emit_stderr(sys, &format_ul_warn(prog, b"symlink failed", e));
                             return Err(FSCK_ERROR);
                         }
                     }
-                } else if let Err(e) = write_file_bytes(sys, &target, (inode.mode as u32) & 0o777, &content) {
+                } else if let Err(e) = write_file_bytes_at(
+                    sys,
+                    parent_dfd,
+                    leaf_name,
+                    &target,
+                    (inode.mode as u32) & 0o0777,
+                    &content,
+                ) {
                     emit_stderr(sys, &format_ul_warn(prog, b"write file failed", e));
                     return Err(FSCK_ERROR);
                 }
@@ -349,19 +497,24 @@ fn walk_inode(
         0o010000 | 0o020000 | 0o060000 | 0o140000 => {
             if let Some(root) = extract_root {
                 let target = join_path(root, rel_path);
-                let _ = sys.mknod(&target, inode.mode as u32, inode.size as u64);
+                let safe_node_mode = (ftype as u32) | ((inode.mode as u32) & 0o0777);
+                let mr = if let Some(pfd) = parent_dfd {
+                    match sys.mknod_at(pfd, leaf_name, safe_node_mode, inode.size as u64) {
+                        Err(38) => sys.mknod(&target, safe_node_mode, inode.size as u64),
+                        other => other,
+                    }
+                } else {
+                    sys.mknod(&target, safe_node_mode, inode.size as u64)
+                };
+                if let Err(e) = mr {
+                    emit_stderr(sys, &format_ul_warn(prog, b"mknod failed", e));
+                    return Err(FSCK_ERROR);
+                }
             }
         }
         _ => {
             emit_stderr(sys, &format_ul_warnx(prog, b"bogus mode"));
             return Err(FSCK_UNCORRECTED);
-        }
-    }
-
-    if let Some(root) = extract_root {
-        if !rel_path.is_empty() && ftype != 0o120000 {
-            let target = join_path(root, rel_path);
-            let _ = sys.chmod_path(&target, (inode.mode as u32) & 0o7777);
         }
     }
 

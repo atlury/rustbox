@@ -284,12 +284,15 @@ fn run_impl(
             continue;
         }
         if let Some(st) = src_stat {
-            let _ = sys.chmod_path(&dst, st.mode & 0o777);
+            let is_sym = (st.mode & 0o170000) == 0o120000;
+            if !is_sym {
+                let _ = sys.chmod_path(&dst, st.mode & 0o777);
+            }
             let _ = sys.utimensat_path(
                 None,
                 Some(&dst),
                 Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]),
-                false,
+                true,
             );
         }
         if verbose > 0 && !quiet {

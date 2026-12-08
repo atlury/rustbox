@@ -253,10 +253,10 @@ fn spec_for(canon: &[u8]) -> OptSpec {
             long_opt_arg: &[],
         },
         b"tftpd" => OptSpec {
-            short_no_arg: b"ln",
+            short_no_arg: b"cln",
             short_with_arg: b"gpsu",
             short_opt_arg: b"",
-            long_no_arg: &[b"logging", b"listen", b"nonexistent"],
+            long_no_arg: &[b"create", b"logging", b"listen", b"nonexistent"],
             long_with_arg: &[b"group", b"port", b"secure-dir", b"user"],
             long_opt_arg: &[],
         },
@@ -3651,6 +3651,98 @@ fn resolve_tftp_confined_path(roots: &[Vec<u8>], req: &[u8]) -> Option<Vec<u8>> 
     Some(normalize_lexical_path(&base, req))
 }
 
+fn tftpd_open_confined(
+    sys: &mut dyn Sys,
+    roots: &[Vec<u8>],
+    req: &[u8],
+    for_write: bool,
+    allow_create: bool,
+) -> Result<(i32, Vec<u8>), i32> {
+    let resolved = resolve_tftp_confined_path(roots, req).ok_or(13)?;
+    let chosen_root = if req.starts_with(b"/") {
+        roots
+            .iter()
+            .map(|r| normalize_lexical_path(b"/", r))
+            .find(|nr| {
+                resolved.starts_with(nr)
+                    && (resolved.len() == nr.len()
+                        || nr == b"/"
+                        || resolved.get(nr.len()) == Some(&b'/'))
+            })
+            .ok_or(13)?
+    } else {
+        normalize_lexical_path(
+            b"/",
+            roots.first().map(|r| r.as_slice()).unwrap_or(b"/tftpboot"),
+        )
+    };
+    let rel = if chosen_root == b"/" {
+        resolved.strip_prefix(b"/").unwrap_or(&resolved)
+    } else {
+        resolved
+            .strip_prefix(chosen_root.as_slice())
+            .and_then(|s| s.strip_prefix(b"/"))
+            .unwrap_or(b"")
+    };
+    let comps: Vec<&[u8]> = rel
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() || comps.contains(&b"..".as_slice()) {
+        return Err(13);
+    }
+    let mut cur_dfd = match sys.open_dir_at(rustbox_sys::AT_FDCWD, &chosen_root, false) {
+        Ok(d) => d,
+        Err(38) => return Err(38),
+        Err(e) => return Err(e),
+    };
+    for &part in &comps[..comps.len() - 1] {
+        match sys.open_dir_at(cur_dfd, part, true) {
+            Ok(next) => {
+                let _ = sys.close_fd(cur_dfd);
+                cur_dfd = next;
+            }
+            Err(e) => {
+                let _ = sys.close_fd(cur_dfd);
+                return Err(e);
+            }
+        }
+    }
+    let leaf = comps[comps.len() - 1];
+    let fd_res = if for_write {
+        match sys.fstat_at(cur_dfd, leaf, false) {
+            Ok(st) => {
+                if (st.mode & 0o170000) != 0o100000 {
+                    Err(13)
+                } else {
+                    sys.open_create_at_nofollow(cur_dfd, leaf, 0o644, true, false)
+                }
+            }
+            Err(2) if allow_create => sys.open_create_at_nofollow(cur_dfd, leaf, 0o644, true, true),
+            Err(2) => Err(13),
+            Err(e) => Err(e),
+        }
+    } else {
+        match sys.open_at_nofollow(cur_dfd, leaf, false) {
+            Ok(fd) => {
+                if let Ok(st) = sys.fstat_fd(fd) {
+                    if (st.mode & 0o170000) != 0o100000 {
+                        let _ = sys.close_fd(fd);
+                        Err(13)
+                    } else {
+                        Ok(fd)
+                    }
+                } else {
+                    Ok(fd)
+                }
+            }
+            Err(e) => Err(e),
+        }
+    };
+    let _ = sys.close_fd(cur_dfd);
+    fd_res.map(|fd| (fd, resolved))
+}
+
 fn tftpd_handle_request(
     sys: &mut dyn Sys,
     req_pkt: &[u8],
@@ -3658,6 +3750,7 @@ fn tftpd_handle_request(
     peer_port: u16,
     roots: &[Vec<u8>],
     suppress_enoent: bool,
+    allow_create: bool,
 ) {
     if req_pkt.len() < 4 {
         return;
@@ -3724,13 +3817,49 @@ fn tftpd_handle_request(
     };
 
     if op == TFTP_RRQ {
-        let raw = match sys.read_file(&resolved) {
-            Ok(d) => d,
-            Err(_) => {
+        let raw = match tftpd_open_confined(sys, roots, filename, false, false) {
+            Ok((rfd, _)) => {
+                let mut out = Vec::new();
+                let mut rbuf = [0u8; 4096];
+                loop {
+                    match sys.read_fd(rfd, &mut rbuf) {
+                        Ok(0) => break,
+                        Ok(n) => out.extend_from_slice(&rbuf[..n]),
+                        Err(4) => continue,
+                        Err(_) => {
+                            let _ = sys.close_fd(rfd);
+                            let err = encode_tftp_err(2, b"Access violation");
+                            let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                            let _ = sys.close_fd(tid_fd);
+                            return;
+                        }
+                    }
+                }
+                let _ = sys.close_fd(rfd);
+                out
+            }
+            Err(38) => match sys.read_file(&resolved) {
+                Ok(d) => d,
+                Err(_) => {
+                    if !suppress_enoent {
+                        let err = encode_tftp_err(1, b"File not found");
+                        let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                    }
+                    let _ = sys.close_fd(tid_fd);
+                    return;
+                }
+            },
+            Err(2) => {
                 if !suppress_enoent {
                     let err = encode_tftp_err(1, b"File not found");
                     let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
                 }
+                let _ = sys.close_fd(tid_fd);
+                return;
+            }
+            Err(_) => {
+                let err = encode_tftp_err(2, b"Access violation");
+                let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
                 let _ = sys.close_fd(tid_fd);
                 return;
             }
@@ -3772,6 +3901,24 @@ fn tftpd_handle_request(
             }
         }
     } else {
+        let wfd_opt = match tftpd_open_confined(sys, roots, filename, true, allow_create) {
+            Ok((wfd, _)) => Some(wfd),
+            Err(38) => {
+                if !allow_create && sys.stat(&resolved, false).is_err() {
+                    let err = encode_tftp_err(2, b"Access violation");
+                    let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                    let _ = sys.close_fd(tid_fd);
+                    return;
+                }
+                None
+            }
+            Err(_) => {
+                let err = encode_tftp_err(2, b"Access violation");
+                let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                let _ = sys.close_fd(tid_fd);
+                return;
+            }
+        };
         let mut ack0 = encode_tftp_ack(0);
         let mut recv_data = Vec::new();
         let mut expected = 1u16;
@@ -3799,7 +3946,14 @@ fn tftpd_handle_request(
                             } else {
                                 netascii_to_unix(&recv_data)
                             };
-                            if write_file_all(sys, &resolved, &final_bytes).is_err() {
+                            let write_res = if let Some(wfd) = wfd_opt {
+                                let wr = sys.write_fd(wfd, &final_bytes);
+                                let cl = sys.close_fd(wfd);
+                                wr.and(cl)
+                            } else {
+                                write_file_all(sys, &resolved, &final_bytes)
+                            };
+                            if write_res.is_err() {
                                 let err = encode_tftp_err(2, b"Access violation");
                                 let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
                             }
@@ -3813,6 +3967,9 @@ fn tftpd_handle_request(
             if !got {
                 break;
             }
+        }
+        if let Some(wfd) = wfd_opt {
+            let _ = sys.close_fd(wfd);
         }
     }
     let _ = sys.close_fd(tid_fd);
@@ -3829,12 +3986,18 @@ fn applet_tftpd(
     let mut secure_dir: Option<Vec<u8>> = None;
     let mut suppress_enoent = false;
     let mut logging = false;
+    let mut allow_create = false;
+    let mut run_user: Option<Vec<u8>> = None;
+    let mut run_group: Option<Vec<u8>> = None;
 
     for (k, v) in opts {
         match k.as_slice() {
             b"listen" => listen_flag = true,
             b"l" | b"logging" => logging = true,
             b"n" | b"nonexistent" => suppress_enoent = true,
+            b"c" | b"create" => allow_create = true,
+            b"u" | b"user" => run_user = v.clone(),
+            b"g" | b"group" => run_group = v.clone(),
             b"p" | b"port" => {
                 if let Some(val) = v {
                     if let Some(p) = parse_port_u16(val) {
@@ -3852,7 +4015,14 @@ fn applet_tftpd(
 
     let mut roots: Vec<Vec<u8>> = Vec::new();
     if let Some(ref sd) = secure_dir {
-        roots.push(sd.clone());
+        if sys.geteuid() == 0 {
+            if sys.chroot_dir(sd).is_err() || sys.chdir(b"/").is_err() {
+                return simple_err(sys, prog, b"cannot chroot to secure directory", 1);
+            }
+            roots.push(b"/".to_vec());
+        } else {
+            roots.push(sd.clone());
+        }
     }
     for d in pos {
         roots.push(d.clone());
@@ -3861,11 +4031,43 @@ fn applet_tftpd(
         roots.push(b"/tftpboot".to_vec());
     }
 
+    if let Some(ref u) = run_user {
+        let Some((uname, uid, default_gid)) = inetd_parse_user_group(sys, u) else {
+            return simple_err(sys, prog, b"unknown user", 1);
+        };
+        let gid = if let Some(ref g) = run_group {
+            let Some(g_id) = daemon_lookup_group_gid(sys, g) else {
+                return simple_err(sys, prog, b"unknown group", 1);
+            };
+            g_id
+        } else {
+            default_gid
+        };
+        if drop_privileges_fail_closed(sys, &uname, uid, gid).is_err() {
+            return simple_err(sys, prog, b"failed to drop privileges", 1);
+        }
+    } else if let Some(ref g) = run_group {
+        let Some(gid) = daemon_lookup_group_gid(sys, g) else {
+            return simple_err(sys, prog, b"unknown group", 1);
+        };
+        if sys.setresgid_ids(gid, gid, gid).is_err() && sys.setgid(gid).is_err() {
+            return simple_err(sys, prog, b"failed to set group", 1);
+        }
+    }
+
     let mut buf = [0u8; 600];
     if !listen_flag {
         match sys.net_recvfrom(0, &mut buf, 0, 5000) {
             Ok((rn, peer_bytes, peer_port)) => {
-                tftpd_handle_request(sys, &buf[..rn], &peer_bytes, peer_port, &roots, suppress_enoent);
+                tftpd_handle_request(
+                    sys,
+                    &buf[..rn],
+                    &peer_bytes,
+                    peer_port,
+                    &roots,
+                    suppress_enoent,
+                    allow_create,
+                );
                 return 0;
             }
             Err(e) if logging && is_notsock_or_enosys(e) => {
@@ -3885,7 +4087,15 @@ fn applet_tftpd(
     loop {
         match sys.net_recvfrom(sock_fd, &mut buf, 0, 5000) {
             Ok((rn, peer_bytes, peer_port)) => {
-                tftpd_handle_request(sys, &buf[..rn], &peer_bytes, peer_port, &roots, suppress_enoent);
+                tftpd_handle_request(
+                    sys,
+                    &buf[..rn],
+                    &peer_bytes,
+                    peer_port,
+                    &roots,
+                    suppress_enoent,
+                    allow_create,
+                );
             }
             Err(e) if is_timeout_err(e) || e == 4 => continue,
             Err(_) => break,
@@ -8836,18 +9046,27 @@ fn rcp_send_file(
     Ok(())
 }
 
-fn rcp_send_tree(
+fn rcp_send_tree_inner(
     sys: &mut dyn Sys,
     out_fd: Option<i32>,
     in_fd: Option<i32>,
     path: &[u8],
     recursive: bool,
     preserve: bool,
+    visited: &mut alloc::collections::BTreeSet<(u64, u64)>,
+    depth: usize,
 ) -> Result<(), i32> {
+    if depth > 512 {
+        return Err(40);
+    }
     let st = sys.stat(path, true)?;
     if (st.mode & 0o170000) == 0o040000 {
         if !recursive {
             return Err(21);
+        }
+        let key = (st.dev, st.ino);
+        if st.ino != 0 && !visited.insert(key) {
+            return Err(40);
         }
         let bname = path.rsplit(|&b| b == b'/').next().unwrap_or(path);
         let dhdr = format!("D{:04o} 0 {}\n", st.mode & 0o7777, String::from_utf8_lossy(bname));
@@ -8861,6 +9080,9 @@ fn rcp_send_tree(
             None => sys.read_stdin(&mut ack)?,
         };
         if n != 1 || ack[0] != 0 {
+            if st.ino != 0 {
+                visited.remove(&key);
+            }
             return Err(5);
         }
         let entries = sys.read_dir(path)?;
@@ -8869,7 +9091,25 @@ fn rcp_send_tree(
                 continue;
             }
             let child = path_join(path, &name);
-            rcp_send_tree(sys, out_fd, in_fd, &child, recursive, preserve)?;
+            let r = rcp_send_tree_inner(
+                sys,
+                out_fd,
+                in_fd,
+                &child,
+                recursive,
+                preserve,
+                visited,
+                depth + 1,
+            );
+            if r.is_err() {
+                if st.ino != 0 {
+                    visited.remove(&key);
+                }
+                return r;
+            }
+        }
+        if st.ino != 0 {
+            visited.remove(&key);
         }
         match out_fd {
             Some(fd) => sock_write_all(sys, fd, b"E\n")?,
@@ -8888,6 +9128,38 @@ fn rcp_send_tree(
     }
 }
 
+fn rcp_send_tree(
+    sys: &mut dyn Sys,
+    out_fd: Option<i32>,
+    in_fd: Option<i32>,
+    path: &[u8],
+    recursive: bool,
+    preserve: bool,
+) -> Result<(), i32> {
+    let mut visited = alloc::collections::BTreeSet::new();
+    rcp_send_tree_inner(sys, out_fd, in_fd, path, recursive, preserve, &mut visited, 0)
+}
+
+fn parse_rcp_header_fields(rest: &[u8]) -> Option<(u32, u64, &[u8])> {
+    let sp1 = rest.iter().position(|&b| b == b' ')?;
+    let mode_bytes = &rest[..sp1];
+    let after1 = &rest[sp1 + 1..];
+    let sp2 = after1.iter().position(|&b| b == b' ')?;
+    let size_bytes = &after1[..sp2];
+    let fname = &after1[sp2 + 1..];
+    let mode_str = core::str::from_utf8(mode_bytes).ok()?;
+    let mode = u32::from_str_radix(mode_str, 8).ok()?;
+    let size = parse_pos_u64(size_bytes)?;
+    Some((mode, size, fname))
+}
+
+fn rcp_valid_entry_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.iter().any(|&b| b == b'/' || b == 0)
+}
+
 fn rcp_recv_sink(
     sys: &mut dyn Sys,
     in_fd: Option<i32>,
@@ -8904,9 +9176,18 @@ fn rcp_recv_sink(
         };
         if n == 0 { Ok(None) } else { Ok(Some(b[0])) }
     };
+    let read_chunk = |sys: &mut dyn Sys, dst: &mut [u8]| -> Result<usize, i32> {
+        match in_fd {
+            Some(fd) => sock_read_with_timeout(sys, fd, dst, 5000),
+            None => sys.read_stdin(dst),
+        }
+    };
     let read_line = |sys: &mut dyn Sys| -> Result<Option<Vec<u8>>, i32> {
         let mut line = Vec::new();
         loop {
+            if line.len() > 8192 {
+                return Err(22);
+            }
             match read_byte(sys)? {
                 None => return Ok(if line.is_empty() { None } else { Some(line) }),
                 Some(b'\n') => return Ok(Some(line)),
@@ -8949,14 +9230,13 @@ fn rcp_recv_sink(
             }
             b'D' | b'C' => {
                 let is_dir = line[0] == b'D';
-                let toks = split_ascii_ws(&line[1..]);
-                if toks.len() < 3 {
+                let Some((mode, size, fname)) = parse_rcp_header_fields(&line[1..]) else {
                     return Err(22);
+                };
+                if !rcp_valid_entry_name(fname) {
+                    return Err(1);
                 }
-                let mode_str = core::str::from_utf8(toks[0]).unwrap_or("644");
-                let mode = u32::from_str_radix(mode_str, 8).unwrap_or(0o644);
-                let size = parse_pos_u64(toks[1]).unwrap_or(0) as usize;
-                let fname = toks[2];
+                let safe_mode = mode & 0o0777;
                 let cur_dir = dir_stack.last().unwrap();
                 let cur_is_cont = *dir_is_container.last().unwrap();
                 let dest_path = if cur_is_cont {
@@ -8965,32 +9245,70 @@ fn rcp_recv_sink(
                     cur_dir.clone()
                 };
                 if is_dir {
-                    let _ = sys.mkdir(&dest_path, mode);
+                    if let Err(e) = sys.mkdir(&dest_path, safe_mode) {
+                        if e != 17 {
+                            return Err(e);
+                        }
+                        if sys.lstat_kind(&dest_path) == Ok(rustbox_sys::FileKind::Symlink) {
+                            return Err(40);
+                        }
+                    }
                     dir_stack.push(dest_path);
                     dir_is_container.push(true);
                     send_ack(sys)?;
                 } else {
+                    let out_file_fd = match sys.open_create_at_nofollow(
+                        rustbox_sys::AT_FDCWD,
+                        &dest_path,
+                        0o600,
+                        true,
+                        false,
+                    ) {
+                        Ok(fd) => fd,
+                        Err(38) => {
+                            if sys.lstat_kind(&dest_path) == Ok(rustbox_sys::FileKind::Symlink) {
+                                return Err(40);
+                            }
+                            sys.open_create_mode(&dest_path, 0o600, true, false)?
+                        }
+                        Err(e) => return Err(e),
+                    };
                     send_ack(sys)?;
-                    let mut content = Vec::with_capacity(size);
-                    for _ in 0..size {
-                        let Some(b) = read_byte(sys)? else {
-                            return Err(5);
+                    let mut remaining = size;
+                    let mut chunk = [0u8; 16384];
+                    while remaining > 0 {
+                        let want = remaining.min(chunk.len() as u64) as usize;
+                        let n = match read_chunk(sys, &mut chunk[..want]) {
+                            Ok(0) => {
+                                let _ = sys.close_fd(out_file_fd);
+                                return Err(5);
+                            }
+                            Ok(n) => n,
+                            Err(e) => {
+                                let _ = sys.close_fd(out_file_fd);
+                                return Err(e);
+                            }
                         };
-                        content.push(b);
+                        if let Err(e) = sys.write_fd(out_file_fd, &chunk[..n]) {
+                            let _ = sys.close_fd(out_file_fd);
+                            return Err(e);
+                        }
+                        remaining -= n as u64;
                     }
                     let _ = read_byte(sys)?; // trailing NUL
-                    write_file_all(sys, &dest_path, &content)?;
+                    let final_mode = if preserve { safe_mode } else { safe_mode & 0o0666 };
+                    let _ = sys.fchmod_fd(out_file_fd, final_mode);
                     if preserve {
-                        let _ = sys.chmod_path(&dest_path, mode);
                         if let Some((at, mt)) = pending_mtime.take() {
                             let _ = sys.utimensat_path(
+                                Some(out_file_fd),
                                 None,
-                                Some(&dest_path),
                                 Some([(at, 0), (mt, 0)]),
                                 false,
                             );
                         }
                     }
+                    sys.close_fd(out_file_fd)?;
                     send_ack(sys)?;
                 }
             }
@@ -10994,7 +11312,7 @@ mod tests {
             let mut srv_sys = LoopbackSys::new(srv_shared);
             run_tftpd(
                 b"tftpd",
-                &[b"-l", b"-p", port_srv.as_bytes(), b"/srv/tftp"],
+                &[b"-l", b"-c", b"-p", port_srv.as_bytes(), b"/srv/tftp"],
                 &mut srv_sys,
             )
         });

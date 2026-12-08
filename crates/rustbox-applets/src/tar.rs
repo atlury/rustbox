@@ -189,6 +189,7 @@ pub(crate) struct TarOpts {
     no_overwrite_dir: bool,
     keep_directory_symlink: bool,
     same_permissions: Option<bool>,
+    same_owner: Option<bool>,
     touch_mtime: bool,
     pub(crate) absolute_names: bool,
     pub(crate) dereference: bool,
@@ -5401,18 +5402,117 @@ fn entry_matches_operands(entry_name: &[u8], operands: &[OperandItem]) -> Option
     None
 }
 
+fn tar_has_dotdot(path: &[u8]) -> bool {
+    path.contains(&0) || path.split(|&b| b == b'/').any(|seg| seg == b"..")
+}
+
+fn open_tar_parent_nofollow(
+    sys: &mut dyn Sys,
+    dest_root: &[u8],
+    rel_path: &[u8],
+    umask: u32,
+    keep_dir_symlink: bool,
+    create_missing: bool,
+    absolute_names: bool,
+) -> Result<(i32, Vec<u8>), i32> {
+    let is_abs = absolute_names && rel_path.starts_with(b"/");
+    let (anchor, sub) = if is_abs {
+        (b"/".as_slice(), &rel_path[1..])
+    } else {
+        (dest_root, rel_path)
+    };
+    let comps: Vec<&[u8]> = sub
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() {
+        return Err(22);
+    }
+    if !absolute_names && comps.contains(&b"..".as_slice()) {
+        return Err(1);
+    }
+    let mut cur_dfd = sys.open_dir_at(rustbox_sys::AT_FDCWD, anchor, false)?;
+    for &part in &comps[..comps.len() - 1] {
+        let next = match sys.open_dir_at(cur_dfd, part, !keep_dir_symlink) {
+            Ok(fd) => fd,
+            Err(2) if create_missing => {
+                match sys.mkdir_at(cur_dfd, part, 0o777 & !umask) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        let _ = sys.close_fd(cur_dfd);
+                        return Err(e);
+                    }
+                }
+                match sys.open_dir_at(cur_dfd, part, !keep_dir_symlink) {
+                    Ok(fd) => fd,
+                    Err(e) => {
+                        let _ = sys.close_fd(cur_dfd);
+                        return Err(e);
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = sys.close_fd(cur_dfd);
+                return Err(e);
+            }
+        };
+        let _ = sys.close_fd(cur_dfd);
+        cur_dfd = next;
+    }
+    Ok((cur_dfd, comps[comps.len() - 1].to_vec()))
+}
+
+fn lookup_name_id_table(table: &[u8], name: &[u8]) -> Option<u32> {
+    if name.is_empty() {
+        return None;
+    }
+    for line in table.split(|&b| b == b'\n') {
+        let mut fields = line.split(|&b| b == b':');
+        if fields.next() == Some(name) {
+            let _pw = fields.next()?;
+            return core::str::from_utf8(fields.next()?).ok()?.parse::<u32>().ok();
+        }
+    }
+    None
+}
+
+fn resolve_tar_extract_owner(
+    e: &StreamedEntry,
+    opts: &TarOpts,
+    passwd_data: &[u8],
+    group_data: &[u8],
+) -> (Option<u32>, Option<u32>) {
+    let uid = if !opts.numeric_owner && !e.uname.is_empty() {
+        lookup_name_id_table(passwd_data, &e.uname).or(Some(e.uid as u32))
+    } else {
+        Some(e.uid as u32)
+    }
+    .filter(|&u| u != u32::MAX);
+    let gid = if !opts.numeric_owner && !e.gname.is_empty() {
+        lookup_name_id_table(group_data, &e.gname).or(Some(e.gid as u32))
+    } else {
+        Some(e.gid as u32)
+    }
+    .filter(|&g| g != u32::MAX);
+    (uid, gid)
+}
+
 fn make_parent_dirs(
     sys: &mut dyn Sys,
     prog: &[u8],
     dest_root: &[u8],
     rel_path: &[u8],
     umask: u32,
+    keep_dir_symlink: bool,
     failed_dirs: &mut BTreeSet<Vec<u8>>,
 ) -> Result<(), i32> {
     let mut cur_rel = Vec::new();
     for (idx, part) in rel_path.split(|&b| b == b'/').enumerate() {
         if part.is_empty() || part == b"." {
             continue;
+        }
+        if part == b".." {
+            return Err(1);
         }
         if idx > 0 && !cur_rel.is_empty() {
             cur_rel.push(b'/');
@@ -5426,7 +5526,13 @@ fn make_parent_dirs(
         } else {
             join_path(dest_root, &cur_rel)
         };
-        if let Ok(st) = sys.stat(&cur_fs, true) {
+        if !keep_dir_symlink && sys.lstat_kind(&cur_fs) == Ok(FileKind::Symlink) {
+            if failed_dirs.insert(cur_rel.clone()) {
+                emit_stderr(sys, &format_prog_errno(prog, &cur_rel, b"Cannot mkdir", 40));
+            }
+            return Err(40);
+        }
+        if let Ok(st) = sys.stat(&cur_fs, keep_dir_symlink) {
             if (st.mode & 0o170000) == 0o040000 {
                 continue;
             }
@@ -5996,11 +6102,37 @@ fn apply_delayed_extract_dirs(
         return;
     }
     for (dpath, mode, mtime, apply_mode, apply_time) in deferred_dirs.into_iter().rev() {
-        if apply_mode {
-            let _ = sys.chmod_path(&dpath, mode);
-        }
-        if apply_time && !opts.touch_mtime {
-            let _ = sys.utimensat_path(None, Some(&dpath), Some([(mtime, 0), (mtime, 0)]), false);
+        match sys.open_dir_at(rustbox_sys::AT_FDCWD, &dpath, true) {
+            Ok(dfd) => {
+                if apply_mode {
+                    let _ = sys.fchmod_fd(dfd, mode);
+                }
+                if apply_time && !opts.touch_mtime {
+                    let _ = sys.utimensat_path(
+                        Some(dfd),
+                        None,
+                        Some([(mtime, 0), (mtime, 0)]),
+                        false,
+                    );
+                }
+                let _ = sys.close_fd(dfd);
+            }
+            Err(38) => {
+                if sys.lstat_kind(&dpath) == Ok(FileKind::Dir) {
+                    if apply_mode {
+                        let _ = sys.chmod_path(&dpath, mode);
+                    }
+                    if apply_time && !opts.touch_mtime {
+                        let _ = sys.utimensat_path(
+                            None,
+                            Some(&dpath),
+                            Some([(mtime, 0), (mtime, 0)]),
+                            true,
+                        );
+                    }
+                }
+            }
+            Err(_) => {}
         }
     }
 }
@@ -6041,6 +6173,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         no_overwrite_dir: false,
         keep_directory_symlink: false,
         same_permissions: None,
+        same_owner: None,
         touch_mtime: false,
         absolute_names: false,
         dereference: false,
@@ -6385,7 +6518,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 OptKind::SamePerms => opts.same_permissions = Some(true),
                 OptKind::NoSamePerms => opts.same_permissions = Some(false),
                 OptKind::Preserve => opts.same_permissions = Some(true),
-                OptKind::SameOwner | OptKind::NoSameOwner | OptKind::SameOrder => {}
+                OptKind::SameOwner => opts.same_owner = Some(true),
+                OptKind::NoSameOwner => opts.same_owner = Some(false),
+                OptKind::SameOrder => {}
                 OptKind::Touch => opts.touch_mtime = true,
                 OptKind::ClampMtime => opts.clamp_mtime = true,
                 OptKind::Utc | OptKind::IgnoreZeros => {}
@@ -8529,7 +8664,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
 
             // Extract
-            let same_perm = opts.same_permissions.unwrap_or(sys.geteuid() == 0);
+            let is_root = sys.geteuid() == 0;
+            let same_perm = opts.same_permissions.unwrap_or(is_root);
+            let same_owner = opts.same_owner.unwrap_or(is_root);
             let umask = sys.get_umask();
             let mut extract_rc = 0i32;
             let mut deferred_dirs: Vec<(Vec<u8>, u32, i64, bool, bool)> = Vec::new();
@@ -8614,15 +8751,40 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                     continue;
                 }
+                if !opts.absolute_names && !opts.to_stdout && tar_has_dotdot(&xname) {
+                    let msg = format!(
+                        "{}: {}: Member name contains '..'\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(&e.name)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    extract_rc = 2;
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
+                    continue;
+                }
                 if let Some(ref otp) = one_top_prefix {
                     if !otp.is_empty() && otp != b"." {
-                        let clean_x = xname.strip_prefix(b"./").unwrap_or(&xname);
+                        let stripped_abs = if !opts.absolute_names {
+                            let mut idx = 0usize;
+                            while idx < xname.len() && xname[idx] == b'/' {
+                                idx += 1;
+                            }
+                            &xname[idx..]
+                        } else {
+                            xname.as_slice()
+                        };
+                        let clean_x = stripped_abs.strip_prefix(b"./").unwrap_or(stripped_abs);
                         if clean_x == b"." || clean_x.is_empty() {
                             xname = otp.clone();
                         } else {
                             let first_comp = clean_x.split(|&b| b == b'/').next().unwrap_or(b"");
                             if first_comp != otp.as_slice() {
                                 xname = join_path(otp, clean_x);
+                            } else {
+                                xname = clean_x.to_vec();
                             }
                         }
                     }
@@ -8737,15 +8899,55 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     continue;
                 }
 
+                let rel_no_slash = clean_rel.strip_suffix(b"/").unwrap_or(clean_rel);
                 let target = if opts.absolute_names && norm.starts_with(b"/") {
                     norm.clone()
+                } else if dest_root == b"." {
+                    rel_no_slash.to_vec()
                 } else {
-                    join_path(dest_root, clean_rel.strip_suffix(b"/").unwrap_or(clean_rel))
+                    join_path(dest_root, rel_no_slash)
                 };
-                let rel_no_slash = clean_rel.strip_suffix(b"/").unwrap_or(clean_rel);
 
+                let rel_for_open = if opts.absolute_names && norm.starts_with(b"/") {
+                    norm.as_slice()
+                } else {
+                    rel_no_slash
+                };
                 if e.typeflag == b'5' || e.typeflag == b'D' {
-                    let lkind = sys.lstat_kind(&target);
+                    let parent_res = open_tar_parent_nofollow(
+                        sys,
+                        dest_root,
+                        rel_for_open,
+                        umask,
+                        opts.keep_directory_symlink,
+                        true,
+                        opts.absolute_names,
+                    );
+                    let use_at = match &parent_res {
+                        Ok(_) => true,
+                        Err(38) => false,
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot mkdir", *errno),
+                            );
+                            extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
+                    };
+                    let lkind = if let Ok((pfd, ref leaf)) = parent_res {
+                        match sys.fstat_at(pfd, leaf, false) {
+                            Ok(st) => match st.mode & 0o170000 {
+                                0o040000 => Ok(FileKind::Dir),
+                                0o120000 => Ok(FileKind::Symlink),
+                                _ => Ok(FileKind::Other),
+                            },
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        sys.lstat_kind(&target)
+                    };
                     let mut is_kept_symlink = false;
                     let mut existed = match lkind {
                         Ok(FileKind::Dir) => true,
@@ -8756,45 +8958,87 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 is_kept_symlink = true;
                                 true
                             } else {
-                                let _ = sys.unlink(&target);
+                                if let Ok((pfd, ref leaf)) = parent_res {
+                                    let _ = sys.unlink_at(pfd, leaf, false);
+                                } else {
+                                    let _ = sys.unlink(&target);
+                                }
                                 false
                             }
                         }
                         Ok(FileKind::Other) => {
-                            let _ = sys.unlink(&target);
+                            if let Ok((pfd, ref leaf)) = parent_res {
+                                let _ = sys.unlink_at(pfd, leaf, false);
+                            } else {
+                                let _ = sys.unlink(&target);
+                            }
                             false
                         }
                         Err(_) => false,
                     };
                     if !existed {
-                        if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
-                            if make_parent_dirs(
-                                sys,
-                                prog,
-                                dest_root,
-                                &rel_no_slash[..sl],
-                                umask,
-                                &mut failed_dirs,
-                            )
-                            .is_err()
-                            {
-                                extract_rc = 2;
-                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
-                                continue;
+                        if !use_at {
+                            if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                                if make_parent_dirs(
+                                    sys,
+                                    prog,
+                                    dest_root,
+                                    &rel_no_slash[..sl],
+                                    umask,
+                                    opts.keep_directory_symlink,
+                                    &mut failed_dirs,
+                                )
+                                .is_err()
+                                {
+                                    extract_rc = 2;
+                                    let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                    continue;
+                                }
                             }
                         }
-                        let desired = if same_perm {
+                        let raw_desired = if same_perm {
                             e.mode & 0o7777
                         } else {
                             (e.mode & 0o777) & !umask
                         };
-                        if let Err(errno) = sys.mkdir(&target, desired | 0o700) {
+                        let mk_res = if let Ok((pfd, ref leaf)) = parent_res {
+                            sys.mkdir_at(pfd, leaf, (raw_desired & 0o0777) | 0o700)
+                        } else {
+                            sys.mkdir(&target, (raw_desired & 0o0777) | 0o700)
+                        };
+                        if let Err(errno) = mk_res {
                             emit_stderr(
                                 sys,
                                 &format_prog_errno(prog, rel_no_slash, b"Cannot mkdir", errno),
                             );
                             extract_rc = 2;
                         } else {
+                            let mut chown_ok = true;
+                            if same_owner {
+                                let (tu, tg) =
+                                    resolve_tar_extract_owner(&e, &opts, &passwd_data, &group_data);
+                                if let Ok((pfd, ref leaf)) = parent_res {
+                                    if let Ok(dfd) = sys.open_dir_at(pfd, leaf, true) {
+                                        if let Err(err) = sys.fchown_fd(dfd, tu, tg) {
+                                            if err != 38 {
+                                                chown_ok = false;
+                                            }
+                                        }
+                                        let _ = sys.close_fd(dfd);
+                                    } else {
+                                        chown_ok = false;
+                                    }
+                                } else if let Err(err) = sys.chown_path(&target, tu, tg, false) {
+                                    if err != 38 {
+                                        chown_ok = false;
+                                    }
+                                }
+                            }
+                            let desired = if is_root && (!same_owner || !chown_ok) {
+                                raw_desired & 0o0777
+                            } else {
+                                raw_desired
+                            };
                             restore_xattrs_entry(sys, &opts, &target, b'5', &e, false);
                             restore_acls_entry(
                                 sys,
@@ -8818,6 +9062,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         existed = true;
                     } else if !is_kept_symlink {
                         if opts.skip_old_files {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             if opts.verbose > 0 {
                                 let msg = format!(
                                     "{}: {}: skipping existing file\n",
@@ -8844,6 +9091,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 )
                                 .is_err()
                                 {
+                                    if let Ok((pfd, _)) = parent_res {
+                                        let _ = sys.close_fd(pfd);
+                                    }
                                     let _ = src.close(sys);
                                     return 2;
                                 }
@@ -8862,10 +9112,15 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                     true,
                                 ));
                             } else {
-                                let desired = if same_perm {
+                                let raw_desired = if same_perm {
                                     e.mode & 0o7777
                                 } else {
                                     (e.mode & 0o777) & !umask
+                                };
+                                let desired = if is_root && !same_owner {
+                                    raw_desired & 0o0777
+                                } else {
+                                    raw_desired
                                 };
                                 if (cur_st.mode & 0o700) != 0o700 {
                                     let _ = sys.chmod_path(&target, (cur_st.mode & 0o7777) | 0o700);
@@ -8892,30 +9147,66 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             }
                         }
                     }
+                    if let Ok((pfd, _)) = parent_res {
+                        let _ = sys.close_fd(pfd);
+                    }
                     let _ = existed;
                     if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
                         let _ = src.close(sys);
                         return 2;
                     }
                 } else if e.typeflag == b'2' {
-                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
-                        if make_parent_dirs(
-                            sys,
-                            prog,
-                            dest_root,
-                            &rel_no_slash[..sl],
-                            umask,
-                            &mut failed_dirs,
-                        )
-                        .is_err()
-                        {
+                    let parent_res = open_tar_parent_nofollow(
+                        sys,
+                        dest_root,
+                        rel_for_open,
+                        umask,
+                        opts.keep_directory_symlink,
+                        true,
+                        opts.absolute_names,
+                    );
+                    let use_at = match &parent_res {
+                        Ok(_) => true,
+                        Err(38) => false,
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot create symlink", *errno),
+                            );
                             extract_rc = 2;
                             let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
+                    };
+                    if !use_at {
+                        if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                            if make_parent_dirs(
+                                sys,
+                                prog,
+                                dest_root,
+                                &rel_no_slash[..sl],
+                                umask,
+                                opts.keep_directory_symlink,
+                                &mut failed_dirs,
+                            )
+                            .is_err()
+                            {
+                                extract_rc = 2;
+                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                continue;
+                            }
+                        }
                     }
-                    if sys.lstat_kind(&target).is_ok() {
+                    let exists = if let Ok((pfd, ref leaf)) = parent_res {
+                        sys.fstat_at(pfd, leaf, false).is_ok()
+                    } else {
+                        sys.lstat_kind(&target).is_ok()
+                    };
+                    if exists {
                         if opts.skip_old_files {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             if opts.verbose > 0 {
                                 let msg = format!(
                                     "{}: {}: skipping existing file\n",
@@ -8928,6 +9219,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             continue;
                         }
                         if opts.keep_old_files {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             let msg = format!(
                                 "{}: {}: Cannot open: File exists\n",
                                 String::from_utf8_lossy(prog),
@@ -8938,41 +9232,57 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
-                        let _ = sys.unlink(&target);
+                        if let Ok((pfd, ref leaf)) = parent_res {
+                            let _ = sys.unlink_at(pfd, leaf, false);
+                        } else {
+                            let _ = sys.unlink(&target);
+                        }
                     }
-                    if let Err(errno) = sys.symlink(&e.linkname, &target) {
+                    let sym_res = if let Ok((pfd, ref leaf)) = parent_res {
+                        sys.symlink_at(&e.linkname, pfd, leaf)
+                    } else {
+                        sys.symlink(&e.linkname, &target)
+                    };
+                    if let Err(errno) = sym_res {
                         emit_stderr(
                             sys,
                             &format_prog_errno(prog, rel_no_slash, b"Cannot create symlink", errno),
                         );
                         extract_rc = 2;
                     } else {
+                        if same_owner {
+                            let (tu, tg) =
+                                resolve_tar_extract_owner(&e, &opts, &passwd_data, &group_data);
+                            if let Ok((pfd, ref leaf)) = parent_res {
+                                let _ = sys.fchown_at(pfd, leaf, tu, tg, false);
+                            } else {
+                                let _ = sys.chown_path(&target, tu, tg, false);
+                            }
+                        }
                         restore_xattrs_entry(sys, &opts, &target, b'2', &e, false);
+                    }
+                    if let Ok((pfd, _)) = parent_res {
+                        let _ = sys.close_fd(pfd);
                     }
                     if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
                         let _ = src.close(sys);
                         return 2;
                     }
                 } else if e.typeflag == b'1' {
-                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
-                        if make_parent_dirs(
-                            sys,
-                            prog,
-                            dest_root,
-                            &rel_no_slash[..sl],
-                            umask,
-                            &mut failed_dirs,
-                        )
-                        .is_err()
-                        {
-                            extract_rc = 2;
-                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
-                            continue;
-                        }
-                    }
                     let mut x_link = apply_transforms(&opts.transforms, &e.linkname, TransformTarget::Hardlink);
                     if let Some(stripped) = strip_path_components(&x_link, opts.strip_components) {
                         x_link = stripped;
+                    }
+                    if !opts.absolute_names && (x_link.starts_with(b"/") || tar_has_dotdot(&x_link)) {
+                        let msg = format!(
+                            "{}: {}: Link target contains '..' or leading '/'\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(&e.name)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        extract_rc = 2;
+                        let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                        continue;
                     }
                     if let Some(ref otp) = one_top_prefix {
                         if !otp.is_empty() && otp != b"." {
@@ -8983,18 +9293,248 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             }
                         }
                     }
-                    let clean_link = x_link.strip_prefix(b"./").unwrap_or(&x_link);
-                    let src_target = join_path(dest_root, clean_link);
-                    let already_same_inode = match (sys.stat(&target, false), sys.stat(&src_target, false)) {
-                        (Ok(ts), Ok(ss)) => ts.dev == ss.dev && ts.ino == ss.ino,
-                        _ => false,
+                    let norm_link = normalize_member_name(&x_link, !opts.absolute_names);
+                    let clean_link = norm_link.strip_prefix(b"./").unwrap_or(&norm_link);
+                    let src_target = if opts.absolute_names && norm_link.starts_with(b"/") {
+                        norm_link.clone()
+                    } else {
+                        join_path(dest_root, clean_link)
                     };
-                    if already_same_inode {
-                        let _ = reader.skip_entry_payload(&e, &mut src, sys);
-                        continue;
+                    let src_rel_for_open = if opts.absolute_names && norm_link.starts_with(b"/") {
+                        norm_link.as_slice()
+                    } else {
+                        clean_link
+                    };
+                    let dst_parent_res = open_tar_parent_nofollow(
+                        sys,
+                        dest_root,
+                        rel_for_open,
+                        umask,
+                        opts.keep_directory_symlink,
+                        true,
+                        opts.absolute_names,
+                    );
+                    let use_at = match &dst_parent_res {
+                        Ok(_) => true,
+                        Err(38) => false,
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot hard link", *errno),
+                            );
+                            extract_rc = 2;
+                            let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                            continue;
+                        }
+                    };
+                    if !use_at {
+                        if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                            if make_parent_dirs(
+                                sys,
+                                prog,
+                                dest_root,
+                                &rel_no_slash[..sl],
+                                umask,
+                                opts.keep_directory_symlink,
+                                &mut failed_dirs,
+                            )
+                            .is_err()
+                            {
+                                extract_rc = 2;
+                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                continue;
+                            }
+                        }
                     }
-                    if sys.lstat_kind(&target).is_ok() {
+                    if let Ok((dpfd, ref dleaf)) = dst_parent_res {
+                        match open_tar_parent_nofollow(
+                            sys,
+                            dest_root,
+                            src_rel_for_open,
+                            umask,
+                            opts.keep_directory_symlink,
+                            false,
+                            opts.absolute_names,
+                        ) {
+                            Ok((spfd, sleaf)) => {
+                                let already_same = match (
+                                    sys.fstat_at(dpfd, dleaf, false),
+                                    sys.fstat_at(spfd, &sleaf, false),
+                                ) {
+                                    (Ok(ts), Ok(ss)) => ts.dev == ss.dev && ts.ino == ss.ino,
+                                    _ => false,
+                                };
+                                if !already_same {
+                                    let exists = sys.fstat_at(dpfd, dleaf, false).is_ok();
+                                    let mut skip = false;
+                                    if exists {
+                                        if opts.skip_old_files {
+                                            if opts.verbose > 0 {
+                                                let msg = format!(
+                                                    "{}: {}: skipping existing file\n",
+                                                    String::from_utf8_lossy(prog),
+                                                    String::from_utf8_lossy(rel_no_slash)
+                                                );
+                                                emit_stderr(sys, msg.as_bytes());
+                                            }
+                                            skip = true;
+                                        } else if opts.keep_old_files {
+                                            let msg = format!(
+                                                "{}: {}: Cannot open: File exists\n",
+                                                String::from_utf8_lossy(prog),
+                                                String::from_utf8_lossy(&e.name)
+                                            );
+                                            emit_stderr(sys, msg.as_bytes());
+                                            extract_rc = 2;
+                                            skip = true;
+                                        } else {
+                                            let _ = sys.unlink_at(dpfd, dleaf, false);
+                                        }
+                                    }
+                                    if !skip {
+                                        if let Err(errno) =
+                                            sys.link_at(spfd, &sleaf, dpfd, dleaf, false)
+                                        {
+                                            emit_stderr(
+                                                sys,
+                                                &format_prog_errno(
+                                                    prog,
+                                                    rel_no_slash,
+                                                    b"Cannot hard link",
+                                                    errno,
+                                                ),
+                                            );
+                                            extract_rc = 2;
+                                        }
+                                    }
+                                }
+                                let _ = sys.close_fd(spfd);
+                            }
+                            Err(errno) => {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(
+                                        prog,
+                                        rel_no_slash,
+                                        b"Cannot hard link",
+                                        errno,
+                                    ),
+                                );
+                                extract_rc = 2;
+                            }
+                        }
+                        let _ = sys.close_fd(dpfd);
+                    } else {
+                        let already_same_inode =
+                            match (sys.stat(&target, false), sys.stat(&src_target, false)) {
+                                (Ok(ts), Ok(ss)) => ts.dev == ss.dev && ts.ino == ss.ino,
+                                _ => false,
+                            };
+                        if !already_same_inode {
+                            if sys.lstat_kind(&target).is_ok() {
+                                if opts.skip_old_files {
+                                    if opts.verbose > 0 {
+                                        let msg = format!(
+                                            "{}: {}: skipping existing file\n",
+                                            String::from_utf8_lossy(prog),
+                                            String::from_utf8_lossy(rel_no_slash)
+                                        );
+                                        emit_stderr(sys, msg.as_bytes());
+                                    }
+                                    let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                    continue;
+                                }
+                                if opts.keep_old_files {
+                                    let msg = format!(
+                                        "{}: {}: Cannot open: File exists\n",
+                                        String::from_utf8_lossy(prog),
+                                        String::from_utf8_lossy(&e.name)
+                                    );
+                                    emit_stderr(sys, msg.as_bytes());
+                                    extract_rc = 2;
+                                    let _ = reader.skip_entry_payload(&e, &mut src, sys);
+                                    continue;
+                                }
+                                let _ = sys.unlink(&target);
+                            }
+                            let _ = sys.linkat_follow(&src_target, &target, false);
+                        }
+                    }
+                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                        let _ = src.close(sys);
+                        return 2;
+                    }
+                } else {
+                    let parent_res = open_tar_parent_nofollow(
+                        sys,
+                        dest_root,
+                        rel_for_open,
+                        umask,
+                        opts.keep_directory_symlink,
+                        true,
+                        opts.absolute_names,
+                    );
+                    let use_at = match &parent_res {
+                        Ok(_) => true,
+                        Err(38) => false,
+                        Err(errno) => {
+                            emit_stderr(
+                                sys,
+                                &format_prog_errno(prog, rel_no_slash, b"Cannot open", *errno),
+                            );
+                            extract_rc = 2;
+                            if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                let _ = src.close(sys);
+                                return 2;
+                            }
+                            continue;
+                        }
+                    };
+                    if !use_at {
+                        if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
+                            if make_parent_dirs(
+                                sys,
+                                prog,
+                                dest_root,
+                                &rel_no_slash[..sl],
+                                umask,
+                                opts.keep_directory_symlink,
+                                &mut failed_dirs,
+                            )
+                            .is_err()
+                            {
+                                extract_rc = 2;
+                                if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
+                                    let _ = src.close(sys);
+                                    return 2;
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    let exists_lstat = if let Ok((pfd, ref leaf)) = parent_res {
+                        match sys.fstat_at(pfd, leaf, false) {
+                            Ok(st) => match st.mode & 0o170000 {
+                                0o040000 => Ok(FileKind::Dir),
+                                0o120000 => Ok(FileKind::Symlink),
+                                _ => Ok(FileKind::Other),
+                            },
+                            Err(e) => Err(e),
+                        }
+                    } else {
+                        sys.lstat_kind(&target)
+                    };
+                    let exists_follow = if opts.keep_directory_symlink {
+                        sys.stat(&target, true).is_ok()
+                    } else {
+                        exists_lstat.is_ok()
+                    };
+                    let mut keep_sym = false;
+                    if exists_lstat.is_ok() || exists_follow {
                         if opts.skip_old_files {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             if opts.verbose > 0 {
                                 let msg = format!(
                                     "{}: {}: skipping existing file\n",
@@ -9007,6 +9547,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             continue;
                         }
                         if opts.keep_old_files {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             let msg = format!(
                                 "{}: {}: Cannot open: File exists\n",
                                 String::from_utf8_lossy(prog),
@@ -9017,99 +9560,55 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             let _ = reader.skip_entry_payload(&e, &mut src, sys);
                             continue;
                         }
-                        let _ = sys.unlink(&target);
-                    }
-                    let _ = sys.linkat_follow(&src_target, &target, false);
-                    if reader.skip_entry_payload(&e, &mut src, sys).is_err() {
-                        let _ = src.close(sys);
-                        return 2;
-                    }
-                } else {
-                    let mut parents_ok = true;
-                    if let Some(sl) = rel_no_slash.iter().rposition(|&b| b == b'/') {
-                        if make_parent_dirs(
-                            sys,
-                            prog,
-                            dest_root,
-                            &rel_no_slash[..sl],
-                            umask,
-                            &mut failed_dirs,
-                        )
-                        .is_err()
-                        {
-                            parents_ok = false;
-                            extract_rc = 2;
-                        }
-                    }
-                    if parents_ok {
-                        let exists_lstat = sys.lstat_kind(&target);
-                        let exists_follow = if opts.keep_directory_symlink {
-                            sys.stat(&target, true).is_ok()
-                        } else {
-                            exists_lstat.is_ok()
-                        };
-                        if exists_lstat.is_ok() || exists_follow {
-                            if opts.skip_old_files {
-                                if opts.verbose > 0 {
-                                    let msg = format!(
-                                        "{}: {}: skipping existing file\n",
-                                        String::from_utf8_lossy(prog),
-                                        String::from_utf8_lossy(rel_no_slash)
-                                    );
-                                    emit_stderr(sys, msg.as_bytes());
-                                }
-                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
-                                continue;
-                            }
-                            if opts.keep_old_files {
-                                let msg = format!(
-                                    "{}: {}: Cannot open: File exists\n",
-                                    String::from_utf8_lossy(prog),
-                                    String::from_utf8_lossy(&e.name)
-                                );
-                                emit_stderr(sys, msg.as_bytes());
-                                extract_rc = 2;
-                                let _ = reader.skip_entry_payload(&e, &mut src, sys);
-                                continue;
-                            }
-                            if opts.backup {
-                                let mut bak = target.clone();
-                                bak.extend_from_slice(&opts.backup_suffix);
-                                if sys.rename_noreplace(&target, &bak, false).is_ok()
-                                    && opts.verbose > 0
-                                {
-                                    let mut bak_rel = rel_no_slash.to_vec();
-                                    bak_rel.extend_from_slice(&opts.backup_suffix);
-                                    let line = format!(
-                                        "Renaming '{}' to '{}'\n",
-                                        String::from_utf8_lossy(rel_no_slash),
-                                        String::from_utf8_lossy(&bak_rel)
-                                    );
-                                    let _ = tar_write_stdout(sys, prog, line.as_bytes());
-                                }
+                        if opts.backup {
+                            let mut bak = target.clone();
+                            bak.extend_from_slice(&opts.backup_suffix);
+                            let renamed = if let Ok((pfd, ref leaf)) = parent_res {
+                                let mut bak_leaf = leaf.clone();
+                                bak_leaf.extend_from_slice(&opts.backup_suffix);
+                                sys.rename_at(pfd, leaf, pfd, &bak_leaf).is_ok()
                             } else {
-                                let keep_sym = opts.overwrite
-                                    && opts.dereference
-                                    && matches!(exists_lstat, Ok(FileKind::Symlink));
-                                if !keep_sym {
+                                sys.rename_noreplace(&target, &bak, false).is_ok()
+                            };
+                            if renamed && opts.verbose > 0 {
+                                let mut bak_rel = rel_no_slash.to_vec();
+                                bak_rel.extend_from_slice(&opts.backup_suffix);
+                                let line = format!(
+                                    "Renaming '{}' to '{}'\n",
+                                    String::from_utf8_lossy(rel_no_slash),
+                                    String::from_utf8_lossy(&bak_rel)
+                                );
+                                let _ = tar_write_stdout(sys, prog, line.as_bytes());
+                            }
+                        } else {
+                            keep_sym = opts.overwrite
+                                && opts.dereference
+                                && matches!(exists_lstat, Ok(FileKind::Symlink));
+                            if !keep_sym {
+                                if let Ok((pfd, ref leaf)) = parent_res {
+                                    let _ = sys.unlink_at(pfd, leaf, false);
+                                } else {
                                     let _ = sys.unlink(&target);
                                 }
                             }
                         }
                     }
-                    let desired_mode = if same_perm {
+                    let raw_desired_mode = if same_perm {
                         e.mode & 0o7777
                     } else {
                         (e.mode & 0o777) & !umask
                     };
-                    let open_mode = if (opts.xattrs || opts.acls || opts.selinux)
-                        && (desired_mode & 0o200) == 0
-                    {
-                        desired_mode | 0o200
+                    let init_mode = 0o600u32;
+                    let open_res = if let Ok((pfd, ref leaf)) = parent_res {
+                        if keep_sym {
+                            sys.open_create_mode(&target, init_mode, true, false)
+                        } else {
+                            sys.open_create_at_nofollow(pfd, leaf, init_mode, true, true)
+                        }
                     } else {
-                        desired_mode
+                        sys.open_create_mode(&target, init_mode, true, false)
                     };
-                    match sys.open_create_mode(&target, open_mode, true, false) {
+                    match open_res {
                         Ok(fd) => {
                             src.mv_begin_read(
                                 &e.name,
@@ -9119,13 +9618,52 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             if let Err(c) = stream_extract_to_fd(&e, &mut src, sys, fd) {
                                 src.mv_end();
                                 let _ = sys.close_fd(fd);
+                                if let Ok((pfd, _)) = parent_res {
+                                    let _ = sys.close_fd(pfd);
+                                }
                                 let _ = src.close(sys);
                                 return c;
                             }
-                            if same_perm || open_mode != desired_mode {
-                                let _ = sys.fchmod_fd(fd, desired_mode);
+                            let mut chown_ok = true;
+                            if same_owner {
+                                let (tu, tg) =
+                                    resolve_tar_extract_owner(&e, &opts, &passwd_data, &group_data);
+                                if tu.is_some() || tg.is_some() {
+                                    if let Err(err) = sys.fchown_fd(fd, tu, tg) {
+                                        if err != 38 {
+                                            chown_ok = false;
+                                        }
+                                    }
+                                }
                             }
-                            let _ = sys.close_fd(fd);
+                            let desired_mode = if is_root && (!same_owner || !chown_ok) {
+                                raw_desired_mode & 0o0777
+                            } else {
+                                raw_desired_mode
+                            };
+                            let open_mode = if (opts.xattrs || opts.acls || opts.selinux)
+                                && (desired_mode & 0o200) == 0
+                            {
+                                desired_mode | 0o200
+                            } else {
+                                desired_mode
+                            };
+                            let _ = sys.fchmod_fd(fd, open_mode);
+                            if !opts.touch_mtime && open_mode == desired_mode {
+                                let _ = sys.utimensat_path(
+                                    Some(fd),
+                                    None,
+                                    Some([(e.mtime, 0), (e.mtime, 0)]),
+                                    false,
+                                );
+                            }
+                            if let Err(errno) = sys.close_fd(fd) {
+                                emit_stderr(
+                                    sys,
+                                    &format_prog_errno(prog, rel_no_slash, b"Cannot close", errno),
+                                );
+                                extract_rc = 2;
+                            }
                             restore_xattrs_entry(sys, &opts, &target, e.typeflag, &e, false);
                             restore_acls_entry(
                                 sys,
@@ -9138,16 +9676,50 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                                 &group_data,
                             );
                             if open_mode != desired_mode && (!opts.acls || e.acl_access.is_none()) {
-                                let _ = sys.chmod_path(&target, desired_mode);
+                                if let Ok((pfd, ref leaf)) = parent_res {
+                                    if let Ok(rfd) = sys.open_at_nofollow(pfd, leaf, false) {
+                                        let _ = sys.fchmod_fd(rfd, desired_mode);
+                                        if !opts.touch_mtime {
+                                            let _ = sys.utimensat_path(
+                                                Some(rfd),
+                                                None,
+                                                Some([(e.mtime, 0), (e.mtime, 0)]),
+                                                false,
+                                            );
+                                        }
+                                        let _ = sys.close_fd(rfd);
+                                    }
+                                } else {
+                                    let _ = sys.chmod_path(&target, desired_mode);
+                                }
+                            } else if !opts.touch_mtime {
+                                if let Ok((pfd, ref leaf)) = parent_res {
+                                    if sys.utimensat_at(
+                                        pfd,
+                                        leaf,
+                                        Some([(e.mtime, 0), (e.mtime, 0)]),
+                                        true,
+                                    ) == Err(38)
+                                    {
+                                        let _ = sys.utimensat_path(
+                                            None,
+                                            Some(&target),
+                                            Some([(e.mtime, 0), (e.mtime, 0)]),
+                                            true,
+                                        );
+                                    }
+                                } else {
+                                    let _ = sys.utimensat_path(
+                                        None,
+                                        Some(&target),
+                                        Some([(e.mtime, 0), (e.mtime, 0)]),
+                                        true,
+                                    );
+                                }
                             }
                             restore_xattrs_entry(sys, &opts, &target, e.typeflag, &e, true);
-                            if !opts.touch_mtime {
-                                let _ = sys.utimensat_path(
-                                    None,
-                                    Some(&target),
-                                    Some([(e.mtime, 0), (e.mtime, 0)]),
-                                    false,
-                                );
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
                             }
                             let rem_pad =
                                 ustar_pad_blocks_u64(e.stored_size).saturating_sub(e.stored_size);
@@ -9161,6 +9733,9 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             src.mv_end();
                         }
                         Err(errno) => {
+                            if let Ok((pfd, _)) = parent_res {
+                                let _ = sys.close_fd(pfd);
+                            }
                             emit_stderr(
                                 sys,
                                 &format_prog_errno(prog, rel_no_slash, b"Cannot open", errno),

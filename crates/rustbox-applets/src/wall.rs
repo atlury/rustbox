@@ -331,20 +331,51 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let is_root = sys.geteuid() == 0;
+    let dev_dfd = sys.open_dir_at(rustbox_sys::AT_FDCWD, b"/dev", false).ok();
     for line in ttys {
+        if line.is_empty()
+            || line.starts_with(b"/")
+            || line.contains(&0)
+            || line.split(|&b| b == b'/').any(|seg| seg.is_empty() || seg == b"." || seg == b"..")
+        {
+            continue;
+        }
         let mut dev = b"/dev/".to_vec();
         dev.extend_from_slice(&line);
-        match sys.open_tty_wr_nonblock(&dev) {
+        let open_res = if let Some(dfd) = dev_dfd {
+            match sys.open_tty_at(dfd, &line, true, true) {
+                Err(38) => sys.open_tty_wr_nonblock(&dev),
+                other => other,
+            }
+        } else {
+            sys.open_tty_wr_nonblock(&dev)
+        };
+        match open_res {
             Ok(fd) => {
-                let _ = sys.write_fd(fd, &mbuf);
+                let allow_write = match sys.fstat_fd(fd) {
+                    Ok(st) => {
+                        let is_chr = (st.mode & 0o170000) == 0o020000;
+                        let group_wr = is_root || (st.mode & 0o020) != 0;
+                        is_chr && sys.is_tty(fd) && group_wr
+                    }
+                    Err(38) => true,
+                    Err(_) => false,
+                };
+                if allow_write {
+                    let _ = sys.write_fd(fd, &mbuf);
+                }
                 let _ = sys.close_fd(fd);
             }
-            Err(16 | 13 | 2) => {}
+            Err(16 | 13 | 2 | 40) => {}
             Err(errno) => {
                 let msg = format!("{}", core::str::from_utf8(&dev).unwrap_or("/dev/tty"));
                 emit_stderr(sys, &format_ul_warn(program_name, msg.as_bytes(), errno));
             }
         }
+    }
+    if let Some(dfd) = dev_dfd {
+        let _ = sys.close_fd(dfd);
     }
 
     0

@@ -142,7 +142,22 @@ fn write_all_file_mode(
     mode: u32,
     excl: bool,
 ) -> Result<(), i32> {
-    let fd = sys.open_create_mode(path, mode & 0o7777, true, excl)?;
+    let fd = match sys.open_create_at_nofollow(
+        rustbox_sys::AT_FDCWD,
+        path,
+        mode & 0o0777,
+        true,
+        excl,
+    ) {
+        Ok(fd) => fd,
+        Err(38) => {
+            if sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Symlink) {
+                return Err(40);
+            }
+            sys.open_create_mode(path, mode & 0o0777, true, excl)?
+        }
+        Err(e) => return Err(e),
+    };
     let mut offset = 0usize;
     while offset < data.len() {
         let end = offset.saturating_add(65536).min(data.len());
@@ -1435,6 +1450,15 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut out = Vec::new();
             for (m, display_name) in to_extract {
                 let mut target_name = m.name.clone();
+                if target_name.is_empty()
+                    || target_name == b"."
+                    || target_name == b".."
+                    || target_name.iter().any(|&b| b == b'/' || b == 0)
+                {
+                    emit_diag(sys, program_name, None, b"invalid archive member name");
+                    exit_code = 1;
+                    continue;
+                }
                 if target_name.len() > max_name {
                     if opts.truncate_names {
                         target_name.truncate(max_name);

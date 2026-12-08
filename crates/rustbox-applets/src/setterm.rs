@@ -114,6 +114,14 @@ fn parse_febg_color(program_name: &[u8], arg: &[u8]) -> Result<i32, Vec<u8>> {
 }
 
 fn load_terminfo(sys: &dyn Sys, term: &[u8]) -> Option<TerminfoCaps> {
+    if term.is_empty()
+        || term == b"."
+        || term == b".."
+        || term.starts_with(b".")
+        || term.iter().any(|&b| b == b'/' || b == 0)
+    {
+        return None;
+    }
     let first = *term.first()?;
     let mut dirs: Vec<Vec<u8>> = Vec::new();
     if let Some(ti) = sys.env_var(b"TERMINFO") {
@@ -650,10 +658,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if b >= 0 {
                 out.extend_from_slice(format!("\x1b[9;{b}]").as_bytes());
             } else if b == -1 {
-                let mut arg = [10u8];
+                let mut arg = [10u8, 0u8];
                 let _ = sys.tioclinux_ioctl(0, &mut arg);
             } else {
-                let mut arg = [11u8];
+                let mut arg = [11u8, 0u8];
                 let _ = sys.tioclinux_ioctl(0, &mut arg);
             }
         }
@@ -661,7 +669,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(ps) = opt_powersave {
         if vcterm {
             if ps == 0 {
-                let mut arg = [10u8];
+                let mut arg = [10u8, 0u8];
                 let _ = sys.tioclinux_ioctl(0, &mut arg);
             }
             out.extend_from_slice(format!("\x1b[14;{ps}]").as_bytes());

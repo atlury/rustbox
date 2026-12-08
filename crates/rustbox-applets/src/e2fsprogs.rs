@@ -4,6 +4,7 @@
 #[path = "ext2fs.rs"]
 mod ext2fs;
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 #[cfg(test)]
 use alloc::string::String;
@@ -8999,47 +9000,207 @@ fn tokenize_debugfs_line(line: &[u8]) -> Vec<Vec<u8>> {
     tokens
 }
 
-fn debugfs_dump_file(fs: &mut Ext2Fs<'_>, ino: u32, out_path: &[u8], mode: u32) -> Result<(), i32> {
-    let data = fs.read_file_data(ino)?;
-    write_file_bytes(fs.sys, out_path, mode, &data)?;
-    let _ = fs.sys.chmod_path(out_path, mode);
-    Ok(())
+fn debugfs_valid_single_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.iter().any(|&b| b == b'/' || b == 0)
 }
 
-fn debugfs_rdump_entry(fs: &mut Ext2Fs<'_>, ino: u32, dest: &[u8]) -> Result<(), i32> {
+fn debugfs_encode_linux_rdev(maj: u32, min: u32) -> u64 {
+    ((min as u64) & 0xff)
+        | (((maj as u64) & 0xfff) << 8)
+        | (((min as u64) & !0xff) << 12)
+        | (((maj as u64) & !0xfff) << 32)
+}
+
+fn debugfs_dump_file(
+    fs: &mut Ext2Fs<'_>,
+    ino: u32,
+    parent_dfd: Option<i32>,
+    leaf: &[u8],
+    out_path: &[u8],
+    mode: u32,
+    preserve: bool,
+) -> Result<(), i32> {
+    let data = fs.read_file_data(ino)?;
+    let final_mode = if preserve { mode & 0o7777 } else { mode & 0o0777 };
+    let fd = if let Some(dfd) = parent_dfd {
+        fs.sys.open_create_at_nofollow(dfd, leaf, 0o600, true, true)?
+    } else {
+        match fs.sys.open_create_at_nofollow(rustbox_sys::AT_FDCWD, out_path, 0o600, true, false) {
+            Ok(fd) => fd,
+            Err(38) => {
+                if fs.sys.lstat_kind(out_path) == Ok(rustbox_sys::FileKind::Symlink) {
+                    return Err(40);
+                }
+                fs.sys.open_create_mode(out_path, 0o600, true, false)?
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let mut off = 0usize;
+    while off < data.len() {
+        let end = (off + 65536).min(data.len());
+        if let Err(e) = fs.sys.write_fd(fd, &data[off..end]) {
+            let _ = fs.sys.close_fd(fd);
+            return Err(e);
+        }
+        off = end;
+    }
+    if let Err(e) = fs.sys.fchmod_fd(fd, final_mode) {
+        if e != 38 {
+            let _ = fs.sys.close_fd(fd);
+            return Err(e);
+        }
+    }
+    fs.sys.close_fd(fd)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn debugfs_rdump_entry(
+    fs: &mut Ext2Fs<'_>,
+    ino: u32,
+    parent_dfd: Option<i32>,
+    leaf: &[u8],
+    dest: &[u8],
+    visited: &mut BTreeSet<u32>,
+    depth: usize,
+) -> Result<(), i32> {
+    if depth > 512 {
+        return Err(40);
+    }
     let iv = fs.read_inode(ino)?;
-    let perm = (iv.mode & 0o7777) as u32;
+    let perm = (iv.mode & 0o0777) as u32;
     let ftype = iv.mode & S_IFMT;
     if ftype == S_IFDIR {
-        let _ = fs.sys.mkdir(dest, 0o755);
-        let entries = fs.dir_list(ino)?;
+        if !visited.insert(ino) {
+            return Err(40);
+        }
+        let mut child_dfd: Option<i32> = None;
+        let mut owns_child = false;
+        if let Some(pfd) = parent_dfd {
+            if !leaf.is_empty() {
+                match fs.sys.mkdir_at(pfd, leaf, 0o700) {
+                    Ok(()) | Err(17) => {}
+                    Err(e) => {
+                        visited.remove(&ino);
+                        return Err(e);
+                    }
+                }
+                match fs.sys.open_dir_at(pfd, leaf, true) {
+                    Ok(dfd) => {
+                        child_dfd = Some(dfd);
+                        owns_child = true;
+                    }
+                    Err(e) => {
+                        visited.remove(&ino);
+                        return Err(e);
+                    }
+                }
+            } else {
+                child_dfd = Some(pfd);
+            }
+        } else {
+            if fs.sys.lstat_kind(dest) == Ok(rustbox_sys::FileKind::Symlink) {
+                visited.remove(&ino);
+                return Err(40);
+            }
+            match fs.sys.mkdir(dest, 0o700) {
+                Ok(()) | Err(17) => {}
+                Err(e) => {
+                    visited.remove(&ino);
+                    return Err(e);
+                }
+            }
+            if let Ok(dfd) = fs.sys.open_dir_at(rustbox_sys::AT_FDCWD, dest, true) {
+                child_dfd = Some(dfd);
+                owns_child = true;
+            }
+        }
+        let entries = match fs.dir_list(ino) {
+            Ok(e) => e,
+            Err(e) => {
+                if owns_child {
+                    if let Some(dfd) = child_dfd {
+                        let _ = fs.sys.close_fd(dfd);
+                    }
+                }
+                visited.remove(&ino);
+                return Err(e);
+            }
+        };
         for ent in entries {
             if ent.name == b"." || ent.name == b".." {
                 continue;
             }
+            if !debugfs_valid_single_name(&ent.name) {
+                if owns_child {
+                    if let Some(dfd) = child_dfd {
+                        let _ = fs.sys.close_fd(dfd);
+                    }
+                }
+                visited.remove(&ino);
+                return Err(22);
+            }
             let child_dest = join_path(dest, &ent.name);
-            debugfs_rdump_entry(fs, ent.inode, &child_dest)?;
+            if let Err(e) = debugfs_rdump_entry(
+                fs,
+                ent.inode,
+                child_dfd,
+                &ent.name,
+                &child_dest,
+                visited,
+                depth + 1,
+            ) {
+                if owns_child {
+                    if let Some(dfd) = child_dfd {
+                        let _ = fs.sys.close_fd(dfd);
+                    }
+                }
+                visited.remove(&ino);
+                return Err(e);
+            }
         }
-        let _ = fs.sys.chmod_path(dest, perm);
+        if owns_child {
+            if let Some(dfd) = child_dfd {
+                let _ = fs.sys.fchmod_fd(dfd, perm);
+                let _ = fs.sys.close_fd(dfd);
+            }
+        } else if parent_dfd.is_none() {
+            let _ = fs.sys.chmod_path(dest, perm);
+        }
+        visited.remove(&ino);
     } else if ftype == S_IFLNK {
         let tgt = fs.read_file_data(ino)?;
-        let _ = fs.sys.symlink(&tgt, dest);
+        if let Some(pfd) = parent_dfd {
+            fs.sys.symlink_at(&tgt, pfd, leaf)?;
+        } else {
+            fs.sys.symlink(&tgt, dest)?;
+        }
     } else if ftype == S_IFBLK || ftype == S_IFCHR || ftype == S_IFIFO || ftype == S_IFSOCK {
         let rdev = if iv.block[0] != 0 {
             let old = iv.block[0];
             let maj = (old >> 8) & 0xFF;
             let min = old & 0xFF;
-            (((maj as u64) & 0xfff) << 8) | ((min as u64) & 0xff)
+            debugfs_encode_linux_rdev(maj, min)
         } else {
             let nv = iv.block[1];
             let maj = (nv & 0xfff00) >> 8;
             let min = (nv & 0xff) | ((nv >> 12) & 0xfff00);
-            ((maj as u64) << 8) | (min as u64)
+            debugfs_encode_linux_rdev(maj, min)
         };
-        let _ = fs.sys.mknod(dest, iv.mode as u32, rdev);
-        let _ = fs.sys.chmod_path(dest, perm);
+        let safe_mode = (ftype as u32) | perm;
+        if let Some(pfd) = parent_dfd {
+            match fs.sys.mknod_at(pfd, leaf, safe_mode, rdev) {
+                Err(38) => fs.sys.mknod(dest, safe_mode, rdev)?,
+                other => other?,
+            }
+        } else {
+            fs.sys.mknod(dest, safe_mode, rdev)?;
+        }
     } else {
-        debugfs_dump_file(fs, ino, dest, perm)?;
+        debugfs_dump_file(fs, ino, parent_dfd, leaf, dest, perm, false)?;
     }
     Ok(())
 }
@@ -9050,7 +9211,12 @@ fn debugfs_ncheck_walk(
     prefix: &[u8],
     targets: &[u32],
     out: &mut Vec<u8>,
+    visited: &mut BTreeSet<u32>,
+    depth: usize,
 ) -> Result<(), i32> {
+    if depth > 512 || !visited.insert(dir_ino) {
+        return Ok(());
+    }
     let entries = fs.dir_list(dir_ino)?;
     for ent in entries {
         if ent.name == b"." || ent.name == b".." {
@@ -9068,10 +9234,11 @@ fn debugfs_ncheck_walk(
         }
         if let Ok(ino) = fs.read_inode(ent.inode) {
             if ino.is_dir() {
-                let _ = debugfs_ncheck_walk(fs, ent.inode, &full, targets, out);
+                let _ = debugfs_ncheck_walk(fs, ent.inode, &full, targets, out, visited, depth + 1);
             }
         }
     }
+    visited.remove(&dir_ino);
     Ok(())
 }
 
@@ -10202,7 +10369,9 @@ fn debugfs_exec_cmd(
         }
         b"dump" | b"dump_inode" => {
             let mut idx = 0usize;
+            let mut preserve = false;
             if args.get(idx).map(|v| v.as_slice()) == Some(b"-p") {
+                preserve = true;
                 idx += 1;
             }
             if idx + 1 >= args.len() {
@@ -10217,7 +10386,7 @@ fn debugfs_exec_cmd(
                 .read_inode(ino)
                 .map(|iv| (iv.mode & 0o7777) as u32)
                 .unwrap_or(0o644);
-            if debugfs_dump_file(fs, ino, &args[idx + 1], mode).is_err() {
+            if debugfs_dump_file(fs, ino, None, b"", &args[idx + 1], mode, preserve).is_err() {
                 err_bytes(fs.sys, b"dump: write error\n");
                 return (false, 1);
             }
@@ -10228,6 +10397,15 @@ fn debugfs_exec_cmd(
                 return (false, 1);
             }
             let dest = &args[args.len() - 1];
+            let root_dfd = match fs.sys.open_dir_at(rustbox_sys::AT_FDCWD, dest, false) {
+                Ok(d) => Some(d),
+                Err(38) => None,
+                Err(_) => {
+                    let _ = fs.sys.mkdir(dest, 0o755);
+                    fs.sys.open_dir_at(rustbox_sys::AT_FDCWD, dest, false).ok()
+                }
+            };
+            let mut had_err = false;
             for src in &args[..args.len() - 1] {
                 if let Ok(ino) = fs.lookup_path(*cwd_ino, src) {
                     let trimmed = src.strip_suffix(b"/").unwrap_or(src);
@@ -10235,13 +10413,31 @@ fn debugfs_exec_cmd(
                         .rsplit(|&b| b == b'/')
                         .next()
                         .unwrap_or(b"");
+                    if !base.is_empty() && !debugfs_valid_single_name(base) {
+                        err_bytes(fs.sys, b"rdump: invalid source path component\n");
+                        had_err = true;
+                        continue;
+                    }
                     let target = if base.is_empty() {
                         dest.to_vec()
                     } else {
                         join_path(dest, base)
                     };
-                    let _ = debugfs_rdump_entry(fs, ino, &target);
+                    let mut visited = BTreeSet::new();
+                    if debugfs_rdump_entry(fs, ino, root_dfd, base, &target, &mut visited, 0).is_err() {
+                        err_bytes(fs.sys, b"rdump: extraction failed\n");
+                        had_err = true;
+                    }
+                } else {
+                    err_bytes(fs.sys, b"rdump: File not found\n");
+                    had_err = true;
                 }
+            }
+            if let Some(dfd) = root_dfd {
+                let _ = fs.sys.close_fd(dfd);
+            }
+            if had_err {
+                return (false, 1);
             }
         }
         b"write" => {
@@ -11665,7 +11861,8 @@ fn debugfs_exec_cmd(
                 .filter_map(|a| parse_u64(a).map(|v| v as u32))
                 .collect();
             let mut out = b"Inode\tPathname\n".to_vec();
-            let _ = debugfs_ncheck_walk(fs, ext2fs::EXT2_ROOT_INO, b"", &targets, &mut out);
+            let mut visited = BTreeSet::new();
+            let _ = debugfs_ncheck_walk(fs, ext2fs::EXT2_ROOT_INO, b"", &targets, &mut out, &mut visited, 0);
             out_bytes(fs.sys, &out);
         }
         b"testi" => {

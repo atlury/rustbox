@@ -4976,12 +4976,14 @@ fn process_one_file(
 
     if let Some(before) = fd_stat_before {
         if !src_replaced && in_path != b"-" && !shared_out && !to_stdout && !to_null {
-            let _ = sys.chmod_path(out_path, before.mode & 0o777);
+            if sys.lstat_kind(out_path) != Ok(rustbox_sys::FileKind::Symlink) {
+                let _ = sys.chmod_path(out_path, before.mode & 0o777);
+            }
             let _ = sys.utimensat_path(
                 None,
                 Some(out_path),
                 Some([(before.atime_sec, before.atime_nsec), (before.mtime_sec, before.mtime_nsec)]),
-                false,
+                true,
             );
         }
     }
