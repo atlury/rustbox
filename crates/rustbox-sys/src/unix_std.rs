@@ -17,6 +17,7 @@ use crate::{
 pub struct UnixStdSys {
     spawned: Vec<std::process::Child>,
     stderr_error: bool,
+    sanitized_env: Option<Vec<(Vec<u8>, Vec<u8>)>>,
 }
 
 impl UnixStdSys {
@@ -24,6 +25,26 @@ impl UnixStdSys {
         Self {
             spawned: Vec::new(),
             stderr_error: false,
+            sanitized_env: None,
+        }
+    }
+
+    fn ensure_sanitized_env_mut(&mut self) -> &mut Vec<(Vec<u8>, Vec<u8>)> {
+        if self.sanitized_env.is_none() {
+            let cur = std::env::vars_os()
+                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+                .collect();
+            self.sanitized_env = Some(cur);
+        }
+        self.sanitized_env.as_mut().unwrap()
+    }
+
+    fn apply_sanitized_env(&self, cmd: &mut std::process::Command) {
+        if let Some(ref env) = self.sanitized_env {
+            cmd.env_clear();
+            for (k, v) in env {
+                cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
+            }
         }
     }
 }
@@ -98,13 +119,40 @@ impl Sys for UnixStdSys {
     }
 
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        if let Some(ref env) = self.sanitized_env {
+            return env.clone();
+        }
         std::env::vars_os()
             .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
             .collect()
     }
 
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
+        if let Some(ref env) = self.sanitized_env {
+            return env
+                .iter()
+                .rfind(|(k, _)| k.as_slice() == name)
+                .map(|(_, v)| v.clone());
+        }
         std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
+    }
+
+    fn unset_env_var(&mut self, name: &[u8]) {
+        let env = self.ensure_sanitized_env_mut();
+        env.retain(|(k, _)| k.as_slice() != name);
+    }
+
+    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
+        if name.is_empty() || name.contains(&0) || name.contains(&b'=') || val.contains(&0) {
+            return;
+        }
+        let env = self.ensure_sanitized_env_mut();
+        env.retain(|(k, _)| k.as_slice() != name);
+        env.push((name.to_vec(), val.to_vec()));
+    }
+
+    fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
+        self.sanitized_env = Some(entries);
     }
 
     fn uname(&self) -> Result<UtsName, i32> {
@@ -131,6 +179,7 @@ impl Sys for UnixStdSys {
 
     fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
         let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        self.apply_sanitized_env(&mut cmd);
         for a in argv.iter().skip(1) {
             cmd.arg(OsStr::from_bytes(a));
         }
@@ -329,6 +378,7 @@ impl Sys for UnixStdSys {
         env_overrides: &[(&[u8], &[u8])],
     ) -> i32 {
         let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
+        self.apply_sanitized_env(&mut cmd);
         for a in argv.iter().skip(1) {
             cmd.arg(OsStr::from_bytes(a));
         }

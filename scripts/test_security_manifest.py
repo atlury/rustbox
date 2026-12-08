@@ -82,7 +82,33 @@ def main() -> int:
     e8 = gm.validate_manifest(m8, check_repo_bijection=False, check_release=True)
     assert any("Rule 8" in e for e in e8), f"Rule 8 not caught: {e8}"
 
-    print("PASS: all 9 positive + negative manifest validation tests (Rules 1-8) succeeded.")
+    # Phase 2 Gate 1: No setuid/setgid installation or setcap in repo packaging/scripts
+    # (exclude security test suites that deliberately test setuid rejection).
+    import re
+    repo_root = Path(__file__).resolve().parent.parent
+    setuid_pat = re.compile(r"\b(setcap|chmod\s+[^\n]*(u\+s|g\+s|\b[246][0-7]{3}\b))")
+    allowed_test_files = {
+        "test_security_manifest.py",
+        "run_audit_security_regressions.py",
+        "run_cfindings_regressions.py",
+        "run_posix_conformance.py",
+        "run_vm_privileged_tests.py",
+    }
+    for script in sorted((repo_root / "scripts").glob("*")):
+        if not script.is_file() or script.name in allowed_test_files:
+            continue
+        text = script.read_text(encoding="utf-8", errors="ignore")
+        assert not setuid_pat.search(text), f"Prohibited setuid/setcap pattern in {script}"
+
+    # Phase 2 Gate 2: Every public dispatch entry point routes through security_gate
+    applets_lib = (repo_root / "crates/rustbox-applets/src/lib.rs").read_text(encoding="utf-8")
+    top_lib = (repo_root / "src/lib.rs").read_text(encoding="utf-8")
+    assert "security_gate::enforce_and_dispatch" in applets_lib
+    assert "(a.run)(" not in applets_lib, "Direct applet invocation bypass found in rustbox-applets/src/lib.rs"
+    assert "dispatch_with_context" in top_lib
+    assert "enforce_non_applet_invocation" in top_lib
+
+    print("PASS: all 11 manifest, packaging (no-setuid/no-setcap), and dispatch-gate tests succeeded.")
     return 0
 
 

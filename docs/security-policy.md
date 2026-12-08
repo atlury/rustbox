@@ -22,8 +22,8 @@
 
 | Syscall Profile | Applet Count |
 | --- | ---: |
-| `pure-filter` | 50 |
-| `filesystem-reader` | 114 |
+| `pure-filter` | 46 |
+| `filesystem-reader` | 118 |
 | `filesystem-writer` | 34 |
 | `build-tool` | 22 |
 | `archive-tool` | 23 |
@@ -78,7 +78,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `.` | `.` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `:` | `:` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
-| `[` | `test` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-safe` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `[` | `test` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-safe` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `alias` | `alias` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `ar` | `ar` | `fam-kernel-build` | `quarantined` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `posix-2024 IEEE-1003.1-2024` |
 | `arch` | `uname` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
@@ -229,14 +229,14 @@
 | `od` | `od` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `paste` | `paste` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `patch` | `patch` | `fam-kernel-build` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `patch 2.8` |
-| `pathchk` | `pathchk` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `pathchk` | `pathchk` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `pccritic` | `pccritic` | `fam-kernel-build` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `pkgconf 3.0.11` |
 | `pinky` | `pinky` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `pivot_root` | `pivot_root` | `fam-namespaces-admin` | `quarantined` | `root-required` | `exec-self` | `mount-admin` | `none-privileged-mount` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `pkg-config` | `pkgconf` | `fam-kernel-build` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `pkgconf 3.0.11` |
 | `pkgconf` | `pkgconf` | `fam-kernel-build` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `pkgconf 3.0.11` |
 | `pr` | `pr` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `printenv` | `printenv` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `printenv` | `printenv` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `inherit` | `coreutils 9.12` |
 | `printf` | `printf` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-safe` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `prlimit` | `prlimit` | `fam-namespaces-admin` | `quarantined` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `unrestricted-reviewed` | `sanitized` | `util-linux 2.42.4` |
 | `ptx` | `ptx` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
@@ -288,7 +288,7 @@
 | `tar` | `tar` | `fam-archives` | `quarantined` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `fixed-child-list` | `sanitized` | `tar 1.35` |
 | `taskset` | `taskset` | `fam-namespaces-admin` | `quarantined` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `unrestricted-reviewed` | `sanitized` | `util-linux 2.42.4` |
 | `tee` | `tee` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `test` | `test` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-safe` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `test` | `test` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-safe` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `timeout` | `timeout` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `coreutils 9.12` |
 | `times` | `times` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |
 | `touch` | `touch` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
@@ -318,7 +318,7 @@
 | `uptime` | `uptime` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `users` | `users` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `util-linux-kill` | `kill` | `fam-coreutils` | `quarantined` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `no-child` | `sanitized` | `util-linux 2.42.4` |
-| `uuidgen` | `uuidgen` | `fam-sys-util` | `quarantined` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `util-linux 2.42.4` |
+| `uuidgen` | `uuidgen` | `fam-sys-util` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `uuidparse` | `uuidparse` | `fam-sys-util` | `quarantined` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `vdir` | `ls` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `wait` | `wait` | `fam-coreutils` | `quarantined` | `unprivileged-only` | `in-process-required` | `pure-filter` | `none-pure` | `no-child` | `inherit` | `posix-2024 IEEE-1003.1-2024` |

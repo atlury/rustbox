@@ -81,6 +81,28 @@ pub struct MockSys {
     pub fdatasync_results: Vec<Result<(), i32>>,
     pub fdatasync_calls: usize,
     pub write_max_bytes: Option<usize>,
+    pub suid: Option<u32>,
+    pub sgid: Option<u32>,
+    pub at_secure: Option<bool>,
+    pub caps: [(u32, u32, u32); 2],
+    pub no_new_privs: bool,
+    pub setgroups_called: bool,
+    pub ambient_caps_cleared: bool,
+    pub closed_fds_from: Option<i32>,
+    pub seccomp_filters_applied: Vec<Vec<u8>>,
+    pub landlock_rules_applied: Vec<(u64, Vec<(i32, u64)>)>,
+    pub setgroups_err: Option<i32>,
+    pub setresgid_err: Option<i32>,
+    pub setresuid_err: Option<i32>,
+    pub setresgid_silent_noop: bool,
+    pub setresuid_silent_noop: bool,
+    pub capset_err: Option<i32>,
+    pub capset_silent_noop: bool,
+    pub prctl_no_new_privs_err: Option<i32>,
+    pub prctl_no_new_privs_silent_noop: bool,
+    pub close_fds_err: Option<i32>,
+    pub seccomp_err: Option<(&'static [u8], i32)>,
+    pub landlock_err: Option<(&'static [u8], i32)>,
 }
 
 impl MockSys {
@@ -268,6 +290,34 @@ impl Sys for MockSys {
             .iter()
             .rfind(|(k, _)| k.as_slice() == name)
             .map(|(_, v)| v.clone())
+    }
+
+    fn unset_env_var(&mut self, name: &[u8]) {
+        self.env.retain(|(k, _)| k.as_slice() != name);
+    }
+
+    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
+        if name.is_empty() || name.contains(&0) || name.contains(&b'=') || val.contains(&0) {
+            return;
+        }
+        self.env.retain(|(k, _)| k.as_slice() != name);
+        self.env.push((name.to_vec(), val.to_vec()));
+    }
+
+    fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
+        self.env = entries;
+    }
+
+    fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> {
+        if let Some(err) = self.close_fds_err {
+            return Err(err);
+        }
+        if min_fd < 0 {
+            return Err(22);
+        }
+        self.closed_fds_from = Some(min_fd);
+        self.open_fds.retain(|&fd, _| fd < min_fd);
+        Ok(())
     }
 
     fn uname(&self) -> Result<UtsName, i32> {
@@ -705,9 +755,13 @@ impl Sys for MockSys {
     }
 
     fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
+        if let Some(err) = self.setgroups_err {
+            return Err(err);
+        }
         if self.euid != 0 {
             return Err(1);
         }
+        self.setgroups_called = true;
         self.groups = gids.to_vec();
         Ok(())
     }
@@ -1756,8 +1810,28 @@ impl Sys for MockSys {
         Ok(0)
     }
 
-    fn prctl_op(&mut self, _option: i32, _arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
-        Ok(0)
+    fn prctl_op(&mut self, option: i32, arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
+        const PR_SET_NO_NEW_PRIVS: i32 = 38;
+        const PR_GET_NO_NEW_PRIVS: i32 = 39;
+        const PR_CAP_AMBIENT: i32 = 47;
+        const PR_CAP_AMBIENT_CLEAR_ALL: u64 = 4;
+        match option {
+            PR_SET_NO_NEW_PRIVS => {
+                if let Some(err) = self.prctl_no_new_privs_err {
+                    return Err(err);
+                }
+                if !self.prctl_no_new_privs_silent_noop {
+                    self.no_new_privs = arg2 != 0;
+                }
+                Ok(0)
+            }
+            PR_GET_NO_NEW_PRIVS => Ok(if self.no_new_privs { 1 } else { 0 }),
+            PR_CAP_AMBIENT if arg2 == PR_CAP_AMBIENT_CLEAR_ALL => {
+                self.ambient_caps_cleared = true;
+                Ok(0)
+            }
+            _ => Ok(0),
+        }
     }
 
     fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
@@ -1765,30 +1839,81 @@ impl Sys for MockSys {
     }
 
     fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        Ok((self.uid, self.euid, self.euid))
+        Ok((self.uid, self.euid, self.suid.unwrap_or(self.euid)))
     }
 
     fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        Ok((self.gid, self.egid, self.egid))
+        Ok((self.gid, self.egid, self.sgid.unwrap_or(self.egid)))
     }
 
-    fn setresuid_ids(&mut self, r: u32, e: u32, _s: u32) -> Result<(), i32> {
-        self.uid = r;
-        self.euid = e;
+    fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
+        if let Some(err) = self.setresuid_err {
+            return Err(err);
+        }
+        if !self.setresuid_silent_noop {
+            self.uid = r;
+            self.euid = e;
+            self.suid = Some(s);
+        }
         Ok(())
     }
 
-    fn setresgid_ids(&mut self, r: u32, e: u32, _s: u32) -> Result<(), i32> {
-        self.gid = r;
-        self.egid = e;
+    fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
+        if let Some(err) = self.setresgid_err {
+            return Err(err);
+        }
+        if !self.setresgid_silent_noop {
+            self.gid = r;
+            self.egid = e;
+            self.sgid = Some(s);
+        }
         Ok(())
     }
 
     fn capget_v3(&self, _pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
-        Ok([(0, 0, 0), (0, 0, 0)])
+        Ok(self.caps)
     }
 
-    fn capset_v3(&mut self, _data: [(u32, u32, u32); 2]) -> Result<(), i32> {
+    fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32> {
+        if let Some(err) = self.capset_err {
+            return Err(err);
+        }
+        if !self.capset_silent_noop {
+            self.caps = data;
+        }
+        Ok(())
+    }
+
+    fn is_at_secure(&self) -> bool {
+        if let Some(v) = self.at_secure {
+            return v;
+        }
+        self.uid != self.euid || self.gid != self.egid
+    }
+
+    fn landlock_apply(
+        &mut self,
+        handled_fs: u64,
+        rules: &[(i32, u64)],
+    ) -> Result<(), (&'static [u8], i32)> {
+        if let Some(err) = self.landlock_err {
+            return Err(err);
+        }
+        self.no_new_privs = true;
+        self.landlock_rules_applied
+            .push((handled_fs, rules.to_vec()));
+        Ok(())
+    }
+
+    fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
+        if let Some(err) = self.seccomp_err {
+            return Err(err);
+        }
+        if bpf_insns.is_empty() || bpf_insns.len() % 8 != 0 || bpf_insns.len() / 8 > 4096 {
+            return Err((b"invalid filter", 22));
+        }
+        self.no_new_privs = true;
+        self.seccomp_filters_applied.push(bpf_insns.to_vec());
         Ok(())
     }
 

@@ -327,12 +327,12 @@
       "maturity": "quarantined",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "filesystem-read"
       ],
       "execution": "in-process-safe",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "Pure filter operating on argv/stdin/stdout/time; seccomp pure-filter blocks filesystem mutations, sockets, and exec",
+      "syscall_profile": "filesystem-reader",
+      "landlock_profile": "read-only-inputs",
+      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
@@ -345,10 +345,10 @@
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 67108864,
-        "max_nesting": 128,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
+        "max_item_bytes": 134217728,
+        "max_nesting": 256,
+        "max_entries": 1000000,
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -7523,12 +7523,12 @@
       "maturity": "quarantined",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "filesystem-read"
       ],
       "execution": "exec-self",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "Pure filter operating on argv/stdin/stdout/time; seccomp pure-filter blocks filesystem mutations, sockets, and exec",
+      "syscall_profile": "filesystem-reader",
+      "landlock_profile": "read-only-inputs",
+      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
@@ -7541,10 +7541,10 @@
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 67108864,
-        "max_nesting": 128,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
+        "max_item_bytes": 134217728,
+        "max_nesting": 256,
+        "max_entries": 1000000,
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -7865,7 +7865,7 @@
       "landlock_profile": "read-only-inputs",
       "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
-      "environment_policy": "sanitized",
+      "environment_policy": "inherit",
       "fd_policy": {
         "allowed_inherited": [
           "stdin",
@@ -10345,12 +10345,12 @@
       "maturity": "quarantined",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "filesystem-read"
       ],
       "execution": "in-process-safe",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "Pure filter operating on argv/stdin/stdout/time; seccomp pure-filter blocks filesystem mutations, sockets, and exec",
+      "syscall_profile": "filesystem-reader",
+      "landlock_profile": "read-only-inputs",
+      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
@@ -10363,10 +10363,10 @@
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 67108864,
-        "max_nesting": 128,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
+        "max_item_bytes": 134217728,
+        "max_nesting": 256,
+        "max_entries": 1000000,
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -11783,12 +11783,12 @@
       "maturity": "quarantined",
       "privilege": "unprivileged-only",
       "effects": [
-        "none"
+        "filesystem-read"
       ],
       "execution": "exec-self",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "Pure filter operating on argv/stdin/stdout/time; seccomp pure-filter blocks filesystem mutations, sockets, and exec",
+      "syscall_profile": "filesystem-reader",
+      "landlock_profile": "read-only-inputs",
+      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
@@ -11801,10 +11801,10 @@
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 67108864,
-        "max_nesting": 128,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
+        "max_item_bytes": 134217728,
+        "max_nesting": 256,
+        "max_entries": 1000000,
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "util-linux",

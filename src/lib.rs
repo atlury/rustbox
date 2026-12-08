@@ -75,90 +75,9 @@ fn write_stdout_or_diag(
     Ok(())
 }
 
+#[cfg(test)]
 fn is_elevated_allowed_applet(applet: &[u8]) -> bool {
-    matches!(applet, b"mount" | b"umount")
-}
-
-fn drop_elevated_privileges_if_needed(
-    invoked: &[u8],
-    applet: &[u8],
-    sys: &mut dyn rustbox_sys::Sys,
-) -> Result<(), i32> {
-    let ruid = sys.getuid();
-    let euid = sys.geteuid();
-    let rgid = sys.getgid();
-    let egid = sys.getegid();
-    let elevated_ids = ruid != euid || rgid != egid;
-    let at_secure = sys.is_at_secure();
-    if !elevated_ids && !at_secure {
-        return Ok(());
-    }
-    // Direct multicall invocation (`rustbox APPLET` / `coreutils --coreutils-prog=...`)
-    // must NEVER preserve elevated authority regardless of the requested applet.
-    // Only explicit symlinked invocations of allowlisted privileged applets keep elevation.
-    let direct_multicall = invoked == b"rustbox" || invoked == b"coreutils";
-    if !direct_multicall && is_elevated_allowed_applet(applet) {
-        return Ok(());
-    }
-    if egid != rgid {
-        let gid_res = match sys.setresgid_ids(rgid, rgid, rgid) {
-            Err(38) => sys.setgid(rgid),
-            other => other,
-        };
-        if let Err(errno) = gid_res {
-            let msg = rustbox_core::diag::format_error(
-                invoked,
-                Some(errno),
-                b"cannot drop elevated group privileges",
-            );
-            let _ = sys.write_stderr(&msg);
-            return Err(126);
-        }
-    }
-    if euid != ruid {
-        let uid_res = match sys.setresuid_ids(ruid, ruid, ruid) {
-            Err(38) => sys.setuid(ruid),
-            other => other,
-        };
-        if let Err(errno) = uid_res {
-            let msg = rustbox_core::diag::format_error(
-                invoked,
-                Some(errno),
-                b"cannot drop elevated user privileges",
-            );
-            let _ = sys.write_stderr(&msg);
-            return Err(126);
-        }
-    }
-    if sys.geteuid() != ruid || sys.getegid() != rgid {
-        let msg = rustbox_core::diag::format_error(
-            invoked,
-            None,
-            b"failed to verify privilege drop before dispatch",
-        );
-        let _ = sys.write_stderr(&msg);
-        return Err(126);
-    }
-    if at_secure {
-        if let Ok(caps) = sys.capget_v3(0) {
-            let has_eff_or_perm =
-                (caps[0].0 | caps[0].1 | caps[1].0 | caps[1].1) != 0;
-            if has_eff_or_perm {
-                if let Err(errno) = sys.capset_v3([(0, 0, 0), (0, 0, 0)]) {
-                    if errno != 38 {
-                        let msg = rustbox_core::diag::format_error(
-                            invoked,
-                            Some(errno),
-                            b"cannot drop elevated file capabilities",
-                        );
-                        let _ = sys.write_stderr(&msg);
-                        return Err(126);
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+    rustbox_applets::security_gate::is_elevated_allowed_applet(applet)
 }
 
 pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -> i32 {
@@ -166,9 +85,12 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
         .first()
         .map(|a| invocation_name_bytes(a))
         .unwrap_or_default();
+    let ctx = rustbox_applets::security_gate::DispatchContext::from_invoked(invoked);
     match parse_invocation(raw_args) {
         Invocation::List => {
-            if let Err(rc) = drop_elevated_privileges_if_needed(invoked, b"--list", sys) {
+            if let Err(rc) =
+                rustbox_applets::security_gate::enforce_non_applet_invocation(invoked, sys)
+            {
                 return rc;
             }
             let prog = raw_args.first().map(Vec::as_slice).unwrap_or(b"rustbox");
@@ -183,7 +105,9 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
             0
         }
         Invocation::Usage => {
-            if let Err(rc) = drop_elevated_privileges_if_needed(invoked, b"usage", sys) {
+            if let Err(rc) =
+                rustbox_applets::security_gate::enforce_non_applet_invocation(invoked, sys)
+            {
                 return rc;
             }
             if invoked == b"coreutils" {
@@ -251,13 +175,15 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
             program_name,
             args_start,
         } => {
-            if let Err(rc) = drop_elevated_privileges_if_needed(invoked, applet, sys) {
-                return rc;
-            }
             let tail: Vec<&[u8]> = raw_args[args_start..].iter().map(Vec::as_slice).collect();
-            match rustbox_applets::dispatch(applet, program_name, &tail, sys) {
+            match rustbox_applets::dispatch_with_context(&ctx, applet, program_name, &tail, sys) {
                 Some(code) => rustbox_sys::promote_exit_on_stderr_error(applet, code, sys),
                 None => {
+                    if let Err(rc) =
+                        rustbox_applets::security_gate::enforce_non_applet_invocation(invoked, sys)
+                    {
+                        return rc;
+                    }
                     let explicit_prog = (invoked == b"coreutils" || invoked == b"rustbox")
                         && raw_args.get(1).is_some_and(|a| {
                             a.starts_with(b"--coreutils-prog=")

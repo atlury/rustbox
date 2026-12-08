@@ -1310,6 +1310,23 @@ pub trait Sys {
         let _ = (fd, steal);
         Err(38)
     }
+
+    fn unset_env_var(&mut self, name: &[u8]) {
+        let _ = name;
+    }
+
+    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
+        let _ = (name, val);
+    }
+
+    fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
+        let _ = entries;
+    }
+
+    fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> {
+        let _ = min_fd;
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

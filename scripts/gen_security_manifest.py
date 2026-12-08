@@ -270,26 +270,25 @@ IN_PROCESS_SAFE_INTRINSICS = {
     "[", "echo", "false", "printf", "pwd", "test", "true",
 }
 
-# Pure filter applets (stdin/stdout/memory/time/exit only; no arbitrary FS write/exec)
+# Pure filter applets (stdin/stdout/memory/time/exit only; no arbitrary FS stat/open/write/exec)
 PURE_FILTER_APPLETS = {
     "basename", "dirname", "echo", "expr", "factor", "false", "getopt",
-    "numfmt", "pathchk", "printf", "seq", "sleep", "true", "uuidgen",
-    "uuidparse", "yes", "test", "[",
+    "numfmt", "printf", "seq", "sleep", "true", "uuidparse", "yes",
 }
 
 # Read-only filesystem readers / inspectors
 FS_READER_APPLETS = {
-    "b2sum", "base32", "base64", "basenc", "cat", "cksum", "cmp", "column",
+    "[", "b2sum", "base32", "base64", "basenc", "cat", "cksum", "cmp", "column",
     "comm", "cut", "df", "diff", "diff3", "dir", "dircolors", "du", "egrep",
     "expand", "fgrep", "file", "fmt", "fold", "getfacl", "getfattr", "grep",
     "groups", "head", "hexdump", "hostid", "id", "join", "less", "lessecho",
     "locate", "logname", "ls", "lz4cat", "lzcat", "lzcmp", "lzdiff", "lzegrep",
     "lzfgrep", "lzgrep", "lzless", "lzmadec", "lzmainfo", "lzmore", "md5sum",
-    "more", "mountpoint", "nl", "nm", "nproc", "od", "paste", "pinky", "pr",
+    "more", "mountpoint", "nl", "nm", "nproc", "od", "paste", "pathchk", "pinky", "pr",
     "printenv", "ptx", "pwd", "readelf", "readlink", "realpath", "rev",
     "sdiff", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum",
-    "shuf", "stat", "strings", "sum", "tac", "tail", "tr", "tsort", "tty",
-    "uname", "arch", "unexpand", "uniq", "uptime", "users", "vdir", "wc",
+    "shuf", "stat", "strings", "sum", "tac", "tail", "test", "tr", "tsort", "tty",
+    "uname", "arch", "unexpand", "uniq", "uptime", "users", "uuidgen", "vdir", "wc",
     "who", "whoami", "xzcat", "xzcmp", "xzdec", "xzdiff", "xzegrep", "xzfgrep",
     "xzgrep", "xzless", "xzmore", "zcat", "zcmp", "zdiff", "zegrep", "zfgrep",
     "zgrep", "zless", "zmore", "zstdcat", "zstdgrep", "zstdless", "bomtool",
@@ -654,7 +653,7 @@ def build_applet_record(
         landlock_profile = "read-only-inputs"
         landlock_rationale = "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec"
         child_policy = "no-child"
-        env_policy = "sanitized"
+        env_policy = "inherit" if name == "printenv" else "sanitized"
         close_extra = name not in {"less", "more"}
         limits = {"max_item_bytes": 128 * 1024 * 1024, "max_nesting": 256, "max_entries": 1_000_000, "max_expansion_ratio": 100}
         tests = ["posix:conformance", "cargo:rustbox-applets"]

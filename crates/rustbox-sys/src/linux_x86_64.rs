@@ -708,7 +708,9 @@ fn move_fd_above_stdio(fd: i32) -> i32 {
     fd
 }
 
-pub struct LinuxX86_64Sys;
+pub struct LinuxX86_64Sys {
+    sanitized_env: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+}
 
 fn execve_with_raw_cstrs(
     file: &[u8],
@@ -836,7 +838,29 @@ struct KernelWinsize {
 impl LinuxX86_64Sys {
     pub fn new() -> Self {
         STDERR_WRITE_ERROR.store(false, core::sync::atomic::Ordering::Relaxed);
-        Self
+        Self {
+            sanitized_env: None,
+        }
+    }
+
+    fn raw_os_env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        #[cfg(feature = "freestanding")]
+        {
+            crate::freestanding::boot_env_vars()
+        }
+        #[cfg(not(feature = "freestanding"))]
+        {
+            std::env::vars_os()
+                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
+                .collect()
+        }
+    }
+
+    fn ensure_sanitized_env_mut(&mut self) -> &mut Vec<(Vec<u8>, Vec<u8>)> {
+        if self.sanitized_env.is_none() {
+            self.sanitized_env = Some(self.raw_os_env_vars());
+        }
+        self.sanitized_env.as_mut().unwrap()
     }
 }
 
@@ -1296,19 +1320,25 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        #[cfg(feature = "freestanding")]
-        {
-            crate::freestanding::boot_env_vars()
+        if let Some(ref env) = self.sanitized_env {
+            return env.clone();
         }
-        #[cfg(not(feature = "freestanding"))]
-        {
-            std::env::vars_os()
-                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
-                .collect()
-        }
+        self.raw_os_env_vars()
     }
 
     fn env_raw_entries(&self) -> Vec<Vec<u8>> {
+        if let Some(ref env) = self.sanitized_env {
+            return env
+                .iter()
+                .map(|(k, v)| {
+                    let mut item = Vec::with_capacity(k.len() + 1 + v.len());
+                    item.extend_from_slice(k);
+                    item.push(b'=');
+                    item.extend_from_slice(v);
+                    item
+                })
+                .collect();
+        }
         #[cfg(feature = "freestanding")]
         {
             crate::freestanding::boot_raw_env_entries()
@@ -1329,6 +1359,12 @@ impl Sys for LinuxX86_64Sys {
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
         if name.contains(&0) || name.contains(&b'=') {
             return None;
+        }
+        if let Some(ref env) = self.sanitized_env {
+            return env
+                .iter()
+                .rfind(|(k, _)| k.as_slice() == name)
+                .map(|(_, v)| v.clone());
         }
         #[cfg(feature = "freestanding")]
         {
@@ -10169,6 +10205,112 @@ impl Sys for LinuxX86_64Sys {
                 if steal { 1 } else { 0 },
             )
         })?;
+        Ok(())
+    }
+
+    fn unset_env_var(&mut self, name: &[u8]) {
+        let env = self.ensure_sanitized_env_mut();
+        env.retain(|(k, _)| k.as_slice() != name);
+    }
+
+    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
+        if name.is_empty() || name.contains(&0) || name.contains(&b'=') || val.contains(&0) {
+            return;
+        }
+        let env = self.ensure_sanitized_env_mut();
+        env.retain(|(k, _)| k.as_slice() != name);
+        env.push((name.to_vec(), val.to_vec()));
+    }
+
+    fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
+        self.sanitized_env = Some(entries);
+    }
+
+    fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> {
+        const SYS_CLOSE_RANGE: usize = 436;
+        if min_fd < 0 {
+            return Err(EINVAL);
+        }
+        match cvt(unsafe {
+            syscall3(SYS_CLOSE_RANGE, min_fd as usize, u32::MAX as usize, 0)
+        }) {
+            Ok(_) => return Ok(()),
+            Err(38) | Err(22) => {}
+            Err(e) => return Err(e),
+        }
+        // Fallback 1: enumerate /proc/self/fd without touching stdio or the dirfd itself.
+        if let Ok(dirfd) = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                b"/proc/self/fd\0".as_ptr() as usize,
+                O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+                0,
+            )
+        }) {
+            let dirfd = dirfd as i32;
+            let mut to_close: Vec<i32> = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = match cvt(unsafe {
+                    syscall3(
+                        SYS_GETDENTS64,
+                        dirfd as isize as usize,
+                        buf.as_mut_ptr() as usize,
+                        buf.len(),
+                    )
+                }) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => n,
+                };
+                let mut pos = 0usize;
+                while pos + 19 <= n {
+                    let reclen = u16::from_ne_bytes([buf[pos + 16], buf[pos + 17]]) as usize;
+                    if reclen == 0 || pos + reclen > n {
+                        break;
+                    }
+                    let name_start = pos + 19;
+                    let name_end = buf[name_start..pos + reclen]
+                        .iter()
+                        .position(|&b| b == 0)
+                        .map(|i| name_start + i)
+                        .unwrap_or(pos + reclen);
+                    let name = &buf[name_start..name_end];
+                    if !name.is_empty() && name.iter().all(|b| b.is_ascii_digit()) {
+                        let mut val: i64 = 0;
+                        for &b in name {
+                            val = val.saturating_mul(10).saturating_add((b - b'0') as i64);
+                        }
+                        if val >= min_fd as i64 && val <= i32::MAX as i64 {
+                            let fd = val as i32;
+                            if fd != dirfd {
+                                to_close.push(fd);
+                            }
+                        }
+                    }
+                    pos += reclen;
+                }
+            }
+            for fd in to_close {
+                let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+            }
+            let _ = unsafe { syscall1(SYS_CLOSE, dirfd as isize as usize) };
+            return Ok(());
+        }
+        // Fallback 2: bounded close up to RLIMIT_NOFILE (capped at 4096).
+        let mut rlim = [0u64; 2];
+        let max_fd = if cvt(unsafe {
+            syscall2(SYS_GETRLIMIT, RLIMIT_NOFILE, rlim.as_mut_ptr() as usize)
+        })
+        .is_ok()
+        {
+            (rlim[0].min(4096)) as i32
+        } else {
+            1024
+        };
+        for fd in min_fd..max_fd {
+            let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        }
         Ok(())
     }
 }

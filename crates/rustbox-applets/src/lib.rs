@@ -6,6 +6,8 @@ extern crate alloc;
 
 include!("generated_registry.rs");
 
+pub mod security_gate;
+
 pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
     NATIVE_APPLETS
         .binary_search_by(|a| a.name.as_bytes().cmp(name))
@@ -22,25 +24,24 @@ pub fn policy_for(name: &[u8]) -> Option<&'static AppletPolicy> {
     find(resolved).map(|a| &a.policy)
 }
 
+pub fn dispatch_with_context(
+    ctx: &security_gate::DispatchContext<'_>,
+    applet_name: &[u8],
+    program_name: &[u8],
+    args: &[&[u8]],
+    sys: &mut dyn Sys,
+) -> Option<i32> {
+    security_gate::enforce_and_dispatch(ctx, applet_name, program_name, args, sys)
+}
+
 pub fn dispatch(
     applet_name: &[u8],
     program_name: &[u8],
     args: &[&[u8]],
     sys: &mut dyn Sys,
 ) -> Option<i32> {
-    let resolved = if applet_name == b"ginstall" {
-        b"install".as_slice()
-    } else {
-        applet_name
-    };
-    let effective_prog = if resolved == b"util-linux-kill"
-        && rustbox_core::diag::short_program_name(program_name) == b"util-linux-kill"
-    {
-        b"kill".as_slice()
-    } else {
-        program_name
-    };
-    find(resolved).map(|a| (a.run)(effective_prog, args, sys))
+    let ctx = security_gate::DispatchContext::direct_applet(applet_name);
+    security_gate::enforce_and_dispatch(&ctx, applet_name, program_name, args, sys)
 }
 
 #[cfg(test)]
