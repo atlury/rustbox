@@ -340,13 +340,12 @@ pub fn pin_mount_target_no_symlinks(
             return Err(e);
         }
     };
-    for (idx, &comp) in comps.iter().enumerate() {
-        let is_ancestor = idx + 1 < comps.len();
-        if require_root_ancestors && is_ancestor {
-            if cur_st.uid != 0 || (cur_st.mode & 0o002) != 0 {
-                let _ = sys.close_fd(cur_fd);
-                return Err(EACCES);
-            }
+    for &comp in &comps {
+        // Before descending into `comp`, verify the current ancestor directory is root-owned
+        // and not world-writable (so an unprivileged user cannot swap `comp` during traversal).
+        if require_root_ancestors && (cur_st.uid != 0 || (cur_st.mode & 0o002) != 0) {
+            let _ = sys.close_fd(cur_fd);
+            return Err(EACCES);
         }
         let next_fd = match open_dir_beneath_nofollow(sys, cur_fd, comp, false) {
             Ok(fd) => fd,

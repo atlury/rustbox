@@ -914,6 +914,9 @@ mod tests {
         assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
 
         sys.symlinks.remove(b"/mnt/usb".as_slice());
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.suid = Some(0);
         sys.stats.get_mut(b"/mnt".as_slice()).unwrap().uid = 1000; // non-root parent!
         assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
     }

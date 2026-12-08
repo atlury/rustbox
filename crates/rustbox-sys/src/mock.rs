@@ -1364,7 +1364,11 @@ impl Sys for MockSys {
     }
 
     fn umount_flags(&mut self, _target: &[u8], _flags: i32) -> Result<(), i32> {
-        Err(1)
+        if self.euid == 0 || (self.caps[0].0 & (1 << 21)) != 0 {
+            Ok(())
+        } else {
+            Err(1)
+        }
     }
 
     fn cleanup_old_root_if_initramfs(&mut self, _cfd: i32) -> Result<(), i32> {
