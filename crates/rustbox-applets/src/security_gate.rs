@@ -17,7 +17,7 @@ use alloc::vec::Vec;
 
 use rustbox_sys::Sys;
 
-use crate::{AppletPolicy, EnvClass, MaturityClass, PrivilegeClass};
+use crate::{AppletPolicy, EnvClass, ExecutionClass, MaturityClass, PrivilegeClass};
 
 const PR_SET_NO_NEW_PRIVS: i32 = 38;
 const PR_GET_NO_NEW_PRIVS: i32 = 39;
@@ -25,6 +25,11 @@ const PR_CAP_AMBIENT: i32 = 47;
 const PR_CAP_AMBIENT_CLEAR_ALL: u64 = 4;
 const ENOSYS: i32 = 38;
 const SAFE_DEFAULT_PATH: &[u8] = b"/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// Environment variable tracking recursive Rustbox invocations (Section 9 / Phase 3).
+pub const EXEC_DEPTH_ENV: &[u8] = b"RUSTBOX_EXEC_DEPTH";
+/// Hard upper bound on recursive Rustbox re-entry depth to stop fork/exec loops.
+pub const MAX_EXEC_DEPTH: u32 = 64;
 
 /// Context describing how the multicall executable was invoked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -544,6 +549,127 @@ pub fn enforce_non_applet_invocation(invoked: &[u8], sys: &mut dyn Sys) -> Resul
     Ok(())
 }
 
+/// Returns `true` ONLY for applets whose immutable manifest policy classifies
+/// them as `InProcessRequired` (POSIX state-changing builtins) or audited
+/// `InProcessSafe` intrinsics. Every `ExecSelf` applet MUST execute in a fresh process.
+pub fn may_execute_in_process_from_shell(name: &[u8]) -> bool {
+    crate::policy_for(name).is_some_and(|p| {
+        matches!(
+            p.execution,
+            ExecutionClass::InProcessRequired | ExecutionClass::InProcessSafe
+        )
+    })
+}
+
+/// Resolve the trusted path of the running executable via `/proc/self/exe`.
+pub fn trusted_self_exec_path(sys: &dyn Sys) -> Option<Vec<u8>> {
+    let target = sys.readlink(b"/proc/self/exe").ok()?;
+    if !target.starts_with(b"/") || target.ends_with(b" (deleted)") || target.contains(&0) {
+        return None;
+    }
+    if sys.access_exec(&target).is_ok() {
+        Some(target)
+    } else {
+        None
+    }
+}
+
+fn parse_exec_depth(raw: &[u8]) -> Option<u32> {
+    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut val: u32 = 0;
+    for &b in raw {
+        val = val.checked_mul(10)?.checked_add((b - b'0') as u32)?;
+    }
+    Some(val)
+}
+
+fn format_u32_ascii(mut n: u32) -> Vec<u8> {
+    if n == 0 {
+        return alloc::vec![b'0'];
+    }
+    let mut digits = Vec::new();
+    while n > 0 {
+        digits.push(b'0' + (n % 10) as u8);
+        n /= 10;
+    }
+    digits.reverse();
+    digits
+}
+
+/// Enforce the bounded recursion depth marker `RUSTBOX_EXEC_DEPTH` (< `MAX_EXEC_DEPTH`).
+pub fn check_exec_recursion_depth(invoked: &[u8], sys: &mut dyn Sys) -> Result<u32, i32> {
+    let Some(raw) = sys.env_var(EXEC_DEPTH_ENV) else {
+        return Ok(0);
+    };
+    let Some(depth) = parse_exec_depth(&raw) else {
+        return Err(emit_gate_error(
+            invoked,
+            None,
+            b"invalid RUSTBOX_EXEC_DEPTH value",
+            sys,
+        ));
+    };
+    if depth >= MAX_EXEC_DEPTH {
+        return Err(emit_gate_error(
+            invoked,
+            None,
+            b"maximum rustbox recursion depth exceeded",
+            sys,
+        ));
+    }
+    Ok(depth)
+}
+
+/// Returns whether a child command spawned by `sh` should receive an incremented
+/// `RUSTBOX_EXEC_DEPTH` marker (always if already present in env, or when
+/// spawning recursive shells/multicall/wrapper commands).
+pub fn should_propagate_exec_depth(
+    cmd_name: &[u8],
+    cmd_args: &[&[u8]],
+    parent_has_depth: bool,
+) -> bool {
+    if parent_has_depth {
+        return true;
+    }
+    let base = cmd_name
+        .rsplit(|&b| b == b'/')
+        .next()
+        .unwrap_or(cmd_name);
+    if base == b"env" {
+        // Bare `env` prints environment without spawning a child; only track when running a command.
+        return cmd_args.iter().any(|a| !a.starts_with(b"-") && !a.contains(&b'='));
+    }
+    matches!(
+        base,
+        b"sh"
+            | b"rustbox"
+            | b"coreutils"
+            | b"exec"
+            | b"xargs"
+            | b"find"
+            | b"make"
+            | b"timeout"
+            | b"nice"
+            | b"nohup"
+            | b"setsid"
+            | b"flock"
+            | b"stdbuf"
+            | b"chroot"
+            | b"unshare"
+            | b"nsenter"
+            | b"setpriv"
+            | b"switch_root"
+    )
+}
+
+/// Compute the next `RUSTBOX_EXEC_DEPTH` value from an optional current value.
+pub fn next_exec_depth_bytes(current: Option<&[u8]>) -> Vec<u8> {
+    let cur = current.and_then(parse_exec_depth).unwrap_or(0);
+    format_u32_ascii(cur.saturating_add(1))
+}
+
 /// Central policy enforcement and dispatch entry point.
 /// Every public dispatch path must pass through this function before any applet runs.
 pub fn enforce_and_dispatch(
@@ -569,6 +695,10 @@ pub fn enforce_and_dispatch(
             b"applet is experimental and disallowed in this profile",
             sys,
         ));
+    }
+
+    if let Err(rc) = check_exec_recursion_depth(ctx.invoked, sys) {
+        return Some(rc);
     }
 
     let snapshot = CredentialSnapshot::capture(sys);
@@ -852,5 +982,89 @@ mod tests {
             b"/usr/bin:/bin"
         );
         assert_eq!(sanitize_path_value(b".::rel"), SAFE_DEFAULT_PATH);
+    }
+
+    #[test]
+    fn only_audited_builtins_and_intrinsics_may_execute_in_process() {
+        let mut allowed = 0usize;
+        for applet in crate::NATIVE_APPLETS {
+            let expected = matches!(
+                applet.policy.execution,
+                ExecutionClass::InProcessRequired | ExecutionClass::InProcessSafe
+            );
+            assert_eq!(
+                may_execute_in_process_from_shell(applet.name.as_bytes()),
+                expected,
+                "mismatch for applet {}",
+                applet.name
+            );
+            if expected {
+                allowed += 1;
+            }
+        }
+        // 30 POSIX required builtins + aliases `colon`/`dot` + 7 audited safe intrinsics = 39 entries.
+        assert_eq!(allowed, 39);
+        for forbidden in [
+            b"cat".as_slice(),
+            b"sh",
+            b"dd",
+            b"rm",
+            b"cp",
+            b"tar",
+            b"gzip",
+            b"mount",
+            b"umount",
+            b"fdisk",
+            b"sfdisk",
+            b"swapon",
+            b"sed",
+            b"awk",
+            b"grep",
+            b"bison",
+            b"flex",
+            b"make",
+            b"chroot",
+            b"unshare",
+        ] {
+            assert!(
+                !may_execute_in_process_from_shell(forbidden),
+                "ExecSelf applet {:?} must never run in-process",
+                forbidden
+            );
+        }
+        assert!(!may_execute_in_process_from_shell(b"unknown-cmd"));
+    }
+
+    #[test]
+    fn exec_recursion_depth_is_strictly_bounded() {
+        let ctx = DispatchContext::from_invoked(b"true");
+
+        let mut sys = MockSys::default();
+        sys.env.push((EXEC_DEPTH_ENV.to_vec(), b"0".to_vec()));
+        assert_eq!(enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys), Some(0));
+
+        let mut sys = MockSys::default();
+        sys.env.push((EXEC_DEPTH_ENV.to_vec(), b"63".to_vec()));
+        assert_eq!(enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys), Some(0));
+
+        for bad in [b"64".as_slice(), b"65", b"9999", b"-1", b"abc", b""] {
+            let mut sys = MockSys::default();
+            sys.env.push((EXEC_DEPTH_ENV.to_vec(), bad.to_vec()));
+            assert_eq!(
+                enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys),
+                Some(126),
+                "depth {:?} must fail closed",
+                bad
+            );
+            assert!(!sys.stderr.is_empty());
+        }
+
+        assert_eq!(next_exec_depth_bytes(None), b"1");
+        assert_eq!(next_exec_depth_bytes(Some(b"41")), b"42");
+        assert!(should_propagate_exec_depth(b"sh", &[b"-c", b"true"], false));
+        assert!(should_propagate_exec_depth(b"/bin/rustbox", &[b"cat"], false));
+        assert!(!should_propagate_exec_depth(b"env", &[], false));
+        assert!(should_propagate_exec_depth(b"env", &[b"sh"], false));
+        assert!(should_propagate_exec_depth(b"cat", &[], true));
     }
 }

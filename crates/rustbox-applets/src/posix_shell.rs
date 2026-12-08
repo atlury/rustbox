@@ -5920,51 +5920,53 @@ fn exec_loop(
 }
 
 fn is_special_builtin(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b":" | b"."
-            | b"break"
-            | b"continue"
-            | b"eval"
-            | b"exec"
-            | b"exit"
-            | b"export"
-            | b"readonly"
-            | b"return"
-            | b"set"
-            | b"shift"
-            | b"times"
-            | b"trap"
-            | b"unset"
-    )
+    crate::security_gate::may_execute_in_process_from_shell(name)
+        && matches!(
+            name,
+            b":" | b"."
+                | b"break"
+                | b"continue"
+                | b"eval"
+                | b"exec"
+                | b"exit"
+                | b"export"
+                | b"readonly"
+                | b"return"
+                | b"set"
+                | b"shift"
+                | b"times"
+                | b"trap"
+                | b"unset"
+        )
 }
 
 fn is_regular_builtin(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"alias"
-            | b"bg"
-            | b"cd"
-            | b"command"
-            | b"fc"
-            | b"fg"
-            | b"getopts"
-            | b"hash"
-            | b"jobs"
-            | b"read"
-            | b"type"
-            | b"ulimit"
-            | b"umask"
-            | b"unalias"
-            | b"wait"
-            | b"true"
-            | b"false"
-            | b"echo"
-            | b"pwd"
-            | b"printf"
-            | b"test"
-            | b"["
-    )
+    crate::security_gate::may_execute_in_process_from_shell(name)
+        && matches!(
+            name,
+            b"alias"
+                | b"bg"
+                | b"cd"
+                | b"command"
+                | b"fc"
+                | b"fg"
+                | b"getopts"
+                | b"hash"
+                | b"jobs"
+                | b"read"
+                | b"type"
+                | b"ulimit"
+                | b"umask"
+                | b"unalias"
+                | b"wait"
+                | b"true"
+                | b"false"
+                | b"echo"
+                | b"pwd"
+                | b"printf"
+                | b"test"
+                | b"["
+        )
 }
 
 fn is_declaration_utility(name: &[u8]) -> bool {
@@ -6339,7 +6341,22 @@ fn exec_external_command(
         state.hash_table.insert(cmd_name.to_vec(), resolved.clone());
     }
 
-    let env_owned = state.exported_env_pairs(temp_assigns);
+    let mut env_owned = state.exported_env_pairs(temp_assigns);
+    let parent_depth_val = env_owned
+        .iter()
+        .rfind(|(k, _)| k.as_slice() == crate::security_gate::EXEC_DEPTH_ENV)
+        .map(|(_, v)| v.clone())
+        .or_else(|| sys.env_var(crate::security_gate::EXEC_DEPTH_ENV));
+    if crate::security_gate::should_propagate_exec_depth(
+        cmd_name,
+        cmd_args,
+        parent_depth_val.is_some(),
+    ) {
+        let next_depth =
+            crate::security_gate::next_exec_depth_bytes(parent_depth_val.as_deref());
+        env_owned.retain(|(k, _)| k.as_slice() != crate::security_gate::EXEC_DEPTH_ENV);
+        env_owned.push((crate::security_gate::EXEC_DEPTH_ENV.to_vec(), next_depth));
+    }
     let env_refs: Vec<(&[u8], &[u8])> = env_owned
         .iter()
         .map(|(k, v)| (k.as_slice(), v.as_slice()))
@@ -6405,6 +6422,9 @@ fn exec_builtin_dispatch(
     state: &mut ShellState,
     sys: &mut dyn Sys,
 ) -> i32 {
+    if !crate::security_gate::may_execute_in_process_from_shell(name) {
+        return 127;
+    }
     let rc = match name {
         b":" => 0,
         b"." => builtin_dot(args, state, sys),
@@ -7034,7 +7054,19 @@ fn builtin_exec_standalone(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn
     let mut argv = Vec::with_capacity(args.len());
     argv.push(cmd);
     argv.extend_from_slice(&args[1..]);
-    let errno = sys.execvp(&resolved, &argv);
+    let parent_depth_val = sys.env_var(crate::security_gate::EXEC_DEPTH_ENV);
+    let errno = if crate::security_gate::should_propagate_exec_depth(
+        cmd,
+        &args[1..],
+        parent_depth_val.is_some(),
+    ) {
+        let next_depth =
+            crate::security_gate::next_exec_depth_bytes(parent_depth_val.as_deref());
+        let overrides = [(crate::security_gate::EXEC_DEPTH_ENV, next_depth.as_slice())];
+        sys.execvp_with_env(&resolved, &argv, &overrides)
+    } else {
+        sys.execvp(&resolved, &argv)
+    };
     let mut msg = cmd.to_vec();
     msg.extend_from_slice(b": ");
     append_strerror(&mut msg, errno);
@@ -8820,11 +8852,19 @@ mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
 
+    struct RecordedForkCall {
+        file: Vec<u8>,
+        argv: Vec<Vec<u8>>,
+        env: Vec<(Vec<u8>, Vec<u8>)>,
+        cwd: Option<Vec<u8>>,
+    }
+
     struct ShellTestSys {
         mock: MockSys,
         open_fds: BTreeMap<i32, (Vec<u8>, bool, usize)>, // fd -> (path, append, read_pos)
         next_fd: i32,
         exec_calls: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
+        fork_calls: Vec<RecordedForkCall>,
     }
 
     impl ShellTestSys {
@@ -8834,6 +8874,7 @@ mod tests {
                 open_fds: BTreeMap::new(),
                 next_fd: 10,
                 exec_calls: Vec::new(),
+                fork_calls: Vec::new(),
             }
         }
 
@@ -9121,12 +9162,22 @@ mod tests {
             &mut self,
             file: &[u8],
             argv: &[&[u8]],
-            _env_exact: Option<&[(&[u8], &[u8])]>,
+            env_exact: Option<&[(&[u8], &[u8])]>,
             stdin_data: Option<&[u8]>,
             _capture_stdout: bool,
             _capture_stderr: bool,
-            _cwd: Option<&[u8]>,
+            cwd: Option<&[u8]>,
         ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+            self.fork_calls.push(RecordedForkCall {
+                file: file.to_vec(),
+                argv: argv.iter().map(|s| s.to_vec()).collect(),
+                env: env_exact
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(|(k, v)| (k.to_vec(), v.to_vec()))
+                    .collect(),
+                cwd: cwd.map(|c| c.to_vec()),
+            });
             if file.ends_with(b"/upper") {
                 let input = stdin_data.unwrap_or(b"");
                 let out: Vec<u8> = input.iter().map(|b| b.to_ascii_uppercase()).collect();
@@ -9135,7 +9186,13 @@ mod tests {
             if file.ends_with(b"/extfail") {
                 return Ok((7, b"out\n".to_vec(), b"err\n".to_vec()));
             }
-            let _ = argv;
+            if file.ends_with(b"/cat")
+                || file.ends_with(b"/mount")
+                || file.ends_with(b"/tar")
+                || file.ends_with(b"/sh")
+            {
+                return Ok((0, b"fresh_proc_ok\n".to_vec(), Vec::new()));
+            }
             Err(38)
         }
     }
@@ -9450,5 +9507,77 @@ mod tests {
         );
         assert_eq!(rc, 0);
         assert_eq!(sys.mock.stdout, b"ok\n");
+    }
+
+    #[test]
+    fn fresh_process_isolation_and_state_contamination_regression() {
+        let mut sys = ShellTestSys::new();
+        sys.mock.cwd = b"/work".to_vec();
+        sys.mock.dirs.push(b"/work".to_vec());
+        sys.mock.dirs.push(b"/dirty".to_vec());
+        sys.mock.umask = 0o022;
+        sys.mock.env.push((b"PATH".to_vec(), b"/bin".to_vec()));
+        for bin in [b"/bin/cat".as_slice(), b"/bin/mount", b"/bin/tar", b"/bin/sh"] {
+            sys.mock.files.insert(bin.to_vec(), Vec::new());
+            sys.mock.stats.insert(
+                bin.to_vec(),
+                FileStat {
+                    mode: 0o100755,
+                    ..Default::default()
+                },
+            );
+        }
+
+        // Subshell deliberately mutates umask, cwd, env, trap, and shell options;
+        // outer shell and subsequent ExecSelf applets MUST NOT observe leakage.
+        let rc = sys.run_sh(
+            b"( umask 077; cd /dirty; export DIRTY_LEAK=1; trap 'echo trap_ran' EXIT; set -eu ); \
+              printf 'u=%s;d=%s;v=%s;' \"$(umask)\" \"$(pwd)\" \"${DIRTY_LEAK:-clean}\"; \
+              cat /etc/hosts; mount; tar; sh -c true",
+        );
+        assert_eq!(rc, 0);
+        assert!(sys.mock.stdout.starts_with(b"trap_ran\nu=0022;d=/work;v=clean;"));
+
+        // Every ExecSelf applet MUST have executed via fresh fork_exec_stdio (never in-process).
+        assert_eq!(sys.fork_calls.len(), 4);
+        assert_eq!(sys.fork_calls[0].file, b"/bin/cat");
+        assert_eq!(sys.fork_calls[0].argv, vec![b"cat".to_vec(), b"/etc/hosts".to_vec()]);
+        assert_eq!(sys.fork_calls[0].cwd.as_deref(), Some(b"/work".as_slice()));
+        assert!(!sys.fork_calls[0].env.iter().any(|(k, _)| k == b"DIRTY_LEAK"));
+        assert_eq!(sys.fork_calls[1].file, b"/bin/mount");
+        assert_eq!(sys.fork_calls[2].file, b"/bin/tar");
+        assert_eq!(sys.fork_calls[3].file, b"/bin/sh");
+        // Recursive sh invocation MUST propagate incremented RUSTBOX_EXEC_DEPTH=1.
+        assert!(
+            sys.fork_calls[3]
+                .env
+                .iter()
+                .any(|(k, v)| k == crate::security_gate::EXEC_DEPTH_ENV && v == b"1"),
+            "missing RUSTBOX_EXEC_DEPTH=1 on recursive sh: {:?}",
+            sys.fork_calls[3].env
+        );
+
+        // When RUSTBOX_EXEC_DEPTH is already set, every subsequent child increments it.
+        let mut sys2 = ShellTestSys::new();
+        sys2.mock.env.push((b"PATH".to_vec(), b"/bin".to_vec()));
+        sys2.mock
+            .env
+            .push((crate::security_gate::EXEC_DEPTH_ENV.to_vec(), b"11".to_vec()));
+        sys2.mock.files.insert(b"/bin/cat".to_vec(), Vec::new());
+        sys2.mock.stats.insert(
+            b"/bin/cat".to_vec(),
+            FileStat {
+                mode: 0o100755,
+                ..Default::default()
+            },
+        );
+        assert_eq!(sys2.run_sh(b"cat"), 0);
+        assert_eq!(sys2.fork_calls.len(), 1);
+        assert!(
+            sys2.fork_calls[0]
+                .env
+                .iter()
+                .any(|(k, v)| k == crate::security_gate::EXEC_DEPTH_ENV && v == b"12")
+        );
     }
 }

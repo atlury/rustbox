@@ -108,7 +108,13 @@ def main() -> int:
     assert "dispatch_with_context" in top_lib
     assert "enforce_non_applet_invocation" in top_lib
 
-    print("PASS: all 11 manifest, packaging (no-setuid/no-setcap), and dispatch-gate tests succeeded.")
+    # Phase 3 Gate: Shell in-process dispatch is strictly gated by manifest execution policy
+    shell_src = (repo_root / "crates/rustbox-applets/src/posix_shell.rs").read_text(encoding="utf-8")
+    assert "may_execute_in_process_from_shell" in shell_src
+    assert "should_propagate_exec_depth" in shell_src
+    assert "crate::dispatch(" not in shell_src, "Generic NOFORK/NOEXEC dispatch prohibited in posix_shell.rs"
+
+    print("PASS: all 12 manifest, packaging, dispatch-gate, and fresh-process tests succeeded.")
     return 0
 
 
