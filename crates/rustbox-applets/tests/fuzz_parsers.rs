@@ -578,3 +578,220 @@ fn fuzz_cpio_readelf_hexdump_malformed_inputs() {
         let _ = dispatch(b"nm", b"nm", &[b"rand.bin"], &mut sys);
     }
 }
+
+#[test]
+fn fuzz_file_magic_and_ar_patch_diff_parsers() {
+    let mut rng = SplitMix64(0xfa11_cafe_2026_1208);
+
+    // 1. `file` magic classification on crafted headers + mutated/random binary inputs
+    let magic_seeds: &[&[u8]] = &[
+        b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+        b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03",
+        b"BZh91AY&SY",
+        b"\xfd7zXZ\x00",
+        b"\x28\xb5\x2f\xfd",
+        b"#!/bin/sh\necho hi\n",
+        b"!<arch>\nhello.o/        0           0     0     100644  4         `\nABCD",
+        b"PK\x03\x04\x14\x00\x00\x00\x08\x00",
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR",
+    ];
+    for seed in magic_seeds {
+        for step in 0..25 {
+            let data = if step == 0 {
+                seed.to_vec()
+            } else {
+                rng.mutate(seed, 5)
+            };
+            let mut sys = MockSys::default();
+            sys.files.insert(b"probe.bin".to_vec(), data);
+            let _ = dispatch(b"file", b"file", &[b"probe.bin"], &mut sys);
+        }
+    }
+    for _ in 0..80 {
+        let len = rng.next_usize(512);
+        let junk = rng.fill_bytes(len);
+        let mut sys = MockSys::default();
+        sys.files.insert(b"rand.bin".to_vec(), junk);
+        let _ = dispatch(b"file", b"file", &[b"rand.bin"], &mut sys);
+    }
+
+    // 2. `ar` archive parser with valid/mutated/malformed headers
+    let valid_ar = b"!<arch>\na.o/            0           0     0     100644  6         `\nhello\n";
+    for step in 0..80 {
+        let data = if step < 8 {
+            valid_ar[..(valid_ar.len() * step / 8)].to_vec()
+        } else {
+            rng.mutate(valid_ar, 6)
+        };
+        let mut sys = MockSys::default();
+        sys.files.insert(b"libfuzz.a".to_vec(), data);
+        let _ = dispatch(b"ar", b"ar", &[b"t", b"libfuzz.a"], &mut sys);
+    }
+
+    // 3. `patch` adversarial unified/context/traversal diffs (never escape target dir!)
+    let bad_patches: &[&[u8]] = &[
+        b"--- ../../etc/passwd\n+++ ../../etc/passwd\n@@ -1 +1 @@\n-root\n+pwned\n",
+        b"--- /abs/pwn\n+++ /abs/pwn\n@@ -0,0 +1 @@\n+evil\n",
+        b"--- a.txt\n+++ a.txt\n@@ -1,99999999 +1,99999999 @@\n-x\n+y\n",
+    ];
+    for pbytes in bad_patches {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"a.txt".to_vec(), b"x\n".to_vec());
+        sys.stdin = pbytes.to_vec();
+        let _ = dispatch(b"patch", b"patch", &[b"--dry-run"], &mut sys);
+        assert!(!sys.files.contains_key(b"/etc/passwd".as_slice()));
+        assert!(!sys.files.contains_key(b"/abs/pwn".as_slice()));
+    }
+    for _ in 0..80 {
+        let junk = rng.fill_rand_bytes(1, 256);
+        let mut sys = MockSys::default();
+        sys.files.insert(b"a.txt".to_vec(), b"line1\nline2\n".to_vec());
+        sys.stdin = junk;
+        let _ = dispatch(b"patch", b"patch", &[b"--dry-run", b"a.txt"], &mut sys);
+    }
+
+    // 4. `diff` on random/binary byte pairs
+    for _ in 0..50 {
+        let a = rng.fill_rand_bytes(0, 192);
+        let b = rng.fill_rand_bytes(0, 192);
+        let mut sys = MockSys::default();
+        sys.files.insert(b"f1".to_vec(), a);
+        sys.files.insert(b"f2".to_vec(), b);
+        let _ = dispatch(b"diff", b"diff", &[b"-u", b"f1", b"f2"], &mut sys);
+    }
+}
+
+#[test]
+fn fuzz_shell_bison_flex_m4_bc_parsers() {
+    let mut rng = SplitMix64(0x54e1_1b15_0f1e_2026);
+
+    // 1. POSIX shell parser (`sh -n` syntax-check mode exercises full lexer/parser without looping)
+    let sh_tokens: &[&str] = &[
+        "if ", "then ", "else ", "elif ", "fi", "case ", " in ", ";; ", "esac",
+        "for x in a b; do ", "done", "{ ", " }", "( ", " )", "$( ", " )", "$((1+2))",
+        "${x:-def}", "${#x}", "'q'", "\"$x\"", "&& ", "|| ", "| ", "; ", "\n", "echo ",
+        "<<EOF\nhi\nEOF\n", "\\", "`true`",
+    ];
+    for _ in 0..300 {
+        let mut script = String::new();
+        let n = 1 + rng.next_usize(12);
+        for _ in 0..n {
+            script.push_str(sh_tokens[rng.next_usize(sh_tokens.len())]);
+        }
+        let _ = run_in_mock(b"sh", &[b"-n", b"-c", script.as_bytes()], b"");
+    }
+    // Deeply nested subshell/command-substitution boundary
+    let deep_sh = format!("{}true{}", "(".repeat(80), ")".repeat(80));
+    let _ = run_in_mock(b"sh", &[b"-n", b"-c", deep_sh.as_bytes()], b"");
+    for _ in 0..120 {
+        let raw = rng.fill_rand_bytes(1, 64);
+        let _ = run_in_mock(b"sh", &[b"-n", b"-c", &raw], b"");
+    }
+
+    // 2. `bison` grammar parser & `flex` scanner definition parser
+    let bison_seed = b"%token A B\n%%\ns: A s B | /* empty */ ;\n%%\n";
+    let flex_seed = b"%%\n[a-z]+ { return 1; }\n[0-9]+ { return 2; }\n%%\n";
+    for step in 0..60 {
+        let b_in = if step == 0 { bison_seed.to_vec() } else { rng.mutate(bison_seed, 5) };
+        let mut sys = MockSys::default();
+        sys.files.insert(b"g.y".to_vec(), b_in);
+        let _ = dispatch(b"bison", b"bison", &[b"-o", b"g.tab.c", b"g.y"], &mut sys);
+
+        let f_in = if step == 0 { flex_seed.to_vec() } else { rng.mutate(flex_seed, 5) };
+        let mut fsys = MockSys::default();
+        fsys.files.insert(b"s.l".to_vec(), f_in);
+        let _ = dispatch(b"flex", b"flex", &[b"-o", b"lex.yy.c", b"s.l"], &mut fsys);
+    }
+
+    // 3. `m4` macro processor & `bc` expression parser
+    let m4_seeds: &[&[u8]] = &[
+        b"define(`foo', `bar')foo\n",
+        b"eval(1 + 2 * 3)\n",
+        b"ifelse(`a',`a',`yes',`no')\n",
+        b"dnl comment\nchangequote([,])\n[quoted]\n",
+    ];
+    for seed in m4_seeds {
+        for _ in 0..25 {
+            let mut m = rng.mutate(seed, 4);
+            // Avoid deliberate infinite self-recursion macros in random mutations
+            if m.windows(6).any(|w| w == b"define") && m.len() > 40 {
+                m.truncate(40);
+            }
+            let _ = run_in_mock(b"m4", &[], &m);
+        }
+    }
+    let bc_tokens: &[&str] = &[
+        "0", "1", "99", "+", "-", "*", "/", "%", "^", "(", ")", "a=", "scale=4;", "\n",
+    ];
+    for _ in 0..120 {
+        let mut expr = String::new();
+        for _ in 0..(1 + rng.next_usize(10)) {
+            expr.push_str(bc_tokens[rng.next_usize(bc_tokens.len())]);
+        }
+        expr.push('\n');
+        let _ = run_in_mock(b"bc", &[], expr.as_bytes());
+    }
+}
+
+#[test]
+fn fuzz_mountinfo_fstab_passwd_getopt_and_dns_network_parsers() {
+    let mut rng = SplitMix64(0xd05c_1234_5678_9abc);
+
+    // 1. `findmnt` parsing adversarial /proc/self/mountinfo and /etc/fstab
+    let mountinfo_seed =
+        b"22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/vda1 rw\n23 22 0:21 / /proc rw - proc proc rw\n";
+    for step in 0..80 {
+        let mi = if step == 0 {
+            mountinfo_seed.to_vec()
+        } else {
+            rng.mutate(mountinfo_seed, 8)
+        };
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/proc/self/mountinfo".to_vec(), mi);
+        sys.files.insert(b"/etc/fstab".to_vec(), rng.fill_rand_bytes(0, 128));
+        let _ = dispatch(b"findmnt", b"findmnt", &[b"-r"], &mut sys);
+        let _ = dispatch(b"findmnt", b"findmnt", &[b"--fstab"], &mut sys);
+    }
+
+    // 2. `passwd` / `group` parsers (core + `id`/`whoami`)
+    let passwd_seed = b"root:x:0:0:root:/root:/bin/sh\nalice:x:1000:1000:Alice:/home/alice:/bin/sh\n";
+    let group_seed = b"root:x:0:\nwheel:x:10:alice,bob\n";
+    for _ in 0..100 {
+        let pm = rng.mutate(passwd_seed, 8);
+        let gm = rng.mutate(group_seed, 6);
+        let _ = rustbox_core::passwd::lookup_passwd_by_uid(&pm, 1000);
+        let _ = rustbox_core::passwd::lookup_passwd_by_name(&pm, b"alice");
+        let _ = rustbox_core::passwd::lookup_group_by_gid(&gm, 10);
+        let _ = rustbox_core::passwd::user_groups_from_etc_group(&gm, b"alice", 1000);
+
+        let mut sys = MockSys::default();
+        sys.uid = 1000;
+        sys.euid = 1000;
+        sys.files.insert(b"/etc/passwd".to_vec(), pm);
+        sys.files.insert(b"/etc/group".to_vec(), gm);
+        let _ = dispatch(b"id", b"id", &[], &mut sys);
+    }
+
+    // 3. `getopt` command-line option parser with hostile flags/bytes
+    for _ in 0..150 {
+        let optstring = rng.fill_rand_bytes(1, 16);
+        let a1 = rng.fill_rand_bytes(0, 24);
+        let a2 = rng.fill_rand_bytes(0, 24);
+        let _ = run_in_mock(b"getopt", &[b"-o", &optstring, b"--", &a1, &a2], b"");
+    }
+
+    // 4. DNS wire packet, /etc/hosts, /etc/resolv.conf, and IPv4/IPv6 parsers
+    let valid_dns_query = rustbox_core::dns::encode_dns_query(0x1234, b"example.com", 1).unwrap();
+    for _ in 0..200 {
+        let pkt = rng.mutate(&valid_dns_query, 10);
+        let _ = rustbox_core::dns::decode_dns_response(&pkt, 0x1234);
+        let rand_pkt = rng.fill_rand_bytes(0, 192);
+        let _ = rustbox_core::dns::decode_dns_response(&rand_pkt, 0x1234);
+
+        let host_in = rng.fill_rand_bytes(0, 96);
+        let _ = rustbox_core::dns::parse_ipv4(&host_in);
+        let _ = rustbox_core::dns::parse_ipv6(&host_in);
+        let _ = rustbox_core::dns::lookup_etc_hosts(&host_in, b"localhost");
+        let _ = rustbox_core::dns::parse_resolv_conf(&host_in);
+    }
+}

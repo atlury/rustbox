@@ -15,6 +15,7 @@
 
 use alloc::vec::Vec;
 
+use rustbox_core::limits::ResourceBudget;
 use rustbox_core::sandbox::{
     LANDLOCK_FS_WRITE_MUTATE_MASK, SandboxProfile, build_seccomp_bpf,
 };
@@ -700,6 +701,17 @@ pub fn resolve_sandbox_mode(sys: &dyn Sys) -> SandboxMode {
         Some(b"off") | Some(b"0") => SandboxMode::Off,
         _ => SandboxMode::Auto,
     }
+}
+
+/// Construct a `ResourceBudget` initialized directly from an applet's immutable
+/// manifest `InputLimitsPolicy` (Section 12 / Phase 6).
+pub fn resource_budget_for(policy: &AppletPolicy) -> ResourceBudget {
+    ResourceBudget::new(
+        policy.limits.max_item_bytes,
+        policy.limits.max_nesting,
+        policy.limits.max_entries,
+        policy.limits.max_expansion_ratio,
+    )
 }
 
 /// Map an immutable manifest `AppletPolicy` to its generated `SandboxProfile`.

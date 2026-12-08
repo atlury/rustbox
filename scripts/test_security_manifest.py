@@ -137,7 +137,25 @@ def main() -> int:
         src = (repo_root / "crates/rustbox-applets/src" / applet_file).read_text(encoding="utf-8")
         assert "crate::safe_fs::" in src, f"{applet_file} not migrated to crate::safe_fs"
 
-    print("PASS: all 14 manifest, packaging, dispatch-gate, fresh-process, sandbox, and safe_fs tests succeeded.")
+    # Phase 6 Gate: Central parser resource limits and 12-family fuzz harnesses exist
+    limits_src = (repo_root / "crates/rustbox-core/src/limits.rs").read_text(encoding="utf-8")
+    fuzz_src = (repo_root / "crates/rustbox-applets/tests/fuzz_parsers.rs").read_text(encoding="utf-8")
+    assert "pub struct ResourceBudget" in limits_src
+    assert "pub fn checked_alloc_bytes" in limits_src
+    assert "pub fn redact_secret_for_diag" in limits_src
+    for fn_name in (
+        "fuzz_compression_roundtrips_and_malformed_streams",
+        "fuzz_tar_roundtrips_and_adversarial_headers",
+        "fuzz_partition_tables_and_superblocks_fdisk_sfdisk_blkid",
+        "fuzz_regex_and_script_parsers_grep_sed_gawk",
+        "fuzz_cpio_readelf_hexdump_malformed_inputs",
+        "fuzz_file_magic_and_ar_patch_diff_parsers",
+        "fuzz_shell_bison_flex_m4_bc_parsers",
+        "fuzz_mountinfo_fstab_passwd_getopt_and_dns_network_parsers",
+    ):
+        assert f"fn {fn_name}" in fuzz_src, f"Missing fuzz target: {fn_name}"
+
+    print("PASS: all 15 manifest, packaging, dispatch-gate, fresh-process, sandbox, safe_fs, and limits/fuzz tests succeeded.")
     return 0
 
 
