@@ -107,11 +107,45 @@ fn read_fstab_entries(sys: &dyn Sys) -> Vec<FsEntry> {
     out
 }
 
+fn is_target_mounted(dev: &[u8], sys: &dyn Sys) -> bool {
+    let target_stat = sys.stat(dev, true).ok();
+    let Ok(mounts) = sys.read_file(b"/proc/self/mounts") else {
+        return false;
+    };
+    for line in mounts.split(|&b| b == b'\n') {
+        let mut fields = line.split(|&b| b == b' ' || b == b'\t').filter(|f| !f.is_empty());
+        let Some(src) = fields.next() else {
+            continue;
+        };
+        let Some(mp) = fields.next() else {
+            continue;
+        };
+        if src == dev || mp == dev {
+            return true;
+        }
+        if let Some(ref ts) = target_stat {
+            if (ts.mode & 0o170000) == 0o060000 {
+                if let Ok(ss) = sys.stat(src, true) {
+                    if (ss.mode & 0o170000) == 0o060000 && ss.rdev == ts.rdev && ts.rdev != 0 {
+                        return true;
+                    }
+                }
+            } else if let Ok(ms) = sys.stat(mp, true) {
+                if ms.dev == ts.dev && ms.ino == ts.ino && ts.ino != 0 {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
 
     let mut doall = false;
-    let mut _ignore_mounted = false;
+    let mut ignore_mounted = false;
+    let mut lock_devices = false;
     let mut noexecute = false;
     let mut _parallel_root = false;
     let mut skip_root = false;
@@ -175,8 +209,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     break;
                 }
-                b'l' => {}
-                b'M' => _ignore_mounted = true,
+                b'l' => lock_devices = true,
+                b'M' => ignore_mounted = true,
                 b'N' => noexecute = true,
                 b'P' => _parallel_root = true,
                 b'R' => skip_root = true,
@@ -274,6 +308,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         }
+        if ignore_mounted && is_target_mounted(&dev, sys) {
+            if verbose > 0 {
+                let msg = format!(
+                    "{}: skipping mounted filesystem {}\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&dev)
+                );
+                let _ = emit_out(sys, prog, msg.as_bytes());
+            }
+            continue;
+        }
         let Some(helper_path) = find_fsck_prog(&fstype, sys) else {
             continue;
         };
@@ -298,6 +343,36 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
         }
+        let lock_fd = if lock_devices {
+            match sys.open_file_read(&dev) {
+                Ok(fd) => {
+                    if let Err(e) = sys.flock_exclusive(fd) {
+                        let _ = sys.close_fd(fd);
+                        let msg = format!(
+                            "{}: cannot lock {}: errno {e}\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(&dev)
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        status = fsck_merge_status(status, FSCK_EX_ERROR as u32);
+                        continue;
+                    }
+                    Some(fd)
+                }
+                Err(e) => {
+                    let msg = format!(
+                        "{}: cannot open {} for locking: errno {e}\n",
+                        String::from_utf8_lossy(prog),
+                        String::from_utf8_lossy(&dev)
+                    );
+                    emit_stderr(sys, msg.as_bytes());
+                    status = fsck_merge_status(status, FSCK_EX_ERROR as u32);
+                    continue;
+                }
+            }
+        } else {
+            None
+        };
         let mut argv_owned: Vec<Vec<u8>> = Vec::with_capacity(fs_args.len() + 2);
         let mut prog_arg = Vec::from(&b"fsck."[..]);
         prog_arg.extend_from_slice(&fstype);
@@ -308,6 +383,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         match sys.fork_exec_wait_ns(&helper_path, &argv_refs, None) {
             Ok(rc) => status = fsck_merge_status(status, rc as u32),
             Err(_) => status = fsck_merge_status(status, FSCK_EX_ERROR as u32),
+        }
+        if let Some(fd) = lock_fd {
+            let _ = sys.close_fd(fd);
         }
     }
 

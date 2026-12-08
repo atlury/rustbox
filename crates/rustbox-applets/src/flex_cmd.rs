@@ -1151,6 +1151,9 @@ fn escape_m4_brackets(data: &[u8]) -> Vec<u8> {
         } else if j + 1 < data.len() && data[j] == b']' && data[j + 1] == b']' {
             res.extend_from_slice(b"]]M4_YY_NOOP]M4_YY_NOOP]M4_YY_NOOP[[");
             j += 2;
+        } else if j + 1 == data.len() && data[j] == b']' {
+            res.extend_from_slice(b"]]M4_YY_NOOP]M4_YY_NOOP[[");
+            j += 1;
         } else {
             res.push(data[j]);
             j += 1;
@@ -3910,10 +3913,10 @@ fn nofunc_macro_name(nf: &[u8]) -> &'static [u8] {
 
 fn push_m4_def(buf: &mut Vec<u8>, name: &[u8], def: Option<&[u8]>) {
     buf.extend_from_slice(b"m4_define( [[");
-    buf.extend_from_slice(name);
+    buf.extend_from_slice(&escape_m4_brackets(name));
     buf.extend_from_slice(b"]], [[");
     if let Some(d) = def {
-        buf.extend_from_slice(d);
+        buf.extend_from_slice(&escape_m4_brackets(d));
     }
     buf.extend_from_slice(b"]])m4_dnl\n");
 }
@@ -4001,7 +4004,9 @@ fn generate_c_stream(
 
     // Main.c:486..502 (`check_options` tail)
     if !parsed.top_buf.is_empty() {
-        out.outn(&parsed.top_buf);
+        out.out(b"[[");
+        out.out(&escape_m4_brackets(&parsed.top_buf));
+        out.outn(b"]]");
     }
     out.out(&m4defs);
     if opts.did_outfilename {
@@ -4015,7 +4020,9 @@ fn generate_c_stream(
         out.outn(b"#line 0 \"M4_YY_OUTFILE_NAME\"\n");
     }
     if !opts.userdefs.is_empty() {
-        out.out(&opts.userdefs);
+        out.out(b"[[");
+        out.out(&escape_m4_brackets(&opts.userdefs));
+        out.out(b"]]");
     }
     out.out(b"#define  YY_INT_ALIGNED ");
     out.outn(if opts.long_align { b"long int\n" } else { b"short int\n" });
@@ -4107,9 +4114,9 @@ fn generate_c_stream(
             );
             out.outn(b"\treturn 0;");
             out.outn(b"\t}");
-            out.out(b"\n#define YY_DECL int ");
-            out.out(cls);
-            out.outn(b"::yylex()");
+            out.out(b"\n#define YY_DECL int [[");
+            out.out(&escape_m4_brackets(cls));
+            out.outn(b"]]::yylex()");
         }
     } else if opts.yytext_is_array {
         if !opts.reentrant {
@@ -5527,7 +5534,7 @@ fn filter_tee_and_expand(
         wrapped.extend_from_slice(b"IN_HEADER 1\n\n");
     }
     wrapped.extend_from_slice(b"m4_define( [[M4_YY_OUTFILE_NAME]],[[");
-    wrapped.extend_from_slice(&target_name);
+    wrapped.extend_from_slice(&escape_m4_brackets(&target_name));
     wrapped.extend_from_slice(b"]])m4_dnl\n");
 
     wrapped.extend_from_slice(core_stream);
@@ -5583,6 +5590,8 @@ fn filter_tee_and_expand(
     let m4_opts = M4Options {
         prefix_builtins: true,
         program_name: opts.prog_short.clone(),
+        disable_shell_builtins: true,
+        disable_file_builtins: true,
         ..M4Options::default()
     };
     let (expanded, code) = eval_m4_files(sys, &m4_opts, &[(b"<flex>".to_vec(), wrapped)])?;

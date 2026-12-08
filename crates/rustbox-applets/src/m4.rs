@@ -109,23 +109,6 @@ const BUILTINS: &[(&[u8], u8)] = &[
     (b"mkstemp", B_MKSTEMP),
 ];
 
-fn encode_builtin_token(id: u8) -> [u8; 4] {
-    [0x00, 0xff, 0x80 | (id >> 4), 0x80 | (id & 0x0f)]
-}
-
-fn decode_builtin_token(bytes: &[u8]) -> Option<u8> {
-    if bytes.len() == 4
-        && bytes[0] == 0x00
-        && bytes[1] == 0xff
-        && (bytes[2] & 0xf0) == 0x80
-        && (bytes[3] & 0xf0) == 0x80
-    {
-        Some(((bytes[2] & 0x0f) << 4) | (bytes[3] & 0x0f))
-    } else {
-        None
-    }
-}
-
 fn builtin_id_by_name(name: &[u8]) -> Option<u8> {
     BUILTINS.iter().find(|&&(n, _)| n == name).map(|&(_, id)| id)
 }
@@ -201,6 +184,8 @@ pub struct M4Options {
     pub traces: Vec<Vec<u8>>,
     pub virtual_root: Vec<u8>,
     pub virtual_files: &'static [(&'static [u8], &'static [u8])],
+    pub disable_shell_builtins: bool,
+    pub disable_file_builtins: bool,
 }
 
 #[derive(Clone)]
@@ -222,6 +207,7 @@ struct Chunk {
     orig_file: Vec<u8>,
     line: usize,
     pending_nl: bool,
+    builtin_token: Option<u8>,
 }
 
 fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) {
@@ -286,9 +272,21 @@ struct M4State {
     call_line: Option<usize>,
     sysval: i32,
     regex_cache: BTreeMap<Vec<u8>, CompiledRegex>,
+    disable_shell_builtins: bool,
+    disable_file_builtins: bool,
+    pending_builtin_token: Option<u8>,
 }
 
 impl M4State {
+    fn is_builtin_disabled(&self, id: u8) -> bool {
+        (self.disable_shell_builtins
+            && matches!(
+                id,
+                B_SYSCMD | B_ESYSCMD | B_SYSVAL | B_MAKETEMP | B_MKSTEMP | B_DEBUGFILE
+            ))
+            || (self.disable_file_builtins && matches!(id, B_INCLUDE | B_SINCLUDE))
+    }
+
     fn new(opts: &M4Options) -> Self {
         let mut debug_flags = DBG_DEFAULT;
         for spec in &opts.debug_specs {
@@ -357,8 +355,14 @@ impl M4State {
             call_line: None,
             sysval: 0,
             regex_cache: BTreeMap::new(),
+            disable_shell_builtins: opts.disable_shell_builtins,
+            disable_file_builtins: opts.disable_file_builtins,
+            pending_builtin_token: None,
         };
         for &(name, id) in BUILTINS {
+            if s.is_builtin_disabled(id) {
+                continue;
+            }
             let mut key = Vec::new();
             if opts.prefix_builtins && !matches!(name, b"__file__" | b"__line__" | b"__program__") {
                 key.extend_from_slice(b"m4_");
@@ -584,11 +588,31 @@ impl M4State {
         self.emit_bytes_at(out, bytes, &f, l);
     }
 
+    fn push_builtin_token(&mut self, bid: u8, file: Vec<u8>, line: usize) {
+        self.chunks.push(Chunk {
+            bytes: Vec::new(),
+            pos: 0,
+            file: None,
+            orig_file: file,
+            line,
+            pending_nl: false,
+            builtin_token: Some(bid),
+        });
+    }
+
+    fn take_builtin_token(&mut self) -> Option<u8> {
+        self.pop_finished();
+        if self.chunks.last().and_then(|c| c.builtin_token).is_some() {
+            return self.chunks.pop().and_then(|c| c.builtin_token);
+        }
+        None
+    }
+
     fn push_text_at(&mut self, bytes: Vec<u8>, file: Vec<u8>, line: usize) {
         if !bytes.is_empty() {
             // Tail-call optimization: drop already-consumed string chunks.
             while let Some(top) = self.chunks.last() {
-                if top.file.is_none() && top.pos >= top.bytes.len() {
+                if top.file.is_none() && top.builtin_token.is_none() && top.pos >= top.bytes.len() {
                     self.chunks.pop();
                 } else {
                     break;
@@ -601,6 +625,7 @@ impl M4State {
                 orig_file: file,
                 line,
                 pending_nl: false,
+                builtin_token: None,
             });
         }
     }
@@ -623,6 +648,7 @@ impl M4State {
                 orig_file: file,
                 line: 1,
                 pending_nl: false,
+                builtin_token: None,
             });
         } else if (self.debug_flags & DBG_I) != 0 {
             let mut m = b"m4debug: ".to_vec();
@@ -640,7 +666,7 @@ impl M4State {
 
     fn pop_finished(&mut self) {
         while let Some(top) = self.chunks.last() {
-            if top.pos >= top.bytes.len() {
+            if top.builtin_token.is_none() && top.pos >= top.bytes.len() {
                 if let Some(done) = self.chunks.pop() {
                     if let Some(f) = done.file {
                         self.fallback_file = f;
@@ -670,13 +696,16 @@ impl M4State {
 
     fn peek_byte(&mut self) -> Option<u8> {
         self.pop_finished();
-        self.chunks.last().map(|c| c.bytes[c.pos])
+        self.chunks.last().and_then(|c| c.bytes.get(c.pos).copied())
     }
 
     fn next_byte(&mut self) -> Option<u8> {
         self.pop_finished();
         let top = self.chunks.last_mut()?;
-        let b = top.bytes[top.pos];
+        if top.builtin_token.is_some() {
+            return None;
+        }
+        let b = *top.bytes.get(top.pos)?;
         top.pos += 1;
         if top.file.is_some() {
             if top.pending_nl {
@@ -698,12 +727,18 @@ impl M4State {
         let Some(top) = self.chunks.last() else {
             return false;
         };
+        if top.builtin_token.is_some() {
+            return false;
+        }
         if top.pos + tok.len() <= top.bytes.len() {
             return &top.bytes[top.pos..top.pos + tok.len()] == tok;
         }
         // Slow path across chunk boundaries.
         let mut matched = 0usize;
         for ch in self.chunks.iter().rev() {
+            if ch.builtin_token.is_some() {
+                return false;
+            }
             let rem = &ch.bytes[ch.pos..];
             let need = tok.len() - matched;
             let take = rem.len().min(need);
@@ -1017,27 +1052,25 @@ fn collect_args_stream(
     let mut ident_buf = Vec::with_capacity(64);
     let mut paren_depth = 0usize;
     let mut leading_ws = true;
-    while let Some(b) = state.peek_byte() {
+    loop {
         if state.exit_requested.is_some() {
             return None;
         }
-        if b == 0 {
-            if let Some(bid) = peek_sentinel_at_top(state) {
-                state.consume_n(4, None);
-                if groks_macro {
-                    if cur.is_empty() && arg_func.is_none() && paren_depth == 0 {
-                        arg_func = Some(bid);
-                        leading_ws = false;
-                    } else {
-                        arg_func = None;
-                        state.warn(sys, b"Warning: cannot concatenate builtin tokens");
-                    }
+        if let Some(bid) = state.take_builtin_token() {
+            if groks_macro {
+                if cur.is_empty() && arg_func.is_none() && paren_depth == 0 {
+                    arg_func = Some(bid);
+                    leading_ws = false;
+                } else {
+                    arg_func = None;
+                    state.warn(sys, b"Warning: cannot concatenate builtin tokens");
                 }
-            } else {
-                state.next_byte();
             }
             continue;
         }
+        let Some(b) = state.peek_byte() else {
+            break;
+        };
         if leading_ws && (b == b' ' || b == b'\t' || b == b'\n' || b == b'\r') {
             state.next_byte();
             continue;
@@ -1124,15 +1157,6 @@ fn collect_args_stream(
     );
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
-    None
-}
-
-fn peek_sentinel_at_top(state: &mut M4State) -> Option<u8> {
-    state.pop_finished();
-    let top = state.chunks.last()?;
-    if top.pos + 4 <= top.bytes.len() {
-        return decode_builtin_token(&top.bytes[top.pos..top.pos + 4]);
-    }
     None
 }
 
@@ -2516,6 +2540,14 @@ fn eval_builtin(
     args: &[M4Arg],
     has_paren: bool,
 ) -> (Vec<u8>, Option<(Vec<u8>, Vec<u8>)>) {
+    if state.is_builtin_disabled(id) {
+        let msg = format!(
+            "Warning: {}: disabled builtin ignored",
+            String::from_utf8_lossy(call_name)
+        );
+        state.warn(sys, msg.as_bytes());
+        return (Vec::new(), None);
+    }
     let a0 = args.first().map(|v| v.text.as_slice()).unwrap_or(b"");
     let a1 = args.get(1).map(|v| v.text.as_slice()).unwrap_or(b"");
     let a2 = args.get(2).map(|v| v.text.as_slice()).unwrap_or(b"");
@@ -2585,8 +2617,8 @@ fn eval_builtin(
                                     String::from_utf8_lossy(&a.text)
                                 );
                                 state.warn(sys, msg.as_bytes());
-                            } else {
-                                res.extend_from_slice(&encode_builtin_token(bid));
+                            } else if !state.is_builtin_disabled(bid) {
+                                state.pending_builtin_token = Some(bid);
                             }
                         }
                     }
@@ -3160,6 +3192,11 @@ fn eval_builtin(
                 state.warn(sys, msg.as_bytes());
                 return (Vec::new(), None);
             };
+            if state.is_builtin_disabled(bid) {
+                let msg = format!("disabled builtin `{}'", String::from_utf8_lossy(a0));
+                state.warn(sys, msg.as_bytes());
+                return (Vec::new(), None);
+            }
             let groks = builtin_groks_macro(bid);
             let sub_args: Vec<M4Arg> = args[1..]
                 .iter()
@@ -3633,10 +3670,10 @@ fn expand_macro_invocation(
                 }
                 eval_builtin(state, sys, out, id, ident, &args, has_paren);
             } else {
+                state.pending_builtin_token = None;
                 let (rescan, file_inc) = eval_builtin(state, sys, out, id, ident, &args, has_paren);
-                let trace_exp = if rescan.is_empty()
-                    || (rescan.len() == 4 && decode_builtin_token(&rescan).is_some())
-                {
+                let btok = state.pending_builtin_token.take();
+                let trace_exp = if rescan.is_empty() || btok.is_some() {
                     None
                 } else {
                     Some(rescan.as_slice())
@@ -3647,6 +3684,9 @@ fn expand_macro_invocation(
                 if state.exit_requested.is_none() {
                     if let Some((path, data)) = file_inc {
                         state.push_file(path, data);
+                    }
+                    if let Some(bid) = btok {
+                        state.push_builtin_token(bid, loc_open_file.clone(), loc_open_line);
                     }
                     if !rescan.is_empty() {
                         state.push_text_at(rescan, loc_open_file, loc_open_line);
@@ -3688,17 +3728,12 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
         if state.exit_requested.is_some() {
             break;
         }
+        if state.take_builtin_token().is_some() {
+            continue;
+        }
         let Some(b) = state.peek_byte() else {
             break;
         };
-        if b == 0 {
-            if peek_sentinel_at_top(state).is_some() {
-                state.consume_n(4, None);
-            } else {
-                state.next_byte();
-            }
-            continue;
-        }
         if state.starts_at_bcom() {
             let (cf, cl) = {
                 let mut peek_f = state.current_file().to_vec();
@@ -3832,6 +3867,7 @@ fn drain_m4_wraps(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
                     orig_file: wf,
                     line: wl,
                     pending_nl: false,
+                    builtin_token: None,
                 });
             }
         }
@@ -4889,5 +4925,40 @@ divert`'dnl\n";
         );
         assert_eq!(rc, 0, "err={}", String::from_utf8_lossy(&err));
         assert_eq!(out, b"");
+    }
+
+    #[test]
+    fn m4_blocks_inband_builtin_token_smuggling_and_restricted_shell_builtins() {
+        // C22: Forged raw byte sequence [0x00, 0xff, 0x80 | (B_SYSCMD>>4), 0x80 | (B_SYSCMD&0xf)]
+        // MUST NOT promote to MacroDef::Builtin(B_SYSCMD) even when passed to define().
+        let mut forged = Vec::from(b"define(`pwn', ".as_slice());
+        forged.extend_from_slice(&[0x00, 0xff, 0x80 | (B_SYSCMD >> 4), 0x80 | (B_SYSCMD & 0x0f)]);
+        forged.extend_from_slice(b")pwn(`echo PWNED')\n");
+        let (rc, out, _err, _) = run_mock(&[b"-U", b"syscmd", b"-U", b"esyscmd"], &forged, &[]);
+        assert_eq!(rc, 0);
+        // Should expand as literal user macro bytes, NOT execute syscmd.
+        assert!(out.windows(4).any(|w| w == [0x00, 0xff, 0x80 | (B_SYSCMD >> 4), 0x80 | (B_SYSCMD & 0x0f)]));
+
+        // Genuine defn() of an enabled builtin still works out-of-band.
+        let (rc2, out2, _, _) = run_mock(&[], b"define(`my_len', defn(`len'))my_len(`hello')\n", &[]);
+        assert_eq!(rc2, 0);
+        assert_eq!(out2, b"5\n");
+
+        // Restricted mode (disable_shell_builtins) blocks both direct syscmd and builtin(`syscmd`, ...)
+        let mut sys = MockSys::default();
+        let opts = M4Options {
+            disable_shell_builtins: true,
+            disable_file_builtins: true,
+            ..M4Options::default()
+        };
+        let (out3, rc3) = eval_m4_files(
+            &mut sys,
+            &opts,
+            &[(b"stdin".to_vec(), b"syscmd(`id')builtin(`syscmd', `id')builtin(`include', `/etc/passwd')".to_vec())],
+        )
+        .unwrap();
+        assert_eq!(rc3, 0);
+        assert!(out3.starts_with(b"syscmd(id)"));
+        assert!(sys.stderr.windows(b"disabled builtin".len()).any(|w| w == b"disabled builtin"));
     }
 }

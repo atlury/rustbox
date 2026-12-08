@@ -226,7 +226,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let total_sectors = total_bytes >> SECTOR_SHIFT;
 
-    let mut sector = match offset_arg {
+    let sector = match offset_arg {
         Some(v) => match parse_sectors_arg(prog, v, b"failed to parse offset", 512) {
             Ok(x) => x,
             Err(e) => {
@@ -354,17 +354,83 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ZoneCmd::Finish => 3,
                 ZoneCmd::Report | ZoneCmd::Capacity => unreachable!(),
             };
-            // Check first zone boundary alignment if length was omitted or generic.
-            if let Ok(zones) = sys.blkzone_report_ioctl(fd, sector, 1) {
-                if let Some(first) = zones.first() {
-                    if first.len != 0 && sector == first.start && length == 0 {
-                        // full device range
-                    } else {
-                        sector = sector.saturating_sub(sector % first.len.max(1));
+            let first = match sys.blkzone_report_ioctl(fd, sector, 1) {
+                Ok(zones) => match zones.into_iter().next() {
+                    Some(z) if z.len > 0 => z,
+                    _ => {
+                        let mut m = Vec::from(dev);
+                        m.extend_from_slice(b": no zones found at offset");
+                        emit_stderr(sys, &format_ul_warnx(prog, &m));
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                },
+                Err(e) => {
+                    let mut m = Vec::from(dev);
+                    m.extend_from_slice(b": BLKREPORTZONE ioctl failed");
+                    emit_stderr(sys, &format_ul_warn(prog, &m, e));
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+            };
+            if sector != first.start {
+                let mut m = Vec::from(dev);
+                m.extend_from_slice(b": offset is not aligned to zone start");
+                emit_stderr(sys, &format_ul_warnx(prog, &m));
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+            let mut eff_sectors = nr_sectors;
+            if count > 0 {
+                let mut remaining = count;
+                let mut cur_sector = sector;
+                let end_sector = sector.saturating_add(max_len);
+                let mut sum_len = 0u64;
+                while cur_sector < end_sector && remaining > 0 {
+                    let batch = remaining.min(ZONE_REPORT_DEF_ZONES);
+                    match sys.blkzone_report_ioctl(fd, cur_sector, batch) {
+                        Ok(zones) => {
+                            if zones.is_empty() {
+                                break;
+                            }
+                            for z in &zones {
+                                if z.start >= end_sector || remaining == 0 || z.len == 0 {
+                                    break;
+                                }
+                                sum_len = sum_len.saturating_add(z.len);
+                                cur_sector = z.start.saturating_add(z.len);
+                                remaining -= 1;
+                            }
+                        }
+                        Err(e) => {
+                            let mut m = Vec::from(dev);
+                            m.extend_from_slice(b": BLKREPORTZONE ioctl failed");
+                            emit_stderr(sys, &format_ul_warn(prog, &m, e));
+                            let _ = sys.close_fd(fd);
+                            return 1;
+                        }
                     }
                 }
+                if sum_len == 0 {
+                    let mut m = Vec::from(dev);
+                    m.extend_from_slice(b": no zones selected");
+                    emit_stderr(sys, &format_ul_warnx(prog, &m));
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                eff_sectors = if length == 0 {
+                    sum_len.min(max_len)
+                } else {
+                    nr_sectors.min(sum_len)
+                };
+            } else if length > 0 && eff_sectors < max_len && (eff_sectors % first.len) != 0 {
+                let mut m = Vec::from(dev);
+                m.extend_from_slice(b": length is not aligned to zone size");
+                emit_stderr(sys, &format_ul_warnx(prog, &m));
+                let _ = sys.close_fd(fd);
+                return 1;
             }
-            if let Err(e) = sys.blkzone_range_ioctl(fd, op_cmd, sector, nr_sectors) {
+            if let Err(e) = sys.blkzone_range_ioctl(fd, op_cmd, sector, eff_sectors) {
                 let mut m = Vec::from(dev);
                 m.extend_from_slice(b": zone ioctl failed");
                 emit_stderr(sys, &format_ul_warn(prog, &m, e));

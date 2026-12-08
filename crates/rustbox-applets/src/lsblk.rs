@@ -9,7 +9,8 @@ use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_geto
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
-    format_ul_try_help, format_ul_version, format_ul_warnx, scols_column_width, ul_size_to_human,
+    format_ul_try_help, format_ul_version, format_ul_warnx, scols_column_width, scols_escape_json,
+    scols_escape_pairs, scols_escape_raw, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -999,24 +1000,102 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     });
 
     if json {
-        let mut out = String::from("{\n   \"blockdevices\": [\n");
-        let emit_json_dev = |out: &mut String, idx: usize, pk: &str| {
+        fn emit_json_node(
+            out: &mut String,
+            idx: usize,
+            pk: &str,
+            indent: usize,
+            cols: &[String],
+            bytes: bool,
+            nodeps: bool,
+            all_devs: &[BlkDev],
+            kname_to_idx: &BTreeMap<String, usize>,
+            expr_filter: Option<&Filter>,
+        ) -> bool {
             let d = &all_devs[idx];
+            if let Some(f) = expr_filter {
+                if !f.eval(|cn| eval_filter_cell(cn, d, pk)).unwrap_or(false) {
+                    return false;
+                }
+            }
+            let mut child_idxs: Vec<usize> = Vec::new();
+            if !nodeps {
+                child_idxs.extend_from_slice(&d.part_children);
+                let mut holder_idxs: Vec<usize> = d
+                    .holder_names
+                    .iter()
+                    .filter_map(|hn| kname_to_idx.get(hn).copied())
+                    .collect();
+                holder_idxs.sort_by_key(|&hi| (all_devs[hi].maj, all_devs[hi].min));
+                child_idxs.extend(holder_idxs);
+            }
+            let pad = " ".repeat(indent);
+            let fpad = " ".repeat(indent + 3);
+            let mut children_buf = String::new();
+            let mut emitted_children = 0usize;
+            for &cidx in &child_idxs {
+                let mut tmp = String::new();
+                if emit_json_node(
+                    &mut tmp,
+                    cidx,
+                    &d.kname,
+                    indent + 6,
+                    cols,
+                    bytes,
+                    nodeps,
+                    all_devs,
+                    kname_to_idx,
+                    expr_filter,
+                ) {
+                    if emitted_children > 0 {
+                        children_buf.push(',');
+                    }
+                    children_buf.push_str(&tmp);
+                    emitted_children += 1;
+                }
+            }
+            out.push_str(&format!("{pad}{{\n"));
             for (ci, col) in cols.iter().enumerate() {
-                let val = format_blk_cell(d, pk, col, bytes, true);
-                let key = col.to_ascii_lowercase();
-                let comma = if ci + 1 < cols.len() { "," } else { "" };
-                out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
+                let val = scols_escape_json(&format_blk_cell(d, pk, col, bytes, true));
+                let key = scols_escape_json(&col.to_ascii_lowercase());
+                let comma = if ci + 1 < cols.len() || emitted_children > 0 {
+                    ","
+                } else {
+                    ""
+                };
+                out.push_str(&format!("{fpad}\"{key}\": \"{val}\"{comma}\n"));
             }
-        };
-        for (di, &ri) in root_indices.iter().enumerate() {
-            if di == 0 {
-                out.push_str("      {\n");
-            } else {
-                out.push_str(",{\n");
+            if emitted_children > 0 {
+                out.push_str(&format!("{fpad}\"children\": [\n"));
+                out.push_str(&children_buf);
+                out.push_str(&format!("\n{fpad}]\n"));
             }
-            emit_json_dev(&mut out, ri, "");
-            out.push_str("      }");
+            out.push_str(&format!("{pad}}}"));
+            true
+        }
+
+        let mut out = String::from("{\n   \"blockdevices\": [\n");
+        let mut emitted = 0usize;
+        for &ri in &root_indices {
+            let mut node_buf = String::new();
+            if emit_json_node(
+                &mut node_buf,
+                ri,
+                "",
+                6,
+                &cols,
+                bytes,
+                nodeps,
+                &all_devs,
+                &kname_to_idx,
+                expr_filter.as_ref(),
+            ) {
+                if emitted > 0 {
+                    out.push(',');
+                }
+                out.push_str(&node_buf);
+                emitted += 1;
+            }
         }
         out.push_str("\n   ]\n}\n");
         return emit_out(sys, prog, out.as_bytes());
@@ -1125,11 +1204,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let parts: Vec<String> = cols
                     .iter()
                     .enumerate()
-                    .map(|(i, c)| format!("{c}=\"{}\"", r[i]))
+                    .map(|(i, c)| format!("{c}=\"{}\"", scols_escape_pairs(&r[i])))
                     .collect();
                 out.push_str(&parts.join(" "));
             } else {
-                out.push_str(&r.join(" "));
+                let esc: Vec<String> = r.iter().map(|v| scols_escape_raw(v)).collect();
+                out.push_str(&esc.join(" "));
             }
             out.push('\n');
         }

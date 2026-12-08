@@ -4180,6 +4180,7 @@ struct Mke2fsExt {
     blocks_1k_explicit: Option<u64>,
     dev_name: Vec<u8>,
     undo_file: Option<Vec<u8>>,
+    super_only: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -5364,6 +5365,38 @@ fn format_fs_e2fs(sys: &mut dyn Sys, fd: i32, ext: &Mke2fsExt) -> Result<Vec<u8>
     }
 
     let write_res: Result<Vec<u8>, (i32, Vec<u8>)> = (|| {
+        if ext.super_only {
+            let mut fs = Ext2Fs {
+                sys: &mut *sys,
+                fd,
+                rw: true,
+                dev_offset: ext.dev_offset,
+                sb,
+                groups,
+                dirty_sb: true,
+                dirty_gdt: true,
+                skip_gdt_csum_update: false,
+                is_image_file: false,
+                image_block_bmaps: None,
+                image_inode_bmaps: None,
+                undo: undo.as_mut(),
+                bytes_written: 0,
+                master_sb_only: false,
+                mmp_cmp: None,
+            };
+            if fs.sb.has_ro_compat(RO_COMPAT_METADATA_CSUM) {
+                recompute_fs_checksums(&mut fs);
+            }
+            fs.flush()
+                .map_err(|e| (e, b"Flush filesystem failed".to_vec()))?;
+            emit_progress(
+                &mut summary,
+                "Writing superblocks and filesystem accounting information: ",
+                "done\n\n",
+            );
+            return Ok(summary);
+        }
+
         let zap_end = (4096usize.max(bsize)).min((blocks_count * bsize as u64) as usize);
         let zap_buf = vec![0u8; zap_end];
         pwrite_exact_undo(sys, fd, ext.dev_offset, 0, &zap_buf, undo.as_mut())
@@ -5726,6 +5759,7 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         blocks_1k_explicit: None,
         dev_name: Vec::new(),
         undo_file: None,
+        super_only: false,
     };
     ext.base.fs_type = match canon {
         b"mkfs.ext3" => FsType::Ext3,
@@ -5913,7 +5947,8 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b'n' => ext.base.dry_run = true,
                 b'q' => ext.base.quiet = true,
                 b'v' => ext.base.verbose = true,
-                b'D' | b'K' | b'S' => {}
+                b'S' => ext.super_only = true,
+                b'D' | b'K' => {}
                 b'V' => {
                     err_bytes(sys, b"mke2fs 1.47.4 (6-Mar-2025)\n");
                     return 0;

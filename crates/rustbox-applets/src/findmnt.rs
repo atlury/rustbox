@@ -10,7 +10,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warnx, parse_ul_pid_or_err, parse_ul_s32_or_err,
-    scols_column_width, ul_size_to_human,
+    scols_column_width, scols_escape_json, scols_escape_pairs, scols_escape_raw, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -1169,8 +1169,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push_str(",{\n");
             }
             for (ci, col) in cols.iter().enumerate() {
-                let val = format_mnt_cell(r, col, nofsroot, bytes, sfs);
-                let key = disp_cols[ci].to_ascii_lowercase();
+                let val = scols_escape_json(&format_mnt_cell(r, col, nofsroot, bytes, sfs));
+                let key = scols_escape_json(&disp_cols[ci].to_ascii_lowercase());
                 let comma = if ci + 1 < cols.len() { "," } else { "" };
                 out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
             }
@@ -1208,12 +1208,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let parts: Vec<String> = disp_cols
                     .iter()
                     .enumerate()
-                    .map(|(i, c)| format!("{c}=\"{}\"", row[i]))
+                    .map(|(i, c)| format!("{c}=\"{}\"", scols_escape_pairs(&row[i])))
                     .collect();
                 out.push_str(&parts.join(" "));
                 out.push('\n');
             } else {
-                out.push_str(&row.join(" "));
+                let esc: Vec<String> = row.iter().map(|v| scols_escape_raw(v)).collect();
+                out.push_str(&esc.join(" "));
                 out.push('\n');
             }
         }

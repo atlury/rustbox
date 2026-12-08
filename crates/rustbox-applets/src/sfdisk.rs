@@ -630,6 +630,42 @@ fn pseudo_guid_from_seed(seed: u64) -> [u8; 16] {
     out
 }
 
+fn gpt_entry_array_sectors(sector_size: u64) -> u64 {
+    (128u64 * 128).div_ceil(sector_size.max(512))
+}
+
+fn validate_gpt_parts(
+    parts: &[PendingGptPart],
+    first_usable: u64,
+    last_usable: u64,
+) -> Result<(), &'static str> {
+    if first_usable > last_usable {
+        return Err("usable LBA range is empty");
+    }
+    let mut intervals: Vec<(u64, u64)> = Vec::with_capacity(parts.len());
+    for p in parts {
+        if p.size == 0 {
+            continue;
+        }
+        if p.nr == 0 || p.nr > 128 {
+            return Err("partition number out of GPT range (1..=128)");
+        }
+        let Some(end) = p.start.checked_add(p.size - 1) else {
+            return Err("partition sector range overflow");
+        };
+        if p.start < first_usable || end > last_usable {
+            return Err("partition out of usable GPT LBA bounds");
+        }
+        for &(s, e) in &intervals {
+            if p.start <= e && s <= end {
+                return Err("overlapping GPT partitions");
+            }
+        }
+        intervals.push((p.start, end));
+    }
+    Ok(())
+}
+
 fn write_gpt_image(
     sys: &mut dyn Sys,
     fd: i32,
@@ -641,7 +677,15 @@ fn write_gpt_image(
     parts: &[PendingGptPart],
 ) -> bool {
     let total_sectors = total_bytes / sector_size;
-    if total_sectors < 68 {
+    let ent_arr_sectors = gpt_entry_array_sectors(sector_size);
+    let min_first = 2u64.saturating_add(ent_arr_sectors);
+    let Some(max_last) = total_sectors.checked_sub(min_first) else {
+        return false;
+    };
+    if first_usable < min_first
+        || last_usable > max_last
+        || validate_gpt_parts(parts, first_usable, last_usable).is_err()
+    {
         return false;
     }
     // Protective MBR at LBA 0
@@ -662,7 +706,7 @@ fn write_gpt_image(
         return false;
     }
 
-    // Build 128 x 128-byte partition entries array (32 sectors)
+    // Build 128 x 128-byte partition entries array (16 KiB = ent_arr_sectors sectors)
     let mut ents = vec![0u8; 128 * 128];
     for p in parts {
         if p.nr == 0 || p.nr > 128 || p.size == 0 {
@@ -681,7 +725,7 @@ fn write_gpt_image(
     let ents_crc = crc32b_ieee(&ents);
 
     let bak_hdr_lba = total_sectors - 1;
-    let bak_ent_lba = total_sectors - 33;
+    let bak_ent_lba = total_sectors - 1 - ent_arr_sectors;
 
     let build_hdr = |my_lba: u64, alt_lba: u64, ent_lba: u64| -> Vec<u8> {
         let mut h = vec![0u8; sector_size as usize];
@@ -706,10 +750,14 @@ fn write_gpt_image(
     let pri_hdr = build_hdr(1, bak_hdr_lba, 2);
     let bak_hdr = build_hdr(bak_hdr_lba, 1, bak_ent_lba);
 
-    sys.pwrite_fd(fd, &pri_hdr, sector_size as i64).is_ok()
+    let ok = sys.pwrite_fd(fd, &pri_hdr, sector_size as i64).is_ok()
         && sys.pwrite_fd(fd, &ents, (2 * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &ents, (bak_ent_lba * sector_size) as i64).is_ok()
-        && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok()
+        && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok();
+    if ok {
+        let _ = sys.fsync_fd(fd, false);
+    }
+    ok
 }
 
 fn update_gpt_part_attrs(
@@ -764,6 +812,7 @@ fn update_gpt_part_attrs(
             let _ = sys.pwrite_fd(fd, &bak_hdr[..hdr_sz], bak_off as i64);
         }
     }
+    let _ = sys.fsync_fd(fd, false);
     true
 }
 
@@ -838,6 +887,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 118 => {
                     let v = format_ul_version(prog);
                     return emit_out(sys, prog, &v);
+                }
+                97 | 78 | 98 | 66 | 79 | 119 | 87 | 89 | 258 | 268 | 269 => {
+                    let msg = format!(
+                        "{}: unsupported modifying option (refusing to risk destructive table overwrite)\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
                 }
                 _ => {}
             },
@@ -1153,6 +1210,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         let total_sectors = total_bytes / sector_size;
+        let ent_arr_sectors = gpt_entry_array_sectors(sector_size);
+        let min_first_usable = 2u64.saturating_add(ent_arr_sectors);
         let mut label_name = String::from(
             existing_pt
                 .as_ref()
@@ -1160,8 +1219,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .unwrap_or("dos"),
         );
         let mut disk_guid: Option<[u8; 16]> = None;
-        let mut first_usable = 34u64;
-        let mut last_usable = total_sectors.saturating_sub(34);
+        let mut first_usable = min_first_usable;
+        let mut last_usable = total_sectors.saturating_sub(min_first_usable);
         let mut grain = if total_sectors > 2048 { 2048u64 } else { 1u64 };
         let mut created = false;
         let mut force_empty_label = false;
@@ -1324,6 +1383,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         if (created || force_empty_label) && label_name == "gpt" {
+            let max_last_usable = total_sectors.saturating_sub(min_first_usable);
+            if first_usable < min_first_usable || last_usable > max_last_usable {
+                let msg = format!(
+                    "{}: invalid GPT usable LBA range ({first_usable}..={last_usable})\n",
+                    String::from_utf8_lossy(prog)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+            if let Err(reason) = validate_gpt_parts(&gpt_parts, first_usable, last_usable) {
+                let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
             let g = disk_guid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ 0x5242_4750));
             if !quiet {
                 out.push_str("Done.\n");
@@ -1338,6 +1411,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
                 let _ = sys.close_fd(fd);
                 if !ok {
+                    let msg = format!(
+                        "{}: failed to write GPT partition table\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
                     return 1;
                 }
             }
@@ -1367,13 +1445,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             return emit_out(sys, prog, out.as_bytes());
+        } else if created || force_empty_label {
+            let msg = format!(
+                "{}: writing '{label_name}' partition tables is not supported; use 'label: gpt'\n",
+                String::from_utf8_lossy(prog)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
         } else if !quiet {
             out.push_str("Done.\n");
             return emit_out(sys, prog, out.as_bytes());
         }
+        return 0;
     }
 
-    0
+    let msg = format!(
+        "{}: command is not implemented\n",
+        String::from_utf8_lossy(prog)
+    );
+    let _ = emit_stderr(sys, msg.as_bytes());
+    1
 }
 
 #[cfg(test)]
@@ -1407,5 +1498,37 @@ mod tests {
         sys3.files.insert(b"/tmp/disk.img".to_vec(), disk);
         assert_eq!(run(b"sfdisk", &[b"--part-type", b"/tmp/disk.img", b"1"], &mut sys3), 0);
         assert_eq!(sys3.stdout, b"0x83\n");
+
+        // C34: Unsupported destructive flags (-a, -N, --lock) and DOS writes fail closed
+        let mut sys4 = MockSys::default();
+        sys4.files.insert(b"/tmp/disk.img".to_vec(), alloc::vec![0u8; 2 * 1024 * 1024]);
+        assert_eq!(run(b"sfdisk", &[b"-a", b"/tmp/disk.img"], &mut sys4), 1);
+        assert_eq!(run(b"sfdisk", &[b"-N", b"1", b"/tmp/disk.img"], &mut sys4), 1);
+        assert_eq!(run(b"sfdisk", &[b"-A", b"/tmp/disk.img", b"1"], &mut sys4), 1);
+
+        // C34: 4Kn GPT uses 4 sectors for entry array (first_usable=6, bak_ent_lba=total-5)
+        assert_eq!(gpt_entry_array_sectors(512), 32);
+        assert_eq!(gpt_entry_array_sectors(4096), 4);
+
+        // C34: Overlapping GPT partitions rejected
+        let p1 = PendingGptPart {
+            nr: 1,
+            start: 64,
+            size: 100,
+            type_guid: [0; 16],
+            part_guid: [1; 16],
+            attrs: 0,
+            name: Vec::new(),
+        };
+        let p2 = PendingGptPart {
+            nr: 2,
+            start: 100,
+            size: 50,
+            type_guid: [0; 16],
+            part_guid: [2; 16],
+            attrs: 0,
+            name: Vec::new(),
+        };
+        assert!(validate_gpt_parts(&[p1, p2], 34, 1000).is_err());
     }
 }

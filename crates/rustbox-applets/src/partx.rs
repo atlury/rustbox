@@ -6,7 +6,7 @@ use rustbox_core::blkid_probe::{PartEntry, probe_partition_table};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
-    format_ul_warnx, parse_ul_u64_or_err, ul_size_to_human,
+    format_ul_warnx, parse_ul_u64_or_err, scols_escape_pairs_bytes, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -437,7 +437,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             }
                             out.extend_from_slice(c);
                             out.extend_from_slice(b"=\"");
-                            out.extend_from_slice(&col_value(p, pt.scheme, ssz, bytes_mode, c));
+                            let val = col_value(p, pt.scheme, ssz, bytes_mode, c);
+                            out.extend_from_slice(&scols_escape_pairs_bytes(&val));
                             out.push(b'"');
                         }
                         out.push(b'\n');

@@ -8752,8 +8752,8 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
         skeldir.push(b'/');
     }
     skeldir.extend_from_slice(b"skeletons");
-    st.muscle_insert(b"skeletonsdir", &skeldir);
-    st.muscle_insert(b"pkgdatadir", datadir);
+    st.muscle_insert(b"skeletonsdir", &m4_escape_bytes(&skeldir));
+    st.muscle_insert(b"pkgdatadir", &m4_escape_bytes(datadir));
 }
 
 fn extract_param_name(decl: &[u8]) -> &[u8] {
@@ -8779,15 +8779,9 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
         let sym_num = st.contents[st.symbols[m.sym_idx].content_id]
             .number
             .unwrap_or(0);
-        out.extend_from_slice(
-            format!(
-                "]b4_call_merger([{}], [{}], [{}])[\n",
-                idx + 1,
-                String::from_utf8_lossy(&m.name),
-                sym_num
-            )
-            .as_bytes(),
-        );
+        out.extend_from_slice(format!("]b4_call_merger([{}], [", idx + 1).as_bytes());
+        out.extend_from_slice(&m4_escape_bytes(&m.name));
+        out.extend_from_slice(format!("], [{sym_num}])[\n").as_bytes());
     }
     out.extend_from_slice(b"]])\n\n");
 
@@ -8881,7 +8875,7 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
 
     for entry in &st.muscles {
         out.extend_from_slice(b"m4_define([b4_");
-        out.extend_from_slice(&entry.key);
+        out.extend_from_slice(&m4_escape_bytes(&entry.key));
         out.extend_from_slice(b"],\n[[");
         out.extend_from_slice(&entry.value);
         out.extend_from_slice(b"]])\n\n\n");
@@ -11372,6 +11366,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             traces: Vec::new(),
             virtual_root: datadir.to_vec(),
             virtual_files: BISON_DATADIR_FILES,
+            disable_shell_builtins: true,
             ..M4Options::default()
         };
 

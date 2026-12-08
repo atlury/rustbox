@@ -3172,6 +3172,7 @@ fn diff_file_pair(
             }
         }
         DiffFormat::Ed => {
+            let mut line_buf = Vec::new();
             for h in active_hunks.iter().rev() {
                 let kind = if h.a_len == 0 {
                     b'a'
@@ -3184,11 +3185,26 @@ fn diff_file_pair(
                 out.push(kind);
                 out.push(b'\n');
                 if h.b_len > 0 {
-                    for j in h.b_start..h.b_start + h.b_len {
-                        emit_output_line_text(&mut out, blines[j], cfg.expand_tabs, cfg.tabsize, None);
-                        out.push(b'\n');
+                    let end = h.b_start + h.b_len;
+                    let mut in_insert = true;
+                    for j in h.b_start..end {
+                        line_buf.clear();
+                        emit_output_line_text(&mut line_buf, blines[j], cfg.expand_tabs, cfg.tabsize, None);
+                        if line_buf == b"." {
+                            out.extend_from_slice(b"..\n.\ns/.//\n");
+                            if j + 1 < end {
+                                out.extend_from_slice(b"a\n");
+                            } else {
+                                in_insert = false;
+                            }
+                        } else {
+                            out.extend_from_slice(&line_buf);
+                            out.push(b'\n');
+                        }
                     }
-                    out.extend_from_slice(b".\n");
+                    if in_insert {
+                        out.extend_from_slice(b".\n");
+                    }
                 }
             }
         }

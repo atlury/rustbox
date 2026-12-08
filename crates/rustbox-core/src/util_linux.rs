@@ -938,6 +938,81 @@ pub fn scols_column_width(wmax: usize, hdr_len: usize, whint: usize, no_header: 
     }
 }
 
+/// Escape a string according to RFC 8259 Section 7 for embedding inside JSON double quotes.
+pub fn scols_escape_json(s: &str) -> alloc::string::String {
+    use core::fmt::Write;
+    let mut out = alloc::string::String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\x08' => out.push_str("\\b"),
+            '\x0c' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Escape raw bytes for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
+/// Encodes `"`, `\`, `$`, `` ` ``, and ASCII control/DEL bytes as `\xHH`.
+pub fn scols_escape_pairs_bytes(bytes: &[u8]) -> alloc::vec::Vec<u8> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = alloc::vec::Vec::with_capacity(bytes.len());
+    for &b in bytes {
+        if matches!(b, b'"' | b'\\' | b'$' | b'`') || b < 0x20 || b == 0x7f {
+            out.push(b'\\');
+            out.push(b'x');
+            out.push(HEX[(b >> 4) as usize]);
+            out.push(HEX[(b & 0x0f) as usize]);
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+/// Escape a UTF-8 string for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
+pub fn scols_escape_pairs(s: &str) -> alloc::string::String {
+    let bytes = scols_escape_pairs_bytes(s.as_bytes());
+    alloc::string::String::from_utf8(bytes).unwrap_or_default()
+}
+
+/// Escape a string for libsmartcols `--raw` whitespace-delimited output.
+pub fn scols_escape_raw(s: &str) -> alloc::string::String {
+    let mut out = alloc::string::String::with_capacity(s.len());
+    for &b in s.as_bytes() {
+        if b == b'\\' || b == b' ' || b == b'\t' || b < 0x20 || b == 0x7f {
+            out.push_str(&alloc::format!("\\x{b:02x}"));
+        } else if b < 0x80 {
+            out.push(b as char);
+        } else {
+            // Preserve valid UTF-8 sequences below via char loop fallback
+            return scols_escape_raw_utf8(s);
+        }
+    }
+    out
+}
+
+fn scols_escape_raw_utf8(s: &str) -> alloc::string::String {
+    let mut out = alloc::string::String::with_capacity(s.len());
+    for ch in s.chars() {
+        let code = ch as u32;
+        if ch == '\\' || ch == ' ' || ch == '\t' || code < 0x20 || code == 0x7f {
+            out.push_str(&alloc::format!("\\x{:02x}", code as u8));
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 pub fn uuid_extract_unix_usec(uu: &[u8; 16]) -> Option<(i64, u32)> {
     const GREGORIAN_OFFSET: u64 = 0x01B2_1DD2_1381_4000;
     if uuid_variant_code(uu[8]) != 1 {

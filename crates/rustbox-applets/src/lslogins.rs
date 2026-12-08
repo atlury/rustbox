@@ -6,7 +6,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::scols_column_width;
+use rustbox_core::util_linux::{
+    scols_column_width, scols_escape_json, scols_escape_pairs, scols_escape_raw,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -390,8 +392,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push_str(",{\n");
             }
             for (ci, col) in cols.iter().enumerate() {
-                let val = format_cell(r, col);
-                let key = col.to_ascii_lowercase();
+                let val = scols_escape_json(&format_cell(r, col));
+                let key = scols_escape_json(&col.to_ascii_lowercase());
                 let comma = if ci + 1 < cols.len() { "," } else { "" };
                 out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
             }
@@ -416,11 +418,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         for row in &table {
             if export || newline {
                 for (ci, c) in cols.iter().enumerate() {
-                    out.push_str(&format!("{c}=\"{}\"{}", row[ci], if newline { "\n" } else { " " }));
+                    let esc = scols_escape_pairs(&row[ci]);
+                    out.push_str(&format!("{c}=\"{esc}\"{}", if newline { "\n" } else { " " }));
                 }
                 if !newline {
                     out.push(line_end);
                 }
+            } else if raw {
+                let esc_row: Vec<String> = row.iter().map(|v| scols_escape_raw(v)).collect();
+                out.push_str(&esc_row.join(sep));
+                out.push(line_end);
             } else {
                 out.push_str(&row.join(sep));
                 out.push(line_end);

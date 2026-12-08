@@ -3308,7 +3308,12 @@ pub fn run_locale(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32
                 out.extend_from_slice(&shell_quote_locale_val(&explicit));
             } else {
                 out.push(b'"');
-                out.extend_from_slice(&implied);
+                for &b in &implied {
+                    if matches!(b, b'"' | b'\\' | b'$' | b'`') {
+                        out.push(b'\\');
+                    }
+                    out.push(b);
+                }
                 out.push(b'"');
             }
             out.push(b'\n');
