@@ -620,3 +620,146 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     0
 }
+
+/// Used by `swapon --fixpgsz`: detects a Linux swap v1 header formatted for a different
+/// page size (4 KiB..64 KiB) and re-initializes it for the running kernel's `sys.page_size()`
+/// while preserving the existing UUID and volume label. Never clobbers non-swap devices.
+pub(crate) fn reinit_swap_header_if_pagesize_mismatch(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    devname: &[u8],
+    verbose: bool,
+) -> Result<(), i32> {
+    let target_ps = sys.page_size();
+    if !(1024..=65536).contains(&target_ps) || !target_ps.is_power_of_two() {
+        return Err(22);
+    }
+
+    let fd = sys.open_file_rdwr(devname)?;
+    let dev_size = match sys.fstat_fd(fd) {
+        Ok(st) if (st.mode & 0o170000) == 0o060000 => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
+        Ok(st) => st.size.max(0) as u64,
+        Err(e) => {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+    };
+    let read_len = (dev_size as usize).min(65536);
+    if read_len < SIGNATURE_OFFSET + 44 {
+        let _ = sys.close_fd(fd);
+        return Ok(());
+    }
+
+    let mut head = vec![0u8; read_len];
+    let mut got = 0usize;
+    while got < read_len {
+        match sys.pread_fd(fd, &mut head[got..], got as i64) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+
+    // Already matches running kernel page size?
+    if got >= target_ps && &head[target_ps - 10..target_ps] == b"SWAPSPACE2" {
+        let _ = sys.close_fd(fd);
+        return Ok(());
+    }
+
+    // Probe supported swap page sizes to find a valid mismatched SWAPSPACE2 header.
+    let candidates = [4096usize, 8192, 16384, 32768, 65536];
+    let mut found_ps: Option<usize> = None;
+    for &ps in &candidates {
+        if ps != target_ps && got >= ps && &head[ps - 10..ps] == b"SWAPSPACE2" {
+            found_ps = Some(ps);
+            break;
+        }
+    }
+    let Some(old_ps) = found_ps else {
+        // Not a recognized swap header with mismatched pagesize: do NOT overwrite unknown data.
+        let _ = sys.close_fd(fd);
+        return Ok(());
+    };
+
+    let ver_le = u32::from_le_bytes([
+        head[SIGNATURE_OFFSET],
+        head[SIGNATURE_OFFSET + 1],
+        head[SIGNATURE_OFFSET + 2],
+        head[SIGNATURE_OFFSET + 3],
+    ]);
+    let ver_be = u32::from_be_bytes([
+        head[SIGNATURE_OFFSET],
+        head[SIGNATURE_OFFSET + 1],
+        head[SIGNATURE_OFFSET + 2],
+        head[SIGNATURE_OFFSET + 3],
+    ]);
+    if ver_le != 1 && ver_be != 1 {
+        let _ = sys.close_fd(fd);
+        return Ok(());
+    }
+
+    let npages = dev_size / (target_ps as u64);
+    if npages < MIN_GOODPAGES {
+        let _ = sys.close_fd(fd);
+        return Err(22);
+    }
+    let npages = npages.min(u32::MAX as u64);
+
+    let mut uuid = [0u8; 16];
+    uuid.copy_from_slice(&head[SIGNATURE_OFFSET + 12..SIGNATURE_OFFSET + 28]);
+    let mut label = [0u8; 16];
+    label.copy_from_slice(&head[SIGNATURE_OFFSET + 28..SIGNATURE_OFFSET + 44]);
+
+    if let Err(e) = crate::common::apply_device_lock(sys, fd, crate::common::DeviceLockMode::NonBlock) {
+        let _ = sys.close_fd(fd);
+        return Err(e);
+    }
+
+    // Wipe old signature location if it lies beyond the new page size.
+    if old_ps > target_ps {
+        let zeros = [0u8; 10];
+        if let Err(e) = sys.pwrite_fd(fd, &zeros, (old_ps - 10) as i64) {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+    }
+
+    let mut page = vec![0u8; target_ps];
+    let hdr = &mut page[SIGNATURE_OFFSET..];
+    hdr[0..4].copy_from_slice(&encode_u32(1, Endian::Native));
+    hdr[4..8].copy_from_slice(&encode_u32((npages - 1) as u32, Endian::Native));
+    hdr[8..12].copy_from_slice(&encode_u32(0, Endian::Native));
+    hdr[12..28].copy_from_slice(&uuid);
+    hdr[28..44].copy_from_slice(&label);
+    page[target_ps - 10..target_ps].copy_from_slice(b"SWAPSPACE2");
+
+    if let Err(e) = sys.pwrite_fd(fd, &page[SIGNATURE_OFFSET..], SIGNATURE_OFFSET as i64) {
+        let _ = sys.close_fd(fd);
+        return Err(e);
+    }
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if e != 22 && e != 38 {
+            let _ = sys.close_fd(fd);
+            return Err(e);
+        }
+    }
+    sys.close_fd(fd)?;
+
+    let mut msg = devname.to_vec();
+    msg.extend_from_slice(
+        format!(": reinitializing the swap (pagesize {old_ps} -> {target_ps})").as_bytes(),
+    );
+    if verbose {
+        let mut out = format_ul_warnx(prog, &msg);
+        if !out.ends_with(b"\n") {
+            out.push(b'\n');
+        }
+        emit_stderr(sys, &out);
+    } else {
+        emit_stderr(sys, &format_ul_warnx(prog, &msg));
+    }
+    Ok(())
+}

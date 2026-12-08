@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
     format_gpt_guid_upper, gpt_part_type_guid_by_seq, gpt_part_type_name, parse_gpt_guid,
-    resolve_gpt_part_type_guid,
+    probe_partition_table, probe_superblocks, resolve_gpt_part_type_guid,
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
@@ -482,6 +482,13 @@ struct ColumnSpec {
     whint: usize,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WipeMode {
+    Auto,
+    Always,
+    Never,
+}
+
 struct DiskCtx {
     prog: Vec<u8>,
     dev: Vec<u8>,
@@ -502,6 +509,10 @@ struct DiskCtx {
     protect_boot: bool,
     noauto_pt: bool,
     filter_type: Option<Vec<u8>>,
+    wipe_mode: WipeMode,
+    wipe_parts_mode: WipeMode,
+    wipe_disk_pending: bool,
+    pending_part_wipes: Vec<(u64, u64)>,
     expert: bool,
     listonly: bool,
     info_count: u32,
@@ -1564,6 +1575,8 @@ impl DiskCtx {
         });
         self.nested_bsd = None;
         self.in_bsd = false;
+        self.wipe_disk_pending = true;
+        self.pending_part_wipes.clear();
         self.emit_info(
             sys,
             &format!("Created a new DOS (MBR) disklabel with disk identifier 0x{id:08x}."),
@@ -1630,6 +1643,8 @@ impl DiskCtx {
         self.label = LabelState::Gpt(gpt);
         self.nested_bsd = None;
         self.in_bsd = false;
+        self.wipe_disk_pending = true;
+        self.pending_part_wipes.clear();
         self.emit_info(
             sys,
             &format!("Created a new GPT disklabel (GUID: {guid_str})."),
@@ -1684,6 +1699,8 @@ impl DiskCtx {
         }
         self.nested_bsd = None;
         self.in_bsd = false;
+        self.wipe_disk_pending = true;
+        self.pending_part_wipes.clear();
         self.emit_info(sys, "Created a new Sun disklabel.");
     }
 
@@ -1701,6 +1718,10 @@ impl DiskCtx {
             sun.changed = true;
         }
         let h = String::from_utf8_lossy(&ul_size_to_human(stop.saturating_sub(start) * ssz, true, true, false)).into_owned();
+        if stop > start && sysid != SUN_TAG_WHOLEDISK {
+            self.pending_part_wipes
+                .push((start.saturating_mul(ssz), stop.saturating_sub(start).saturating_mul(ssz)));
+        }
         self.emit_info(
             sys,
             &format!(
@@ -1709,6 +1730,82 @@ impl DiskCtx {
                 sun_type_name(sysid)
             ),
         );
+    }
+
+    fn wipe_signatures_in_range(
+        &mut self,
+        sys: &mut dyn Sys,
+        fd: i32,
+        base_off: u64,
+        range_len: u64,
+        include_pt: bool,
+    ) -> Result<(), i32> {
+        if range_len == 0 {
+            return Ok(());
+        }
+        let mut to_wipe: Vec<(u64, usize, Vec<u8>)> = Vec::new();
+        {
+            let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
+                if off >= range_len {
+                    return 0;
+                }
+                let max_n = (range_len - off).min(buf.len() as u64) as usize;
+                pread_exact(sys, fd, base_off.saturating_add(off), &mut buf[..max_n])
+            };
+            for sb in probe_superblocks(range_len, &[], &mut read_at) {
+                if !sb.magic_bytes.is_empty()
+                    && sb.magic_offset.saturating_add(sb.magic_bytes.len() as u64) <= range_len
+                {
+                    to_wipe.push((
+                        base_off.saturating_add(sb.magic_offset),
+                        sb.magic_bytes.len(),
+                        sb.fs_type.to_vec(),
+                    ));
+                }
+            }
+            if include_pt {
+                let ssz = self.sector_size.max(512);
+                let mut hidden: Vec<(u64, u64)> = Vec::new();
+                for _ in 0..8 {
+                    let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
+                        read_at(off, buf)
+                    }) else {
+                        break;
+                    };
+                    if pt.magic_bytes.is_empty() {
+                        break;
+                    }
+                    hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
+                    if pt.magic_offset.saturating_add(pt.magic_bytes.len() as u64) <= range_len {
+                        to_wipe.push((
+                            base_off.saturating_add(pt.magic_offset),
+                            pt.magic_bytes.len(),
+                            pt.scheme.to_vec(),
+                        ));
+                    }
+                    if pt.scheme == b"gpt" && range_len >= ssz.saturating_mul(2) {
+                        let bak_rel = (range_len / ssz - 1).saturating_mul(ssz);
+                        let mut sig = [0u8; 8];
+                        if read_at(bak_rel, &mut sig) == 8 && &sig == GPT_HEADER_SIG {
+                            to_wipe.push((base_off.saturating_add(bak_rel), 8, b"gpt".to_vec()));
+                        }
+                    }
+                }
+            }
+        }
+        for (abs_off, len, kind) in to_wipe {
+            let zeros = vec![0u8; len];
+            pwrite_all(sys, fd, abs_off, &zeros)?;
+            self.emit_info(
+                sys,
+                &format!(
+                    "Removed {} signature at offset 0x{:x}.",
+                    String::from_utf8_lossy(&kind),
+                    abs_off
+                ),
+            );
+        }
+        Ok(())
     }
 
     fn write_label(&mut self, sys: &mut dyn Sys) -> Result<(), i32> {
@@ -1733,6 +1830,16 @@ impl DiskCtx {
             }
             self.emit_info(sys, "The partition table has been altered.");
             return Ok(());
+        }
+
+        let wipe_disk_now = self.wipe_mode == WipeMode::Always
+            || (self.wipe_disk_pending && self.wipe_mode == WipeMode::Auto);
+        if wipe_disk_now {
+            self.wipe_signatures_in_range(sys, fd, 0, self.total_bytes, true)?;
+            self.wipe_disk_pending = false;
+            if let LabelState::Dos(ref mut dos) = self.label {
+                dos.non_pt_changed = true;
+            }
         }
 
         let tot = self.total_sectors();
@@ -1788,6 +1895,14 @@ impl DiskCtx {
                 pwrite_all(sys, fd, 0, &sun.buf)?;
                 sun.changed = false;
             }
+        }
+        if self.wipe_parts_mode == WipeMode::Always {
+            let pending = core::mem::take(&mut self.pending_part_wipes);
+            for (p_off, p_len) in pending {
+                self.wipe_signatures_in_range(sys, fd, p_off, p_len, true)?;
+            }
+        } else {
+            self.pending_part_wipes.clear();
         }
         if let Err(e) = sys.fsync_fd(fd, false) {
             if e != 22 && e != 38 {
@@ -2230,6 +2345,12 @@ impl DiskCtx {
             }
         }
         let h = String::from_utf8_lossy(&ul_size_to_human((stop - start + 1) * self.sector_size, true, true, false)).into_owned();
+        if !is_ext {
+            self.pending_part_wipes.push((
+                start.saturating_mul(self.sector_size),
+                (stop - start + 1).saturating_mul(self.sector_size),
+            ));
+        }
         self.emit_info(
             sys,
             &format!(
@@ -2515,6 +2636,10 @@ impl DiskCtx {
             gpt.changed = true;
         }
         let h = String::from_utf8_lossy(&ul_size_to_human((user_l - user_f + 1) * self.sector_size, true, true, false)).into_owned();
+        self.pending_part_wipes.push((
+            user_f.saturating_mul(self.sector_size),
+            (user_l - user_f + 1).saturating_mul(self.sector_size),
+        ));
         self.emit_info(
             sys,
             &format!("Created a new partition {pno} of type 'Linux filesystem' and of size {h}."),
@@ -3287,7 +3412,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut user_sectors: Option<u64> = None;
     let mut user_cylinders: Option<u64> = None;
     let mut lock_mode = crate::common::DeviceLockMode::No;
-    let mut wipe_requested_always = false;
+    let mut wipe_mode = WipeMode::Auto;
+    let mut wipe_parts_mode = WipeMode::Auto;
 
     for ev in parsed.events {
         match ev {
@@ -3402,9 +3528,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 },
                 119 | 87 => {
                     let mode = arg.unwrap_or(b"");
-                    match mode {
-                        b"never" | b"auto" => {}
-                        b"always" => wipe_requested_always = true,
+                    let parsed_mode = match mode {
+                        b"never" => WipeMode::Never,
+                        b"auto" => WipeMode::Auto,
+                        b"always" => WipeMode::Always,
                         _ => {
                             let msg = format!(
                                 "{}: unsupported wipe mode '{}'\n",
@@ -3414,6 +3541,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             let _ = emit_stderr(sys, msg.as_bytes());
                             return 1;
                         }
+                    };
+                    if val == 119 {
+                        wipe_mode = parsed_mode;
+                    } else {
+                        wipe_parts_mode = parsed_mode;
                     }
                 }
                 104 => {
@@ -3492,6 +3624,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 protect_boot,
                 noauto_pt,
                 filter_type: filter_type.clone(),
+                wipe_mode: WipeMode::Never,
+                wipe_parts_mode: WipeMode::Never,
+                wipe_disk_pending: false,
+                pending_part_wipes: Vec::new(),
                 expert: false,
                 listonly: true,
                 info_count: 0,
@@ -3513,15 +3649,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         return emit_out(sys, prog, combined.as_bytes());
-    }
-
-    if wipe_requested_always {
-        let msg = format!(
-            "{}: --wipe=always / --wipe-partitions=always automatic signature wiping is not supported (use wipefs explicitly)\n",
-            String::from_utf8_lossy(prog)
-        );
-        let _ = emit_stderr(sys, msg.as_bytes());
-        return 1;
     }
 
     if parsed.operands.len() != 1 {
@@ -3554,6 +3681,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         protect_boot,
         noauto_pt,
         filter_type,
+        wipe_mode,
+        wipe_parts_mode,
+        wipe_disk_pending: false,
+        pending_part_wipes: Vec::new(),
         expert: false,
         listonly: false,
         info_count: 0,
@@ -3578,4 +3709,67 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     rc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn fdisk_wipe_always_and_wipe_partitions_always() {
+        // 1. Seed a 4 MiB image with a valid Linux swap v1 header at offset 0 (signature at 4086).
+        // Writing a DOS MBR (o\nw\n) only writes LBA 0 (bytes 0..512), so byte 4086 is ONLY cleared
+        // if --wipe=always genuinely probed and wiped the swap superblock.
+        let mut disk = vec![0u8; 4 * 1024 * 1024];
+        disk[1024..1028].copy_from_slice(&1u32.to_le_bytes());
+        disk[1028..1032].copy_from_slice(&100u32.to_le_bytes());
+        disk[4086..4096].copy_from_slice(b"SWAPSPACE2");
+
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/disk.img".to_vec(), disk);
+        sys.stdin = b"o\nw\n".to_vec();
+        assert_eq!(run(b"fdisk", &[b"--wipe=always", b"/tmp/disk.img"], &mut sys), 0);
+        let after_dos_wipe = sys.files.get(b"/tmp/disk.img".as_slice()).unwrap().clone();
+        assert_ne!(&after_dos_wipe[4086..4096], b"SWAPSPACE2", "disk swap signature must be wiped");
+        assert_eq!(&after_dos_wipe[510..512], &[0x55, 0xaa], "new DOS MBR must be written");
+
+        // 2. Create GPT, then switch GPT -> DOS: both primary & backup GPT headers must be wiped
+        let mut sys_gpt = MockSys::default();
+        sys_gpt.files.insert(b"/tmp/disk.img".to_vec(), after_dos_wipe);
+        sys_gpt.stdin = b"g\nw\n".to_vec();
+        assert_eq!(run(b"fdisk", &[b"/tmp/disk.img"], &mut sys_gpt), 0);
+        let after_gpt = sys_gpt.files.get(b"/tmp/disk.img".as_slice()).unwrap().clone();
+        assert_eq!(&after_gpt[512..520], b"EFI PART");
+
+        let mut sys2 = MockSys::default();
+        sys2.files.insert(b"/tmp/disk.img".to_vec(), after_gpt);
+        sys2.stdin = b"o\nw\n".to_vec();
+        assert_eq!(run(b"fdisk", &[b"/tmp/disk.img"], &mut sys2), 0);
+        let after_dos = sys2.files.get(b"/tmp/disk.img".as_slice()).unwrap();
+        assert_ne!(&after_dos[512..520], b"EFI PART", "primary GPT header must be wiped");
+        let bak_off = after_dos.len() - 512;
+        assert_ne!(&after_dos[bak_off..bak_off + 8], b"EFI PART", "backup GPT header must be wiped");
+        assert_eq!(&after_dos[510..512], &[0x55, 0xaa]);
+
+        // 3. --wipe-partitions=always wipes a valid swap signature inside the newly created partition (at sector 2048)
+        let mut disk3 = after_dos.clone();
+        let part_base = 2048 * 512;
+        disk3[part_base + 1024..part_base + 1028].copy_from_slice(&1u32.to_le_bytes());
+        disk3[part_base + 1028..part_base + 1032].copy_from_slice(&100u32.to_le_bytes());
+        disk3[part_base + 4086..part_base + 4096].copy_from_slice(b"SWAPSPACE2");
+        let mut sys3 = MockSys::default();
+        sys3.files.insert(b"/tmp/disk.img".to_vec(), disk3);
+        sys3.stdin = b"n\np\n1\n2048\n4095\nw\n".to_vec();
+        assert_eq!(
+            run(b"fdisk", &[b"--wipe-partitions=always", b"/tmp/disk.img"], &mut sys3),
+            0
+        );
+        let after_pw = sys3.files.get(b"/tmp/disk.img".as_slice()).unwrap();
+        assert_ne!(
+            &after_pw[part_base + 4086..part_base + 4096],
+            b"SWAPSPACE2",
+            "partition swap signature must be wiped by --wipe-partitions=always"
+        );
+    }
 }

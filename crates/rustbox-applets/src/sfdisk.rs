@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
     PartEntry, PartTable, format_gpt_guid_upper, gpt_part_type_name, parse_gpt_guid,
-    probe_partition_table, resolve_gpt_part_type_guid,
+    probe_partition_table, probe_superblocks, resolve_gpt_part_type_guid,
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
@@ -534,6 +534,14 @@ enum SfdiskCmd {
     Relocate,
     Activate,
     Reorder,
+    BackupPt,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SfdiskWipeMode {
+    Auto,
+    Always,
+    Never,
 }
 
 fn parse_script_sectors(prog: &[u8], tok: &str, sector_size: u64) -> Option<u64> {
@@ -765,68 +773,321 @@ fn write_gpt_image(
     true
 }
 
-fn update_gpt_part_attrs(
+fn pwrite_all_fd(sys: &mut dyn Sys, fd: i32, off: u64, data: &[u8]) -> Result<(), i32> {
+    let mut sent = 0usize;
+    while sent < data.len() {
+        let n = sys.pwrite_fd(fd, &data[sent..], (off + sent as u64) as i64)?;
+        if n == 0 {
+            return Err(5);
+        }
+        sent += n;
+    }
+    Ok(())
+}
+
+fn fsync_checked(sys: &mut dyn Sys, fd: i32) -> Result<(), i32> {
+    match sys.fsync_fd(fd, false) {
+        Ok(()) | Err(22) | Err(38) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn reread_pt_if_blkdev(sys: &mut dyn Sys, fd: i32, skip: bool) {
+    if skip {
+        return;
+    }
+    if let Ok(st) = sys.fstat_fd(fd) {
+        if (st.mode & 0o170000) == 0o060000 {
+            let _ = sys.ioctl_val(fd, 0x125f, 0);
+            sys.sync_all();
+        }
+    }
+}
+
+fn parse_dos_type_byte(s: &str) -> Option<u8> {
+    match s.to_ascii_uppercase().as_str() {
+        "L" | "LINUX" => Some(0x83),
+        "S" | "SWAP" => Some(0x82),
+        "E" | "EXTENDED" => Some(0x05),
+        "U" | "UEFI" => Some(0xef),
+        _ => {
+            let hs = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
+            u8::from_str_radix(hs, 16).ok().filter(|&b| b != 0)
+        }
+    }
+}
+
+fn modify_gpt_table<F>(
     sys: &mut dyn Sys,
     fd: i32,
     sector_size: u64,
-    pno: u32,
-    new_attrs: u64,
-) -> bool {
-    let mut pri_hdr = vec![0u8; 512];
+    mut edit: F,
+) -> Result<(), &'static str>
+where
+    F: FnMut(&mut [u8], &mut [u8], usize, usize) -> Result<(), &'static str>,
+{
+    let mut pri_hdr = vec![0u8; sector_size.max(512) as usize];
     if read_fd_slice(sys, fd, sector_size, &mut pri_hdr) < 92 || &pri_hdr[0..8] != b"EFI PART" {
-        return false;
+        return Err("missing primary GPT header");
     }
-    let hdr_sz = (u32::from_le_bytes([pri_hdr[12], pri_hdr[13], pri_hdr[14], pri_hdr[15]]) as usize).clamp(92, 512);
+    let hdr_sz = (u32::from_le_bytes([pri_hdr[12], pri_hdr[13], pri_hdr[14], pri_hdr[15]]) as usize)
+        .clamp(92, pri_hdr.len());
     let alt_lba = u64::from_le_bytes(pri_hdr[32..40].try_into().unwrap_or([0; 8]));
     let pri_ent_lba = u64::from_le_bytes(pri_hdr[72..80].try_into().unwrap_or([0; 8]));
     let num_ent = u32::from_le_bytes([pri_hdr[80], pri_hdr[81], pri_hdr[82], pri_hdr[83]]) as usize;
     let ent_sz = u32::from_le_bytes([pri_hdr[84], pri_hdr[85], pri_hdr[86], pri_hdr[87]]) as usize;
-    if pno == 0 || pno as usize > num_ent || ent_sz < 128 || ent_sz > 512 || num_ent > 1024 {
-        return false;
+    if ent_sz < 128 || ent_sz > 512 || num_ent == 0 || num_ent > 1024 {
+        return Err("invalid GPT header geometry");
     }
     let arr_len = num_ent * ent_sz;
     let mut ents = vec![0u8; arr_len];
     if read_fd_slice(sys, fd, pri_ent_lba.saturating_mul(sector_size), &mut ents) < arr_len {
-        return false;
+        return Err("failed to read GPT partition entries");
     }
-    let off = (pno as usize - 1) * ent_sz + 48;
-    ents[off..off + 8].copy_from_slice(&new_attrs.to_le_bytes());
-    let ents_crc = crc32b_ieee(&ents);
 
+    edit(&mut pri_hdr[..hdr_sz], &mut ents, num_ent, ent_sz)?;
+
+    let ents_crc = crc32b_ieee(&ents);
     pri_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
     pri_hdr[16..20].fill(0);
     let pri_crc = crc32b_ieee(&pri_hdr[..hdr_sz]);
     pri_hdr[16..20].copy_from_slice(&pri_crc.to_le_bytes());
 
-    if sys.pwrite_fd(fd, &ents, pri_ent_lba.saturating_mul(sector_size) as i64).is_err()
-        || sys.pwrite_fd(fd, &pri_hdr[..hdr_sz], sector_size as i64).is_err()
+    if pwrite_all_fd(sys, fd, pri_ent_lba.saturating_mul(sector_size), &ents).is_err()
+        || pwrite_all_fd(sys, fd, sector_size, &pri_hdr[..hdr_sz]).is_err()
     {
-        return false;
+        return Err("failed to write primary GPT header/entries");
     }
 
     if alt_lba > 1 {
-        let mut bak_hdr = vec![0u8; 512];
+        let mut bak_hdr = vec![0u8; sector_size.max(512) as usize];
         let bak_off = alt_lba.saturating_mul(sector_size);
         if read_fd_slice(sys, fd, bak_off, &mut bak_hdr) >= hdr_sz && &bak_hdr[0..8] == b"EFI PART" {
             let bak_ent_lba = u64::from_le_bytes(bak_hdr[72..80].try_into().unwrap_or([0; 8]));
-            if sys.pwrite_fd(fd, &ents, bak_ent_lba.saturating_mul(sector_size) as i64).is_err() {
-                return false;
+            if pwrite_all_fd(sys, fd, bak_ent_lba.saturating_mul(sector_size), &ents).is_err() {
+                return Err("failed to write backup GPT entries");
             }
+            // Mirror mutable header metadata from primary header into backup header
+            bak_hdr[40..48].copy_from_slice(&pri_hdr[40..48]);
+            bak_hdr[48..56].copy_from_slice(&pri_hdr[48..56]);
+            bak_hdr[56..72].copy_from_slice(&pri_hdr[56..72]);
             bak_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
             bak_hdr[16..20].fill(0);
             let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
             bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
-            if sys.pwrite_fd(fd, &bak_hdr[..hdr_sz], bak_off as i64).is_err() {
-                return false;
+            if pwrite_all_fd(sys, fd, bak_off, &bak_hdr[..hdr_sz]).is_err() {
+                return Err("failed to write backup GPT header");
             }
         }
     }
-    if let Err(e) = sys.fsync_fd(fd, false) {
-        if e != 22 && e != 38 {
-            return false;
+    fsync_checked(sys, fd).map_err(|_| "fsync failed")?;
+    Ok(())
+}
+
+fn load_existing_gpt_table(
+    sys: &mut dyn Sys,
+    dev: &[u8],
+    sector_size: u64,
+) -> Option<([u8; 16], u64, u64, Vec<PendingGptPart>)> {
+    let fd = sys.open_file_read(dev).ok()?;
+    let mut pri_hdr = vec![0u8; sector_size.max(512) as usize];
+    if read_fd_slice(sys, fd, sector_size, &mut pri_hdr) < 92 || &pri_hdr[0..8] != b"EFI PART" {
+        let _ = sys.close_fd(fd);
+        return None;
+    }
+    let first_u = u64::from_le_bytes(pri_hdr[40..48].try_into().unwrap_or([0; 8]));
+    let last_u = u64::from_le_bytes(pri_hdr[48..56].try_into().unwrap_or([0; 8]));
+    let mut dguid = [0u8; 16];
+    dguid.copy_from_slice(&pri_hdr[56..72]);
+    let pri_ent_lba = u64::from_le_bytes(pri_hdr[72..80].try_into().unwrap_or([0; 8]));
+    let num_ent = u32::from_le_bytes([pri_hdr[80], pri_hdr[81], pri_hdr[82], pri_hdr[83]]) as usize;
+    let ent_sz = u32::from_le_bytes([pri_hdr[84], pri_hdr[85], pri_hdr[86], pri_hdr[87]]) as usize;
+    if ent_sz < 128 || ent_sz > 512 || num_ent == 0 || num_ent > 1024 {
+        let _ = sys.close_fd(fd);
+        return None;
+    }
+    let arr_len = num_ent * ent_sz;
+    let mut ents = vec![0u8; arr_len];
+    if read_fd_slice(sys, fd, pri_ent_lba.saturating_mul(sector_size), &mut ents) < arr_len {
+        let _ = sys.close_fd(fd);
+        return None;
+    }
+    let _ = sys.close_fd(fd);
+    let mut parts = Vec::new();
+    for i in 0..num_ent {
+        let off = i * ent_sz;
+        let e = &ents[off..off + 128];
+        if e[0..16].iter().all(|&b| b == 0) {
+            continue;
+        }
+        let mut type_guid = [0u8; 16];
+        type_guid.copy_from_slice(&e[0..16]);
+        let mut part_guid = [0u8; 16];
+        part_guid.copy_from_slice(&e[16..32]);
+        let start = u64::from_le_bytes(e[32..40].try_into().unwrap_or([0; 8]));
+        let end = u64::from_le_bytes(e[40..48].try_into().unwrap_or([0; 8]));
+        let attrs = u64::from_le_bytes(e[48..56].try_into().unwrap_or([0; 8]));
+        let mut name = Vec::new();
+        for ni in 0..36 {
+            let u = u16::from_le_bytes([e[56 + ni * 2], e[57 + ni * 2]]);
+            if u == 0 {
+                break;
+            }
+            name.push(u);
+        }
+        if end >= start {
+            parts.push(PendingGptPart {
+                nr: (i + 1) as u32,
+                start,
+                size: end - start + 1,
+                type_guid,
+                part_guid,
+                attrs,
+                name,
+            });
         }
     }
-    true
+    Some((dguid, first_u, last_u, parts))
+}
+
+fn load_existing_dos_table(
+    sys: &mut dyn Sys,
+    dev: &[u8],
+) -> Option<(u32, Vec<(PendingGptPart, u8, bool)>)> {
+    let fd = sys.open_file_read(dev).ok()?;
+    let mut mbr = [0u8; 512];
+    let n = read_fd_slice(sys, fd, 0, &mut mbr);
+    let _ = sys.close_fd(fd);
+    if n < 512 || mbr[510] != 0x55 || mbr[511] != 0xaa {
+        return None;
+    }
+    let disk_id = u32::from_le_bytes([mbr[440], mbr[441], mbr[442], mbr[443]]);
+    let default_tguid = parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4").unwrap_or([0; 16]);
+    let mut parts = Vec::new();
+    for i in 0..4usize {
+        let off = 446 + i * 16;
+        let ptype = mbr[off + 4];
+        let start = u64::from(u32::from_le_bytes([mbr[off + 8], mbr[off + 9], mbr[off + 10], mbr[off + 11]]));
+        let size = u64::from(u32::from_le_bytes([mbr[off + 12], mbr[off + 13], mbr[off + 14], mbr[off + 15]]));
+        if ptype == 0 || size == 0 {
+            continue;
+        }
+        let bootable = mbr_part_bootable(mbr[off]);
+        parts.push((
+            PendingGptPart {
+                nr: (i + 1) as u32,
+                start,
+                size,
+                type_guid: default_tguid,
+                part_guid: [0; 16],
+                attrs: 0,
+                name: Vec::new(),
+            },
+            ptype,
+            bootable,
+        ));
+    }
+    Some((disk_id, parts))
+}
+
+fn wipe_range_signatures(
+    sys: &mut dyn Sys,
+    fd: i32,
+    base_off: u64,
+    range_len: u64,
+    sector_size: u64,
+    include_pt: bool,
+) -> Result<(), i32> {
+    if range_len == 0 {
+        return Ok(());
+    }
+    let mut to_wipe: Vec<(u64, usize)> = Vec::new();
+    {
+        let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
+            if off >= range_len {
+                return 0;
+            }
+            let max_n = (range_len - off).min(buf.len() as u64) as usize;
+            read_fd_slice(sys, fd, base_off.saturating_add(off), &mut buf[..max_n])
+        };
+        for sb in probe_superblocks(range_len, &[], &mut read_at) {
+            if !sb.magic_bytes.is_empty()
+                && sb.magic_offset.saturating_add(sb.magic_bytes.len() as u64) <= range_len
+            {
+                to_wipe.push((base_off.saturating_add(sb.magic_offset), sb.magic_bytes.len()));
+            }
+        }
+        if include_pt {
+            let ssz = sector_size.max(512);
+            let mut hidden: Vec<(u64, u64)> = Vec::new();
+            for _ in 0..8 {
+                let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
+                    read_at(off, buf)
+                }) else {
+                    break;
+                };
+                if pt.magic_bytes.is_empty() {
+                    break;
+                }
+                hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
+                if pt.magic_offset.saturating_add(pt.magic_bytes.len() as u64) <= range_len {
+                    to_wipe.push((base_off.saturating_add(pt.magic_offset), pt.magic_bytes.len()));
+                }
+                if pt.scheme == b"gpt" && range_len >= ssz.saturating_mul(2) {
+                    let bak_rel = (range_len / ssz - 1).saturating_mul(ssz);
+                    let mut sig = [0u8; 8];
+                    if read_at(bak_rel, &mut sig) == 8 && &sig == b"EFI PART" {
+                        to_wipe.push((base_off.saturating_add(bak_rel), 8));
+                    }
+                }
+            }
+        }
+    }
+    for (abs_off, len) in to_wipe {
+        let zeros = vec![0u8; len];
+        pwrite_all_fd(sys, fd, abs_off, &zeros)?;
+    }
+    Ok(())
+}
+
+fn write_pt_backup(
+    sys: &mut dyn Sys,
+    dev: &[u8],
+    backup_file: Option<&[u8]>,
+    sector_size: u64,
+    total_bytes: u64,
+) -> Result<Vec<u8>, i32> {
+    let fd = sys.open_file_read(dev)?;
+    let nbytes = total_bytes.min(sector_size.saturating_mul(34)) as usize;
+    let mut buf = vec![0u8; nbytes];
+    let got = read_fd_slice(sys, fd, 0, &mut buf);
+    let _ = sys.close_fd(fd);
+    buf.truncate(got);
+
+    let dest: Vec<u8> = if let Some(p) = backup_file {
+        p.to_vec()
+    } else {
+        let home = sys.env_var(b"HOME").unwrap_or_else(|| b"/tmp".to_vec());
+        let base = dev
+            .rsplit(|&b| b == b'/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(b"disk");
+        let mut out = home;
+        if !out.ends_with(b"/") {
+            out.push(b'/');
+        }
+        out.extend_from_slice(b"sfdisk-");
+        out.extend_from_slice(base);
+        out.extend_from_slice(b"-0x00000000.bak");
+        out
+    };
+    let out_fd = sys.open_create_mode(&dest, 0o600, true, false)?;
+    let wr = pwrite_all_fd(sys, out_fd, 0, &buf);
+    let cl = sys.close_fd(out_fd);
+    wr?;
+    cl?;
+    Ok(dest)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -851,6 +1112,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut quiet = false;
     let mut force = false;
     let mut no_reread = false;
+    let mut no_tell_kernel = false;
+    let mut append_mode = false;
+    let mut partno_opt: Option<u32> = None;
+    let mut do_backup = false;
+    let mut backup_file: Option<Vec<u8>> = None;
+    let mut relocate_oper: Option<Vec<u8>> = None;
+    let mut wipe_mode = SfdiskWipeMode::Auto;
+    let mut wipe_parts_mode = SfdiskWipeMode::Auto;
     let mut lock_mode = crate::common::DeviceLockMode::No;
     let mut sector_size = 512u64;
     let mut label_filter: Option<Vec<u8>> = None;
@@ -876,6 +1145,47 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 103 | 71 => cmd = SfdiskCmd::ShowGeometry,
                 65 => cmd = SfdiskCmd::Activate,
                 114 => cmd = SfdiskCmd::Reorder,
+                66 => cmd = SfdiskCmd::BackupPt,
+                97 => append_mode = true,
+                98 => do_backup = true,
+                79 => backup_file = arg.map(|a| a.to_vec()),
+                78 => {
+                    let Some(n) = arg
+                        .and_then(|a| core::str::from_utf8(a).ok())
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .filter(|&v| v > 0)
+                    else {
+                        let msg = format!(
+                            "{}: invalid partition number\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    };
+                    partno_opt = Some(n);
+                }
+                119 | 87 => {
+                    let mode = arg.unwrap_or(b"");
+                    let parsed_m = match mode {
+                        b"never" => SfdiskWipeMode::Never,
+                        b"auto" => SfdiskWipeMode::Auto,
+                        b"always" => SfdiskWipeMode::Always,
+                        _ => {
+                            let msg = format!(
+                                "{}: unsupported wipe mode '{}'\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(mode)
+                            );
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        }
+                    };
+                    if val == 119 {
+                        wipe_mode = parsed_m;
+                    } else {
+                        wipe_parts_mode = parsed_m;
+                    }
+                }
                 102 => force = true,
                 110 => no_act = true,
                 113 => quiet = true,
@@ -891,6 +1201,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 },
                 270 => no_reread = true,
+                271 => no_tell_kernel = true,
                 88 => label_filter = arg.map(|a| a.to_vec()),
                 257 => {
                     if let Some(v) = arg.and_then(|a| core::str::from_utf8(a).ok()).and_then(|s| s.parse::<u64>().ok()) {
@@ -906,7 +1217,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 263 => cmd = SfdiskCmd::PartUuid,
                 264 => cmd = SfdiskCmd::DiskId,
                 265 => cmd = SfdiskCmd::DiscardFree,
-                266 => cmd = SfdiskCmd::Relocate,
+                266 => {
+                    cmd = SfdiskCmd::Relocate;
+                    relocate_oper = arg.map(|a| a.to_vec());
+                }
                 104 => {
                     let h = format_help(prog);
                     return emit_out(sys, prog, &h);
@@ -915,9 +1229,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let v = format_ul_version(prog);
                     return emit_out(sys, prog, &v);
                 }
-                97 | 78 | 98 | 66 | 79 | 119 | 87 | 89 | 268 | 269 => {
+                89 | 268 | 269 => {
                     let msg = format!(
-                        "{}: unsupported modifying option (refusing to risk destructive table overwrite)\n",
+                        "{}: --move-data / --label-nested is not supported (refusing to risk destructive data relocation)\n",
                         String::from_utf8_lossy(prog)
                     );
                     let _ = emit_stderr(sys, msg.as_bytes());
@@ -926,6 +1240,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 _ => {}
             },
         }
+    }
+
+    if append_mode && partno_opt.is_some() {
+        let msg = format!(
+            "{}: options --append and --partno are mutually exclusive\n",
+            String::from_utf8_lossy(prog)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return 1;
     }
 
     if cmd == SfdiskCmd::ListTypes {
@@ -1081,6 +1404,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return emit_out(sys, prog, out.as_bytes());
     }
 
+    if cmd == SfdiskCmd::BackupPt {
+        let Some(&dev) = parsed.operands.first() else {
+            let msg = format!("{}: no disk device specified\n", String::from_utf8_lossy(prog));
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        };
+        let Some((total, _pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        if no_act {
+            return 0;
+        }
+        match write_pt_backup(sys, dev, backup_file.as_deref(), sector_size, total) {
+            Ok(dest) => {
+                if !quiet {
+                    let msg = format!("Backup files:\n  {}\n", String::from_utf8_lossy(&dest));
+                    let _ = emit_out(sys, prog, msg.as_bytes());
+                }
+                return 0;
+            }
+            Err(e) => {
+                let _ = emit_stderr(sys, &format_error(prog, Some(e), b"backup failed"));
+                return 1;
+            }
+        }
+    }
+
     if cmd == SfdiskCmd::DiskId {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
@@ -1089,20 +1439,80 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         if let Some(&new_id) = parsed.operands.get(1) {
-            if !no_act && pt.scheme == b"dos" {
+            if pt.scheme == b"dos" {
                 let clean = new_id.strip_prefix(b"0x").or_else(|| new_id.strip_prefix(b"0X")).unwrap_or(new_id);
-                let Ok(val) = core::str::from_utf8(clean).ok().and_then(|s| u32::from_str_radix(s, 16).ok()).ok_or(()) else {
+                let Some(val) = core::str::from_utf8(clean).ok().and_then(|s| u32::from_str_radix(s, 16).ok()) else {
+                    let msg = format!("{}: invalid DOS disk identifier\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
                     return 1;
                 };
-                if let Ok(fd) = sys.open_file_rdwr(dev) {
-                    let _ = sys.pwrite_fd(fd, &val.to_le_bytes(), 440);
-                    let _ = sys.close_fd(fd);
+                if !no_act {
+                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                        return 1;
+                    };
+                    if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                    let wr = pwrite_all_fd(sys, fd, 440, &val.to_le_bytes());
+                    let sy = fsync_checked(sys, fd);
+                    if wr.is_ok() && sy.is_ok() {
+                        reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                    }
+                    let cl = sys.close_fd(fd);
+                    if wr.is_err() || sy.is_err() || cl.is_err() {
+                        return 1;
+                    }
                 }
+                return 0;
+            } else if pt.scheme == b"gpt" {
+                let Some(guid) = parse_gpt_guid(new_id) else {
+                    let msg = format!("{}: invalid GPT disk GUID\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                if !no_act {
+                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                        return 1;
+                    };
+                    if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                    let res = modify_gpt_table(sys, fd, sector_size, |hdr, _ents, _n, _esz| {
+                        hdr[56..72].copy_from_slice(&guid);
+                        Ok(())
+                    });
+                    if res.is_ok() {
+                        reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                    }
+                    let cl = sys.close_fd(fd);
+                    if let Err(reason) = res {
+                        let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if cl.is_err() {
+                        return 1;
+                    }
+                }
+                return 0;
             }
-            return 0;
+            let msg = format!(
+                "{}: setting disk ID is not supported for '{}'\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(pt.scheme)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
         }
-        let prefix = if pt.scheme == b"dos" { "0x" } else { "" };
-        let out = format!("{prefix}{}\n", String::from_utf8_lossy(&pt.pt_uuid));
+        let out = if pt.scheme == b"dos" {
+            format!("0x{}\n", String::from_utf8_lossy(&pt.pt_uuid))
+        } else if pt.scheme == b"gpt" {
+            format!("{}\n", String::from_utf8_lossy(&pt.pt_uuid).to_ascii_uppercase())
+        } else {
+            format!("{}\n", String::from_utf8_lossy(&pt.pt_uuid))
+        };
         return emit_out(sys, prog, out.as_bytes());
     }
 
@@ -1117,53 +1527,130 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         if let Some(&new_val) = parsed.operands.get(2) {
-            if cmd == SfdiskCmd::PartAttrs && pt.scheme == b"gpt" {
-                let new_s = core::str::from_utf8(new_val).unwrap_or("");
-                let attrs = match parse_gpt_attrs(new_s) {
-                    Ok(a) => a,
-                    Err(msg) => {
-                        let full = format!("{}: {msg}\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, full.as_bytes());
+            if pt.scheme == b"gpt" {
+                let mut parsed_attrs = 0u64;
+                let mut parsed_guid = [0u8; 16];
+                let mut parsed_name: Vec<u16> = Vec::new();
+                match cmd {
+                    SfdiskCmd::PartAttrs => {
+                        let new_s = core::str::from_utf8(new_val).unwrap_or("");
+                        match parse_gpt_attrs(new_s) {
+                            Ok(a) => parsed_attrs = a,
+                            Err(msg) => {
+                                let full = format!("{}: {msg}\n", String::from_utf8_lossy(prog));
+                                let _ = emit_stderr(sys, full.as_bytes());
+                                return 1;
+                            }
+                        }
+                    }
+                    SfdiskCmd::PartType => {
+                        let Some(tg) = resolve_gpt_part_type_guid(new_val) else {
+                            let msg = format!("{}: failed to parse GPT partition type\n", String::from_utf8_lossy(prog));
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        };
+                        parsed_guid = tg;
+                    }
+                    SfdiskCmd::PartUuid => {
+                        let Some(ug) = parse_gpt_guid(new_val) else {
+                            let msg = format!("{}: failed to parse GPT partition UUID\n", String::from_utf8_lossy(prog));
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        };
+                        parsed_guid = ug;
+                    }
+                    SfdiskCmd::PartLabel => {
+                        let label_s = String::from_utf8_lossy(new_val);
+                        parsed_name = encode_utf16_name(&label_s);
+                    }
+                    _ => {}
+                }
+                if !no_act {
+                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                        return 1;
+                    };
+                    if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                        let _ = sys.close_fd(fd);
                         return 1;
                     }
-                };
-                if !no_act {
-                    if let Ok(fd) = sys.open_file_rdwr(dev) {
-                        if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
-                            let _ = sys.close_fd(fd);
-                            return 1;
+                    let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                        let idx = (pno as usize).saturating_sub(1);
+                        if idx >= num_ent {
+                            return Err("partition number out of range");
                         }
-                        let ok = update_gpt_part_attrs(sys, fd, sector_size, pno, attrs);
-                        let cl = sys.close_fd(fd);
-                        if !ok || cl.is_err() {
-                            return 1;
+                        let off = idx * ent_sz;
+                        if ents[off..off + 16].iter().all(|&b| b == 0) {
+                            return Err("partition does not exist");
                         }
-                    } else {
+                        match cmd {
+                            SfdiskCmd::PartAttrs => {
+                                ents[off + 48..off + 56].copy_from_slice(&parsed_attrs.to_le_bytes());
+                            }
+                            SfdiskCmd::PartType => {
+                                ents[off..off + 16].copy_from_slice(&parsed_guid);
+                            }
+                            SfdiskCmd::PartUuid => {
+                                ents[off + 16..off + 32].copy_from_slice(&parsed_guid);
+                            }
+                            SfdiskCmd::PartLabel => {
+                                ents[off + 56..off + 128].fill(0);
+                                for (ni, &u) in parsed_name.iter().take(36).enumerate() {
+                                    ents[off + 56 + ni * 2..off + 58 + ni * 2].copy_from_slice(&u.to_le_bytes());
+                                }
+                            }
+                            _ => {}
+                        }
+                        Ok(())
+                    });
+                    if res.is_ok() {
+                        reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                    }
+                    let cl = sys.close_fd(fd);
+                    if let Err(reason) = res {
+                        let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if cl.is_err() {
                         return 1;
                     }
                 }
                 return 0;
             }
-            if !no_act && cmd == SfdiskCmd::PartType && pt.scheme == b"dos" && (1..=4).contains(&pno) {
-                let clean = new_val.strip_prefix(b"0x").or_else(|| new_val.strip_prefix(b"0X")).unwrap_or(new_val);
-                let Some(ty) = core::str::from_utf8(clean).ok().and_then(|s| u8::from_str_radix(s, 16).ok()) else {
+            if cmd == SfdiskCmd::PartType && pt.scheme == b"dos" && (1..=4).contains(&pno) {
+                let s = core::str::from_utf8(new_val).unwrap_or("");
+                let Some(ty) = parse_dos_type_byte(s) else {
+                    let msg = format!("{}: failed to parse DOS partition type\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
                     return 1;
                 };
-                let Ok(fd) = sys.open_file_rdwr(dev) else {
-                    return 1;
-                };
-                if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
-                    let _ = sys.close_fd(fd);
-                    return 1;
+                if !no_act {
+                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                        return 1;
+                    };
+                    if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                    let wr = pwrite_all_fd(sys, fd, 446 + ((pno as u64 - 1) * 16) + 4, &[ty]);
+                    let sy = fsync_checked(sys, fd);
+                    if wr.is_ok() && sy.is_ok() {
+                        reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                    }
+                    let cl = sys.close_fd(fd);
+                    if wr.is_err() || sy.is_err() || cl.is_err() {
+                        return 1;
+                    }
                 }
-                let wr = sys.pwrite_fd(fd, &[ty], 446 + ((pno as i64 - 1) * 16) + 4);
-                let sy = sys.fsync_fd(fd, false).or_else(|e| if e == 22 || e == 38 { Ok(()) } else { Err(e) });
-                let cl = sys.close_fd(fd);
-                if wr.is_err() || sy.is_err() || cl.is_err() {
-                    return 1;
-                }
+                return 0;
             }
-            return 0;
+            let msg = format!(
+                "{}: operation not supported for '{}' partition table\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(pt.scheme)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
         }
         let Some(part) = pt.parts.iter().find(|p| p.nr == pno) else {
             return 1;
@@ -1187,6 +1674,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             _ => &part.part_type,
         };
         let mut out = val.clone();
+        if pt.scheme == b"gpt" && matches!(cmd, SfdiskCmd::PartType | SfdiskCmd::PartUuid) {
+            out.make_ascii_uppercase();
+        }
         out.push(b'\n');
         return emit_out(sys, prog, &out);
     }
@@ -1195,10 +1685,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
             return 1;
         };
-        if !no_act && pt.scheme == b"dos" {
+        let mut targets: Vec<u32> = Vec::new();
+        if parsed.operands.len() > 1 {
+            for a in &parsed.operands[1..] {
+                let Some(nr) = core::str::from_utf8(a)
+                    .ok()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .filter(|&v| v > 0)
+                else {
+                    let msg = format!("{}: invalid partition number\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                targets.push(nr);
+            }
+        } else {
+            targets = pt.parts.iter().map(|p| p.nr).collect();
+        }
+        if !no_act {
             if !force && crate::common::check_device_use(sys, dev).is_in_use() {
                 let msg = format!(
                     "{}: {}: device is currently in use; use --force to override\n",
@@ -1208,14 +1715,142 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let _ = emit_stderr(sys, msg.as_bytes());
                 return 1;
             }
-            let targets: Vec<u32> = if parsed.operands.len() > 1 {
-                parsed.operands[1..]
-                    .iter()
-                    .filter_map(|a| core::str::from_utf8(a).ok()?.parse::<u32>().ok())
-                    .collect()
+            if do_backup {
+                if let Err(e) = write_pt_backup(sys, dev, backup_file.as_deref(), sector_size, total_bytes) {
+                    let _ = emit_stderr(sys, &format_error(prog, Some(e), b"backup failed"));
+                    return 1;
+                }
+            }
+            if pt.scheme == b"dos" {
+                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    return 1;
+                };
+                if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                let zero = [0u8; 16];
+                for nr in targets {
+                    if !(1..=4).contains(&nr) {
+                        let _ = sys.close_fd(fd);
+                        let msg = format!("{}: DOS partition {nr} out of range\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                    if pwrite_all_fd(sys, fd, 446 + ((nr as u64 - 1) * 16), &zero).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                }
+                if fsync_checked(sys, fd).is_err() {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                if sys.close_fd(fd).is_err() {
+                    return 1;
+                }
+            } else if pt.scheme == b"gpt" {
+                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    return 1;
+                };
+                if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                    for &nr in &targets {
+                        let idx = (nr as usize).saturating_sub(1);
+                        if idx >= num_ent {
+                            return Err("GPT partition number out of range");
+                        }
+                        let off = idx * ent_sz;
+                        ents[off..off + ent_sz].fill(0);
+                    }
+                    Ok(())
+                });
+                if res.is_ok() {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                }
+                let cl = sys.close_fd(fd);
+                if let Err(reason) = res {
+                    let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+                if cl.is_err() {
+                    return 1;
+                }
             } else {
-                pt.parts.iter().map(|p| p.nr).collect()
-            };
+                let msg = format!(
+                    "{}: --delete is not supported for '{}'\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(pt.scheme)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    if cmd == SfdiskCmd::Activate {
+        let Some(&dev) = parsed.operands.first() else {
+            return 1;
+        };
+        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        let dev_s = String::from_utf8_lossy(dev);
+        if parsed.operands.len() == 1 {
+            let mut out = String::new();
+            for p in &pt.parts {
+                let is_boot = if pt.scheme == b"dos" {
+                    p.flags
+                        .strip_prefix(b"0x")
+                        .and_then(|h| core::str::from_utf8(h).ok())
+                        .and_then(|s| u8::from_str_radix(s, 16).ok())
+                        .is_some_and(mbr_part_bootable)
+                } else {
+                    p.flags
+                        .strip_prefix(b"0x")
+                        .and_then(|h| core::str::from_utf8(h).ok())
+                        .and_then(|s| u64::from_str_radix(s, 16).ok())
+                        .is_some_and(|m| (m & (1u64 << 2)) != 0)
+                };
+                if is_boot {
+                    out.push_str(&format!(
+                        "{} : start={:>10}, size={:>10}, type={}, bootable\n",
+                        fdisk_partname(&dev_s, p.nr),
+                        p.start_sec,
+                        p.nr_sectors,
+                        String::from_utf8_lossy(&p.part_type)
+                    ));
+                }
+            }
+            return emit_out(sys, prog, out.as_bytes());
+        }
+        let mut active_set: Vec<u32> = Vec::new();
+        if !(parsed.operands.len() == 2 && parsed.operands[1] == b"-") {
+            for a in &parsed.operands[1..] {
+                let Some(nr) = core::str::from_utf8(a)
+                    .ok()
+                    .and_then(|s| s.parse::<u32>().ok())
+                    .filter(|&v| v > 0)
+                else {
+                    let msg = format!("{}: invalid partition number\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                if !pt.parts.iter().any(|p| p.nr == nr) {
+                    let msg = format!("{}: partition {nr} does not exist\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+                active_set.push(nr);
+            }
+        }
+        if !no_act {
             let Ok(fd) = sys.open_file_rdwr(dev) else {
                 return 1;
             };
@@ -1223,24 +1858,358 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let _ = sys.close_fd(fd);
                 return 1;
             }
-            let zero = [0u8; 16];
-            for nr in targets {
-                if (1..=4).contains(&nr) {
-                    if sys.pwrite_fd(fd, &zero, 446 + ((nr as i64 - 1) * 16)).is_err() {
-                        let _ = sys.close_fd(fd);
-                        return 1;
-                    }
-                }
-            }
-            if let Err(e) = sys.fsync_fd(fd, false) {
-                if e != 22 && e != 38 {
+            if pt.scheme == b"dos" {
+                let mut mbr = [0u8; 512];
+                if read_fd_slice(sys, fd, 0, &mut mbr) < 512 || mbr[510] != 0x55 || mbr[511] != 0xaa {
                     let _ = sys.close_fd(fd);
                     return 1;
                 }
-            }
-            if sys.close_fd(fd).is_err() {
+                for slot in 0..4usize {
+                    let off = 446 + slot * 16;
+                    let nr = (slot + 1) as u32;
+                    mbr[off] = if active_set.contains(&nr) { 0x80 } else { 0x00 };
+                }
+                let wr = pwrite_all_fd(sys, fd, 0, &mbr);
+                let sy = fsync_checked(sys, fd);
+                if wr.is_ok() && sy.is_ok() {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                }
+                let cl = sys.close_fd(fd);
+                if wr.is_err() || sy.is_err() || cl.is_err() {
+                    return 1;
+                }
+            } else if pt.scheme == b"gpt" {
+                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                    for i in 0..num_ent {
+                        let off = i * ent_sz;
+                        if ents[off..off + 16].iter().all(|&b| b == 0) {
+                            continue;
+                        }
+                        let mut attrs = u64::from_le_bytes(
+                            ents[off + 48..off + 56].try_into().unwrap_or([0; 8]),
+                        );
+                        if active_set.contains(&((i + 1) as u32)) {
+                            attrs |= 1u64 << 2;
+                        } else {
+                            attrs &= !(1u64 << 2);
+                        }
+                        ents[off + 48..off + 56].copy_from_slice(&attrs.to_le_bytes());
+                    }
+                    Ok(())
+                });
+                if res.is_ok() {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                }
+                let cl = sys.close_fd(fd);
+                if res.is_err() || cl.is_err() {
+                    return 1;
+                }
+            } else {
+                let _ = sys.close_fd(fd);
                 return 1;
             }
+        }
+        return 0;
+    }
+
+    if cmd == SfdiskCmd::Reorder {
+        let Some(&dev) = parsed.operands.first() else {
+            return 1;
+        };
+        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        if !no_act {
+            if !force && crate::common::check_device_use(sys, dev).is_in_use() {
+                let msg = format!(
+                    "{}: {}: device is currently in use; use --force to override\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(dev)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+            if do_backup {
+                if let Err(e) = write_pt_backup(sys, dev, backup_file.as_deref(), sector_size, total_bytes) {
+                    let _ = emit_stderr(sys, &format_error(prog, Some(e), b"backup failed"));
+                    return 1;
+                }
+            }
+            let Ok(fd) = sys.open_file_rdwr(dev) else {
+                return 1;
+            };
+            if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+            if pt.scheme == b"dos" {
+                let mut mbr = [0u8; 512];
+                if read_fd_slice(sys, fd, 0, &mut mbr) < 512 || mbr[510] != 0x55 || mbr[511] != 0xaa {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                let mut used: Vec<(u32, [u8; 16])> = Vec::new();
+                for slot in 0..4usize {
+                    let off = 446 + slot * 16;
+                    let mut e = [0u8; 16];
+                    e.copy_from_slice(&mbr[off..off + 16]);
+                    let sz = u32::from_le_bytes([e[12], e[13], e[14], e[15]]);
+                    if e[4] != 0 || sz != 0 {
+                        let st = u32::from_le_bytes([e[8], e[9], e[10], e[11]]);
+                        used.push((st, e));
+                    }
+                }
+                used.sort_by_key(|&(st, _)| st);
+                for slot in 0..4usize {
+                    let off = 446 + slot * 16;
+                    if let Some(&(_, e)) = used.get(slot) {
+                        mbr[off..off + 16].copy_from_slice(&e);
+                    } else {
+                        mbr[off..off + 16].fill(0);
+                    }
+                }
+                let wr = pwrite_all_fd(sys, fd, 0, &mbr);
+                let sy = fsync_checked(sys, fd);
+                if wr.is_ok() && sy.is_ok() {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                }
+                let cl = sys.close_fd(fd);
+                if wr.is_err() || sy.is_err() || cl.is_err() {
+                    return 1;
+                }
+            } else if pt.scheme == b"gpt" {
+                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                    let mut used: Vec<(u64, Vec<u8>)> = Vec::new();
+                    for i in 0..num_ent {
+                        let off = i * ent_sz;
+                        if ents[off..off + 16].iter().all(|&b| b == 0) {
+                            continue;
+                        }
+                        let st = u64::from_le_bytes(
+                            ents[off + 32..off + 40].try_into().unwrap_or([0; 8]),
+                        );
+                        used.push((st, ents[off..off + ent_sz].to_vec()));
+                    }
+                    used.sort_by_key(|(st, _)| *st);
+                    ents.fill(0);
+                    for (idx, (_, raw)) in used.into_iter().enumerate() {
+                        let off = idx * ent_sz;
+                        ents[off..off + ent_sz].copy_from_slice(&raw);
+                    }
+                    Ok(())
+                });
+                if res.is_ok() {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+                }
+                let cl = sys.close_fd(fd);
+                if res.is_err() || cl.is_err() {
+                    return 1;
+                }
+            } else {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    if cmd == SfdiskCmd::DiscardFree {
+        let Some(&dev) = parsed.operands.first() else {
+            return 1;
+        };
+        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        let total_sectors = total_bytes / sector_size;
+        let (usable_start, usable_end_excl) = if pt.scheme == b"gpt" {
+            if let Some((_g, fu, lu, _parts)) = load_existing_gpt_table(sys, dev, sector_size) {
+                (fu, lu.saturating_add(1).min(total_sectors))
+            } else {
+                let min_f = 2u64.saturating_add(gpt_entry_array_sectors(sector_size));
+                (min_f, total_sectors.saturating_sub(min_f.saturating_sub(1)))
+            }
+        } else {
+            (2048u64.min(total_sectors), total_sectors)
+        };
+        let mut sorted: Vec<(u64, u64)> = pt
+            .parts
+            .iter()
+            .map(|p| (p.start_sec, p.start_sec.saturating_add(p.nr_sectors)))
+            .collect();
+        sorted.sort_unstable();
+        let mut gaps: Vec<(u64, u64)> = Vec::new();
+        let mut cur = usable_start;
+        for (st, en) in sorted {
+            if st > cur && cur < usable_end_excl {
+                let gap_end = st.min(usable_end_excl);
+                if gap_end > cur {
+                    gaps.push((cur, gap_end));
+                }
+            }
+            cur = cur.max(en);
+        }
+        if cur < usable_end_excl {
+            gaps.push((cur, usable_end_excl));
+        }
+        if no_act {
+            if !quiet {
+                let mut out = String::new();
+                for (gs, ge) in gaps {
+                    out.push_str(&format!(
+                        "Discarding sectors {gs}..{} ({} bytes)\n",
+                        ge - 1,
+                        (ge - gs).saturating_mul(sector_size)
+                    ));
+                }
+                return emit_out(sys, prog, out.as_bytes());
+            }
+            return 0;
+        }
+        let Ok(fd) = sys.open_file_rdwr(dev) else {
+            return 1;
+        };
+        if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+            let _ = sys.close_fd(fd);
+            return 1;
+        }
+        for (gs, ge) in gaps {
+            let off_b = gs.saturating_mul(sector_size);
+            let len_b = (ge - gs).saturating_mul(sector_size);
+            if len_b == 0 {
+                continue;
+            }
+            if let Err(e) = sys.blkdev_discard_range(fd, 0, off_b, len_b) {
+                let _ = sys.close_fd(fd);
+                let _ = emit_stderr(sys, &format_error(prog, Some(e), b"BLKDISCARD ioctl failed"));
+                return 1;
+            }
+        }
+        if sys.close_fd(fd).is_err() {
+            return 1;
+        }
+        return 0;
+    }
+
+    if cmd == SfdiskCmd::Relocate {
+        let Some(&dev) = parsed.operands.first() else {
+            return 1;
+        };
+        let oper = relocate_oper.as_deref().unwrap_or(b"");
+        if oper != b"gpt-bak-std" && oper != b"gpt-bak-mini" {
+            let msg = format!(
+                "{}: unsupported relocation operation '{}'\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(oper)
+            );
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+            return 1;
+        };
+        if pt.scheme != b"gpt" {
+            let msg = format!("{}: relocation is only supported on GPT labels\n", String::from_utf8_lossy(prog));
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+        let total_sectors = total_bytes / sector_size;
+        if no_act {
+            return 0;
+        }
+        let Ok(fd) = sys.open_file_rdwr(dev) else {
+            return 1;
+        };
+        if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+            let _ = sys.close_fd(fd);
+            return 1;
+        }
+        let mut pri_hdr = vec![0u8; sector_size.max(512) as usize];
+        if read_fd_slice(sys, fd, sector_size, &mut pri_hdr) < 92 || &pri_hdr[0..8] != b"EFI PART" {
+            let _ = sys.close_fd(fd);
+            return 1;
+        }
+        let hdr_sz = (u32::from_le_bytes([pri_hdr[12], pri_hdr[13], pri_hdr[14], pri_hdr[15]]) as usize)
+            .clamp(92, pri_hdr.len());
+        let old_alt_lba = u64::from_le_bytes(pri_hdr[32..40].try_into().unwrap_or([0; 8]));
+        let first_u = u64::from_le_bytes(pri_hdr[40..48].try_into().unwrap_or([0; 8]));
+        let pri_ent_lba = u64::from_le_bytes(pri_hdr[72..80].try_into().unwrap_or([0; 8]));
+        let num_ent = u32::from_le_bytes([pri_hdr[80], pri_hdr[81], pri_hdr[82], pri_hdr[83]]) as usize;
+        let ent_sz = u32::from_le_bytes([pri_hdr[84], pri_hdr[85], pri_hdr[86], pri_hdr[87]]) as usize;
+        if ent_sz < 128 || ent_sz > 512 || num_ent == 0 || num_ent > 1024 {
+            let _ = sys.close_fd(fd);
+            return 1;
+        }
+        let arr_len = num_ent * ent_sz;
+        let ent_secs = (arr_len as u64).div_ceil(sector_size);
+        let mut ents = vec![0u8; arr_len];
+        if read_fd_slice(sys, fd, pri_ent_lba.saturating_mul(sector_size), &mut ents) < arr_len {
+            let _ = sys.close_fd(fd);
+            return 1;
+        }
+        let mut max_part_end = first_u.saturating_sub(1);
+        for i in 0..num_ent {
+            let off = i * ent_sz;
+            if ents[off..off + 16].iter().all(|&b| b == 0) {
+                continue;
+            }
+            let end = u64::from_le_bytes(ents[off + 40..off + 48].try_into().unwrap_or([0; 8]));
+            if end > max_part_end {
+                max_part_end = end;
+            }
+        }
+        let (new_bak_ent_lba, new_bak_hdr_lba, new_last_usable) = if oper == b"gpt-bak-std" {
+            let bh = total_sectors.saturating_sub(1);
+            let be = bh.saturating_sub(ent_secs);
+            let lu = be.saturating_sub(1);
+            (be, bh, lu)
+        } else {
+            let be = max_part_end.saturating_add(1).max(first_u);
+            let bh = be.saturating_add(ent_secs);
+            if bh >= total_sectors {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+            let lu = be.saturating_sub(1);
+            (be, bh, lu)
+        };
+        if new_last_usable < max_part_end || new_bak_hdr_lba >= total_sectors {
+            let _ = sys.close_fd(fd);
+            let msg = format!("{}: cannot relocate GPT backup header: insufficient space\n", String::from_utf8_lossy(prog));
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+        let ents_crc = crc32b_ieee(&ents);
+        pri_hdr[32..40].copy_from_slice(&new_bak_hdr_lba.to_le_bytes());
+        pri_hdr[48..56].copy_from_slice(&new_last_usable.to_le_bytes());
+        pri_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
+        pri_hdr[16..20].fill(0);
+        let pri_crc = crc32b_ieee(&pri_hdr[..hdr_sz]);
+        pri_hdr[16..20].copy_from_slice(&pri_crc.to_le_bytes());
+
+        let mut bak_hdr = pri_hdr.clone();
+        bak_hdr[24..32].copy_from_slice(&new_bak_hdr_lba.to_le_bytes());
+        bak_hdr[32..40].copy_from_slice(&1u64.to_le_bytes());
+        bak_hdr[72..80].copy_from_slice(&new_bak_ent_lba.to_le_bytes());
+        bak_hdr[16..20].fill(0);
+        let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
+        bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
+
+        let mut ok = pwrite_all_fd(sys, fd, new_bak_ent_lba.saturating_mul(sector_size), &ents).is_ok()
+            && pwrite_all_fd(sys, fd, new_bak_hdr_lba.saturating_mul(sector_size), &bak_hdr).is_ok()
+            && pwrite_all_fd(sys, fd, sector_size, &pri_hdr).is_ok();
+        if ok && old_alt_lba != new_bak_hdr_lba && old_alt_lba > 1 && old_alt_lba < total_sectors {
+            let zeros = [0u8; 8];
+            let _ = pwrite_all_fd(sys, fd, old_alt_lba.saturating_mul(sector_size), &zeros);
+        }
+        if ok {
+            ok = fsync_checked(sys, fd).is_ok();
+        }
+        if ok {
+            reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
+        }
+        let cl = sys.close_fd(fd);
+        if !ok || cl.is_err() {
+            return 1;
         }
         return 0;
     }
@@ -1256,7 +2225,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut stdin_buf = Vec::new();
         let mut tmp = [0u8; 4096];
         loop {
-            match sys.read_fd(0, &mut tmp) {
+            match sys.read_stdin(&mut tmp) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => stdin_buf.extend_from_slice(&tmp[..n]),
             }
@@ -1310,6 +2279,77 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut dos_types: Vec<(u8, bool)> = Vec::new();
         let mut dos_disk_id: Option<u32> = None;
         let mut cursor = 0u64;
+        let mut modified_ranges: Vec<(u64, u64)> = Vec::new();
+        let modifying_existing = append_mode || partno_opt.is_some();
+
+        if modifying_existing {
+            let Some(ref pt) = existing_pt else {
+                let msg = format!(
+                    "{}: {}: does not contain a recognized partition table\n",
+                    String::from_utf8_lossy(prog),
+                    dev_s
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            };
+            if pt.scheme == b"gpt" {
+                let Some((dg, fu, lu, existing)) = load_existing_gpt_table(sys, dev, sector_size) else {
+                    let msg = format!("{}: failed to read existing GPT table\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                label_name = String::from("gpt");
+                disk_guid = Some(dg);
+                first_usable = fu;
+                last_usable = lu;
+                cursor = existing
+                    .iter()
+                    .map(|p| p.start.saturating_add(p.size))
+                    .max()
+                    .unwrap_or_else(|| ((first_usable + grain - 1) / grain) * grain);
+                for p in existing {
+                    gpt_parts.push(p);
+                    dos_types.push((0x83, false));
+                }
+                created = true;
+            } else if pt.scheme == b"dos" {
+                let Some((did, existing)) = load_existing_dos_table(sys, dev) else {
+                    let msg = format!("{}: failed to read existing DOS table\n", String::from_utf8_lossy(prog));
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                };
+                label_name = String::from("dos");
+                dos_disk_id = Some(did);
+                cursor = existing
+                    .iter()
+                    .map(|(p, _, _)| p.start.saturating_add(p.size))
+                    .max()
+                    .unwrap_or_else(|| ((2048u64 + grain - 1) / grain) * grain);
+                for (p, ty, boot) in existing {
+                    gpt_parts.push(p);
+                    dos_types.push((ty, boot));
+                }
+                created = true;
+            } else {
+                let msg = format!(
+                    "{}: --append / --partno is not supported for '{}'\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(pt.scheme)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
+            if let Some(target_nr) = partno_opt {
+                if !gpt_parts.iter().any(|p| p.nr == target_nr) {
+                    let msg = format!(
+                        "{}: partition {target_nr} does not exist\n",
+                        String::from_utf8_lossy(prog)
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+            }
+        }
 
         if !quiet {
             out.push_str(">>> ");
@@ -1320,40 +2360,42 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if clean.is_empty() {
                 continue;
             }
-            if let Some((k, v)) = clean.split_once(':') {
-                let kt = k.trim();
-                let vt = v.trim();
-                let is_hdr = !kt.is_empty()
-                    && kt.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-                if is_hdr {
-                    if kt == "label" {
-                        label_name = vt.to_ascii_lowercase();
-                        force_empty_label = true;
-                    } else if kt == "label-id" {
-                        disk_guid = parse_gpt_guid(vt.as_bytes());
-                        let hex_s = vt.strip_prefix("0x").or_else(|| vt.strip_prefix("0X")).unwrap_or(vt);
-                        if let Ok(id) = u32::from_str_radix(hex_s, 16) {
-                            dos_disk_id = Some(id);
-                        }
-                    } else if kt == "first-lba" {
-                        if let Ok(v) = vt.parse::<u64>() {
-                            first_usable = v;
-                        }
-                    } else if kt == "last-lba" {
-                        if let Ok(v) = vt.parse::<u64>() {
-                            last_usable = v;
-                        }
-                    } else if kt == "grain" {
-                        if let Ok(v) = vt.parse::<u64>() {
-                            if v > 0 {
-                                grain = v;
+            if !modifying_existing {
+                if let Some((k, v)) = clean.split_once(':') {
+                    let kt = k.trim();
+                    let vt = v.trim();
+                    let is_hdr = !kt.is_empty()
+                        && kt.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+                    if is_hdr {
+                        if kt == "label" {
+                            label_name = vt.to_ascii_lowercase();
+                            force_empty_label = true;
+                        } else if kt == "label-id" {
+                            disk_guid = parse_gpt_guid(vt.as_bytes());
+                            let hex_s = vt.strip_prefix("0x").or_else(|| vt.strip_prefix("0X")).unwrap_or(vt);
+                            if let Ok(id) = u32::from_str_radix(hex_s, 16) {
+                                dos_disk_id = Some(id);
+                            }
+                        } else if kt == "first-lba" {
+                            if let Ok(v) = vt.parse::<u64>() {
+                                first_usable = v;
+                            }
+                        } else if kt == "last-lba" {
+                            if let Ok(v) = vt.parse::<u64>() {
+                                last_usable = v;
+                            }
+                        } else if kt == "grain" {
+                            if let Ok(v) = vt.parse::<u64>() {
+                                if v > 0 {
+                                    grain = v;
+                                }
                             }
                         }
+                        if !quiet {
+                            out.push_str("Script header accepted.\n>>> ");
+                        }
+                        continue;
                     }
-                    if !quiet {
-                        out.push_str("Script header accepted.\n>>> ");
-                    }
-                    continue;
                 }
             }
 
@@ -1385,34 +2427,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             let mut p_start: Option<u64> = None;
             let mut p_size: Option<u64> = None;
-            let mut p_type_guid = parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4").unwrap_or([0; 16]);
-            let mut p_dos_type: u8 = 0x83;
-            let mut p_bootable = false;
+            let mut p_size_max = false;
+            let mut p_type_guid_opt: Option<[u8; 16]> = None;
+            let mut p_dos_type_opt: Option<u8> = None;
+            let mut p_bootable_opt: Option<bool> = None;
             let mut p_uuid: Option<[u8; 16]> = None;
-            let mut p_attrs = 0u64;
-            let mut p_name: Vec<u16> = Vec::new();
+            let mut p_attrs_opt: Option<u64> = None;
+            let mut p_name_opt: Option<Vec<u16>> = None;
             let mut pos_idx = 0usize;
-
-            let parse_dos_type_byte = |s: &str| -> Option<u8> {
-                match s.to_ascii_uppercase().as_str() {
-                    "L" | "LINUX" => Some(0x83),
-                    "S" | "SWAP" => Some(0x82),
-                    "E" | "EXTENDED" => Some(0x05),
-                    "U" | "UEFI" => Some(0xef),
-                    _ => {
-                        let hs = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
-                        u8::from_str_radix(hs, 16).ok().filter(|&b| b != 0)
-                    }
-                }
-            };
 
             for raw_f in split_csv_quoted(rhs) {
                 let f = raw_f.trim();
                 if f.is_empty() {
+                    pos_idx += 1;
                     continue;
                 }
                 if f.eq_ignore_ascii_case("bootable") || f == "*" {
-                    p_bootable = true;
+                    p_bootable_opt = Some(true);
                     continue;
                 }
                 if let Some((k, v)) = f.split_once('=') {
@@ -1421,21 +2452,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if kt.eq_ignore_ascii_case("start") {
                         p_start = parse_script_sectors(prog, vt, sector_size);
                     } else if kt.eq_ignore_ascii_case("size") {
-                        p_size = parse_script_sectors(prog, vt, sector_size);
+                        if vt == "+" {
+                            p_size_max = true;
+                        } else {
+                            p_size = parse_script_sectors(prog, vt, sector_size);
+                        }
                     } else if kt.eq_ignore_ascii_case("type") || kt.eq_ignore_ascii_case("id") {
                         if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
-                            p_type_guid = tg;
+                            p_type_guid_opt = Some(tg);
                         }
                         if let Some(dt) = parse_dos_type_byte(vt) {
-                            p_dos_type = dt;
+                            p_dos_type_opt = Some(dt);
                         }
                     } else if kt.eq_ignore_ascii_case("uuid") {
                         p_uuid = parse_gpt_guid(vt.as_bytes());
                     } else if kt.eq_ignore_ascii_case("name") {
-                        p_name = encode_utf16_name(vt);
+                        p_name_opt = Some(encode_utf16_name(vt));
                     } else if kt.eq_ignore_ascii_case("attrs") {
                         match parse_gpt_attrs(vt) {
-                            Ok(a) => p_attrs = a,
+                            Ok(a) => p_attrs_opt = Some(a),
                             Err(msg) => {
                                 let full = format!("{}: {msg}\n", String::from_utf8_lossy(prog));
                                 let _ = emit_stderr(sys, full.as_bytes());
@@ -1448,27 +2483,93 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if pos_idx == 0 && vt != "-" {
                         p_start = parse_script_sectors(prog, vt, sector_size);
                     } else if pos_idx == 1 && vt != "-" {
-                        p_size = parse_script_sectors(prog, vt, sector_size);
+                        if vt == "+" {
+                            p_size_max = true;
+                        } else {
+                            p_size = parse_script_sectors(prog, vt, sector_size);
+                        }
                     } else if pos_idx == 2 && vt != "-" {
                         if let Some(tg) = resolve_gpt_part_type_guid(vt.as_bytes()) {
-                            p_type_guid = tg;
+                            p_type_guid_opt = Some(tg);
                         }
                         if let Some(dt) = parse_dos_type_byte(vt) {
-                            p_dos_type = dt;
+                            p_dos_type_opt = Some(dt);
                         }
                     }
                     pos_idx += 1;
                 }
             }
 
-            let start = p_start.unwrap_or_else(|| ((cursor + grain - 1) / grain) * grain);
             let aligned_last = if label_name == "gpt" {
                 ((last_usable + 1) / grain) * grain
             } else {
                 total_sectors
             };
-            let size = p_size.unwrap_or_else(|| aligned_last.saturating_sub(start));
-            let nr = (gpt_parts.len() as u32) + 1;
+
+            if let Some(target_nr) = partno_opt {
+                if let Some(pos) = gpt_parts.iter().position(|p| p.nr == target_nr) {
+                    let new_start = p_start.unwrap_or(gpt_parts[pos].start);
+                    let upper_bound = gpt_parts
+                        .iter()
+                        .filter(|p| p.nr != target_nr && p.start > new_start)
+                        .map(|p| p.start)
+                        .min()
+                        .unwrap_or(aligned_last);
+                    let new_size = if p_size_max {
+                        upper_bound.saturating_sub(new_start)
+                    } else {
+                        p_size.unwrap_or(gpt_parts[pos].size)
+                    };
+                    gpt_parts[pos].start = new_start;
+                    gpt_parts[pos].size = new_size;
+                    if let Some(tg) = p_type_guid_opt {
+                        gpt_parts[pos].type_guid = tg;
+                    }
+                    if let Some(ug) = p_uuid {
+                        gpt_parts[pos].part_guid = ug;
+                    }
+                    if let Some(a) = p_attrs_opt {
+                        gpt_parts[pos].attrs = a;
+                    }
+                    if let Some(nm) = p_name_opt {
+                        gpt_parts[pos].name = nm;
+                    }
+                    if let Some(dt) = p_dos_type_opt {
+                        dos_types[pos].0 = dt;
+                    }
+                    if let Some(bt) = p_bootable_opt {
+                        dos_types[pos].1 = bt;
+                    }
+                    modified_ranges.push((new_start, new_size));
+                }
+                break;
+            }
+
+            let start = p_start.unwrap_or_else(|| ((cursor + grain - 1) / grain) * grain);
+            let size = if p_size_max {
+                aligned_last.saturating_sub(start)
+            } else {
+                p_size.unwrap_or_else(|| aligned_last.saturating_sub(start))
+            };
+            let max_slots = if label_name == "gpt" { 128u32 } else { 4u32 };
+            let nr = if append_mode {
+                match (1..=max_slots).find(|cand| !gpt_parts.iter().any(|p| p.nr == *cand)) {
+                    Some(slot) => slot,
+                    None => {
+                        let msg = format!("{}: no free partition slots available\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                }
+            } else {
+                (gpt_parts.len() as u32) + 1
+            };
+            let p_type_guid = p_type_guid_opt
+                .unwrap_or_else(|| parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4").unwrap_or([0; 16]));
+            let p_dos_type = p_dos_type_opt.unwrap_or(0x83);
+            let p_bootable = p_bootable_opt.unwrap_or(false);
+            let p_attrs = p_attrs_opt.unwrap_or(0);
+            let p_name = p_name_opt.unwrap_or_default();
             let part_guid = p_uuid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ u64::from(nr) ^ start));
             let tguid_str = format_gpt_guid_upper(&p_type_guid);
             let tname = String::from_utf8_lossy(gpt_part_type_name(&tguid_str)).into_owned();
@@ -1490,6 +2591,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 name: p_name,
             });
             dos_types.push((p_dos_type, p_bootable));
+            modified_ranges.push((start, size));
             cursor = start.saturating_add(size);
 
             if !quiet {
@@ -1520,6 +2622,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push_str("Done.\n");
             }
             if !no_act {
+                if do_backup {
+                    if let Err(e) = write_pt_backup(sys, dev, backup_file.as_deref(), sector_size, total_bytes) {
+                        let _ = emit_stderr(sys, &format_error(prog, Some(e), b"backup failed"));
+                        return 1;
+                    }
+                }
                 let Ok(fd) = sys.open_file_rdwr(dev) else {
                     let mut err_ctx = b"cannot open ".to_vec();
                     err_ctx.extend_from_slice(dev);
@@ -1533,14 +2641,35 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = emit_stderr(sys, &format_error(prog, Some(e), &err_ctx));
                     return 1;
                 }
-                let ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
-                if ok && !no_reread {
-                    if let Ok(st) = sys.fstat_fd(fd) {
-                        if (st.mode & 0o170000) == 0o060000 {
-                            let _ = sys.ioctl_val(fd, 0x125f, 0);
-                            sys.sync_all();
+                if !modifying_existing && wipe_mode == SfdiskWipeMode::Always {
+                    if wipe_range_signatures(sys, fd, 0, total_bytes, sector_size, true).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                }
+                let mut ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
+                if ok && wipe_parts_mode == SfdiskWipeMode::Always {
+                    for &(ps, psz) in &modified_ranges {
+                        if wipe_range_signatures(
+                            sys,
+                            fd,
+                            ps.saturating_mul(sector_size),
+                            psz.saturating_mul(sector_size),
+                            sector_size,
+                            true,
+                        )
+                        .is_err()
+                        {
+                            ok = false;
+                            break;
                         }
                     }
+                    if ok {
+                        ok = fsync_checked(sys, fd).is_ok();
+                    }
+                }
+                if ok {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
                 }
                 let cl = sys.close_fd(fd);
                 if !ok || cl.is_err() {
@@ -1588,7 +2717,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
             let mut ranges: Vec<(u64, u64)> = Vec::with_capacity(gpt_parts.len());
+            let mut seen_slots = [false; 4];
             for p in &gpt_parts {
+                if !(1..=4).contains(&p.nr) || seen_slots[(p.nr - 1) as usize] {
+                    let msg = format!(
+                        "{}: invalid or duplicate DOS partition slot {}\n",
+                        String::from_utf8_lossy(prog),
+                        p.nr
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+                seen_slots[(p.nr - 1) as usize] = true;
                 if p.size == 0 || p.start < 1 {
                     let msg = format!(
                         "{}: invalid DOS partition {} geometry\n",
@@ -1630,6 +2770,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             let mut mbr = [0u8; 512];
+            if modifying_existing {
+                if let Ok(rfd) = sys.open_file_read(dev) {
+                    let mut orig = [0u8; 440];
+                    if read_fd_slice(sys, rfd, 0, &mut orig) == 440 {
+                        mbr[..440].copy_from_slice(&orig);
+                    }
+                    let _ = sys.close_fd(rfd);
+                }
+            }
             let disk_id = match dos_disk_id {
                 Some(id) => id,
                 None => {
@@ -1642,8 +2791,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             };
             mbr[440..444].copy_from_slice(&disk_id.to_le_bytes());
-            for (idx, (p, &(ptype, bootable))) in gpt_parts.iter().zip(dos_types.iter()).enumerate() {
-                let off = 446 + idx * 16;
+            for (p, &(ptype, bootable)) in gpt_parts.iter().zip(dos_types.iter()) {
+                let slot = (p.nr - 1) as usize;
+                let off = 446 + slot * 16;
                 mbr[off] = if bootable { 0x80 } else { 0x00 };
                 mbr[off + 1] = 0xFE;
                 mbr[off + 2] = 0xFF;
@@ -1661,6 +2811,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push_str("Done.\n");
             }
             if !no_act {
+                if do_backup {
+                    if let Err(e) = write_pt_backup(sys, dev, backup_file.as_deref(), sector_size, total_bytes) {
+                        let _ = emit_stderr(sys, &format_error(prog, Some(e), b"backup failed"));
+                        return 1;
+                    }
+                }
                 let Ok(fd) = sys.open_file_rdwr(dev) else {
                     let mut err_ctx = b"cannot open ".to_vec();
                     err_ctx.extend_from_slice(dev);
@@ -1674,18 +2830,33 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = emit_stderr(sys, &format_error(prog, Some(e), &err_ctx));
                     return 1;
                 }
-                let wr_ok = sys.pwrite_fd(fd, &mbr, 0).is_ok_and(|n| n == mbr.len());
-                let sync_ok = match sys.fsync_fd(fd, false) {
-                    Ok(()) | Err(22) | Err(38) => true,
-                    Err(_) => false,
-                };
-                if wr_ok && sync_ok && !no_reread {
-                    if let Ok(st) = sys.fstat_fd(fd) {
-                        if (st.mode & 0o170000) == 0o060000 {
-                            let _ = sys.ioctl_val(fd, 0x125f, 0);
-                            sys.sync_all();
+                if !modifying_existing && wipe_mode == SfdiskWipeMode::Always {
+                    if wipe_range_signatures(sys, fd, 0, total_bytes, sector_size, true).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                }
+                let mut wr_ok = pwrite_all_fd(sys, fd, 0, &mbr).is_ok();
+                if wr_ok && wipe_parts_mode == SfdiskWipeMode::Always {
+                    for &(ps, psz) in &modified_ranges {
+                        if wipe_range_signatures(
+                            sys,
+                            fd,
+                            ps.saturating_mul(sector_size),
+                            psz.saturating_mul(sector_size),
+                            sector_size,
+                            true,
+                        )
+                        .is_err()
+                        {
+                            wr_ok = false;
+                            break;
                         }
                     }
+                }
+                let sync_ok = wr_ok && fsync_checked(sys, fd).is_ok();
+                if wr_ok && sync_ok {
+                    reread_pt_if_blkdev(sys, fd, no_reread || no_tell_kernel);
                 }
                 let cl_ok = sys.close_fd(fd).is_ok();
                 if !wr_ok || !sync_ok || !cl_ok {
@@ -1715,12 +2886,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
-    let msg = format!(
-        "{}: command is not implemented\n",
-        String::from_utf8_lossy(prog)
-    );
-    let _ = emit_stderr(sys, msg.as_bytes());
-    1
+    0
 }
 
 #[cfg(test)]
@@ -1755,18 +2921,18 @@ mod tests {
         assert_eq!(run(b"sfdisk", &[b"--part-type", b"/tmp/disk.img", b"1"], &mut sys3), 0);
         assert_eq!(sys3.stdout, b"0x83\n");
 
-        // C34: Unsupported destructive flags (-a, -N, --lock) and DOS writes fail closed
+        // Unpartitioned disk rejects -a / -N / -A cleanly
         let mut sys4 = MockSys::default();
         sys4.files.insert(b"/tmp/disk.img".to_vec(), alloc::vec![0u8; 2 * 1024 * 1024]);
         assert_eq!(run(b"sfdisk", &[b"-a", b"/tmp/disk.img"], &mut sys4), 1);
         assert_eq!(run(b"sfdisk", &[b"-N", b"1", b"/tmp/disk.img"], &mut sys4), 1);
         assert_eq!(run(b"sfdisk", &[b"-A", b"/tmp/disk.img", b"1"], &mut sys4), 1);
 
-        // C34: 4Kn GPT uses 4 sectors for entry array (first_usable=6, bak_ent_lba=total-5)
+        // 4Kn GPT uses 4 sectors for entry array (first_usable=6, bak_ent_lba=total-5)
         assert_eq!(gpt_entry_array_sectors(512), 32);
         assert_eq!(gpt_entry_array_sectors(4096), 4);
 
-        // C34: Overlapping GPT partitions rejected
+        // Overlapping GPT partitions rejected
         let p1 = PendingGptPart {
             nr: 1,
             start: 64,
@@ -1786,5 +2952,95 @@ mod tests {
             name: Vec::new(),
         };
         assert!(validate_gpt_parts(&[p1, p2], 34, 1000).is_err());
+    }
+
+    #[test]
+    fn sfdisk_full_gpt_and_dos_manipulation_suite() {
+        // 1. Create a 16 MiB GPT disk with 2 out-of-order partitions
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/gpt.img".to_vec(), alloc::vec![0u8; 16 * 1024 * 1024]);
+        sys.stdin = b"label: gpt\nstart=8192, size=2048\nstart=2048, size=2048\n".to_vec();
+        assert_eq!(run(b"sfdisk", &[b"-q", b"/tmp/gpt.img"], &mut sys), 0);
+
+        // 2. Reorder (-r) sorts partition 1 to start=2048 and partition 2 to start=8192
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"-r", b"/tmp/gpt.img"], &mut sys), 0);
+        let (_, _, _, parts) = load_existing_gpt_table(&mut sys, b"/tmp/gpt.img", 512).unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[0].nr, parts[0].start), (1, 2048));
+        assert_eq!((parts[1].nr, parts[1].start), (2, 8192));
+
+        // 3. --part-label, --part-type, --part-uuid, --disk-id, -A on GPT
+        assert_eq!(run(b"sfdisk", &[b"--part-label", b"/tmp/gpt.img", b"1", b"rootvol"], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"--part-label", b"/tmp/gpt.img", b"1"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"rootvol\n");
+
+        let swap_type = b"0657FD6D-A4AB-43C4-84E5-0933C84B4F4F";
+        assert_eq!(run(b"sfdisk", &[b"--part-type", b"/tmp/gpt.img", b"2", swap_type], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"--part-type", b"/tmp/gpt.img", b"2"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"0657FD6D-A4AB-43C4-84E5-0933C84B4F4F\n");
+
+        let new_puuid = b"11111111-2222-4333-8444-555555555555";
+        assert_eq!(run(b"sfdisk", &[b"--part-uuid", b"/tmp/gpt.img", b"1", new_puuid], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"--part-uuid", b"/tmp/gpt.img", b"1"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"11111111-2222-4333-8444-555555555555\n");
+
+        let new_duuid = b"AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
+        assert_eq!(run(b"sfdisk", &[b"--disk-id", b"/tmp/gpt.img", new_duuid], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"--disk-id", b"/tmp/gpt.img"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\n");
+
+        assert_eq!(run(b"sfdisk", &[b"-A", b"/tmp/gpt.img", b"1"], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"-A", b"/tmp/gpt.img"], &mut sys), 0);
+        assert!(String::from_utf8_lossy(&sys.stdout).contains("gpt.img1"));
+
+        // 4. --append (-a) adds partition 3 while preserving 1 & 2; -N 2 resizes partition 2
+        sys.stdin = b"start=12288, size=2048\n".to_vec();
+        sys.stdin_pos = 0;
+        assert_eq!(run(b"sfdisk", &[b"-q", b"-a", b"/tmp/gpt.img"], &mut sys), 0);
+        let (_, _, _, parts_a) = load_existing_gpt_table(&mut sys, b"/tmp/gpt.img", 512).unwrap();
+        assert_eq!(parts_a.len(), 3);
+        assert_eq!((parts_a[2].nr, parts_a[2].start, parts_a[2].size), (3, 12288, 2048));
+
+        sys.stdin = b", 3072\n".to_vec();
+        sys.stdin_pos = 0;
+        assert_eq!(run(b"sfdisk", &[b"-q", b"-N", b"2", b"/tmp/gpt.img"], &mut sys), 0);
+        let (_, _, _, parts_n) = load_existing_gpt_table(&mut sys, b"/tmp/gpt.img", 512).unwrap();
+        assert_eq!((parts_n[1].nr, parts_n[1].start, parts_n[1].size), (2, 8192, 3072));
+
+        // 5. --delete removes partition 3 on GPT; --relocate gpt-bak-mini & gpt-bak-std succeed; --discard-free works
+        assert_eq!(run(b"sfdisk", &[b"--delete", b"/tmp/gpt.img", b"3"], &mut sys), 0);
+        let (_, _, _, parts_d) = load_existing_gpt_table(&mut sys, b"/tmp/gpt.img", 512).unwrap();
+        assert_eq!(parts_d.len(), 2);
+        assert_eq!(run(b"sfdisk", &[b"--relocate", b"gpt-bak-mini", b"/tmp/gpt.img"], &mut sys), 0);
+        assert_eq!(run(b"sfdisk", &[b"--relocate", b"gpt-bak-std", b"/tmp/gpt.img"], &mut sys), 0);
+        sys.stdout.clear();
+        assert_eq!(run(b"sfdisk", &[b"-n", b"--discard-free", b"/tmp/gpt.img"], &mut sys), 0);
+        assert!(String::from_utf8_lossy(&sys.stdout).contains("4096..8191"));
+        assert_eq!(run(b"sfdisk", &[b"--discard-free", b"/tmp/gpt.img"], &mut sys), 1);
+
+        // 6. DOS: create, -A, -r, -a, -N, -B backup
+        sys.files.insert(b"/tmp/dos.img".to_vec(), alloc::vec![0u8; 8 * 1024 * 1024]);
+        sys.stdin = b"label: dos\nstart=6144, size=2048, type=83\nstart=2048, size=2048, type=82\n".to_vec();
+        sys.stdin_pos = 0;
+        assert_eq!(run(b"sfdisk", &[b"-q", b"/tmp/dos.img"], &mut sys), 0);
+        assert_eq!(run(b"sfdisk", &[b"-r", b"/tmp/dos.img"], &mut sys), 0);
+        assert_eq!(run(b"sfdisk", &[b"-A", b"/tmp/dos.img", b"2"], &mut sys), 0);
+        let (_, dos_p) = load_existing_dos_table(&mut sys, b"/tmp/dos.img").unwrap();
+        assert_eq!((dos_p[0].0.start, dos_p[0].1, dos_p[0].2), (2048, 0x82, false));
+        assert_eq!((dos_p[1].0.start, dos_p[1].1, dos_p[1].2), (6144, 0x83, true));
+
+        sys.stdin = b"start=10240, size=1024, type=83\n".to_vec();
+        sys.stdin_pos = 0;
+        assert_eq!(run(b"sfdisk", &[b"-q", b"-a", b"-O", b"/tmp/dos.bak", b"-b", b"/tmp/dos.img"], &mut sys), 0);
+        assert!(sys.files.contains_key(b"/tmp/dos.bak".as_slice()));
+        let (_, dos_p2) = load_existing_dos_table(&mut sys, b"/tmp/dos.img").unwrap();
+        assert_eq!(dos_p2.len(), 3);
+        assert_eq!((dos_p2[2].0.nr, dos_p2[2].0.start, dos_p2[2].0.size), (3, 10240, 1024));
     }
 }

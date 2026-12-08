@@ -218,6 +218,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut fstab_path: Vec<u8> = b"/etc/fstab".to_vec();
     let mut ifexists = false;
     let mut fixpgsz = false;
+    let mut verbose = false;
     let mut cli_nofail = false;
     let mut cli_opts_raw: Vec<Vec<u8>> = Vec::new();
 
@@ -254,7 +255,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         cli_opts_raw.push(a.to_vec());
                     }
                 }
-                118 | 258 => {}
+                118 => verbose = true,
+                258 => {}
                 112 => {
                     match parse_ul_s32_or_err(prog, arg.unwrap_or(b""), b"failed to parse priority") {
                         Ok(p) if (-1..=32767).contains(&p) => prio = Some(p),
@@ -416,18 +418,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if fixpgsz {
-        emit_stderr(
-            sys,
-            format!(
-                "{}: --fixpgsz automatic swap header re-initialization is not supported\n",
-                String::from_utf8_lossy(prog)
-            )
-            .as_bytes(),
-        );
-        return 1;
-    }
-
     let cli_swap_flags = match prio {
         Some(p) if p >= 0 => swap_make_flags(p as u32, discard) as i32,
         _ => discard as i32,
@@ -479,6 +469,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if ifexists && sys.stat(&resolved, true).is_err() {
                 continue;
             }
+            if fixpgsz {
+                if let Err(e) =
+                    crate::mkswap::reinit_swap_header_if_pagesize_mismatch(sys, prog, &resolved, verbose)
+                {
+                    let msg = format_error(prog, Some(e), &resolved);
+                    let _ = emit_stderr(sys, &msg);
+                    rc = 1;
+                    continue;
+                }
+            }
             if let Err(e) = sys.swapon_path(&resolved, eff_flags) {
                 if eff_nofail && matches!(e, 2 | 6 | 19) {
                     continue;
@@ -508,6 +508,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if ifexists && sys.stat(&dev, true).is_err() {
             continue;
         }
+        if fixpgsz {
+            if let Err(e) =
+                crate::mkswap::reinit_swap_header_if_pagesize_mismatch(sys, prog, &dev, verbose)
+            {
+                let msg = format_error(prog, Some(e), &dev);
+                let _ = emit_stderr(sys, &msg);
+                rc = 1;
+                continue;
+            }
+        }
         if let Err(e) = sys.swapon_path(&dev, cli_swap_flags) {
             if cli_nofail && matches!(e, 2 | 6 | 19) {
                 continue;
@@ -518,4 +528,41 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     rc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn swapon_fixpgsz_reinitializes_mismatched_pagesize_preserving_metadata() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/swap.img".to_vec(), alloc::vec![0u8; 512 * 1024]);
+        let uuid_s = b"11223344-5566-4777-8888-99aabbccddee";
+        assert_eq!(
+            crate::mkswap::run(
+                b"mkswap",
+                &[b"-p", b"16384", b"-L", b"rbswap", b"-U", uuid_s, b"/tmp/swap.img"],
+                &mut sys,
+            ),
+            0
+        );
+        let before = sys.files.get(b"/tmp/swap.img".as_slice()).unwrap().clone();
+        assert_eq!(&before[16384 - 10..16384], b"SWAPSPACE2");
+        assert_ne!(&before[4096 - 10..4096], b"SWAPSPACE2");
+
+        assert_eq!(run(b"swapon", &[b"--fixpgsz", b"/tmp/swap.img"], &mut sys), 0);
+        let after = sys.files.get(b"/tmp/swap.img".as_slice()).unwrap();
+        assert_eq!(&after[4096 - 10..4096], b"SWAPSPACE2");
+        assert_ne!(&after[16384 - 10..16384], b"SWAPSPACE2");
+        assert_eq!(&after[1024 + 28..1024 + 34], b"rbswap");
+        assert_eq!(&after[1024 + 12..1024 + 28], &before[1024 + 12..1024 + 28]);
+
+        // Non-swap file must NOT be clobbered by --fixpgsz
+        let sentinel = alloc::vec![0x5a; 64 * 1024];
+        sys.files.insert(b"/tmp/data.bin".to_vec(), sentinel.clone());
+        assert_eq!(run(b"swapon", &[b"--fixpgsz", b"/tmp/data.bin"], &mut sys), 0);
+        assert_eq!(sys.files.get(b"/tmp/data.bin".as_slice()).unwrap(), &sentinel);
+    }
 }
