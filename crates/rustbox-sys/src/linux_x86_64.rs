@@ -743,10 +743,14 @@ fn execve_with_raw_cstrs(
         })
         .unwrap_err();
         if err == ENOEXEC {
-            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
+            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 2);
             sh_args.push(b"/bin/sh\0".as_ptr());
             sh_args.push(path_c.as_ptr());
-            sh_args.extend_from_slice(&arg_ptrs[1..]);
+            if arg_ptrs.len() > 1 {
+                sh_args.extend_from_slice(&arg_ptrs[1..]);
+            } else {
+                sh_args.push(core::ptr::null());
+            }
             let _ = unsafe {
                 syscall3(
                     SYS_EXECVE,
@@ -1590,18 +1594,54 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        if matches!(self.lstat_kind(path)?, FileKind::Symlink) {
-            return Err(EOPNOTSUPP);
-        }
+        const ELOOP_ERR: i32 = 40;
+        const O_PATH_FLAG: usize = 0o1000_0000;
         let c_path = to_c_path(path)?;
-        cvt(unsafe {
+        // Race-free symlink-rejecting chmod: open with O_NOFOLLOW first, then fchmod(fd).
+        match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC,
+                0,
+            )
+        }) {
+            Ok(fd) => {
+                let res = cvt(unsafe { syscall2(SYS_FCHMOD, fd, (mode & 0o7777) as usize) });
+                let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+                res?;
+                return Ok(());
+            }
+            Err(ELOOP_ERR) => return Err(EOPNOTSUPP),
+            Err(e) if e != EACCES && e != 6 && e != EPERM => return Err(e),
+            Err(_) => {}
+        }
+        // Fallback for non-readable or special files: open O_PATH | O_NOFOLLOW and chmod via /proc/self/fd/<fd>.
+        let fd = match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                AT_FDCWD as usize,
+                c_path.as_ptr() as usize,
+                O_PATH_FLAG | O_NOFOLLOW | O_CLOEXEC,
+                0,
+            )
+        }) {
+            Ok(fd) => fd,
+            Err(ELOOP_ERR) => return Err(EOPNOTSUPP),
+            Err(e) => return Err(e),
+        };
+        let proc_path = format!("/proc/self/fd/{fd}\0");
+        let res = cvt(unsafe {
             syscall3(
                 SYS_FCHMODAT,
                 AT_FDCWD as usize,
-                c_path.as_ptr() as usize,
+                proc_path.as_ptr() as usize,
                 (mode & 0o7777) as usize,
             )
-        })?;
+        });
+        let _ = unsafe { syscall1(SYS_CLOSE, fd) };
+        res?;
         Ok(())
     }
 
@@ -2452,8 +2492,50 @@ impl Sys for LinuxX86_64Sys {
             loop {}
         }
         let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[0] as isize as usize) };
+        // Ignore SIGPIPE while writing to the child pipe so early child exit returns EPIPE
+        // instead of terminating the parent process, then restore the previous disposition.
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        let mut old_pipe = KernelSigaction {
+            sa_handler: 0,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let ign_pipe = KernelSigaction {
+            sa_handler: 1,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let saved_pipe = cvt(unsafe {
+            syscall4(
+                SYS_RT_SIGACTION,
+                SIGPIPE,
+                (&ign_pipe as *const KernelSigaction) as usize,
+                (&mut old_pipe as *mut KernelSigaction) as usize,
+                8,
+            )
+        })
+        .is_ok();
         let wr_res = write_all_fd(pipe_fds[1], input);
         let _ = unsafe { syscall1(SYS_CLOSE, pipe_fds[1] as isize as usize) };
+        if saved_pipe {
+            let _ = unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    SIGPIPE,
+                    (&old_pipe as *const KernelSigaction) as usize,
+                    0,
+                    8,
+                )
+            };
+        }
         let mut status = 0i32;
         loop {
             match cvt(unsafe {
@@ -4061,73 +4143,141 @@ impl Sys for LinuxX86_64Sys {
     }
 
     fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> {
-        fn remove_dir_fd(dfd: i32) {
-            let mut st_dir = [0u8; 144];
-            if cvt(unsafe { syscall2(SYS_FSTAT, dfd as isize as usize, st_dir.as_mut_ptr() as usize) })
-                .is_err()
+        fn remove_dir_fd_iterative(root_dfd: i32) {
+            const MAX_DEPTH: usize = 512;
+            let mut st_root = [0u8; 144];
+            if cvt(unsafe {
+                syscall2(SYS_FSTAT, root_dfd as isize as usize, st_root.as_mut_ptr() as usize)
+            })
+            .is_err()
             {
                 return;
             }
-            let dir_dev = decode_file_stat(&st_dir).dev;
-            let mut buf = [0u8; 8192];
-            loop {
-                let n = match cvt(unsafe {
-                    syscall3(SYS_GETDENTS64, dfd as isize as usize, buf.as_mut_ptr() as usize, buf.len())
-                }) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => n,
-                };
-                let mut off = 0usize;
-                while off + 19 <= n {
-                    let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
-                    if reclen < 19 || off + reclen > n {
-                        break;
-                    }
-                    let name = cstr_field(&buf[off + 19..off + reclen]);
-                    if name != b"." && name != b".." {
-                        if let Ok(c_name) = to_c_path(&name) {
-                            let mut st = [0u8; 144];
-                            if cvt(unsafe {
-                                syscall4(
-                                    SYS_NEWFSTATAT,
-                                    dfd as isize as usize,
-                                    c_name.as_ptr() as usize,
-                                    st.as_mut_ptr() as usize,
-                                    AT_SYMLINK_NOFOLLOW,
-                                )
-                            })
-                            .is_ok()
-                            {
-                                let decoded = decode_file_stat(&st);
-                                if decoded.dev == dir_dev {
-                                    let is_dir = (decoded.mode & 0o170000) == 0o040000;
-                                    if is_dir {
-                                        if let Ok(child) = cvt(unsafe {
-                                            syscall4(
-                                                SYS_OPENAT,
-                                                dfd as isize as usize,
-                                                c_name.as_ptr() as usize,
-                                                O_RDONLY | O_DIRECTORY | O_CLOEXEC,
-                                                0,
-                                            )
-                                        }) {
-                                            remove_dir_fd(child as i32);
-                                            let _ = unsafe { syscall1(SYS_CLOSE, child) };
+            let root_dev = decode_file_stat(&st_root).dev;
+            struct Frame {
+                dfd: i32,
+                parent_and_name: Option<(i32, Vec<u8>)>,
+                pending_dirs: Vec<Vec<u8>>,
+            }
+            let scan_dir = |dfd: i32, root_dev: u64| -> Vec<Vec<u8>> {
+                let mut subdirs = Vec::new();
+                let mut buf = [0u8; 8192];
+                loop {
+                    let n = match cvt(unsafe {
+                        syscall3(SYS_GETDENTS64, dfd as isize as usize, buf.as_mut_ptr() as usize, buf.len())
+                    }) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => n,
+                    };
+                    let mut off = 0usize;
+                    while off + 19 <= n {
+                        let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                        if reclen < 19 || off + reclen > n {
+                            break;
+                        }
+                        let name = cstr_field(&buf[off + 19..off + reclen]);
+                        if name != b"." && name != b".." {
+                            if let Ok(c_name) = to_c_path(&name) {
+                                let mut st = [0u8; 144];
+                                if cvt(unsafe {
+                                    syscall4(
+                                        SYS_NEWFSTATAT,
+                                        dfd as isize as usize,
+                                        c_name.as_ptr() as usize,
+                                        st.as_mut_ptr() as usize,
+                                        AT_SYMLINK_NOFOLLOW,
+                                    )
+                                })
+                                .is_ok()
+                                {
+                                    let decoded = decode_file_stat(&st);
+                                    if decoded.dev == root_dev {
+                                        let is_dir = (decoded.mode & 0o170000) == 0o040000;
+                                        if is_dir {
+                                            subdirs.push(c_name);
+                                        } else {
+                                            let _ = unsafe {
+                                                syscall3(
+                                                    SYS_UNLINKAT,
+                                                    dfd as isize as usize,
+                                                    c_name.as_ptr() as usize,
+                                                    0,
+                                                )
+                                            };
                                         }
                                     }
-                                    let _ = unsafe {
-                                        syscall3(
-                                            SYS_UNLINKAT,
-                                            dfd as isize as usize,
-                                            c_name.as_ptr() as usize,
-                                            if is_dir { AT_REMOVEDIR } else { 0 },
-                                        )
-                                    };
                                 }
                             }
                         }
+                        off += reclen;
                     }
-                    off += reclen;
+                }
+                subdirs
+            };
+
+            let mut stack: Vec<Frame> = Vec::new();
+            stack.push(Frame {
+                dfd: root_dfd,
+                parent_and_name: None,
+                pending_dirs: scan_dir(root_dfd, root_dev),
+            });
+            while let Some(top) = stack.last_mut() {
+                if let Some(c_name) = top.pending_dirs.pop() {
+                    let parent_dfd = top.dfd;
+                    if stack.len() >= MAX_DEPTH {
+                        continue;
+                    }
+                    if let Ok(child_raw) = cvt(unsafe {
+                        syscall4(
+                            SYS_OPENAT,
+                            parent_dfd as isize as usize,
+                            c_name.as_ptr() as usize,
+                            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
+                            0,
+                        )
+                    }) {
+                        let child_fd = child_raw as i32;
+                        let mut st_child = [0u8; 144];
+                        let same_dev = cvt(unsafe {
+                            syscall2(SYS_FSTAT, child_fd as isize as usize, st_child.as_mut_ptr() as usize)
+                        })
+                        .is_ok_and(|_| decode_file_stat(&st_child).dev == root_dev);
+                        if same_dev {
+                            let child_subs = scan_dir(child_fd, root_dev);
+                            if child_subs.is_empty() {
+                                let _ = unsafe { syscall1(SYS_CLOSE, child_fd as isize as usize) };
+                                let _ = unsafe {
+                                    syscall3(
+                                        SYS_UNLINKAT,
+                                        parent_dfd as isize as usize,
+                                        c_name.as_ptr() as usize,
+                                        AT_REMOVEDIR,
+                                    )
+                                };
+                            } else {
+                                stack.push(Frame {
+                                    dfd: child_fd,
+                                    parent_and_name: Some((parent_dfd, c_name)),
+                                    pending_dirs: child_subs,
+                                });
+                            }
+                        } else {
+                            let _ = unsafe { syscall1(SYS_CLOSE, child_fd as isize as usize) };
+                        }
+                    }
+                } else {
+                    let done = stack.pop().unwrap();
+                    if let Some((parent_dfd, c_name)) = done.parent_and_name {
+                        let _ = unsafe { syscall1(SYS_CLOSE, done.dfd as isize as usize) };
+                        let _ = unsafe {
+                            syscall3(
+                                SYS_UNLINKAT,
+                                parent_dfd as isize as usize,
+                                c_name.as_ptr() as usize,
+                                AT_REMOVEDIR,
+                            )
+                        };
+                    }
                 }
             }
         }
@@ -4142,7 +4292,7 @@ impl Sys for LinuxX86_64Sys {
                 {
                     let f_type = u64::from_le_bytes(sfs[0..8].try_into().unwrap());
                     if f_type == STATFS_RAMFS_MAGIC || f_type == STATFS_TMPFS_MAGIC {
-                        remove_dir_fd(cfd);
+                        remove_dir_fd_iterative(cfd);
                     }
                 }
                 let _ = unsafe { syscall1(SYS_CLOSE, cfd as isize as usize) };
@@ -4198,10 +4348,14 @@ impl Sys for LinuxX86_64Sys {
         })
         .unwrap_err();
         if err == ENOEXEC {
-            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 1);
+            let mut sh_args: Vec<*const u8> = Vec::with_capacity(arg_ptrs.len() + 2);
             sh_args.push(b"/bin/sh\0".as_ptr());
             sh_args.push(c_file.as_ptr());
-            sh_args.extend_from_slice(&arg_ptrs[1..]);
+            if arg_ptrs.len() > 1 {
+                sh_args.extend_from_slice(&arg_ptrs[1..]);
+            } else {
+                sh_args.push(core::ptr::null());
+            }
             let _ = unsafe {
                 syscall3(
                     SYS_EXECVE,
@@ -5964,13 +6118,22 @@ impl Sys for LinuxX86_64Sys {
         if file_size == 0 || page_size == 0 {
             return Ok(0);
         }
-        let window_size = 32768usize.saturating_mul(page_size) as u64;
+        // Always size the mincore() output vector against the true kernel page size
+        // (4096 on Linux x86_64, or AT_PAGESZ) so caller-supplied page_size > kernel_ps
+        // can never cause the kernel to write past the end of `vec`.
+        #[cfg(feature = "freestanding")]
+        let kernel_ps = crate::freestanding::boot_page_size().max(4096);
+        #[cfg(not(feature = "freestanding"))]
+        let kernel_ps = 4096usize;
+
+        let max_pages = 32768usize;
+        let window_size = (max_pages as u64).saturating_mul(kernel_ps as u64);
         let mut total = 0u64;
         let mut offset = 0u64;
-        let mut vec = vec![0u8; 32768];
+        let mut vec = vec![0u8; max_pages];
         while offset < file_size {
             let chunk_len = (file_size - offset).min(window_size) as usize;
-            let n_pages = chunk_len.div_ceil(page_size);
+            let n_pages = chunk_len.div_ceil(kernel_ps).min(vec.len());
             let addr = cvt(unsafe {
                 syscall6(
                     SYS_MMAP,
@@ -6198,22 +6361,37 @@ impl Sys for LinuxX86_64Sys {
 
     fn posix_ipc_unlink(&mut self, kind: u8, name: &[u8]) -> Result<(), i32> {
         let stripped = name.strip_prefix(b"/").unwrap_or(name);
+        if stripped.is_empty()
+            || stripped == b"."
+            || stripped == b".."
+            || stripped.contains(&b'/')
+            || stripped.contains(&0)
+        {
+            return Err(EINVAL);
+        }
         match kind {
-            0 => {
-                // POSIX shmem lives under /dev/shm/<name>
-                let mut path = Vec::with_capacity(9 + stripped.len() + 1);
-                path.extend_from_slice(b"/dev/shm/");
-                path.extend_from_slice(stripped);
-                path.push(0);
-                cvt(unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, path.as_ptr() as usize, 0) })?;
-            }
-            1 => {
-                // POSIX semaphore lives under /dev/shm/sem.<name>
-                let mut path = Vec::with_capacity(13 + stripped.len() + 1);
-                path.extend_from_slice(b"/dev/shm/sem.");
-                path.extend_from_slice(stripped);
-                path.push(0);
-                cvt(unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, path.as_ptr() as usize, 0) })?;
+            0 | 1 => {
+                // Pin /dev/shm with O_DIRECTORY | O_NOFOLLOW so traversal cannot escape /dev/shm.
+                let shm_fd = cvt(unsafe {
+                    syscall4(
+                        SYS_OPENAT,
+                        AT_FDCWD as usize,
+                        b"/dev/shm\0".as_ptr() as usize,
+                        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC,
+                        0,
+                    )
+                })? as i32;
+                let mut leaf = Vec::with_capacity(4 + stripped.len() + 1);
+                if kind == 1 {
+                    leaf.extend_from_slice(b"sem.");
+                }
+                leaf.extend_from_slice(stripped);
+                leaf.push(0);
+                let res = cvt(unsafe {
+                    syscall3(SYS_UNLINKAT, shm_fd as isize as usize, leaf.as_ptr() as usize, 0)
+                });
+                let _ = unsafe { syscall1(SYS_CLOSE, shm_fd as isize as usize) };
+                res?;
             }
             2 => {
                 // POSIX mqueue uses mq_unlink(stripped)
@@ -6223,7 +6401,7 @@ impl Sys for LinuxX86_64Sys {
                 c_name.push(0);
                 cvt(unsafe { syscall1(SYS_MQ_UNLINK, c_name.as_ptr() as usize) })?;
             }
-            _ => return Err(22),
+            _ => return Err(EINVAL),
         }
         Ok(())
     }
@@ -6461,6 +6639,9 @@ impl Sys for LinuxX86_64Sys {
         const SECCOMP_SET_MODE_FILTER: usize = 1;
         const SECCOMP_FILTER_FLAG_SPEC_ALLOW: usize = 4;
 
+        if bpf_insns.is_empty() || bpf_insns.len() % 8 != 0 || bpf_insns.len() / 8 > 4096 {
+            return (3, EINVAL);
+        }
         if let Err(22) = cvt(unsafe { syscall1(SYS_PRCTL, PR_GET_SECCOMP) }) {
             return (1, 22);
         }
@@ -7785,6 +7966,40 @@ impl Sys for LinuxX86_64Sys {
         const EAGAIN_ERR: i32 = 11;
         const EPIPE_ERR: i32 = 32;
 
+        #[repr(C)]
+        struct KernelSigaction {
+            sa_handler: usize,
+            sa_flags: usize,
+            sa_restorer: usize,
+            sa_mask: u64,
+        }
+        let mut old_pipe = KernelSigaction {
+            sa_handler: 0,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let ign_pipe = KernelSigaction {
+            sa_handler: 1,
+            sa_flags: 0,
+            sa_restorer: 0,
+            sa_mask: 0,
+        };
+        let saved_pipe = if in_open {
+            cvt(unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    SIGPIPE,
+                    (&ign_pipe as *const KernelSigaction) as usize,
+                    (&mut old_pipe as *mut KernelSigaction) as usize,
+                    8,
+                )
+            })
+            .is_ok()
+        } else {
+            false
+        };
+
         while in_open || out_open || err_open {
             let mut pfds = [PollFd { fd: -1, events: 0, revents: 0 }; 3];
             let mut tags = [0u8; 3];
@@ -7882,6 +8097,17 @@ impl Sys for LinuxX86_64Sys {
                     _ => {}
                 }
             }
+        }
+        if saved_pipe {
+            let _ = unsafe {
+                syscall4(
+                    SYS_RT_SIGACTION,
+                    SIGPIPE,
+                    (&old_pipe as *const KernelSigaction) as usize,
+                    0,
+                    8,
+                )
+            };
         }
         if in_open {
             unsafe { syscall1(SYS_CLOSE, in_p[1] as usize) };
@@ -8885,7 +9111,7 @@ impl Sys for LinuxX86_64Sys {
         const SECCOMP_SET_MODE_FILTER: usize = 1;
         const SECCOMP_FILTER_FLAG_SPEC_ALLOW: usize = 4;
 
-        if bpf_insns.len() % 8 != 0 {
+        if bpf_insns.is_empty() || bpf_insns.len() % 8 != 0 || bpf_insns.len() / 8 > 4096 {
             return Err((b"invalid filter", EINVAL));
         }
         if let Err(22) = cvt(unsafe { syscall1(SYS_PRCTL, PR_GET_SECCOMP) }) {
@@ -8948,24 +9174,49 @@ impl Sys for LinuxX86_64Sys {
 
         let pid_fd = if let Some(pp) = pidfile_path {
             let cp = to_c_path(pp).map_err(|e| (&b"pidfile"[..], e))?;
-            Some(
-                cvt(unsafe {
-                    syscall4(
-                        SYS_OPENAT,
-                        AT_FDCWD as usize,
-                        cp.as_ptr() as usize,
-                        O_RDWR | O_CREAT | O_CLOEXEC,
-                        0o664,
-                    )
-                })
-                .map_err(|e| (&b"cannot open pidfile"[..], e))? as i32,
-            )
+            let pfd = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    cp.as_ptr() as usize,
+                    O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC,
+                    0o644,
+                )
+            })
+            .map_err(|e| (&b"cannot open pidfile"[..], e))? as i32;
+            let mut st = [0u8; 144];
+            if cvt(unsafe { syscall2(SYS_FSTAT, pfd as isize as usize, st.as_mut_ptr() as usize) }).is_err()
+                || (decode_file_stat(&st).mode & 0o170000) != 0o100000
+            {
+                let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+                return Err((b"pidfile is not a regular file", EINVAL));
+            }
+            Some(pfd)
         } else {
             None
         };
 
         if let Ok(cp) = to_c_path(socket_path) {
-            let _ = unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, cp.as_ptr() as usize, 0) };
+            let mut st = [0u8; 144];
+            if cvt(unsafe {
+                syscall4(
+                    SYS_NEWFSTATAT,
+                    AT_FDCWD as usize,
+                    cp.as_ptr() as usize,
+                    st.as_mut_ptr() as usize,
+                    AT_SYMLINK_NOFOLLOW,
+                )
+            })
+            .is_ok()
+            {
+                if (decode_file_stat(&st).mode & 0o170000) != 0o140000 {
+                    if let Some(pfd) = pid_fd {
+                        let _ = unsafe { syscall1(SYS_CLOSE, pfd as isize as usize) };
+                    }
+                    return Err((b"socket path exists and is not a socket", EEXIST));
+                }
+                let _ = unsafe { syscall3(SYS_UNLINKAT, AT_FDCWD as usize, cp.as_ptr() as usize, 0) };
+            }
         }
         let s = cvt(unsafe { syscall3(SYS_SOCKET, 1, 1 | SOCK_CLOEXEC, 0) })
             .map_err(|e| (&b"socket"[..], e))? as i32;
@@ -9050,7 +9301,13 @@ impl Sys for LinuxX86_64Sys {
         .unwrap_or(usize::MAX) as i32;
 
         let mut urandom_seed = [0u8; 8];
-        let _ = self.getrandom(&mut urandom_seed);
+        if let Err(e) = self.getrandom(&mut urandom_seed) {
+            let _ = unsafe { syscall1(SYS_CLOSE, s as isize as usize) };
+            if sigfd >= 0 {
+                let _ = unsafe { syscall1(SYS_CLOSE, sigfd as isize as usize) };
+            }
+            return Err((b"getrandom failed", e));
+        }
         let mut node = [urandom_seed[0], urandom_seed[1], urandom_seed[2], urandom_seed[3], urandom_seed[4], urandom_seed[5]];
         node[0] |= 0x01;
         let clock_seq = u16::from_le_bytes([urandom_seed[6], urandom_seed[7]]) & 0x3fff;
@@ -9077,12 +9334,12 @@ impl Sys for LinuxX86_64Sys {
             uu
         };
 
-        let gen_v4_uuid = |sys: &mut LinuxX86_64Sys| -> [u8; 16] {
+        let gen_v4_uuid = |sys: &mut LinuxX86_64Sys| -> Result<[u8; 16], i32> {
             let mut uu = [0u8; 16];
-            let _ = sys.getrandom(&mut uu);
+            sys.getrandom(&mut uu)?;
             uu[6] = (uu[6] & 0x0f) | 0x40;
             uu[8] = (uu[8] & 0x3f) | 0x80;
-            uu
+            Ok(uu)
         };
 
         #[repr(C)]
@@ -9134,6 +9391,29 @@ impl Sys for LinuxX86_64Sys {
                 Ok(fd) => fd as i32,
                 Err(_) => continue,
             };
+            // Bound client socket reads/writes so a stalled client cannot DoS the daemon.
+            let cli_tv: [i64; 2] = [5, 0];
+            const SO_SNDTIMEO_OPT: usize = 21;
+            let _ = unsafe {
+                syscall5(
+                    SYS_SETSOCKOPT,
+                    ns as isize as usize,
+                    SOL_SOCKET,
+                    SO_RCVTIMEO,
+                    cli_tv.as_ptr() as usize,
+                    core::mem::size_of::<[i64; 2]>(),
+                )
+            };
+            let _ = unsafe {
+                syscall5(
+                    SYS_SETSOCKOPT,
+                    ns as isize as usize,
+                    SOL_SOCKET,
+                    SO_SNDTIMEO_OPT,
+                    cli_tv.as_ptr() as usize,
+                    core::mem::size_of::<[i64; 2]>(),
+                )
+            };
 
             let mut op: u8 = 0;
             let got_op = cvt(unsafe {
@@ -9179,7 +9459,10 @@ impl Sys for LinuxX86_64Sys {
                     16
                 }
                 3 => {
-                    let uu = gen_v4_uuid(self);
+                    let Ok(uu) = gen_v4_uuid(self) else {
+                        let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+                        continue;
+                    };
                     reply_buf[..16].copy_from_slice(&uu);
                     16
                 }
@@ -9194,9 +9477,21 @@ impl Sys for LinuxX86_64Sys {
                     let max_n = ((reply_buf.len() - 4) / 16) as i32;
                     let n = num.clamp(1, max_n);
                     reply_buf[..4].copy_from_slice(&n.to_ne_bytes());
+                    let mut rng_ok = true;
                     for k in 0..(n as usize) {
-                        let uu = gen_v4_uuid(self);
-                        reply_buf[4 + k * 16..4 + (k + 1) * 16].copy_from_slice(&uu);
+                        match gen_v4_uuid(self) {
+                            Ok(uu) => {
+                                reply_buf[4 + k * 16..4 + (k + 1) * 16].copy_from_slice(&uu);
+                            }
+                            Err(_) => {
+                                rng_ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if !rng_ok {
+                        let _ = unsafe { syscall1(SYS_CLOSE, ns as isize as usize) };
+                        continue;
                     }
                     4 + (n as usize) * 16
                 }
@@ -9677,6 +9972,204 @@ impl Sys for LinuxX86_64Sys {
     fn exit_process(&mut self, status: i32) -> Result<(), i32> {
         unsafe { syscall1(SYS_EXIT_GROUP, status as isize as usize) };
         unreachable!()
+    }
+
+    fn is_at_secure(&self) -> bool {
+        #[cfg(feature = "freestanding")]
+        if crate::freestanding::boot_at_secure() {
+            return true;
+        }
+        self.getuid() != self.geteuid() || self.getgid() != self.getegid()
+    }
+
+    fn fchown_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        uid: Option<u32>,
+        gid: Option<u32>,
+        follow: bool,
+    ) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
+        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
+        let flags = if follow { 0 } else { AT_SYMLINK_NOFOLLOW };
+        cvt(unsafe {
+            syscall5(
+                SYS_FCHOWNAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                raw_uid,
+                raw_gid,
+                flags,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn rename_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+    ) -> Result<(), i32> {
+        let c_old = to_c_path(oldname)?;
+        let c_new = to_c_path(newname)?;
+        cvt(unsafe {
+            syscall5(
+                SYS_RENAMEAT2,
+                olddirfd as isize as usize,
+                c_old.as_ptr() as usize,
+                newdirfd as isize as usize,
+                c_new.as_ptr() as usize,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        cvt(unsafe {
+            syscall4(
+                SYS_MKNODAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                (0o010000 | (mode & 0o7777)) as usize,
+                0,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn mknod_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        kind_and_mode: u32,
+        dev: u64,
+    ) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        cvt(unsafe {
+            syscall4(
+                SYS_MKNODAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                kind_and_mode as usize,
+                dev as usize,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn utimensat_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        times: Option<[(i64, i64); 2]>,
+        no_deref: bool,
+    ) -> Result<(), i32> {
+        let c_name = to_c_path(name)?;
+        let flags = if no_deref { AT_SYMLINK_NOFOLLOW } else { 0 };
+        let ts_buf: [Timespec; 2] = match times {
+            Some([(s0, ns0), (s1, ns1)]) => [
+                Timespec { tv_sec: s0, tv_nsec: ns0 },
+                Timespec { tv_sec: s1, tv_nsec: ns1 },
+            ],
+            None => [
+                Timespec { tv_sec: 0, tv_nsec: 0 },
+                Timespec { tv_sec: 0, tv_nsec: 0 },
+            ],
+        };
+        let ts_ptr = if times.is_some() {
+            ts_buf.as_ptr() as usize
+        } else {
+            0
+        };
+        cvt(unsafe {
+            syscall4(
+                SYS_UTIMENSAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                ts_ptr,
+                flags,
+            )
+        })?;
+        Ok(())
+    }
+
+    fn unix_peer_uid(&self, fd: i32) -> Result<u32, i32> {
+        const SO_PEERCRED: usize = 17;
+        #[repr(C)]
+        struct Ucred {
+            pid: i32,
+            uid: u32,
+            gid: u32,
+        }
+        let mut cred = Ucred { pid: -1, uid: u32::MAX, gid: u32::MAX };
+        let mut len = core::mem::size_of::<Ucred>() as u32;
+        cvt(unsafe {
+            syscall5(
+                SYS_GETSOCKOPT,
+                fd as isize as usize,
+                SOL_SOCKET,
+                SO_PEERCRED,
+                (&mut cred as *mut Ucred) as usize,
+                (&mut len as *mut u32) as usize,
+            )
+        })?;
+        if (len as usize) < core::mem::size_of::<Ucred>() {
+            return Err(EINVAL);
+        }
+        Ok(cred.uid)
+    }
+
+    fn open_tty_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        write: bool,
+        nonblock: bool,
+    ) -> Result<i32, i32> {
+        let c_name = to_c_path(name)?;
+        let mut flags = O_NOCTTY | O_NOFOLLOW | O_CLOEXEC | if write { O_WRONLY } else { O_RDWR };
+        if nonblock {
+            flags |= O_NONBLOCK;
+        }
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                dirfd as isize as usize,
+                c_name.as_ptr() as usize,
+                flags,
+                0,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
+    }
+
+    fn setsid(&mut self) -> Result<i32, i32> {
+        let sid = cvt(unsafe { syscall0(SYS_SETSID) })?;
+        Ok(sid as i32)
+    }
+
+    fn vhangup(&mut self) -> Result<(), i32> {
+        const SYS_VHANGUP: usize = 153;
+        cvt(unsafe { syscall0(SYS_VHANGUP) })?;
+        Ok(())
+    }
+
+    fn tiocsctty(&mut self, fd: i32, steal: bool) -> Result<(), i32> {
+        cvt(unsafe {
+            syscall3(
+                SYS_IOCTL,
+                fd as isize as usize,
+                TIOCSCTTY,
+                if steal { 1 } else { 0 },
+            )
+        })?;
+        Ok(())
     }
 }
 

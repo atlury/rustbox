@@ -7,25 +7,54 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::arch::asm;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr::null_mut;
-use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
+const SYS_CLOSE: usize = 3;
 const SYS_MMAP: usize = 9;
 const SYS_MUNMAP: usize = 11;
+const SYS_DUP2: usize = 33;
+const SYS_FCNTL: usize = 72;
 const SYS_EXIT_GROUP: usize = 231;
+const SYS_OPENAT: usize = 257;
+
+const AT_FDCWD_USIZE: usize = (-100isize) as usize;
+const F_GETFD: usize = 1;
+const O_RDONLY: usize = 0;
+const O_WRONLY: usize = 1;
+const O_RDWR: usize = 2;
 
 const PROT_READ_WRITE: usize = 3;
 const MAP_PRIVATE_ANON: usize = 0x22;
-const SLAB_SIZE: usize = 262144;
-const SIZE_CLASSES: [usize; 9] = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
+const NUM_CLASSES: usize = 13;
+const PAYLOAD_CLASSES: [usize; NUM_CLASSES] = [
+    16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536,
+];
+const SLAB_HDR_SIZE: usize = 64;
+const SLOT_PREFIX_SIZE: usize = 16;
 
 #[repr(C)]
 struct FreeNode {
     next: *mut FreeNode,
 }
 
+#[repr(C, align(16))]
+struct SlabHeader {
+    prev: *mut SlabHeader,
+    next: *mut SlabHeader,
+    free_head: *mut FreeNode,
+    used: usize,
+    total: usize,
+    slab_len: usize,
+    cls: usize,
+    in_partial: usize,
+}
+
 static ALLOC_LOCK: AtomicBool = AtomicBool::new(false);
-static mut FREE_LISTS: [*mut FreeNode; 9] = [null_mut(); 9];
+static mut PARTIAL_SLABS: [*mut SlabHeader; NUM_CLASSES] = [null_mut(); NUM_CLASSES];
+static mut EMPTY_SLABS: [*mut SlabHeader; NUM_CLASSES] = [null_mut(); NUM_CLASSES];
 static BOOT_ENVP: AtomicPtr<*const u8> = AtomicPtr::new(null_mut());
+static BOOT_AT_SECURE: AtomicBool = AtomicBool::new(false);
+static BOOT_PAGE_SIZE: AtomicUsize = AtomicUsize::new(4096);
 
 #[inline]
 unsafe fn raw_mmap(len: usize) -> *mut u8 {
@@ -85,13 +114,61 @@ fn unlock_alloc() {
 
 #[inline]
 fn class_index(size: usize, align: usize) -> Option<usize> {
-    let need = size.max(align).max(core::mem::size_of::<FreeNode>());
-    SIZE_CLASSES.iter().position(|&c| c >= need)
+    if align > SLOT_PREFIX_SIZE {
+        return None;
+    }
+    let need = size.max(core::mem::size_of::<FreeNode>());
+    PAYLOAD_CLASSES.iter().position(|&c| c >= need)
 }
 
 #[inline]
-fn round_up_page(n: usize) -> usize {
-    (n.max(1) + 4095) & !4095
+fn slab_len_for_class(cls: usize) -> usize {
+    if PAYLOAD_CLASSES[cls] >= 16384 {
+        524_288
+    } else {
+        262_144
+    }
+}
+
+#[inline]
+fn round_up_page(n: usize) -> Option<usize> {
+    n.max(1).checked_add(4095).map(|v| v & !4095)
+}
+
+#[inline]
+unsafe fn partial_push(cls: usize, slab: *mut SlabHeader) {
+    unsafe {
+        let head = PARTIAL_SLABS[cls];
+        (*slab).prev = null_mut();
+        (*slab).next = head;
+        if !head.is_null() {
+            (*head).prev = slab;
+        }
+        PARTIAL_SLABS[cls] = slab;
+        (*slab).in_partial = 1;
+    }
+}
+
+#[inline]
+unsafe fn partial_remove(cls: usize, slab: *mut SlabHeader) {
+    unsafe {
+        if (*slab).in_partial == 0 {
+            return;
+        }
+        let prev = (*slab).prev;
+        let next = (*slab).next;
+        if !prev.is_null() {
+            (*prev).next = next;
+        } else {
+            PARTIAL_SLABS[cls] = next;
+        }
+        if !next.is_null() {
+            (*next).prev = prev;
+        }
+        (*slab).prev = null_mut();
+        (*slab).next = null_mut();
+        (*slab).in_partial = 0;
+    }
 }
 
 pub struct MmapAllocator;
@@ -102,46 +179,82 @@ unsafe impl GlobalAlloc for MmapAllocator {
             return layout.align() as *mut u8;
         }
         if let Some(cls) = class_index(layout.size(), layout.align()) {
-            let class_sz = SIZE_CLASSES[cls];
+            let stride = SLOT_PREFIX_SIZE + PAYLOAD_CLASSES[cls];
             lock_alloc();
-            let head = unsafe { FREE_LISTS[cls] };
-            if !head.is_null() {
-                unsafe {
-                    FREE_LISTS[cls] = (*head).next;
-                }
-                unlock_alloc();
-                return head as *mut u8;
-            }
-            let slab = unsafe { raw_mmap(SLAB_SIZE) };
+            let mut slab = unsafe { PARTIAL_SLABS[cls] };
             if slab.is_null() {
-                unlock_alloc();
-                return null_mut();
-            }
-            let count = SLAB_SIZE / class_sz;
-            let mut next_head: *mut FreeNode = null_mut();
-            let mut idx = count;
-            while idx > 1 {
-                idx -= 1;
-                let node = unsafe { slab.add(idx * class_sz) as *mut FreeNode };
-                unsafe {
-                    (*node).next = next_head;
+                slab = unsafe { EMPTY_SLABS[cls] };
+                if !slab.is_null() {
+                    unsafe {
+                        EMPTY_SLABS[cls] = null_mut();
+                        partial_push(cls, slab);
+                    }
                 }
-                next_head = node;
             }
+            if slab.is_null() {
+                let slab_len = slab_len_for_class(cls);
+                let mem = unsafe { raw_mmap(slab_len) };
+                if mem.is_null() {
+                    unlock_alloc();
+                    return null_mut();
+                }
+                let hdr = mem as *mut SlabHeader;
+                let count = (slab_len - SLAB_HDR_SIZE) / stride;
+                let mut free_head: *mut FreeNode = null_mut();
+                let mut idx = count;
+                while idx > 0 {
+                    idx -= 1;
+                    let slot = unsafe { mem.add(SLAB_HDR_SIZE + idx * stride) };
+                    unsafe {
+                        *(slot as *mut *mut SlabHeader) = hdr;
+                        let user = slot.add(SLOT_PREFIX_SIZE) as *mut FreeNode;
+                        (*user).next = free_head;
+                        free_head = user;
+                    }
+                }
+                unsafe {
+                    (*hdr).prev = null_mut();
+                    (*hdr).next = null_mut();
+                    (*hdr).free_head = free_head;
+                    (*hdr).used = 0;
+                    (*hdr).total = count;
+                    (*hdr).slab_len = slab_len;
+                    (*hdr).cls = cls;
+                    (*hdr).in_partial = 0;
+                    partial_push(cls, hdr);
+                }
+                slab = hdr;
+            }
+            let node = unsafe { (*slab).free_head };
             unsafe {
-                FREE_LISTS[cls] = next_head;
+                (*slab).free_head = (*node).next;
+                (*slab).used += 1;
+                if (*slab).free_head.is_null() {
+                    partial_remove(cls, slab);
+                }
             }
             unlock_alloc();
-            return slab;
+            return node as *mut u8;
         }
 
         let align = layout.align().max(4096);
         if align <= 4096 {
-            let total = round_up_page(layout.size());
+            let Some(total) = round_up_page(layout.size()) else {
+                return null_mut();
+            };
             return unsafe { raw_mmap(total) };
         }
         // Store base pointer & mapped size immediately before aligned pointer for >4K alignments.
-        let total = round_up_page(layout.size() + align + 16);
+        let Some(need) = layout
+            .size()
+            .checked_add(align)
+            .and_then(|v| v.checked_add(16))
+        else {
+            return null_mut();
+        };
+        let Some(total) = round_up_page(need) else {
+            return null_mut();
+        };
         let base = unsafe { raw_mmap(total) };
         if base.is_null() {
             return null_mut();
@@ -161,18 +274,38 @@ unsafe impl GlobalAlloc for MmapAllocator {
             return;
         }
         if let Some(cls) = class_index(layout.size(), layout.align()) {
+            let slab = unsafe { *(ptr.sub(SLOT_PREFIX_SIZE) as *const *mut SlabHeader) };
+            let mut unmap_ptr: *mut u8 = null_mut();
+            let mut unmap_len: usize = 0;
             lock_alloc();
-            let node = ptr as *mut FreeNode;
             unsafe {
-                (*node).next = FREE_LISTS[cls];
-                FREE_LISTS[cls] = node;
+                let was_full = (*slab).free_head.is_null();
+                let node = ptr as *mut FreeNode;
+                (*node).next = (*slab).free_head;
+                (*slab).free_head = node;
+                (*slab).used -= 1;
+                if (*slab).used == 0 {
+                    partial_remove(cls, slab);
+                    if EMPTY_SLABS[cls].is_null() {
+                        EMPTY_SLABS[cls] = slab;
+                    } else {
+                        unmap_ptr = slab as *mut u8;
+                        unmap_len = (*slab).slab_len;
+                    }
+                } else if was_full {
+                    partial_push(cls, slab);
+                }
             }
             unlock_alloc();
+            if !unmap_ptr.is_null() {
+                unsafe { raw_munmap(unmap_ptr, unmap_len) };
+            }
             return;
         }
         if layout.align() <= 4096 {
-            let total = round_up_page(layout.size());
-            unsafe { raw_munmap(ptr, total) };
+            if let Some(total) = round_up_page(layout.size()) {
+                unsafe { raw_munmap(ptr, total) };
+            }
         } else {
             let hdr = ((ptr as usize) - 16) as *const usize;
             let base = unsafe { *hdr as *mut u8 };
@@ -189,6 +322,113 @@ static GLOBAL_ALLOC: MmapAllocator = MmapAllocator;
 /// `envp` must point to a valid NUL-terminated array of NUL-terminated C strings.
 pub unsafe fn init_boot_envp(envp: *const *const u8) {
     BOOT_ENVP.store(envp as *mut *const u8, Ordering::Release);
+}
+
+pub fn init_boot_auxv(at_secure: bool, page_size: usize) {
+    BOOT_AT_SECURE.store(at_secure, Ordering::Release);
+    if page_size >= 4096 && page_size.is_power_of_two() {
+        BOOT_PAGE_SIZE.store(page_size, Ordering::Release);
+    }
+}
+
+pub fn boot_at_secure() -> bool {
+    BOOT_AT_SECURE.load(Ordering::Acquire)
+}
+
+pub fn boot_page_size() -> usize {
+    BOOT_PAGE_SIZE.load(Ordering::Acquire)
+}
+
+/// Ensure standard file descriptors 0, 1, and 2 are open before running any applet
+/// (mitigating fd-confusion attacks when invoked with closed stdio).
+///
+/// # Safety
+/// Must be called early in process startup before opening user files.
+pub unsafe fn sanitize_stdio_fds() {
+    for target_fd in 0usize..=2 {
+        let rc: isize;
+        unsafe {
+            asm!(
+                "syscall",
+                in("rax") SYS_FCNTL,
+                in("rdi") target_fd,
+                in("rsi") F_GETFD,
+                in("rdx") 0usize,
+                lateout("rax") rc,
+                out("rcx") _,
+                out("r11") _,
+                options(nostack),
+            );
+        }
+        if rc >= 0 || rc != -9 {
+            continue;
+        }
+        let mode = if target_fd == 0 { O_RDONLY } else { O_WRONLY };
+        let mut opened: isize;
+        unsafe {
+            asm!(
+                "syscall",
+                in("rax") SYS_OPENAT,
+                in("rdi") AT_FDCWD_USIZE,
+                in("rsi") b"/dev/null\0".as_ptr() as usize,
+                in("rdx") O_RDWR,
+                in("r10") 0usize,
+                lateout("rax") opened,
+                out("rcx") _,
+                out("r11") _,
+                options(nostack),
+            );
+        }
+        if opened < 0 {
+            unsafe {
+                asm!(
+                    "syscall",
+                    in("rax") SYS_OPENAT,
+                    in("rdi") AT_FDCWD_USIZE,
+                    in("rsi") b"/dev/null\0".as_ptr() as usize,
+                    in("rdx") mode,
+                    in("r10") 0usize,
+                    lateout("rax") opened,
+                    out("rcx") _,
+                    out("r11") _,
+                    options(nostack),
+                );
+            }
+        }
+        if opened < 0 {
+            exit_group(127);
+        }
+        if (opened as usize) != target_fd {
+            let dup_rc: isize;
+            unsafe {
+                asm!(
+                    "syscall",
+                    in("rax") SYS_DUP2,
+                    in("rdi") opened as usize,
+                    in("rsi") target_fd,
+                    lateout("rax") dup_rc,
+                    out("rcx") _,
+                    out("r11") _,
+                    options(nostack),
+                );
+            }
+            let _close_rc: isize;
+            unsafe {
+                asm!(
+                    "syscall",
+                    in("rax") SYS_CLOSE,
+                    in("rdi") opened as usize,
+                    lateout("rax") _close_rc,
+                    out("rcx") _,
+                    out("r11") _,
+                    options(nostack),
+                );
+            }
+            if dup_rc < 0 {
+                exit_group(127);
+            }
+        }
+    }
 }
 
 pub fn boot_envp_addr() -> u64 {

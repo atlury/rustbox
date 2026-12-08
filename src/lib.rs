@@ -764,10 +764,11 @@ pub fn run_from_raw_args(raw_args: &[Vec<u8>], sys: &mut dyn rustbox_sys::Sys) -
             match rustbox_applets::dispatch(applet, program_name, &tail, sys) {
                 Some(code) => rustbox_sys::promote_exit_on_stderr_error(applet, code, sys),
                 None => {
-                    let explicit_prog = raw_args.get(1).is_some_and(|a| {
-                        a.starts_with(b"--coreutils-prog=")
-                            || a.starts_with(b"--coreutils-prog-shebang=")
-                    });
+                    let explicit_prog = (invoked == b"coreutils" || invoked == b"rustbox")
+                        && raw_args.get(1).is_some_and(|a| {
+                            a.starts_with(b"--coreutils-prog=")
+                                || a.starts_with(b"--coreutils-prog-shebang=")
+                        });
                     if invoked == b"rustbox" && !explicit_prog {
                         let _ = sys.write_stderr(b"rustbox: unknown applet '");
                         let _ = sys.write_stderr(applet);
@@ -819,27 +820,29 @@ pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
     let Some(argv0) = raw_args.first() else {
         return Invocation::Usage;
     };
-    if let Some(prog) = raw_args
-        .get(1)
-        .and_then(|first| first.strip_prefix(b"--coreutils-prog="))
-    {
-        return Invocation::Run {
-            applet: invocation_name_bytes(prog),
-            program_name: prog,
-            args_start: 2,
-        };
-    }
-    if let Some(prog) = raw_args
-        .get(1)
-        .and_then(|first| first.strip_prefix(b"--coreutils-prog-shebang="))
-    {
-        return Invocation::Run {
-            applet: invocation_name_bytes(prog),
-            program_name: prog,
-            args_start: 2,
-        };
-    }
     let invoked = invocation_name_bytes(argv0);
+    if invoked == b"coreutils" || invoked == b"rustbox" {
+        if let Some(prog) = raw_args
+            .get(1)
+            .and_then(|first| first.strip_prefix(b"--coreutils-prog="))
+        {
+            return Invocation::Run {
+                applet: invocation_name_bytes(prog),
+                program_name: prog,
+                args_start: 2,
+            };
+        }
+        if let Some(prog) = raw_args
+            .get(1)
+            .and_then(|first| first.strip_prefix(b"--coreutils-prog-shebang="))
+        {
+            return Invocation::Run {
+                applet: invocation_name_bytes(prog),
+                program_name: prog,
+                args_start: 2,
+            };
+        }
+    }
     if invoked == b"rustbox" {
         let Some(first) = raw_args.get(1) else {
             return Invocation::Usage;
@@ -1005,6 +1008,50 @@ mod tests {
             Invocation::Run {
                 applet: b"util-linux-kill",
                 program_name: b"kill",
+                args_start: 2,
+            }
+        );
+
+        // C50: symlinked applets must NEVER allow --coreutils-prog= to hijack dispatch.
+        let a5 = vec![
+            b"/usr/bin/cat".to_vec(),
+            b"--coreutils-prog=sh".to_vec(),
+            b"-c".to_vec(),
+            b"id".to_vec(),
+        ];
+        assert_eq!(
+            parse_invocation(&a5),
+            Invocation::Run {
+                applet: b"cat",
+                program_name: b"/usr/bin/cat",
+                args_start: 1,
+            }
+        );
+
+        let a6 = vec![
+            b"/usr/bin/echo".to_vec(),
+            b"--coreutils-prog-shebang=sh".to_vec(),
+        ];
+        assert_eq!(
+            parse_invocation(&a6),
+            Invocation::Run {
+                applet: b"echo",
+                program_name: b"/usr/bin/echo",
+                args_start: 1,
+            }
+        );
+
+        // Coreutils/rustbox multicall binaries still honor --coreutils-prog=.
+        let a7 = vec![
+            b"/usr/bin/coreutils".to_vec(),
+            b"--coreutils-prog=basename".to_vec(),
+            b"/a/b".to_vec(),
+        ];
+        assert_eq!(
+            parse_invocation(&a7),
+            Invocation::Run {
+                applet: b"basename",
+                program_name: b"basename",
                 args_start: 2,
             }
         );

@@ -372,6 +372,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let line = format!("removing `{}`\n", String::from_utf8_lossy(name));
                     let _ = emit_out(sys, prog, line.as_bytes());
                 }
+                let stripped = name.strip_prefix(b"/").unwrap_or(name);
+                if stripped.is_empty()
+                    || stripped == b"."
+                    || stripped == b".."
+                    || stripped.contains(&b'/')
+                    || stripped.contains(&0)
+                {
+                    let mut m = b"cannot remove ".to_vec();
+                    m.extend_from_slice(name);
+                    emit_stderr(sys, &format_ul_warn(prog, &m, 22));
+                    rc = 1;
+                    continue;
+                }
                 if let Err(e) = sys.posix_ipc_unlink(kind, name) {
                     let mut m = b"cannot remove ".to_vec();
                     m.extend_from_slice(name);

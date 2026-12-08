@@ -53,7 +53,26 @@ pub fn validate_crypt_password_hash(hash: &[u8]) -> bool {
     let Some(mut salt_or_rounds) = parts.next() else {
         return false;
     };
-    if salt_or_rounds.starts_with(b"rounds=") && matches!(id, b'5' | b'6') {
+    if let Some(rounds_val) = salt_or_rounds
+        .strip_prefix(b"rounds=")
+        .filter(|_| matches!(id, b'5' | b'6'))
+    {
+        if rounds_val.is_empty()
+            || rounds_val.len() > 9
+            || !rounds_val.iter().all(|b| b.is_ascii_digit())
+            || (rounds_val.len() > 1 && rounds_val[0] == b'0')
+        {
+            return false;
+        }
+        let Ok(rounds_str) = core::str::from_utf8(rounds_val) else {
+            return false;
+        };
+        let Ok(rounds_num) = rounds_str.parse::<u32>() else {
+            return false;
+        };
+        if !(1000..=999_999_999).contains(&rounds_num) {
+            return false;
+        }
         let Some(next) = parts.next() else {
             return false;
         };
@@ -76,4 +95,28 @@ pub fn validate_crypt_password_hash(hash: &[u8]) -> bool {
         return false;
     }
     crypt_hash_body_valid_len(id, digest.len() as u16)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::format;
+
+    #[test]
+    fn validate_crypt_hash_rejects_rounds_injection() {
+        let valid_sha512 = format!("$6$rounds=5000$saltsalt${}", "a".repeat(86));
+        assert!(validate_crypt_password_hash(valid_sha512.as_bytes()));
+
+        let bad_colon = format!("$6$rounds=5000:0:99999$saltsalt${}", "a".repeat(86));
+        assert!(!validate_crypt_password_hash(bad_colon.as_bytes()));
+
+        let bad_nl = format!("$6$rounds=5000\nroot::0:0$saltsalt${}", "a".repeat(86));
+        assert!(!validate_crypt_password_hash(bad_nl.as_bytes()));
+
+        let bad_low = format!("$6$rounds=10$saltsalt${}", "a".repeat(86));
+        assert!(!validate_crypt_password_hash(bad_low.as_bytes()));
+
+        let bad_empty = format!("$6$rounds=$saltsalt${}", "a".repeat(86));
+        assert!(!validate_crypt_password_hash(bad_empty.as_bytes()));
+    }
 }

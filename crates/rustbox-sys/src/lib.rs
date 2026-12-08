@@ -1217,6 +1217,99 @@ pub trait Sys {
         let _ = status;
         Err(38)
     }
+
+    fn is_at_secure(&self) -> bool {
+        self.getuid() != self.geteuid() || self.getgid() != self.getegid()
+    }
+
+    fn fchown_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        uid: Option<u32>,
+        gid: Option<u32>,
+        follow: bool,
+    ) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.chown_path(name, uid, gid, follow);
+        }
+        Err(38)
+    }
+
+    fn rename_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+    ) -> Result<(), i32> {
+        if olddirfd == AT_FDCWD && newdirfd == AT_FDCWD {
+            return self.rename_noreplace(oldname, newname, false);
+        }
+        Err(38)
+    }
+
+    fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.mkfifo(name, mode);
+        }
+        Err(38)
+    }
+
+    fn mknod_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        kind_and_mode: u32,
+        dev: u64,
+    ) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.mknod(name, kind_and_mode, dev);
+        }
+        Err(38)
+    }
+
+    fn utimensat_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        times: Option<[(i64, i64); 2]>,
+        no_deref: bool,
+    ) -> Result<(), i32> {
+        if dirfd == AT_FDCWD {
+            return self.utimensat_path(None, Some(name), times, no_deref);
+        }
+        Err(38)
+    }
+
+    fn unix_peer_uid(&self, fd: i32) -> Result<u32, i32> {
+        let _ = fd;
+        Err(38)
+    }
+
+    fn open_tty_at(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        write: bool,
+        nonblock: bool,
+    ) -> Result<i32, i32> {
+        let _ = nonblock;
+        self.open_at_nofollow(dirfd, name, write)
+    }
+
+    fn setsid(&mut self) -> Result<i32, i32> {
+        Err(38)
+    }
+
+    fn vhangup(&mut self) -> Result<(), i32> {
+        Err(38)
+    }
+
+    fn tiocsctty(&mut self, fd: i32, steal: bool) -> Result<(), i32> {
+        let _ = (fd, steal);
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;

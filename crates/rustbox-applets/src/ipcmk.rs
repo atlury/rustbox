@@ -280,16 +280,39 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if ask_pshm {
         let nm = name.as_deref().unwrap_or_default();
         let stripped = nm.strip_prefix(b"/").unwrap_or(nm);
-        if stripped.is_empty() || stripped.contains(&b'/') {
+        if stripped.is_empty()
+            || stripped == b"."
+            || stripped == b".."
+            || stripped.contains(&b'/')
+            || stripped.contains(&0)
+        {
             emit_stderr(
                 sys,
                 &format_ul_warn(program_name, b"create POSIX shared memory failed", 22),
             );
             return 1;
         }
-        let mut shm_path = b"/dev/shm/".to_vec();
-        shm_path.extend_from_slice(stripped);
-        let fd = match sys.open_create_mode(&shm_path, permission as u32, false, false) {
+        let shm_dfd = sys.open_dir_at(rustbox_sys::AT_FDCWD, b"/dev/shm", true);
+        let fd_res = match shm_dfd {
+            Ok(dfd) => {
+                let r = sys.open_create_at_nofollow(dfd, stripped, permission as u32, false, true);
+                let _ = sys.close_fd(dfd);
+                r
+            }
+            Err(38) => {
+                let mut shm_path = b"/dev/shm/".to_vec();
+                shm_path.extend_from_slice(stripped);
+                sys.open_create_at_nofollow(
+                    rustbox_sys::AT_FDCWD,
+                    &shm_path,
+                    permission as u32,
+                    false,
+                    true,
+                )
+            }
+            Err(e) => Err(e),
+        };
+        let fd = match fd_res {
             Ok(fd) => fd,
             Err(errno) => {
                 emit_stderr(
@@ -301,13 +324,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         if let Err(errno) = sys.ftruncate_fd(fd, size as i64) {
             let _ = sys.close_fd(fd);
+            let _ = sys.posix_ipc_unlink(0, nm);
             emit_stderr(
                 sys,
                 &format_ul_warn(program_name, b"create POSIX shared memory failed", errno),
             );
             return 1;
         }
-        let _ = sys.close_fd(fd);
+        if let Err(errno) = sys.close_fd(fd) {
+            emit_stderr(
+                sys,
+                &format_ul_warn(program_name, b"create POSIX shared memory failed", errno),
+            );
+            return 1;
+        }
         let mut line = b"POSIX shared memory name: ".to_vec();
         line.extend_from_slice(nm);
         line.push(b'\n');
@@ -374,16 +404,41 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if ask_psem {
         let nm = name.as_deref().unwrap_or_default();
         let stripped = nm.strip_prefix(b"/").unwrap_or(nm);
-        if stripped.is_empty() || stripped.contains(&b'/') {
+        if stripped.is_empty()
+            || stripped == b"."
+            || stripped == b".."
+            || stripped.contains(&b'/')
+            || stripped.contains(&0)
+        {
             emit_stderr(
                 sys,
                 &format_ul_warn(program_name, b"create POSIX semaphore failed", 22),
             );
             return 1;
         }
-        let mut sem_path = b"/dev/shm/sem.".to_vec();
-        sem_path.extend_from_slice(stripped);
-        let fd = match sys.open_create_mode(&sem_path, permission as u32, false, false) {
+        let mut leaf = b"sem.".to_vec();
+        leaf.extend_from_slice(stripped);
+        let shm_dfd = sys.open_dir_at(rustbox_sys::AT_FDCWD, b"/dev/shm", true);
+        let fd_res = match shm_dfd {
+            Ok(dfd) => {
+                let r = sys.open_create_at_nofollow(dfd, &leaf, permission as u32, false, true);
+                let _ = sys.close_fd(dfd);
+                r
+            }
+            Err(38) => {
+                let mut sem_path = b"/dev/shm/sem.".to_vec();
+                sem_path.extend_from_slice(stripped);
+                sys.open_create_at_nofollow(
+                    rustbox_sys::AT_FDCWD,
+                    &sem_path,
+                    permission as u32,
+                    false,
+                    true,
+                )
+            }
+            Err(e) => Err(e),
+        };
+        let fd = match fd_res {
             Ok(fd) => fd,
             Err(errno) => {
                 emit_stderr(
@@ -394,8 +449,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
         let init_sem = [0u8; 32];
-        let _ = sys.write_fd(fd, &init_sem);
-        let _ = sys.close_fd(fd);
+        if let Err(errno) = sys.write_fd(fd, &init_sem) {
+            let _ = sys.close_fd(fd);
+            let _ = sys.posix_ipc_unlink(1, nm);
+            emit_stderr(
+                sys,
+                &format_ul_warn(program_name, b"create POSIX semaphore failed", errno),
+            );
+            return 1;
+        }
+        if let Err(errno) = sys.close_fd(fd) {
+            emit_stderr(
+                sys,
+                &format_ul_warn(program_name, b"create POSIX semaphore failed", errno),
+            );
+            return 1;
+        }
         let mut line = b"POSIX semaphore name: ".to_vec();
         line.extend_from_slice(nm);
         line.push(b'\n');

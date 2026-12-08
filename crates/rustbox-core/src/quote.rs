@@ -220,13 +220,11 @@ pub fn quote_with_options(
                             pending_shell_escape_end = true;
                         }
                         out.push(b'\\');
-                        if !is_shell_always
-                            && i + 1 < arg.len()
-                            && arg[i + 1].is_ascii_digit()
-                        {
+                        if i + 1 < arg.len() && arg[i + 1].is_ascii_digit() {
                             out.extend_from_slice(b"00");
                         }
                         c = b'0';
+                        handled_multi = true;
                     }
                 }
                 b'?' => {
@@ -555,6 +553,23 @@ mod tests {
         assert_eq!(
             quote_shell_escape(b"\x01'\x01", LocaleKind::Posix),
             b"''$'\\001'\\'''$'\\001'"
+        );
+        // F887: NUL bytes must not break out of shell-escape quotes.
+        assert_eq!(
+            quote_shell_escape_always(b"a\0;id", LocaleKind::Posix),
+            b"'a'$'\\0'';id'"
+        );
+        assert_eq!(
+            quote_shell_escape(b"a\0;id", LocaleKind::Posix),
+            b"'a'$'\\0'';id'"
+        );
+        assert_eq!(
+            quote_shell_escape_always(b"a\01", LocaleKind::Posix),
+            b"'a'$'\\000''1'"
+        );
+        assert_eq!(
+            quote_shell_escape_always(b"a\0", LocaleKind::Posix),
+            b"'a'$'\\0'"
         );
     }
 }
