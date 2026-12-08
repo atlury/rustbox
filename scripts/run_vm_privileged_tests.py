@@ -488,7 +488,7 @@ else
     emit "dev_tools_file_readelf_command_pagers" "FAIL" "dev tools check failed"
 fi
 
-# 15b. Live Linux 6.12 kernel Seccomp-BPF + Landlock (RUSTBOX_SANDBOX=strict), recursion cap, & env sanitization
+# 15b. Live Linux 6.12 kernel Seccomp-BPF + Landlock (RUSTBOX_SANDBOX=strict), N77 ioctl/openat filters, N80 install -s, recursion cap, & env sanitization
 SB_ERR=""
 RUSTBOX_SANDBOX=strict /bin/rustbox true 2>/tmp/sb.err || SB_ERR="true:$?($(cat /tmp/sb.err))"
 if [ -z "$SB_ERR" ]; then
@@ -498,7 +498,16 @@ if [ -z "$SB_ERR" ]; then
     RUSTBOX_SANDBOX=strict /bin/rustbox cat /proc/version >/dev/null 2>/tmp/sb.err || SB_ERR="cat:$?($(cat /tmp/sb.err))"
 fi
 if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox ls /bin >/dev/null 2>/tmp/sb.err || SB_ERR="ls:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox stat /bin/rustbox >/dev/null 2>/tmp/sb.err || SB_ERR="stat:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
     RUSTBOX_SANDBOX=strict /bin/rustbox grep -q Linux /proc/version 2>/tmp/sb.err || SB_ERR="grep:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    printf "a\nb\n" | RUSTBOX_SANDBOX=strict /bin/rustbox tac >/dev/null 2>/tmp/sb.err || SB_ERR="tac:$?($(cat /tmp/sb.err))"
 fi
 if [ -z "$SB_ERR" ]; then
     printf "strict-gz\n" | RUSTBOX_SANDBOX=strict /bin/rustbox gzip -c | RUSTBOX_SANDBOX=strict /bin/rustbox gunzip -c | grep -q "strict-gz" 2>/tmp/sb.err || SB_ERR="gzip:$?"
@@ -506,11 +515,22 @@ fi
 if [ -z "$SB_ERR" ]; then
     RUSTBOX_SANDBOX=strict /bin/rustbox blkid /dev/vdc | grep -q "rb_vm_ext4" 2>/tmp/sb.err || SB_ERR="blkid:$?"
 fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox lsblk /dev/vda >/dev/null 2>/tmp/sb.err || SB_ERR="lsblk:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox findmnt -T /proc >/dev/null 2>/tmp/sb.err || SB_ERR="findmnt:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    cp /bin/rustbox /tmp/vm_inst_src && chmod 755 /tmp/vm_inst_src
+    RUSTBOX_SANDBOX=strict /bin/rustbox install -s -m 755 /tmp/vm_inst_src /tmp/vm_inst_dst 2>/tmp/sb.err || SB_ERR="install-s:$?($(cat /tmp/sb.err))"
+    rm -f /tmp/vm_inst_src /tmp/vm_inst_dst
+fi
 RUSTBOX_EXEC_DEPTH=64 /bin/rustbox true 2>/dev/null
 DEPTH_RC=$?
 LD_OUT=$(LD_PRELOAD=/tmp/pwn.so /bin/rustbox awk 'BEGIN{print ENVIRON["LD_PRELOAD"]}')
 if [ -z "$SB_ERR" ] && [ "$DEPTH_RC" = "126" ] && [ -z "$LD_OUT" ]; then
-    emit "security_sandbox_strict_seccomp_landlock" "PASS" "Linux 6.12 RUSTBOX_SANDBOX=strict (Landlock+Seccomp across PureFilter/FSReader/Archive/Block), depth=64->126, LD_PRELOAD stripped"
+    emit "security_sandbox_strict_seccomp_landlock" "PASS" "Linux 6.12 RUSTBOX_SANDBOX=strict (Landlock ABI-5 + Seccomp openat/ioctl filters + install -s across all effect classes), depth=64->126, LD_PRELOAD stripped"
 else
     emit "security_sandbox_strict_seccomp_landlock" "FAIL" "sb_err='$SB_ERR' depth_rc=$DEPTH_RC ld_out='$LD_OUT'"
 fi
@@ -673,8 +693,11 @@ def main() -> int:
     passed = sum(1 for c in cases if c["status"] == "PASS")
     failed = sum(1 for c in cases if c["status"] != "PASS")
 
+    import hashlib
+    elf_sha256 = hashlib.sha256(ELF_PATH.read_bytes()).hexdigest()
     receipt = {
         "schema": 1,
+        "elf_sha256": elf_sha256,
         "hypervisor": "qemu-system-x86_64",
         "kernel_version": kver,
         "initramfs_userland": f"pure rustbox static ELF (PID 1 /init, /bin/sh, {len(applets)} applet symlinks; + tiny /usr/libexec/vm-insmod hardware bringup helper)",

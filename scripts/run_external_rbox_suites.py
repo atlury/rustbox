@@ -517,11 +517,15 @@ def run_rboxc_behavior_suites() -> dict:
 
 
 def main() -> int:
+    import hashlib
+    elf_path = ROOT / "work" / "tmp" / "candidate-elf" / "rustbox"
+    elf_sha256 = hashlib.sha256(elf_path.read_bytes()).hexdigest() if elf_path.is_file() else ""
     rbox_res = run_rbox_host_suites()
     rboxv_res = run_rboxv_sandbox_suites()
     rboxc_res = run_rboxc_behavior_suites()
     rbox_gnu_res = run_imported_gnu_complex_suites()
     report = {
+        "elf_sha256": elf_sha256,
         "rbox": rbox_res,
         "rboxv": rboxv_res,
         "rboxc": rboxc_res,

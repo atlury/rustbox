@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -254,6 +255,36 @@ with tempfile.TemporaryDirectory(prefix="rb-audit-sec-") as td:
         p_iso.returncode == 0 and p_iso.stdout.endswith(b":clean") and not p_iso.stdout.startswith(b"0077:"),
         f"rc={p_iso.returncode} out={p_iso.stdout!r}")
 
+    # 14. Delta N80: install -s strips an ELF copy cleanly under both auto and strict sandbox modes
+    inst_src = os.path.join(td, "inst_src.bin")
+    inst_dst_auto = os.path.join(td, "inst_dst_auto.bin")
+    inst_dst_strict = os.path.join(td, "inst_dst_strict.bin")
+    with open(ELF, "rb") as sf, open(inst_src, "wb") as df:
+        df.write(sf.read())
+    os.chmod(inst_src, 0o755)
+    p_inst_auto = run_rb("install", ["-s", "-m", "755", inst_src, inst_dst_auto], env={"RUSTBOX_SANDBOX": "auto"})
+    p_inst_strict = run_rb("install", ["-s", "-m", "755", inst_src, inst_dst_strict], env={"RUSTBOX_SANDBOX": "strict"})
+    rec("S03", "live install -s succeeds under both auto and strict sandbox modes (N80)",
+        p_inst_auto.returncode == 0 and os.path.isfile(inst_dst_auto)
+        and p_inst_strict.returncode == 0 and os.path.isfile(inst_dst_strict),
+        f"auto=({p_inst_auto.returncode},{p_inst_auto.stderr[:80]!r}) strict=({p_inst_strict.returncode},{p_inst_strict.stderr[:80]!r})")
+
+    # 15. Delta N78: live ELF enforces manifest ResourceBudget ceilings (tar entry limit + gzip expansion bomb)
+    rb_src = os.path.join(td, "rb_lim_src")
+    os.makedirs(rb_src, exist_ok=True)
+    for i in range(4):
+        with open(os.path.join(rb_src, f"f{i}.txt"), "wb") as f:
+            f.write(b"payload\n")
+    lim_tar = os.path.join(td, "lim.tar")
+    p_ltc = run_rb("tar", ["-cf", lim_tar, "-C", rb_src, "f0.txt", "f1.txt", "f2.txt", "f3.txt"])
+    p_ltt = run_rb("tar", ["-tf", lim_tar], env={"RUSTBOX_MAX_ENTRIES": "2"})
+    p_bomb_c = run_rb("gzip", ["-c"], stdin_bytes=b"\x00" * (2 * 1024 * 1024))
+    p_bomb_d = run_rb("gzip", ["-d", "-c"], stdin_bytes=p_bomb_c.stdout, env={"RUSTBOX_MAX_EXPANSION_RATIO": "20"})
+    rec("S04", "live ELF enforces ResourceBudget ceilings on tar entries and gzip expansion bombs (N78)",
+        p_ltc.returncode == 0 and p_ltt.returncode != 0 and b"maximum entry count limit" in p_ltt.stderr
+        and p_bomb_c.returncode == 0 and p_bomb_d.returncode != 0 and b"expansion ratio exceeds safety limit" in p_bomb_d.stderr,
+        f"tar_rc={p_ltt.returncode} tar_err={p_ltt.stderr[:80]!r} gz_rc={p_bomb_d.returncode} gz_err={p_bomb_d.stderr[:80]!r}")
+
 print(json.dumps(results))
 '''
 
@@ -284,7 +315,10 @@ def main() -> int:
     rows = json.loads(proc.stdout.strip().splitlines()[-1])
     passed = sum(1 for r in rows if r["pass"])
     failed = [r for r in rows if not r["pass"]]
+    elf_path = ROOT / "work" / "tmp" / "candidate-elf" / "rustbox"
+    elf_sha256 = hashlib.sha256(elf_path.read_bytes()).hexdigest() if elf_path.is_file() else ""
     report = {
+        "elf_sha256": elf_sha256,
         "total": len(rows),
         "passed": passed,
         "failed": len(failed),

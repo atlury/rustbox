@@ -138,7 +138,8 @@ def main() -> int:
     ]
 
     all_pass = all(r["pass"] for r in rows)
-    report = {"schema": 1, "all_pass": all_pass, "profiles": rows}
+    git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    report = {"schema": 1, "git_commit": git_commit, "all_pass": all_pass, "profiles": rows}
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for r in rows:

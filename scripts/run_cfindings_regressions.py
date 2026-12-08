@@ -516,7 +516,11 @@ def main() -> int:
     rows.sort(key=lambda r: int(r["id"][1:]))
     passed = sum(1 for r in rows if r["pass"])
     failed = [r for r in rows if not r["pass"]]
+    elf_path = ROOT / "work" / "tmp" / "candidate-elf" / "rustbox"
+    import hashlib
+    elf_sha256 = hashlib.sha256(elf_path.read_bytes()).hexdigest() if elf_path.is_file() else ""
     report = {
+        "elf_sha256": elf_sha256,
         "total": len(rows),
         "passed": passed,
         "failed": len(failed),
