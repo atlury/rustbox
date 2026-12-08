@@ -10297,19 +10297,27 @@ impl Sys for LinuxX86_64Sys {
             let _ = unsafe { syscall1(SYS_CLOSE, dirfd as isize as usize) };
             return Ok(());
         }
-        // Fallback 2: bounded close up to RLIMIT_NOFILE (capped at 4096).
+        // Fallback 2 (N84): when both close_range and /proc/self/fd are unavailable,
+        // query RLIMIT_NOFILE and close every descriptor up to the real soft limit (up to
+        // a 65536 ceiling). If RLIMIT_NOFILE exceeds 65536 or cannot be queried, fail closed
+        // with EMFILE/ENOSYS rather than falsely returning Ok with high fds potentially open.
+        const EMFILE: i32 = 24;
+        const MAX_SAFE_BRUTE_CLOSE: u64 = 65536;
         let mut rlim = [0u64; 2];
-        let max_fd = if cvt(unsafe {
+        if cvt(unsafe {
             syscall2(SYS_GETRLIMIT, RLIMIT_NOFILE, rlim.as_mut_ptr() as usize)
         })
-        .is_ok()
+        .is_err()
         {
-            (rlim[0].min(4096)) as i32
-        } else {
-            1024
-        };
-        for fd in min_fd..max_fd {
+            return Err(38);
+        }
+        let soft = rlim[0];
+        let limit = soft.min(MAX_SAFE_BRUTE_CLOSE) as i32;
+        for fd in min_fd..limit {
             let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+        }
+        if soft > MAX_SAFE_BRUTE_CLOSE {
+            return Err(EMFILE);
         }
         Ok(())
     }

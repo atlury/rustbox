@@ -33,9 +33,11 @@ const PR_CAP_AMBIENT_CLEAR_ALL: u64 = 4;
 const ENOSYS: i32 = 38;
 const SAFE_DEFAULT_PATH: &[u8] = b"/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// Environment variable tracking recursive Rustbox invocations (Section 9 / Phase 3).
+/// Cooperative recursion loop-guard environment variable (Section 9 / N83).
+/// Tracks nested Rustbox invocations to break accidental fork/exec loops;
+/// adversarial fork-bomb isolation is enforced by kernel `RLIMIT_NPROC` / cgroup `pids.max`.
 pub const EXEC_DEPTH_ENV: &[u8] = b"RUSTBOX_EXEC_DEPTH";
-/// Hard upper bound on recursive Rustbox re-entry depth to stop fork/exec loops.
+/// Upper bound on cooperative Rustbox recursion depth.
 pub const MAX_EXEC_DEPTH: u32 = 64;
 
 /// Context describing how the multicall executable was invoked.
@@ -128,8 +130,14 @@ impl CredentialSnapshot {
         })
     }
 
+    /// True when non-root or AT_SECURE execution carries capability bits (e.g. ambient
+    /// or file capabilities even when real/effective/saved UID/GID are equal — N76).
+    pub fn has_unexpected_caps(&self) -> bool {
+        self.has_nonzero_caps() && (self.ruid != 0 || self.euid != 0 || self.at_secure)
+    }
+
     pub fn is_unexpectedly_elevated(&self) -> bool {
-        self.has_elevated_ids() || self.at_secure
+        self.has_elevated_ids() || self.at_secure || self.has_unexpected_caps()
     }
 }
 
@@ -825,8 +833,9 @@ pub fn enforce_and_dispatch(
     let snapshot = CredentialSnapshot::capture(sys);
     let elevated = snapshot.is_unexpectedly_elevated();
     if elevated {
-        let retain_elevation =
-            !ctx.direct_multicall && is_elevated_allowed_applet(applet.policy.canonical.as_bytes());
+        let retain_elevation = !ctx.direct_multicall
+            && applet.policy.privilege != PrivilegeClass::UnprivilegedOnly
+            && is_elevated_allowed_applet(applet.policy.canonical.as_bytes());
         if !retain_elevation {
             if let Err(rc) = drop_elevated_privileges_permanently(ctx.invoked, &snapshot, sys) {
                 return Some(rc);
@@ -1252,6 +1261,64 @@ mod tests {
         sys_strict_ll.landlock_err = Some((b"landlock unsupported", 95));
         assert_eq!(
             enforce_and_dispatch(&ctx_cat, b"cat", b"cat", &[], &mut sys_strict_ll),
+            Some(126)
+        );
+    }
+
+    #[test]
+    fn capability_only_nonroot_elevation_is_dropped_and_sanitized_n76() {
+        // Non-root process with equal ruid/euid/suid and AT_SECURE=false, but ambient/inherited
+        // CAP_SYS_ADMIN (bit 21) present (N76): MUST drop all caps, sanitize env, close extra fds!
+        let mut sys = MockSys::default();
+        sys.uid = 1000;
+        sys.euid = 1000;
+        sys.suid = Some(1000);
+        sys.gid = 1000;
+        sys.egid = 1000;
+        sys.sgid = Some(1000);
+        sys.at_secure = Some(false);
+        sys.caps = [(1 << 21, 1 << 21, 1 << 21), (0, 0, 0)];
+        sys.env = vec![
+            (b"LD_PRELOAD".to_vec(), b"/tmp/inject.so".to_vec()),
+            (b"IFS".to_vec(), b"/".to_vec()),
+            (b"PATH".to_vec(), b".:/usr/bin".to_vec()),
+        ];
+        sys.open_fds.insert(
+            9,
+            MockFdState {
+                path: b"/tmp/leaked_cap_fd".to_vec(),
+                readable: true,
+                ..MockFdState::default()
+            },
+        );
+
+        // Even `sh` (which has EnvClass::Inherit + close_extra_fds=false) MUST drop caps,
+        // sanitize env, and close fds when launched with unexpected capabilities!
+        let ctx_sh = DispatchContext::from_invoked(b"sh");
+        assert_eq!(
+            enforce_and_dispatch(&ctx_sh, b"sh", b"sh", &[b"-c", b"true"], &mut sys),
+            Some(0)
+        );
+        assert!(sys.ambient_caps_cleared);
+        assert_eq!(sys.caps, [(0, 0, 0), (0, 0, 0)]);
+        assert!(sys.no_new_privs);
+        assert_eq!(sys.closed_fds_from, Some(3));
+        assert!(!sys.open_fds.contains_key(&9));
+        assert_eq!(sys.env_var(b"LD_PRELOAD"), None);
+        assert_eq!(sys.env_var(b"IFS"), None);
+        assert_eq!(sys.env_var(b"PATH"), Some(b"/usr/bin".to_vec()));
+
+        // Silent no-op capset on capability-only elevation MUST fail closed with exit 126!
+        let mut sys_bad = MockSys::default();
+        sys_bad.uid = 1000;
+        sys_bad.euid = 1000;
+        sys_bad.suid = Some(1000);
+        sys_bad.at_secure = Some(false);
+        sys_bad.caps = [(1 << 21, 1 << 21, 0), (0, 0, 0)];
+        sys_bad.capset_silent_noop = true;
+        let ctx_t = DispatchContext::from_invoked(b"true");
+        assert_eq!(
+            enforce_and_dispatch(&ctx_t, b"true", b"true", &[], &mut sys_bad),
             Some(126)
         );
     }

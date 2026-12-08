@@ -968,6 +968,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &am);
         }
     }
+    // Cooperative recursion loop-guard monotonic floor (N83): when already executing inside
+    // a nested Rustbox depth chain (`RUSTBOX_EXEC_DEPTH` present in parent env), preserve the
+    // incremented floor across `env -u`/`env -i` before execing a child command.
+    if let Some(parent_depth) = sys.env_var(crate::security_gate::EXEC_DEPTH_ENV) {
+        let min_next = crate::security_gate::next_exec_depth_bytes(Some(&parent_depth));
+        let mut entry = Vec::with_capacity(crate::security_gate::EXEC_DEPTH_ENV.len() + 1 + min_next.len());
+        entry.extend_from_slice(crate::security_gate::EXEC_DEPTH_ENV);
+        entry.push(b'=');
+        entry.extend_from_slice(&min_next);
+        set_raw_assignment(&mut env_entries, &entry, crate::security_gate::EXEC_DEPTH_ENV.len());
+    }
     let env_refs: Vec<&[u8]> = env_entries.iter().map(Vec::as_slice).collect();
     let _ = sys.take_stderr_error();
     let errno = sys.execvp_raw_env(cmd, &exec_argv, &env_refs);

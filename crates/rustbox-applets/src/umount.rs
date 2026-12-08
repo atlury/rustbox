@@ -234,10 +234,16 @@ fn try_umount_one(
     }
 }
 
+fn has_nonzero_caps(sys: &dyn Sys) -> bool {
+    sys.capget_v3(0).is_ok_and(|c| {
+        (c[0].0 | c[0].1 | c[0].2 | c[1].0 | c[1].1 | c[1].2) != 0
+    })
+}
+
 fn is_restricted_caller(sys: &dyn Sys) -> bool {
     let ruid = sys.getuid();
     let euid = sys.geteuid();
-    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure())
+    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure() || has_nonzero_caps(sys))
 }
 
 fn drop_restricted_privileges(sys: &mut dyn Sys) {
@@ -255,6 +261,9 @@ fn drop_restricted_privileges(sys: &mut dyn Sys) {
             other => other,
         };
     }
+    let _ = sys.prctl_op(47, 4, 0, 0, 0);
+    let _ = sys.capset_v3([(0, 0, 0), (0, 0, 0)]);
+    let _ = sys.prctl_op(38, 1, 0, 0, 0);
 }
 
 fn utab_user_matches_caller(sys: &dyn Sys, target: &[u8]) -> bool {
