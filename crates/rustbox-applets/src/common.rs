@@ -674,3 +674,201 @@ pub const UPDATE_PARAMETERS_NOTE: &[u8] = concat!(
     "in files being replaced if they're older than the corresponding source file.\n",
 )
 .as_bytes();
+
+#[derive(Clone, Debug, Default)]
+pub struct DeviceUseState {
+    pub mounted: bool,
+    pub mounted_ro: bool,
+    pub mounted_root: bool,
+    pub swap_active: bool,
+    pub partition_in_use: bool,
+    pub mountpoint: Option<Vec<u8>>,
+}
+
+impl DeviceUseState {
+    pub fn is_in_use(&self) -> bool {
+        self.mounted || self.swap_active || self.partition_in_use
+    }
+}
+
+fn is_partition_path_of(src: &[u8], dev: &[u8]) -> bool {
+    let Some(rest) = src.strip_prefix(dev) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    if rest.iter().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    rest.starts_with(b"p") && rest.len() > 1 && rest[1..].iter().all(|b| b.is_ascii_digit())
+}
+
+/// Inspects live `/proc/self/mountinfo` (fallback `/proc/mounts`) and `/proc/swaps`
+/// to determine whether `target` (or any partition of `target`) is currently mounted
+/// or active swap. Matches both path identity and device `rdev` / file `(dev, ino)`.
+pub fn check_device_use(sys: &dyn Sys, target: &[u8]) -> DeviceUseState {
+    let mut state = DeviceUseState::default();
+    let target_stat = sys.stat(target, true).ok();
+    let target_is_blk = target_stat.is_some_and(|s| (s.mode & 0o170000) == 0o060000);
+    let target_rdev = target_stat.map(|s| s.rdev).unwrap_or(0);
+    let target_dev_ino = target_stat.map(|s| (s.dev, s.ino));
+
+    let same_target = |src: &[u8]| -> bool {
+        if src == target {
+            return true;
+        }
+        if let Ok(sst) = sys.stat(src, true) {
+            if target_is_blk && (sst.mode & 0o170000) == 0o060000 && target_rdev != 0 && sst.rdev == target_rdev {
+                return true;
+            }
+            if !target_is_blk && target_dev_ino == Some((sst.dev, sst.ino)) {
+                return true;
+            }
+        }
+        false
+    };
+
+    if let Ok(raw) = sys.read_file(b"/proc/self/mountinfo") {
+        for line in raw.split(|&b| b == b'\n') {
+            let cols: Vec<&[u8]> = line
+                .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+                .filter(|c| !c.is_empty())
+                .collect();
+            if cols.len() < 7 {
+                continue;
+            }
+            let mnt = rustbox_core::util_linux::decode_fstab_octal(cols[4]);
+            let opts = cols[5];
+            let Some(sep) = cols.iter().position(|&c| c == b"-") else {
+                continue;
+            };
+            if sep + 2 >= cols.len() {
+                continue;
+            }
+            let src = rustbox_core::util_linux::decode_fstab_octal(cols[sep + 2]);
+            let ro = opts.split(|&b| b == b',').any(|o| o == b"ro");
+            if same_target(&src) {
+                state.mounted = true;
+                if ro {
+                    state.mounted_ro = true;
+                }
+                if mnt.as_slice() == b"/" {
+                    state.mounted_root = true;
+                }
+                if state.mountpoint.is_none() {
+                    state.mountpoint = Some(mnt);
+                }
+            } else if is_partition_path_of(&src, target) {
+                state.partition_in_use = true;
+            }
+        }
+    } else if let Ok(raw) = sys.read_file(b"/proc/mounts") {
+        for line in raw.split(|&b| b == b'\n') {
+            let cols: Vec<&[u8]> = line
+                .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+                .filter(|c| !c.is_empty())
+                .collect();
+            if cols.len() < 4 {
+                continue;
+            }
+            let src = rustbox_core::util_linux::decode_fstab_octal(cols[0]);
+            let mnt = rustbox_core::util_linux::decode_fstab_octal(cols[1]);
+            let opts = cols[3];
+            let ro = opts.split(|&b| b == b',').any(|o| o == b"ro");
+            if same_target(&src) {
+                state.mounted = true;
+                if ro {
+                    state.mounted_ro = true;
+                }
+                if mnt.as_slice() == b"/" {
+                    state.mounted_root = true;
+                }
+                if state.mountpoint.is_none() {
+                    state.mountpoint = Some(mnt);
+                }
+            } else if is_partition_path_of(&src, target) {
+                state.partition_in_use = true;
+            }
+        }
+    }
+
+    if let Ok(swaps) = sys.read_file(b"/proc/swaps") {
+        for (idx, line) in swaps.split(|&b| b == b'\n').enumerate() {
+            if idx == 0 {
+                continue;
+            }
+            let Some(src_raw) = line
+                .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+                .find(|c| !c.is_empty())
+            else {
+                continue;
+            };
+            let src = rustbox_core::util_linux::decode_fstab_octal(src_raw);
+            if same_target(&src) {
+                state.swap_active = true;
+            } else if is_partition_path_of(&src, target) {
+                state.partition_in_use = true;
+            }
+        }
+    }
+
+    state
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceLockMode {
+    No,
+    Blocking,
+    NonBlock,
+}
+
+pub fn parse_device_lock_mode(arg: Option<&[u8]>) -> Result<DeviceLockMode, ()> {
+    match arg {
+        None | Some(b"yes") | Some(b"1") => Ok(DeviceLockMode::Blocking),
+        Some(b"nonblock") => Ok(DeviceLockMode::NonBlock),
+        Some(b"no") | Some(b"0") => Ok(DeviceLockMode::No),
+        Some(_) => Err(()),
+    }
+}
+
+pub fn apply_device_lock(sys: &mut dyn Sys, fd: i32, mode: DeviceLockMode) -> Result<(), i32> {
+    match mode {
+        DeviceLockMode::No => Ok(()),
+        DeviceLockMode::Blocking | DeviceLockMode::NonBlock => match sys.flock_exclusive(fd) {
+            Ok(()) => Ok(()),
+            Err(38) => Ok(()),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+/// Fills `buf` with cryptographically strong random bytes via `getrandom`,
+/// falling back to reading `/dev/urandom` only if `getrandom` fails, and
+/// returning `Err` instead of leaving predictable zero bytes if both fail (N13).
+pub fn fill_random_checked(sys: &mut dyn Sys, buf: &mut [u8]) -> Result<(), i32> {
+    if buf.is_empty() {
+        return Ok(());
+    }
+    if sys.getrandom(buf).is_ok() {
+        return Ok(());
+    }
+    let fd = sys.open_file_read(b"/dev/urandom")?;
+    let mut got = 0usize;
+    while got < buf.len() {
+        match sys.read_fd(fd, &mut buf[got..]) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                return Err(5);
+            }
+            Ok(n) => got += n,
+            Err(4) => continue,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+    let _ = sys.close_fd(fd);
+    Ok(())
+}

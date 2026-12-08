@@ -194,6 +194,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut offsets: Vec<u64> = Vec::new();
     let mut types_filter: Vec<Vec<u8>> = Vec::new();
     let mut cols: Vec<Vec<u8>> = Vec::new();
+    let mut lock_mode = crate::common::DeviceLockMode::No;
 
     for ev in &parsed.events {
         match ev {
@@ -280,6 +281,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     noheadings = true;
                 } else if v == b'q' as i32 {
                     quiet = true;
+                } else if v == OPT_LOCK {
+                    match crate::common::parse_device_lock_mode(arg.as_deref()) {
+                        Ok(m) => lock_mode = m,
+                        Err(()) => {
+                            emit_stderr(
+                                sys,
+                                &format_ul_warnx(program_name, b"unsupported lock mode"),
+                            );
+                            return 1;
+                        }
+                    }
                 } else if v == b't' as i32 {
                     for p in arg.as_deref().unwrap_or(b"").split(|&b| b == b',') {
                         if !p.is_empty() {
@@ -379,6 +391,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         };
+        if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+            let _ = sys.close_fd(fd);
+            let mut msg = b"error: ".to_vec();
+            msg.extend_from_slice(dev);
+            msg.extend_from_slice(b": failed to lock device");
+            emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+            return 1;
+        }
         let sz = dev_size_of(sys, fd);
         let found = scan_all_signatures(sys, fd, sz, &types_filter, &offsets);
         for d in &found {
@@ -485,8 +505,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 emit_stderr(sys, &format_ul_warnx(program_name, msg.as_bytes()));
             }
         }
-        let _ = sys.fsync_fd(fd, false);
-        let _ = sys.close_fd(fd);
+        if !noact {
+            if let Err(e) = sys.fsync_fd(fd, false) {
+                if e != 22 && e != 38 {
+                    let _ = sys.close_fd(fd);
+                    emit_stderr(sys, &format_ul_warn(program_name, b"fsync failed", e));
+                    return 1;
+                }
+            }
+        }
+        if let Err(e) = sys.close_fd(fd) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"close failed", e));
+            return 1;
+        }
     }
 
     0

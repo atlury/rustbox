@@ -73,6 +73,7 @@ fn scan_dir(
     path: &[u8],
     name: Vec<u8>,
     n_files: &mut u32,
+    strict_errors: bool,
 ) -> Result<FsEntry, i32> {
     let st = match sys.stat(path, false) {
         Ok(s) => s,
@@ -87,6 +88,12 @@ fn scan_dir(
     *n_files += 1;
     let ftype = st.mode & 0o170000;
     let mode16 = (st.mode & 0o177777) as u16;
+    if strict_errors && (st.uid > u16::MAX as u32 || st.gid > u8::MAX as u32) {
+        let mut m = b"uid/gid out of cramfs range: ".to_vec();
+        m.extend_from_slice(path);
+        emit_stderr(sys, &format_ul_warnx(prog, &m));
+        return Err(MKFS_EX_ERROR);
+    }
     let uid16 = st.uid as u16;
     let gid8 = st.gid as u8;
 
@@ -110,6 +117,12 @@ fn scan_dir(
             names.sort();
             for cname in names {
                 if cname.len() > CRAMFS_MAXPATHLEN {
+                    if strict_errors {
+                        let mut m = b"filename exceeds cramfs limit: ".to_vec();
+                        m.extend_from_slice(&cname);
+                        emit_stderr(sys, &format_ul_warnx(prog, &m));
+                        return Err(MKFS_EX_ERROR);
+                    }
                     continue;
                 }
                 let mut child_path = path.to_vec();
@@ -117,7 +130,7 @@ fn scan_dir(
                     child_path.push(b'/');
                 }
                 child_path.extend_from_slice(&cname);
-                children.push(scan_dir(sys, prog, &child_path, cname, n_files)?);
+                children.push(scan_dir(sys, prog, &child_path, cname, n_files, strict_errors)?);
             }
             Ok(FsEntry {
                 name,
@@ -139,6 +152,12 @@ fn scan_dir(
                     return Err(MKFS_EX_ERROR);
                 }
             };
+            if strict_errors && data.len() > 0x00ff_ffff {
+                let mut m = b"file exceeds cramfs 16MiB size limit: ".to_vec();
+                m.extend_from_slice(path);
+                emit_stderr(sys, &format_ul_warnx(prog, &m));
+                return Err(MKFS_EX_ERROR);
+            }
             let sz = data.len().min(0x00ff_ffff) as u32;
             Ok(FsEntry {
                 name,
@@ -160,6 +179,12 @@ fn scan_dir(
                     return Err(MKFS_EX_ERROR);
                 }
             };
+            if strict_errors && target.len() > 0x00ff_ffff {
+                let mut m = b"symlink target exceeds cramfs size limit: ".to_vec();
+                m.extend_from_slice(path);
+                emit_stderr(sys, &format_ul_warnx(prog, &m));
+                return Err(MKFS_EX_ERROR);
+            }
             let sz = target.len().min(0x00ff_ffff) as u32;
             Ok(FsEntry {
                 name,
@@ -243,7 +268,7 @@ fn write_file_data_recursive(
     blksize: usize,
     holes: bool,
     blocks_count: &mut u32,
-    dedup: &mut BTreeMap<(u32, usize), u32>,
+    dedup: &mut BTreeMap<(u32, usize), Vec<(u32, Vec<u8>)>>,
 ) {
     if (entry.mode as u32 & 0o170000) != 0o040000 || entry.children.is_empty() {
         return;
@@ -275,10 +300,14 @@ fn write_file_data_recursive(
             }
         } else if (ft == 0o100000 || ft == 0o120000) && !c.dev_or_data.is_empty() {
             let key = (crc32b_ieee(&c.dev_or_data), c.dev_or_data.len());
-            if let Some(&existing_off) = dedup.get(&key) {
-                inode.offset = existing_off;
-                img[inode_pos..inode_pos + 12].copy_from_slice(&inode.to_le_bytes());
-                continue;
+            if let Some(bucket) = dedup.get(&key) {
+                if let Some((existing_off, _)) =
+                    bucket.iter().find(|(_, bytes)| bytes.as_slice() == c.dev_or_data.as_slice())
+                {
+                    inode.offset = *existing_off;
+                    img[inode_pos..inode_pos + 12].copy_from_slice(&inode.to_le_bytes());
+                    continue;
+                }
             }
             while !img.len().is_multiple_of(4) {
                 img.push(0);
@@ -287,7 +316,10 @@ fn write_file_data_recursive(
             let nblocks = c.dev_or_data.len().div_ceil(blksize);
             *blocks_count += nblocks as u32;
             inode.offset = (ptr_table_off / 4) as u32;
-            dedup.insert(key, inode.offset);
+            dedup
+                .entry(key)
+                .or_default()
+                .push((inode.offset, c.dev_or_data.clone()));
             img[inode_pos..inode_pos + 12].copy_from_slice(&inode.to_le_bytes());
             img.resize(ptr_table_off + nblocks * 4, 0);
 
@@ -329,6 +361,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut pad_512 = false;
     let mut verbose = false;
     let mut holes = false;
+    let mut strict_errors = false;
+    let mut lock_mode = crate::common::DeviceLockMode::No;
     let mut image_insert: Option<&[u8]> = None;
     let mut positionals: Vec<&[u8]> = Vec::new();
 
@@ -405,13 +439,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             match opt {
                 b'h' => return emit_out(sys, prog, &format_help(prog)),
                 b'V' => return emit_out(sys, prog, &format_ul_version(prog)),
-                b'E' | b's' => {}
+                b'E' => strict_errors = true,
+                b's' => {}
                 b'p' => pad_512 = true,
                 b'v' => verbose = true,
                 b'z' => holes = true,
                 b'l' => {
-                    // Optional attached '=' lock mode
-                    if j + 1 < a.len() && a[j + 1] == b'=' {
+                    let lmode_arg = if j + 1 < a.len() && a[j + 1] == b'=' {
+                        Some(&a[j + 2..])
+                    } else {
+                        None
+                    };
+                    match crate::common::parse_device_lock_mode(lmode_arg) {
+                        Ok(m) => lock_mode = m,
+                        Err(()) => {
+                            emit_stderr(sys, &format_ul_warnx(prog, b"unsupported lock mode"));
+                            return MKFS_EX_USAGE;
+                        }
+                    }
+                    if lmode_arg.is_some() {
                         break;
                     }
                 }
@@ -443,7 +489,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let outfile = positionals[1];
 
     let mut total_files = 0u32;
-    let mut root = match scan_dir(sys, prog, dirname, Vec::new(), &mut total_files) {
+    let mut root = match scan_dir(sys, prog, dirname, Vec::new(), &mut total_files, strict_errors) {
         Ok(r) => r,
         Err(rc) => return rc,
     };
@@ -458,11 +504,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let dir_start = layout_dirs(&root, &mut img);
     let mut inserted_len = 0usize;
     if let Some(ins) = image_insert {
-        if let Ok(ins_bytes) = read_file_bytes(sys, ins) {
-            inserted_len = ins_bytes.len();
-            img.extend_from_slice(&ins_bytes);
-            while !img.len().is_multiple_of(4) {
-                img.push(0);
+        match read_file_bytes(sys, ins) {
+            Ok(ins_bytes) => {
+                inserted_len = ins_bytes.len();
+                img.extend_from_slice(&ins_bytes);
+                while !img.len().is_multiple_of(4) {
+                    img.push(0);
+                }
+            }
+            Err(e) => {
+                let mut m = b"cannot read image ".to_vec();
+                m.extend_from_slice(ins);
+                emit_stderr(sys, &format_ul_warn(prog, &m, e));
+                return MKFS_EX_ERROR;
             }
         }
     }
@@ -532,6 +586,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return MKFS_EX_ERROR;
         }
     };
+    if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(prog, b"failed to lock output file", e));
+        return MKFS_EX_ERROR;
+    }
     let mut off = 0;
     while off < img.len() {
         let end = (off + 8192).min(img.len());
@@ -542,7 +601,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         off = end;
     }
-    let _ = sys.close_fd(fd);
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if e != 22 && e != 38 {
+            let _ = sys.close_fd(fd);
+            emit_stderr(sys, &format_ul_warn(prog, b"fsync failed", e));
+            return MKFS_EX_ERROR;
+        }
+    }
+    if let Err(e) = sys.close_fd(fd) {
+        emit_stderr(sys, &format_ul_warn(prog, b"write failed", e));
+        return MKFS_EX_ERROR;
+    }
 
     if verbose {
         let msg = format!(

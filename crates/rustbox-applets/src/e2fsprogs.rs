@@ -6000,6 +6000,32 @@ fn run_mke2fs_impl(canon: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if !ext.base.dry_run {
+        let use_st = crate::common::check_device_use(sys, dev);
+        if use_st.mounted || use_st.swap_active {
+            err_bytes(
+                sys,
+                format!(
+                    "{} is mounted or active swap; will not make a filesystem here!\n",
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            return 1;
+        }
+        if use_st.partition_in_use && !ext.base.force {
+            err_bytes(
+                sys,
+                format!(
+                    "{} contains a mounted partition; use -F to override\n",
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            return 1;
+        }
+    }
+
     if ext.base.dry_run && sys.stat(dev, true).is_err() && ext.base.blocks_count.is_none() {
         err_bytes(sys, b"mke2fs: device not found\n");
         return 1;
@@ -6947,6 +6973,14 @@ fn run_e2fsck_impl(canon: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys)
 
     let mut combined_rc = 0i32;
     for dev in pos {
+        if !opts.no {
+            let use_st = crate::common::check_device_use(sys, dev);
+            if use_st.mounted {
+                err_bytes(sys, dev);
+                err_bytes(sys, b" is mounted.\ne2fsck: Cannot continue, aborting.\n");
+                return 8;
+            }
+        }
         let fd = if opts.no {
             sys.open_file_read(dev)
         } else {
@@ -7979,12 +8013,15 @@ fn run_tune2fs_impl(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         || resuid.is_some()
         || resgid.is_some();
 
-    let mounted_rw = sys
+    let use_st = crate::common::check_device_use(sys, dev);
+    let pretend_rw = sys
         .env_var(b"EXT2FS_PRETEND_RW_MOUNT")
         .is_some_and(|v| !v.is_empty() && v != b"0");
-    let mounted_ro = sys
+    let pretend_ro = sys
         .env_var(b"EXT2FS_PRETEND_RO_MOUNT")
         .is_some_and(|v| !v.is_empty() && v != b"0");
+    let mounted_rw = (use_st.mounted && !use_st.mounted_ro) || pretend_rw;
+    let mounted_ro = (use_st.mounted && use_st.mounted_ro) || pretend_ro;
     let mounted = mounted_rw || mounted_ro;
     let ro_mount = mounted_ro && !mounted_rw;
 
@@ -13362,6 +13399,26 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let dev_s = String_lossy(dev);
+    if !print_min {
+        let use_st = crate::common::check_device_use(sys, dev);
+        if use_st.mounted {
+            if (flags & (RSZ_FLAG_ENABLE_64BIT | RSZ_FLAG_DISABLE_64BIT)) != 0 {
+                err_bytes(
+                    sys,
+                    b"resize2fs: Cannot change 64bit feature on a mounted filesystem.\n",
+                );
+            } else {
+                err_bytes(
+                    sys,
+                    format!(
+                        "resize2fs: Filesystem {dev_s} is mounted; offline resize cannot run on a mounted filesystem.\n"
+                    )
+                    .as_bytes(),
+                );
+            }
+            return 1;
+        }
+    }
     let fd = if print_min {
         sys.open_file_read(dev)
     } else {
@@ -13373,7 +13430,13 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     if flush {
-        let _ = sys.fsync_fd(fd, false);
+        if let Err(e) = sys.fsync_fd(fd, false) {
+            if e != 22 && e != 38 {
+                let _ = sys.close_fd(fd);
+                err_bytes(sys, b"resize2fs: fsync failed\n");
+                return 1;
+            }
+        }
     }
 
     let mut st_opt = sys.fstat_fd(fd).ok();
@@ -13626,10 +13689,33 @@ fn run_resize2fs_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             {
                 let final_bytes = final_b.saturating_mul(bsize as u64);
                 if orig_file_size > final_bytes {
-                    let _ = sys.ftruncate_fd(fd, final_bytes as i64);
+                    if let Err(e) = sys.ftruncate_fd(fd, final_bytes as i64) {
+                        let _ = sys.close_fd(fd);
+                        err_bytes(
+                            sys,
+                            format!("resize2fs: ftruncate failed (errno {e})\n").as_bytes(),
+                        );
+                        return 1;
+                    }
                 }
             }
-            let _ = sys.close_fd(fd);
+            if let Err(e) = sys.fsync_fd(fd, false) {
+                if e != 22 && e != 38 {
+                    let _ = sys.close_fd(fd);
+                    err_bytes(
+                        sys,
+                        format!("resize2fs: fsync failed (errno {e})\n").as_bytes(),
+                    );
+                    return 1;
+                }
+            }
+            if let Err(e) = sys.close_fd(fd) {
+                err_bytes(
+                    sys,
+                    format!("resize2fs: close failed (errno {e})\n").as_bytes(),
+                );
+                return 1;
+            }
             out_bytes(
                 sys,
                 format!("The filesystem on {dev_s} is now {final_b} ({k}k) blocks long.\n\n")
@@ -13969,6 +14055,17 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let img = pos[1];
 
     if install {
+        if crate::common::check_device_use(sys, dev).mounted {
+            err_bytes(
+                sys,
+                format!(
+                    "e2image: {} is mounted; refusing metadata installation\n",
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            return 1;
+        }
         let Ok(img_fd) = sys.open_file_read(img) else {
             err_bytes(sys, b"e2image: cannot open image\n");
             return 1;
@@ -13979,24 +14076,138 @@ fn run_e2image_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         let mut hdr = [0u8; 320];
-        let rc = if pread_exact(sys, img_fd, &mut hdr, 0).is_ok()
-            && r32(&hdr, 0) == EXT2_ET_MAGIC_E2IMAGE
-        {
-            let off_sb = r32(&hdr, 284) as u64;
-            let mut sb_buf = [0u8; 1024];
-            if pread_exact(sys, img_fd, &mut sb_buf, off_sb).is_ok()
-                && pwrite_exact(sys, dev_fd, &sb_buf, dst_off + 1024).is_ok()
-            {
-                0
-            } else {
-                1
+        let install_res: Result<(), i32> = (|| {
+            pread_exact(sys, img_fd, &mut hdr, 0)?;
+            if r32(&hdr, 0) != EXT2_ET_MAGIC_E2IMAGE {
+                return Err(22);
             }
-        } else {
-            1
-        };
+            let off_sb = r32(&hdr, 284) as u64;
+            let off_inode = r32(&hdr, 288) as u64;
+            let off_inodemap = r32(&hdr, 292) as u64;
+            let off_blockmap = r32(&hdr, 296) as u64;
+            if off_sb == 0 || off_inode == 0 || off_inodemap == 0 || off_blockmap == 0 {
+                return Err(22);
+            }
+            let mut sb_buf = [0u8; 1024];
+            pread_exact(sys, img_fd, &mut sb_buf, off_sb)?;
+            let sb = SuperBlock { raw: sb_buf };
+            if r16(&sb.raw, 0x38) != EXT2_SUPER_MAGIC {
+                return Err(22);
+            }
+            let bsize = sb.block_size();
+            if !(1024..=65536).contains(&bsize) || !bsize.is_power_of_two() {
+                return Err(22);
+            }
+            let gcount = sb.group_count();
+            let desc_sz = sb.desc_size();
+            let is_64bit = sb.has_incompat(INCOMPAT_64BIT);
+            let fdb = sb.first_data_block() as u64;
+            let gdt_blocks = (gcount.saturating_mul(desc_sz)).div_ceil(bsize);
+            let gdt_bytes = gdt_blocks.saturating_mul(bsize);
+            if gcount == 0 || gdt_bytes == 0 || gdt_bytes > 256 * 1024 * 1024 {
+                return Err(22);
+            }
+            let mut gdt_buf = vec![0u8; gdt_bytes];
+            pread_exact(sys, img_fd, &mut gdt_buf, off_sb.saturating_add(bsize as u64))?;
+
+            let mut groups = Vec::with_capacity(gcount);
+            for g in 0..gcount {
+                let goff = g * desc_sz;
+                if goff + desc_sz > gdt_buf.len() {
+                    return Err(22);
+                }
+                groups.push(GroupDesc::decode(&gdt_buf[goff..goff + desc_sz], is_64bit));
+            }
+
+            // 1. Restore superblock & group descriptor table.
+            pwrite_exact(sys, dev_fd, &sb.raw, dst_off + 1024)?;
+            let gdt_dev_off = dst_off.saturating_add((fdb + 1).saturating_mul(bsize as u64));
+            pwrite_exact(sys, dev_fd, &gdt_buf, gdt_dev_off)?;
+
+            // 2. Restore per-group block bitmaps.
+            let cpg_bytes = (sb.clusters_per_group() as usize).div_ceil(8);
+            let mut bbm_blk = vec![0u8; bsize];
+            for (g, gd) in groups.iter().enumerate() {
+                let mut raw_bm = vec![0u8; cpg_bytes];
+                pread_exact(
+                    sys,
+                    img_fd,
+                    &mut raw_bm,
+                    off_blockmap.saturating_add((g * cpg_bytes) as u64),
+                )?;
+                if gd.block_bitmap != 0 {
+                    bbm_blk.fill(0);
+                    let n = cpg_bytes.min(bsize);
+                    bbm_blk[..n].copy_from_slice(&raw_bm[..n]);
+                    pwrite_exact(
+                        sys,
+                        dev_fd,
+                        &bbm_blk,
+                        dst_off.saturating_add(gd.block_bitmap.saturating_mul(bsize as u64)),
+                    )?;
+                }
+            }
+
+            // 3. Restore per-group inode bitmaps.
+            let ipg_bytes = (sb.inodes_per_group() as usize).div_ceil(8);
+            let mut ibm_blk = vec![0u8; bsize];
+            for (g, gd) in groups.iter().enumerate() {
+                let mut raw_im = vec![0u8; ipg_bytes];
+                pread_exact(
+                    sys,
+                    img_fd,
+                    &mut raw_im,
+                    off_inodemap.saturating_add((g * ipg_bytes) as u64),
+                )?;
+                if gd.inode_bitmap != 0 {
+                    ibm_blk.fill(0);
+                    let n = ipg_bytes.min(bsize);
+                    ibm_blk[..n].copy_from_slice(&raw_im[..n]);
+                    pwrite_exact(
+                        sys,
+                        dev_fd,
+                        &ibm_blk,
+                        dst_off.saturating_add(gd.inode_bitmap.saturating_mul(bsize as u64)),
+                    )?;
+                }
+            }
+
+            // 4. Restore per-group inode tables.
+            let it_blks = (sb.inodes_per_group() as usize)
+                .saturating_mul(sb.inode_size())
+                .div_ceil(bsize);
+            let mut it_blk = vec![0u8; bsize];
+            let mut img_it_off = off_inode;
+            for gd in &groups {
+                for t in 0..it_blks {
+                    pread_exact(sys, img_fd, &mut it_blk, img_it_off)?;
+                    img_it_off = img_it_off.saturating_add(bsize as u64);
+                    if gd.inode_table != 0 {
+                        let dst_blk = gd.inode_table.saturating_add(t as u64);
+                        pwrite_exact(
+                            sys,
+                            dev_fd,
+                            &it_blk,
+                            dst_off.saturating_add(dst_blk.saturating_mul(bsize as u64)),
+                        )?;
+                    }
+                }
+            }
+
+            if let Err(e) = sys.fsync_fd(dev_fd, false) {
+                if e != 22 && e != 38 {
+                    return Err(e);
+                }
+            }
+            Ok(())
+        })();
         let _ = sys.close_fd(img_fd);
-        let _ = sys.close_fd(dev_fd);
-        return rc;
+        let dev_cl = sys.close_fd(dev_fd);
+        if install_res.is_err() || dev_cl.is_err() {
+            err_bytes(sys, b"e2image: failed to install metadata image\n");
+            return 1;
+        }
+        return 0;
     }
 
     let Ok(dev_fd) = sys.open_file_read(dev) else {
@@ -14482,9 +14693,11 @@ fn run_e2undo_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let mounted = sys
-        .env_var(b"EXT2FS_PRETEND_RW_MOUNT")
-        .is_some_and(|v| !v.is_empty() && v != b"0")
+    let real_mounted = crate::common::check_device_use(sys, dev_path).mounted;
+    let mounted = real_mounted
+        || sys
+            .env_var(b"EXT2FS_PRETEND_RW_MOUNT")
+            .is_some_and(|v| !v.is_empty() && v != b"0")
         || sys
             .env_var(b"EXT2FS_PRETEND_RO_MOUNT")
             .is_some_and(|v| !v.is_empty() && v != b"0");
@@ -14761,6 +14974,7 @@ fn run_e2undo_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let mut fatal_err = csum_error || io_error;
     if csum_error {
         err_bytes(sys, b"Undo file corruption; run e2fsck NOW!\n");
     }
@@ -14769,28 +14983,47 @@ fn run_e2undo_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     if (state & E2UNDO_STATE_FINISHED) == 0 {
         force = true;
+        fatal_err = true;
         err_bytes(sys, b"Incomplete undo record; run e2fsck.\n");
     }
 
     if !dry_run && (force || csum_error || io_error) {
-        if let Ok(mut fs) = Ext2Fs::open(&mut *sys, dfd, true, None, None, effective_offset) {
-            fs.undo = undo_rec.as_mut();
-            let mut st = fs.sb.state() & !EXT2_VALID_FS;
-            if csum_error || io_error {
-                st |= EXT2_ERROR_FS;
+        match Ext2Fs::open(&mut *sys, dfd, true, None, None, effective_offset) {
+            Ok(mut fs) => {
+                fs.undo = undo_rec.as_mut();
+                let mut st = fs.sb.state() & !EXT2_VALID_FS;
+                if csum_error || io_error {
+                    st |= EXT2_ERROR_FS;
+                }
+                fs.sb.set_state(st);
+                fs.dirty_sb = true;
+                if fs.flush().is_err() {
+                    fatal_err = true;
+                }
             }
-            fs.sb.set_state(st);
-            fs.dirty_sb = true;
-            let _ = fs.flush();
+            Err(_) => {
+                fatal_err = true;
+            }
         }
     }
 
     if let Some(ref mut u) = undo_rec {
-        let _ = u.finish(sys, dfd, !io_error);
+        if u.finish(sys, dfd, !fatal_err).is_err() {
+            fatal_err = true;
+        }
+    }
+    if !dry_run {
+        if let Err(e) = sys.fsync_fd(dfd, false) {
+            if e != 22 && e != 38 {
+                fatal_err = true;
+            }
+        }
     }
     let _ = sys.close_fd(ufd);
-    let _ = sys.close_fd(dfd);
-    if csum_error { 1 } else { 0 }
+    if sys.close_fd(dfd).is_err() {
+        fatal_err = true;
+    }
+    if fatal_err { 1 } else { 0 }
 }
 
 // ---- badblocks ----
@@ -14835,6 +15068,7 @@ fn scan_badblocks_fd(
         Vec::new()
     };
 
+    let mut restore_err: Option<i32> = None;
     for &pat in &patterns {
         let mut blk = first_block;
         while blk <= last_block {
@@ -14872,7 +15106,21 @@ fn scan_badblocks_fd(
                     }
                 }
                 if non_destructive {
-                    let _ = pwrite_exact(sys, fd, &save_buf[..byte_len], byte_off);
+                    if let Err(e) = pwrite_exact(sys, fd, &save_buf[..byte_len], byte_off) {
+                        for k in 0..count {
+                            bad_list.push(blk + k as u64);
+                            write_errs += 1;
+                        }
+                        err_bytes(
+                            sys,
+                            format!(
+                                "badblocks: CRITICAL: failed to restore original data at block {blk} (errno {e})\n"
+                            )
+                            .as_bytes(),
+                        );
+                        restore_err = Some(e);
+                        break;
+                    }
                 }
             } else if pread_exact(sys, fd, &mut buf[..byte_len], byte_off).is_err() {
                 for k in 0..count {
@@ -14888,7 +15136,7 @@ fn scan_badblocks_fd(
             }
             blk += count as u64;
         }
-        if max_bad > 0 && bad_list.len() >= max_bad {
+        if restore_err.is_some() || (max_bad > 0 && bad_list.len() >= max_bad) {
             break;
         }
     }
@@ -14910,9 +15158,15 @@ fn scan_badblocks_fd(
         text.extend_from_slice(format!("{b}\n").as_bytes());
     }
     if let Some(op) = out_file {
-        let _ = write_file_bytes(sys, op, 0o644, &text);
+        if let Err(e) = write_file_bytes(sys, op, 0o644, &text) {
+            err_bytes(sys, b"badblocks: failed to write bad blocks output file\n");
+            return Err(e);
+        }
     } else if !text.is_empty() {
         out_bytes(sys, &text);
+    }
+    if let Some(e) = restore_err {
+        return Err(e);
     }
     Ok(bad_list)
 }
@@ -14923,6 +15177,7 @@ fn run_badblocks_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut max_bad = 0usize;
     let mut write_mode = false;
     let mut non_destr = false;
+    let mut force = false;
     let mut verbose = false;
     let mut pat: Option<u8> = None;
     let mut out_file: Option<&[u8]> = None;
@@ -14943,8 +15198,9 @@ fn run_badblocks_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             match ch {
                 b'w' => write_mode = true,
                 b'n' => non_destr = true,
+                b'f' => force = true,
                 b'v' => verbose = true,
-                b's' | b'f' | b'B' | b'X' => {}
+                b's' | b'B' | b'X' => {}
                 b'b' | b'c' | b'd' | b'e' | b'h' | b'i' | b'o' | b'p' | b't' => {
                     let val = if !chars.is_empty() {
                         let v = chars;
@@ -14991,6 +15247,21 @@ fn run_badblocks_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let last_blk = pos.get(1).and_then(|a| parse_u64(a));
     let first_blk = pos.get(2).and_then(|a| parse_u64(a)).unwrap_or(0);
 
+    if (write_mode || non_destr) && !force {
+        let use_st = crate::common::check_device_use(sys, dev);
+        if use_st.mounted || use_st.swap_active {
+            err_bytes(
+                sys,
+                format!(
+                    "{} is apparently in use by the system; it's not safe to run badblocks!\n",
+                    String_lossy(dev)
+                )
+                .as_bytes(),
+            );
+            return 1;
+        }
+    }
+
     let fd = if write_mode || non_destr {
         sys.open_file_rdwr(dev)
     } else {
@@ -15014,8 +15285,16 @@ fn run_badblocks_impl(args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out_file,
         verbose,
     );
-    let _ = sys.close_fd(fd);
-    if res.is_ok() { 0 } else { 1 }
+    let sync_ok = if write_mode || non_destr {
+        match sys.fsync_fd(fd, false) {
+            Ok(()) | Err(22) | Err(38) => true,
+            Err(_) => false,
+        }
+    } else {
+        true
+    };
+    let close_ok = sys.close_fd(fd).is_ok();
+    if res.is_ok() && sync_ok && close_ok { 0 } else { 1 }
 }
 
 // ---- chattr & lsattr ----

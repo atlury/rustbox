@@ -262,6 +262,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut partscan = false;
     let mut read_only = false;
     let mut show_dev = false;
+    let mut nooverlap = false;
 
     for ev in &parsed.events {
         match ev {
@@ -289,6 +290,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     act = Act::DetachAll;
                 } else if v == b'f' as i32 {
                     act = Act::FindFree;
+                } else if v == b'L' as i32 {
+                    nooverlap = true;
                 } else if v == b'c' as i32 {
                     act = Act::SetCapacity;
                 } else if v == OPT_REMOVE {
@@ -369,6 +372,53 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         None
     };
 
+    let check_nooverlap = |sys: &dyn Sys,
+                           file: &[u8],
+                           allow_reuse: bool|
+     -> Result<Option<Vec<u8>>, &'static [u8]> {
+        if !nooverlap {
+            return Ok(None);
+        }
+        let target_st = sys.stat(file, true).ok();
+        let target_end = if sizelimit > 0 {
+            offset.saturating_add(sizelimit)
+        } else {
+            u64::MAX
+        };
+        for d in scan_loop_devices(sys) {
+            let same_file = if let Some(tst) = target_st {
+                let d_maj = (tst.dev >> 8) & 0xfff;
+                let d_min = (tst.dev & 0xff) | ((tst.dev >> 12) & 0xffff_ff00);
+                (d.back_ino != 0 && d.back_ino == tst.ino && d.back_maj == d_maj && d.back_min == d_min)
+                    || sys
+                        .stat(&d.back_file, true)
+                        .is_ok_and(|dst| dst.dev == tst.dev && dst.ino == tst.ino)
+                    || d.back_file.as_slice() == file
+            } else {
+                d.back_file.as_slice() == file
+            };
+            if !same_file {
+                continue;
+            }
+            let d_end = if d.sizelimit > 0 {
+                d.offset.saturating_add(d.sizelimit)
+            } else {
+                u64::MAX
+            };
+            let overlaps = offset < d_end && d.offset < target_end;
+            if !overlaps {
+                continue;
+            }
+            let exact = d.offset == offset && d.sizelimit == sizelimit;
+            let ro_compat = d.ro == 0 || read_only;
+            if allow_reuse && exact && ro_compat {
+                return Ok(Some(d.devname));
+            }
+            return Err(b"overlapping loop device exists");
+        }
+        Ok(None)
+    };
+
     if list && act == Act::None && parsed.operands.is_empty() {
         act = Act::Show;
     }
@@ -380,6 +430,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if act == Act::None && parsed.operands.len() == 2 {
         let dev = normalize_loop_devname(parsed.operands[0]);
         let file = parsed.operands[1];
+        if let Err(msg_txt) = check_nooverlap(sys, file, false) {
+            let mut msg = file.to_vec();
+            msg.extend_from_slice(b": ");
+            msg.extend_from_slice(msg_txt);
+            emit_stderr(sys, &format_ul_warnx(program_name, &msg));
+            return 1;
+        }
         if let Err(e) = sys.loop_attach_file(&dev, file, read_only, offset, sizelimit, block_size, partscan, false) {
             let mut msg = file.to_vec();
             msg.extend_from_slice(b": failed to set up loop device");
@@ -458,6 +515,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 0;
         }
         Act::FindFree => {
+            if let Some(file) = parsed.operands.first() {
+                match check_nooverlap(sys, file, true) {
+                    Ok(Some(reused_dev)) => {
+                        if show_dev {
+                            let mut out = reused_dev;
+                            out.push(b'\n');
+                            return if write_stdout_checked(sys, program_name, &out, 1).is_ok() {
+                                0
+                            } else {
+                                1
+                            };
+                        }
+                        return 0;
+                    }
+                    Ok(None) => {}
+                    Err(msg_txt) => {
+                        let mut msg = file.to_vec();
+                        msg.extend_from_slice(b": ");
+                        msg.extend_from_slice(msg_txt);
+                        emit_stderr(sys, &format_ul_warnx(program_name, &msg));
+                        return 1;
+                    }
+                }
+            }
             let Some(dev) = find_free_loopdev(sys) else {
                 emit_stderr(sys, &format_ul_warnx(program_name, b"no free loop devices"));
                 return 1;

@@ -754,10 +754,15 @@ fn write_gpt_image(
         && sys.pwrite_fd(fd, &ents, (2 * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &ents, (bak_ent_lba * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok();
-    if ok {
-        let _ = sys.fsync_fd(fd, false);
+    if !ok {
+        return false;
     }
-    ok
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if e != 22 && e != 38 {
+            return false;
+        }
+    }
+    true
 }
 
 fn update_gpt_part_attrs(
@@ -804,15 +809,23 @@ fn update_gpt_part_attrs(
         let bak_off = alt_lba.saturating_mul(sector_size);
         if read_fd_slice(sys, fd, bak_off, &mut bak_hdr) >= hdr_sz && &bak_hdr[0..8] == b"EFI PART" {
             let bak_ent_lba = u64::from_le_bytes(bak_hdr[72..80].try_into().unwrap_or([0; 8]));
-            let _ = sys.pwrite_fd(fd, &ents, bak_ent_lba.saturating_mul(sector_size) as i64);
+            if sys.pwrite_fd(fd, &ents, bak_ent_lba.saturating_mul(sector_size) as i64).is_err() {
+                return false;
+            }
             bak_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
             bak_hdr[16..20].fill(0);
             let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
             bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
-            let _ = sys.pwrite_fd(fd, &bak_hdr[..hdr_sz], bak_off as i64);
+            if sys.pwrite_fd(fd, &bak_hdr[..hdr_sz], bak_off as i64).is_err() {
+                return false;
+            }
         }
     }
-    let _ = sys.fsync_fd(fd, false);
+    if let Err(e) = sys.fsync_fd(fd, false) {
+        if e != 22 && e != 38 {
+            return false;
+        }
+    }
     true
 }
 
@@ -836,7 +849,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut cmd = SfdiskCmd::Default;
     let mut no_act = false;
     let mut quiet = false;
+    let mut force = false;
     let mut no_reread = false;
+    let mut lock_mode = crate::common::DeviceLockMode::No;
     let mut sector_size = 512u64;
     let mut label_filter: Option<Vec<u8>> = None;
 
@@ -861,8 +876,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 103 | 71 => cmd = SfdiskCmd::ShowGeometry,
                 65 => cmd = SfdiskCmd::Activate,
                 114 => cmd = SfdiskCmd::Reorder,
+                102 => force = true,
                 110 => no_act = true,
                 113 => quiet = true,
+                258 => match crate::common::parse_device_lock_mode(arg) {
+                    Ok(m) => lock_mode = m,
+                    Err(()) => {
+                        let msg = format!(
+                            "{}: unsupported lock mode\n",
+                            String::from_utf8_lossy(prog)
+                        );
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                },
                 270 => no_reread = true,
                 88 => label_filter = arg.map(|a| a.to_vec()),
                 257 => {
@@ -888,7 +915,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let v = format_ul_version(prog);
                     return emit_out(sys, prog, &v);
                 }
-                97 | 78 | 98 | 66 | 79 | 119 | 87 | 89 | 258 | 268 | 269 => {
+                97 | 78 | 98 | 66 | 79 | 119 | 87 | 89 | 268 | 269 => {
                     let msg = format!(
                         "{}: unsupported modifying option (refusing to risk destructive table overwrite)\n",
                         String::from_utf8_lossy(prog)
@@ -1102,9 +1129,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
                 if !no_act {
                     if let Ok(fd) = sys.open_file_rdwr(dev) {
+                        if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                            let _ = sys.close_fd(fd);
+                            return 1;
+                        }
                         let ok = update_gpt_part_attrs(sys, fd, sector_size, pno, attrs);
-                        let _ = sys.close_fd(fd);
-                        if !ok {
+                        let cl = sys.close_fd(fd);
+                        if !ok || cl.is_err() {
                             return 1;
                         }
                     } else {
@@ -1115,11 +1146,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if !no_act && cmd == SfdiskCmd::PartType && pt.scheme == b"dos" && (1..=4).contains(&pno) {
                 let clean = new_val.strip_prefix(b"0x").or_else(|| new_val.strip_prefix(b"0X")).unwrap_or(new_val);
-                if let Some(ty) = core::str::from_utf8(clean).ok().and_then(|s| u8::from_str_radix(s, 16).ok()) {
-                    if let Ok(fd) = sys.open_file_rdwr(dev) {
-                        let _ = sys.pwrite_fd(fd, &[ty], 446 + ((pno as i64 - 1) * 16) + 4);
-                        let _ = sys.close_fd(fd);
-                    }
+                let Some(ty) = core::str::from_utf8(clean).ok().and_then(|s| u8::from_str_radix(s, 16).ok()) else {
+                    return 1;
+                };
+                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    return 1;
+                };
+                if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+                let wr = sys.pwrite_fd(fd, &[ty], 446 + ((pno as i64 - 1) * 16) + 4);
+                let sy = sys.fsync_fd(fd, false).or_else(|e| if e == 22 || e == 38 { Ok(()) } else { Err(e) });
+                let cl = sys.close_fd(fd);
+                if wr.is_err() || sy.is_err() || cl.is_err() {
+                    return 1;
                 }
             }
             return 0;
@@ -1158,6 +1199,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         if !no_act && pt.scheme == b"dos" {
+            if !force && crate::common::check_device_use(sys, dev).is_in_use() {
+                let msg = format!(
+                    "{}: {}: device is currently in use; use --force to override\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(dev)
+                );
+                let _ = emit_stderr(sys, msg.as_bytes());
+                return 1;
+            }
             let targets: Vec<u32> = if parsed.operands.len() > 1 {
                 parsed.operands[1..]
                     .iter()
@@ -1166,14 +1216,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             } else {
                 pt.parts.iter().map(|p| p.nr).collect()
             };
-            if let Ok(fd) = sys.open_file_rdwr(dev) {
-                let zero = [0u8; 16];
-                for nr in targets {
-                    if (1..=4).contains(&nr) {
-                        let _ = sys.pwrite_fd(fd, &zero, 446 + ((nr as i64 - 1) * 16));
+            let Ok(fd) = sys.open_file_rdwr(dev) else {
+                return 1;
+            };
+            if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
+                let _ = sys.close_fd(fd);
+                return 1;
+            }
+            let zero = [0u8; 16];
+            for nr in targets {
+                if (1..=4).contains(&nr) {
+                    if sys.pwrite_fd(fd, &zero, 446 + ((nr as i64 - 1) * 16)).is_err() {
+                        let _ = sys.close_fd(fd);
+                        return 1;
                     }
                 }
-                let _ = sys.close_fd(fd);
+            }
+            if let Err(e) = sys.fsync_fd(fd, false) {
+                if e != 22 && e != 38 {
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
+            }
+            if sys.close_fd(fd).is_err() {
+                return 1;
             }
         }
         return 0;
@@ -1197,9 +1263,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         let script = String::from_utf8_lossy(&stdin_buf).into_owned();
 
+        let in_use = crate::common::check_device_use(sys, dev).is_in_use();
         let mut out = String::new();
-        if !no_act && !no_reread && !quiet {
-            out.push_str("Checking that no-one is using this disk right now ... OK\n\n");
+        if !no_act && !no_reread {
+            if in_use {
+                if !quiet {
+                    out.push_str("Checking that no-one is using this disk right now ... FAILED\n\n");
+                }
+                if !force {
+                    let msg = format!(
+                        "{}: {}: This disk is currently in use - repartitioning is probably a bad idea. Use --force to override.\n",
+                        String::from_utf8_lossy(prog),
+                        dev_s
+                    );
+                    let _ = emit_stderr(sys, msg.as_bytes());
+                    return 1;
+                }
+            } else if !quiet {
+                out.push_str("Checking that no-one is using this disk right now ... OK\n\n");
+            }
         }
         if !quiet {
             out.push_str(&render_disk_header(&dev_s, total_bytes, sector_size));
@@ -1408,9 +1490,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = emit_stderr(sys, &format_error(prog, Some(13), &err_ctx));
                     return 1;
                 };
+                if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+                    let _ = sys.close_fd(fd);
+                    let mut err_ctx = b"cannot lock ".to_vec();
+                    err_ctx.extend_from_slice(dev);
+                    let _ = emit_stderr(sys, &format_error(prog, Some(e), &err_ctx));
+                    return 1;
+                }
                 let ok = write_gpt_image(sys, fd, total_bytes, sector_size, g, first_usable, last_usable, &gpt_parts);
-                let _ = sys.close_fd(fd);
-                if !ok {
+                let cl = sys.close_fd(fd);
+                if !ok || cl.is_err() {
                     let msg = format!(
                         "{}: failed to write GPT partition table\n",
                         String::from_utf8_lossy(prog)

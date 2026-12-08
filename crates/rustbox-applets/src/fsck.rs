@@ -35,6 +35,20 @@ fn parse_optional_fd(s: &[u8]) -> Option<i32> {
     core::str::from_utf8(s).ok()?.parse::<i32>().ok()
 }
 
+fn probe_device_fstype(dev: &[u8], sys: &mut dyn Sys) -> Option<Vec<u8>> {
+    let fd = sys.open_file_read(dev).ok()?;
+    let size = match sys.fstat_fd(fd) {
+        Ok(st) if (st.mode & 0o170000) == 0o060000 => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
+        Ok(st) => st.size.max(0) as u64,
+        Err(_) => 0,
+    };
+    let sbs = rustbox_core::blkid_probe::probe_superblocks(size, &[], |off, out| {
+        sys.pread_fd(fd, out, off as i64).unwrap_or(0)
+    });
+    let _ = sys.close_fd(fd);
+    sbs.into_iter().next().map(|sb| sb.fs_type.to_vec())
+}
+
 fn find_fsck_prog(fstype: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
     let mut name = Vec::from(&b"fsck."[..]);
     name.extend_from_slice(fstype);
@@ -271,8 +285,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let fstab = read_fstab_entries(sys);
+    let is_explicit = !devices.is_empty();
     let mut targets: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    if !devices.is_empty() {
+    if is_explicit {
         for dev in devices {
             let ftype = fstab
                 .iter()
@@ -299,7 +314,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut status = FSCK_EX_OK as u32;
-    for (dev, fstype) in targets {
+    for (dev, mut fstype) in targets {
+        if fstype == b"auto" {
+            if let Some(probed) = probe_device_fstype(&dev, sys) {
+                fstype = probed;
+            } else if is_explicit {
+                let msg = format!(
+                    "{}: cannot determine filesystem type for {}\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&dev)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                status = fsck_merge_status(status, FSCK_EX_ERROR as u32);
+                continue;
+            }
+        }
         if let Some(ref filter) = fstype_filter {
             let allowed = filter
                 .split(|&b| b == b',')
@@ -320,6 +349,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             continue;
         }
         let Some(helper_path) = find_fsck_prog(&fstype, sys) else {
+            let msg = format!(
+                "{}: error 2 (No such file or directory) while executing fsck.{} for {}\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(&fstype),
+                String::from_utf8_lossy(&dev)
+            );
+            emit_stderr(sys, msg.as_bytes());
+            status = fsck_merge_status(status, FSCK_EX_ERROR as u32);
             continue;
         };
         if noexecute || verbose > 0 {

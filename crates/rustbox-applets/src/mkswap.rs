@@ -161,6 +161,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut is_file = false;
     let mut seen_c = false;
     let mut seen_q = false;
+    let mut lock_mode = crate::common::DeviceLockMode::No;
 
     for ev in &parsed.events {
         match ev {
@@ -284,6 +285,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 x if x == b'F' as i32 => is_file = true,
+                x if x == OPT_LOCK => {
+                    match crate::common::parse_device_lock_mode(arg.as_deref()) {
+                        Ok(m) => lock_mode = m,
+                        Err(()) => {
+                            emit_stderr(
+                                sys,
+                                &format_ul_warnx(program_name, b"unsupported lock mode"),
+                            );
+                            return 1;
+                        }
+                    }
+                }
                 _ => {}
             },
         }
@@ -329,6 +342,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let devname = parsed.operands[0];
+    let use_st = crate::common::check_device_use(sys, devname);
+    if use_st.mounted || use_st.swap_active {
+        let mut msg = devname.to_vec();
+        msg.extend_from_slice(b": is mounted or active swap; will not make swapspace here");
+        emit_stderr(sys, &format_ul_warnx(program_name, &msg));
+        return 1;
+    }
     let mut npages = 0u64;
     if parsed.operands.len() == 2 {
         match parse_ul_u64_or_err(program_name, parsed.operands[1], b"invalid block count argument") {
@@ -444,6 +464,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    if let Err(errno) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+        let _ = sys.close_fd(fd);
+        let mut msg = devname.to_vec();
+        msg.extend_from_slice(b": failed to lock device");
+        emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
+        return 1;
+    }
+
     if is_file && filesz > 0 {
         if let Err(errno) = sys.ftruncate_fd(fd, filesz as i64) {
             let _ = sys.close_fd(fd);
@@ -451,6 +479,41 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             msg.extend_from_slice(devname);
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return 1;
+        }
+    }
+
+    let mut badpages: Vec<u32> = Vec::new();
+    let max_badpages = (pagesize.saturating_sub(SIGNATURE_OFFSET + 128 + 10)) / 4;
+    if check {
+        let mut scan_buf = vec![0u8; pagesize];
+        for p in 0..npages {
+            let p_off = offset.saturating_add(p.saturating_mul(pagesize as u64)) as i64;
+            match sys.pread_fd(fd, &mut scan_buf, p_off) {
+                Ok(n) if n == pagesize => {}
+                _ => {
+                    if p == 0 {
+                        let _ = sys.close_fd(fd);
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(program_name, b"swap header page 0 is unreadable"),
+                        );
+                        return 1;
+                    }
+                    if badpages.len() >= max_badpages {
+                        let _ = sys.close_fd(fd);
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(program_name, b"too many bad pages"),
+                        );
+                        return 1;
+                    }
+                    badpages.push(p as u32);
+                }
+            }
+        }
+        if !badpages.is_empty() && !quiet {
+            let msg = format!("{} bad page(s)\n", badpages.len());
+            let _ = write_stdout_checked(sys, program_name, msg.as_bytes(), 1);
         }
     }
 
@@ -477,7 +540,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ),
             );
         }
-        let _ = check;
     }
 
     if force {
@@ -502,7 +564,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let hdr = &mut page[SIGNATURE_OFFSET..];
     hdr[0..4].copy_from_slice(&encode_u32(version as u32, endianness));
     hdr[4..8].copy_from_slice(&encode_u32((npages - 1) as u32, endianness));
-    hdr[8..12].copy_from_slice(&encode_u32(0, endianness));
+    hdr[8..12].copy_from_slice(&encode_u32(badpages.len() as u32, endianness));
     hdr[12..28].copy_from_slice(&uuid);
     if let Some(ref lbl) = opt_label {
         let n = lbl.len().min(15);
@@ -510,6 +572,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         hdr[28 + n] = 0;
         if !quiet && lbl.len() > 15 {
             emit_stderr(sys, &format_ul_warnx(program_name, b"Label was truncated."));
+        }
+    }
+    for (bi, &bp) in badpages.iter().enumerate() {
+        let off_b = 128 + bi * 4;
+        if off_b + 4 <= hdr.len().saturating_sub(10) {
+            hdr[off_b..off_b + 4].copy_from_slice(&encode_u32(bp, endianness));
         }
     }
     if !quiet {
@@ -539,7 +607,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
         return 1;
     }
-    let _ = sys.fsync_fd(fd, false);
-    let _ = sys.close_fd(fd);
+    if let Err(errno) = sys.fsync_fd(fd, false) {
+        if errno != 22 && errno != 38 {
+            let _ = sys.close_fd(fd);
+            emit_stderr(sys, &format_ul_warn(program_name, b"fsync failed", errno));
+            return 1;
+        }
+    }
+    if let Err(errno) = sys.close_fd(fd) {
+        emit_stderr(sys, &format_ul_warn(program_name, b"write failed", errno));
+        return 1;
+    }
     0
 }

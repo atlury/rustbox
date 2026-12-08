@@ -1546,7 +1546,10 @@ impl DiskCtx {
             }
         }
         let mut id_bytes = [0u8; 4];
-        let _ = sys.getrandom(&mut id_bytes);
+        if crate::common::fill_random_checked(sys, &mut id_bytes).is_err() {
+            self.emit_warnx(sys, "failed to obtain random bytes for DOS disk identifier.");
+            return;
+        }
         mbr[0x1b8..0x1bc].copy_from_slice(&id_bytes);
         mbr[510] = 0x55;
         mbr[511] = 0xaa;
@@ -1596,7 +1599,10 @@ impl DiskCtx {
         write_u32_le(&mut hdr, 8, 0x0001_0000);
         write_u32_le(&mut hdr, 12, 92);
         let mut guid = [0u8; 16];
-        let _ = sys.getrandom(&mut guid);
+        if crate::common::fill_random_checked(sys, &mut guid).is_err() {
+            self.emit_warnx(sys, "failed to obtain random bytes for GPT disk GUID.");
+            return;
+        }
         guid[7] = (guid[7] & 0x0f) | 0x40;
         guid[8] = (guid[8] & 0x3f) | 0x80;
         hdr[56..72].copy_from_slice(&guid);
@@ -1711,7 +1717,7 @@ impl DiskCtx {
         };
         if self.readonly {
             self.emit_warnx(sys, "Device is open in read-only mode.");
-            return Ok(());
+            return Err(30);
         }
         if self.in_bsd {
             if let Some(ref mut bsd) = self.nested_bsd {
@@ -1719,7 +1725,12 @@ impl DiskCtx {
                 pwrite_all(sys, fd, bsd.dos_part_start * self.sector_size, &bsd.buf)?;
                 bsd.changed = false;
             }
-            let _ = sys.fsync_fd(fd, false);
+            if let Err(e) = sys.fsync_fd(fd, false) {
+                if e != 22 && e != 38 {
+                    self.emit_warnx(sys, "fsync failed.");
+                    return Err(e);
+                }
+            }
             self.emit_info(sys, "The partition table has been altered.");
             return Ok(());
         }
@@ -1778,12 +1789,28 @@ impl DiskCtx {
                 sun.changed = false;
             }
         }
-        let _ = sys.fsync_fd(fd, false);
+        if let Err(e) = sys.fsync_fd(fd, false) {
+            if e != 22 && e != 38 {
+                self.emit_warnx(sys, "fsync failed.");
+                return Err(e);
+            }
+        }
         self.emit_info(sys, "The partition table has been altered.");
         if let Ok(st) = sys.fstat_fd(fd) {
             if (st.mode & 0o170000) == 0o060000 {
                 self.emit_info(sys, "Calling ioctl() to re-read partition table.");
+                const BLKRRPART: u64 = 0x125f;
+                if let Err(e) = sys.ioctl_val(fd, BLKRRPART, 0) {
+                    if e != 38 {
+                        self.emit_warnx(
+                            sys,
+                            "Re-reading the partition table failed.: Device or resource busy",
+                        );
+                        return Err(e);
+                    }
+                }
                 self.emit_info(sys, "Syncing disks.");
+                sys.sync_all();
             }
         }
         Ok(())
@@ -2471,7 +2498,10 @@ impl DiskCtx {
         };
 
         let mut pguid = [0u8; 16];
-        let _ = sys.getrandom(&mut pguid);
+        if crate::common::fill_random_checked(sys, &mut pguid).is_err() {
+            self.emit_warnx(sys, "failed to obtain random bytes for GPT partition GUID.");
+            return;
+        }
         pguid[7] = (pguid[7] & 0x0f) | 0x40;
         pguid[8] = (pguid[8] & 0x3f) | 0x80;
         let tguid = parse_gpt_guid(GPT_DEFAULT_TYPE.as_bytes()).unwrap_or([0; 16]);
@@ -3160,7 +3190,12 @@ impl DiskCtx {
     }
 }
 
-fn open_disk_ctx(mut ctx: DiskCtx, sys: &mut dyn Sys, rw: bool) -> Result<DiskCtx, i32> {
+fn open_disk_ctx(
+    mut ctx: DiskCtx,
+    sys: &mut dyn Sys,
+    rw: bool,
+    lock_mode: crate::common::DeviceLockMode,
+) -> Result<DiskCtx, i32> {
     let fd_res = if rw {
         match sys.open_file_rdwr(&ctx.dev) {
             Ok(f) => Ok(f),
@@ -3182,6 +3217,20 @@ fn open_disk_ctx(mut ctx: DiskCtx, sys: &mut dyn Sys, rw: bool) -> Result<DiskCt
             return Err(1);
         }
     };
+    if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+        let _ = sys.close_fd(fd);
+        let msg = format_error(&ctx.prog, Some(e), &[b"failed to lock ", ctx.dev.as_slice()].concat());
+        let _ = emit_stderr(sys, &msg);
+        return Err(1);
+    }
+    if rw && !ctx.readonly && crate::common::check_device_use(sys, &ctx.dev).is_in_use() {
+        let msg = format!(
+            "{}: {}: This disk is currently in use - repartitioning is probably a bad idea.\n",
+            String::from_utf8_lossy(&ctx.prog),
+            String::from_utf8_lossy(&ctx.dev)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+    }
     let total_bytes = match sys.fstat_fd(fd) {
         Ok(st) if st.size > 0 => st.size as u64,
         _ => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
@@ -3237,6 +3286,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut user_heads: Option<u64> = None;
     let mut user_sectors: Option<u64> = None;
     let mut user_cylinders: Option<u64> = None;
+    let mut lock_mode = crate::common::DeviceLockMode::No;
+    let mut wipe_requested_always = false;
 
     for ev in parsed.events {
         match ev {
@@ -3341,6 +3392,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 115 => show_size = true,
                 116 => filter_type = arg.map(|a| a.to_vec()),
                 256 => size_bytes = true,
+                257 => match crate::common::parse_device_lock_mode(arg) {
+                    Ok(m) => lock_mode = m,
+                    Err(()) => {
+                        let msg = format!("{}: unsupported lock mode\n", String::from_utf8_lossy(prog));
+                        let _ = emit_stderr(sys, msg.as_bytes());
+                        return 1;
+                    }
+                },
+                119 | 87 => {
+                    let mode = arg.unwrap_or(b"");
+                    match mode {
+                        b"never" | b"auto" => {}
+                        b"always" => wipe_requested_always = true,
+                        _ => {
+                            let msg = format!(
+                                "{}: unsupported wipe mode '{}'\n",
+                                String::from_utf8_lossy(prog),
+                                String::from_utf8_lossy(mode)
+                            );
+                            let _ = emit_stderr(sys, msg.as_bytes());
+                            return 1;
+                        }
+                    }
+                }
                 104 => {
                     let h = format_help(prog);
                     return emit_out(sys, prog, &h);
@@ -3427,7 +3502,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 stdin_pos: 0,
                 stdin_eof: false,
             };
-            match open_disk_ctx(base, sys, false) {
+            match open_disk_ctx(base, sys, false, lock_mode) {
                 Ok(ctx) => {
                     combined.push_str(&ctx.format_list_output());
                     if let Some(fd) = ctx.fd {
@@ -3438,6 +3513,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         return emit_out(sys, prog, combined.as_bytes());
+    }
+
+    if wipe_requested_always {
+        let msg = format!(
+            "{}: --wipe=always / --wipe-partitions=always automatic signature wiping is not supported (use wipefs explicitly)\n",
+            String::from_utf8_lossy(prog)
+        );
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return 1;
     }
 
     if parsed.operands.len() != 1 {
@@ -3481,13 +3565,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         stdin_eof: false,
     };
 
-    let mut ctx = match open_disk_ctx(base, sys, true) {
+    let mut ctx = match open_disk_ctx(base, sys, true, lock_mode) {
         Ok(c) => c,
         Err(rc) => return rc,
     };
-    let rc = ctx.run_interactive(sys);
+    let mut rc = ctx.run_interactive(sys);
     if let Some(fd) = ctx.fd {
-        let _ = sys.close_fd(fd);
+        if let Err(e) = sys.close_fd(fd) {
+            let msg = format_error(prog, Some(e), b"close failed");
+            let _ = emit_stderr(sys, &msg);
+            rc = 1;
+        }
     }
     rc
 }

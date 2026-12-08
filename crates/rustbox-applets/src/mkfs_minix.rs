@@ -90,6 +90,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut namelen: Option<u32> = None;
     let mut req_inodes: Option<u64> = None;
     let mut badblocks_file: Option<Vec<u8>> = None;
+    let mut check_badblocks = false;
+    let mut lock_mode = crate::common::DeviceLockMode::No;
 
     for ev in &parsed.events {
         match ev {
@@ -147,7 +149,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     };
                     req_inodes = Some(v);
                 }
+                x if x == b'c' as i32 => check_badblocks = true,
                 x if x == b'l' as i32 => badblocks_file = arg.as_deref().map(|v| v.to_vec()),
+                256 => match crate::common::parse_device_lock_mode(arg.as_deref()) {
+                    Ok(m) => lock_mode = m,
+                    Err(()) => {
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(program_name, b"unsupported lock mode"),
+                        );
+                        return MKFS_EX_USAGE;
+                    }
+                },
                 _ => {}
             },
         }
@@ -197,6 +210,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut msg = b"cannot open ".to_vec();
         msg.extend_from_slice(devname);
         emit_stderr(sys, &format_ul_warn(program_name, &msg, 21));
+        return MKFS_EX_ERROR;
+    }
+    let use_st = crate::common::check_device_use(sys, devname);
+    if use_st.is_in_use() {
+        let mut msg = devname.to_vec();
+        msg.extend_from_slice(b": is mounted or in use; will not make a filesystem here");
+        emit_stderr(sys, &format_ul_warnx(program_name, &msg));
         return MKFS_EX_ERROR;
     }
 
@@ -291,10 +311,67 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let total_bytes = (blocks as usize).saturating_mul(BLOCK_SIZE);
-    let mut img = vec![0u8; total_bytes.max(BLOCK_SIZE * 4)];
+    let fd = match sys.open_file_rdwr(devname) {
+        Ok(fd) => fd,
+        Err(errno) => {
+            let mut msg = b"cannot open ".to_vec();
+            msg.extend_from_slice(devname);
+            emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
+            return MKFS_EX_ERROR;
+        }
+    };
+    if let Err(errno) = crate::common::apply_device_lock(sys, fd, lock_mode) {
+        let _ = sys.close_fd(fd);
+        let mut msg = devname.to_vec();
+        msg.extend_from_slice(b": failed to lock device");
+        emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
+        return MKFS_EX_ERROR;
+    }
 
-    let sb = &mut img[BLOCK_SIZE..BLOCK_SIZE * 2];
+    if check_badblocks {
+        let mut scan_buf = [0u8; BLOCK_SIZE];
+        for blk in 0..blocks {
+            let off = (blk as i64).saturating_mul(BLOCK_SIZE as i64);
+            match sys.pread_fd(fd, &mut scan_buf, off) {
+                Ok(n) if n == BLOCK_SIZE => {}
+                _ => {
+                    if blk <= firstdatazone {
+                        let _ = sys.close_fd(fd);
+                        emit_stderr(
+                            sys,
+                            &format_ul_warnx(program_name, b"unreadable block in filesystem metadata area"),
+                        );
+                        return MKFS_EX_ERROR;
+                    }
+                    bad_blocks.push(blk);
+                }
+            }
+        }
+    }
+
+    // Stream metadata blocks directly to the target without allocating a full-disk RAM image (N49).
+    let write_block = |sys: &mut dyn Sys, blk_idx: u64, buf: &[u8]| -> Result<(), i32> {
+        let off = (blk_idx as i64).saturating_mul(BLOCK_SIZE as i64);
+        let mut written = 0usize;
+        while written < buf.len() {
+            match sys.pwrite_fd(fd, &buf[written..], off + written as i64) {
+                Ok(0) => return Err(5),
+                Ok(n) => written += n,
+                Err(4) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    };
+
+    let zero_blk = [0u8; BLOCK_SIZE];
+    if let Err(errno) = write_block(sys, 0, &zero_blk) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
+    }
+
+    let mut sb = [0u8; BLOCK_SIZE];
     if fs_version == 3 {
         sb[0..4].copy_from_slice(&(inodes as u32).to_le_bytes());
         sb[4..6].copy_from_slice(&0u16.to_le_bytes());
@@ -334,34 +411,50 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             sb[20..24].copy_from_slice(&(blocks as u32).to_le_bytes());
         }
     }
-
-    let imap_off = 2 * BLOCK_SIZE;
-    img[imap_off] |= 0b0000_0011;
-    let used_imap_bits = (inodes as usize) + 1;
-    for bit in used_imap_bits..(imap_blocks as usize * BLOCK_SIZE * 8) {
-        img[imap_off + bit / 8] |= 1 << (bit % 8);
+    if let Err(errno) = write_block(sys, 1, &sb) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
     }
 
-    let zmap_off = (2 + imap_blocks as usize) * BLOCK_SIZE;
-    img[zmap_off] |= 0b0000_0011;
+    let mut imap = vec![0u8; (imap_blocks as usize) * BLOCK_SIZE];
+    imap[0] |= 0b0000_0011;
+    let used_imap_bits = (inodes as usize) + 1;
+    for bit in used_imap_bits..(imap_blocks as usize * BLOCK_SIZE * 8) {
+        imap[bit / 8] |= 1 << (bit % 8);
+    }
+    if let Err(errno) = write_block(sys, 2, &imap) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
+    }
+
+    let mut zmap = vec![0u8; (zmap_blocks as usize) * BLOCK_SIZE];
+    zmap[0] |= 0b0000_0011;
     let dz = (blocks - firstdatazone) as usize;
     for &b in &bad_blocks {
         if b >= firstdatazone && b < blocks {
             let bit = (b - firstdatazone + 1) as usize;
-            img[zmap_off + bit / 8] |= 1 << (bit % 8);
+            zmap[bit / 8] |= 1 << (bit % 8);
         }
     }
     for bit in (dz + 1)..(zmap_blocks as usize * BLOCK_SIZE * 8) {
-        img[zmap_off + bit / 8] |= 1 << (bit % 8);
+        zmap[bit / 8] |= 1 << (bit % 8);
+    }
+    if let Err(errno) = write_block(sys, 2 + imap_blocks, &zmap) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
     }
 
-    let itab_off = (2 + imap_blocks as usize + zmap_blocks as usize) * BLOCK_SIZE;
+    let itab_start_blk = 2 + imap_blocks + zmap_blocks;
     let uid = sys.geteuid() as u16;
     let gid = sys.getegid() as u16;
     let now = sys.clock_realtime_sec().unwrap_or(0) as u32;
     let root_size = (2 * dirsize) as u32;
+    let mut first_itab_blk = [0u8; BLOCK_SIZE];
     if fs_version == 1 {
-        let ino = &mut img[itab_off..itab_off + 32];
+        let ino = &mut first_itab_blk[0..32];
         ino[0..2].copy_from_slice(&0o040755u16.to_le_bytes());
         ino[2..4].copy_from_slice(&uid.to_le_bytes());
         ino[4..8].copy_from_slice(&root_size.to_le_bytes());
@@ -370,7 +463,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         ino[13] = 2;
         ino[14..16].copy_from_slice(&(firstdatazone as u16).to_le_bytes());
     } else {
-        let ino = &mut img[itab_off..itab_off + 64];
+        let ino = &mut first_itab_blk[0..64];
         ino[0..2].copy_from_slice(&0o040755u16.to_le_bytes());
         ino[2..4].copy_from_slice(&2u16.to_le_bytes());
         ino[4..6].copy_from_slice(&uid.to_le_bytes());
@@ -381,38 +474,59 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         ino[20..24].copy_from_slice(&now.to_le_bytes());
         ino[24..28].copy_from_slice(&(firstdatazone as u32).to_le_bytes());
     }
-
-    let root_blk_off = (firstdatazone as usize) * BLOCK_SIZE;
-    if fs_version == 3 {
-        img[root_blk_off..root_blk_off + 4].copy_from_slice(&(ROOT_INO as u32).to_le_bytes());
-        img[root_blk_off + 4] = b'.';
-        img[root_blk_off + dirsize..root_blk_off + dirsize + 4]
-            .copy_from_slice(&(ROOT_INO as u32).to_le_bytes());
-        img[root_blk_off + dirsize + 4..root_blk_off + dirsize + 6].copy_from_slice(b"..");
-    } else {
-        img[root_blk_off..root_blk_off + 2].copy_from_slice(&(ROOT_INO as u16).to_le_bytes());
-        img[root_blk_off + 2] = b'.';
-        img[root_blk_off + dirsize..root_blk_off + dirsize + 2]
-            .copy_from_slice(&(ROOT_INO as u16).to_le_bytes());
-        img[root_blk_off + dirsize + 2..root_blk_off + dirsize + 4].copy_from_slice(b"..");
-    }
-
-    let fd = match sys.open_file_rdwr(devname) {
-        Ok(fd) => fd,
-        Err(errno) => {
-            let mut msg = b"cannot open ".to_vec();
-            msg.extend_from_slice(devname);
-            emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
-            return MKFS_EX_ERROR;
-        }
-    };
-    if let Err(errno) = sys.write_fd(fd, &img[..total_bytes]) {
+    if let Err(errno) = write_block(sys, itab_start_blk, &first_itab_blk) {
         let _ = sys.close_fd(fd);
         emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
         return MKFS_EX_ERROR;
     }
-    let _ = sys.fsync_fd(fd, false);
-    let _ = sys.close_fd(fd);
+    for ib in 1..inode_blocks {
+        if let Err(errno) = write_block(sys, itab_start_blk + ib, &zero_blk) {
+            let _ = sys.close_fd(fd);
+            emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+            return MKFS_EX_ERROR;
+        }
+    }
+
+    let mut root_blk = [0u8; BLOCK_SIZE];
+    if fs_version == 3 {
+        root_blk[0..4].copy_from_slice(&(ROOT_INO as u32).to_le_bytes());
+        root_blk[4] = b'.';
+        root_blk[dirsize..dirsize + 4].copy_from_slice(&(ROOT_INO as u32).to_le_bytes());
+        root_blk[dirsize + 4..dirsize + 6].copy_from_slice(b"..");
+    } else {
+        root_blk[0..2].copy_from_slice(&(ROOT_INO as u16).to_le_bytes());
+        root_blk[2] = b'.';
+        root_blk[dirsize..dirsize + 2].copy_from_slice(&(ROOT_INO as u16).to_le_bytes());
+        root_blk[dirsize + 2..dirsize + 4].copy_from_slice(b"..");
+    }
+    if let Err(errno) = write_block(sys, firstdatazone, &root_blk) {
+        let _ = sys.close_fd(fd);
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
+    }
+
+    if (st.mode & 0o170000) == 0o100000 {
+        let target_len = blocks.saturating_mul(BLOCK_SIZE as u64) as i64;
+        if (st.size) < target_len {
+            if let Err(errno) = sys.ftruncate_fd(fd, target_len) {
+                let _ = sys.close_fd(fd);
+                emit_stderr(sys, &format_ul_warn(program_name, b"truncate failed", errno));
+                return MKFS_EX_ERROR;
+            }
+        }
+    }
+
+    if let Err(errno) = sys.fsync_fd(fd, false) {
+        if errno != 22 && errno != 38 {
+            let _ = sys.close_fd(fd);
+            emit_stderr(sys, &format_ul_warn(program_name, b"fsync failed", errno));
+            return MKFS_EX_ERROR;
+        }
+    }
+    if let Err(errno) = sys.close_fd(fd) {
+        emit_stderr(sys, &format_ul_warn(program_name, b"write error", errno));
+        return MKFS_EX_ERROR;
+    }
 
     let maxsize_out: u64 = if fs_version == 1 {
         (7 + 512 + 512 * 512) * 1024
