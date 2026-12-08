@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "git_commit": "6c2bda841326379fb44c7711d1e8b258b45061a7",
   "all_pass": true,
   "profiles": [
     {
@@ -7,7 +8,7 @@
       "cargo_features": "profile-kernel-builder",
       "expected_count": 240,
       "actual_count": 240,
-      "binary_bytes": 32163128,
+      "binary_bytes": 32383016,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -19,7 +20,7 @@
       "cargo_features": "profile-modern-storage",
       "expected_count": 197,
       "actual_count": 197,
-      "binary_bytes": 21122696,
+      "binary_bytes": 21386456,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -31,7 +32,7 @@
       "cargo_features": "fam-coreutils",
       "expected_count": 149,
       "actual_count": 149,
-      "binary_bytes": 13145112,
+      "binary_bytes": 13345864,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -43,7 +44,7 @@
       "cargo_features": "profile-rustbox-target",
       "expected_count": 278,
       "actual_count": 278,
-      "binary_bytes": 39073304,
+      "binary_bytes": 39350776,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],

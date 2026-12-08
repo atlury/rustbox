@@ -1,4 +1,5 @@
 {
+  "elf_sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
   "total": 46,
   "passed": 46,
   "failed": 0,
@@ -122,7 +123,7 @@
       "id": "F20",
       "title": "sh | streams concurrently and stops infinite producer early",
       "pass": true,
-      "detail": "rc=0 dt=0.04 out=b'y\\ny\\ny\\n'"
+      "detail": "rc=0 dt=0.05 out=b'y\\ny\\ny\\n'"
     },
     {
       "id": "F21",

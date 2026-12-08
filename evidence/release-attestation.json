@@ -1,25 +1,36 @@
 {
-  "schema_version": 1,
-  "generated_at_utc": "2026-12-08T17:15:12Z",
+  "schema_version": 2,
+  "generated_at_utc": "2026-12-08T18:28:39Z",
   "source_revision": {
-    "git_commit": "10477fc37431111a6d9e83bfb98e48b5944f588f",
-    "git_branch": "main"
+    "git_commit": "6c2bda841326379fb44c7711d1e8b258b45061a7",
+    "git_branch": "main",
+    "git_tracked_tree_clean": true,
+    "manifest_matches_git_commit": true
   },
   "artifact": {
     "path": "work/tmp/candidate-elf/rustbox",
     "profile": "rustbox-target",
-    "size_bytes": 8147032,
-    "sha256": "4fb12214eea0a8744d3fdc04b85f284774c68c4cb43bfa57fad983776adae0af",
+    "size_bytes": 8169304,
+    "sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
     "mode_octal": "0o755",
     "has_setuid_or_setgid": false,
     "dt_needed": [],
+    "no_dynamic_section": true,
+    "no_interp_or_dynamic_phdr": true,
+    "elf64_x86_64": true,
     "static_freestanding_elf": true,
-    "reproducible_two_pass_sha256_verified": true
+    "reproducible_two_pass_sha256_verified": true,
+    "reproducible_passes": {
+      "pass1_sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "pass2_sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "verified": true
+    }
   },
   "security_manifest": {
     "path": "specs/applet-security-manifest.json",
     "policy_version": "phase-7-releasable",
-    "sha256": "ca5e4cd51a39d1920195c7f37d61d75136579d81a54033774a4366f922569a16",
+    "sha256": "eec54876294c311f265412511ee4289fff56c8daa9c53cd8b2fac4eefe40701e",
+    "git_commit_sha256": "eec54876294c311f265412511ee4289fff56c8daa9c53cd8b2fac4eefe40701e",
     "applet_count": 278,
     "releasable_count": 278,
     "release_gate_check": "PASS"
@@ -34,7 +45,7 @@
     "quarantined_boundary": {
       "files": 6,
       "raw_pointers": 229,
-      "unsafe_tokens": 906
+      "unsafe_tokens": 923
     },
     "safe_crates": {
       "files": 240,
@@ -42,14 +53,24 @@
       "unsafe_tokens": 0
     }
   },
-  "applet_completeness": null,
+  "applet_completeness": {
+    "schema": 2,
+    "total_native_applets": 278,
+    "tier_counts": {
+      "tier1_complete": 38,
+      "tier2_partial_engine": 240,
+      "tier3_catalog_stub": 0
+    },
+    "gnu_bootstrap_required_count": 108,
+    "gnu_bootstrap_catalog_stubs": []
+  },
   "profile_isolation": [
     {
       "profile": "kernel-builder",
       "cargo_features": "profile-kernel-builder",
       "expected_count": 240,
       "actual_count": 240,
-      "binary_bytes": 32163128,
+      "binary_bytes": 32383016,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -61,7 +82,7 @@
       "cargo_features": "profile-modern-storage",
       "expected_count": 197,
       "actual_count": 197,
-      "binary_bytes": 21122696,
+      "binary_bytes": 21386456,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -73,7 +94,7 @@
       "cargo_features": "fam-coreutils",
       "expected_count": 149,
       "actual_count": 149,
-      "binary_bytes": 13145112,
+      "binary_bytes": 13345864,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -85,7 +106,7 @@
       "cargo_features": "profile-rustbox-target",
       "expected_count": 278,
       "actual_count": 278,
-      "binary_bytes": 39073304,
+      "binary_bytes": 39350776,
       "missing_required": [],
       "leaked_applets": [],
       "leaked_symbols": [],
@@ -93,10 +114,54 @@
       "pass": true
     }
   ],
-  "verification_gates": {
+  "evidence_digests": {
     "audit_security_regressions": {
-      "passed": 13,
-      "total": 13,
+      "path": "evidence/audit-security-regressions.json",
+      "sha256": "0b10b69e12f477f14eb7f3995f962025a35659791f6c69fe4120ff38d6281fd7",
+      "recorded_binding": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "bound_to_artifact": true
+    },
+    "posix_2024_conformance": {
+      "path": "evidence/posix-2024-conformance.json",
+      "sha256": "2e29f5a68b28ab1967f2031159d6204cf29c6982bc27e0e3295554bbf5d86fd2",
+      "recorded_binding": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "bound_to_artifact": true
+    },
+    "cfindings_regressions": {
+      "path": "evidence/cfindings-regressions.json",
+      "sha256": "4689df5154e2deb8a10f238313f5d6b94714e6184f8934b5ab099608f74b2d22",
+      "recorded_binding": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "bound_to_artifact": true
+    },
+    "vm_privileged_linux_6_12": {
+      "path": "evidence/vm-privileged-tests.json",
+      "sha256": "a945f7b46323521c0e1d0e6b064d02619567724bcd8b4a41c728831bdfde009c",
+      "recorded_binding": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "bound_to_artifact": true
+    },
+    "external_rbox_suites": {
+      "path": "evidence/external-rbox-suites.json",
+      "sha256": "0bc321a9c1ed4484cdc7b2f756894615646a43a4e381ffdc76b89d22ac432cef",
+      "recorded_binding": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+      "bound_to_artifact": true
+    },
+    "profile_isolation": {
+      "path": "evidence/profile-isolation.json",
+      "sha256": "953389b7116280b45a7febfa2cf2c9db7cbbbf277c180b623630e1fe7e0a8984",
+      "recorded_binding": "6c2bda841326379fb44c7711d1e8b258b45061a7",
+      "bound_to_artifact": true
+    },
+    "applet_completeness": {
+      "path": "specs/applet-completeness.json",
+      "sha256": "d7af362c792206c3f004b0113fafddc605a5c0e06e202e0a5c1b15e5e81c4d60",
+      "recorded_binding": "278",
+      "bound_to_artifact": true
+    }
+  },
+  "mandatory_release_gates": {
+    "audit_security_regressions": {
+      "passed": 15,
+      "total": 15,
       "failed": 0
     },
     "posix_2024_conformance": {
@@ -112,12 +177,32 @@
     "vm_privileged_linux_6_12": {
       "passed": 17,
       "total": 17,
-      "failed": 0
+      "failed": 0,
+      "kernel_version": "6.12.120-0-virt"
     },
     "external_rboxc_contracts": {
       "passed": 63,
       "total": 63,
       "failed": 0
+    }
+  },
+  "advisory_upstream_parity_suites": {
+    "note": "Reported in full without omission; includes pruned non-target utilities (ps/getconf/mesg/who/logname) and remaining upstream GNU/POSIX parity deltas.",
+    "external_rbox": {
+      "passed": 666,
+      "failed": 27,
+      "ignored": 0,
+      "returncode": 101
+    },
+    "external_rboxv": {
+      "passed": 803,
+      "total": 874,
+      "failed": 71
+    },
+    "external_rbox_gnu_complex": {
+      "passed": 0,
+      "total": 6,
+      "failed": 6
     }
   },
   "sbom": {
@@ -341,5 +426,5 @@
       }
     ]
   },
-  "attestation_sha256": "ade7bf23ac322c39c52cac17340873f5efa311a950573599860c626a02bd1de5"
+  "attestation_sha256": "4d597ea2be59095c7d9ff745a891b4bf9cc1a3557db02d8109e58a059e8613dc"
 }

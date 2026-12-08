@@ -1,6 +1,7 @@
 {
-  "total": 13,
-  "passed": 13,
+  "elf_sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
+  "total": 15,
+  "passed": 15,
   "failed": 0,
   "failures": [],
   "results": [
@@ -56,7 +57,7 @@
       "id": "E04",
       "title": "file(1) detects ELF64 and gzip magic via embedded file_magic.mgc.zlib",
       "pass": true,
-      "detail": "elf=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version' gz=b'/tmp/rb-audit-sec-1ck4pgxh/sample.gz: gzip compressed data, from Unix, original '"
+      "detail": "elf=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version' gz=b'/tmp/rb-audit-sec-yg19w8n1/sample.gz: gzip compressed data, from Unix, original '"
     },
     {
       "id": "E05",
@@ -68,7 +69,7 @@
       "id": "E06",
       "title": "uuidgen emits distinct v4/v7 UUIDs from CSPRNG",
       "pass": true,
-      "detail": "u1=b'991df2c7-6187-45ce-9e28-30ff9f5cf234' u2=b'4fc02470-bb57-4422-9983-5c3c8746f4c9' u7=b'01a2569f-a442-757b-966d-4d6d8f7d0f0a'"
+      "detail": "u1=b'0167216d-b52a-4351-8a7d-8908e4c832fd' u2=b'2b315b1a-ecfb-4f8c-b328-971782479e05' u7=b'01a256e3-18b1-715d-aec5-6bb2303cd2a4'"
     },
     {
       "id": "S01",
@@ -81,6 +82,18 @@
       "title": "live sh isolates subshell umask/cwd/env mutations from subsequent execution",
       "pass": true,
       "detail": "rc=0 out=b'0022:clean'"
+    },
+    {
+      "id": "S03",
+      "title": "live install -s succeeds under both auto and strict sandbox modes (N80)",
+      "pass": true,
+      "detail": "auto=(0,b'') strict=(0,b'')"
+    },
+    {
+      "id": "S04",
+      "title": "live ELF enforces ResourceBudget ceilings on tar entries and gzip expansion bombs (N78)",
+      "pass": true,
+      "detail": "tar_rc=2 tar_err=b'tar: f2.txt: input exceeds maximum entry count limit\\ntar: Exiting with failure s' gz_rc=1 gz_err=b'\\ngzip: stdin: decompression expansion ratio exceeds safety limit\\n'"
     }
   ]
 }

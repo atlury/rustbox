@@ -1,4 +1,5 @@
 {
+  "elf_sha256": "92884ec964720d77a9cad6c16c2714fd407cca496fd143df1e4a8d1b52767173",
   "rbox": {
     "repo": "https://github.com/atlury/rbox",
     "binary": "/work/work/tmp/candidate-elf/rustbox",
@@ -8,17 +9,17 @@
     "ignored": 0,
     "failures": [
       "test posix::misc::xargs::posix_xargs_empty_replstr_is_usage_error ... FAILED",
-      "test posix::process::ps::posix_ps_all ... FAILED",
       "test posix::process::ps::posix_ps_all_tty ... FAILED",
       "test posix::process::ps::posix_ps_basic ... FAILED",
+      "test posix::process::ps::posix_ps_all ... FAILED",
       "test posix::process::ps::posix_ps_all_uppercase ... FAILED",
-      "test posix::process::ps::posix_ps_ef ... FAILED",
       "test posix::process::ps::posix_ps_exit_success ... FAILED",
-      "test posix::process::ps::posix_ps_full ... FAILED",
-      "test posix::process::ps::posix_ps_long ... FAILED",
-      "test posix::process::ps::posix_ps_pid ... FAILED",
-      "test posix::process::ps::posix_ps_shows_cmd ... FAILED",
+      "test posix::process::ps::posix_ps_ef ... FAILED",
       "test posix::process::ps::posix_ps_format ... FAILED",
+      "test posix::process::ps::posix_ps_long ... FAILED",
+      "test posix::process::ps::posix_ps_full ... FAILED",
+      "test posix::process::ps::posix_ps_shows_cmd ... FAILED",
+      "test posix::process::ps::posix_ps_pid ... FAILED",
       "test posix::system::getconf::posix_getconf_arg_max ... FAILED",
       "test posix::system::getconf::posix_getconf_exit_success ... FAILED",
       "test posix::system::getconf::posix_getconf_name_max ... FAILED",
@@ -26,8 +27,8 @@
       "test posix::system::getconf::posix_getconf_page_size ... FAILED",
       "test posix::system::getconf::posix_getconf_posix_version ... FAILED",
       "test posix::system::getconf::posix_getconf_path_max ... FAILED",
-      "test posix::text::awk::awk_div_by_zero_flushes_output ... FAILED",
       "test posix::text::awk::awk_unknown_option_errors ... FAILED",
+      "test posix::text::awk::awk_div_by_zero_flushes_output ... FAILED",
       "test posix::text::awk::awk_bad_regex_errors ... FAILED",
       "test posix::text::awk::posix_awk_gsub_literal_ampersand ... FAILED",
       "test posix::text::cut::cut_regex_fields_preserve_internal_delimiters ... FAILED",
@@ -189,133 +190,133 @@
         "utility": "chgrp",
         "name": "chgrp help",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.EFuHcQvsTU/host_out\t2026-12-08 17:08:52.239382471 +0000\n+++ /tmp/tmp.EFuHcQvsTU/ours_out\t2026-12-08 17:08:52.268382255 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\n+Usage: chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.ZHtnnPFHGo/host_out\t2026-12-08 18:22:37.559715873 +0000\n+++ /tmp/tmp.ZHtnnPFHGo/ours_out\t2026-12-08 18:22:37.591715130 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\n+Usage: chgrp [OPTION]... GROUP FILE...\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chgrp",
         "name": "chgrp missing operand",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.UccFxzhkPZ/host_out\t2026-12-08 17:08:52.397381295 +0000\n+++ /tmp/tmp.UccFxzhkPZ/ours_out\t2026-12-08 17:08:52.427381071 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.yLx7yp7Ocg/host_out\t2026-12-08 18:22:37.718712179 +0000\n+++ /tmp/tmp.yLx7yp7Ocg/ours_out\t2026-12-08 18:22:37.747711505 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chgrp",
         "name": "chgrp missing files",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.Nq5VgRbxYW/host_out\t2026-12-08 17:08:52.552380141 +0000\n+++ /tmp/tmp.Nq5VgRbxYW/ours_out\t2026-12-08 17:08:52.582379918 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand after 'root'\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand after 'root'\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.Y5HYvisqNM/host_out\t2026-12-08 18:22:37.878708462 +0000\n+++ /tmp/tmp.Y5HYvisqNM/ours_out\t2026-12-08 18:22:37.908707765 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chgrp: missing operand after 'root'\n-Try '/usr/bin/chgrp --help' for more information.\n+chgrp: missing operand after 'root'\n+Try 'chgrp --help' for more information.\n 1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chmod",
         "name": "chmod no dereference",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.DBucgXN5M3/host_out\t2026-12-08 17:08:57.376344644 +0000\n+++ /tmp/tmp.DBucgXN5M3/ours_out\t2026-12-08 17:08:57.475343924 +0000\n@@ -1,3 +1 @@\n-/usr/bin/chmod: invalid option -- 'h'\n-Try '/usr/bin/chmod --help' for more information.\n-status=1 mode=600 target=a\n\\ No newline at end of file\n+status=0 mode=600 target=a\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.xsGOHSsL74/host_out\t2026-12-08 18:22:42.513601122 +0000\n+++ /tmp/tmp.xsGOHSsL74/ours_out\t2026-12-08 18:22:42.600599113 +0000\n@@ -1,3 +1 @@\n-/usr/bin/chmod: invalid option -- 'h'\n-Try '/usr/bin/chmod --help' for more information.\n-status=1 mode=600 target=a\n\\ No newline at end of file\n+status=0 mode=600 target=a\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chown",
         "name": "chown help",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.PJaf4egcKu/host_out\t2026-12-08 17:08:58.309337871 +0000\n+++ /tmp/tmp.PJaf4egcKu/ours_out\t2026-12-08 17:08:58.342337633 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\n+Usage: chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.pYzuYEOuq2/host_out\t2026-12-08 18:22:43.390580877 +0000\n+++ /tmp/tmp.pYzuYEOuq2/ours_out\t2026-12-08 18:22:43.421580161 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\n+Usage: chown [OPTION]... [OWNER][:[GROUP]] FILE...\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chown",
         "name": "chown missing operand",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.pTC5NhQnxL/host_out\t2026-12-08 17:08:58.476336663 +0000\n+++ /tmp/tmp.pTC5NhQnxL/ours_out\t2026-12-08 17:08:58.506336446 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.9TOcGskqJg/host_out\t2026-12-08 18:22:43.543577347 +0000\n+++ /tmp/tmp.9TOcGskqJg/ours_out\t2026-12-08 18:22:43.572576678 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "chown",
         "name": "chown missing files",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.N5inaGDODr/host_out\t2026-12-08 17:08:58.633335527 +0000\n+++ /tmp/tmp.N5inaGDODr/ours_out\t2026-12-08 17:08:58.661335325 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand after 'root'\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand after 'root'\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.4Yw6iwIfUE/host_out\t2026-12-08 18:22:43.695573840 +0000\n+++ /tmp/tmp.4Yw6iwIfUE/ours_out\t2026-12-08 18:22:43.724573171 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/chown: missing operand after 'root'\n-Try '/usr/bin/chown --help' for more information.\n+chown: missing operand after 'root'\n+Try 'chown --help' for more information.\n 1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "cp",
         "name": "cp nonexistent",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.DIf61lmCY8/host_out\t2026-12-08 17:09:03.460301028 +0000\n+++ /tmp/tmp.DIf61lmCY8/ours_out\t2026-12-08 17:09:03.489300823 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: cannot stat 'nonexistent': No such file or directory\n+cp: cannot stat 'nonexistent': No such file or directory\n exit=1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.TocXr11ZxU/host_out\t2026-12-08 18:22:48.567461784 +0000\n+++ /tmp/tmp.TocXr11ZxU/ours_out\t2026-12-08 18:22:48.596461119 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: cannot stat 'nonexistent': No such file or directory\n+cp: cannot stat 'nonexistent': No such file or directory\n exit=1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "cp",
         "name": "cp self to self",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.zYyY1kJjpP/host_out\t2026-12-08 17:09:04.149296167 +0000\n+++ /tmp/tmp.zYyY1kJjpP/ours_out\t2026-12-08 17:09:04.178295963 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: 'file1' and 'file1' are the same file\n+cp: 'file1' and 'file1' are the same file\n exit=1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.kGaZ9oM0xc/host_out\t2026-12-08 18:22:49.281445414 +0000\n+++ /tmp/tmp.kGaZ9oM0xc/ours_out\t2026-12-08 18:22:49.314444658 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/cp: 'file1' and 'file1' are the same file\n+cp: 'file1' and 'file1' are the same file\n exit=1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "dircolors",
         "name": "dircolors sh output format",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.LDJCqiW27Z/host_out\t2026-12-08 17:09:12.108241213 +0000\n+++ /tmp/tmp.LDJCqiW27Z/ours_out\t2026-12-08 17:09:12.140240996 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.fZ8jSDkPqv/host_out\t2026-12-08 18:22:57.026268713 +0000\n+++ /tmp/tmp.fZ8jSDkPqv/ours_out\t2026-12-08 18:22:57.059267964 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "dircolors",
         "name": "dircolors has rs entry",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.QLh5xcLRfE/host_out\t2026-12-08 17:09:12.627237706 +0000\n+++ /tmp/tmp.QLh5xcLRfE/ours_out\t2026-12-08 17:09:12.659237490 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.T67KR2LXH4/host_out\t2026-12-08 18:22:57.526257363 +0000\n+++ /tmp/tmp.T67KR2LXH4/ours_out\t2026-12-08 18:22:57.564256500 +0000\n@@ -1 +1 @@\n-/usr/bin/dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\n+dircolors: no SHELL environment variable, and no shell type option given\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "du",
         "name": "du nonexistent",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.7X63YX4MlN/host_out\t2026-12-08 17:09:21.938176289 +0000\n+++ /tmp/tmp.7X63YX4MlN/ours_out\t2026-12-08 17:09:21.975176050 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n+du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n 1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.pQMkUZRurN/host_out\t2026-12-08 18:23:06.555053457 +0000\n+++ /tmp/tmp.pQMkUZRurN/ours_out\t2026-12-08 18:23:06.587052738 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n+du: cannot access '/tmp/nonexistent_file_xyz_123': No such file or directory\n 1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "factor",
         "name": "factor negative",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.JP8Z2WP0eP/host_out\t2026-12-08 17:09:37.585079530 +0000\n+++ /tmp/tmp.JP8Z2WP0eP/ours_out\t2026-12-08 17:09:37.613079364 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/factor: invalid option -- '1'\n-Try '/usr/bin/factor --help' for more information.\n+factor: invalid option -- '1'\n+Try 'factor --help' for more information.\n exit=1\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.W6uoULfLMB/host_out\t2026-12-08 18:23:21.666716823 +0000\n+++ /tmp/tmp.W6uoULfLMB/ours_out\t2026-12-08 18:23:21.697716138 +0000\n@@ -1,3 +1,3 @@\n-/usr/bin/factor: invalid option -- '1'\n-Try '/usr/bin/factor --help' for more information.\n+factor: invalid option -- '1'\n+Try 'factor --help' for more information.\n exit=1\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "logname",
         "name": "logname",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.fbtQnXAFgQ/host_out\t2026-12-08 17:10:02.672940704 +0000\n+++ /tmp/tmp.fbtQnXAFgQ/ours_out\t2026-12-08 17:10:02.702940549 +0000\n@@ -1 +1 @@\n-/usr/bin/logname: no login name\n\\ No newline at end of file\n+logname: no login name\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.QOm68Zx1UC/host_out\t2026-12-08 18:23:47.211160589 +0000\n+++ /tmp/tmp.QOm68Zx1UC/ours_out\t2026-12-08 18:23:47.241159945 +0000\n@@ -1 +1 @@\n-/usr/bin/logname: no login name\n\\ No newline at end of file\n+logname: no login name\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "ls",
         "name": "ls nonexistent",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.51xditdcAW/host_out\t2026-12-08 17:10:03.313937413 +0000\n+++ /tmp/tmp.51xditdcAW/ours_out\t2026-12-08 17:10:03.345937249 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/ls: cannot access 'nonexistent_dir': No such file or directory\n+ls: cannot access 'nonexistent_dir': No such file or directory\n exit=2\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.qFIHoFjUOW/host_out\t2026-12-08 18:23:47.878146275 +0000\n+++ /tmp/tmp.qFIHoFjUOW/ours_out\t2026-12-08 18:23:47.909145609 +0000\n@@ -1,2 +1,2 @@\n-/usr/bin/ls: cannot access 'nonexistent_dir': No such file or directory\n+ls: cannot access 'nonexistent_dir': No such file or directory\n exit=2\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "ls",
         "name": "ls --help",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.WaanGtkbR5/host_out\t2026-12-08 17:10:03.806934890 +0000\n+++ /tmp/tmp.WaanGtkbR5/ours_out\t2026-12-08 17:10:03.840934716 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/ls [OPTION]... [FILE]...\n\\ No newline at end of file\n+Usage: ls [OPTION]... [FILE]...\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.DgJdbPV5Jl/host_out\t2026-12-08 18:23:48.374135639 +0000\n+++ /tmp/tmp.DgJdbPV5Jl/ours_out\t2026-12-08 18:23:48.407134931 +0000\n@@ -1 +1 @@\n-Usage: /usr/bin/ls [OPTION]... [FILE]...\n\\ No newline at end of file\n+Usage: ls [OPTION]... [FILE]...\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "mesg",
         "name": "mesg query",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.K5N8Xiz0Qx/host_out\t2026-12-08 17:10:06.610920686 +0000\n+++ /tmp/tmp.K5N8Xiz0Qx/ours_out\t2026-12-08 17:10:06.628920596 +0000\n@@ -0,0 +1 @@\n+rustbox: unknown applet 'mesg'\n\\ No newline at end of file\\nEXIT MISMATCH:\\nexit: host=2 ours=127\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.nvR23ftZ09/host_out\t2026-12-08 18:23:51.208074970 +0000\n+++ /tmp/tmp.nvR23ftZ09/ours_out\t2026-12-08 18:23:51.226074586 +0000\n@@ -0,0 +1 @@\n+rustbox: unknown applet 'mesg'\n\\ No newline at end of file\\nEXIT MISMATCH:\\nexit: host=2 ours=127\\n",
         "fsMismatch": false
       },
       {
         "utility": "mesg",
         "name": "mesg y",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.CfG0bbBL7n/host_out\t2026-12-08 17:10:06.749919987 +0000\n+++ /tmp/tmp.CfG0bbBL7n/ours_out\t2026-12-08 17:10:06.769919887 +0000\n@@ -1 +1,2 @@\n-exit=2\n\\ No newline at end of file\n+rustbox: unknown applet 'mesg'\n+exit=127\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.JYMEHuRiHa/host_out\t2026-12-08 18:23:51.352071893 +0000\n+++ /tmp/tmp.JYMEHuRiHa/ours_out\t2026-12-08 18:23:51.372071466 +0000\n@@ -1 +1,2 @@\n-exit=2\n\\ No newline at end of file\n+rustbox: unknown applet 'mesg'\n+exit=127\n\\ No newline at end of file\\n",
         "fsMismatch": false
       },
       {
         "utility": "mesg",
         "name": "mesg n",
         "passed": false,
-        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.sgtB3sEdfp/host_out\t2026-12-08 17:10:06.900919228 +0000\n+++ /tmp/tmp.sgtB3sEdfp/ours_out\t2026-12-08 17:10:06.921919123 +0000\n@@ -1 +1,2 @@\n-exit=2\n\\ No newline at end of file\n+rustbox: unknown applet 'mesg'\n+exit=127\n\\ No newline at end of file\\n",
+        "diff": "STDOUT DIFF:\\n--- /tmp/tmp.2qqoZ6lPp9/host_out\t2026-12-08 18:23:51.496068817 +0000\n+++ /tmp/tmp.2qqoZ6lPp9/ours_out\t2026-12-08 18:23:51.518068346 +0000\n@@ -1 +1,2 @@\n-exit=2\n\\ No newline at end of file\n+rustbox: unknown applet 'mesg'\n+exit=127\n\\ No newline at end of file\\n",
         "fsMismatch": false
       }
     ]
@@ -337,13 +338,13 @@
         "script": "head-complex.sh",
         "rc": 1,
         "pass": false,
-        "tail": "FAIL head /dev/full=data case=124 status=1/1 argv= -n2\n--- /tmp/rbox-gnu-head.wcIbYO/g.err\t2026-12-08 17:11:53.842544986 +0000\n+++ /tmp/rbox-gnu-head.wcIbYO/r.err\t2026-12-08 17:11:53.859544950 +0000\n@@ -1 +1 @@\n-head: write error: No space left on device\n+head: error writing 'standard output': No space left on device\nGNU head complex: 197 pass, 1 fail, seed=20260824, fuzz=50\n\n"
+        "tail": "FAIL head /dev/full=data case=124 status=1/1 argv= -n2\n--- /tmp/rbox-gnu-head.nc6LK5/g.err\t2026-12-08 18:25:36.908938015 +0000\n+++ /tmp/rbox-gnu-head.nc6LK5/r.err\t2026-12-08 18:25:36.924937709 +0000\n@@ -1 +1 @@\n-head: write error: No space left on device\n+head: error writing 'standard output': No space left on device\nGNU head complex: 197 pass, 1 fail, seed=20260824, fuzz=50\n\n"
       },
       {
         "script": "sort-complex.sh",
         "rc": 1,
         "pass": false,
-        "tail": " 7e 20 34 0a 61 20 30 31 0a 61 20\n 32 0a\nSTDOUT first textual differences:\n--- /tmp/rbox-gnu-diff.5aGo6U/results/gnu.stdout\t2026-12-08 17:12:31.121483907 +0000\n+++ /tmp/rbox-gnu-diff.5aGo6U/results/rbox.stdout\t2026-12-08 17:12:31.142483882 +0000\n@@ -1,7 +1,7 @@\n-a10 5\n-a 2\n+z 10\n B 3\n+a10 5\n+a2 6\n a~ 4\n a 01\n-z 10\n-a2 6\n+a 2\nFAIL: sort\nsort complex/fuzz: 105/124 passed (seed=20260824, random=50)\n\n"
+        "tail": " 7e 20 34 0a 61 20 30 31 0a 61 20\n 32 0a\nSTDOUT first textual differences:\n--- /tmp/rbox-gnu-diff.Hb5jJT/results/gnu.stdout\t2026-12-08 18:26:13.074258109 +0000\n+++ /tmp/rbox-gnu-diff.Hb5jJT/results/rbox.stdout\t2026-12-08 18:26:13.094257740 +0000\n@@ -1,7 +1,7 @@\n-a10 5\n-a 2\n+z 10\n B 3\n+a10 5\n+a2 6\n a~ 4\n a 01\n-z 10\n-a2 6\n+a 2\nFAIL: sort\nsort complex/fuzz: 105/124 passed (seed=20260824, random=50)\n\n"
       },
       {
         "script": "mv-complex.sh",
@@ -355,19 +356,19 @@
         "script": "rm-complex.sh",
         "rc": 1,
         "pass": false,
-        "tail": "UQMd/results/gnu.stderr\t2026-12-08 17:13:05.698455753 +0000\n+++ /tmp/rbox-gnu-diff.rQUQMd/results/rbox.stderr\t2026-12-08 17:13:05.715455746 +0000\n@@ -1,2 +1,2 @@\n-rm: it is dangerous to operate recursively on '//' (same as '/')\n+rm: it is dangerous to operate recursively on '/'\n rm: use --no-preserve-root to override this failsafe\nFAIL: rm\nGNU rm complex: 135 pass, 1 fail (seed=20260824 fuzz=50)\n\n"
+        "tail": "xBrU/results/gnu.stderr\t2026-12-08 18:26:47.041640714 +0000\n+++ /tmp/rbox-gnu-diff.qBxBrU/results/rbox.stderr\t2026-12-08 18:26:47.060640374 +0000\n@@ -1,2 +1,2 @@\n-rm: it is dangerous to operate recursively on '//' (same as '/')\n+rm: it is dangerous to operate recursively on '/'\n rm: use --no-preserve-root to override this failsafe\nFAIL: rm\nGNU rm complex: 135 pass, 1 fail (seed=20260824 fuzz=50)\n\n"
       },
       {
         "script": "install-complex.sh",
         "rc": 1,
         "pass": false,
-        "tail": "53.449458584 +0000\n+++ /tmp/rbox-gnu-diff.zjLrWi/results/rbox.stderr\t2026-12-08 17:13:53.467458593 +0000\n@@ -1,3 +1,2 @@\n-install: WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled\n install: cannot create directory 'existing/a': File exists\n install: cannot create directory 'dangling': File exists\nFAIL: install\nGNU install complex: 135 pass, 24 fail, seed=20260824, fuzz=50\n\n"
+        "tail": "33.716823372 +0000\n+++ /tmp/rbox-gnu-diff.IhKjen/results/rbox.stderr\t2026-12-08 18:27:33.735823046 +0000\n@@ -1,3 +1,2 @@\n-install: WARNING: ignoring --preserve-context; this kernel is not SELinux-enabled\n install: cannot create directory 'existing/a': File exists\n install: cannot create directory 'dangling': File exists\nFAIL: install\nGNU install complex: 138 pass, 21 fail, seed=20260824, fuzz=50\n\n"
       },
       {
         "script": "shred-complex.sh",
         "rc": 1,
         "pass": false,
-        "tail": "2 63 65 20 66 61 69 6c 65 64 0a\nSTDERR first textual differences:\n--- /tmp/rbox-gnu-diff.DjGc88/results/gnu.stderr\t2026-12-08 17:14:29.968490966 +0000\n+++ /tmp/rbox-gnu-diff.DjGc88/results/rbox.stderr\t2026-12-08 17:14:29.999491004 +0000\n@@ -1 +1 @@\n-shred: 'phase-random': end of file\n+shred: a: random source failed\nFAIL: shred\n\nshred: invalid option -- 'o'\nTry 'shred --help' for more information.\n"
+        "tail": "2 63 65 20 66 61 69 6c 65 64 0a\nSTDERR first textual differences:\n--- /tmp/rbox-gnu-diff.02WLGa/results/gnu.stderr\t2026-12-08 18:28:09.920212326 +0000\n+++ /tmp/rbox-gnu-diff.02WLGa/results/rbox.stderr\t2026-12-08 18:28:09.950211828 +0000\n@@ -1 +1 @@\n-shred: 'phase-random': end of file\n+shred: a: random source failed\nFAIL: shred\n\nshred: invalid option -- 'o'\nTry 'shred --help' for more information.\n"
       }
     ]
   }
