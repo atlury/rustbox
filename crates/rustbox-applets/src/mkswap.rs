@@ -453,8 +453,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &format_ul_warn(program_name, &msg, 2));
             return 1;
         }
-        match sys.open_file_rdwr(devname) {
-            Ok(fd) => fd,
+        match crate::safe_fs::open_block_or_image_verified(sys, devname, true, false) {
+            Ok(vdev) => vdev.fd,
             Err(errno) => {
                 let mut msg = b"cannot open ".to_vec();
                 msg.extend_from_slice(devname);
@@ -635,7 +635,8 @@ pub(crate) fn reinit_swap_header_if_pagesize_mismatch(
         return Err(22);
     }
 
-    let fd = sys.open_file_rdwr(devname)?;
+    let vdev = crate::safe_fs::open_block_or_image_verified(sys, devname, true, false)?;
+    let fd = vdev.fd;
     let dev_size = match sys.fstat_fd(fd) {
         Ok(st) if (st.mode & 0o170000) == 0o060000 => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
         Ok(st) => st.size.max(0) as u64,

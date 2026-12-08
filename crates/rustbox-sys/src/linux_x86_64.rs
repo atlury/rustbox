@@ -10313,6 +10313,136 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn openat2_resolve(
+        &mut self,
+        dirfd: i32,
+        path: &[u8],
+        dd_flags: u32,
+        write: bool,
+        rdwr: bool,
+        mode: u32,
+        resolve_flags: u64,
+    ) -> Result<i32, i32> {
+        const SYS_OPENAT2: usize = 437;
+        const EXDEV: i32 = 18;
+        const ELOOP: i32 = 40;
+
+        let c_path = to_c_path(path)?;
+        let mut flags: u64 = if rdwr {
+            O_RDWR as u64
+        } else if write {
+            O_WRONLY as u64
+        } else {
+            O_RDONLY as u64
+        };
+        flags |= O_CLOEXEC as u64;
+        if (dd_flags & DD_O_APPEND) != 0 {
+            flags |= O_APPEND as u64;
+        }
+        if (dd_flags & DD_O_CREAT) != 0 {
+            flags |= O_CREAT as u64;
+        }
+        if (dd_flags & DD_O_DIRECTORY) != 0 {
+            flags |= O_DIRECTORY as u64;
+        }
+        if (dd_flags & DD_O_EXCL) != 0 {
+            flags |= O_EXCL as u64;
+        }
+        if (dd_flags & DD_O_NOCTTY) != 0 {
+            flags |= O_NOCTTY as u64;
+        }
+        if (dd_flags & DD_O_NOFOLLOW) != 0 {
+            flags |= O_NOFOLLOW as u64;
+        }
+        if (dd_flags & DD_O_NONBLOCK) != 0 {
+            flags |= O_NONBLOCK as u64;
+        }
+        if (dd_flags & DD_O_TRUNC) != 0 {
+            flags |= O_TRUNC as u64;
+        }
+        if (dd_flags & DD_O_SYNC) != 0 {
+            flags |= 0o4010000;
+        }
+        if (dd_flags & DD_O_DSYNC) != 0 {
+            flags |= 0o0010000;
+        }
+        if (dd_flags & DD_O_DIRECT) != 0 {
+            flags |= 0o0040000;
+        }
+
+        let open_mode = if (dd_flags & DD_O_CREAT) != 0 {
+            (mode & 0o7777) as u64
+        } else {
+            0u64
+        };
+
+        #[repr(C)]
+        struct OpenHow {
+            flags: u64,
+            mode: u64,
+            resolve: u64,
+        }
+        let how = OpenHow {
+            flags,
+            mode: open_mode,
+            resolve: resolve_flags,
+        };
+        match cvt(unsafe {
+            syscall4(
+                SYS_OPENAT2,
+                dirfd as isize as usize,
+                c_path.as_ptr() as usize,
+                (&how as *const OpenHow) as usize,
+                core::mem::size_of::<OpenHow>(),
+            )
+        }) {
+            Ok(fd) => return Ok(move_fd_above_stdio(fd as i32)),
+            Err(38) => {}
+            Err(e) => return Err(e),
+        }
+
+        // Fallback for Linux < 5.6 lacking SYS_openat2: enforce lexical resolve constraints + openat.
+        if (resolve_flags & crate::RESOLVE_BENEATH) != 0 {
+            if path.starts_with(b"/") {
+                return Err(EXDEV);
+            }
+            let mut depth: i32 = 0;
+            for comp in path.split(|&b| b == b'/') {
+                if comp.is_empty() || comp == b"." {
+                    continue;
+                }
+                if comp == b".." {
+                    depth -= 1;
+                    if depth < 0 {
+                        return Err(EXDEV);
+                    }
+                } else {
+                    depth += 1;
+                }
+            }
+        }
+        if (resolve_flags & crate::RESOLVE_NO_SYMLINKS) != 0 {
+            flags |= O_NOFOLLOW as u64;
+        }
+        if (resolve_flags & crate::RESOLVE_NO_MAGICLINKS) != 0
+            && (path.starts_with(b"/proc/")
+                && (path.windows(4).any(|w| w == b"/fd/") || path.ends_with(b"/exe")))
+        {
+            return Err(ELOOP);
+        }
+        let fd = cvt(unsafe {
+            syscall4(
+                SYS_OPENAT,
+                dirfd as isize as usize,
+                c_path.as_ptr() as usize,
+                flags as usize,
+                open_mode as usize,
+            )
+        })?;
+        Ok(move_fd_above_stdio(fd as i32))
+    }
 }
 
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]

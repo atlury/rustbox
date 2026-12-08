@@ -416,7 +416,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     bak_path.extend_from_slice(&bak_name);
                     let bfd = match sys.open_dir_at(rustbox_sys::AT_FDCWD, bdir, false) {
                         Ok(dfd) => {
-                            let r = sys.open_create_at_nofollow(dfd, &bak_name, 0o600, false, true);
+                            let r = match sys.openat2_resolve(
+                                dfd,
+                                &bak_name,
+                                rustbox_sys::DD_O_CREAT
+                                    | rustbox_sys::DD_O_EXCL
+                                    | rustbox_sys::DD_O_NOFOLLOW,
+                                true,
+                                false,
+                                0o600,
+                                crate::safe_fs::STRICT_BENEATH_FLAGS,
+                            ) {
+                                Err(38) => sys.open_create_at_nofollow(dfd, &bak_name, 0o600, false, true),
+                                other => other,
+                            };
                             let _ = sys.close_fd(dfd);
                             r
                         }

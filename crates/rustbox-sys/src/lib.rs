@@ -1327,9 +1327,30 @@ pub trait Sys {
         let _ = min_fd;
         Err(38)
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn openat2_resolve(
+        &mut self,
+        dirfd: i32,
+        path: &[u8],
+        dd_flags: u32,
+        write: bool,
+        rdwr: bool,
+        mode: u32,
+        resolve_flags: u64,
+    ) -> Result<i32, i32> {
+        let _ = (dirfd, path, dd_flags, write, rdwr, mode, resolve_flags);
+        Err(38)
+    }
 }
 
 pub const AT_FDCWD: i32 = -100;
+
+pub const RESOLVE_NO_XDEV: u64 = 0x01;
+pub const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+pub const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+pub const RESOLVE_BENEATH: u64 = 0x08;
+pub const RESOLVE_IN_ROOT: u64 = 0x10;
 
 pub const LINUX_REBOOT_CMD_RESTART: u32 = 0x0123_4567;
 pub const LINUX_REBOOT_CMD_HALT: u32 = 0xcdef_0123;

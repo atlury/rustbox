@@ -6,6 +6,7 @@ extern crate alloc;
 
 include!("generated_registry.rs");
 
+pub mod safe_fs;
 pub mod security_gate;
 
 pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {

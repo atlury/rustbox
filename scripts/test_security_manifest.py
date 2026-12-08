@@ -123,7 +123,21 @@ def main() -> int:
     assert "AUDIT_ARCH_X86_64" in sandbox_src
     assert "X32_SYSCALL_BIT" in sandbox_src
 
-    print("PASS: all 13 manifest, packaging, dispatch-gate, fresh-process, and sandbox tests succeeded.")
+    # Phase 5 Gate: Audited safe_fs primitives exist and high-risk storage/mount applets call them
+    safe_fs_src = (repo_root / "crates/rustbox-applets/src/safe_fs.rs").read_text(encoding="utf-8")
+    for sym in (
+        "open_beneath_nofollow",
+        "open_block_or_image_verified",
+        "create_temp_excl_in_dir",
+        "atomic_replace_in_dir",
+        "safe_dir_walk",
+    ):
+        assert f"pub fn {sym}" in safe_fs_src, f"Missing safe_fs primitive: {sym}"
+    for applet_file in ("mkswap.rs", "fdisk.rs", "sfdisk.rs", "wipefs.rs", "mount.rs"):
+        src = (repo_root / "crates/rustbox-applets/src" / applet_file).read_text(encoding="utf-8")
+        assert "crate::safe_fs::" in src, f"{applet_file} not migrated to crate::safe_fs"
+
+    print("PASS: all 14 manifest, packaging, dispatch-gate, fresh-process, sandbox, and safe_fs tests succeeded.")
     return 0
 
 

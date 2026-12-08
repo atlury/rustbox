@@ -320,6 +320,118 @@ impl Sys for MockSys {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn openat2_resolve(
+        &mut self,
+        dirfd: i32,
+        path: &[u8],
+        dd_flags: u32,
+        write: bool,
+        rdwr: bool,
+        mode: u32,
+        resolve_flags: u64,
+    ) -> Result<i32, i32> {
+        const EXDEV: i32 = 18;
+        const ELOOP: i32 = 40;
+        if path.is_empty() || path.contains(&0) {
+            return Err(2);
+        }
+        if (resolve_flags & crate::RESOLVE_BENEATH) != 0 {
+            if path.starts_with(b"/") {
+                return Err(EXDEV);
+            }
+            let mut depth: i32 = 0;
+            for comp in path.split(|&b| b == b'/') {
+                if comp.is_empty() || comp == b"." {
+                    continue;
+                }
+                if comp == b".." {
+                    depth -= 1;
+                    if depth < 0 {
+                        return Err(EXDEV);
+                    }
+                } else {
+                    depth += 1;
+                }
+            }
+        }
+        if (resolve_flags & crate::RESOLVE_NO_MAGICLINKS) != 0
+            && path.starts_with(b"/proc/")
+            && (path.windows(4).any(|w| w == b"/fd/")
+                || path.ends_with(b"/exe")
+                || path.ends_with(b"/root")
+                || path.ends_with(b"/cwd"))
+        {
+            return Err(ELOOP);
+        }
+
+        let resolved = self.resolve_mock_at(dirfd, path)?;
+        let no_symlinks = (resolve_flags & crate::RESOLVE_NO_SYMLINKS) != 0;
+        let nofollow = (dd_flags & crate::DD_O_NOFOLLOW) != 0;
+
+        // Check every prefix component for symlink when RESOLVE_NO_SYMLINKS is set.
+        if no_symlinks {
+            let mut cur = Vec::new();
+            let base_prefix = if dirfd != crate::AT_FDCWD && !path.starts_with(b"/") {
+                self.open_fds.get(&dirfd).map(|s| s.path.clone()).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            if !base_prefix.is_empty() {
+                cur.extend_from_slice(&base_prefix);
+            }
+            for comp in path.split(|&b| b == b'/') {
+                if comp.is_empty() || comp == b"." {
+                    continue;
+                }
+                if !cur.is_empty() && !cur.ends_with(b"/") {
+                    cur.push(b'/');
+                }
+                cur.extend_from_slice(comp);
+                if self.symlinks.contains_key(&cur) {
+                    return Err(ELOOP);
+                }
+            }
+        }
+        if (nofollow || no_symlinks) && self.symlinks.contains_key(&resolved) {
+            return Err(ELOOP);
+        }
+        if (resolve_flags & crate::RESOLVE_NO_XDEV) != 0 && dirfd != crate::AT_FDCWD {
+            if let (Ok(base_st), Ok(tgt_st)) = (self.fstat_fd(dirfd), self.stat(&resolved, !nofollow)) {
+                if base_st.dev != tgt_st.dev {
+                    return Err(EXDEV);
+                }
+            }
+        }
+        if (dd_flags & crate::DD_O_DIRECTORY) != 0 {
+            if !self.mock_dir_exists(&resolved) {
+                return Err(if self.files.contains_key(&resolved) { 20 } else { 2 });
+            }
+            return Ok(self.alloc_fd(MockFdState {
+                path: resolved,
+                offset: Cell::new(0),
+                readable: true,
+                writable: false,
+                append: false,
+            }));
+        }
+        if (dd_flags & crate::DD_O_CREAT) != 0 {
+            return self.open_create_mode(
+                &resolved,
+                mode,
+                (dd_flags & crate::DD_O_TRUNC) != 0,
+                (dd_flags & crate::DD_O_EXCL) != 0,
+            );
+        }
+        if rdwr {
+            self.open_file_rdwr(&resolved)
+        } else if write {
+            self.open_wr_only_existing(&resolved)
+        } else {
+            self.open_file_read(&resolved)
+        }
+    }
+
     fn uname(&self) -> Result<UtsName, i32> {
         Ok(self.utsname.clone().unwrap_or_else(|| UtsName {
             sysname: b"Linux".to_vec(),

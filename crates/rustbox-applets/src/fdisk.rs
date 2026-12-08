@@ -3322,17 +3322,18 @@ fn open_disk_ctx(
     lock_mode: crate::common::DeviceLockMode,
 ) -> Result<DiskCtx, i32> {
     let fd_res = if rw {
-        match sys.open_file_rdwr(&ctx.dev) {
-            Ok(f) => Ok(f),
+        match crate::safe_fs::open_block_or_image_verified(sys, &ctx.dev, true, false) {
+            Ok(vdev) => Ok(vdev.fd),
             Err(13) => {
                 ctx.readonly = true;
-                sys.open_file_read(&ctx.dev)
+                crate::safe_fs::open_block_or_image_verified(sys, &ctx.dev, false, false)
+                    .map(|v| v.fd)
             }
             Err(e) => Err(e),
         }
     } else {
         ctx.readonly = true;
-        sys.open_file_read(&ctx.dev)
+        crate::safe_fs::open_block_or_image_verified(sys, &ctx.dev, false, false).map(|v| v.fd)
     };
     let fd = match fd_res {
         Ok(f) => f,

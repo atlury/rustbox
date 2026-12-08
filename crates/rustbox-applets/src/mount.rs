@@ -317,6 +317,17 @@ fn execute_mount_call(
     } else {
         clean_flags
     };
+    if let Err(e @ (22 | 40)) = crate::safe_fs::verify_mount_target(sys, tgt, false) {
+        let mut msg = Vec::new();
+        msg.extend_from_slice(prog.as_bytes());
+        msg.extend_from_slice(b": ");
+        msg.extend_from_slice(tgt);
+        msg.extend_from_slice(b": mount target verification failed: ");
+        append_strerror(&mut msg, e);
+        msg.extend_from_slice(b".\n");
+        emit_stderr(sys, &msg);
+        return MNT_EX_FAIL;
+    }
     if let Err(e) = sys.mount_fs(src, tgt, fstype, first_flags, joined_data.as_deref()) {
         let mut msg = Vec::new();
         msg.extend_from_slice(prog.as_bytes());

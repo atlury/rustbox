@@ -1447,7 +1447,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 };
                 if !no_act {
-                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                         return 1;
                     };
                     if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1472,7 +1472,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 };
                 if !no_act {
-                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                         return 1;
                     };
                     if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1566,7 +1566,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     _ => {}
                 }
                 if !no_act {
-                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                         return 1;
                     };
                     if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1625,7 +1625,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 };
                 if !no_act {
-                    let Ok(fd) = sys.open_file_rdwr(dev) else {
+                    let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                         return 1;
                     };
                     if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1722,7 +1722,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             if pt.scheme == b"dos" {
-                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                     return 1;
                 };
                 if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1751,7 +1751,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             } else if pt.scheme == b"gpt" {
-                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                     return 1;
                 };
                 if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1851,7 +1851,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         if !no_act {
-            let Ok(fd) = sys.open_file_rdwr(dev) else {
+            let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                 return 1;
             };
             if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -1935,7 +1935,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             }
-            let Ok(fd) = sys.open_file_rdwr(dev) else {
+            let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                 return 1;
             };
             if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -2065,7 +2065,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             return 0;
         }
-        let Ok(fd) = sys.open_file_rdwr(dev) else {
+        let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
             return 1;
         };
         if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -2116,7 +2116,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if no_act {
             return 0;
         }
-        let Ok(fd) = sys.open_file_rdwr(dev) else {
+        let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
             return 1;
         };
         if crate::common::apply_device_lock(sys, fd, lock_mode).is_err() {
@@ -2628,7 +2628,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         return 1;
                     }
                 }
-                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                     let mut err_ctx = b"cannot open ".to_vec();
                     err_ctx.extend_from_slice(dev);
                     let _ = emit_stderr(sys, &format_error(prog, Some(13), &err_ctx));
@@ -2817,7 +2817,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         return 1;
                     }
                 }
-                let Ok(fd) = sys.open_file_rdwr(dev) else {
+                let Ok(fd) = crate::safe_fs::open_block_or_image_verified(sys, dev, true, false).map(|v| v.fd) else {
                     let mut err_ctx = b"cannot open ".to_vec();
                     err_ctx.extend_from_slice(dev);
                     let _ = emit_stderr(sys, &format_error(prog, Some(13), &err_ctx));
