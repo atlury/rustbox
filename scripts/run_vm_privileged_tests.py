@@ -488,6 +488,33 @@ else
     emit "dev_tools_file_readelf_command_pagers" "FAIL" "dev tools check failed"
 fi
 
+# 15b. Live Linux 6.12 kernel Seccomp-BPF + Landlock (RUSTBOX_SANDBOX=strict), recursion cap, & env sanitization
+SB_ERR=""
+RUSTBOX_SANDBOX=strict /bin/rustbox true 2>/tmp/sb.err || SB_ERR="true:$?($(cat /tmp/sb.err))"
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox echo sandbox-ok >/tmp/sb.out 2>/tmp/sb.err || SB_ERR="echo:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox cat /proc/version >/dev/null 2>/tmp/sb.err || SB_ERR="cat:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox grep -q Linux /proc/version 2>/tmp/sb.err || SB_ERR="grep:$?($(cat /tmp/sb.err))"
+fi
+if [ -z "$SB_ERR" ]; then
+    printf "strict-gz\n" | RUSTBOX_SANDBOX=strict /bin/rustbox gzip -c | RUSTBOX_SANDBOX=strict /bin/rustbox gunzip -c | grep -q "strict-gz" 2>/tmp/sb.err || SB_ERR="gzip:$?"
+fi
+if [ -z "$SB_ERR" ]; then
+    RUSTBOX_SANDBOX=strict /bin/rustbox blkid /dev/vdc | grep -q "rb_vm_ext4" 2>/tmp/sb.err || SB_ERR="blkid:$?"
+fi
+RUSTBOX_EXEC_DEPTH=64 /bin/rustbox true 2>/dev/null
+DEPTH_RC=$?
+LD_OUT=$(LD_PRELOAD=/tmp/pwn.so /bin/rustbox awk 'BEGIN{print ENVIRON["LD_PRELOAD"]}')
+if [ -z "$SB_ERR" ] && [ "$DEPTH_RC" = "126" ] && [ -z "$LD_OUT" ]; then
+    emit "security_sandbox_strict_seccomp_landlock" "PASS" "Linux 6.12 RUSTBOX_SANDBOX=strict (Landlock+Seccomp across PureFilter/FSReader/Archive/Block), depth=64->126, LD_PRELOAD stripped"
+else
+    emit "security_sandbox_strict_seccomp_landlock" "FAIL" "sb_err='$SB_ERR' depth_rc=$DEPTH_RC ld_out='$LD_OUT'"
+fi
+
 # 16. PID-1 switch_root onto tmpfs followed by unshare -m pivot_root + umount -l
 mkdir -p /mnt/stage2
 mount -t tmpfs tmpfs /mnt/stage2

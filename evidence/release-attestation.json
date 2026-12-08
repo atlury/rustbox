@@ -1,0 +1,345 @@
+{
+  "schema_version": 1,
+  "generated_at_utc": "2026-12-08T17:15:12Z",
+  "source_revision": {
+    "git_commit": "10477fc37431111a6d9e83bfb98e48b5944f588f",
+    "git_branch": "main"
+  },
+  "artifact": {
+    "path": "work/tmp/candidate-elf/rustbox",
+    "profile": "rustbox-target",
+    "size_bytes": 8147032,
+    "sha256": "4fb12214eea0a8744d3fdc04b85f284774c68c4cb43bfa57fad983776adae0af",
+    "mode_octal": "0o755",
+    "has_setuid_or_setgid": false,
+    "dt_needed": [],
+    "static_freestanding_elf": true,
+    "reproducible_two_pass_sha256_verified": true
+  },
+  "security_manifest": {
+    "path": "specs/applet-security-manifest.json",
+    "policy_version": "phase-7-releasable",
+    "sha256": "ca5e4cd51a39d1920195c7f37d61d75136579d81a54033774a4366f922569a16",
+    "applet_count": 278,
+    "releasable_count": 278,
+    "release_gate_check": "PASS"
+  },
+  "upstream_oracles": {
+    "path": "upstream/releases.json",
+    "sha256": "e151d8c21166266c75d30e33a3148653acf839b7a1c82ce7918c2809d0c89825",
+    "package_count": 30
+  },
+  "safe_rust_and_unsafe_inventory": {
+    "lean_proof_files_sorry_free": 48,
+    "quarantined_boundary": {
+      "files": 6,
+      "raw_pointers": 229,
+      "unsafe_tokens": 906
+    },
+    "safe_crates": {
+      "files": 240,
+      "raw_pointers": 0,
+      "unsafe_tokens": 0
+    }
+  },
+  "applet_completeness": null,
+  "profile_isolation": [
+    {
+      "profile": "kernel-builder",
+      "cargo_features": "profile-kernel-builder",
+      "expected_count": 240,
+      "actual_count": 240,
+      "binary_bytes": 32163128,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "modern-storage",
+      "cargo_features": "profile-modern-storage",
+      "expected_count": 197,
+      "actual_count": 197,
+      "binary_bytes": 21122696,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "fam-coreutils",
+      "cargo_features": "fam-coreutils",
+      "expected_count": 149,
+      "actual_count": 149,
+      "binary_bytes": 13145112,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    },
+    {
+      "profile": "rustbox-target",
+      "cargo_features": "profile-rustbox-target",
+      "expected_count": 278,
+      "actual_count": 278,
+      "binary_bytes": 39073304,
+      "missing_required": [],
+      "leaked_applets": [],
+      "leaked_symbols": [],
+      "runtime_rejected_127": true,
+      "pass": true
+    }
+  ],
+  "verification_gates": {
+    "audit_security_regressions": {
+      "passed": 13,
+      "total": 13,
+      "failed": 0
+    },
+    "posix_2024_conformance": {
+      "passed": 47,
+      "total": 47,
+      "failed": 0
+    },
+    "cfindings_regressions": {
+      "passed": 46,
+      "total": 46,
+      "failed": 0
+    },
+    "vm_privileged_linux_6_12": {
+      "passed": 17,
+      "total": 17,
+      "failed": 0
+    },
+    "external_rboxc_contracts": {
+      "passed": 63,
+      "total": 63,
+      "failed": 0
+    }
+  },
+  "sbom": {
+    "format": "rustbox-cyclonedx-lite-v1",
+    "component_count": 35,
+    "components": [
+      {
+        "type": "application",
+        "name": "rustbox",
+        "version": "0.1.0",
+        "license": "GPL-3.0-or-later",
+        "path": "Cargo.toml"
+      },
+      {
+        "type": "library",
+        "name": "rustbox-core",
+        "version": "0.1.0",
+        "license": "GPL-3.0-or-later",
+        "path": "crates/rustbox-core/Cargo.toml"
+      },
+      {
+        "type": "library",
+        "name": "rustbox-applets",
+        "version": "0.1.0",
+        "license": "GPL-3.0-or-later",
+        "path": "crates/rustbox-applets/Cargo.toml"
+      },
+      {
+        "type": "library",
+        "name": "rustbox-sys",
+        "version": "0.1.0",
+        "license": "GPL-3.0-or-later",
+        "path": "crates/rustbox-sys/Cargo.toml"
+      },
+      {
+        "type": "library",
+        "name": "rustbox-multicall-abi",
+        "version": "0.1.0",
+        "license": "GPL-3.0-or-later",
+        "path": "crates/rustbox-multicall-abi/Cargo.toml"
+      },
+      {
+        "type": "oracle-source",
+        "name": "acl",
+        "version": "2.4.0",
+        "sha256": "e661131456d2708a01c614a0f400e11d7d1bfaeb6f3e74b75bb980b72f0161a3"
+      },
+      {
+        "type": "oracle-source",
+        "name": "attr",
+        "version": "2.6.0",
+        "sha256": "6c8a2148a7b85043b68492bce43316b0e2e214fc4e628c7ede078e76e216330b"
+      },
+      {
+        "type": "oracle-source",
+        "name": "bc",
+        "version": "1.08.2",
+        "sha256": "ae470fec429775653e042015edc928d07c8c3b2fc59765172a330d3d87785f86"
+      },
+      {
+        "type": "oracle-source",
+        "name": "bison",
+        "version": "3.8.2",
+        "sha256": "9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2"
+      },
+      {
+        "type": "oracle-source",
+        "name": "coreutils",
+        "version": "9.12",
+        "sha256": "a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210"
+      },
+      {
+        "type": "oracle-source",
+        "name": "curl",
+        "version": "8.23.0",
+        "sha256": "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5"
+      },
+      {
+        "type": "oracle-source",
+        "name": "diffutils",
+        "version": "3.12",
+        "sha256": "7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd"
+      },
+      {
+        "type": "oracle-source",
+        "name": "file",
+        "version": "5.48",
+        "sha256": "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283"
+      },
+      {
+        "type": "oracle-source",
+        "name": "findutils",
+        "version": "4.10.0",
+        "sha256": "1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5"
+      },
+      {
+        "type": "oracle-source",
+        "name": "flex",
+        "version": "2.6.4",
+        "sha256": "e87aae032bf07c26f85ac0ed3250998c37621d95f8bd748b31f15b33c45ee995"
+      },
+      {
+        "type": "oracle-source",
+        "name": "gawk",
+        "version": "5.4.0",
+        "sha256": "3dd430f0cd3b4428c6c3f6afc021b9cd3c1f8c93f7a688dc268ca428a90b4ac1"
+      },
+      {
+        "type": "oracle-source",
+        "name": "grep",
+        "version": "3.12",
+        "sha256": "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9"
+      },
+      {
+        "type": "oracle-source",
+        "name": "gzip",
+        "version": "1.14",
+        "sha256": "01a7b881bd220bfdf615f97b8718f80bdfd3f6add385b993dcf6efd14e8c0ac6"
+      },
+      {
+        "type": "oracle-source",
+        "name": "inetutils",
+        "version": "2.8",
+        "sha256": "57b3cf4f77555992881e5ba2a09a63b05aa2c56342a60ed4305b5f45938390b5"
+      },
+      {
+        "type": "oracle-source",
+        "name": "iproute2",
+        "version": "7.3.0",
+        "sha256": "5c1789d290bba048a6135ed1ab81b0402dd0fb528d1f1421765c42b1fc3d6289"
+      },
+      {
+        "type": "oracle-source",
+        "name": "kmod",
+        "version": "34.3",
+        "sha256": "985554de49c21a58abd68c6cda2251384e1e5bb08b3b14c7f02b51f4c90c2958"
+      },
+      {
+        "type": "oracle-source",
+        "name": "less",
+        "version": "710",
+        "sha256": "d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a"
+      },
+      {
+        "type": "oracle-source",
+        "name": "lz4",
+        "version": "1.11.1",
+        "sha256": "683fed08a844ad012196381e40badf80c0bbe4962959761416d41c9e67d77ec7"
+      },
+      {
+        "type": "oracle-source",
+        "name": "m4",
+        "version": "1.4.21",
+        "sha256": "f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66"
+      },
+      {
+        "type": "oracle-source",
+        "name": "ncurses",
+        "version": "6.6",
+        "sha256": "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11"
+      },
+      {
+        "type": "oracle-source",
+        "name": "patch",
+        "version": "2.8",
+        "sha256": "f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3"
+      },
+      {
+        "type": "oracle-source",
+        "name": "pkgconf",
+        "version": "3.0.11",
+        "sha256": ""
+      },
+      {
+        "type": "oracle-source",
+        "name": "procps-ng",
+        "version": "4.0.7",
+        "sha256": "9d2021f47a4501c667862c9942a92d1953694b21d11bcd1702e83eb594e3d67d"
+      },
+      {
+        "type": "oracle-source",
+        "name": "sed",
+        "version": "4.10",
+        "sha256": "b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7"
+      },
+      {
+        "type": "oracle-source",
+        "name": "shadow",
+        "version": "4.20.4",
+        "sha256": "639d03cd7821b4086deba50485a1b8041acbb0d1d3c33c20ebd4708e0eeb9bc7"
+      },
+      {
+        "type": "oracle-source",
+        "name": "tar",
+        "version": "1.35",
+        "sha256": "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16"
+      },
+      {
+        "type": "oracle-source",
+        "name": "util-linux",
+        "version": "2.42.4",
+        "sha256": "fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec"
+      },
+      {
+        "type": "oracle-source",
+        "name": "xz",
+        "version": "5.8.4",
+        "sha256": "4ce24038fd4221e0d13bc1a2de7a4db56e90b92b3bf75321f6c14be73f65de4b"
+      },
+      {
+        "type": "oracle-source",
+        "name": "zlib",
+        "version": "1.4",
+        "sha256": "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c"
+      },
+      {
+        "type": "oracle-source",
+        "name": "zstd",
+        "version": "1.5.7",
+        "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+      }
+    ]
+  },
+  "attestation_sha256": "ade7bf23ac322c39c52cac17340873f5efa311a950573599860c626a02bd1de5"
+}

@@ -1,6 +1,6 @@
 {
-  "total": 11,
-  "passed": 11,
+  "total": 13,
+  "passed": 13,
   "failed": 0,
   "failures": [],
   "results": [
@@ -56,7 +56,7 @@
       "id": "E04",
       "title": "file(1) detects ELF64 and gzip magic via embedded file_magic.mgc.zlib",
       "pass": true,
-      "detail": "elf=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version' gz=b'/tmp/rb-audit-sec-bgjqv4ie/sample.gz: gzip compressed data, from Unix, original '"
+      "detail": "elf=b'/work/work/tmp/candidate-elf/rustbox: ELF 64-bit LSB executable, x86-64, version' gz=b'/tmp/rb-audit-sec-1ck4pgxh/sample.gz: gzip compressed data, from Unix, original '"
     },
     {
       "id": "E05",
@@ -68,7 +68,19 @@
       "id": "E06",
       "title": "uuidgen emits distinct v4/v7 UUIDs from CSPRNG",
       "pass": true,
-      "detail": "u1=b'ebcea8fc-2ecb-465c-98a9-33ffd4abc0d4' u2=b'dfc71114-b944-496f-9cb4-51c0525b2027' u7=b'01a25653-21ce-7419-ba3c-98aa5989ec71'"
+      "detail": "u1=b'991df2c7-6187-45ce-9e28-30ff9f5cf234' u2=b'4fc02470-bb57-4422-9983-5c3c8746f4c9' u7=b'01a2569f-a442-757b-966d-4d6d8f7d0f0a'"
+    },
+    {
+      "id": "S01",
+      "title": "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 278 applets",
+      "pass": true,
+      "detail": "no_suid=True depth=(0,126,126) ld=b'\\n' count=278"
+    },
+    {
+      "id": "S02",
+      "title": "live sh isolates subshell umask/cwd/env mutations from subsequent execution",
+      "pass": true,
+      "detail": "rc=0 out=b'0022:clean'"
     }
   ]
 }

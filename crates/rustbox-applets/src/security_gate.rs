@@ -807,13 +807,13 @@ pub fn enforce_and_dispatch(
     };
     let applet = crate::find(resolved)?;
 
-    // Reject experimental applets in non-audit profiles (Phase 7 tightens to Releasable-only).
+    // Phase 7 release gate: non-audit profiles allow ONLY `Releasable` applets (S-01).
     #[cfg(not(feature = "profile-audit-all"))]
-    if applet.policy.maturity == MaturityClass::Experimental {
+    if applet.policy.maturity != MaturityClass::Releasable {
         return Some(emit_gate_error(
             ctx.invoked,
             None,
-            b"applet is experimental and disallowed in this profile",
+            b"applet maturity is not releasable for this profile",
             sys,
         ));
     }

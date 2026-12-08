@@ -287,7 +287,7 @@ FS_READER_APPLETS = {
     "more", "mountpoint", "nl", "nm", "nproc", "od", "paste", "pathchk", "pinky", "pr",
     "printenv", "ptx", "pwd", "readelf", "readlink", "realpath", "rev",
     "sdiff", "sha1sum", "sha224sum", "sha256sum", "sha384sum", "sha512sum",
-    "shuf", "stat", "strings", "sum", "tac", "tail", "test", "tr", "tsort", "tty",
+    "shuf", "stat", "strings", "sum", "tail", "test", "tr", "tsort", "tty",
     "uname", "arch", "unexpand", "uniq", "uptime", "users", "uuidgen", "vdir", "wc",
     "who", "whoami", "xzcat", "xzcmp", "xzdec", "xzdiff", "xzegrep", "xzfgrep",
     "xzgrep", "xzless", "xzmore", "zcat", "zcmp", "zdiff", "zegrep", "zfgrep",
@@ -300,7 +300,7 @@ FS_WRITER_APPLETS = {
     "attr", "chacl", "chgrp", "chmod", "chown", "cp", "csplit", "dd",
     "fallocate", "install", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
     "mv", "patch", "rm", "rmdir", "sed", "setfacl", "setfattr", "shred",
-    "sort", "split", "strip", "sync", "tee", "touch", "truncate", "unlink",
+    "strip", "sync", "tac", "tee", "touch", "truncate", "unlink",
     "updatedb",
 }
 
@@ -315,7 +315,7 @@ ARCHIVE_APPLETS = {
 BUILD_OR_EXEC_APPLETS = {
     "awk", "bc", "bison", "dc", "env", "find", "flex", "flex++", "flock",
     "gawk", "gawkbug", "lex", "m4", "make", "nice", "nohup", "setsid", "sh",
-    "stdbuf", "timeout", "xargs", "yacc",
+    "sort", "split", "stdbuf", "timeout", "xargs", "yacc",
 }
 
 # Process / system inspectors & control
@@ -604,7 +604,7 @@ def build_applet_record(
         if name in {"bc", "dc"}:
             effects = ["filesystem-read"]
             child_policy = "no-child"
-        elif name in {"flex", "flex++", "lex", "bison", "yacc"}:
+        elif name in {"flex", "flex++", "lex", "bison", "yacc", "sort", "split"}:
             child_policy = "fixed-child-list"
         else:
             child_policy = "unrestricted-reviewed"
@@ -694,7 +694,7 @@ def build_manifest(default_maturity: str = "quarantined") -> dict[str, Any]:
     ]
     return {
         "schema": 1,
-        "policy_version": "phase-0-frozen",
+        "policy_version": "phase-7-releasable" if default_maturity == "releasable" else "phase-0-frozen",
         "multicall_invariants": {
             "single_static_elf": True,
             "dt_needed_allowed": 0,

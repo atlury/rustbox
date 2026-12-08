@@ -228,6 +228,7 @@ const FS_WRITE_SYSCALLS: &[u32] = &[
 ];
 
 const CHILD_EXEC_SYSCALLS: &[u32] = &[
+    2,   // open (legacy glibc/ld.so child startup)
     36,  // getitimer
     37,  // alarm
     38,  // setitimer
@@ -246,10 +247,15 @@ const CHILD_EXEC_SYSCALLS: &[u32] = &[
     130, // rt_sigsuspend
     140, // getpriority
     141, // setpriority
+    158, // arch_prctl (x86_64 glibc/musl child TLS initialization)
     160, // setrlimit
     200, // tkill
+    218, // set_tid_address (glibc/musl child startup)
     234, // tgkill
     247, // waitid
+    273, // set_robust_list (glibc/musl child startup)
+    295, // preadv
+    296, // pwritev
     322, // execveat
     424, // pidfd_send_signal
     434, // pidfd_open

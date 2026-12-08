@@ -3,11 +3,11 @@
   "hypervisor": "qemu-system-x86_64",
   "kernel_version": "6.12.120-0-virt",
   "initramfs_userland": "pure rustbox static ELF (PID 1 /init, /bin/sh, 278 applet symlinks; + tiny /usr/libexec/vm-insmod hardware bringup helper)",
-  "duration_sec": 8.01,
+  "duration_sec": 8.52,
   "qemu_exit_code": 0,
   "vm_done_marker": true,
-  "total": 16,
-  "passed": 16,
+  "total": 17,
+  "passed": 17,
   "failed": 0,
   "cases": [
     {
@@ -73,7 +73,7 @@
     {
       "name": "signals_kill_and_wait",
       "status": "PASS",
-      "detail": "background sleep pid=691 terminated cleanly via kill -TERM"
+      "detail": "background sleep pid=694 terminated cleanly via kill -TERM"
     },
     {
       "name": "archives_tar_cpio_all_codecs",
@@ -84,6 +84,11 @@
       "name": "dev_tools_file_readelf_command_pagers",
       "status": "PASS",
       "detail": "file (embedded magic), readelf, command -v, hexdump, more & less OK"
+    },
+    {
+      "name": "security_sandbox_strict_seccomp_landlock",
+      "status": "PASS",
+      "detail": "Linux 6.12 RUSTBOX_SANDBOX=strict (Landlock+Seccomp across PureFilter/FSReader/Archive/Block), depth=64->126, LD_PRELOAD stripped"
     },
     {
       "name": "switch_root_and_pivot_root",

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "policy_version": "phase-0-frozen",
+  "policy_version": "phase-7-releasable",
   "multicall_invariants": {
     "single_static_elf": true,
     "dt_needed_allowed": 0,
@@ -236,7 +236,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -280,7 +280,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -324,7 +324,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -372,7 +372,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -415,7 +415,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -468,7 +468,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -515,7 +515,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -564,7 +564,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -610,7 +610,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -658,7 +658,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -706,7 +706,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -754,7 +754,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -802,7 +802,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -849,7 +849,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -893,7 +893,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -936,7 +936,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -981,7 +981,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -1031,7 +1031,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -1080,7 +1080,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -1130,7 +1130,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1178,7 +1178,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -1221,7 +1221,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -1273,7 +1273,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -1325,7 +1325,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -1378,7 +1378,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1426,7 +1426,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -1469,7 +1469,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -1519,7 +1519,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -1569,7 +1569,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -1619,7 +1619,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -1669,7 +1669,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "execute-children",
@@ -1715,7 +1715,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -1760,7 +1760,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1808,7 +1808,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1856,7 +1856,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -1900,7 +1900,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1948,7 +1948,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -1996,7 +1996,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -2040,7 +2040,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -2084,7 +2084,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -2133,7 +2133,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -2186,7 +2186,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -2236,7 +2236,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2284,7 +2284,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -2332,7 +2332,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2376,7 +2376,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -2426,7 +2426,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2474,7 +2474,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2522,7 +2522,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2570,7 +2570,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2618,7 +2618,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2666,7 +2666,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -2713,7 +2713,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -2762,7 +2762,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -2806,7 +2806,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2854,7 +2854,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -2902,7 +2902,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -2950,7 +2950,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -2996,7 +2996,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3040,7 +3040,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3084,7 +3084,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3128,7 +3128,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -3176,7 +3176,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3220,7 +3220,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3268,7 +3268,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3315,7 +3315,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -3365,7 +3365,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3413,7 +3413,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3456,7 +3456,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -3507,7 +3507,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -3551,7 +3551,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -3598,7 +3598,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -3645,7 +3645,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -3690,7 +3690,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -3739,7 +3739,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -3788,7 +3788,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -3833,7 +3833,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -3879,7 +3879,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -3925,7 +3925,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -3973,7 +3973,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4020,7 +4020,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -4071,7 +4071,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -4122,7 +4122,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -4167,7 +4167,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -4212,7 +4212,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4259,7 +4259,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4307,7 +4307,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -4355,7 +4355,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -4399,7 +4399,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4447,7 +4447,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4494,7 +4494,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -4546,7 +4546,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -4599,7 +4599,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -4652,7 +4652,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -4696,7 +4696,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4744,7 +4744,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4792,7 +4792,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4840,7 +4840,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "process-control"
@@ -4889,7 +4889,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -4937,7 +4937,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -4986,7 +4986,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -5031,7 +5031,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -5075,7 +5075,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5123,7 +5123,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "process-control"
@@ -5171,7 +5171,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5216,7 +5216,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5263,7 +5263,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -5309,7 +5309,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5359,7 +5359,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5408,7 +5408,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5456,7 +5456,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5503,7 +5503,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -5554,7 +5554,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5601,7 +5601,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5650,7 +5650,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5697,7 +5697,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5744,7 +5744,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5791,7 +5791,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5843,7 +5843,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -5895,7 +5895,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5942,7 +5942,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -5989,7 +5989,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6036,7 +6036,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6083,7 +6083,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6130,7 +6130,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6177,7 +6177,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6224,7 +6224,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6271,7 +6271,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -6323,7 +6323,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6370,7 +6370,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6417,7 +6417,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6464,7 +6464,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -6509,7 +6509,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -6555,7 +6555,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6603,7 +6603,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -6653,7 +6653,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -6703,7 +6703,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -6752,7 +6752,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -6803,7 +6803,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -6853,7 +6853,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -6897,7 +6897,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -6947,7 +6947,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -6995,7 +6995,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -7045,7 +7045,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -7091,7 +7091,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7138,7 +7138,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7186,7 +7186,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -7232,7 +7232,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7279,7 +7279,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -7327,7 +7327,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -7375,7 +7375,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7423,7 +7423,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7470,7 +7470,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -7520,7 +7520,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7567,7 +7567,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7615,7 +7615,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7662,7 +7662,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -7712,7 +7712,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7759,7 +7759,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7807,7 +7807,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7855,7 +7855,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -7903,7 +7903,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -7950,7 +7950,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -7995,7 +7995,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8043,7 +8043,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8091,7 +8091,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -8134,7 +8134,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8182,7 +8182,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8230,7 +8230,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -8274,7 +8274,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8322,7 +8322,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -8366,7 +8366,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8414,7 +8414,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8464,7 +8464,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8513,7 +8513,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8566,7 +8566,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -8614,7 +8614,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8664,7 +8664,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -8712,7 +8712,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -8755,7 +8755,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8804,7 +8804,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -8853,7 +8853,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -8900,7 +8900,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -8945,7 +8945,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -8996,7 +8996,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -9042,7 +9042,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9090,7 +9090,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9138,7 +9138,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9186,7 +9186,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9234,7 +9234,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9282,7 +9282,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -9326,7 +9326,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -9376,7 +9376,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9424,7 +9424,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -9472,32 +9472,29 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
+        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "filesystem-writer",
-      "landlock_profile": "write-targets",
-      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
-      "child_policy": "no-child",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
+      "child_policy": "fixed-child-list",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": [
-          "stdin",
-          "stdout",
-          "stderr"
-        ],
-        "close_extra_fds": true,
+        "allowed_inherited": "all",
+        "close_extra_fds": false,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 268435456,
-        "max_nesting": 256,
+        "max_item_bytes": 134217728,
+        "max_nesting": 512,
         "max_entries": 1000000,
-        "max_expansion_ratio": 1
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -9505,8 +9502,7 @@
         "utility": "sort"
       },
       "tests": [
-        "cfindings:regressions",
-        "audit:security-regressions",
+        "posix:conformance",
         "cargo:rustbox-applets"
       ]
     },
@@ -9521,7 +9517,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9569,32 +9565,29 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
+        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "filesystem-writer",
-      "landlock_profile": "write-targets",
-      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
-      "child_policy": "no-child",
+      "syscall_profile": "build-tool",
+      "landlock_profile": "none-exec-children",
+      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
+      "child_policy": "fixed-child-list",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": [
-          "stdin",
-          "stdout",
-          "stderr"
-        ],
-        "close_extra_fds": true,
+        "allowed_inherited": "all",
+        "close_extra_fds": false,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 268435456,
-        "max_nesting": 256,
+        "max_item_bytes": 134217728,
+        "max_nesting": 512,
         "max_entries": 1000000,
-        "max_expansion_ratio": 1
+        "max_expansion_ratio": 100
       },
       "oracle": {
         "package": "coreutils",
@@ -9602,8 +9595,7 @@
         "utility": "split"
       },
       "tests": [
-        "cfindings:regressions",
-        "audit:security-regressions",
+        "posix:conformance",
         "cargo:rustbox-applets"
       ]
     },
@@ -9619,7 +9611,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9667,7 +9659,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -9712,7 +9704,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9759,7 +9751,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -9809,7 +9801,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -9854,7 +9846,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -9901,7 +9893,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -9951,7 +9943,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -10001,7 +9993,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "execute-children",
@@ -10049,7 +10041,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -10099,15 +10091,16 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "filesystem-read"
+        "filesystem-read",
+        "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "filesystem-reader",
-      "landlock_profile": "read-only-inputs",
-      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
+      "syscall_profile": "filesystem-writer",
+      "landlock_profile": "write-targets",
+      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
@@ -10120,10 +10113,10 @@
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 134217728,
+        "max_item_bytes": 268435456,
         "max_nesting": 256,
         "max_entries": 1000000,
-        "max_expansion_ratio": 100
+        "max_expansion_ratio": 1
       },
       "oracle": {
         "package": "coreutils",
@@ -10131,7 +10124,8 @@
         "utility": "tac"
       },
       "tests": [
-        "posix:conformance",
+        "cfindings:regressions",
+        "audit:security-regressions",
         "cargo:rustbox-applets"
       ]
     },
@@ -10147,7 +10141,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -10194,7 +10188,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -10247,7 +10241,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -10292,7 +10286,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -10342,7 +10336,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -10390,7 +10384,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -10436,7 +10430,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10480,7 +10474,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -10530,7 +10524,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -10578,7 +10572,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10622,7 +10616,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10670,7 +10664,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -10720,7 +10714,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -10768,7 +10762,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -10816,7 +10810,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10860,7 +10854,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10904,7 +10898,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -10947,7 +10941,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-required",
       "effects": [
         "filesystem-read",
@@ -10998,7 +10992,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -11042,7 +11036,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11089,7 +11083,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11142,7 +11136,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11190,7 +11184,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11238,7 +11232,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11287,7 +11281,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11339,7 +11333,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11392,7 +11386,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -11435,7 +11429,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "execute-children",
@@ -11482,7 +11476,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11534,7 +11528,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11586,7 +11580,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -11636,7 +11630,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11684,7 +11678,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11732,7 +11726,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "process-control"
@@ -11780,7 +11774,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11828,7 +11822,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -11876,7 +11870,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -11924,7 +11918,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -11968,7 +11962,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12016,7 +12010,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12064,7 +12058,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12111,7 +12105,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "root-optional",
       "effects": [
         "filesystem-read",
@@ -12161,7 +12155,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -12206,7 +12200,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -12258,7 +12252,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12305,7 +12299,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12352,7 +12346,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12399,7 +12393,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12446,7 +12440,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12493,7 +12487,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12540,7 +12534,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12587,7 +12581,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12634,7 +12628,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12681,7 +12675,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "execute-children",
@@ -12727,7 +12721,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "none"
@@ -12774,7 +12768,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12821,7 +12815,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12868,7 +12862,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12915,7 +12909,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -12962,7 +12956,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13009,7 +13003,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -13061,7 +13055,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13108,7 +13102,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13155,7 +13149,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13202,7 +13196,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -13254,7 +13248,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",
@@ -13306,7 +13300,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13353,7 +13347,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13400,7 +13394,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read"
@@ -13447,7 +13441,7 @@
         "rustbox-target",
         "audit-all"
       ],
-      "maturity": "quarantined",
+      "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
         "filesystem-read",

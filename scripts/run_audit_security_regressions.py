@@ -229,6 +229,31 @@ with tempfile.TemporaryDirectory(prefix="rb-audit-sec-") as td:
         and p_u1.stdout != p_u2.stdout and len(p_u1.stdout.strip()) == 36 and len(p_u7.stdout.strip()) == 36,
         f"u1={p_u1.stdout.strip()!r} u2={p_u2.stdout.strip()!r} u7={p_u7.stdout.strip()!r}")
 
+    # 12. Phase 2/3/4/7 live ELF security gates: recursion depth cap, LD_PRELOAD sanitization,
+    #     no setuid/setgid bits on ELF, exact 278-applet manifest count, and fresh-process isolation
+    elf_mode = os.stat(ELF).st_mode
+    no_suid = (elf_mode & 0o6000) == 0
+    p_depth_ok = run_rb("true", [], env={"RUSTBOX_EXEC_DEPTH": "63"})
+    p_depth_fail = run_rb("true", [], env={"RUSTBOX_EXEC_DEPTH": "64"})
+    p_depth_bad = run_rb("true", [], env={"RUSTBOX_EXEC_DEPTH": "abc"})
+    p_ld_strip = run_rb("awk", ["BEGIN{print ENVIRON[\"LD_PRELOAD\"]}"], env={"LD_PRELOAD": "/tmp/evil.so"})
+    p_list = subprocess.run([ELF, "--list"], capture_output=True, timeout=15)
+    listed = [ln for ln in p_list.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
+    rec("S01", "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 278 applets",
+        no_suid and p_depth_ok.returncode == 0 and p_depth_fail.returncode == 126 and p_depth_bad.returncode == 126
+        and p_ld_strip.returncode == 0 and p_ld_strip.stdout.strip() == b""
+        and p_list.returncode == 0 and len(listed) == 278,
+        f"no_suid={no_suid} depth=({p_depth_ok.returncode},{p_depth_fail.returncode},{p_depth_bad.returncode}) ld={p_ld_strip.stdout!r} count={len(listed)}")
+
+    # 13. Phase 3 live state-contamination isolation across sh subshells and fresh-process applets
+    p_iso = run_rb(
+        "sh",
+        ["-c", f"( umask 077; cd /tmp; export LEAK=1 ); printf '%s:%s' \"$(umask)\" \"${{LEAK:-clean}}\""],
+    )
+    rec("S02", "live sh isolates subshell umask/cwd/env mutations from subsequent execution",
+        p_iso.returncode == 0 and p_iso.stdout.endswith(b":clean") and not p_iso.stdout.startswith(b"0077:"),
+        f"rc={p_iso.returncode} out={p_iso.stdout!r}")
+
 print(json.dumps(results))
 '''
 
