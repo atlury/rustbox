@@ -189,11 +189,23 @@ where
             let mut dguid = [0u8; 16];
             dguid.copy_from_slice(&hdr[56..72]);
             let ent_lba = u64::from_le_bytes(hdr[72..80].try_into().unwrap_or([0; 8]));
-            let num_ent = u32::from_le_bytes([hdr[80], hdr[81], hdr[82], hdr[83]]).min(256);
+            let raw_num_ent = u32::from_le_bytes([hdr[80], hdr[81], hdr[82], hdr[83]]);
             let ent_sz = u32::from_le_bytes([hdr[84], hdr[85], hdr[86], hdr[87]]);
+            if raw_num_ent == 0
+                || u64::from(raw_num_ent) > crate::limits::MAX_PART_ENTRIES
+                || !(128..=512).contains(&ent_sz)
+                || crate::limits::checked_alloc_bytes(
+                    raw_num_ent as usize,
+                    ent_sz as usize,
+                    16 * 1024 * 1024,
+                )
+                .is_err()
+            {
+                return None;
+            }
+            let num_ent = raw_num_ent.min(256);
             let mut parts = Vec::new();
-            if ent_sz >= 128 && ent_sz <= 512 {
-                let mut ebuf = vec![0u8; ent_sz as usize];
+            if let Ok(mut ebuf) = crate::limits::try_alloc_zeroed(ent_sz as usize, 512) {
                 for i in 0..num_ent {
                     let off = ent_lba.saturating_mul(ssz).saturating_add(u64::from(i) * u64::from(ent_sz));
                     if off + u64::from(ent_sz) > size {

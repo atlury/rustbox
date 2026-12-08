@@ -182,6 +182,7 @@ struct MagicState {
     name_max: u16,
     regex_max: usize,
     encoding_max: usize,
+    budget: rustbox_core::limits::ResourceBudget,
     offset: u32,
     eoffset: i32,
     val_buf: [u8; 128],
@@ -194,15 +195,26 @@ struct MagicState {
 }
 
 impl MagicState {
-    fn new(flags: u32, bytes_max: usize, indir_max: u16, name_max: u16, regex_max: usize, encoding_max: usize) -> Self {
+    fn new(
+        flags: u32,
+        bytes_max: usize,
+        indir_max: u16,
+        name_max: u16,
+        regex_max: usize,
+        encoding_max: usize,
+        budget: rustbox_core::limits::ResourceBudget,
+    ) -> Self {
+        let cap_nest = budget.max_nesting.min(u16::MAX as u32) as u16;
+        let eff_bytes_max = bytes_max.min(budget.max_item_bytes.min(usize::MAX as u64) as usize);
         Self {
             flags,
             mode: 0,
-            bytes_max,
-            indir_max,
-            name_max,
+            bytes_max: eff_bytes_max,
+            indir_max: indir_max.min(cap_nest),
+            name_max: name_max.min(cap_nest.saturating_mul(2).max(cap_nest)),
             regex_max,
             encoding_max,
+            budget,
             offset: 0,
             eoffset: 0,
             val_buf: [0u8; 128],
@@ -3136,15 +3148,30 @@ fn json_parse_number(b: &[u8], i: &mut usize) -> bool {
     true
 }
 
-fn json_parse_value(b: &[u8], i: &mut usize, depth: usize) -> bool {
-    if depth > 64 {
-        return false;
-    }
+fn json_parse_value(
+    b: &[u8],
+    i: &mut usize,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> bool {
     skip_json_ws(b, i);
     match b.get(*i) {
         Some(b'"') => json_parse_string(b, i),
-        Some(b'{') => json_parse_object(b, i, depth + 1),
-        Some(b'[') => json_parse_array(b, i, depth + 1),
+        Some(b'{') => {
+            if budget.enter_nesting().is_err() {
+                return false;
+            }
+            let ok = json_parse_object(b, i, budget);
+            budget.leave_nesting();
+            ok
+        }
+        Some(b'[') => {
+            if budget.enter_nesting().is_err() {
+                return false;
+            }
+            let ok = json_parse_array(b, i, budget);
+            budget.leave_nesting();
+            ok
+        }
         Some(b't') => json_parse_const(b, i, b"true"),
         Some(b'f') => json_parse_const(b, i, b"false"),
         Some(b'n') => json_parse_const(b, i, b"null"),
@@ -3153,7 +3180,11 @@ fn json_parse_value(b: &[u8], i: &mut usize, depth: usize) -> bool {
     }
 }
 
-fn json_parse_object(b: &[u8], i: &mut usize, depth: usize) -> bool {
+fn json_parse_object(
+    b: &[u8],
+    i: &mut usize,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> bool {
     if b.get(*i) != Some(&b'{') {
         return false;
     }
@@ -3173,7 +3204,7 @@ fn json_parse_object(b: &[u8], i: &mut usize, depth: usize) -> bool {
             return false;
         }
         *i += 1;
-        if !json_parse_value(b, i, depth) {
+        if !json_parse_value(b, i, budget) {
             return false;
         }
         skip_json_ws(b, i);
@@ -3188,7 +3219,11 @@ fn json_parse_object(b: &[u8], i: &mut usize, depth: usize) -> bool {
     }
 }
 
-fn json_parse_array(b: &[u8], i: &mut usize, depth: usize) -> bool {
+fn json_parse_array(
+    b: &[u8],
+    i: &mut usize,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> bool {
     if b.get(*i) != Some(&b'[') {
         return false;
     }
@@ -3199,7 +3234,7 @@ fn json_parse_array(b: &[u8], i: &mut usize, depth: usize) -> bool {
         return true;
     }
     loop {
-        if !json_parse_value(b, i, depth) {
+        if !json_parse_value(b, i, budget) {
             return false;
         }
         skip_json_ws(b, i);
@@ -3223,7 +3258,7 @@ fn file_is_json(ms: &mut MagicState, buf: &[u8]) -> i32 {
     if !matches!(buf.get(i), Some(b'{') | Some(b'[')) {
         return 0;
     }
-    let ok = json_parse_value(buf, &mut i, 0);
+    let ok = json_parse_value(buf, &mut i, &mut ms.budget);
     if !ok {
         return 0;
     }
@@ -3242,7 +3277,7 @@ fn file_is_json(ms: &mut MagicState, buf: &[u8]) -> i32 {
         if i >= buf.len() {
             break;
         }
-        if !matches!(buf[i], b'{' | b'[') || !json_parse_value(buf, &mut i, 0) {
+        if !matches!(buf[i], b'{' | b'[') || !json_parse_value(buf, &mut i, &mut ms.budget) {
             return 0;
         }
         count += 1;
@@ -4083,8 +4118,17 @@ pub fn run_file(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let wid = pos_args.iter().map(|p| p.len()).max().unwrap_or(0);
     let mut exit_code = 0i32;
 
+    let file_budget = crate::security_gate::resource_budget_for_env(b"file", sys);
     for target in &pos_args {
-        let mut ms = MagicState::new(flags, bytes_max, indir_max, name_max, regex_max, encoding_max);
+        let mut ms = MagicState::new(
+            flags,
+            bytes_max,
+            indir_max,
+            name_max,
+            regex_max,
+            encoding_max,
+            file_budget,
+        );
         let done_fs = fsmagic(&mut ms, sys, target);
         if done_fs.is_none() {
             exit_code = 1;

@@ -137,7 +137,8 @@ def main() -> int:
         src = (repo_root / "crates/rustbox-applets/src" / applet_file).read_text(encoding="utf-8")
         assert "crate::safe_fs::" in src, f"{applet_file} not migrated to crate::safe_fs"
 
-    # Phase 6 Gate: Central parser resource limits and 12-family fuzz harnesses exist
+    # Phase 6 / Delta N78 Gate: Central parser resource limits are wired into production
+    # parsers/extractors/decompressors/traversers and exercised by over-limit integration tests.
     limits_src = (repo_root / "crates/rustbox-core/src/limits.rs").read_text(encoding="utf-8")
     fuzz_src = (repo_root / "crates/rustbox-applets/tests/fuzz_parsers.rs").read_text(encoding="utf-8")
     assert "pub struct ResourceBudget" in limits_src
@@ -152,8 +153,26 @@ def main() -> int:
         "fuzz_file_magic_and_ar_patch_diff_parsers",
         "fuzz_shell_bison_flex_m4_bc_parsers",
         "fuzz_mountinfo_fstab_passwd_getopt_and_dns_network_parsers",
+        "resource_budget_over_limit_enforcement_n78",
     ):
-        assert f"fn {fn_name}" in fuzz_src, f"Missing fuzz target: {fn_name}"
+        assert f"fn {fn_name}" in fuzz_src, f"Missing fuzz/over-limit target: {fn_name}"
+    for rel_path, expected_sym in (
+        ("crates/rustbox-applets/src/tar.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/cpio.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/gzip_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/bzip2_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/xz_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/zstd_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/lz4_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/fdisk.rs", "checked_alloc_bytes"),
+        ("crates/rustbox-applets/src/sfdisk.rs", "checked_alloc_bytes"),
+        ("crates/rustbox-applets/src/file_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/safe_fs.rs", "ResourceBudget"),
+        ("crates/rustbox-core/src/bzip2.rs", "ResourceBudget"),
+        ("crates/rustbox-core/src/blkid_probe.rs", "MAX_PART_ENTRIES"),
+    ):
+        prod = (repo_root / rel_path).read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+        assert expected_sym in prod, f"N78 wiring missing in {rel_path}: {expected_sym}"
 
     # Delta N80 Gate: Every standalone applet module that spawns child processes must declare
     # child_policy != "no-child" and a child-capable syscall_profile (prevents install -s regression).

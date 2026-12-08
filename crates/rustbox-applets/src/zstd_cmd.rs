@@ -3516,11 +3516,23 @@ fn zstd_decompress_with_opts(
     ignore_checksum: bool,
     memlimit_bytes: Option<u64>,
 ) -> Result<Vec<u8>, &'static str> {
+    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
+    zstd_decompress_with_budget(input, dict, ignore_checksum, memlimit_bytes, &mut budget)
+}
+
+fn zstd_decompress_with_budget(
+    input: &[u8],
+    dict: Option<&DictContext>,
+    ignore_checksum: bool,
+    memlimit_bytes: Option<u64>,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     if input.len() < 4 {
         return Err("input too small to be a zstd frame");
     }
     let mut out = Vec::new();
     let mut pos = 0usize;
+    let mut last_budget_in = 0usize;
     let mut decoded_any_frame = false;
 
     let (of_base, of_bits) = of_base_bits();
@@ -3582,11 +3594,17 @@ fn zstd_decompress_with_opts(
             let last_block = (bh & 1) != 0;
             let btype = (bh >> 1) & 3;
             let bsize = (bh >> 3) as usize;
+            let blk_out_before = out.len();
             match btype {
                 0 => {
                     if pos + bsize > input.len() {
                         return Err("truncated raw block");
                     }
+                    let in_delta = (pos + bsize).saturating_sub(last_budget_in) as u64;
+                    last_budget_in = pos + bsize;
+                    budget
+                        .record_io_and_check_ratio(in_delta, bsize as u64)
+                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
                     out.extend_from_slice(&input[pos..pos + bsize]);
                     pos += bsize;
                 }
@@ -3596,6 +3614,11 @@ fn zstd_decompress_with_opts(
                     }
                     let byte = input[pos];
                     pos += 1;
+                    let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                    last_budget_in = pos;
+                    budget
+                        .record_io_and_check_ratio(in_delta, bsize as u64)
+                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
                     out.resize(out.len() + bsize, byte);
                 }
                 2 => {
@@ -3848,6 +3871,14 @@ fn zstd_decompress_with_opts(
                     }
                 }
                 _ => return Err("reserved zstd block type"),
+            }
+            if btype == 2 {
+                let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                last_budget_in = pos;
+                let out_delta = out.len().saturating_sub(blk_out_before) as u64;
+                budget
+                    .record_io_and_check_ratio(in_delta, out_delta)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             }
             if last_block {
                 break;
@@ -6162,7 +6193,14 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
             m == ZSTD_MAGIC || (ZSTD_SKIPPABLE_MIN..=ZSTD_SKIPPABLE_MAX).contains(&m)
         };
         let out_data = if decompress {
-            match zstd_decompress_with_opts(&in_data, dict.as_ref(), !checksum, memlimit_bytes) {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"zstd", sys);
+            match zstd_decompress_with_budget(
+                &in_data,
+                dict.as_ref(),
+                !checksum,
+                memlimit_bytes,
+                &mut budget,
+            ) {
                 Ok(d) => d,
                 Err(e) => {
                     if force

@@ -795,3 +795,226 @@ fn fuzz_mountinfo_fstab_passwd_getopt_and_dns_network_parsers() {
         let _ = rustbox_core::dns::parse_resolv_conf(&host_in);
     }
 }
+
+#[test]
+fn resource_budget_over_limit_enforcement_n78() {
+    use rustbox_applets::safe_fs::safe_dir_walk_with_budget;
+    use rustbox_applets::security_gate::resource_budget_for_env;
+    use rustbox_core::limits::ResourceBudget;
+
+    // 0. Manifest ceiling cannot be raised by env, only clamped strictly downward.
+    {
+        let mut sys = MockSys::default();
+        let base = resource_budget_for_env(b"tar", &sys);
+        sys.env.push((b"RUSTBOX_MAX_ENTRIES".to_vec(), b"999999999999".to_vec()));
+        let tried_raise = resource_budget_for_env(b"tar", &sys);
+        assert_eq!(tried_raise.max_entries, base.max_entries);
+        sys.env.clear();
+        sys.env.push((b"RUSTBOX_MAX_ENTRIES".to_vec(), b"3".to_vec()));
+        let clamped = resource_budget_for_env(b"tar", &sys);
+        assert_eq!(clamped.max_entries, 3);
+    }
+
+    // 1. tar archive over-entry and over-item-size rejection
+    {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"src".to_vec());
+        for i in 0..5 {
+            let p = format!("src/f{i}.txt").into_bytes();
+            sys.files.insert(p, b"0123456789abcdef0123456789".to_vec());
+        }
+        assert_eq!(
+            dispatch(b"tar", b"tar", &[b"-cf", b"five.tar", b"src/f0.txt", b"src/f1.txt", b"src/f2.txt", b"src/f3.txt", b"src/f4.txt"], &mut sys),
+            Some(0),
+            "tar create failed: {}",
+            String::from_utf8_lossy(&sys.stderr)
+        );
+        let tar_blob = sys.files[b"five.tar".as_slice()].clone();
+
+        // Over entry count ceiling
+        let mut s_ent = MockSys::default();
+        s_ent.files.insert(b"five.tar".to_vec(), tar_blob.clone());
+        s_ent.env.push((b"RUSTBOX_MAX_ENTRIES".to_vec(), b"3".to_vec()));
+        let rc_ent = dispatch(b"tar", b"tar", &[b"-tf", b"five.tar"], &mut s_ent).unwrap();
+        assert_ne!(rc_ent, 0, "tar -tf must fail when entry count exceeds budget");
+        assert!(
+            String::from_utf8_lossy(&s_ent.stderr).contains("maximum entry count limit"),
+            "unexpected tar entry-limit stderr: {}",
+            String::from_utf8_lossy(&s_ent.stderr)
+        );
+
+        // Over item size ceiling
+        let mut s_sz = MockSys::default();
+        s_sz.dirs.push(b"out".to_vec());
+        s_sz.files.insert(b"five.tar".to_vec(), tar_blob);
+        s_sz.env.push((b"RUSTBOX_MAX_ITEM_BYTES".to_vec(), b"10".to_vec()));
+        let rc_sz = dispatch(b"tar", b"tar", &[b"-xf", b"five.tar", b"-C", b"out"], &mut s_sz).unwrap();
+        assert_ne!(rc_sz, 0, "tar -xf must fail when item size exceeds budget");
+        assert!(
+            String::from_utf8_lossy(&s_sz.stderr).contains("maximum size limit"),
+            "unexpected tar item-size stderr: {}",
+            String::from_utf8_lossy(&s_sz.stderr)
+        );
+        assert!(!s_sz.files.contains_key(b"out/src/f0.txt".as_slice()));
+    }
+
+    // 2. cpio archive over-entry and over-item-size rejection
+    {
+        let mut sys = MockSys::default();
+        for i in 0..5 {
+            sys.files.insert(
+                format!("c{i}.txt").into_bytes(),
+                b"0123456789abcdef0123456789".to_vec(),
+            );
+        }
+        sys.stdin = b"c0.txt\nc1.txt\nc2.txt\nc3.txt\nc4.txt\n".to_vec();
+        assert_eq!(dispatch(b"cpio", b"cpio", &[b"-o", b"-H", b"newc"], &mut sys), Some(0));
+        let cpio_blob = sys.stdout;
+
+        let mut s_ent = MockSys::default();
+        s_ent.stdin = cpio_blob.clone();
+        s_ent.env.push((b"RUSTBOX_MAX_ENTRIES".to_vec(), b"3".to_vec()));
+        let rc_ent = dispatch(b"cpio", b"cpio", &[b"-t"], &mut s_ent).unwrap();
+        assert_ne!(rc_ent, 0, "cpio -t must fail when entry count exceeds budget");
+        assert!(
+            String::from_utf8_lossy(&s_ent.stderr).contains("maximum entry count limit"),
+            "unexpected cpio entry-limit stderr: {}",
+            String::from_utf8_lossy(&s_ent.stderr)
+        );
+
+        let mut s_sz = MockSys::default();
+        s_sz.stdin = cpio_blob;
+        s_sz.env.push((b"RUSTBOX_MAX_ITEM_BYTES".to_vec(), b"10".to_vec()));
+        let rc_sz = dispatch(b"cpio", b"cpio", &[b"-i"], &mut s_sz).unwrap();
+        assert_ne!(rc_sz, 0, "cpio -i must fail when item size exceeds budget");
+        assert!(
+            String::from_utf8_lossy(&s_sz.stderr).contains("maximum size limit"),
+            "unexpected cpio item-size stderr: {}",
+            String::from_utf8_lossy(&s_sz.stderr)
+        );
+    }
+
+    // 3. Decompression-bomb expansion-ratio rejection across ALL 5 codecs
+    {
+        // 2 MiB of zeros exceeds DECOMP_RATIO_SMALL_SLACK_BYTES (1 MiB) and compresses >100x
+        let zeros = vec![0u8; 2 * 1024 * 1024];
+        let codecs: &[(&[u8], &[&[u8]])] = &[
+            (b"gzip", &[b"-c"]),
+            (b"bzip2", &[b"-1", b"-c"]),
+            (b"xz", &[b"-c"]),
+            (b"zstd", &[b"-c"]),
+            (b"lz4", &[b"-c"]),
+        ];
+        for &(codec, cargs) in codecs {
+            let (rc_c, comp, err_c) = run_in_mock(codec, cargs, &zeros);
+            assert_eq!(
+                rc_c,
+                0,
+                "{} compress failed: {}",
+                String::from_utf8_lossy(codec),
+                String::from_utf8_lossy(&err_c)
+            );
+            // Clamped expansion ratio (20x) MUST reject a 2 MiB bomb stream across every codec
+            let mut dsys = MockSys::default();
+            dsys.stdin = comp.clone();
+            dsys.env.push((b"RUSTBOX_MAX_EXPANSION_RATIO".to_vec(), b"20".to_vec()));
+            let rc_d = dispatch(codec, codec, &[b"-d", b"-c"], &mut dsys).unwrap();
+            assert_ne!(
+                rc_d,
+                0,
+                "{} -d must reject decompression bomb above expansion ratio limit",
+                String::from_utf8_lossy(codec)
+            );
+            let err_s = String::from_utf8_lossy(&dsys.stderr);
+            assert!(
+                err_s.contains("expansion ratio exceeds safety limit"),
+                "{} -d missing ratio diagnostic, stderr={}",
+                String::from_utf8_lossy(codec),
+                err_s
+            );
+            // Also verify natural default manifest ceiling (1000x) rejects high-ratio streams
+            // without any env override when input compresses >1000x (e.g., xz, bzip2, zstd).
+            if (zeros.len() as u64) > (comp.len() as u64) * 1000 {
+                let (rc_nat, _out_nat, err_nat) = run_in_mock(codec, &[b"-d", b"-c"], &comp);
+                assert_ne!(
+                    rc_nat,
+                    0,
+                    "{} -d natural 1000x ceiling should reject >1000x stream ({} -> {})",
+                    String::from_utf8_lossy(codec),
+                    comp.len(),
+                    zeros.len()
+                );
+                assert!(
+                    String::from_utf8_lossy(&err_nat).contains("expansion ratio exceeds safety limit"),
+                    "{} -d natural limit stderr={}",
+                    String::from_utf8_lossy(codec),
+                    String::from_utf8_lossy(&err_nat)
+                );
+            }
+        }
+    }
+
+    // 4. GPT oversized partition entry count (> MAX_PART_ENTRIES = 4096) rejected by fdisk & sfdisk
+    {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/gpt_big.img".to_vec(), vec![0u8; 2 * 1024 * 1024]);
+        sys.stdin = b"label: gpt\nstart=2048, size=1024\n".to_vec();
+        assert_eq!(dispatch(b"sfdisk", b"sfdisk", &[b"-q", b"/gpt_big.img"], &mut sys), Some(0));
+        let mut bad_gpt = sys.files[b"/gpt_big.img".as_slice()].clone();
+        // Overwrite primary & backup GPT num_entries at LBA 1 + 80 and last LBA + 80 to 8192 (> 4096)
+        let last_off = bad_gpt.len() - 512;
+        bad_gpt[512 + 80..512 + 84].copy_from_slice(&8192u32.to_le_bytes());
+        bad_gpt[last_off + 80..last_off + 84].copy_from_slice(&8192u32.to_le_bytes());
+
+        let mut s_sf = MockSys::default();
+        s_sf.files.insert(b"/bad.img".to_vec(), bad_gpt.clone());
+        let _ = dispatch(b"sfdisk", b"sfdisk", &[b"-l", b"/bad.img"], &mut s_sf);
+        assert!(
+            !String::from_utf8_lossy(&s_sf.stdout).contains("Disklabel type: gpt"),
+            "sfdisk -l must not accept GPT with > MAX_PART_ENTRIES"
+        );
+
+        let mut s_fd = MockSys::default();
+        s_fd.files.insert(b"/bad.img".to_vec(), bad_gpt);
+        let _ = dispatch(b"fdisk", b"fdisk", &[b"-l", b"/bad.img"], &mut s_fd);
+        assert!(
+            !String::from_utf8_lossy(&s_fd.stdout).contains("Disklabel type: gpt"),
+            "fdisk -l must not accept GPT with > MAX_PART_ENTRIES"
+        );
+    }
+
+    // 5. `file` JSON nesting ceiling enforced by manifest ResourceBudget
+    {
+        let deep_json = format!("{}1{}", "[".repeat(12), "]".repeat(12)).into_bytes();
+        let mut s_ok = MockSys::default();
+        s_ok.files.insert(b"nest.json".to_vec(), deep_json.clone());
+        assert_eq!(dispatch(b"file", b"file", &[b"nest.json"], &mut s_ok), Some(0));
+        assert!(
+            String::from_utf8_lossy(&s_ok.stdout).contains("JSON"),
+            "default budget should recognize 12-deep JSON, got: {}",
+            String::from_utf8_lossy(&s_ok.stdout)
+        );
+
+        let mut s_lim = MockSys::default();
+        s_lim.files.insert(b"nest.json".to_vec(), deep_json);
+        s_lim.env.push((b"RUSTBOX_MAX_NESTING".to_vec(), b"5".to_vec()));
+        assert_eq!(dispatch(b"file", b"file", &[b"nest.json"], &mut s_lim), Some(0));
+        assert!(
+            !String::from_utf8_lossy(&s_lim.stdout).contains("JSON"),
+            "clamped max_nesting=5 must reject 12-deep JSON, got: {}",
+            String::from_utf8_lossy(&s_lim.stdout)
+        );
+    }
+
+    // 6. `safe_dir_walk_with_budget` enforces ResourceBudget entry ceiling
+    {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/walkroot".to_vec());
+        for i in 0..5 {
+            sys.files.insert(format!("/walkroot/f{i}").into_bytes(), b"x".to_vec());
+        }
+        let mut budget = ResourceBudget::new(4096, 8, 3, 0);
+        let err = safe_dir_walk_with_budget(&mut sys, b"/walkroot", &mut budget, true, &mut |_, _, _, _| Ok(()));
+        assert_eq!(err, Err(13));
+    }
+}

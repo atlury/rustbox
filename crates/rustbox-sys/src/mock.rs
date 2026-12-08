@@ -803,6 +803,14 @@ impl Sys for MockSys {
     }
 
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        if !self.open_fds.contains_key(&fd) {
+            if fd == 1 {
+                return self.write_stdout(data);
+            }
+            if fd == 2 {
+                return self.write_stderr(data);
+            }
+        }
         let (path, pos, append) = {
             let state = self.open_fds.get(&fd).ok_or(9)?;
             if !state.writable {

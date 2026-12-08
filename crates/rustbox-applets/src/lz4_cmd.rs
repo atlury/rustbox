@@ -2449,9 +2449,11 @@ fn decode_all_streams(
     check_stream_crc: bool,
     pass_through: bool,
     filename: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
 ) -> DecodeResult {
     let mut out = Vec::new();
     let mut pos = 0usize;
+    let mut last_budget_in = 0usize;
     let mut first_frame = true;
 
     while pos < input.len() {
@@ -2480,6 +2482,17 @@ fn decode_all_streams(
                 Ok(d) => d,
                 Err(()) => return DecodeResult::Error(64, b"Decoding Failed ! Corrupted input detected !\n".to_vec()),
             };
+            let in_delta = input.len().saturating_sub(last_budget_in) as u64;
+            last_budget_in = input.len();
+            if budget
+                .record_io_and_check_ratio(in_delta, dec.len() as u64)
+                .is_err()
+            {
+                return DecodeResult::Error(
+                    66,
+                    b"Decompression error : expansion ratio exceeds safety limit\n".to_vec(),
+                );
+            }
             out.extend_from_slice(&dec);
             pos = input.len();
             first_frame = false;
@@ -2588,6 +2601,17 @@ fn decode_all_streams(
                         Err(()) => return DecodeResult::Error(66, b"Decompression error : ERROR_decompressionFailed\n".to_vec()),
                     }
                 };
+                let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                last_budget_in = pos;
+                if budget
+                    .record_io_and_check_ratio(in_delta, decoded.len() as u64)
+                    .is_err()
+                {
+                    return DecodeResult::Error(
+                        66,
+                        b"Decompression error : expansion ratio exceeds safety limit\n".to_vec(),
+                    );
+                }
                 if check_stream_crc && content_cksum {
                     stream_xxh.update(&decoded);
                 }
@@ -2644,8 +2668,19 @@ fn decode_all_streams(
                     Ok(d) => d,
                     Err(()) => return DecodeResult::Error(64, b"Decoding Failed ! Corrupted input detected !\n".to_vec()),
                 };
-                out.extend_from_slice(&dec);
                 pos += bsize;
+                let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                last_budget_in = pos;
+                if budget
+                    .record_io_and_check_ratio(in_delta, dec.len() as u64)
+                    .is_err()
+                {
+                    return DecodeResult::Error(
+                        64,
+                        b"Decoding Failed ! expansion ratio exceeds safety limit\n".to_vec(),
+                    );
+                }
+                out.extend_from_slice(&dec);
             }
             first_frame = false;
         } else if (magic & 0xFFFF_FFF0) == SKIPPABLE_BASE {
@@ -3062,6 +3097,8 @@ fn stream_decompress(
     let mut first_frame = true;
     let mut total_consumed = 0u64;
     let mut total_out = 0u64;
+    let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+    let mut last_budget_in = 0u64;
 
     loop {
         if reader.ensure(sys, src_fd, 1).is_err() {
@@ -3185,6 +3222,17 @@ fn stream_decompress(
                 };
                 reader.pos += bsize + extra_ck;
                 total_consumed += (bsize + extra_ck) as u64;
+                let in_delta = total_consumed.saturating_sub(last_budget_in);
+                last_budget_in = total_consumed;
+                if budget
+                    .record_io_and_check_ratio(in_delta, decoded.len() as u64)
+                    .is_err()
+                {
+                    return StreamDecRes::Error(
+                        66,
+                        b"Decompression error : expansion ratio exceeds safety limit\n".to_vec(),
+                    );
+                }
                 if check_stream_crc && content_cksum {
                     stream_xxh.update(&decoded);
                 }
@@ -3249,6 +3297,17 @@ fn stream_decompress(
                 };
                 reader.pos += bsize;
                 total_consumed += bsize as u64;
+                let in_delta = total_consumed.saturating_sub(last_budget_in);
+                last_budget_in = total_consumed;
+                if budget
+                    .record_io_and_check_ratio(in_delta, dec.len() as u64)
+                    .is_err()
+                {
+                    return StreamDecRes::Error(
+                        64,
+                        b"Decoding Failed ! expansion ratio exceeds safety limit\n".to_vec(),
+                    );
+                }
                 total_out += dec.len() as u64;
                 if sink.write_all(sys, &dec).is_err() {
                     return StreamDecRes::Error(49, b"Write error\n".to_vec());
@@ -4210,7 +4269,8 @@ pub fn run_lz4(
         }
         if decode_only_bench {
             for (name, data) in &buffers {
-                let rsize = match decode_all_streams(data, dict_bytes.as_deref(), check_block_crc, check_stream_crc, false, name) {
+                let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+                let rsize = match decode_all_streams(data, dict_bytes.as_deref(), check_block_crc, check_stream_crc, false, name, &mut budget) {
                     DecodeResult::Ok(d) => d.len(),
                     DecodeResult::PassThrough(_) | DecodeResult::Error(_, _) => return 1,
                 };
@@ -4776,6 +4836,7 @@ fn process_one_file(
                 (out, false)
             }
             OpMode::Decompress => {
+                let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
                 match decode_all_streams(
                     &initial,
                     dict,
@@ -4783,6 +4844,7 @@ fn process_one_file(
                     check_stream_crc,
                     eff_pass_through,
                     in_path,
+                    &mut budget,
                 ) {
                     DecodeResult::Ok(d) => (d, false),
                     DecodeResult::PassThrough(d) => (d, true),

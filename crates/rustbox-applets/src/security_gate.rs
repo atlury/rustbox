@@ -723,6 +723,59 @@ pub fn resource_budget_for(policy: &AppletPolicy) -> ResourceBudget {
     )
 }
 
+fn parse_positive_u64_ascii(raw: &[u8]) -> Option<u64> {
+    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut val: u64 = 0;
+    for &b in raw {
+        val = val.checked_mul(10)?.checked_add((b - b'0') as u64)?;
+    }
+    if val == 0 { None } else { Some(val) }
+}
+
+/// Construct a manifest-bound `ResourceBudget` for `applet`, optionally clamped
+/// STRICTLY DOWNWARD by operator environment overrides (`RUSTBOX_MAX_ITEM_BYTES`,
+/// `RUSTBOX_MAX_NESTING`, `RUSTBOX_MAX_ENTRIES`, `RUSTBOX_MAX_EXPANSION_RATIO`).
+/// Environment overrides can only tighten limits; they can NEVER exceed the
+/// immutable manifest ceiling (Section 12 / Phase 6 / Delta N78).
+pub fn resource_budget_for_env(applet: &[u8], sys: &dyn Sys) -> ResourceBudget {
+    let mut budget = crate::policy_for(applet)
+        .map(resource_budget_for)
+        .unwrap_or_else(ResourceBudget::archive_default);
+    if let Some(v) = sys
+        .env_var(b"RUSTBOX_MAX_ITEM_BYTES")
+        .as_deref()
+        .and_then(parse_positive_u64_ascii)
+    {
+        budget.max_item_bytes = budget.max_item_bytes.min(v);
+    }
+    if let Some(v) = sys
+        .env_var(b"RUSTBOX_MAX_NESTING")
+        .as_deref()
+        .and_then(parse_positive_u64_ascii)
+        .and_then(|n| u32::try_from(n).ok())
+    {
+        budget.max_nesting = budget.max_nesting.min(v);
+    }
+    if let Some(v) = sys
+        .env_var(b"RUSTBOX_MAX_ENTRIES")
+        .as_deref()
+        .and_then(parse_positive_u64_ascii)
+    {
+        budget.max_entries = budget.max_entries.min(v);
+    }
+    if let Some(v) = sys
+        .env_var(b"RUSTBOX_MAX_EXPANSION_RATIO")
+        .as_deref()
+        .and_then(parse_positive_u64_ascii)
+        .and_then(|n| u32::try_from(n).ok())
+    {
+        budget.max_expansion_ratio = budget.max_expansion_ratio.min(v);
+    }
+    budget
+}
+
 fn blkid_requests_cache_write(policy: &AppletPolicy, args: &[&[u8]]) -> bool {
     if policy.canonical != "blkid" {
         return false;

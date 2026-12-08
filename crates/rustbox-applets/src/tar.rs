@@ -4959,10 +4959,11 @@ struct ArchiveReaderState {
     eof_reached: bool,
     synthetic_label: Option<Vec<u8>>,
     block_number: bool,
+    budget: rustbox_core::limits::ResourceBudget,
 }
 
 impl ArchiveReaderState {
-    fn new(block_number: bool) -> Self {
+    fn new(block_number: bool, budget: rustbox_core::limits::ResourceBudget) -> Self {
         Self {
             global_pax: PaxAccum::default(),
             next_pax: PaxAccum::default(),
@@ -4973,6 +4974,7 @@ impl ArchiveReaderState {
             eof_reached: false,
             synthetic_label: None,
             block_number,
+            budget,
         }
     }
 
@@ -5333,9 +5335,39 @@ impl ArchiveReaderState {
             let mut stored_sz = if typeflag == b'V' { 0 } else { size };
             let mut dumpdir = pax_dumpdir;
 
+            if let Err(le) = self
+                .budget
+                .record_entry()
+                .and_then(|()| self.budget.check_item_size(real_size.max(stored_sz)))
+                .and_then(|()| rustbox_core::limits::check_path_bounds(&final_name))
+            {
+                let msg = format!(
+                    "{}: {}: {}\n{}: Exiting with failure status due to previous errors\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(&final_name),
+                    String::from_utf8_lossy(le.as_bytes()),
+                    String::from_utf8_lossy(prog)
+                );
+                emit_stderr(sys, msg.as_bytes());
+                return Err(2);
+            }
+
             if typeflag == b'D' && stored_sz > 0 {
-                let dlen = (stored_sz as usize).min(16 * 1024 * 1024);
-                let mut dd = vec![0u8; dlen];
+                let cap = self.budget.max_item_bytes.min(16 * 1024 * 1024) as usize;
+                let dlen = (stored_sz as usize).min(cap);
+                let mut dd = match rustbox_core::limits::try_alloc_zeroed(dlen, cap) {
+                    Ok(v) => v,
+                    Err(le) => {
+                        let msg = format!(
+                            "{}: {}: {}\n",
+                            String::from_utf8_lossy(prog),
+                            String::from_utf8_lossy(&final_name),
+                            String::from_utf8_lossy(le.as_bytes()),
+                        );
+                        emit_stderr(sys, msg.as_bytes());
+                        return Err(2);
+                    }
+                };
                 src.mv_begin_read(&final_name, stored_sz, stored_sz);
                 let got = src.read_exact_or_eof(sys, &mut dd)?;
                 dd.truncate(got);
@@ -7919,7 +7951,8 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         Ok(s) => s,
                         Err(c) => return c,
                     };
-                    let mut reader = ArchiveReaderState::new(opts.block_number);
+                    let tar_budget = crate::security_gate::resource_budget_for_env(b"tar", sys);
+                    let mut reader = ArchiveReaderState::new(opts.block_number, tar_budget);
                     while let Some((e, _)) = match reader.next_entry(&mut src, sys, prog) {
                         Ok(x) => x,
                         Err(c) => {
@@ -8253,7 +8286,8 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 Ok(s) => s,
                 Err(c) => return c,
             };
-            let mut reader = ArchiveReaderState::new(opts.block_number);
+            let tar_budget = crate::security_gate::resource_budget_for_env(b"tar", sys);
+            let mut reader = ArchiveReaderState::new(opts.block_number, tar_budget);
 
             if opts.op == TarOp::TestLabel {
                 let mut found_label = false;

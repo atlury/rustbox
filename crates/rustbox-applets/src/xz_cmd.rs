@@ -2968,8 +2968,19 @@ fn validate_nonlast_filter(fid: u64, props: &[u8]) -> Result<(), &'static str> {
 fn decode_xz_container(
     src: &[u8],
     ignore_check: bool,
+    collect_info: Option<&mut Vec<XzStreamInfo>>,
+    dst: Option<&mut Vec<u8>>,
+) -> Result<bool, &'static str> {
+    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
+    decode_xz_container_with_budget(src, ignore_check, collect_info, dst, &mut budget)
+}
+
+fn decode_xz_container_with_budget(
+    src: &[u8],
+    ignore_check: bool,
     mut collect_info: Option<&mut Vec<XzStreamInfo>>,
     mut dst: Option<&mut Vec<u8>>,
+    budget: &mut rustbox_core::limits::ResourceBudget,
 ) -> Result<bool, &'static str> {
     if src.len() < 24 {
         return Err("File is too small to be an xz file");
@@ -3098,7 +3109,8 @@ fn decode_xz_container(
                 }
                 None => src.len(),
             };
-            let decoded_raw = decode_lzma2_with_len(&src[pos..comp_end], dict_prop, &mut pos)?;
+            let decoded_raw =
+                decode_lzma2_with_budget(&src[pos..comp_end], dict_prop, &mut pos, budget)?;
             let comp_len = pos - payload_start;
             if let Some(c) = exp_comp_size {
                 if comp_len as u64 != c {
@@ -3378,6 +3390,16 @@ fn parse_xz_index_info(src: &[u8]) -> Result<(Vec<XzStreamInfo>, bool), &'static
 }
 
 fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> Result<Vec<u8>, &'static str> {
+    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
+    decode_lzma2_with_budget(src, dict_prop, global_pos, &mut budget)
+}
+
+fn decode_lzma2_with_budget(
+    src: &[u8],
+    dict_prop: u8,
+    global_pos: &mut usize,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     let dict_size = if dict_prop > 40 {
         return Err("invalid LZMA2 dictionary size property");
     } else if dict_prop == 40 {
@@ -3388,6 +3410,7 @@ fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> R
     let mut dec = LzmaDecoderState::new(3, 0, 2, dict_size)?;
     let mut out = Vec::new();
     let mut pos = 0usize;
+    let mut last_budget_in = 0usize;
     let mut need_dict_reset = true;
     let mut need_props = true;
     while pos < src.len() {
@@ -3439,6 +3462,12 @@ fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> R
             if pos + comp_sz > src.len() {
                 return Err("truncated LZMA2 compressed payload");
             }
+            let next_in = pos + comp_sz;
+            let in_delta = next_in.saturating_sub(last_budget_in) as u64;
+            last_budget_in = next_in;
+            budget
+                .record_io_and_check_ratio(in_delta, unc_sz as u64)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             let before_out = out.len();
             let used = dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), false, &mut out)?;
             if used != comp_sz || out.len() != before_out + unc_sz {
@@ -3458,6 +3487,12 @@ fn decode_lzma2_with_len(src: &[u8], dict_prop: u8, global_pos: &mut usize) -> R
             if pos + unc_sz > src.len() {
                 return Err("truncated uncompressed LZMA2 payload");
             }
+            let next_in = pos + unc_sz;
+            let in_delta = next_in.saturating_sub(last_budget_in) as u64;
+            last_budget_in = next_in;
+            budget
+                .record_io_and_check_ratio(in_delta, unc_sz as u64)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             if reset_dict {
                 dec.reset_dict(out.len());
                 need_dict_reset = false;
@@ -4262,28 +4297,69 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
 
         let mut saw_unsup_check = false;
         let out_data = if decompress {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
             let dec_res: Result<Vec<u8>, &'static str> = match format {
                 FormatMode::Xz => {
                     let mut out = Vec::new();
-                    decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|u| {
+                    decode_xz_container_with_budget(
+                        &in_data,
+                        ignore_check,
+                        None,
+                        Some(&mut out),
+                        &mut budget,
+                    )
+                    .map(|u| {
                         saw_unsup_check = u;
                         out
                     })
                 }
-                FormatMode::Lzma => decode_lzma_alone(&in_data),
-                FormatMode::Lzip => decode_lzip_with_ignore(&in_data, ignore_check),
-                FormatMode::Raw => decode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters),
+                FormatMode::Lzma => decode_lzma_alone(&in_data).and_then(|d| {
+                    budget
+                        .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
+                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                    Ok(d)
+                }),
+                FormatMode::Lzip => decode_lzip_with_ignore(&in_data, ignore_check).and_then(|d| {
+                    budget
+                        .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
+                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                    Ok(d)
+                }),
+                FormatMode::Raw => decode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters)
+                    .and_then(|d| {
+                        budget
+                            .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
+                            .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                        Ok(d)
+                    }),
                 FormatMode::Auto => {
                     if in_data.starts_with(XZ_HEADER_MAGIC) {
                         let mut out = Vec::new();
-                        decode_xz_container(&in_data, ignore_check, None, Some(&mut out)).map(|u| {
+                        decode_xz_container_with_budget(
+                            &in_data,
+                            ignore_check,
+                            None,
+                            Some(&mut out),
+                            &mut budget,
+                        )
+                        .map(|u| {
                             saw_unsup_check = u;
                             out
                         })
                     } else if in_data.starts_with(b"LZIP") {
-                        decode_lzip_with_ignore(&in_data, ignore_check)
+                        decode_lzip_with_ignore(&in_data, ignore_check).and_then(|d| {
+                            budget
+                                .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
+                                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                            Ok(d)
+                        })
                     } else if in_data.len() >= 13 && is_auto_lzma_header(&in_data) {
-                        decode_lzma_alone(&in_data)
+                        decode_lzma_alone(&in_data).and_then(|d| {
+                            budget
+                                .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
+                                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                            Ok(d)
+                        })
                     } else if !test_only && explicit_stdout && force {
                         Ok(in_data.clone())
                     } else {
@@ -4585,11 +4661,18 @@ fn run_dec_tool(is_lzma: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: 
                 }
             }
         };
+        let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
         let dec = if is_lzma {
-            decode_lzma_alone(&data)
+            decode_lzma_alone(&data).and_then(|d| {
+                budget
+                    .record_io_and_check_ratio(data.len() as u64, d.len() as u64)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                Ok(d)
+            })
         } else {
             let mut out = Vec::new();
-            decode_xz_container(&data, false, None, Some(&mut out)).map(|_| out)
+            decode_xz_container_with_budget(&data, false, None, Some(&mut out), &mut budget)
+                .map(|_| out)
         };
         match dec {
             Ok(out) => {

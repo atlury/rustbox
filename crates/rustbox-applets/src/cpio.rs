@@ -307,7 +307,10 @@ fn encode_ustar_record(out: &mut Vec<u8>, ent: &CpioEntry) {
     }
 }
 
-fn decode_cpio_stream(input: &[u8]) -> Result<Vec<CpioEntry>, &'static str> {
+fn decode_cpio_stream(
+    input: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<CpioEntry>, &'static str> {
     let mut out = Vec::new();
     let mut pos = 0usize;
 
@@ -361,6 +364,14 @@ fn decode_cpio_stream(input: &[u8]) -> Result<Vec<CpioEntry>, &'static str> {
             if raw_name == b"TRAILER!!!" {
                 continue;
             }
+            budget
+                .record_entry()
+                .map_err(|_| "input exceeds maximum entry count limit")?;
+            budget
+                .check_item_size(filesize as u64)
+                .map_err(|_| "input item exceeds maximum size limit")?;
+            rustbox_core::limits::check_path_bounds(&raw_name)
+                .map_err(|_| "path exceeds maximum length")?;
             let data = rem[hdr_total..data_end].to_vec();
             if crc_mode && (mode & 0o170000) == 0o100000 && !data.is_empty() {
                 let actual_crc = data.iter().fold(0u32, |acc, &b| acc.wrapping_add(b as u32));
@@ -414,6 +425,14 @@ fn decode_cpio_stream(input: &[u8]) -> Result<Vec<CpioEntry>, &'static str> {
             if raw_name == b"TRAILER!!!" {
                 continue;
             }
+            budget
+                .record_entry()
+                .map_err(|_| "input exceeds maximum entry count limit")?;
+            budget
+                .check_item_size(filesize as u64)
+                .map_err(|_| "input item exceeds maximum size limit")?;
+            rustbox_core::limits::check_path_bounds(&raw_name)
+                .map_err(|_| "path exceeds maximum length")?;
             out.push(CpioEntry {
                 dev,
                 ino,
@@ -472,6 +491,14 @@ fn decode_cpio_stream(input: &[u8]) -> Result<Vec<CpioEntry>, &'static str> {
             if raw_name == b"TRAILER!!!" {
                 continue;
             }
+            budget
+                .record_entry()
+                .map_err(|_| "input exceeds maximum entry count limit")?;
+            budget
+                .check_item_size(filesize as u64)
+                .map_err(|_| "input item exceeds maximum size limit")?;
+            rustbox_core::limits::check_path_bounds(&raw_name)
+                .map_err(|_| "path exceeds maximum length")?;
             out.push(CpioEntry {
                 dev,
                 ino,
@@ -527,6 +554,14 @@ fn decode_cpio_stream(input: &[u8]) -> Result<Vec<CpioEntry>, &'static str> {
             if total > rem.len() {
                 return Err("premature end of tar archive");
             }
+            budget
+                .record_entry()
+                .map_err(|_| "input exceeds maximum entry count limit")?;
+            budget
+                .check_item_size(size as u64)
+                .map_err(|_| "input item exceeds maximum size limit")?;
+            rustbox_core::limits::check_path_bounds(&full_name)
+                .map_err(|_| "path exceeds maximum length")?;
             let data = if tflag == b'2' {
                 linkname_bytes.to_vec()
             } else {
@@ -1375,7 +1410,9 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if append {
                 if let Some(af) = archive_file {
                     if let Ok(existing) = sys.read_file(af) {
-                        if let Ok(old_ents) = decode_cpio_stream(&existing) {
+                        let mut append_budget =
+                            crate::security_gate::resource_budget_for_env(b"cpio", sys);
+                        if let Ok(old_ents) = decode_cpio_stream(&existing, &mut append_budget) {
                             if !format_explicit {
                                 if let Some(first) = old_ents.first() {
                                     format = first.from_format;
@@ -1548,7 +1585,8 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 },
             };
 
-            let entries = match decode_cpio_stream(&archive_bytes) {
+            let mut cpio_budget = crate::security_gate::resource_budget_for_env(b"cpio", sys);
+            let entries = match decode_cpio_stream(&archive_bytes, &mut cpio_budget) {
                 Ok(v) => v,
                 Err(msg) => {
                     emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));

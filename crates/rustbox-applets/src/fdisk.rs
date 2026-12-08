@@ -919,8 +919,11 @@ fn check_gpt_header(hdr: &[u8], ents: &[u8], expected_lba: u64, sector_size: u64
     }
     let nents = read_u32_le(hdr, 80) as usize;
     let esz = read_u32_le(hdr, 84) as usize;
-    let arysz = nents.checked_mul(esz)?;
-    if esz < 128 || arysz == 0 || arysz > 16 * 1024 * 1024 || ents.len() < arysz {
+    if nents == 0 || (nents as u64) > rustbox_core::limits::MAX_PART_ENTRIES {
+        return None;
+    }
+    let arysz = rustbox_core::limits::checked_alloc_bytes(nents, esz, 16 * 1024 * 1024).ok()?;
+    if esz < 128 || arysz == 0 || ents.len() < arysz {
         return None;
     }
     if crc32b_ieee(&ents[..arysz]) != read_u32_le(hdr, 88) {
@@ -941,17 +944,37 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
     let mut pri_ents = Vec::new();
     let mut pri_meta = (128usize, 128usize, 34u64, total_sectors.saturating_sub(34));
 
+    let budget = crate::security_gate::resource_budget_for_env(b"fdisk", sys);
+    let max_ents = budget
+        .max_entries
+        .min(rustbox_core::limits::MAX_PART_ENTRIES) as usize;
+    let max_ary_bytes = budget.max_item_bytes.min(16 * 1024 * 1024) as usize;
+
     if pread_exact(sys, fd, sector_size, &mut pri_hdr) == ssz && &pri_hdr[0..8] == GPT_HEADER_SIG {
-        let nents = (read_u32_le(&pri_hdr, 80) as usize).min(4096);
-        let esz = (read_u32_le(&pri_hdr, 84) as usize).min(1024);
+        let nents = read_u32_le(&pri_hdr, 80) as usize;
+        let esz = read_u32_le(&pri_hdr, 84) as usize;
         let elba = read_u64_le(&pri_hdr, 72);
-        if let Some(arysz) = nents.checked_mul(esz) {
-            if arysz > 0 && elba.saturating_mul(sector_size).saturating_add(arysz as u64) <= total_bytes {
-                pri_ents = vec![0u8; arysz];
-                if pread_exact(sys, fd, elba * sector_size, &mut pri_ents) == arysz {
-                    if let Some(meta) = check_gpt_header(&pri_hdr, &pri_ents, 1, sector_size) {
-                        pri_ok = true;
-                        pri_meta = meta;
+        if nents > 0 && nents <= max_ents && (128..=1024).contains(&esz) {
+            if let Ok(arysz) = rustbox_core::limits::checked_alloc_bytes(nents, esz, max_ary_bytes)
+            {
+                if arysz > 0
+                    && elba
+                        .saturating_mul(sector_size)
+                        .saturating_add(arysz as u64)
+                        <= total_bytes
+                {
+                    if let Ok(mut buf) =
+                        rustbox_core::limits::try_alloc_zeroed(arysz, max_ary_bytes)
+                    {
+                        if pread_exact(sys, fd, elba * sector_size, &mut buf) == arysz {
+                            if let Some(meta) =
+                                check_gpt_header(&pri_hdr, &buf, 1, sector_size)
+                            {
+                                pri_ents = buf;
+                                pri_ok = true;
+                                pri_meta = meta;
+                            }
+                        }
                     }
                 }
             }
@@ -963,17 +986,33 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
     let mut bak_ok = false;
     let mut bak_ents = Vec::new();
     let mut bak_meta = pri_meta;
-    if pread_exact(sys, fd, bak_lba * sector_size, &mut bak_hdr) == ssz && &bak_hdr[0..8] == GPT_HEADER_SIG {
-        let nents = (read_u32_le(&bak_hdr, 80) as usize).min(4096);
-        let esz = (read_u32_le(&bak_hdr, 84) as usize).min(1024);
+    if pread_exact(sys, fd, bak_lba * sector_size, &mut bak_hdr) == ssz
+        && &bak_hdr[0..8] == GPT_HEADER_SIG
+    {
+        let nents = read_u32_le(&bak_hdr, 80) as usize;
+        let esz = read_u32_le(&bak_hdr, 84) as usize;
         let elba = read_u64_le(&bak_hdr, 72);
-        if let Some(arysz) = nents.checked_mul(esz) {
-            if arysz > 0 && elba.saturating_mul(sector_size).saturating_add(arysz as u64) <= total_bytes {
-                bak_ents = vec![0u8; arysz];
-                if pread_exact(sys, fd, elba * sector_size, &mut bak_ents) == arysz {
-                    if let Some(meta) = check_gpt_header(&bak_hdr, &bak_ents, bak_lba, sector_size) {
-                        bak_ok = true;
-                        bak_meta = meta;
+        if nents > 0 && nents <= max_ents && (128..=1024).contains(&esz) {
+            if let Ok(arysz) = rustbox_core::limits::checked_alloc_bytes(nents, esz, max_ary_bytes)
+            {
+                if arysz > 0
+                    && elba
+                        .saturating_mul(sector_size)
+                        .saturating_add(arysz as u64)
+                        <= total_bytes
+                {
+                    if let Ok(mut buf) =
+                        rustbox_core::limits::try_alloc_zeroed(arysz, max_ary_bytes)
+                    {
+                        if pread_exact(sys, fd, elba * sector_size, &mut buf) == arysz {
+                            if let Some(meta) =
+                                check_gpt_header(&bak_hdr, &buf, bak_lba, sector_size)
+                            {
+                                bak_ents = buf;
+                                bak_ok = true;
+                                bak_meta = meta;
+                            }
+                        }
                     }
                 }
             }

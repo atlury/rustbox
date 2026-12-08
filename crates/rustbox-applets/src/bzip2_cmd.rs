@@ -4,7 +4,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress};
+use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress_with_budget};
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_sys::Sys;
 
@@ -210,7 +210,8 @@ fn run_impl(
                 (comp, Some(out_path))
             }
             BzMode::Decompress => {
-                let dec = match bzip2_decompress(&raw) {
+                let mut budget = crate::security_gate::resource_budget_for_env(b"bzip2", sys);
+                let dec = match bzip2_decompress_with_budget(&raw, &mut budget) {
                     Ok(v) => v,
                     Err(err_detail) => {
                         if !quiet {
@@ -244,7 +245,8 @@ fn run_impl(
                 }
             }
             BzMode::Test => {
-                if let Err(err_detail) = bzip2_decompress(&raw) {
+                let mut budget = crate::security_gate::resource_budget_for_env(b"bzip2", sys);
+                if let Err(err_detail) = bzip2_decompress_with_budget(&raw, &mut budget) {
                     if !quiet {
                         let label = if is_stdin { b"(stdin)".as_slice() } else { path };
                         let msg = format!(

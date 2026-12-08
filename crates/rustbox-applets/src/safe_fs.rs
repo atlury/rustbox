@@ -23,6 +23,7 @@ const EACCES: i32 = 13;
 const EEXIST: i32 = 17;
 const EXDEV: i32 = 18;
 const EINVAL: i32 = 22;
+const ENAMETOOLONG: i32 = 36;
 const ENOSYS: i32 = 38;
 const ELOOP: i32 = 40;
 const ESTALE: i32 = 116;
@@ -643,12 +644,33 @@ pub fn split_parent_and_leaf(path: &[u8]) -> Result<(&[u8], &[u8]), i32> {
 }
 
 /// Bounded fd-relative directory walk with `(dev, ino)` cycle guard, max depth,
-/// and max visited entry ceiling. Calls `visitor(rel_path, dirfd, entry_name, is_dir)`.
+/// and max visited entry ceiling driven by `ResourceBudget`.
+/// Calls `visitor(rel_path, dirfd, entry_name, is_dir)`.
 pub fn safe_dir_walk<F>(
     sys: &mut dyn Sys,
     root_path: &[u8],
     max_depth: usize,
     max_entries: usize,
+    no_xdev: bool,
+    visitor: &mut F,
+) -> Result<usize, i32>
+where
+    F: FnMut(&[u8], i32, &[u8], bool) -> Result<(), i32>,
+{
+    let mut budget = rustbox_core::limits::ResourceBudget::new(
+        rustbox_core::limits::MAX_ARCHIVE_ITEM_BYTES,
+        u32::try_from(max_depth).unwrap_or(u32::MAX),
+        max_entries as u64,
+        0,
+    );
+    safe_dir_walk_with_budget(sys, root_path, &mut budget, no_xdev, visitor)
+}
+
+/// Bounded fd-relative directory walk directly consuming a manifest-bound `ResourceBudget` (N78).
+pub fn safe_dir_walk_with_budget<F>(
+    sys: &mut dyn Sys,
+    root_path: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
     no_xdev: bool,
     visitor: &mut F,
 ) -> Result<usize, i32>
@@ -684,50 +706,39 @@ where
     if root_st.dev != 0 || root_st.ino != 0 {
         ancestors.insert((root_st.dev, root_st.ino));
     }
-    let mut visited = 0usize;
+    let start_entries = budget.cur_entries;
     let res = walk_rec(
         sys,
         root_fd,
         &[],
-        0,
-        max_depth,
-        max_entries,
+        budget,
         no_xdev,
         &mut ancestors,
-        &mut visited,
         visitor,
     );
     let _ = sys.close_fd(root_fd);
     res?;
-    Ok(visited)
+    Ok((budget.cur_entries - start_entries) as usize)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn walk_rec<F>(
     sys: &mut dyn Sys,
     dirfd: i32,
     rel_prefix: &[u8],
-    depth: usize,
-    max_depth: usize,
-    max_entries: usize,
+    budget: &mut rustbox_core::limits::ResourceBudget,
     no_xdev: bool,
     ancestors: &mut BTreeSet<(u64, u64)>,
-    visited: &mut usize,
     visitor: &mut F,
 ) -> Result<(), i32>
 where
     F: FnMut(&[u8], i32, &[u8], bool) -> Result<(), i32>,
 {
-    if depth > max_depth {
-        return Err(ELOOP);
-    }
     let entries = sys.read_dir_fd(dirfd)?;
     for (name, dtype) in entries {
         if name == b"." || name == b".." {
             continue;
         }
-        *visited = visited.checked_add(1).ok_or(EACCES)?;
-        if *visited > max_entries {
+        if budget.record_entry().is_err() {
             return Err(EACCES);
         }
         let mut rel = Vec::with_capacity(rel_prefix.len() + 1 + name.len());
@@ -736,6 +747,9 @@ where
             rel.push(b'/');
         }
         rel.extend_from_slice(&name);
+        if rustbox_core::limits::check_path_bounds(&rel).is_err() {
+            return Err(ENAMETOOLONG);
+        }
 
         let is_dir = if dtype == 4 {
             true
@@ -746,8 +760,17 @@ where
             false
         };
         visitor(&rel, dirfd, &name, is_dir)?;
-        if is_dir && depth < max_depth {
-            let sub_fd = open_dir_beneath_nofollow(sys, dirfd, &name, no_xdev)?;
+        if is_dir && budget.cur_nesting < budget.max_nesting {
+            if budget.enter_nesting().is_err() {
+                return Err(ELOOP);
+            }
+            let sub_fd = match open_dir_beneath_nofollow(sys, dirfd, &name, no_xdev) {
+                Ok(fd) => fd,
+                Err(e) => {
+                    budget.leave_nesting();
+                    return Err(e);
+                }
+            };
             let sub_st = sys.fstat_fd(sub_fd);
             let key = sub_st
                 .ok()
@@ -756,6 +779,7 @@ where
             if let Some(k) = key {
                 if !ancestors.insert(k) {
                     let _ = sys.close_fd(sub_fd);
+                    budget.leave_nesting();
                     return Err(ELOOP);
                 }
             }
@@ -763,18 +787,16 @@ where
                 sys,
                 sub_fd,
                 &rel,
-                depth + 1,
-                max_depth,
-                max_entries,
+                budget,
                 no_xdev,
                 ancestors,
-                visited,
                 visitor,
             );
             if let Some(k) = key {
                 ancestors.remove(&k);
             }
             let _ = sys.close_fd(sub_fd);
+            budget.leave_nesting();
             r?;
         }
     }

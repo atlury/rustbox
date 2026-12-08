@@ -339,7 +339,11 @@ impl BzHuffTable {
 
 // ---------- Decompression ----------
 
-fn decode_single_stream(src: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static str> {
+fn decode_single_stream(
+    src: &[u8],
+    out: &mut Vec<u8>,
+    budget: &mut crate::limits::ResourceBudget,
+) -> Result<usize, &'static str> {
     if src.len() < 4 || &src[..3] != b"BZh" || !(b'1'..=b'9').contains(&src[3]) {
         return Err("not a bzip2 stream");
     }
@@ -347,6 +351,7 @@ fn decode_single_stream(src: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static
     let max_block = block_size_100k * 100_000;
     let mut r = MsbReader::new(&src[4..]);
     let mut calc_stream_crc = 0u32;
+    let mut last_accounted_in = 0usize;
 
     loop {
         let magic = r.read_u48()?;
@@ -526,6 +531,16 @@ fn decode_single_stream(src: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static
             0
         };
 
+        let mut block_out_accounted = out.len();
+        let cur_in = 4 + r.remaining_pos();
+        let in_delta = cur_in.saturating_sub(last_accounted_in) as u64;
+        last_accounted_in = cur_in;
+        if in_delta > 0 {
+            budget
+                .record_io_and_check_ratio(in_delta, 0)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+        }
+
         let mut i = 0usize;
         while i < n {
             t_pos = inv[t_pos] as usize;
@@ -559,7 +574,20 @@ fn decode_single_stream(src: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static
                     rle_run = 1;
                 }
             }
+            if out.len() - block_out_accounted >= 16_384 {
+                let delta = (out.len() - block_out_accounted) as u64;
+                block_out_accounted = out.len();
+                budget
+                    .record_io_and_check_ratio(0, delta)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            }
             i += 1;
+        }
+        if out.len() > block_out_accounted {
+            let delta = (out.len() - block_out_accounted) as u64;
+            budget
+                .record_io_and_check_ratio(0, delta)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
         }
         if rle_run == 4 {
             return Err("truncated bzip2 RLE1 run count");
@@ -573,21 +601,31 @@ fn decode_single_stream(src: &[u8], out: &mut Vec<u8>) -> Result<usize, &'static
     }
 }
 
-/// Decompress one or more concatenated bzip2 streams (`BZh1`..`BZh9`).
-pub fn bzip2_decompress(src: &[u8]) -> Result<Vec<u8>, &'static str> {
+/// Decompress one or more concatenated bzip2 streams (`BZh1`..`BZh9`) under an
+/// explicit manifest `ResourceBudget` (N78).
+pub fn bzip2_decompress_with_budget(
+    src: &[u8],
+    budget: &mut crate::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     if src.is_empty() {
         return Err("empty input");
     }
     let mut out = Vec::new();
     let mut pos = 0usize;
     while pos < src.len() {
-        let consumed = decode_single_stream(&src[pos..], &mut out)?;
+        let consumed = decode_single_stream(&src[pos..], &mut out, budget)?;
         pos += consumed;
         if pos < src.len() && !src[pos..].starts_with(b"BZh") {
             return Err("trailing garbage after bzip2 stream");
         }
     }
     Ok(out)
+}
+
+/// Decompress one or more concatenated bzip2 streams (`BZh1`..`BZh9`).
+pub fn bzip2_decompress(src: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let mut budget = crate::limits::ResourceBudget::archive_default();
+    bzip2_decompress_with_budget(src, &mut budget)
 }
 
 // ---------- Compression ----------

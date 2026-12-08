@@ -900,14 +900,26 @@ fn load_existing_gpt_table(
     let mut dguid = [0u8; 16];
     dguid.copy_from_slice(&pri_hdr[56..72]);
     let pri_ent_lba = u64::from_le_bytes(pri_hdr[72..80].try_into().unwrap_or([0; 8]));
+    let budget = crate::security_gate::resource_budget_for_env(b"sfdisk", sys);
+    let max_ents = budget
+        .max_entries
+        .min(rustbox_core::limits::MAX_PART_ENTRIES) as usize;
+    let max_arr_bytes = budget.max_item_bytes.min(16 * 1024 * 1024) as usize;
     let num_ent = u32::from_le_bytes([pri_hdr[80], pri_hdr[81], pri_hdr[82], pri_hdr[83]]) as usize;
     let ent_sz = u32::from_le_bytes([pri_hdr[84], pri_hdr[85], pri_hdr[86], pri_hdr[87]]) as usize;
-    if ent_sz < 128 || ent_sz > 512 || num_ent == 0 || num_ent > 1024 {
+    if ent_sz < 128 || ent_sz > 512 || num_ent == 0 || num_ent > max_ents {
         let _ = sys.close_fd(fd);
         return None;
     }
-    let arr_len = num_ent * ent_sz;
-    let mut ents = vec![0u8; arr_len];
+    let Ok(arr_len) = rustbox_core::limits::checked_alloc_bytes(num_ent, ent_sz, max_arr_bytes)
+    else {
+        let _ = sys.close_fd(fd);
+        return None;
+    };
+    let Ok(mut ents) = rustbox_core::limits::try_alloc_zeroed(arr_len, max_arr_bytes) else {
+        let _ = sys.close_fd(fd);
+        return None;
+    };
     if read_fd_slice(sys, fd, pri_ent_lba.saturating_mul(sector_size), &mut ents) < arr_len {
         let _ = sys.close_fd(fd);
         return None;

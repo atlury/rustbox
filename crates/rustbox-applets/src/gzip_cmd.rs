@@ -1893,7 +1893,9 @@ const CPDIST: [u16; 30] = [
 fn inflate_deflate_stream(
     cursor: &mut ByteCursor<'_>,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>,
+    mut budget: Option<&mut rustbox_core::limits::ResourceBudget>,
 ) -> Result<(u32, u64), &'static str> {
+    let mut last_in = cursor.total_read;
     let mut br = BitReader::new(cursor);
     let mut win = vec![0u8; WSIZE];
     let mut win_pos = 0usize;
@@ -1901,14 +1903,21 @@ fn inflate_deflate_stream(
     let mut total_out = 0u64;
     let mut crc = 0u32;
 
-    let flush_span = |win: &[u8],
-                      start: usize,
-                      end: usize,
-                      crc: &mut u32,
-                      sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>|
+    let mut flush_span = |win: &[u8],
+                          start: usize,
+                          end: usize,
+                          crc: &mut u32,
+                          cur_in: u64,
+                          sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>|
      -> Result<(), &'static str> {
         if end > start {
             let s = &win[start..end];
+            if let Some(b) = budget.as_deref_mut() {
+                let in_delta = cur_in.saturating_sub(last_in);
+                last_in = cur_in;
+                b.record_io_and_check_ratio(in_delta, s.len() as u64)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            }
             *crc = crc32_fast_update(*crc, s);
             sink(s)?;
         }
@@ -1938,7 +1947,7 @@ fn inflate_deflate_stream(
                     total_out += take as u64;
                     rem -= take;
                     if win_pos == WSIZE {
-                        flush_span(&win, flush_start, WSIZE, &mut crc, sink)?;
+                        flush_span(&win, flush_start, WSIZE, &mut crc, br.cursor.total_read, sink)?;
                         win_pos = 0;
                         flush_start = 0;
                     }
@@ -2018,7 +2027,7 @@ fn inflate_deflate_stream(
                         win_pos += 1;
                         total_out += 1;
                         if win_pos == WSIZE {
-                            flush_span(&win, flush_start, WSIZE, &mut crc, sink)?;
+                            flush_span(&win, flush_start, WSIZE, &mut crc, br.cursor.total_read, sink)?;
                             win_pos = 0;
                             flush_start = 0;
                         }
@@ -2050,7 +2059,7 @@ fn inflate_deflate_stream(
                                 total_out += take as u64;
                                 rem -= take;
                                 if win_pos == WSIZE {
-                                    flush_span(&win, flush_start, WSIZE, &mut crc, sink)?;
+                                    flush_span(&win, flush_start, WSIZE, &mut crc, br.cursor.total_read, sink)?;
                                     win_pos = 0;
                                     flush_start = 0;
                                 }
@@ -2062,7 +2071,7 @@ fn inflate_deflate_stream(
                                 win_pos += 1;
                                 total_out += 1;
                                 if win_pos == WSIZE {
-                                    flush_span(&win, flush_start, WSIZE, &mut crc, sink)?;
+                                    flush_span(&win, flush_start, WSIZE, &mut crc, br.cursor.total_read, sink)?;
                                     win_pos = 0;
                                     flush_start = 0;
                                 }
@@ -2077,7 +2086,7 @@ fn inflate_deflate_stream(
             break;
         }
     }
-    flush_span(&win, flush_start, win_pos, &mut crc, sink)?;
+    flush_span(&win, flush_start, win_pos, &mut crc, br.cursor.total_read, sink)?;
     br.rewind_unused_bytes();
     Ok((crc, total_out))
 }
@@ -2097,7 +2106,8 @@ fn inflate_deflate(src: &[u8], pos: usize) -> Result<(Vec<u8>, usize), &'static 
         out.extend_from_slice(chunk);
         Ok(())
     };
-    let _ = inflate_deflate_stream(&mut cursor, &mut writer)?;
+    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
+    let _ = inflate_deflate_stream(&mut cursor, &mut writer, Some(&mut budget))?;
     Ok((out, pos + cursor.total_read as usize))
 }
 
@@ -2842,6 +2852,7 @@ fn decode_gzip_reader(
     verbose: usize,
     ifname: &str,
     prog: &str,
+    budget: &mut rustbox_core::limits::ResourceBudget,
     on_first_header: &mut dyn FnMut(Option<&[u8]>, Option<u32>) -> Result<(), Option<String>>,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>,
 ) -> DecodeStreamMeta {
@@ -3109,7 +3120,8 @@ fn decode_gzip_reader(
                     };
                 }
             }
-            let (calc_crc, member_out) = match inflate_deflate_stream(&mut cursor, sink) {
+            let active_budget = if list { None } else { Some(&mut *budget) };
+            let (calc_crc, member_out) = match inflate_deflate_stream(&mut cursor, sink, active_budget) {
                 Ok(v) => v,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
             };
@@ -3184,6 +3196,14 @@ fn decode_gzip_reader(
                 Ok(d) => d,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
             };
+            if budget
+                .record_io_and_check_ratio(all.len() as u64, dec.len() as u64)
+                .is_err()
+            {
+                err_ret!(format!(
+                    "\n{prog}: {ifname}: decompression expansion ratio exceeds safety limit\n"
+                ));
+            }
             if !header_notified {
                 if let Err(err_opt) = on_first_header(first_orig_name.as_deref(), first_mtime) {
                     return DecodeStreamMeta {
@@ -3276,6 +3296,7 @@ fn decode_gzip_container(
         out.extend_from_slice(chunk);
         Ok(())
     };
+    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
     let meta = decode_gzip_reader(
         &mut reader,
         force,
@@ -3286,6 +3307,7 @@ fn decode_gzip_container(
         verbose,
         ifname,
         prog,
+        &mut budget,
         &mut on_hdr,
         &mut sink,
     );
@@ -3599,6 +3621,7 @@ impl GzipState {
                 }
                 Ok(())
             };
+            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", *sys_cell.borrow());
             let dec = decode_gzip_reader(
                 &mut read_fn,
                 self.force,
@@ -3609,6 +3632,7 @@ impl GzipState {
                 self.verbose,
                 "stdin",
                 prog,
+                &mut budget,
                 &mut on_hdr,
                 &mut sink,
             );
@@ -4095,6 +4119,7 @@ impl GzipState {
                 Ok(())
             };
 
+            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", *sys_cell.borrow());
             let dec = decode_gzip_reader(
                 &mut read_fn,
                 force,
@@ -4105,6 +4130,7 @@ impl GzipState {
                 verbose,
                 &in_str,
                 prog,
+                &mut budget,
                 &mut on_hdr,
                 &mut sink,
             );
