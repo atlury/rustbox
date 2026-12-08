@@ -3,7 +3,7 @@
   "hypervisor": "qemu-system-x86_64",
   "kernel_version": "6.12.120-0-virt",
   "initramfs_userland": "100% pure rustbox static ELF (PID 1 /init, /bin/sh, 600 applet symlinks; zero glibc/musl/busybox/systemd/sql/selinux)",
-  "duration_sec": 9.69,
+  "duration_sec": 9.7,
   "qemu_exit_code": 0,
   "vm_done_marker": true,
   "total": 25,
@@ -123,7 +123,7 @@
     {
       "name": "netcat_loopback_tcp",
       "status": "PASS",
-      "detail": "nc -l (& pid=758) / nc TCP loopback payload transfer verified"
+      "detail": "nc -l (& pid=764) / nc TCP loopback payload transfer verified"
     },
     {
       "name": "pty_tmux_and_screen",
