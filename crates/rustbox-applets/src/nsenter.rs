@@ -285,7 +285,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         follow_uid = true;
                     } else {
                         match parse_ul_u64_or_err(program_name, s, b"failed to parse uid") {
-                            Ok(val) => uid = Some(val as u32),
+                            Ok(val) if val <= u32::MAX as u64 => uid = Some(val as u32),
+                            Ok(_) => {
+                                emit_stderr(sys, &format_ul_warn(program_name, b"failed to parse uid", 34));
+                                return 1;
+                            }
                             Err(m) => {
                                 emit_stderr(sys, &m);
                                 return 1;
@@ -298,7 +302,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         follow_gid = true;
                     } else {
                         match parse_ul_u64_or_err(program_name, s, b"failed to parse gid") {
-                            Ok(val) => gid = Some(val as u32),
+                            Ok(val) if val <= u32::MAX as u64 => gid = Some(val as u32),
+                            Ok(_) => {
+                                emit_stderr(sys, &format_ul_warn(program_name, b"failed to parse gid", 34));
+                                return 1;
+                            }
                             Err(m) => {
                                 emit_stderr(sys, &m);
                                 return 1;
@@ -377,13 +385,54 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     if follow_uid || follow_gid {
+        if target_pid == 0 {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"no target PID specified"));
+            return 1;
+        }
         let p = format!("/proc/{target_pid}/");
-        if let Ok(st) = sys.stat(p.as_bytes(), true) {
-            if follow_uid {
-                uid = Some(st.uid);
+        match sys.stat(p.as_bytes(), true) {
+            Ok(st) => {
+                if follow_uid {
+                    uid = Some(st.uid);
+                }
+                if follow_gid {
+                    gid = Some(st.gid);
+                }
             }
-            if follow_gid {
-                gid = Some(st.gid);
+            Err(e) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warn(program_name, b"cannot stat target process for follow uid/gid", e),
+                );
+                return 1;
+            }
+        }
+    }
+
+    // Read target environment BEFORE calling setns()/chroot() so host /proc/<pid>/environ is accessible.
+    let mut env_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let mut use_custom_env = false;
+    if do_env {
+        if target_pid == 0 {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"no target PID specified"));
+            return 1;
+        }
+        let ep = format!("/proc/{target_pid}/environ");
+        match sys.read_file(ep.as_bytes()) {
+            Ok(raw) => {
+                use_custom_env = true;
+                for entry in raw.split(|&b| b == 0) {
+                    if let Some(eq) = entry.iter().position(|&b| b == b'=') {
+                        env_pairs.push((entry[..eq].to_vec(), entry[eq + 1..].to_vec()));
+                    }
+                }
+            }
+            Err(e) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warn(program_name, b"cannot read target environment", e),
+                );
+                return 1;
             }
         }
     }
@@ -471,25 +520,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let _ = sys.close_fd(wd_fd);
     }
 
-    let mut env_pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut use_custom_env = false;
-    if do_env && target_pid > 0 {
-        let ep = format!("/proc/{target_pid}/environ");
-        if let Ok(raw) = sys.read_file(ep.as_bytes()) {
-            use_custom_env = true;
-            for entry in raw.split(|&b| b == 0) {
-                if let Some(eq) = entry.iter().position(|&b| b == b'=') {
-                    env_pairs.push((entry[..eq].to_vec(), entry[eq + 1..].to_vec()));
-                }
+    let mut cleared_groups = false;
+    if (gid.is_some() || uid.is_some()) && !preserve_cred {
+        if let Err(e) = sys.setgroups(&[]) {
+            if (namespaces & CLONE_NEWUSER) == 0 || setgroups_nerrs {
+                emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
+                return 1;
             }
+        } else {
+            cleared_groups = true;
         }
     }
-
+    let _ = cleared_groups;
     if let Some(g) = gid {
-        if sys.setgroups(&[]).is_err() && setgroups_nerrs {
-            emit_stderr(sys, &format_ul_warnx(program_name, b"setgroups failed"));
-            return 1;
-        }
         if let Err(e) = sys.setgid(g) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgid() failed", e));
             return 1;

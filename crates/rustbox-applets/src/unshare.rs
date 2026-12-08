@@ -79,11 +79,12 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn write_proc_map(sys: &mut dyn Sys, path: &[u8], content: &[u8]) {
-    if let Ok(fd) = sys.open_write_target(path, false) {
-        let _ = sys.write_fd(fd, content);
-        let _ = sys.close_fd(fd);
-    }
+fn write_proc_map(sys: &mut dyn Sys, path: &[u8], content: &[u8]) -> Result<(), i32> {
+    let fd = sys.open_write_target(path, false)?;
+    let wr = sys.write_fd(fd, content);
+    let cl = sys.close_fd(fd);
+    wr?;
+    cl
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -227,28 +228,54 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let mut denied_setgroups = false;
     if (flags & CLONE_NEWUSER) != 0 && (map_root || map_current) {
         if !setgroups_allow {
-            write_proc_map(sys, b"/proc/self/setgroups", b"deny\n");
+            if let Err(e) = write_proc_map(sys, b"/proc/self/setgroups", b"deny\n") {
+                if e != 2 {
+                    let msg = format_error(prog, Some(e), b"cannot write /proc/self/setgroups");
+                    let _ = emit_stderr(sys, &msg);
+                    return 1;
+                }
+            } else {
+                denied_setgroups = true;
+            }
         }
         let target_uid = if map_root { 0 } else { real_euid };
         let target_gid = if map_root { 0 } else { real_egid };
         let umap = format!("{target_uid} {real_euid} 1\n");
         let gmap = format!("{target_gid} {real_egid} 1\n");
-        write_proc_map(sys, b"/proc/self/uid_map", umap.as_bytes());
-        write_proc_map(sys, b"/proc/self/gid_map", gmap.as_bytes());
+        if let Err(e) = write_proc_map(sys, b"/proc/self/uid_map", umap.as_bytes()) {
+            let msg = format_error(prog, Some(e), b"cannot write /proc/self/uid_map");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+        if let Err(e) = write_proc_map(sys, b"/proc/self/gid_map", gmap.as_bytes()) {
+            let msg = format_error(prog, Some(e), b"cannot write /proc/self/gid_map");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
     }
 
     if (flags & CLONE_NEWNS) != 0 {
         let prop = propagation.unwrap_or(MS_REC | MS_PRIVATE);
         if prop != 0 {
-            let _ = sys.mount_fs(Some(b"none"), b"/", None, prop, None);
+            if let Err(e) = sys.mount_fs(Some(b"none"), b"/", None, prop, None) {
+                let msg = format_error(prog, Some(e), b"cannot change root filesystem propagation");
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
         }
     }
 
     if let Some(ref rd) = root_dir {
         if let Err(e) = sys.chroot_dir(rd) {
             let msg = format_error(prog, Some(e), b"cannot change root directory");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+        if let Err(e) = sys.chdir(b"/") {
+            let msg = format_error(prog, Some(e), b"cannot change directory to /");
             let _ = emit_stderr(sys, &msg);
             return 1;
         }
@@ -260,11 +287,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         }
     }
+    if (setgid_val.is_some() || setuid_val.is_some()) && !denied_setgroups {
+        if let Err(e) = sys.setgroups(&[]) {
+            let msg = format_error(prog, Some(e), b"setgroups failed");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
     if let Some(g) = setgid_val {
-        let _ = sys.setgid(g);
+        if let Err(e) = sys.setgid(g) {
+            let msg = format_error(prog, Some(e), b"setgid failed");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
     }
     if let Some(u) = setuid_val {
-        let _ = sys.setuid(u);
+        if let Err(e) = sys.setuid(u) {
+            let msg = format_error(prog, Some(e), b"setuid failed");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
     }
 
     let (cmd, argv_owned): (&[u8], Vec<&[u8]>) = if parsed.operands.is_empty() {

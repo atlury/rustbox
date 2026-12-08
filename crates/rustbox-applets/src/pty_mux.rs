@@ -121,23 +121,55 @@ fn recv_frame(sys: &mut dyn Sys, fd: i32) -> Result<(u8, Vec<u8>), i32> {
     Ok((kind, buf))
 }
 
-fn ensure_dir(sys: &mut dyn Sys, dir: &[u8]) {
-    let mut cur = Vec::new();
-    for (idx, comp) in dir.split(|&b| b == b'/').enumerate() {
-        if comp.is_empty() {
-            if idx == 0 {
-                cur.push(b'/');
+fn is_valid_mux_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.contains(&b'/')
+        && !name.contains(&0)
+}
+
+fn ensure_secure_dir(sys: &mut dyn Sys, dir: &[u8]) -> Result<(), i32> {
+    if dir.is_empty() || dir.contains(&0) {
+        return Err(22);
+    }
+    if let Err(e) = sys.mkdir(dir, 0o700) {
+        if e != 17 {
+            // Try creating parent components once if missing, then final leaf 0700.
+            let mut cur = Vec::new();
+            for (idx, comp) in dir.split(|&b| b == b'/').enumerate() {
+                if comp.is_empty() {
+                    if idx == 0 {
+                        cur.push(b'/');
+                    }
+                    continue;
+                }
+                if !cur.is_empty() && !cur.ends_with(b"/") {
+                    cur.push(b'/');
+                }
+                cur.extend_from_slice(comp);
+                if sys.lstat_kind(&cur).is_err() {
+                    let _ = sys.mkdir(&cur, 0o700);
+                }
             }
-            continue;
-        }
-        if !cur.is_empty() && !cur.ends_with(b"/") {
-            cur.push(b'/');
-        }
-        cur.extend_from_slice(comp);
-        if sys.lstat_kind(&cur).is_err() {
-            let _ = sys.mkdir(&cur, 0o700);
         }
     }
+    // Fail closed if the socket directory is a symlink, not a directory, wrong owner, or group/world accessible.
+    let st = sys.stat(dir, false)?;
+    if (st.mode & 0o170000) != 0o040000 {
+        return Err(20);
+    }
+    if st.uid != sys.geteuid() {
+        return Err(1);
+    }
+    if (st.mode & 0o077) != 0 {
+        let _ = sys.chmod_path(dir, 0o700);
+        let st2 = sys.stat(dir, false)?;
+        if (st2.mode & 0o170000) != 0o040000 || st2.uid != sys.geteuid() || (st2.mode & 0o077) != 0 {
+            return Err(1);
+        }
+    }
+    Ok(())
 }
 
 fn default_shell(sys: &dyn Sys) -> Vec<u8> {
@@ -245,16 +277,24 @@ fn run_mux_server(
     cols: u16,
 ) -> i32 {
     let _ = sys.daemonize_detach();
-    let _ = sys.unlink(sock_path);
+    if let Ok(st) = sys.stat(sock_path, false) {
+        if (st.mode & 0o170000) != 0o140000 {
+            return 1;
+        }
+        let _ = sys.unlink(sock_path);
+    }
 
     let Ok(lsock) = sys.net_socket(AF_UNIX, SOCK_STREAM, 0) else {
         return 1;
     };
     if sys.net_bind_unix(lsock, sock_path).is_err() || sys.net_listen(lsock, 16).is_err() {
         let _ = sys.close_fd(lsock);
-        let _ = sys.unlink(sock_path);
+        if sys.stat(sock_path, false).map(|s| (s.mode & 0o170000) == 0o140000).unwrap_or(false) {
+            let _ = sys.unlink(sock_path);
+        }
         return 1;
     }
+    let _ = sys.lchmod(sock_path, 0o600);
     let _ = sys.set_fd_nonblock(lsock, true);
 
     let mut next_win_id = 0usize;
@@ -404,8 +444,17 @@ fn run_mux_server(
             }
         }
 
-        // Accept control connections
+        // Accept control connections (enforce SO_PEERCRED UID == geteuid())
+        let expected_uid = sys.geteuid();
         while let Ok((conn, _, _)) = sys.net_accept(lsock, 0) {
+            match sys.unix_peer_uid(conn) {
+                Ok(peer_uid) if peer_uid == expected_uid => {}
+                Err(38) => {} // Mock / non-Linux fallback where SO_PEERCRED is unavailable
+                _ => {
+                    let _ = sys.close_fd(conn);
+                    continue;
+                }
+            }
             let Ok((req_kind, payload)) = recv_frame(sys, conn) else {
                 let _ = sys.close_fd(conn);
                 continue;
@@ -795,7 +844,10 @@ pub fn run_screen(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32
     }
 
     let sock_dir = mux_socket_dir(sys, Some(b"SCREENDIR"), "screen");
-    ensure_dir(sys, &sock_dir);
+    if let Err(e) = ensure_secure_dir(sys, &sock_dir) {
+        emit_stderr(sys, &format_error(program_name, Some(e), &sock_dir));
+        return 1;
+    }
 
     if list_only || wipe_only {
         let (live, dead) = find_live_sessions(sys, &sock_dir);
@@ -806,7 +858,9 @@ pub fn run_screen(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32
                     p.push(b'/');
                 }
                 p.extend_from_slice(d);
-                let _ = sys.unlink(&p);
+                if sys.stat(&p, false).map(|s| (s.mode & 0o170000) == 0o140000).unwrap_or(false) {
+                    let _ = sys.unlink(&p);
+                }
             }
         }
         if live.is_empty() && dead.is_empty() {
@@ -894,6 +948,10 @@ pub fn run_screen(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32
     }
 
     let sname = session_name.unwrap_or_else(|| format!("pts-{}", sys.getpid()).into_bytes());
+    if !is_valid_mux_name(&sname) {
+        emit_stderr(sys, b"screen: invalid session name\n");
+        return 1;
+    }
     let mut sock_path = sock_dir;
     if !sock_path.ends_with(b"/") {
         sock_path.push(b'/');
@@ -986,9 +1044,20 @@ pub fn run_tmux(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let sock_dir = format!("/tmp/rustbox-tmux-{}", sys.getuid()).into_bytes();
     let sock_path = if let Some(ov) = sock_path_override {
+        if ov.is_empty() || ov.contains(&0) {
+            emit_stderr(sys, b"tmux: invalid socket path\n");
+            return 1;
+        }
         ov
     } else {
-        ensure_dir(sys, &sock_dir);
+        if !is_valid_mux_name(sock_label) {
+            emit_stderr(sys, b"tmux: invalid socket name\n");
+            return 1;
+        }
+        if let Err(e) = ensure_secure_dir(sys, &sock_dir) {
+            emit_stderr(sys, &format_error(program_name, Some(e), &sock_dir));
+            return 1;
+        }
         let mut p = sock_dir;
         if !p.ends_with(b"/") {
             p.push(b'/');

@@ -148,6 +148,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     };
 
+    if uid != 0 {
+        if let Ok(nologin) = sys.read_file(b"/etc/nologin") {
+            if !nologin.is_empty() {
+                let _ = sys.write_stdout(&nologin);
+                let _ = sys.flush_stdout();
+            } else {
+                let _ = emit_stderr(sys, b"System is going down.\n");
+            }
+            return 1;
+        }
+    }
+
     if !(preauth_f && caller_uid == 0) {
         if crate::shadow::authenticate_local_user(sys, None, &canon_user, b"Password: ").is_err() {
             let _ = emit_stderr(sys, b"Login incorrect\n");
@@ -188,30 +200,66 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut arg0 = vec![b'-'];
     arg0.extend_from_slice(base);
 
-    let errno = if preserve_env {
-        sys.execvp(&sh, &[&arg0])
+    let path_val = if uid == 0 {
+        b"/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin".as_slice()
     } else {
-        let path_val = if uid == 0 {
-            b"/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin".as_slice()
-        } else {
-            b"/usr/local/bin:/bin:/usr/bin".as_slice()
-        };
-        let mut pairs = vec![
-            (b"HOME".to_vec(), home),
-            (b"SHELL".to_vec(), sh.clone()),
-            (b"USER".to_vec(), canon_user.clone()),
-            (b"LOGNAME".to_vec(), canon_user),
-            (b"PATH".to_vec(), path_val.to_vec()),
-        ];
-        if let Some(term) = sys.env_var(b"TERM") {
-            pairs.push((b"TERM".to_vec(), term));
-        }
-        let refs: Vec<(&[u8], &[u8])> = pairs
-            .iter()
-            .map(|(k, v)| (k.as_slice(), v.as_slice()))
-            .collect();
-        sys.execvp_env_full(&sh, &[&arg0], &refs, &[], &[], &[])
+        b"/usr/local/bin:/bin:/usr/bin".as_slice()
     };
+    let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let set_kv = |pairs: &mut Vec<(Vec<u8>, Vec<u8>)>, k: &[u8], v: &[u8]| {
+        if let Some(entry) = pairs.iter_mut().find(|(ek, _)| ek.as_slice() == k) {
+            entry.1 = v.to_vec();
+        } else {
+            pairs.push((k.to_vec(), v.to_vec()));
+        }
+    };
+    if preserve_env {
+        for (k, v) in sys.env_vars() {
+            let dangerous = k.starts_with(b"LD_")
+                || k.starts_with(b"PYTHON")
+                || k.starts_with(b"PERL")
+                || matches!(
+                    k.as_slice(),
+                    b"GCONV_PATH"
+                        | b"GETCONF_DIR"
+                        | b"HOSTALIASES"
+                        | b"LOCALDOMAIN"
+                        | b"LOCPATH"
+                        | b"MALLOC_TRACE"
+                        | b"NIS_PATH"
+                        | b"NLSPATH"
+                        | b"RESOLV_HOST_CONF"
+                        | b"RES_OPTIONS"
+                        | b"TMPDIR"
+                        | b"TZDIR"
+                        | b"IFS"
+                        | b"ENV"
+                        | b"BASH_ENV"
+                        | b"CDPATH"
+                        | b"GLOBIGNORE"
+                        | b"SHELLOPTS"
+                        | b"BASHOPTS"
+                );
+            if !dangerous {
+                set_kv(&mut pairs, &k, &v);
+            }
+        }
+    }
+    set_kv(&mut pairs, b"HOME", &home);
+    set_kv(&mut pairs, b"SHELL", &sh);
+    set_kv(&mut pairs, b"USER", &canon_user);
+    set_kv(&mut pairs, b"LOGNAME", &canon_user);
+    set_kv(&mut pairs, b"PATH", path_val);
+    if !preserve_env {
+        if let Some(term) = sys.env_var(b"TERM") {
+            set_kv(&mut pairs, b"TERM", &term);
+        }
+    }
+    let refs: Vec<(&[u8], &[u8])> = pairs
+        .iter()
+        .map(|(k, v)| (k.as_slice(), v.as_slice()))
+        .collect();
+    let errno = sys.execvp_env_full(&sh, &[&arg0], &refs, &[], &[], &[]);
     let msg = format_error(prog, Some(errno), &sh);
     let _ = emit_stderr(sys, &msg);
     1

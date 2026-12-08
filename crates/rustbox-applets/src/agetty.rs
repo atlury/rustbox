@@ -84,6 +84,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut issue_file: Vec<u8> = b"/etc/issue".to_vec();
     let mut login_prog: Vec<u8> = b"/bin/login".to_vec();
     let mut autologin: Option<Vec<u8>> = None;
+    let mut chroot_dir: Option<Vec<u8>> = None;
+    let mut chdir_dir: Option<Vec<u8>> = None;
+    let mut hangup = false;
+    let mut nice_val: Option<i32> = None;
+    let mut delay_secs: Option<u64> = None;
+    let mut login_options: Option<Vec<u8>> = None;
+    let mut remote_host: Option<Vec<u8>> = None;
+    let mut remote_flag = false;
+    let mut skip_login = false;
+    let mut noissue = false;
+    let mut timeout_secs: Option<u64> = None;
 
     for ev in parsed.events {
         match ev {
@@ -110,9 +121,53 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         login_prog = a.to_vec();
                     }
                 }
+                114 => chroot_dir = arg.map(|a| a.to_vec()),
+                82 => hangup = true,
+                105 => noissue = true,
+                110 => skip_login = true,
+                69 => remote_flag = true,
+                72 => remote_host = arg.map(|a| a.to_vec()),
+                111 => login_options = arg.map(|a| a.to_vec()),
+                116 => {
+                    let s = arg.unwrap_or(b"");
+                    match core::str::from_utf8(s).ok().and_then(|v| v.parse::<u64>().ok()) {
+                        Some(t) => timeout_secs = Some(t),
+                        None => {
+                            let _ = emit_stderr(sys, b"agetty: invalid timeout argument\n");
+                            return 1;
+                        }
+                    }
+                }
                 256 => show_issue = true,
+                262 => chdir_dir = arg.map(|a| a.to_vec()),
+                263 => {
+                    let s = arg.unwrap_or(b"");
+                    match core::str::from_utf8(s).ok().and_then(|v| v.parse::<u64>().ok()) {
+                        Some(d) => delay_secs = Some(d),
+                        None => {
+                            let _ = emit_stderr(sys, b"agetty: invalid delay argument\n");
+                            return 1;
+                        }
+                    }
+                }
+                264 => {
+                    let s = arg.unwrap_or(b"");
+                    match core::str::from_utf8(s).ok().and_then(|v| v.parse::<i32>().ok()) {
+                        Some(n) => nice_val = Some(n),
+                        None => {
+                            let _ = emit_stderr(sys, b"agetty: invalid nice argument\n");
+                            return 1;
+                        }
+                    }
+                }
                 266 => list_speeds = true,
-                _ => {}
+                // Benign terminal/display tuning flags accepted without breaking isolation
+                56 | 99 | 104 | 73 | 74 | 76 | 109 | 78 | 112 | 115 | 85 | 119 | 257 | 258
+                | 259 | 260 | 261 | 267 => {}
+                _ => {
+                    let _ = emit_stderr(sys, b"agetty: unsupported option\n");
+                    return 1;
+                }
             },
         }
     }
@@ -139,14 +194,166 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    if let Some(ref user) = autologin {
-        let err = sys.execvp(&login_prog, &[&login_prog, b"-f", user.as_slice()]);
-        let msg = rustbox_core::diag::format_error(prog, Some(err), &login_prog);
-        let _ = emit_stderr(sys, &msg);
-        return if err == 2 { 127 } else { 126 };
+    // Determine <line> operand (agetty accepts `<line> [baud]` or `<baud> <line>`).
+    let is_baud_spec = |s: &[u8]| !s.is_empty() && s.iter().all(|b| b.is_ascii_digit() || *b == b',');
+    let line_op = if parsed.operands.len() >= 2 && is_baud_spec(parsed.operands[0]) {
+        parsed.operands[1]
+    } else {
+        parsed.operands[0]
+    };
+
+    if let Some(d) = delay_secs {
+        if d > 0 {
+            let _ = sys.nanosleep(d, 0);
+        }
     }
 
-    let err = sys.execvp(&login_prog, &[&login_prog]);
+    // Open target TTY line and isolate session before executing login.
+    if line_op != b"-" {
+        if line_op.contains(&0)
+            || line_op.split(|&b| b == b'/').any(|c| c == b"..")
+        {
+            let _ = emit_stderr(sys, b"agetty: invalid tty path\n");
+            return 1;
+        }
+        let open_tty = |sys: &mut dyn Sys, op: &[u8]| -> Result<i32, i32> {
+            if op.starts_with(b"/") {
+                sys.open_tty_at(rustbox_sys::AT_FDCWD, op, false, false)
+            } else {
+                let dev_fd = sys.open_dir_at(rustbox_sys::AT_FDCWD, b"/dev", true)?;
+                let res = sys.open_tty_at(dev_fd, op, false, false);
+                let _ = sys.close_fd(dev_fd);
+                res
+            }
+        };
+        let _ = sys.setsid();
+        let mut tty_fd = match open_tty(sys, line_op) {
+            Ok(fd) => fd,
+            Err(e) => {
+                let msg = rustbox_core::diag::format_error(prog, Some(e), line_op);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        };
+        let _ = sys.tiocsctty(tty_fd, true);
+        if hangup {
+            if let Err(e) = sys.vhangup() {
+                let _ = sys.close_fd(tty_fd);
+                let msg = rustbox_core::diag::format_error(prog, Some(e), b"vhangup");
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+            let _ = sys.close_fd(tty_fd);
+            tty_fd = match open_tty(sys, line_op) {
+                Ok(fd) => fd,
+                Err(e) => {
+                    let msg = rustbox_core::diag::format_error(prog, Some(e), line_op);
+                    let _ = emit_stderr(sys, &msg);
+                    return 1;
+                }
+            };
+            let _ = sys.tiocsctty(tty_fd, true);
+        }
+        for target_std in 0..=2 {
+            if let Err(e) = sys.dup2_fd(tty_fd, target_std) {
+                let _ = sys.close_fd(tty_fd);
+                let msg = rustbox_core::diag::format_error(prog, Some(e), b"dup2");
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        }
+        if tty_fd > 2 {
+            let _ = sys.close_fd(tty_fd);
+        }
+    } else if hangup {
+        if let Err(e) = sys.vhangup() {
+            let msg = rustbox_core::diag::format_error(prog, Some(e), b"vhangup");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
+
+    if !noissue {
+        if let Ok(data) = sys.read_file(&issue_file) {
+            let _ = sys.write_stdout(&data);
+            let _ = sys.flush_stdout();
+        }
+    }
+
+    if let Some(n) = nice_val {
+        if let Err(e) = sys.set_niceness(n) {
+            let msg = rustbox_core::diag::format_error(prog, Some(e), b"nice");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
+
+    if let Some(ref rd) = chroot_dir {
+        if let Err(e) = sys.chroot_dir(rd) {
+            let msg = rustbox_core::diag::format_error(prog, Some(e), rd);
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+        if let Err(e) = sys.chdir(b"/") {
+            let msg = rustbox_core::diag::format_error(prog, Some(e), b"/");
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
+
+    if let Some(ref cd) = chdir_dir {
+        if let Err(e) = sys.chdir(cd) {
+            let msg = rustbox_core::diag::format_error(prog, Some(e), cd);
+            let _ = emit_stderr(sys, &msg);
+            return 1;
+        }
+    }
+
+    let mut owned_argv: Vec<Vec<u8>> = alloc::vec![login_prog.clone()];
+    if let Some(ref opts_s) = login_options {
+        for tok in opts_s.split(|&b| b == b' ' || b == b'\t').filter(|t| !t.is_empty()) {
+            owned_argv.push(tok.to_vec());
+        }
+    }
+    if let Some(ref h) = remote_host {
+        owned_argv.push(if remote_flag { b"-r".to_vec() } else { b"-h".to_vec() });
+        owned_argv.push(h.clone());
+    }
+    if let Some(ref user) = autologin {
+        owned_argv.push(b"-f".to_vec());
+        owned_argv.push(user.clone());
+    }
+    let _ = skip_login;
+
+    let argv_refs: Vec<&[u8]> = owned_argv.iter().map(|v| v.as_slice()).collect();
+    if let Some(secs) = timeout_secs.filter(|&s| s > 0) {
+        match sys.run_with_timeout(
+            &login_prog,
+            &argv_refs,
+            Some((secs, 0)),
+            None,
+            15,
+            true,
+            None,
+            None,
+        ) {
+            rustbox_sys::TimeoutOutcome::Exited { timed_out, code } => {
+                return if timed_out { 124 } else { code };
+            }
+            rustbox_sys::TimeoutOutcome::Signaled { timed_out, sig, .. } => {
+                return if timed_out { 124 } else { 128 + sig };
+            }
+            rustbox_sys::TimeoutOutcome::ExecFailed(err)
+            | rustbox_sys::TimeoutOutcome::ForkFailed(err)
+            | rustbox_sys::TimeoutOutcome::WaitFailed(err) => {
+                let msg = rustbox_core::diag::format_error(prog, Some(err), &login_prog);
+                let _ = emit_stderr(sys, &msg);
+                return if err == 2 { 127 } else { 126 };
+            }
+        }
+    }
+
+    let err = sys.execvp(&login_prog, &argv_refs);
     let msg = rustbox_core::diag::format_error(prog, Some(err), &login_prog);
     let _ = emit_stderr(sys, &msg);
     if err == 2 { 127 } else { 126 }

@@ -169,6 +169,14 @@ fn read_line_trimmed(sys: &mut dyn Sys) -> Option<Vec<u8>> {
 }
 
 fn apply_chroot(prog: &[u8], root_dir: &[u8], sys: &mut dyn Sys) -> Result<(), i32> {
+    if sys.getuid() != 0 {
+        let msg = format!(
+            "{}: Permission denied.\n",
+            alloc::string::String::from_utf8_lossy(prog)
+        );
+        emit_stderr(sys, msg.as_bytes());
+        return Err(1);
+    }
     if !root_dir.starts_with(b"/") {
         let msg = format!(
             "{}: invalid chroot path '{}', only absolute paths are supported.\n",
@@ -433,6 +441,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
+    if uid != 0 {
+        if crate::shadow::authenticate_local_user(sys, None, pw.name, b"Password: ").is_err() {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"Authentication failure"));
+            return 1;
+        }
+    }
+
     let mut updated = Vec::with_capacity(passwd_bytes.len() + new_shell.len() + 4);
     for (idx, line) in passwd_bytes.split(|&b| b == b'\n').enumerate() {
         if idx > 0 {
@@ -450,43 +465,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         updated.extend_from_slice(line);
     }
 
-    let tmp_path = b"/etc/passwd.chsh";
-    let fd = match sys.open_create_mode(tmp_path, 0o644, true, false) {
-        Ok(fd) => fd,
-        Err(errno) => {
-            emit_stderr(
-                sys,
-                &format_ul_warn(
-                    program_name,
-                    b"setpwnam failed\nShell *NOT* changed.  Try again later.",
-                    errno,
-                ),
-            );
-            return 1;
-        }
-    };
-    if let Err(errno) = sys.write_fd(fd, &updated) {
-        let _ = sys.close_fd(fd);
-        let _ = sys.unlink(tmp_path);
+    if !crate::shadow::write_file_atomic_safe(sys, b"/etc/passwd", &updated, 0o644) {
         emit_stderr(
             sys,
             &format_ul_warn(
                 program_name,
                 b"setpwnam failed\nShell *NOT* changed.  Try again later.",
-                errno,
-            ),
-        );
-        return 1;
-    }
-    let _ = sys.close_fd(fd);
-    if let Err(errno) = sys.rename_noreplace(tmp_path, b"/etc/passwd", false) {
-        let _ = sys.unlink(tmp_path);
-        emit_stderr(
-            sys,
-            &format_ul_warn(
-                program_name,
-                b"setpwnam failed\nShell *NOT* changed.  Try again later.",
-                errno,
+                13,
             ),
         );
         return 1;

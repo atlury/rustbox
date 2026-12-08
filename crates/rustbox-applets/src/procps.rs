@@ -831,6 +831,7 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut list_mode = false;
     let mut table_mode = false;
     let mut sig: i32 = 15;
+    let mut sig_specified = false;
     let mut queue_val: Option<i32> = None;
     let mut i = 0usize;
     let mut operands = Vec::new();
@@ -862,10 +863,27 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
             match operand2sig(args[i]) {
-                Some(n) => sig = n,
+                Some(n) => {
+                    sig = n;
+                    sig_specified = true;
+                }
                 None => {
                     let mut msg = b"kill: unknown signal: ".to_vec();
                     msg.extend_from_slice(args[i]);
+                    msg.push(b'\n');
+                    emit_stderr(sys, &msg);
+                    return 1;
+                }
+            }
+        } else if let Some(rest) = a.strip_prefix(b"--signal=") {
+            match operand2sig(rest) {
+                Some(n) => {
+                    sig = n;
+                    sig_specified = true;
+                }
+                None => {
+                    let mut msg = b"kill: unknown signal: ".to_vec();
+                    msg.extend_from_slice(rest);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
                     return 1;
@@ -888,11 +906,16 @@ fn run_kill(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             };
             queue_val = Some(v);
-        } else if a.starts_with(b"-") && a.len() > 1 && operands.is_empty() && !list_mode {
+        } else if a.starts_with(b"-") && a.len() > 1 && operands.is_empty() && !list_mode && !sig_specified {
             if let Some(n) = operand2sig(&a[1..]) {
                 sig = n;
+                sig_specified = true;
             } else {
-                operands.push(a);
+                let mut msg = b"kill: unknown signal: ".to_vec();
+                msg.extend_from_slice(&a[1..]);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return 1;
             }
         } else {
             operands.push(a);
@@ -6552,18 +6575,37 @@ fn run_skill_snice(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             exprs.push(SkillExpr::User(args[i].to_vec()));
         } else if a == b"--ns" {
             i += 1;
-            if i < args.len() {
-                ns_pid = parse_u32_ascii(args[i]);
+            if i >= args.len() {
+                emit_stderr(sys, b"option '--ns' requires an argument\n");
+                return 1;
             }
+            let Some(pid_v) = parse_u32_ascii(args[i]) else {
+                emit_stderr(sys, b"invalid namespace pid\n");
+                return 1;
+            };
+            ns_pid = Some(pid_v);
         } else if a == b"--nslist" {
             i += 1;
-            if i < args.len() {
-                ns_list = args[i]
-                    .split(|&b| b == b',')
-                    .filter(|s| !s.is_empty())
-                    .map(|s| s.to_vec())
-                    .collect();
+            if i >= args.len() {
+                emit_stderr(sys, b"option '--nslist' requires an argument\n");
+                return 1;
             }
+            let mut parsed_ns = Vec::new();
+            for tok in args[i].split(|&b| b == b',').filter(|s| !s.is_empty()) {
+                if !matches!(
+                    tok,
+                    b"ipc" | b"mnt" | b"net" | b"pid" | b"user" | b"uts" | b"cgroup" | b"time"
+                ) {
+                    emit_stderr(sys, b"invalid namespace name in --nslist\n");
+                    return 1;
+                }
+                parsed_ns.push(tok.to_vec());
+            }
+            if parsed_ns.is_empty() {
+                emit_stderr(sys, b"empty --nslist\n");
+                return 1;
+            }
+            ns_list = parsed_ns;
         } else if is_snice
             && (a.starts_with(b"+") || a.starts_with(b"-"))
             && a.len() > 1
@@ -6606,14 +6648,22 @@ fn run_skill_snice(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let passwd = sys.read_file(b"/etc/passwd").unwrap_or_default();
     let ns_targets: Vec<(Vec<u8>, Vec<u8>)> = if let Some(npid) = ns_pid {
-        ns_list
+        let targets: Vec<(Vec<u8>, Vec<u8>)> = ns_list
             .iter()
             .filter_map(|ns| {
                 let ns_s = core::str::from_utf8(ns).ok()?;
                 let p = format!("/proc/{npid}/ns/{ns_s}");
                 sys.readlink(p.as_bytes()).ok().map(|t| (ns.clone(), t))
             })
-            .collect()
+            .collect();
+        if targets.is_empty() {
+            let mut msg = Vec::new();
+            msg.extend_from_slice(prog);
+            msg.extend_from_slice(b": cannot read namespaces for specified PID\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        }
+        targets
     } else {
         Vec::new()
     };
@@ -6629,9 +6679,11 @@ fn run_skill_snice(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(st) = read_proc_stat(sys, pid) else {
             continue;
         };
-        let ust = read_proc_status(sys, pid);
-        let uid = ust.as_ref().map(|u| u.euid).unwrap_or(0);
-        let ruid = ust.as_ref().map(|u| u.ruid).unwrap_or(0);
+        let Some(ust) = read_proc_status(sys, pid) else {
+            continue;
+        };
+        let uid = ust.euid;
+        let ruid = ust.ruid;
 
         let mut matched = !exprs.is_empty() || ns_pid.is_some();
         if !ns_targets.is_empty() {

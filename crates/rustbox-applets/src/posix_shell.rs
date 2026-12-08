@@ -3374,8 +3374,8 @@ fn run_cmd_subst(
     if !matches!(state.io.fds.get(&2), Some(FdTarget::BufferWrite(_)))
         && !matches!(state.io.fds.get(&1), Some(FdTarget::BufferWrite(_)))
     {
-        if let Ok((rfd, wfd)) = sys.pipe_cloexec() {
-            match sys.fork_process() {
+        match sys.pipe_cloexec() {
+            Ok((rfd, wfd)) => match sys.fork_process() {
                 Ok(0) => {
                     let _ = sys.close_fd(rfd);
                     let mut sub = state.clone_subshell(keep_traps);
@@ -3414,18 +3414,33 @@ fn run_cmd_subst(
                     }
                     return Ok(out);
                 }
-                Err(_) => {
+                Err(38) => {
                     let _ = sys.close_fd(rfd);
                     let _ = sys.close_fd(wfd);
                 }
+                Err(e) => {
+                    let _ = sys.close_fd(rfd);
+                    let _ = sys.close_fd(wfd);
+                    ctx.last_cmd_sub_status = Some(1);
+                    return Err(format!("fork: failed ({e})").into_bytes());
+                }
+            },
+            Err(38) => {}
+            Err(e) => {
+                ctx.last_cmd_sub_status = Some(1);
+                return Err(format!("pipe: failed ({e})").into_bytes());
             }
         }
     }
 
+    let saved_cwd = sys.getcwd().ok();
     let mut sub = state.clone_subshell(keep_traps);
     let cap_buf = Rc::new(RefCell::new(Vec::new()));
     sub.io.fds.insert(1, FdTarget::BufferWrite(Rc::clone(&cap_buf)));
     let status = exec_script_in_state(cmd_bytes, &mut sub, sys);
+    if let Some(dir) = saved_cwd {
+        let _ = sys.chdir(&dir);
+    }
     ctx.last_cmd_sub_status = Some(status);
     let mut out = cap_buf.borrow().clone();
     while out.last() == Some(&b'\n') {
@@ -5155,7 +5170,13 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
         let first_pipe = if !has_buffered_stdio(&state.io) {
             match sys.pipe_cloexec() {
                 Ok(pair) => Some(pair),
-                Err(_) => None,
+                Err(38) => None,
+                Err(e) => {
+                    state.diag_named(sys, b"pipe", format!("failed ({e})").as_bytes());
+                    state.suppress_errexit = saved_suppress;
+                    state.last_status = 1;
+                    return 1;
+                }
             }
         } else {
             None
@@ -5171,7 +5192,8 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
                 } else if idx + 1 < n {
                     match sys.pipe_cloexec() {
                         Ok(pair) => Some(pair),
-                        Err(_) => {
+                        Err(e) => {
+                            state.diag_named(sys, b"pipe", format!("failed ({e})").as_bytes());
                             spawn_err = true;
                             break;
                         }
@@ -5214,7 +5236,8 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
                         }
                         pids.push(pid);
                     }
-                    Err(_) => {
+                    Err(e) => {
+                        state.diag_named(sys, b"fork", format!("failed ({e})").as_bytes());
                         if let Some((nr, nw)) = next_pipe {
                             let _ = sys.close_fd(nr);
                             let _ = sys.close_fd(nw);
@@ -5238,6 +5261,7 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
                 stage_statuses.push(1);
             }
         } else {
+            let saved_cwd = sys.getcwd().ok();
             let mut prev_stdout: Option<Vec<u8>> = None;
             for (idx, cmd) in pipe.commands.iter().enumerate() {
                 let is_first = idx == 0;
@@ -5262,6 +5286,9 @@ fn exec_pipeline(pipe: &Pipeline, state: &mut ShellState, sys: &mut dyn Sys) -> 
                 };
                 sub.suppress_errexit = state.suppress_errexit;
                 let rc = exec_command(cmd, &mut sub, sys);
+                if let Some(ref dir) = saved_cwd {
+                    let _ = sys.chdir(dir);
+                }
                 stage_statuses.push(rc);
                 if let Some(buf) = cap {
                     prev_stdout = Some(buf.borrow().clone());
@@ -5580,11 +5607,55 @@ fn exec_command(cmd: &Command, state: &mut ShellState, sys: &mut dyn Sys) -> i32
     let status = match &cmd.kind {
         CommandKind::BraceGroup(body) => exec_compound_list(body, state, sys),
         CommandKind::Subshell(body) => {
-            let mut sub = state.clone_subshell(false);
-            let rc = exec_compound_list(body, &mut sub, sys);
-            let final_rc = finalize_shell_exit(&mut sub, sys, rc);
-            state.last_status = final_rc;
-            final_rc
+            if !has_buffered_stdio(&state.io) {
+                let _ = sys.flush_stdout();
+                match sys.fork_process() {
+                    Ok(0) => {
+                        let mut sub = state.clone_subshell(false);
+                        sub.jobs.clear();
+                        materialize_child_stdio(&mut sub.io, sys);
+                        let rc = exec_compound_list(body, &mut sub, sys);
+                        let final_rc = finalize_shell_exit(&mut sub, sys, rc);
+                        let _ = sys.flush_stdout();
+                        let _ = sys.exit_process(final_rc);
+                        return final_rc;
+                    }
+                    Ok(pid) => {
+                        let final_rc = match sys.wait_pid_status(pid, false) {
+                            Ok(Some(ws)) => decode_wait_status(ws),
+                            _ => 1,
+                        };
+                        state.last_status = final_rc;
+                        final_rc
+                    }
+                    Err(38) => {
+                        let saved_cwd = sys.getcwd().ok();
+                        let mut sub = state.clone_subshell(false);
+                        let rc = exec_compound_list(body, &mut sub, sys);
+                        let final_rc = finalize_shell_exit(&mut sub, sys, rc);
+                        if let Some(dir) = saved_cwd {
+                            let _ = sys.chdir(&dir);
+                        }
+                        state.last_status = final_rc;
+                        final_rc
+                    }
+                    Err(e) => {
+                        state.diag_named(sys, b"fork", format!("failed ({e})").as_bytes());
+                        state.last_status = 1;
+                        1
+                    }
+                }
+            } else {
+                let saved_cwd = sys.getcwd().ok();
+                let mut sub = state.clone_subshell(false);
+                let rc = exec_compound_list(body, &mut sub, sys);
+                let final_rc = finalize_shell_exit(&mut sub, sys, rc);
+                if let Some(dir) = saved_cwd {
+                    let _ = sys.chdir(&dir);
+                }
+                state.last_status = final_rc;
+                final_rc
+            }
         }
         CommandKind::If { branches, else_branch } => {
             let saved_sup = state.suppress_errexit;

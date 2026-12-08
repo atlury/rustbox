@@ -133,6 +133,11 @@ fn valid_other_field(prog: &[u8], val: &[u8], sys: &mut dyn Sys) -> bool {
 }
 
 fn apply_chroot(prog: &[u8], root_dir: &[u8], sys: &mut dyn Sys) -> Result<(), i32> {
+    if sys.getuid() != 0 {
+        let msg = format!("{}: Permission denied.\n", String::from_utf8_lossy(prog));
+        let _ = emit_stderr(sys, msg.as_bytes());
+        return Err(1);
+    }
     if !root_dir.starts_with(b"/") {
         let msg = format!(
             "{}: invalid chroot path '{}', only absolute paths are supported.\n",
@@ -414,6 +419,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
+    if sys.getuid() != 0 {
+        if crate::shadow::authenticate_local_user(sys, None, &entries[target_idx].name, b"Password: ")
+            .is_err()
+        {
+            let msg = format!("{}: PAM: Authentication failure\n", String::from_utf8_lossy(prog));
+            let _ = emit_stderr(sys, msg.as_bytes());
+            return 1;
+        }
+    }
+
     let mut gecos_parts: Vec<Vec<u8>> = entries[target_idx]
         .gecos
         .splitn(5, |&b| b == b',')
@@ -468,19 +483,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out_passwd.push(b'\n');
     }
 
-    let Ok(fd) = sys.open_write_target(b"/etc/passwd", false) else {
+    if !crate::shadow::write_file_atomic_safe(sys, b"/etc/passwd", &out_passwd, 0o644) {
         let msg = format!(
             "{}: Permission denied.\n",
             String::from_utf8_lossy(prog)
         );
         let _ = emit_stderr(sys, msg.as_bytes());
-        return 1;
-    };
-    let res = sys.write_fd(fd, &out_passwd);
-    let _ = sys.close_fd(fd);
-    if let Err(err) = res {
-        let msg = rustbox_core::diag::format_error(prog, Some(err), b"/etc/passwd");
-        let _ = emit_stderr(sys, &msg);
         return 1;
     }
     let _ = emit_out(sys, prog, b"Finger information changed.\n");

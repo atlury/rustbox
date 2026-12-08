@@ -139,25 +139,35 @@ fn contains_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
+fn is_valid_single_component(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name != b"."
+        && name != b".."
+        && !name.iter().any(|&b| b == b'/' || b == 0)
+}
+
+fn is_privileged_env_scrub(sys: &dyn Sys) -> bool {
+    sys.is_at_secure() || sys.getuid() != sys.geteuid() || sys.getgid() != sys.getegid()
+}
+
 fn resolve_env_nonempty(sys: &dyn Sys, key: &[u8]) -> Option<Vec<u8>> {
     sys.env_var(key).filter(|v| !v.is_empty())
 }
 
 fn resolve_spool_dir(sys: &dyn Sys, env_key: &[u8], default_dir: &[u8]) -> Vec<u8> {
+    if is_privileged_env_scrub(sys) {
+        return default_dir.to_vec();
+    }
     resolve_env_nonempty(sys, env_key).unwrap_or_else(|| default_dir.to_vec())
 }
 
 fn resolve_current_user(sys: &dyn Sys) -> Vec<u8> {
-    if let Some(u) = resolve_env_nonempty(sys, b"USER") {
-        return u;
-    }
-    if let Some(u) = resolve_env_nonempty(sys, b"LOGNAME") {
-        return u;
-    }
-    let uid = sys.geteuid();
+    let uid = sys.getuid();
     if let Ok(passwd) = sys.read_file(b"/etc/passwd") {
         if let Some(name) = lookup_uid_in_passwd(&passwd, uid) {
-            return name.to_vec();
+            if is_valid_single_component(name) {
+                return name.to_vec();
+            }
         }
     }
     format!("{uid}").into_bytes()
@@ -265,24 +275,32 @@ fn check_access_allow_deny(
     deny_paths: &[&[u8]],
     user: &[u8],
 ) -> bool {
-    if sys.geteuid() == 0 {
+    if sys.getuid() == 0 {
         return true;
     }
     for &ap in allow_paths {
-        if let Ok(bytes) = sys.read_file(ap) {
-            return bytes
-                .split(|&b| b == b'\n')
-                .any(|line| trim_ascii_ws(line) == user);
+        match sys.read_file(ap) {
+            Ok(bytes) => {
+                return bytes
+                    .split(|&b| b == b'\n')
+                    .any(|line| trim_ascii_ws(line) == user);
+            }
+            Err(ENOENT) => {}
+            Err(_) => return false,
         }
     }
     for &dp in deny_paths {
-        if let Ok(bytes) = sys.read_file(dp) {
-            return !bytes
-                .split(|&b| b == b'\n')
-                .any(|line| trim_ascii_ws(line) == user);
+        match sys.read_file(dp) {
+            Ok(bytes) => {
+                return !bytes
+                    .split(|&b| b == b'\n')
+                    .any(|line| trim_ascii_ws(line) == user);
+            }
+            Err(ENOENT) => {}
+            Err(_) => return false,
         }
     }
-    true
+    false
 }
 
 // ============================================================================
@@ -1152,6 +1170,14 @@ fn find_man_page(
     section: Option<&[u8]>,
     name: &[u8],
 ) -> Option<Vec<u8>> {
+    if !is_valid_single_component(name) {
+        return None;
+    }
+    if let Some(sec) = section {
+        if !is_valid_single_component(sec) {
+            return None;
+        }
+    }
     let sections: Vec<&[u8]> = match section {
         Some(sec) => vec![sec],
         None => DEFAULT_SECTIONS.to_vec(),
@@ -1446,7 +1472,7 @@ pub fn run_man(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    if sys.is_tty(1) {
+    if sys.is_tty(1) && !is_privileged_env_scrub(sys) {
         let pager = pager_override
             .map(|p| p.to_vec())
             .or_else(|| resolve_env_nonempty(sys, b"PAGER"));
@@ -1602,17 +1628,26 @@ pub fn run_crontab(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
     }
 
     let user = resolve_current_user(sys);
+    if !is_valid_single_component(&user) {
+        emit_stderr(sys, &format_error(program_name, None, b"invalid user name"));
+        return 1;
+    }
     let spool_dir = resolve_spool_dir(sys, b"RUSTBOX_CRON_SPOOL", b"/var/spool/cron/crontabs");
     let spool_file = join_path(&spool_dir, &user);
 
     let cron_allow = join_path(&spool_dir, b"cron.allow");
     let cron_deny = join_path(&spool_dir, b"cron.deny");
-    if !check_access_allow_deny(
-        sys,
-        &[b"/etc/cron.allow", &cron_allow],
-        &[b"/etc/cron.deny", &cron_deny],
-        &user,
-    ) {
+    let allowed = if is_privileged_env_scrub(sys) {
+        check_access_allow_deny(sys, &[b"/etc/cron.allow"], &[b"/etc/cron.deny"], &user)
+    } else {
+        check_access_allow_deny(
+            sys,
+            &[b"/etc/cron.allow", &cron_allow],
+            &[b"/etc/cron.deny", &cron_deny],
+            &user,
+        )
+    };
+    if !allowed {
         let mut msg = Vec::from(&b"you (" [..]);
         msg.extend_from_slice(&user);
         msg.extend_from_slice(b") are not allowed to use this program");
@@ -1668,37 +1703,79 @@ pub fn run_crontab(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             let pid = sys.getpid();
             let tmp_name = format!(".crontab.{}.{pid}", StringLossy(&user)).into_bytes();
             let tmp_path = join_path(&spool_dir, &tmp_name);
-            if let Err(errno) = write_file_create(sys, &tmp_path, &existing, 0o600, false) {
+            if let Err(errno) = write_file_create(sys, &tmp_path, &existing, 0o600, true) {
                 emit_stderr(sys, &format_error(program_name, Some(errno), &tmp_path));
                 return 1;
+            }
+            let ruid = sys.getuid();
+            let rgid = sys.getgid();
+            if is_privileged_env_scrub(sys) {
+                if let Err(errno) = sys.chown_path(&tmp_path, Some(ruid), Some(rgid), false) {
+                    let _ = sys.unlink(&tmp_path);
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &tmp_path));
+                    return 1;
+                }
             }
             let editor = resolve_env_nonempty(sys, b"VISUAL")
                 .or_else(|| resolve_env_nonempty(sys, b"EDITOR"))
                 .unwrap_or_else(|| b"vi".to_vec());
-            let ed_res = sys.run_editor_wait(&editor, &editor, &tmp_path);
-            let final_res = match ed_res {
-                Ok(0) => match sys.read_file(&tmp_path) {
-                    Ok(edited) => match validate_crontab_bytes(&edited) {
-                        Ok(()) => {
-                            let wr = write_file_create(sys, &spool_file, &edited, 0o600, false);
-                            if let Err(errno) = wr {
-                                emit_stderr(sys, &format_error(program_name, Some(errno), &spool_file));
-                                1
-                            } else {
-                                0
-                            }
+            let ed_res = if is_privileged_env_scrub(sys) {
+                match sys.fork_process() {
+                    Ok(0) => {
+                        if sys.setresgid_ids(rgid, rgid, rgid).is_err()
+                            || sys.setresuid_ids(ruid, ruid, ruid).is_err()
+                        {
+                            let _ = sys.exit_process(126);
                         }
-                        Err(line_no) => {
-                            let msg = format!("line {line_no}: errors in crontab file, can't install.");
-                            emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
+                        let rc = sys.execvp(&editor, &[&editor, &tmp_path]);
+                        let _ = sys.exit_process(rc);
+                        Ok(rc)
+                    }
+                    Ok(cpid) => match sys.wait_pid_status(cpid, false) {
+                        Ok(Some(ws)) => Ok(if (ws & 0x7f) == 0 { (ws >> 8) & 0xff } else { 1 }),
+                        Ok(None) => Ok(1),
+                        Err(e) => Err(e),
+                    },
+                    Err(e) => Err(e),
+                }
+            } else {
+                sys.run_editor_wait(&editor, &editor, &tmp_path)
+            };
+            let final_res = match ed_res {
+                Ok(0) => {
+                    if let Ok(st) = sys.stat(&tmp_path, false) {
+                        if (st.mode & 0o170000) != 0o100000 {
+                            let _ = sys.unlink(&tmp_path);
+                            emit_stderr(
+                                sys,
+                                &format_error(program_name, None, b"edited crontab is not a regular file"),
+                            );
+                            return 1;
+                        }
+                    }
+                    match sys.read_file(&tmp_path) {
+                        Ok(edited) => match validate_crontab_bytes(&edited) {
+                            Ok(()) => {
+                                let wr = write_file_create(sys, &spool_file, &edited, 0o600, false);
+                                if let Err(errno) = wr {
+                                    emit_stderr(sys, &format_error(program_name, Some(errno), &spool_file));
+                                    1
+                                } else {
+                                    0
+                                }
+                            }
+                            Err(line_no) => {
+                                let msg = format!("line {line_no}: errors in crontab file, can't install.");
+                                emit_stderr(sys, &format_error(program_name, None, msg.as_bytes()));
+                                1
+                            }
+                        },
+                        Err(errno) => {
+                            emit_stderr(sys, &format_error(program_name, Some(errno), &tmp_path));
                             1
                         }
-                    },
-                    Err(errno) => {
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &tmp_path));
-                        1
                     }
-                },
+                }
                 Ok(_) => {
                     emit_stderr(sys, &format_error(program_name, None, b"editor exited abnormally; crontab not modified"));
                     1
@@ -2180,15 +2257,21 @@ fn run_at_engine(
     }
 
     let user = resolve_current_user(sys);
+    let caller_uid = sys.getuid();
     let spool_dir = resolve_spool_dir(sys, b"RUSTBOX_AT_SPOOL", b"/var/spool/cron/atjobs");
     let at_allow = join_path(&spool_dir, b"at.allow");
     let at_deny = join_path(&spool_dir, b"at.deny");
-    if !check_access_allow_deny(
-        sys,
-        &[b"/etc/at.allow", &at_allow],
-        &[b"/etc/at.deny", &at_deny],
-        &user,
-    ) {
+    let allowed = if is_privileged_env_scrub(sys) {
+        check_access_allow_deny(sys, &[b"/etc/at.allow"], &[b"/etc/at.deny"], &user)
+    } else {
+        check_access_allow_deny(
+            sys,
+            &[b"/etc/at.allow", &at_allow],
+            &[b"/etc/at.deny", &at_deny],
+            &user,
+        )
+    };
+    if !allowed {
         emit_stderr(sys, &format_error(program_name, None, b"you do not have permission to use at"));
         return 1;
     }
@@ -2209,6 +2292,12 @@ fn run_at_engine(
                     continue;
                 }
                 let path = join_path(&spool_dir, &name);
+                if caller_uid != 0 {
+                    match sys.stat(&path, false) {
+                        Ok(st) if st.uid == caller_uid => {}
+                        _ => continue,
+                    }
+                }
                 let ts = sys
                     .read_file(&path)
                     .ok()
@@ -2248,8 +2337,27 @@ fn run_at_engine(
         }
         let mut status = 0;
         for &job_id in &parsed.operands {
+            if !is_valid_at_job_filename(job_id) {
+                emit_stderr(sys, &format_error(program_name, None, b"invalid job id"));
+                status = 1;
+                continue;
+            }
             let path = join_path(&spool_dir, job_id);
-            if sys.stat(&path, true).is_err() && sys.read_file(&path).is_err() {
+            if caller_uid != 0 {
+                match sys.stat(&path, false) {
+                    Ok(st) if st.uid == caller_uid => {}
+                    Ok(_) => {
+                        emit_stderr(sys, &format_error(program_name, Some(13), job_id));
+                        status = 1;
+                        continue;
+                    }
+                    Err(errno) => {
+                        emit_stderr(sys, &format_error(program_name, Some(errno), job_id));
+                        status = 1;
+                        continue;
+                    }
+                }
+            } else if sys.stat(&path, false).is_err() && sys.read_file(&path).is_err() {
                 emit_stderr(sys, &format_error(program_name, Some(ENOENT), job_id));
                 status = 1;
                 continue;
@@ -2467,6 +2575,10 @@ pub fn run_lp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .or_else(|| resolve_env_nonempty(sys, b"LPDEST"))
         .or_else(|| resolve_env_nonempty(sys, b"PRINTER"))
         .unwrap_or_else(|| b"lp".to_vec());
+    if !is_valid_single_component(&dest) || dest.starts_with(b"-") {
+        emit_stderr(sys, &format_error(program_name, None, b"invalid destination name"));
+        return 1;
+    }
 
     let inputs: Vec<&[u8]> = if parsed.operands.is_empty() {
         vec![b"-".as_slice()]
@@ -2802,22 +2914,35 @@ fn serialize_mbox_msg(msg: &MailMsg) -> Vec<u8> {
     out
 }
 
-fn resolve_mail_spool_target(sys: &dyn Sys, addr: &[u8], current_user: &[u8]) -> Vec<u8> {
+fn has_header_ctl(s: &[u8]) -> bool {
+    s.iter().any(|&b| b == b'\r' || b == b'\n' || b == 0)
+}
+
+fn resolve_mail_spool_target(
+    sys: &dyn Sys,
+    addr: &[u8],
+    current_user: &[u8],
+) -> Result<Vec<u8>, i32> {
     let local = local_user_from_addr(addr);
-    if let Some(spool) = resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL") {
-        if let Ok(st) = sys.stat(&spool, true) {
-            if (st.mode & 0o170000) == 0o100000 {
-                return spool;
+    if !is_valid_single_component(local) || local.starts_with(b"-") {
+        return Err(22);
+    }
+    if !is_privileged_env_scrub(sys) {
+        if let Some(spool) = resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL") {
+            if let Ok(st) = sys.stat(&spool, true) {
+                if (st.mode & 0o170000) == 0o100000 {
+                    return Ok(spool);
+                }
+            }
+            return Ok(join_path(&spool, local));
+        }
+        if local == current_user {
+            if let Some(mail_env) = resolve_env_nonempty(sys, b"MAIL") {
+                return Ok(mail_env);
             }
         }
-        return join_path(&spool, local);
     }
-    if local == current_user {
-        if let Some(mail_env) = resolve_env_nonempty(sys, b"MAIL") {
-            return mail_env;
-        }
-    }
-    join_path(b"/var/mail", local)
+    Ok(join_path(b"/var/mail", local))
 }
 
 fn resolve_receive_mbox(
@@ -2826,39 +2951,44 @@ fn resolve_receive_mbox(
     flag_u: Option<&[u8]>,
     operands: &[&[u8]],
     current_user: &[u8],
-) -> Vec<u8> {
+) -> Result<Vec<u8>, i32> {
     if flag_f {
         if let Some(&file_op) = operands.first() {
             if file_op == b"%" {
                 // Fall through to system mailbox
             } else {
-                return file_op.to_vec();
+                return Ok(file_op.to_vec());
             }
         } else {
             if let Some(mbox_env) = resolve_env_nonempty(sys, b"MBOX") {
-                return mbox_env;
+                return Ok(mbox_env);
             }
             if let Some(home) = resolve_env_nonempty(sys, b"HOME") {
-                return join_path(&home, b"mbox");
+                return Ok(join_path(&home, b"mbox"));
             }
-            return b"mbox".to_vec();
+            return Ok(b"mbox".to_vec());
         }
     }
     let user = flag_u.unwrap_or(current_user);
-    if flag_u.is_none() {
-        if let Some(mail_env) = resolve_env_nonempty(sys, b"MAIL") {
-            return mail_env;
-        }
+    if !is_valid_single_component(user) {
+        return Err(22);
     }
-    if let Some(spool) = resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL") {
-        if let Ok(st) = sys.stat(&spool, true) {
-            if (st.mode & 0o170000) == 0o100000 {
-                return spool;
+    if !is_privileged_env_scrub(sys) {
+        if flag_u.is_none() {
+            if let Some(mail_env) = resolve_env_nonempty(sys, b"MAIL") {
+                return Ok(mail_env);
             }
         }
-        return join_path(&spool, user);
+        if let Some(spool) = resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL") {
+            if let Ok(st) = sys.stat(&spool, true) {
+                if (st.mode & 0o170000) == 0o100000 {
+                    return Ok(spool);
+                }
+            }
+            return Ok(join_path(&spool, user));
+        }
     }
-    join_path(b"/var/mail", user)
+    Ok(join_path(b"/var/mail", user))
 }
 
 fn mailx_send_mode(
@@ -2869,6 +2999,19 @@ fn mailx_send_mode(
     subject: Option<&[u8]>,
     addresses: &[&[u8]],
 ) -> i32 {
+    for &addr in addresses {
+        if addr.is_empty() || addr.starts_with(b"-") || has_header_ctl(addr) {
+            emit_stderr(sys, &format_error(program_name, None, b"invalid recipient address"));
+            return 1;
+        }
+    }
+    if let Some(subj) = subject {
+        if has_header_ctl(subj) {
+            emit_stderr(sys, &format_error(program_name, None, b"invalid subject header"));
+            return 1;
+        }
+    }
+
     let body = match read_all_stdin(sys) {
         Ok(b) => b,
         Err(errno) => {
@@ -2881,6 +3024,10 @@ fn mailx_send_mode(
     }
 
     let sender = resolve_current_user(sys);
+    if has_header_ctl(&sender) {
+        emit_stderr(sys, &format_error(program_name, None, b"invalid sender address"));
+        return 1;
+    }
     let now = sys.clock_realtime_sec().unwrap_or(0);
     let rfc_date = format_rfc5322_date(now);
     let ctime_date = format_ctime_date(now);
@@ -2912,15 +3059,24 @@ fn mailx_send_mode(
     }
 
     // Try sendmail if no RUSTBOX_MAIL_SPOOL override is set and sendmail exists.
-    if resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL").is_none() {
+    let mail_spool_override =
+        !is_privileged_env_scrub(sys) && resolve_env_nonempty(sys, b"RUSTBOX_MAIL_SPOOL").is_some();
+    if !mail_spool_override {
         for sm in [b"/usr/sbin/sendmail".as_slice(), b"/usr/lib/sendmail".as_slice()] {
             if sys.stat(sm, true).is_ok() {
-                let mut argv: Vec<&[u8]> = vec![sm, b"-i"];
+                let mut argv: Vec<&[u8]> = vec![sm, b"-i", b"--"];
                 argv.extend_from_slice(addresses);
-                if let Ok((0, _, _)) =
-                    sys.fork_exec_stdio(sm, &argv, None, Some(&rfc_msg), false, false, None)
-                {
-                    return 0;
+                match sys.fork_exec_stdio(sm, &argv, None, Some(&rfc_msg), false, false, None) {
+                    Ok((0, _, _)) => return 0,
+                    Ok((rc, _, _)) => {
+                        emit_stderr(sys, &format_error(program_name, None, b"sendmail failed"));
+                        return if rc > 0 { rc } else { 1 };
+                    }
+                    Err(ENOSYS) | Err(ENOENT) => {}
+                    Err(errno) => {
+                        emit_stderr(sys, &format_error(program_name, Some(errno), sm));
+                        return 1;
+                    }
                 }
             }
         }
@@ -2945,7 +3101,13 @@ fn mailx_send_mode(
     }
 
     for &addr in addresses {
-        let target = resolve_mail_spool_target(sys, addr, &sender);
+        let target = match resolve_mail_spool_target(sys, addr, &sender) {
+            Ok(t) => t,
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), addr));
+                return 1;
+            }
+        };
         if let Some(slash) = target.iter().rposition(|&b| b == b'/') {
             if slash > 0 {
                 let _ = ensure_dir_exists(sys, &target[..slash], 0o755);
@@ -2960,7 +3122,9 @@ fn mailx_send_mode(
     if record_first {
         if let Some(&first) = addresses.first() {
             let rec_name = local_user_from_addr(first);
-            let _ = append_file_bytes(sys, rec_name, &mbox_entry);
+            if is_valid_single_component(rec_name) {
+                let _ = append_file_bytes(sys, rec_name, &mbox_entry);
+            }
         }
     }
 
@@ -3122,7 +3286,13 @@ fn mailx_receive_mode(
     }
 
     let current_user = resolve_current_user(sys);
-    let mbox_path = resolve_receive_mbox(sys, flag_f, flag_u, operands, &current_user);
+    let mbox_path = match resolve_receive_mbox(sys, flag_f, flag_u, operands, &current_user) {
+        Ok(p) => p,
+        Err(errno) => {
+            emit_stderr(sys, &format_error(program_name, Some(errno), b"mailbox"));
+            return 1;
+        }
+    };
     let is_system_mbox = !flag_f;
 
     let raw = match sys.read_file(&mbox_path) {
@@ -3902,7 +4072,10 @@ mod tests {
         let mut sys = MemSys::new();
         sys.inner.now_sec = 1_764_672_000;
         sys.inner.env.push((b"RUSTBOX_MAIL_SPOOL".to_vec(), b"/var/mail".to_vec()));
-        sys.inner.env.push((b"USER".to_vec(), b"alice".to_vec()));
+        sys.inner.files.insert(
+            b"/etc/passwd".to_vec(),
+            b"alice:x:0:0:Alice:/home/alice:/bin/sh\n".to_vec(),
+        );
 
         // Empty mailbox -> mailx -e exits 1
         assert_eq!(run_mailx(b"mailx", &[b"-e", b"-u", b"bob"], &mut sys), 1);

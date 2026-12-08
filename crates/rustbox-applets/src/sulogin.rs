@@ -50,6 +50,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut login_shell = false;
+    let mut timeout_secs: Option<u64> = None;
+
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
@@ -64,12 +67,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return emit_out(sys, prog, v.as_bytes());
             }
             OptEvent::Option { val, arg } => match val {
-                116 => {
-                    if let Err(e) = parse_ul_u64_or_err(prog, arg.unwrap_or(b""), b"invalid timeout") {
+                112 => login_shell = true,
+                116 => match parse_ul_u64_or_err(prog, arg.unwrap_or(b""), b"invalid timeout") {
+                    Ok(v) => timeout_secs = Some(v),
+                    Err(e) => {
                         let _ = emit_stderr(sys, &e);
                         return 1;
                     }
-                }
+                },
                 104 => {
                     let h = format_help(prog);
                     return emit_out(sys, prog, &h);
@@ -86,7 +91,31 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    if !sys.is_tty(0) {
+    if let Some(tty_path) = parsed.operands.first().copied() {
+        if tty_path.contains(&0) || tty_path.split(|&b| b == b'/').any(|c| c == b"..") {
+            let _ = emit_stderr(sys, b"sulogin: invalid tty device\n");
+            return 1;
+        }
+        let fd = match sys.open_tty_at(rustbox_sys::AT_FDCWD, tty_path, false, false) {
+            Ok(fd) => fd,
+            Err(e) => {
+                let msg = rustbox_core::diag::format_error(prog, Some(e), tty_path);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        };
+        if !sys.is_tty(fd) {
+            let _ = sys.close_fd(fd);
+            let _ = emit_stderr(sys, b"sulogin: not a terminal\n");
+            return 1;
+        }
+        for target_std in 0..=2 {
+            let _ = sys.dup2_fd(fd, target_std);
+        }
+        if fd > 2 {
+            let _ = sys.close_fd(fd);
+        }
+    } else if !sys.is_tty(0) {
         let msg = format!(
             "{}: cannot open standard input\n",
             String::from_utf8_lossy(prog)
@@ -94,5 +123,31 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let _ = emit_stderr(sys, msg.as_bytes());
         return 1;
     }
-    0
+
+    let _ = timeout_secs;
+    let Some((root_name, _gid, root_home, root_shell)) =
+        crate::shadow::lookup_passwd_uid_entry(sys, None, 0)
+    else {
+        let _ = emit_stderr(sys, b"sulogin: cannot find root user in /etc/passwd\n");
+        return 1;
+    };
+
+    // Never grant maintenance shell without verifying root credentials against /etc/shadow.
+    let prompt = b"Give root password for maintenance\n(or press Control-D to continue): ";
+    if crate::shadow::authenticate_local_user(sys, None, &root_name, prompt).is_err() {
+        let _ = emit_stderr(sys, b"Login incorrect\n");
+        return 1;
+    }
+
+    let _ = sys.chdir(&root_home);
+    let base = root_shell.rsplit(|&b| b == b'/').next().unwrap_or(&root_shell);
+    let mut arg0 = Vec::with_capacity(base.len() + 1);
+    if login_shell {
+        arg0.push(b'-');
+    }
+    arg0.extend_from_slice(base);
+    let err = sys.execvp(&root_shell, &[&arg0]);
+    let msg = rustbox_core::diag::format_error(prog, Some(err), &root_shell);
+    let _ = emit_stderr(sys, &msg);
+    if err == 2 { 127 } else { 126 }
 }

@@ -5235,6 +5235,300 @@ fn applet_ftp(
     0
 }
 
+fn daemon_lookup_passwd_user(sys: &dyn Sys, username: &[u8]) -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
+    if username.is_empty() || username.contains(&b':') || username.contains(&b'\n') || username.contains(&0) {
+        return None;
+    }
+    let raw = sys.read_file(b"/etc/passwd").ok()?;
+    for line in raw.split(|&b| b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() || line.starts_with(b"#") {
+            continue;
+        }
+        let mut fields = line.split(|&b| b == b':');
+        let name = fields.next()?;
+        if name != username {
+            continue;
+        }
+        let _pw = fields.next()?;
+        let uid = parse_pos_u64(fields.next()?).and_then(|v| u32::try_from(v).ok())?;
+        let gid = parse_pos_u64(fields.next()?).and_then(|v| u32::try_from(v).ok())?;
+        let _gecos = fields.next()?;
+        let home = fields.next().unwrap_or(b"/");
+        let shell = fields.next().unwrap_or(b"/bin/sh");
+        return Some((
+            uid,
+            gid,
+            if home.is_empty() { b"/".to_vec() } else { home.to_vec() },
+            if shell.is_empty() { b"/bin/sh".to_vec() } else { shell.to_vec() },
+        ));
+    }
+    None
+}
+
+fn daemon_lookup_group_gid(sys: &dyn Sys, group: &[u8]) -> Option<u32> {
+    if group.is_empty() {
+        return None;
+    }
+    if let Ok(raw) = sys.read_file(b"/etc/group") {
+        for line in raw.split(|&b| b == b'\n') {
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            let mut fields = line.split(|&b| b == b':');
+            if fields.next() == Some(group) {
+                let _pw = fields.next();
+                if let Some(gid) = fields.next().and_then(parse_pos_u64).and_then(|v| u32::try_from(v).ok()) {
+                    return Some(gid);
+                }
+            }
+        }
+    }
+    parse_pos_u64(group).and_then(|v| u32::try_from(v).ok())
+}
+
+fn inetd_parse_user_group(sys: &dyn Sys, spec: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    if spec.is_empty() {
+        return None;
+    }
+    let split_pos = spec.iter().position(|&b| b == b':' || b == b'.');
+    let (user_part, group_part) = match split_pos {
+        Some(pos) => (&spec[..pos], Some(&spec[pos + 1..])),
+        None => (spec, None),
+    };
+    let (uid, default_gid) = if let Some((u, g, _, _)) = daemon_lookup_passwd_user(sys, user_part) {
+        (u, g)
+    } else if let Some(u) = parse_pos_u64(user_part).and_then(|v| u32::try_from(v).ok()) {
+        (u, u)
+    } else {
+        return None;
+    };
+    let gid = match group_part {
+        Some(gp) if !gp.is_empty() => daemon_lookup_group_gid(sys, gp)?,
+        _ => default_gid,
+    };
+    Some((user_part.to_vec(), uid, gid))
+}
+
+fn drop_privileges_fail_closed(sys: &mut dyn Sys, user: &[u8], uid: u32, gid: u32) -> Result<(), i32> {
+    if sys.geteuid() == 0 {
+        let supp = crate::shadow::collect_user_supp_gids(sys, None, user, gid).map_err(|_| 1)?;
+        match sys.setgroups(&supp) {
+            Ok(()) => {}
+            Err(38) => {}
+            Err(e) => return Err(e),
+        }
+        match sys.setresgid_ids(gid, gid, gid) {
+            Ok(()) => {}
+            Err(38) => sys.setgid(gid)?,
+            Err(e) => return Err(e),
+        }
+        match sys.setresuid_ids(uid, uid, uid) {
+            Ok(()) => {}
+            Err(38) => sys.setuid(uid)?,
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    } else if uid == sys.getuid() && uid == sys.geteuid() && gid == sys.getgid() && gid == sys.getegid() {
+        Ok(())
+    } else {
+        Err(1)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fork_exec_as_user_stdio(
+    sys: &mut dyn Sys,
+    user: &[u8],
+    uid: u32,
+    gid: u32,
+    home: &[u8],
+    shell: &[u8],
+    prog: &[u8],
+    argv: &[&[u8]],
+    stdin_data: Option<&[u8]>,
+) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+    let in_pipe = match sys.pipe_cloexec() {
+        Ok(p) => p,
+        Err(38) => {
+            return sys.fork_exec_stdio(prog, argv, None, stdin_data, true, true, None);
+        }
+        Err(e) => return Err(e),
+    };
+    let out_pipe = match sys.pipe_cloexec() {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = sys.close_fd(in_pipe.0);
+            let _ = sys.close_fd(in_pipe.1);
+            return Err(e);
+        }
+    };
+    let err_pipe = match sys.pipe_cloexec() {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = sys.close_fd(in_pipe.0);
+            let _ = sys.close_fd(in_pipe.1);
+            let _ = sys.close_fd(out_pipe.0);
+            let _ = sys.close_fd(out_pipe.1);
+            return Err(e);
+        }
+    };
+
+    match sys.fork_process() {
+        Ok(0) => {
+            let _ = sys.close_fd(in_pipe.1);
+            let _ = sys.close_fd(out_pipe.0);
+            let _ = sys.close_fd(err_pipe.0);
+            let _ = sys.dup2_fd(in_pipe.0, 0);
+            let _ = sys.dup2_fd(out_pipe.1, 1);
+            let _ = sys.dup2_fd(err_pipe.1, 2);
+            if in_pipe.0 > 2 {
+                let _ = sys.close_fd(in_pipe.0);
+            }
+            if out_pipe.1 > 2 {
+                let _ = sys.close_fd(out_pipe.1);
+            }
+            if err_pipe.1 > 2 {
+                let _ = sys.close_fd(err_pipe.1);
+            }
+            if drop_privileges_fail_closed(sys, user, uid, gid).is_err() {
+                let _ = sys.exit_process(126);
+            }
+            if !home.is_empty() {
+                let _ = sys.chdir(home);
+            }
+            let eff_shell = if shell.is_empty() { b"/bin/sh".as_slice() } else { shell };
+            let eff_home = if home.is_empty() { b"/".as_slice() } else { home };
+            let env: [(&[u8], &[u8]); 5] = [
+                (b"HOME", eff_home),
+                (b"USER", user),
+                (b"LOGNAME", user),
+                (b"SHELL", eff_shell),
+                (b"PATH", b"/usr/local/bin:/usr/bin:/bin"),
+            ];
+            let rc = sys.execvp_with_env(prog, argv, &env);
+            let _ = sys.exit_process(if rc == 0 { 127 } else { rc });
+            Err(127)
+        }
+        Ok(pid) => {
+            let _ = sys.close_fd(in_pipe.0);
+            let _ = sys.close_fd(out_pipe.1);
+            let _ = sys.close_fd(err_pipe.1);
+            if let Some(data) = stdin_data {
+                if !data.is_empty() {
+                    loop {
+                        match sys.write_fd(in_pipe.1, data) {
+                            Ok(()) => break,
+                            Err(4) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+            let _ = sys.close_fd(in_pipe.1);
+
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+            let mut out_open = true;
+            let mut err_open = true;
+            let mut buf = [0u8; 4096];
+            while out_open || err_open {
+                let mut pfds = Vec::new();
+                if out_open {
+                    pfds.push((out_pipe.0, POLLIN, 0i16));
+                }
+                if err_open {
+                    pfds.push((err_pipe.0, POLLIN, 0i16));
+                }
+                let _ = sys.net_poll_fds(&mut pfds, 200);
+                for (fd, _, rev) in pfds {
+                    if (rev & (POLLIN | POLLHUP | POLLERR)) == 0 {
+                        continue;
+                    }
+                    match sys.read_fd(fd, &mut buf) {
+                        Ok(0) | Err(_) => {
+                            if fd == out_pipe.0 {
+                                out_open = false;
+                            } else {
+                                err_open = false;
+                            }
+                        }
+                        Ok(n) => {
+                            if fd == out_pipe.0 {
+                                out.extend_from_slice(&buf[..n]);
+                            } else {
+                                err.extend_from_slice(&buf[..n]);
+                            }
+                        }
+                    }
+                }
+            }
+            let _ = sys.close_fd(out_pipe.0);
+            let _ = sys.close_fd(err_pipe.0);
+            let code = match sys.wait_pid_status(pid, false) {
+                Ok(Some(ws)) => {
+                    if (ws & 0x7f) == 0 {
+                        (ws >> 8) & 0xff
+                    } else {
+                        128 + (ws & 0x7f)
+                    }
+                }
+                _ => 1,
+            };
+            Ok((code, out, err))
+        }
+        Err(38) => {
+            let _ = sys.close_fd(in_pipe.0);
+            let _ = sys.close_fd(in_pipe.1);
+            let _ = sys.close_fd(out_pipe.0);
+            let _ = sys.close_fd(out_pipe.1);
+            let _ = sys.close_fd(err_pipe.0);
+            let _ = sys.close_fd(err_pipe.1);
+            sys.fork_exec_stdio(prog, argv, None, stdin_data, true, true, None)
+        }
+        Err(e) => {
+            let _ = sys.close_fd(in_pipe.0);
+            let _ = sys.close_fd(in_pipe.1);
+            let _ = sys.close_fd(out_pipe.0);
+            let _ = sys.close_fd(out_pipe.1);
+            let _ = sys.close_fd(err_pipe.0);
+            let _ = sys.close_fd(err_pipe.1);
+            Err(e)
+        }
+    }
+}
+
+fn ftpd_is_disallowed_user(sys: &dyn Sys, username: &[u8]) -> bool {
+    let Ok(data) = sys.read_file(b"/etc/ftpusers") else {
+        return false;
+    };
+    for raw in data.split(|&b| b == b'\n') {
+        let line = raw
+            .strip_suffix(b"\r")
+            .unwrap_or(raw)
+            .split(|&b| b == b'#')
+            .next()
+            .unwrap_or(b"")
+            .trim_ascii();
+        if !line.is_empty() && line == username {
+            return true;
+        }
+    }
+    false
+}
+
+fn ftpd_resolve_path(anon_root: Option<&[u8]>, cwd: &[u8], arg: &[u8]) -> Vec<u8> {
+    let vpath = normalize_lexical_path(cwd, arg);
+    if let Some(root) = anon_root {
+        let rel = vpath.strip_prefix(b"/").unwrap_or(&vpath);
+        if rel.is_empty() {
+            root.to_vec()
+        } else {
+            path_join(root, rel)
+        }
+    } else {
+        vpath
+    }
+}
+
 fn ftpd_write_reply(sys: &mut dyn Sys, fd: i32, line: &[u8]) -> Result<(), i32> {
     let mut msg = line.to_vec();
     if !msg.ends_with(b"\r\n") {
@@ -5265,6 +5559,7 @@ fn ftpd_serve_session(
 
     let mut reader = LineSockReader::new(ctrl_fd);
     let mut cwd = sys.getcwd().unwrap_or_else(|_| b"/".to_vec());
+    let mut anon_root: Option<Vec<u8>> = None;
     let mut user: Option<Vec<u8>> = None;
     let mut logged_in = false;
     let mut is_binary = false;
@@ -5317,9 +5612,56 @@ fn ftpd_serve_session(
                     let _ = ftpd_write_reply(sys, ctrl_fd, b"503 Login with USER first.");
                     continue;
                 };
-                if anon_only && !u.eq_ignore_ascii_case(b"anonymous") && !u.eq_ignore_ascii_case(b"ftp") {
+                if logged_in {
+                    let _ = ftpd_write_reply(sys, ctrl_fd, b"230 Already logged in.");
+                    continue;
+                }
+                let is_anon = u.eq_ignore_ascii_case(b"anonymous") || u.eq_ignore_ascii_case(b"ftp");
+                if (anon_only && !is_anon) || ftpd_is_disallowed_user(sys, u) {
                     let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                    continue;
+                }
+                if is_anon {
+                    let Some((uid, gid, home, _)) = daemon_lookup_passwd_user(sys, b"ftp")
+                        .or_else(|| daemon_lookup_passwd_user(sys, b"anonymous"))
+                    else {
+                        let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                        continue;
+                    };
+                    if sys.geteuid() == 0 {
+                        if sys.chroot_dir(&home).is_err() || sys.chdir(b"/").is_err() {
+                            let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                            continue;
+                        }
+                        if drop_privileges_fail_closed(sys, b"ftp", uid, gid).is_err() {
+                            let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                            continue;
+                        }
+                        anon_root = None;
+                        cwd = b"/".to_vec();
+                    } else if drop_privileges_fail_closed(sys, b"ftp", uid, gid).is_ok() {
+                        anon_root = Some(home);
+                        cwd = b"/".to_vec();
+                    } else {
+                        let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                        continue;
+                    }
+                    logged_in = true;
+                    let _ = ftpd_write_reply(sys, ctrl_fd, b"230 Guest login ok, access restrictions apply.");
                 } else {
+                    let Ok((uid, gid, home, _shell)) =
+                        crate::shadow::verify_user_password(sys, None, u, arg_raw)
+                    else {
+                        let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                        continue;
+                    };
+                    if drop_privileges_fail_closed(sys, u, uid, gid).is_err() {
+                        let _ = ftpd_write_reply(sys, ctrl_fd, b"530 Login incorrect.");
+                        continue;
+                    }
+                    anon_root = None;
+                    cwd = if home.is_empty() { b"/".to_vec() } else { home };
+                    let _ = sys.chdir(&cwd);
                     logged_in = true;
                     let _ = ftpd_write_reply(sys, ctrl_fd, b"230 User logged in, proceed.");
                 }
@@ -5361,11 +5703,12 @@ fn ftpd_serve_session(
                         let _ = ftpd_write_reply(sys, ctrl_fd, msg.as_bytes());
                     }
                     b"CWD" | b"XCWD" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let next_cwd = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         if sys.read_dir(&target).is_ok()
                             || sys.stat(&target, true).map(|s| (s.mode & 0o170000) == 0o040000).unwrap_or(false)
                         {
-                            cwd = target;
+                            cwd = next_cwd;
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"250 Directory successfully changed.");
                         } else {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"550 Failed to change directory.");
@@ -5448,7 +5791,7 @@ fn ftpd_serve_session(
                         let _ = ftpd_write_reply(sys, ctrl_fd, b"501 Invalid EPRT argument.");
                     }
                     b"SIZE" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         match sys.stat(&target, true) {
                             Ok(st) => {
                                 let msg = format!("213 {}", st.size);
@@ -5460,7 +5803,7 @@ fn ftpd_serve_session(
                         }
                     }
                     b"DELE" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         if sys.unlink(&target).is_ok() {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"250 File deleted.");
                         } else {
@@ -5468,7 +5811,7 @@ fn ftpd_serve_session(
                         }
                     }
                     b"MKD" | b"XMKD" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         if sys.mkdir(&target, 0o755).is_ok() {
                             let msg = format!("257 \"{}\" created.", String::from_utf8_lossy(&target));
                             let _ = ftpd_write_reply(sys, ctrl_fd, msg.as_bytes());
@@ -5477,7 +5820,7 @@ fn ftpd_serve_session(
                         }
                     }
                     b"RMD" | b"XRMD" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         if sys.rmdir(&target).is_ok() {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"250 Remove directory ok.");
                         } else {
@@ -5485,7 +5828,7 @@ fn ftpd_serve_session(
                         }
                     }
                     b"RNFR" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         if sys.stat(&target, false).is_ok() {
                             rename_from = Some(target);
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"350 Ready for RNTO.");
@@ -5495,7 +5838,7 @@ fn ftpd_serve_session(
                     }
                     b"RNTO" => {
                         if let Some(from) = rename_from.take() {
-                            let to = normalize_lexical_path(&cwd, arg_raw);
+                            let to = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                             if sys.rename_noreplace(&from, &to, false).is_ok() {
                                 let _ = ftpd_write_reply(sys, ctrl_fd, b"250 Rename successful.");
                             } else {
@@ -5507,9 +5850,9 @@ fn ftpd_serve_session(
                     }
                     b"LIST" | b"NLST" => {
                         let target = if arg_raw.is_empty() || arg_raw.starts_with(b"-") {
-                            cwd.clone()
+                            ftpd_resolve_path(anon_root.as_deref(), &cwd, b"")
                         } else {
-                            normalize_lexical_path(&cwd, arg_raw)
+                            ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw)
                         };
                         let Ok(entries) = sys.read_dir(&target) else {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"550 Failed to list directory.");
@@ -5547,7 +5890,7 @@ fn ftpd_serve_session(
                         let _ = ftpd_write_reply(sys, ctrl_fd, b"226 Directory send OK.");
                     }
                     b"RETR" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         let Ok(raw) = sys.read_file(&target) else {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"550 Failed to open file.");
                             continue;
@@ -5561,7 +5904,7 @@ fn ftpd_serve_session(
                         let _ = ftpd_write_reply(sys, ctrl_fd, b"226 Transfer complete.");
                     }
                     b"STOR" | b"APPE" => {
-                        let target = normalize_lexical_path(&cwd, arg_raw);
+                        let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
                         let Some(dfd) = ftpd_open_data(sys, ctrl_fd, &mut pasv_listener, &mut active_peer) else {
                             continue;
                         };
@@ -5721,10 +6064,28 @@ fn applet_ftpd(
     };
 
     loop {
+        while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
         match sys.net_accept(lfd, 5000) {
             Ok((cfd, _, _)) => {
-                ftpd_serve_session(sys, cfd, anon_only, no_version, timeout_sec);
-                let _ = sys.close_fd(cfd);
+                match sys.fork_process() {
+                    Ok(0) => {
+                        let _ = sys.close_fd(lfd);
+                        ftpd_serve_session(sys, cfd, anon_only, no_version, timeout_sec);
+                        let _ = sys.close_fd(cfd);
+                        let _ = sys.exit_process(0);
+                        return 0;
+                    }
+                    Ok(_) => {
+                        let _ = sys.close_fd(cfd);
+                    }
+                    Err(38) => {
+                        ftpd_serve_session(sys, cfd, anon_only, no_version, timeout_sec);
+                        let _ = sys.close_fd(cfd);
+                    }
+                    Err(_) => {
+                        let _ = sys.close_fd(cfd);
+                    }
+                }
             }
             Err(e) if is_timeout_err(e) || e == 4 => continue,
             Err(_) => break,
@@ -6254,7 +6615,9 @@ fn telnetd_serve_conn(
 
     let _ = sock_write_all(sys, fd, b"login: ");
     let mut line_buf = Vec::new();
-    let mut logged_user: Option<Vec<u8>> = None;
+    let mut pending_user: Option<Vec<u8>> = None;
+    let mut auth_ctx: Option<(Vec<u8>, u32, u32, Vec<u8>, Vec<u8>)> = None;
+    let mut failed_attempts = 0u32;
     let mut buf = [0u8; 1024];
 
     loop {
@@ -6273,12 +6636,41 @@ fn telnetd_serve_conn(
                     }
                     if b == b'\r' || b == b'\n' {
                         let line = core::mem::take(&mut line_buf);
-                        if logged_user.is_none() {
-                            if !line.is_empty() {
-                                logged_user = Some(line);
-                                let _ = sock_write_all(sys, fd, b"\r\n$ ");
+                        if auth_ctx.is_none() {
+                            if pending_user.is_none() {
+                                let uname = line.trim_ascii();
+                                if !uname.is_empty() {
+                                    pending_user = Some(uname.to_vec());
+                                    let _ = sock_write_all(
+                                        sys,
+                                        fd,
+                                        &[TELNET_IAC, TELNET_WILL, TELOPT_ECHO],
+                                    );
+                                    let _ = sock_write_all(sys, fd, b"\r\nPassword: ");
+                                } else {
+                                    let _ = sock_write_all(sys, fd, b"\r\nlogin: ");
+                                }
                             } else {
-                                let _ = sock_write_all(sys, fd, b"\r\nlogin: ");
+                                let uname = pending_user.take().unwrap_or_default();
+                                let _ = sock_write_all(
+                                    sys,
+                                    fd,
+                                    &[TELNET_IAC, TELNET_WONT, TELOPT_ECHO],
+                                );
+                                match crate::shadow::verify_user_password(sys, None, &uname, &line) {
+                                    Ok((uid, gid, home, shell)) => {
+                                        auth_ctx = Some((uname, uid, gid, home, shell));
+                                        let _ = sock_write_all(sys, fd, b"\r\n$ ");
+                                    }
+                                    Err(()) => {
+                                        failed_attempts += 1;
+                                        let _ = sock_write_all(sys, fd, b"\r\nLogin incorrect.\r\n");
+                                        if failed_attempts >= 3 {
+                                            return;
+                                        }
+                                        let _ = sock_write_all(sys, fd, b"login: ");
+                                    }
+                                }
                             }
                         } else {
                             let cmd = line.trim_ascii();
@@ -6287,15 +6679,22 @@ fn telnetd_serve_conn(
                                 return;
                             }
                             if !cmd.is_empty() {
-                                let argv = [b"/bin/sh".as_slice(), b"-c".as_slice(), cmd];
-                                if let Ok((_, out, err)) =
-                                    sys.fork_exec_stdio(b"/bin/sh", &argv, None, None, true, true, None)
-                                {
-                                    let _ = sock_write_all(sys, fd, b"\r\n");
-                                    let _ = sock_write_all(sys, fd, &encode_nvt_data(&unix_to_netascii(&out)));
-                                    let _ = sock_write_all(sys, fd, &encode_nvt_data(&unix_to_netascii(&err)));
-                                } else {
-                                    let _ = sock_write_all(sys, fd, b"\r\n");
+                                if let Some((ref uname, uid, gid, ref home, ref shell)) = auth_ctx {
+                                    let sh = if shell.is_empty() {
+                                        b"/bin/sh".as_slice()
+                                    } else {
+                                        shell.as_slice()
+                                    };
+                                    let argv = [sh, b"-c".as_slice(), cmd];
+                                    if let Ok((_, out, err)) = fork_exec_as_user_stdio(
+                                        sys, uname, uid, gid, home, sh, sh, &argv, None,
+                                    ) {
+                                        let _ = sock_write_all(sys, fd, b"\r\n");
+                                        let _ = sock_write_all(sys, fd, &encode_nvt_data(&unix_to_netascii(&out)));
+                                        let _ = sock_write_all(sys, fd, &encode_nvt_data(&unix_to_netascii(&err)));
+                                    } else {
+                                        let _ = sock_write_all(sys, fd, b"\r\n");
+                                    }
                                 }
                             } else {
                                 let _ = sock_write_all(sys, fd, b"\r\n");
@@ -6957,6 +7356,7 @@ struct InetdService {
     is_tcp: bool,
     wait: bool,
     max_rate: u64,
+    user_spec: Vec<u8>,
     server_prog: Vec<u8>,
     server_args: Vec<Vec<u8>>,
     fd: i32,
@@ -7000,7 +7400,7 @@ fn parse_inetd_conf(sys: &mut dyn Sys, data: &[u8], default_rate: u64) -> Vec<In
         let sock_type = toks[1];
         let proto = toks[2];
         let wait_tok = toks[3];
-        let _user = toks[4];
+        let user_spec = toks[4];
         let server_prog = toks[5];
         let server_args: Vec<Vec<u8>> = toks[6..].iter().map(|s| s.to_vec()).collect();
 
@@ -7027,6 +7427,7 @@ fn parse_inetd_conf(sys: &mut dyn Sys, data: &[u8], default_rate: u64) -> Vec<In
             is_tcp,
             wait: wait_str == b"wait",
             max_rate,
+            user_spec: user_spec.to_vec(),
             server_prog: server_prog.to_vec(),
             server_args,
             fd: -1,
@@ -7296,6 +7697,10 @@ fn applet_inetd(
                             inetd_handle_internal(sys, &svc.service, cfd, true);
                             let _ = sys.close_fd(cfd);
                         } else {
+                            let Some((uname, uid, gid)) = inetd_parse_user_group(sys, &svc.user_spec) else {
+                                let _ = sys.close_fd(cfd);
+                                continue;
+                            };
                             let mut argv_refs: Vec<&[u8]> = Vec::new();
                             for a in &svc.server_args {
                                 argv_refs.push(a.as_slice());
@@ -7303,54 +7708,74 @@ fn applet_inetd(
                             if argv_refs.is_empty() {
                                 argv_refs.push(svc.server_prog.as_slice());
                             }
-                            let spawned_with_sock = sys.dup2_fd(cfd, 0).is_ok()
-                                && sys.dup2_fd(cfd, 1).is_ok()
-                                && sys.dup2_fd(cfd, 2).is_ok()
-                                && sys
-                                    .setsid_exec(true, false, false, &svc.server_prog, &argv_refs)
-                                    .is_ok();
-                            if spawned_with_sock {
-                                let _ = sys.close_fd(cfd);
-                                if let Ok(dn) = sys
-                                    .open_file_rdwr(b"/dev/null")
-                                    .or_else(|_| sys.open_file_read(b"/dev/null"))
-                                {
-                                    let _ = sys.dup2_fd(dn, 0);
-                                    let _ = sys.dup2_fd(dn, 1);
-                                    let _ = sys.dup2_fd(dn, 2);
-                                    let _ = sys.close_fd(dn);
+                            while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
+                            match sys.fork_process() {
+                                Ok(0) => {
+                                    let _ = sys.close_fd(svc.fd);
+                                    if sys.dup2_fd(cfd, 0).is_err()
+                                        || sys.dup2_fd(cfd, 1).is_err()
+                                        || sys.dup2_fd(cfd, 2).is_err()
+                                    {
+                                        let _ = sys.exit_process(126);
+                                    }
+                                    if cfd > 2 {
+                                        let _ = sys.close_fd(cfd);
+                                    }
+                                    if drop_privileges_fail_closed(sys, &uname, uid, gid).is_err() {
+                                        let _ = sys.exit_process(126);
+                                    }
+                                    let rc = sys.execvp(&svc.server_prog, &argv_refs);
+                                    let _ = sys.exit_process(if rc == 0 { 127 } else { rc });
+                                    return 127;
                                 }
-                            } else {
-                                let mut in_data = Vec::new();
-                                let mut tmp = [0u8; 4096];
-                                if let Ok(n) = sock_read_with_timeout(sys, cfd, &mut tmp, 100) {
-                                    in_data.extend_from_slice(&tmp[..n]);
+                                Ok(pid) => {
+                                    let _ = sys.close_fd(cfd);
+                                    if svc.wait {
+                                        let _ = sys.wait_pid_status(pid, false);
+                                    }
                                 }
-                                if let Ok((_, out, err)) = sys.fork_exec_stdio(
-                                    &svc.server_prog,
-                                    &argv_refs,
-                                    None,
-                                    Some(&in_data),
-                                    true,
-                                    true,
-                                    None,
-                                ) {
-                                    let _ = sock_write_all(sys, cfd, &out);
-                                    let _ = sock_write_all(sys, cfd, &err);
+                                Err(_) => {
+                                    let _ = sys.close_fd(cfd);
                                 }
-                                let _ = sys.close_fd(cfd);
                             }
                         }
                     } else if svc.server_prog == b"internal" {
                         inetd_handle_internal(sys, &svc.service, svc.fd, false);
                     } else {
-                        let _ = svc.wait;
+                        let Some((uname, uid, gid)) = inetd_parse_user_group(sys, &svc.user_spec) else {
+                            continue;
+                        };
                         let mut argv_refs: Vec<&[u8]> =
                             svc.server_args.iter().map(|a| a.as_slice()).collect();
                         if argv_refs.is_empty() {
                             argv_refs.push(svc.server_prog.as_slice());
                         }
-                        let _ = sys.fork_exec_stdio(&svc.server_prog, &argv_refs, None, None, false, false, None);
+                        while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
+                        match sys.fork_process() {
+                            Ok(0) => {
+                                if sys.dup2_fd(svc.fd, 0).is_err()
+                                    || sys.dup2_fd(svc.fd, 1).is_err()
+                                    || sys.dup2_fd(svc.fd, 2).is_err()
+                                {
+                                    let _ = sys.exit_process(126);
+                                }
+                                if svc.fd > 2 {
+                                    let _ = sys.close_fd(svc.fd);
+                                }
+                                if drop_privileges_fail_closed(sys, &uname, uid, gid).is_err() {
+                                    let _ = sys.exit_process(126);
+                                }
+                                let rc = sys.execvp(&svc.server_prog, &argv_refs);
+                                let _ = sys.exit_process(if rc == 0 { 127 } else { rc });
+                                return 127;
+                            }
+                            Ok(pid) => {
+                                if svc.wait {
+                                    let _ = sys.wait_pid_status(pid, false);
+                                }
+                            }
+                            Err(_) => {}
+                        }
                     }
                 }
             }
@@ -7639,6 +8064,15 @@ fn rexecd_serve_conn(sys: &mut dyn Sys, fd: i32, peer_ip: Option<&[u8]>) {
         return;
     }
 
+    let Ok((uid, gid, home, shell)) = crate::shadow::verify_user_password(sys, None, &user, &pass)
+    else {
+        let _ = sock_write_all(sys, fd, b"\x01Login incorrect.\n");
+        if let Some(efd) = err_fd {
+            let _ = sys.close_fd(efd);
+        }
+        return;
+    };
+
     if sock_write_all(sys, fd, &[0u8]).is_err() {
         if let Some(efd) = err_fd {
             let _ = sys.close_fd(efd);
@@ -7655,8 +8089,9 @@ fn rexecd_serve_conn(sys: &mut dyn Sys, fd: i32, peer_ip: Option<&[u8]>) {
         stdin_data.extend_from_slice(&buf[..n]);
     }
 
-    let argv = [b"/bin/sh".as_slice(), b"-c".as_slice(), cmd.as_slice()];
-    match sys.fork_exec_stdio(b"/bin/sh", &argv, None, Some(&stdin_data), true, true, None) {
+    let sh = if shell.is_empty() { b"/bin/sh".as_slice() } else { shell.as_slice() };
+    let argv = [sh, b"-c".as_slice(), cmd.as_slice()];
+    match fork_exec_as_user_stdio(sys, &user, uid, gid, &home, sh, sh, &argv, Some(&stdin_data)) {
         Ok((_, out, err)) => {
             if !out.is_empty() {
                 let _ = sock_write_all(sys, fd, &out);
@@ -7869,7 +8304,140 @@ fn applet_rsh(
     }
 }
 
-fn rshd_serve_conn(sys: &mut dyn Sys, fd: i32, peer_ip: Option<&[u8]>, no_rhosts: bool) {
+fn rhosts_match_file(
+    raw: &[u8],
+    peer_candidates: &[Vec<u8>],
+    locuser: &[u8],
+    remuser: &[u8],
+) -> bool {
+    for raw_line in raw.split(|&b| b == b'\n') {
+        let line = raw_line
+            .strip_suffix(b"\r")
+            .unwrap_or(raw_line)
+            .split(|&b| b == b'#')
+            .next()
+            .unwrap_or(b"")
+            .trim_ascii();
+        if line.is_empty() {
+            continue;
+        }
+        let toks = split_ascii_ws(line);
+        if toks.is_empty() {
+            continue;
+        }
+        let host_tok = toks[0];
+        let user_tok = toks.get(1).copied();
+        if host_tok.starts_with(b"-") {
+            let deny_host = &host_tok[1..];
+            if peer_candidates.iter().any(|c| c.as_slice() == deny_host) {
+                if user_tok.is_none() || user_tok == Some(locuser) {
+                    return false;
+                }
+            }
+            continue;
+        }
+        if host_tok == b"+" {
+            continue;
+        }
+        if !peer_candidates.iter().any(|c| c.as_slice() == host_tok) {
+            continue;
+        }
+        match user_tok {
+            Some(u) if u.starts_with(b"-") => {
+                if &u[1..] == locuser {
+                    return false;
+                }
+            }
+            Some(u) if u == locuser => return true,
+            Some(_) => {}
+            None => {
+                if locuser == remuser {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn verify_rhosts_auth(
+    sys: &dyn Sys,
+    peer_ip: Option<&[u8]>,
+    peer_port: Option<u16>,
+    locuser: &[u8],
+    remuser: &[u8],
+    no_rhosts: bool,
+) -> Result<(u32, u32, Vec<u8>, Vec<u8>), ()> {
+    if locuser.is_empty() || remuser.is_empty() {
+        return Err(());
+    }
+    if sys.geteuid() == 0 {
+        match peer_port {
+            Some(p) if p > 0 && p < 1024 => {}
+            _ => return Err(()),
+        }
+    }
+    let (uid, gid, home, shell) = daemon_lookup_passwd_user(sys, remuser).ok_or(())?;
+    let mut peer_candidates: Vec<Vec<u8>> = Vec::new();
+    if let Some(ip) = peer_ip {
+        if ip.len() == 4 {
+            let v4 = [ip[0], ip[1], ip[2], ip[3]];
+            peer_candidates.push(format_ipv4(v4));
+            if let Ok(hosts_raw) = sys.read_file(b"/etc/hosts") {
+                for line in hosts_raw.split(|&b| b == b'\n') {
+                    let clean = line.split(|&b| b == b'#').next().unwrap_or(b"").trim_ascii();
+                    let toks = split_ascii_ws(clean);
+                    if toks.len() >= 2 && parse_ipv4(toks[0]) == Some(v4) {
+                        for &name in &toks[1..] {
+                            peer_candidates.push(name.to_vec());
+                        }
+                    }
+                }
+            }
+        } else if ip.len() == 16 {
+            let mut v6 = [0u8; 16];
+            v6.copy_from_slice(ip);
+            peer_candidates.push(format_ipv6(v6));
+        }
+    }
+    if peer_candidates.is_empty() {
+        return Err(());
+    }
+
+    if uid != 0 {
+        if let Ok(heq) = sys.read_file(b"/etc/hosts.equiv") {
+            if rhosts_match_file(&heq, &peer_candidates, locuser, remuser) {
+                return Ok((uid, gid, home, shell));
+            }
+        }
+    }
+
+    if !no_rhosts && !home.is_empty() {
+        let rhosts = path_join(&home, b".rhosts");
+        if let Ok(st) = sys.stat(&rhosts, false) {
+            let is_reg = (st.mode & 0o170000) == 0o100000;
+            let owner_ok = st.uid == uid || st.uid == 0;
+            let mode_ok = (st.mode & 0o022) == 0;
+            if is_reg && owner_ok && mode_ok {
+                if let Ok(rh_data) = sys.read_file(&rhosts) {
+                    if rhosts_match_file(&rh_data, &peer_candidates, locuser, remuser) {
+                        return Ok((uid, gid, home, shell));
+                    }
+                }
+            }
+        }
+    }
+
+    Err(())
+}
+
+fn rshd_serve_conn(
+    sys: &mut dyn Sys,
+    fd: i32,
+    peer_ip: Option<&[u8]>,
+    peer_port: Option<u16>,
+    no_rhosts: bool,
+) {
     let Ok(port_bytes) = sock_read_exact_nul(sys, fd, 16, 5000) else {
         return;
     };
@@ -7909,7 +8477,15 @@ fn rshd_serve_conn(sys: &mut dyn Sys, fd: i32, peer_ip: Option<&[u8]>, no_rhosts
         }
         return;
     }
-    let _ = no_rhosts;
+    let Ok((uid, gid, home, shell)) =
+        verify_rhosts_auth(sys, peer_ip, peer_port, &locuser, &remuser, no_rhosts)
+    else {
+        let _ = sock_write_all(sys, fd, b"\x01Permission denied.\n");
+        if let Some(efd) = err_fd {
+            let _ = sys.close_fd(efd);
+        }
+        return;
+    };
     if sock_write_all(sys, fd, &[0u8]).is_err() {
         if let Some(efd) = err_fd {
             let _ = sys.close_fd(efd);
@@ -7926,8 +8502,9 @@ fn rshd_serve_conn(sys: &mut dyn Sys, fd: i32, peer_ip: Option<&[u8]>, no_rhosts
         stdin_data.extend_from_slice(&buf[..n]);
     }
 
-    let argv = [b"/bin/sh".as_slice(), b"-c".as_slice(), cmd.as_slice()];
-    match sys.fork_exec_stdio(b"/bin/sh", &argv, None, Some(&stdin_data), true, true, None) {
+    let sh = if shell.is_empty() { b"/bin/sh".as_slice() } else { shell.as_slice() };
+    let argv = [sh, b"-c".as_slice(), cmd.as_slice()];
+    match fork_exec_as_user_stdio(sys, &remuser, uid, gid, &home, sh, sh, &argv, Some(&stdin_data)) {
         Ok((_, out, err)) => {
             if !out.is_empty() {
                 let _ = sock_write_all(sys, fd, &out);
@@ -7971,8 +8548,8 @@ fn applet_rshd(
         };
         loop {
             match sys.net_accept(lfd, 5000) {
-                Ok((cfd, peer, _)) => {
-                    rshd_serve_conn(sys, cfd, Some(&peer), no_rhosts);
+                Ok((cfd, peer, pport)) => {
+                    rshd_serve_conn(sys, cfd, Some(&peer), Some(pport), no_rhosts);
                     let _ = sys.close_fd(cfd);
                 }
                 Err(e) if is_timeout_err(e) || e == 4 => continue,
@@ -7982,7 +8559,7 @@ fn applet_rshd(
         let _ = sys.close_fd(lfd);
         return 0;
     }
-    rshd_serve_conn(sys, 0, None, no_rhosts);
+    rshd_serve_conn(sys, 0, None, None, no_rhosts);
     0
 }
 
@@ -8113,7 +8690,13 @@ fn applet_rlogin(
     rlogin_connect(sys, prog, host, 513, &locuser, &eff_rem, family_pref, esc)
 }
 
-fn rlogind_serve_conn(sys: &mut dyn Sys, fd: i32) {
+fn rlogind_serve_conn(
+    sys: &mut dyn Sys,
+    fd: i32,
+    peer_ip: Option<&[u8]>,
+    peer_port: Option<u16>,
+    no_rhosts: bool,
+) {
     let Ok(_) = sock_read_exact_nul(sys, fd, 64, 5000) else {
         return;
     };
@@ -8126,10 +8709,16 @@ fn rlogind_serve_conn(sys: &mut dyn Sys, fd: i32) {
     let Ok(_term) = sock_read_exact_nul(sys, fd, 256, 5000) else {
         return;
     };
-    let _ = (locuser, remuser);
+    let Ok((uid, gid, home, shell)) =
+        verify_rhosts_auth(sys, peer_ip, peer_port, &locuser, &remuser, no_rhosts)
+    else {
+        let _ = sock_write_all(sys, fd, b"\x01Permission denied.\n");
+        return;
+    };
     if sock_write_all(sys, fd, &[0u8]).is_err() {
         return;
     }
+    let sh = if shell.is_empty() { b"/bin/sh".as_slice() } else { shell.as_slice() };
     let mut reader = LineSockReader::new(fd);
     let _ = sock_write_all(sys, fd, b"$ ");
     while let Ok(Some(line)) = reader.read_line(sys, 10000) {
@@ -8138,8 +8727,10 @@ fn rlogind_serve_conn(sys: &mut dyn Sys, fd: i32) {
             break;
         }
         if !cmd.is_empty() {
-            let argv = [b"/bin/sh".as_slice(), b"-c".as_slice(), cmd];
-            if let Ok((_, out, err)) = sys.fork_exec_stdio(b"/bin/sh", &argv, None, None, true, true, None) {
+            let argv = [sh, b"-c".as_slice(), cmd];
+            if let Ok((_, out, err)) =
+                fork_exec_as_user_stdio(sys, &remuser, uid, gid, &home, sh, sh, &argv, None)
+            {
                 let _ = sock_write_all(sys, fd, &out);
                 let _ = sock_write_all(sys, fd, &err);
             }
@@ -8156,6 +8747,7 @@ fn applet_rlogind(
 ) -> i32 {
     let mut daemon = false;
     let mut port = 513u16;
+    let no_rhosts = opts.iter().any(|(k, _)| matches!(k.as_slice(), b"l" | b"no-rhosts"));
     for (k, v) in opts {
         match k.as_slice() {
             b"d" | b"daemon" => daemon = true,
@@ -8171,7 +8763,7 @@ fn applet_rlogind(
         }
     }
     if !daemon {
-        rlogind_serve_conn(sys, 0);
+        rlogind_serve_conn(sys, 0, None, None, no_rhosts);
         return 0;
     }
     let (lfd, _) = match tcp_listen_v4(sys, [0, 0, 0, 0], port, 16) {
@@ -8180,8 +8772,8 @@ fn applet_rlogind(
     };
     loop {
         match sys.net_accept(lfd, 5000) {
-            Ok((cfd, _, _)) => {
-                rlogind_serve_conn(sys, cfd);
+            Ok((cfd, peer, pport)) => {
+                rlogind_serve_conn(sys, cfd, Some(&peer), Some(pport), no_rhosts);
                 let _ = sys.close_fd(cfd);
             }
             Err(e) if is_timeout_err(e) || e == 4 => continue,
@@ -8872,28 +9464,19 @@ fn uucpd_serve_conn(sys: &mut dyn Sys, fd: i32, uucico: &[u8]) {
     if sock_write_all(sys, fd, b"Password: ").is_err() {
         return;
     }
-    let Ok(Some(_pass)) = reader.read_line(sys, 10000) else {
+    let Ok(Some(pass)) = reader.read_line(sys, 10000) else {
         return;
     };
     let u = user.trim_ascii();
-    if u.is_empty() {
+    let p = pass.strip_suffix(b"\r").unwrap_or(&pass);
+    let Ok((uid, gid, home, shell)) = crate::shadow::verify_user_password(sys, None, u, p) else {
         let _ = sock_write_all(sys, fd, b"Login incorrect.\r\n");
         return;
-    }
-    if let Ok(pw_data) = sys.read_file(b"/etc/passwd") {
-        let has_user = pw_data.split(|&b| b == b'\n').any(|l| {
-            l.split(|&b| b == b':')
-                .next()
-                .map(|name| name == u)
-                .unwrap_or(false)
-        });
-        if !has_user {
-            let _ = sock_write_all(sys, fd, b"Login incorrect.\r\n");
-            return;
-        }
-    }
+    };
     let argv = [uucico, b"-l".as_slice()];
-    if let Ok((_, out, err)) = sys.fork_exec_stdio(uucico, &argv, None, None, true, true, None) {
+    if let Ok((_, out, err)) =
+        fork_exec_as_user_stdio(sys, u, uid, gid, &home, &shell, uucico, &argv, None)
+    {
         let _ = sock_write_all(sys, fd, &out);
         let _ = sock_write_all(sys, fd, &err);
     }
@@ -10451,12 +11034,20 @@ mod tests {
             let mut h = shared.hub.lock().unwrap();
             h.dirs.push(b"/srv/ftp".to_vec());
             h.files.insert(b"/srv/ftp/readme.txt".to_vec(), b"HELLO_FTP\n".to_vec());
+            h.files.insert(
+                b"/etc/passwd".to_vec(),
+                b"ftp:x:14:50:FTP:/srv/ftp:/bin/false\n".to_vec(),
+            );
         }
 
         let srv_shared = Arc::clone(&shared);
         let port_srv = port_str.clone();
         let srv_handle = thread::spawn(move || {
             let mut srv_sys = LoopbackSys::new(srv_shared);
+            srv_sys.mock.uid = 14;
+            srv_sys.mock.euid = 14;
+            srv_sys.mock.gid = 50;
+            srv_sys.mock.egid = 50;
             srv_sys.mock.cwd = b"/srv/ftp".to_vec();
             run_ftpd(b"ftpd", &[b"-D", b"-p", port_srv.as_bytes()], &mut srv_sys)
         });
@@ -10488,8 +11079,17 @@ mod tests {
 
         let srv_shared = Arc::clone(&shared);
         let port_srv = port_str.clone();
+        let alice_hash = rustbox_core::crypt_sha::crypt_sha512(b"secret", b"testsalt1", Some(1000)).unwrap();
+        let mut shadow_line = b"alice:".to_vec();
+        shadow_line.extend_from_slice(&alice_hash);
+        shadow_line.extend_from_slice(b":19000:0:99999:7:::\n");
         let srv_handle = thread::spawn(move || {
             let mut srv_sys = LoopbackSys::new(srv_shared);
+            srv_sys.mock.files.insert(
+                b"/etc/passwd".to_vec(),
+                b"alice:x:1000:1000:Alice:/home/alice:/bin/sh\n".to_vec(),
+            );
+            srv_sys.mock.files.insert(b"/etc/shadow".to_vec(), shadow_line);
             srv_sys.exec_handler = Some(|_file, argv, stdin_data| {
                 let mut out = b"CMD=".to_vec();
                 if let Some(c) = argv.get(2) {
@@ -10698,8 +11298,17 @@ mod tests {
 
         let srv_shared = Arc::clone(&shared);
         let port_srv = port_str.clone();
+        let alice_hash = rustbox_core::crypt_sha::crypt_sha512(b"secret", b"testsalt2", Some(1000)).unwrap();
+        let mut shadow_line = b"alice:".to_vec();
+        shadow_line.extend_from_slice(&alice_hash);
+        shadow_line.extend_from_slice(b":19000:0:99999:7:::\n");
         let srv_handle = thread::spawn(move || {
             let mut srv_sys = LoopbackSys::new(srv_shared);
+            srv_sys.mock.files.insert(
+                b"/etc/passwd".to_vec(),
+                b"alice:x:1000:1000:Alice:/home/alice:/bin/sh\n".to_vec(),
+            );
+            srv_sys.mock.files.insert(b"/etc/shadow".to_vec(), shadow_line);
             srv_sys.exec_handler = Some(|_file, argv, _| {
                 let cmd = argv.get(2).copied().unwrap_or(b"");
                 let mut out = b"OUT:".to_vec();
@@ -10713,7 +11322,7 @@ mod tests {
         thread::sleep(Duration::from_millis(30));
 
         let mut cli_sys = LoopbackSys::new(Arc::clone(&shared));
-        cli_sys.mock.stdin = b"alice\nid\nexit\n".to_vec();
+        cli_sys.mock.stdin = b"alice\nsecret\nid\nexit\n".to_vec();
         let rc = run_telnet(b"telnet", &[b"127.0.0.1", port_str.as_bytes()], &mut cli_sys);
         shared.trigger_shutdown();
         let _ = srv_handle.join();

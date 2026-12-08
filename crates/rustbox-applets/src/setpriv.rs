@@ -514,10 +514,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     format!("could not parse landlock fs access: {}", core::str::from_utf8(list).unwrap_or("")).as_bytes(),
                 ));
             }
-            let Some(&(bit, _)) = LANDLOCK_FS_TABLE
+            let matches: Vec<u64> = LANDLOCK_FS_TABLE
                 .iter()
-                .find(|&&(_, name)| name.as_bytes().starts_with(tok))
-            else {
+                .filter(|&&(_, name)| name.as_bytes().starts_with(tok))
+                .map(|&(bit, _)| bit)
+                .collect();
+            let exact = LANDLOCK_FS_TABLE
+                .iter()
+                .find(|&&(_, name)| name.as_bytes() == tok)
+                .map(|&(bit, _)| bit);
+            let bit = if let Some(b) = exact {
+                b
+            } else if matches.len() == 1 {
+                matches[0]
+            } else {
                 return Err(format_ul_warnx(
                     program_name,
                     format!("could not parse landlock fs access: {}", core::str::from_utf8(list).unwrap_or("")).as_bytes(),
@@ -841,6 +851,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    if !landlock_rules.is_empty() && landlock_fs == 0 {
+        for (pfd, _) in landlock_rules {
+            let _ = sys.close_fd(pfd);
+        }
+        emit_stderr(
+            sys,
+            &format_ul_warnx(program_name, b"--landlock-rule requires --landlock-access"),
+        );
+        return SETPRIV_EXIT_PRIVERR;
+    }
+
     if clear_groups {
         if let Err(e) = sys.setgroups(&[]) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
@@ -863,6 +884,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return SETPRIV_EXIT_PRIVERR;
         };
         if let Err(e) = sys.setgroups(&gs) {
+            emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    } else if !keep_groups && (ruid.is_some() || euid.is_some() || rgid.is_some() || egid.is_some()) && sys.geteuid() == 0 {
+        if let Err(e) = sys.setgroups(&[]) {
             emit_stderr(sys, &format_ul_warn(program_name, b"setgroups failed", e));
             return SETPRIV_EXIT_PRIVERR;
         }
@@ -930,6 +956,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    // Apply Landlock BEFORE seccomp so seccomp cannot block landlock syscalls.
+    if landlock_fs != 0 {
+        let lres = sys.landlock_apply(landlock_fs, &landlock_rules);
+        for (pfd, _) in landlock_rules {
+            let _ = sys.close_fd(pfd);
+        }
+        if let Err((m, e)) = lres {
+            emit_stderr(sys, &format_ul_warn(program_name, m, e));
+            return SETPRIV_EXIT_PRIVERR;
+        }
+    }
+
     if let Some(ref sf) = seccomp_filter {
         let bytes = match sys.read_file(sf) {
             Ok(d) => d,
@@ -939,18 +977,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return SETPRIV_EXIT_PRIVERR;
             }
         };
-        if let Err((m, e)) = sys.seccomp_apply_filter(&bytes) {
-            emit_stderr(sys, &format_ul_warn(program_name, m, e));
+        if bytes.is_empty() || bytes.len() % 8 != 0 || bytes.len() / 8 > 4096 {
+            emit_stderr(sys, &format_ul_warnx(program_name, b"invalid seccomp filter size"));
             return SETPRIV_EXIT_PRIVERR;
         }
-    }
-
-    if landlock_fs != 0 {
-        let lres = sys.landlock_apply(landlock_fs, &landlock_rules);
-        for (pfd, _) in landlock_rules {
-            let _ = sys.close_fd(pfd);
-        }
-        if let Err((m, e)) = lres {
+        if let Err((m, e)) = sys.seccomp_apply_filter(&bytes) {
             emit_stderr(sys, &format_ul_warn(program_name, m, e));
             return SETPRIV_EXIT_PRIVERR;
         }

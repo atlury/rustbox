@@ -205,13 +205,66 @@ fn release_pwd_lock(sys: &mut dyn Sys, guard: PwdLockGuard) {
     }
 }
 
-fn write_file_with_backup(sys: &mut dyn Sys, path: &[u8], new_bytes: &[u8], mode: u32) -> bool {
+fn read_file_nofollow(sys: &mut dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
+    if let Ok(st) = sys.stat(path, false) {
+        if (st.mode & 0o170000) == 0o120000 {
+            return Err(40); // ELOOP
+        }
+    }
+    match sys.open_at_nofollow(rustbox_sys::AT_FDCWD, path, false) {
+        Ok(fd) => {
+            let mut out = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                match sys.read_fd(fd, &mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => out.extend_from_slice(&buf[..n]),
+                    Err(4) => continue,
+                    Err(e) => {
+                        let _ = sys.close_fd(fd);
+                        return Err(e);
+                    }
+                }
+            }
+            let _ = sys.close_fd(fd);
+            Ok(out)
+        }
+        Err(38) => sys.read_file(path),
+        Err(e) => Err(e),
+    }
+}
+
+pub(crate) fn write_file_atomic_safe(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    new_bytes: &[u8],
+    mode: u32,
+) -> bool {
     let owner = match sys.stat(path, false) {
-        Ok(st) => Some((st.uid, st.gid)),
+        Ok(st) => {
+            if (st.mode & 0o170000) == 0o120000 {
+                return false;
+            }
+            Some((st.uid, st.gid))
+        }
         Err(2) => None,
         Err(_) => return false,
     };
-    if let Ok(old_bytes) = sys.read_file(path) {
+    write_atomic_private(sys, path, new_bytes, mode, owner)
+}
+
+fn write_file_with_backup(sys: &mut dyn Sys, path: &[u8], new_bytes: &[u8], mode: u32) -> bool {
+    let owner = match sys.stat(path, false) {
+        Ok(st) => {
+            if (st.mode & 0o170000) == 0o120000 {
+                return false;
+            }
+            Some((st.uid, st.gid))
+        }
+        Err(2) => None,
+        Err(_) => return false,
+    };
+    if let Ok(old_bytes) = read_file_nofollow(sys, path) {
         let mut bak = path.to_vec();
         bak.push(b'-');
         if !write_atomic_private(sys, &bak, &old_bytes, mode, owner) {
@@ -460,21 +513,28 @@ pub(crate) fn lookup_passwd_uid_entry(
     None
 }
 
-pub(crate) fn authenticate_local_user(
-    sys: &mut dyn Sys,
+pub(crate) fn verify_user_password(
+    sys: &dyn Sys,
     prefix: Option<&[u8]>,
     username: &[u8],
-    prompt: &[u8],
-) -> Result<(), ()> {
+    attempt: &[u8],
+) -> Result<(u32, u32, Vec<u8>, Vec<u8>), ()> {
+    if username.is_empty() || username.contains(&b':') || username.contains(&b'\n') || username.contains(&0) {
+        return Err(());
+    }
     let pw_path = join_prefix(prefix, b"etc/passwd");
     let sp_path = join_prefix(prefix, b"etc/shadow");
     let pw_raw = sys.read_file(&pw_path).map_err(|_| ())?;
-    let pw_hash = parse_lines(&pw_raw)
+    let (pw_hash, uid, gid, home, shell) = parse_lines(&pw_raw)
         .into_iter()
         .find_map(|l| {
             let f = split_colon(&l);
-            if f.len() >= 2 && f[0].as_slice() == username {
-                Some(f[1].clone())
+            if f.len() >= 7 && f[0].as_slice() == username {
+                let uid = parse_u32_bytes(&f[2])?;
+                let gid = parse_u32_bytes(&f[3])?;
+                let home = if f[5].is_empty() { b"/".to_vec() } else { f[5].clone() };
+                let shell = if f[6].is_empty() { b"/bin/sh".to_vec() } else { f[6].clone() };
+                Some((f[1].clone(), uid, gid, home, shell))
             } else {
                 None
             }
@@ -483,34 +543,39 @@ pub(crate) fn authenticate_local_user(
 
     let mut hash = pw_hash;
     if hash == b"x" || hash.is_empty() {
-        if let Ok(sp_raw) = sys.read_file(&sp_path) {
-            let today = today_epoch_days(sys) as i64;
-            if let Some(sf) = parse_lines(&sp_raw)
-                .into_iter()
-                .map(|l| split_colon(&l))
-                .find(|sf| !sf.is_empty() && sf[0].as_slice() == username)
-            {
-                if let Some(exp) = sf.get(7).and_then(|v| parse_i64_bytes(v)) {
-                    if exp >= 0 && today >= exp {
-                        return Err(());
-                    }
-                }
-                if let Some(sh) = sf.get(1) {
-                    hash = sh.clone();
-                }
+        let sp_raw = sys.read_file(&sp_path).map_err(|_| ())?;
+        let today = today_epoch_days(sys) as i64;
+        let sf = parse_lines(&sp_raw)
+            .into_iter()
+            .map(|l| split_colon(&l))
+            .find(|sf| !sf.is_empty() && sf[0].as_slice() == username)
+            .ok_or(())?;
+        if let Some(exp) = sf.get(7).and_then(|v| parse_i64_bytes(v)) {
+            if exp >= 0 && today >= exp {
+                return Err(());
             }
         }
+        hash = sf.get(1).cloned().unwrap_or_default();
     }
 
-    let attempt = read_password_noecho(sys, Some(prompt), false).ok_or(())?;
     if hash.is_empty() || hash.starts_with(b"!") || hash.starts_with(b"*") || hash == b"x" {
         return Err(());
     }
-    if verify_crypt(&attempt, &hash) {
-        Ok(())
+    if verify_crypt(attempt, &hash) {
+        Ok((uid, gid, home, shell))
     } else {
         Err(())
     }
+}
+
+pub(crate) fn authenticate_local_user(
+    sys: &mut dyn Sys,
+    prefix: Option<&[u8]>,
+    username: &[u8],
+    prompt: &[u8],
+) -> Result<(), ()> {
+    let attempt = read_password_noecho(sys, Some(prompt), false).ok_or(())?;
+    verify_user_password(sys, prefix, username, &attempt).map(|_| ())
 }
 
 fn read_login_def(raw: &[u8], key: &[u8]) -> Option<Vec<u8>> {
@@ -950,6 +1015,44 @@ fn run_newidmap(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     0
 }
 
+fn parse_shadow_aging_field(raw: &[u8], allow_date: bool) -> Option<Vec<u8>> {
+    if raw.is_empty() || raw.contains(&b':') || raw.contains(&b'\n') || raw.contains(&b'\r') || raw.contains(&0) {
+        return None;
+    }
+    if let Ok(s) = core::str::from_utf8(raw) {
+        if let Ok(v) = s.parse::<i64>() {
+            if v < 0 {
+                return Some(Vec::new());
+            }
+            return Some(format!("{v}").into_bytes());
+        }
+        if allow_date && s.len() == 10 && &s[4..5] == "-" && &s[7..8] == "-" {
+            let y = s[0..4].parse::<i64>().ok()?;
+            let m = s[5..7].parse::<i64>().ok()?;
+            let d = s[8..10].parse::<i64>().ok()?;
+            if (1970..=9999).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d) {
+                // Howard Hinnant civil-from-days inverse
+                let y_adj = y - if m <= 2 { 1 } else { 0 };
+                let era = y_adj.div_euclid(400);
+                let yoe = y_adj - era * 400;
+                let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+                let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+                let days = era * 146_097 + doe - 719_468;
+                if days >= 0 {
+                    return Some(format!("{days}").into_bytes());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_valid_db_name(name: &[u8]) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.iter().any(|&b| b == b':' || b == b',' || b < 0x20 || b == 0x7f)
+}
+
 fn run_chage(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(rc) = check_help_or_version(prog, args, sys) {
         return rc;
@@ -1006,46 +1109,162 @@ fn run_chage(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if ops.is_empty() {
         return 2;
     }
+    let caller_uid = sys.getuid();
+    let modifying = d_arg.is_some()
+        || m_arg.is_some()
+        || max_arg.is_some()
+        || warn_arg.is_some()
+        || inact_arg.is_some()
+        || expire_arg.is_some()
+        || !list_only;
+    if caller_uid != 0 && (prefix.is_some() || modifying) {
+        emit_stderr(sys, b"chage: Permission denied.\n");
+        return 1;
+    }
+
+    let d_norm = match d_arg {
+        Some(v) => match parse_shadow_aging_field(v, true) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid date or number for -d\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    let m_norm = match m_arg {
+        Some(v) => match parse_shadow_aging_field(v, false) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid number for -m\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    let max_norm = match max_arg {
+        Some(v) => match parse_shadow_aging_field(v, false) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid number for -M\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    let warn_norm = match warn_arg {
+        Some(v) => match parse_shadow_aging_field(v, false) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid number for -W\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    let inact_norm = match inact_arg {
+        Some(v) => match parse_shadow_aging_field(v, false) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid number for -I\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+    let expire_norm = match expire_arg {
+        Some(v) => match parse_shadow_aging_field(v, true) {
+            Some(n) => Some(n),
+            None => {
+                emit_stderr(sys, b"chage: invalid date or number for -E\n");
+                return 2;
+            }
+        },
+        None => None,
+    };
+
     let user = ops[0];
     let pw_path = join_prefix(prefix, b"etc/passwd");
     let pw_raw = sys.read_file(&pw_path).unwrap_or_default();
-    let user_exists = parse_lines(&pw_raw)
-        .into_iter()
-        .any(|l| split_colon(&l).first().is_some_and(|u| u.as_slice() == user));
-    if !user_exists {
+    let target_uid = parse_lines(&pw_raw).into_iter().find_map(|l| {
+        let f = split_colon(&l);
+        if f.len() >= 3 && f[0].as_slice() == user {
+            parse_u32_bytes(&f[2])
+        } else {
+            None
+        }
+    });
+    let Some(target_uid) = target_uid else {
         let mut msg = b"chage: user '".to_vec();
         msg.extend_from_slice(user);
         msg.extend_from_slice(b"' does not exist in /etc/passwd\n");
         emit_stderr(sys, &msg);
         return 1;
+    };
+    if caller_uid != 0 && caller_uid != target_uid {
+        emit_stderr(sys, b"chage: Permission denied.\n");
+        return 1;
     }
-    if list_only {
-        return 0;
-    }
+
     let sp_path = join_prefix(prefix, b"etc/shadow");
     let Ok(sp_raw) = sys.read_file(&sp_path) else {
+        emit_stderr(sys, b"chage: cannot open /etc/shadow\n");
         return 1;
     };
     let mut lines = parse_lines(&sp_raw);
+    if list_only {
+        let empty = Vec::new();
+        let sf = lines
+            .iter()
+            .map(|l| split_colon(l))
+            .find(|f| f.first().is_some_and(|u| u.as_slice() == user));
+        let (lst, min_d, max_d, warn_d, inact_d, exp_d) = match sf {
+            Some(ref f) => (
+                f.get(2).unwrap_or(&empty).as_slice(),
+                f.get(3).unwrap_or(&empty).as_slice(),
+                f.get(4).unwrap_or(&empty).as_slice(),
+                f.get(5).unwrap_or(&empty).as_slice(),
+                f.get(6).unwrap_or(&empty).as_slice(),
+                f.get(7).unwrap_or(&empty).as_slice(),
+            ),
+            None => (b"".as_slice(), b"".as_slice(), b"".as_slice(), b"".as_slice(), b"".as_slice(), b"".as_slice()),
+        };
+        let out = format!(
+            "Last password change\t\t\t\t\t: {}\nPassword expires\t\t\t\t\t: {}\nPassword inactive\t\t\t\t\t: {}\nAccount expires\t\t\t\t\t\t: {}\nMinimum number of days between password change\t\t: {}\nMaximum number of days between password change\t\t: {}\nNumber of days of warning before password expires\t: {}\n",
+            if lst.is_empty() { "never" } else { core::str::from_utf8(lst).unwrap_or("") },
+            if max_d.is_empty() { "never" } else { core::str::from_utf8(max_d).unwrap_or("") },
+            if inact_d.is_empty() { "never" } else { core::str::from_utf8(inact_d).unwrap_or("") },
+            if exp_d.is_empty() { "never" } else { core::str::from_utf8(exp_d).unwrap_or("") },
+            if min_d.is_empty() { "-1" } else { core::str::from_utf8(min_d).unwrap_or("") },
+            if max_d.is_empty() { "-1" } else { core::str::from_utf8(max_d).unwrap_or("") },
+            if warn_d.is_empty() { "-1" } else { core::str::from_utf8(warn_d).unwrap_or("") },
+        );
+        return match write_stdout_checked(sys, prog, out.as_bytes(), 1) {
+            Ok(()) => 0,
+            Err(c) => c,
+        };
+    }
+
     for l in &mut lines {
         let mut f = split_colon(l);
         if f.len() >= 9 && f[0].as_slice() == user {
-            if let Some(d) = d_arg {
-                f[2] = d.to_vec();
+            if let Some(ref d) = d_norm {
+                f[2] = d.clone();
             }
-            // Match upstream shadow chage.c:597 (`spwent.sp_min = -1` when not explicitly managed).
-            f[3] = m_arg.map_or_else(Vec::new, |v| v.to_vec());
-            if let Some(mx) = max_arg {
-                f[4] = mx.to_vec();
+            if let Some(ref m) = m_norm {
+                f[3] = m.clone();
             }
-            if let Some(wn) = warn_arg {
-                f[5] = wn.to_vec();
+            if let Some(ref mx) = max_norm {
+                f[4] = mx.clone();
             }
-            if let Some(inact) = inact_arg {
-                f[6] = inact.to_vec();
+            if let Some(ref wn) = warn_norm {
+                f[5] = wn.clone();
             }
-            if let Some(ex) = expire_arg {
-                f[7] = ex.to_vec();
+            if let Some(ref inact) = inact_norm {
+                f[6] = inact.clone();
+            }
+            if let Some(ref ex) = expire_norm {
+                f[7] = ex.clone();
             }
             *l = join_colon(&f);
         }
@@ -1106,6 +1325,13 @@ fn run_chpasswd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
+    if sys.getuid() != 0 && prefix.is_some() {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": Permission denied.\n");
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+
     let defs_raw = sys.read_file(&join_prefix(prefix, b"etc/login.defs")).unwrap_or_default();
     let method = if md5_flag {
         CryptMethod::Md5
@@ -1137,10 +1363,17 @@ fn run_chpasswd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let pri_path = join_prefix(prefix, primary_rel);
     let sp_path = join_prefix(prefix, shadow_rel);
     let pri_raw = sys.read_file(&pri_path).unwrap_or_default();
-    let sp_res = sys.read_file(&sp_path);
-    let has_shadow = sp_res.is_ok();
+    let (has_shadow, mut sp_lines) = match sys.read_file(&sp_path) {
+        Ok(bytes) => (true, parse_lines(&bytes)),
+        Err(2) => (false, Vec::new()),
+        Err(_) => {
+            let mut msg = prog.to_vec();
+            msg.extend_from_slice(b": cannot open shadow database\n");
+            emit_stderr(sys, &msg);
+            return 1;
+        }
+    };
     let mut pri_lines = parse_lines(&pri_raw);
-    let mut sp_lines = parse_lines(&sp_res.unwrap_or_default());
     let today = today_epoch_days(sys);
     let today_bytes = format!("{today}").into_bytes();
 
@@ -1472,6 +1705,13 @@ fn run_useradd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let Some(&login) = ops.first() else {
         return 2;
     };
+    if sys.getuid() != 0 && prefix.is_some() {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": Permission denied.\n");
+        emit_stderr(sys, &msg);
+        return 1;
+    }
+
     let defs_raw = sys.read_file(&join_prefix(prefix, b"etc/login.defs")).unwrap_or_default();
     let dflt_raw = sys
         .read_file(&join_prefix(prefix, b"etc/default/useradd"))
@@ -1893,14 +2133,55 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 2;
     }
 
+    let caller_uid = sys.getuid();
+    if caller_uid != 0 {
+        let early_admin = all_mode
+            || lock_mode
+            || unlock_mode
+            || delete_mode
+            || expire_mode
+            || stdin_mode
+            || prefix.is_some()
+            || min_arg.is_some()
+            || max_arg.is_some()
+            || warn_arg.is_some()
+            || inact_arg.is_some();
+        if early_admin {
+            emit_stderr(sys, b"passwd: You may not view or modify password information for another user or use admin options.\n");
+            return 1;
+        }
+    }
+
+    for (flag, arg_opt) in [
+        (b"-n".as_slice(), min_arg),
+        (b"-x", max_arg),
+        (b"-w", warn_arg),
+        (b"-i", inact_arg),
+    ] {
+        if let Some(v) = arg_opt {
+            if parse_shadow_aging_field(v, false).is_none() {
+                let mut msg = b"passwd: invalid numeric argument for ".to_vec();
+                msg.extend_from_slice(flag);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return 2;
+            }
+        }
+    }
+
     let pw_path = join_prefix(prefix, b"etc/passwd");
     let sp_path = join_prefix(prefix, b"etc/shadow");
     let defs_path = join_prefix(prefix, b"etc/login.defs");
     let pw_raw = sys.read_file(&pw_path).unwrap_or_default();
     let mut pw_lines = parse_lines(&pw_raw);
-    let sp_res = sys.read_file(&sp_path);
-    let has_shadow = sp_res.is_ok();
-    let mut sp_lines = parse_lines(&sp_res.unwrap_or_default());
+    let (has_shadow, mut sp_lines) = match sys.read_file(&sp_path) {
+        Ok(bytes) => (true, parse_lines(&bytes)),
+        Err(2) => (false, Vec::new()),
+        Err(_) => {
+            emit_stderr(sys, b"passwd: cannot open /etc/shadow\n");
+            return 1;
+        }
+    };
 
     if status_mode && all_mode {
         let mut out = Vec::new();
@@ -2069,6 +2350,10 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if unlock_mode {
                 if let Some(rest) = sf[1].strip_prefix(b"!") {
+                    if rest.is_empty() {
+                        emit_stderr(sys, b"passwd: unlocking would result in a passwordless account\n");
+                        return 1;
+                    }
                     sf[1] = rest.to_vec();
                 }
             }
@@ -2080,16 +2365,16 @@ fn run_passwd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 sf[2] = b"0".to_vec();
             }
             if let Some(v) = min_arg {
-                sf[3] = v.to_vec();
+                sf[3] = parse_shadow_aging_field(v, false).unwrap_or_default();
             }
             if let Some(v) = max_arg {
-                sf[4] = v.to_vec();
+                sf[4] = parse_shadow_aging_field(v, false).unwrap_or_default();
             }
             if let Some(v) = warn_arg {
-                sf[5] = v.to_vec();
+                sf[5] = parse_shadow_aging_field(v, false).unwrap_or_default();
             }
             if let Some(v) = inact_arg {
-                sf[6] = v.to_vec();
+                sf[6] = parse_shadow_aging_field(v, false).unwrap_or_default();
             }
             sp_lines[idx] = join_colon(&sf);
             if !write_file_with_backup(sys, &sp_path, &join_lines(&sp_lines), 0o600) {
@@ -2270,6 +2555,13 @@ fn run_newusers(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             file_arg = Some(a);
         }
         i += 1;
+    }
+
+    if sys.getuid() != 0 && prefix.is_some() {
+        let mut msg = prog.to_vec();
+        msg.extend_from_slice(b": Permission denied.\n");
+        emit_stderr(sys, &msg);
+        return 1;
     }
 
     let defs_raw = sys.read_file(&join_prefix(prefix, b"etc/login.defs")).unwrap_or_default();
@@ -2618,6 +2910,27 @@ fn run_gpasswd(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         emit_stderr(sys, b"Usage: gpasswd [option] GROUP\n");
         return 2;
     };
+
+    if sys.getuid() != 0 && prefix.is_some() {
+        emit_stderr(sys, b"gpasswd: Permission denied.\n");
+        return 1;
+    }
+
+    if !is_valid_db_name(group)
+        || add_user.is_some_and(|u| !is_valid_db_name(u))
+        || del_user.is_some_and(|u| !is_valid_db_name(u))
+        || members_arg.is_some_and(|m| {
+            m.split(|&b| b == b',')
+                .any(|u| !u.is_empty() && !is_valid_db_name(u))
+        })
+        || admins_arg.is_some_and(|a| {
+            a.split(|&b| b == b',')
+                .any(|u| !u.is_empty() && !is_valid_db_name(u))
+        })
+    {
+        emit_stderr(sys, b"gpasswd: invalid user or group name\n");
+        return 2;
+    }
 
     let other_ops = (add_user.is_some() as u8)
         + (del_user.is_some() as u8)

@@ -162,6 +162,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut fstype: Option<Vec<u8>> = None;
     let mut source_opt: Option<Vec<u8>> = None;
     let mut target_opt: Option<Vec<u8>> = None;
+    let mut target_prefix: Option<Vec<u8>> = None;
+    let mut namespace_opt: Option<Vec<u8>> = None;
+    let mut map_id_unsupported = false;
     let mut data_opts: Vec<&[u8]> = Vec::new();
     let mut raw_opts = Vec::new();
 
@@ -190,6 +193,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val: 66, .. } => flags |= 4096,
             OptEvent::Option { val: 77, .. } => flags |= 8192,
             OptEvent::Option { val: 82, .. } => flags |= 4096 | 16384,
+            OptEvent::Option { val: 258 | 259, .. } => map_id_unsupported = true,
+            OptEvent::Option { val: 266, arg: Some(a) } => target_prefix = Some(a.to_vec()),
+            OptEvent::Option { val: 78, arg: Some(a) } => namespace_opt = Some(a.to_vec()),
             OptEvent::Option { val: 267, .. } => flags |= 1 << 20,
             OptEvent::Option { val: 268, .. } => flags |= 1 << 19,
             OptEvent::Option { val: 269, .. } => flags |= 1 << 18,
@@ -203,6 +209,48 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val: 111, arg: Some(a) } => raw_opts.push(a),
             _ => {}
         }
+    }
+
+    if map_id_unsupported {
+        emit_stderr(
+            sys,
+            format!("{prog}: --map-users/--map-groups (idmapped mounts) are not supported\n")
+                .as_bytes(),
+        );
+        return MNT_EX_FAIL;
+    }
+
+    if let Some(ref ns_spec) = namespace_opt {
+        const CLONE_NEWNS: i32 = 0x0002_0000;
+        let ns_path: Vec<u8> = if ns_spec.iter().all(|b| b.is_ascii_digit()) && !ns_spec.is_empty() {
+            let mut p = b"/proc/".to_vec();
+            p.extend_from_slice(ns_spec);
+            p.extend_from_slice(b"/ns/mnt");
+            p
+        } else {
+            ns_spec.clone()
+        };
+        let fd = match sys.open_file_read(&ns_path) {
+            Ok(fd) => fd,
+            Err(e) => {
+                let mut msg = format!("{prog}: cannot open namespace ").into_bytes();
+                msg.extend_from_slice(&ns_path);
+                msg.extend_from_slice(b": ");
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return MNT_EX_FAIL;
+            }
+        };
+        if let Err(e) = sys.setns_fd(fd, CLONE_NEWNS) {
+            let _ = sys.close_fd(fd);
+            let mut msg = format!("{prog}: setns failed: ").into_bytes();
+            append_strerror(&mut msg, e);
+            msg.push(b'\n');
+            emit_stderr(sys, &msg);
+            return MNT_EX_FAIL;
+        }
+        let _ = sys.close_fd(fd);
     }
 
     for o in raw_opts {
@@ -252,7 +300,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
     }
 
-    let (src, tgt) = match (source_opt, target_opt, parsed.operands.as_slice()) {
+    let (src, mut tgt) = match (source_opt, target_opt, parsed.operands.as_slice()) {
         (Some(s), Some(t), _) => (Some(s), t),
         (None, Some(t), [s, ..]) => (Some(s.to_vec()), t),
         (Some(s), None, [t, ..]) => (Some(s), t.to_vec()),
@@ -264,6 +312,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return MNT_EX_USAGE;
         }
     };
+
+    if let Some(ref pfx) = target_prefix {
+        let mut combined = pfx.clone();
+        if !combined.ends_with(b"/") && !tgt.starts_with(b"/") {
+            combined.push(b'/');
+        } else if combined.ends_with(b"/") && tgt.starts_with(b"/") {
+            combined.pop();
+        }
+        combined.extend_from_slice(&tgt);
+        tgt = combined;
+    }
 
     if fake {
         return 0;
@@ -283,11 +342,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Some(buf)
     };
 
+    const MS_BIND: u64 = 4096;
+    const MS_REC: u64 = 16384;
+    const MS_REMOUNT: u64 = 32;
+    const VFS_RESTRICT_MASK: u64 = 1 | 2 | 4 | 8 | 16 | 1024;
+    let is_bind = (clean_flags & MS_BIND) != 0;
+    let need_bind_remount = is_bind && (clean_flags & MS_REMOUNT) == 0 && (clean_flags & VFS_RESTRICT_MASK) != 0;
+    let first_flags = if need_bind_remount {
+        clean_flags & (MS_BIND | MS_REC)
+    } else {
+        clean_flags
+    };
+
     if let Err(e) = sys.mount_fs(
         src.as_deref(),
         &tgt,
         fstype.as_deref(),
-        clean_flags,
+        first_flags,
         joined_data.as_deref(),
     ) {
         let mut msg = Vec::new();
@@ -299,6 +370,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         msg.extend_from_slice(b".\n");
         emit_stderr(sys, &msg);
         return MNT_EX_FAIL;
+    }
+    if need_bind_remount {
+        if let Err(e) = sys.mount_fs(
+            None,
+            &tgt,
+            None,
+            MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
+            None,
+        ) {
+            let _ = sys.umount_flags(&tgt, 0);
+            let mut msg = Vec::new();
+            msg.extend_from_slice(prog.as_bytes());
+            msg.extend_from_slice(b": ");
+            msg.extend_from_slice(&tgt);
+            msg.extend_from_slice(b": remount bind flags failed: ");
+            append_strerror(&mut msg, e);
+            msg.extend_from_slice(b".\n");
+            emit_stderr(sys, &msg);
+            return MNT_EX_FAIL;
+        }
     }
     0
 }

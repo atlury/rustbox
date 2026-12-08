@@ -64,61 +64,172 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn resolve_abs(sys: &dyn Sys, path: &[u8]) -> String {
-    let raw = core::str::from_utf8(path).unwrap_or("");
-    if raw.starts_with('/') {
-        return normalize_str(raw);
+fn decode_mountinfo_octal(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if raw[i] == b'\\'
+            && i + 3 < raw.len()
+            && (b'0'..=b'3').contains(&raw[i + 1])
+            && (b'0'..=b'7').contains(&raw[i + 2])
+            && (b'0'..=b'7').contains(&raw[i + 3])
+        {
+            let val = ((raw[i + 1] - b'0') << 6)
+                | ((raw[i + 2] - b'0') << 3)
+                | (raw[i + 3] - b'0');
+            out.push(val);
+            i += 4;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
     }
-    let cwd = sys.getcwd().unwrap_or_else(|_| b"/".to_vec());
-    let cwd_s = core::str::from_utf8(&cwd).unwrap_or("/");
-    let joined = if cwd_s.ends_with('/') {
-        format!("{cwd_s}{raw}")
-    } else {
-        format!("{cwd_s}/{raw}")
-    };
-    normalize_str(&joined)
+    out
 }
 
-fn normalize_str(s: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in s.split('/') {
-        if seg.is_empty() || seg == "." {
+fn normalize_bytes(raw: &[u8]) -> Vec<u8> {
+    let mut parts: Vec<&[u8]> = Vec::new();
+    for seg in raw.split(|&b| b == b'/') {
+        if seg.is_empty() || seg == b"." {
             continue;
         }
-        if seg == ".." {
+        if seg == b".." {
             parts.pop();
         } else {
             parts.push(seg);
         }
     }
     if parts.is_empty() {
-        String::from("/")
+        b"/".to_vec()
     } else {
-        let mut out = String::new();
+        let mut out = Vec::with_capacity(raw.len() + 1);
         for p in parts {
-            out.push('/');
-            out.push_str(p);
+            out.push(b'/');
+            out.extend_from_slice(p);
         }
         out
     }
 }
 
-fn read_mountpoints(sys: &dyn Sys) -> Vec<String> {
+fn resolve_abs_bytes(sys: &dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
+    if path.is_empty() {
+        return Err(2);
+    }
+    if path.starts_with(b"/") {
+        return Ok(normalize_bytes(path));
+    }
+    let cwd = sys.getcwd()?;
+    let mut joined = cwd;
+    if !joined.ends_with(b"/") {
+        joined.push(b'/');
+    }
+    joined.extend_from_slice(path);
+    Ok(normalize_bytes(&joined))
+}
+
+struct MountInfoEntry {
+    target: Vec<u8>,
+    fstype: Vec<u8>,
+    source: Vec<u8>,
+    opts: Vec<u8>,
+}
+
+fn read_mountinfo_entries(sys: &dyn Sys) -> Vec<MountInfoEntry> {
     let Ok(raw) = sys.read_file(b"/proc/self/mountinfo") else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for line in raw.split(|&b| b == b'\n') {
-        let s = core::str::from_utf8(line).unwrap_or("").trim();
-        if s.is_empty() {
+        let cols: Vec<&[u8]> = line
+            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+            .filter(|c| !c.is_empty())
+            .collect();
+        if cols.len() < 7 {
             continue;
         }
-        let cols: Vec<&str> = s.split_ascii_whitespace().collect();
-        if cols.len() >= 5 {
-            out.push(String::from(cols[4]));
+        let target = decode_mountinfo_octal(cols[4]);
+        let opts = cols[5].to_vec();
+        let Some(sep) = cols.iter().position(|&c| c == b"-") else {
+            continue;
+        };
+        if sep + 2 >= cols.len() {
+            continue;
         }
+        let fstype = decode_mountinfo_octal(cols[sep + 1]);
+        let source = decode_mountinfo_octal(cols[sep + 2]);
+        out.push(MountInfoEntry {
+            target,
+            fstype,
+            source,
+            opts,
+        });
     }
     out
+}
+
+fn matches_fstype_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(spec) = filter else {
+        return true;
+    };
+    let (negate_all, rest) = if let Some(r) = spec.strip_prefix(b"no") {
+        (true, r)
+    } else {
+        (false, spec)
+    };
+    let mut matched = false;
+    for tok in rest.split(|&b| b == b',').filter(|t| !t.is_empty()) {
+        if let Some(nt) = tok.strip_prefix(b"no") {
+            if fstype == nt {
+                return false;
+            }
+        } else if fstype == tok {
+            matched = true;
+        }
+    }
+    if negate_all { !matched } else { matched }
+}
+
+fn matches_opts_filter(opts: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(spec) = filter else {
+        return true;
+    };
+    for req in spec.split(|&b| b == b',').filter(|t| !t.is_empty()) {
+        let (neg, key) = if let Some(k) = req.strip_prefix(b"no") {
+            (true, k)
+        } else {
+            (false, req)
+        };
+        let has = opts.split(|&b| b == b',').any(|o| o == key);
+        if neg == has {
+            return false;
+        }
+    }
+    true
+}
+
+fn try_umount_one(
+    sys: &mut dyn Sys,
+    program_name: &[u8],
+    target: &[u8],
+    flags: i32,
+    read_only_fallback: bool,
+    quiet: bool,
+) -> i32 {
+    match sys.umount_flags(target, flags) {
+        Ok(()) => 0,
+        Err(e) => {
+            if read_only_fallback && e == 16 {
+                // EBUSY -> try MS_REMOUNT | MS_RDONLY
+                if sys.mount_fs(None, target, None, 32 | 1, None).is_ok() {
+                    return 0;
+                }
+            }
+            if !quiet {
+                emit_stderr(sys, &format_error(program_name, Some(e), target));
+            }
+            MNT_EX_FAIL
+        }
+    }
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -140,12 +251,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("umount");
     let mut all = false;
+    let mut all_targets = false;
     let mut fake = false;
     let mut force = false;
     let mut lazy = false;
     let mut recursive = false;
+    let mut read_only = false;
+    let mut detach_loop = false;
     let mut quiet = false;
     let mut no_canon = false;
+    let mut types_filter: Option<Vec<u8>> = None;
+    let mut opts_filter: Option<Vec<u8>> = None;
+    let mut namespace_opt: Option<Vec<u8>> = None;
 
     for ev in &parsed.events {
         match *ev {
@@ -166,14 +283,45 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
             }
             OptEvent::Option { val: 97, .. } => all = true,
+            OptEvent::Option { val: 65, .. } => all_targets = true,
+            OptEvent::Option { val: 100, .. } => detach_loop = true,
             OptEvent::Option { val: 256, .. } => fake = true,
             OptEvent::Option { val: 102, .. } => force = true,
             OptEvent::Option { val: 108, .. } => lazy = true,
             OptEvent::Option { val: 82, .. } => recursive = true,
+            OptEvent::Option { val: 114, .. } => read_only = true,
             OptEvent::Option { val: 113, .. } => quiet = true,
             OptEvent::Option { val: 99, .. } => no_canon = true,
+            OptEvent::Option { val: 116, arg: Some(a) } => types_filter = Some(a.to_vec()),
+            OptEvent::Option { val: 79, arg: Some(a) } => opts_filter = Some(a.to_vec()),
+            OptEvent::Option { val: 78, arg: Some(a) } => namespace_opt = Some(a.to_vec()),
             _ => {}
         }
+    }
+
+    if let Some(ref ns_spec) = namespace_opt {
+        const CLONE_NEWNS: i32 = 0x0002_0000;
+        let ns_path: Vec<u8> = if ns_spec.iter().all(|b| b.is_ascii_digit()) && !ns_spec.is_empty() {
+            let mut p = b"/proc/".to_vec();
+            p.extend_from_slice(ns_spec);
+            p.extend_from_slice(b"/ns/mnt");
+            p
+        } else {
+            ns_spec.clone()
+        };
+        let fd = match sys.open_file_read(&ns_path) {
+            Ok(fd) => fd,
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), &ns_path));
+                return MNT_EX_FAIL;
+            }
+        };
+        if let Err(e) = sys.setns_fd(fd, CLONE_NEWNS) {
+            let _ = sys.close_fd(fd);
+            emit_stderr(sys, &format_error(program_name, Some(e), &ns_path));
+            return MNT_EX_FAIL;
+        }
+        let _ = sys.close_fd(fd);
     }
 
     if !all && parsed.operands.is_empty() {
@@ -192,21 +340,56 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         flags |= 2;
     }
 
+    if all {
+        let entries = read_mountinfo_entries(sys);
+        let mut status = 0;
+        for ent in entries.iter().rev() {
+            if matches!(ent.target.as_slice(), b"/" | b"/proc" | b"/sys" | b"/dev") {
+                continue;
+            }
+            if !matches_fstype_filter(&ent.fstype, types_filter.as_deref())
+                || !matches_opts_filter(&ent.opts, opts_filter.as_deref())
+            {
+                continue;
+            }
+            if !fake {
+                let r = try_umount_one(sys, program_name, &ent.target, flags, read_only, quiet);
+                if r != 0 {
+                    status = r;
+                }
+            }
+        }
+        return status;
+    }
+
     if recursive {
-        let mounts = read_mountpoints(sys);
+        let entries = read_mountinfo_entries(sys);
         let mut status = 0;
         for &op in &parsed.operands {
             let abs = if no_canon {
-                String::from_utf8_lossy(op).into_owned()
+                op.to_vec()
             } else {
-                resolve_abs(sys, op)
+                match resolve_abs_bytes(sys, op) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        if !quiet {
+                            emit_stderr(sys, &format_error(program_name, Some(e), op));
+                        }
+                        status = MNT_EX_FAIL;
+                        continue;
+                    }
+                }
             };
-            let matched: Vec<String> = mounts
+            let matched: Vec<&MountInfoEntry> = entries
                 .iter()
-                .filter(|m| {
-                    *m == &abs || (abs == "/" || (m.starts_with(&abs) && m.as_bytes().get(abs.len()) == Some(&b'/')))
+                .filter(|ent| {
+                    let m = &ent.target;
+                    (m.as_slice() == abs.as_slice()
+                        || abs.as_slice() == b"/"
+                        || (m.starts_with(&abs) && m.get(abs.len()) == Some(&b'/')))
+                        && matches_fstype_filter(&ent.fstype, types_filter.as_deref())
+                        && matches_opts_filter(&ent.opts, opts_filter.as_deref())
                 })
-                .cloned()
                 .collect();
             if matched.is_empty() {
                 if !quiet {
@@ -216,14 +399,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             .as_bytes(),
                     );
                 }
-                status = 1;
+                status = MNT_EX_FAIL;
                 continue;
             }
             if !fake {
-                for m in matched.iter().rev() {
-                    if let Err(e) = sys.umount_flags(m.as_bytes(), flags) {
-                        emit_stderr(sys, &format_error(program_name, Some(e), m.as_bytes()));
-                        status = MNT_EX_FAIL;
+                for ent in matched.iter().rev() {
+                    let r = try_umount_one(sys, program_name, &ent.target, flags, read_only, quiet);
+                    if r != 0 {
+                        status = r;
                     }
                 }
             }
@@ -235,13 +418,38 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
+    let entries = if all_targets || detach_loop || types_filter.is_some() || opts_filter.is_some() {
+        read_mountinfo_entries(sys)
+    } else {
+        Vec::new()
+    };
+
     let mut status = 0;
     for &op in &parsed.operands {
-        if let Err(e) = sys.umount_flags(op, flags) {
-            if !quiet {
-                emit_stderr(sys, &format_error(program_name, Some(e), op));
+        let mut targets: Vec<Vec<u8>> = Vec::new();
+        if all_targets {
+            let abs = if no_canon {
+                op.to_vec()
+            } else {
+                resolve_abs_bytes(sys, op).unwrap_or_else(|_| op.to_vec())
+            };
+            for ent in entries.iter().rev() {
+                if (ent.source == abs || ent.target == abs)
+                    && matches_fstype_filter(&ent.fstype, types_filter.as_deref())
+                    && matches_opts_filter(&ent.opts, opts_filter.as_deref())
+                {
+                    targets.push(ent.target.clone());
+                }
             }
-            status = MNT_EX_FAIL;
+        }
+        if targets.is_empty() {
+            targets.push(op.to_vec());
+        }
+        for tgt in targets {
+            let r = try_umount_one(sys, program_name, &tgt, flags, read_only, quiet);
+            if r != 0 {
+                status = r;
+            }
         }
     }
     status

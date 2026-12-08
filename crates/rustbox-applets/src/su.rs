@@ -98,6 +98,96 @@ fn lookup_group_gid(sys: &dyn Sys, grp: &[u8]) -> Option<u32> {
     None
 }
 
+fn is_dangerous_env_var(name: &[u8]) -> bool {
+    name.starts_with(b"LD_")
+        || name.starts_with(b"PYTHON")
+        || name.starts_with(b"PERL")
+        || matches!(
+            name,
+            b"GCONV_PATH"
+                | b"GETCONF_DIR"
+                | b"HOSTALIASES"
+                | b"LOCALDOMAIN"
+                | b"LOCPATH"
+                | b"MALLOC_TRACE"
+                | b"NIS_PATH"
+                | b"NLSPATH"
+                | b"RESOLV_HOST_CONF"
+                | b"RES_OPTIONS"
+                | b"TMPDIR"
+                | b"TZDIR"
+                | b"IFS"
+                | b"ENV"
+                | b"BASH_ENV"
+                | b"CDPATH"
+                | b"GLOBIGNORE"
+                | b"SHELLOPTS"
+                | b"BASHOPTS"
+                | b"PATH"
+        )
+}
+
+fn is_shell_in_etc_shells(sys: &dyn Sys, shell: &[u8]) -> bool {
+    let Ok(data) = sys.read_file(b"/etc/shells") else {
+        return true;
+    };
+    data.split(|&b| b == b'\n').any(|line| {
+        let l = line.strip_suffix(b"\r").unwrap_or(line).trim_ascii();
+        !l.is_empty() && !l.starts_with(b"#") && l == shell
+    })
+}
+
+fn build_sanitized_env(
+    sys: &dyn Sys,
+    uid: u32,
+    target_user: &[u8],
+    pw_home: &[u8],
+    shell: &[u8],
+    preserve_env: bool,
+    simulate_login: bool,
+    whitelist: &[Vec<u8>],
+) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let default_path = if uid == 0 {
+        b"/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin".as_slice()
+    } else {
+        b"/usr/local/bin:/bin:/usr/bin".as_slice()
+    };
+    let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+    let set_kv = |pairs: &mut Vec<(Vec<u8>, Vec<u8>)>, k: &[u8], v: &[u8]| {
+        if let Some(entry) = pairs.iter_mut().find(|(ek, _)| ek.as_slice() == k) {
+            entry.1 = v.to_vec();
+        } else {
+            pairs.push((k.to_vec(), v.to_vec()));
+        }
+    };
+
+    if preserve_env && !simulate_login {
+        for (k, v) in sys.env_vars() {
+            if !is_dangerous_env_var(&k) {
+                set_kv(&mut pairs, &k, &v);
+            }
+        }
+        set_kv(&mut pairs, b"PATH", default_path);
+    } else {
+        set_kv(&mut pairs, b"HOME", pw_home);
+        set_kv(&mut pairs, b"SHELL", shell);
+        set_kv(&mut pairs, b"USER", target_user);
+        set_kv(&mut pairs, b"LOGNAME", target_user);
+        set_kv(&mut pairs, b"PATH", default_path);
+        if let Some(term) = sys.env_var(b"TERM") {
+            set_kv(&mut pairs, b"TERM", &term);
+        }
+        for wkey in whitelist {
+            if !is_dangerous_env_var(wkey) {
+                if let Some(val) = sys.env_var(wkey) {
+                    set_kv(&mut pairs, wkey, &val);
+                }
+            }
+        }
+    }
+    pairs
+}
+
 pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
     let mut specs = Vec::with_capacity(SU_SPECS.len() + 2);
@@ -125,6 +215,8 @@ pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &m
     let mut command: Option<Vec<u8>> = None;
     let mut fast = false;
     let mut simulate_login = false;
+    let mut preserve_env = false;
+    let mut whitelist_env: Vec<Vec<u8>> = Vec::new();
     let mut shell_opt: Option<Vec<u8>> = None;
     let mut user_opt: Option<Vec<u8>> = None;
     let mut prim_gid: Option<u32> = None;
@@ -148,6 +240,15 @@ pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &m
                 99 | 256 => command = arg.map(|a| a.to_vec()),
                 102 => fast = true,
                 108 => simulate_login = true,
+                112 | 109 => preserve_env = true,
+                119 => {
+                    if let Some(a) = arg {
+                        for tok in a.split(|&b| b == b',').filter(|t| !t.is_empty()) {
+                            whitelist_env.push(tok.to_vec());
+                        }
+                    }
+                }
+                80 | 84 => {} // -P/--pty, -T/--no-pty
                 115 => shell_opt = arg.map(|a| a.to_vec()),
                 117 => user_opt = arg.map(|a| a.to_vec()),
                 103 => match arg.and_then(|g| lookup_group_gid(sys, g)) {
@@ -277,12 +378,41 @@ pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &m
         let _ = sys.chdir(&pw_home);
     }
 
+    let target_shell = if let Some(ref s) = shell_opt {
+        if caller_uid != 0 && !is_shell_in_etc_shells(sys, &pw_shell) {
+            pw_shell.clone()
+        } else {
+            s.clone()
+        }
+    } else {
+        pw_shell.clone()
+    };
+    let eff_preserve = if caller_uid != 0 && !is_shell_in_etc_shells(sys, &pw_shell) {
+        false
+    } else {
+        preserve_env
+    };
+    let env_list = build_sanitized_env(
+        sys,
+        uid,
+        &target_user,
+        &pw_home,
+        &target_shell,
+        eff_preserve,
+        simulate_login,
+        &whitelist_env,
+    );
+    let env_refs: Vec<(&[u8], &[u8])> = env_list
+        .iter()
+        .map(|(k, v)| (k.as_slice(), v.as_slice()))
+        .collect();
+
     if direct_cmd && command.is_none() {
         let cmd_args = &parsed.operands[op_idx..];
         if cmd_args.is_empty() {
             return 0;
         }
-        return match sys.fork_exec_wait_ns(cmd_args[0], cmd_args, None) {
+        return match sys.fork_exec_wait_ns(cmd_args[0], cmd_args, Some(&env_refs)) {
             Ok(rc) => rc,
             Err((_, e)) => {
                 let msg = format_error(prog, Some(e), cmd_args[0]);
@@ -292,7 +422,7 @@ pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &m
         };
     }
 
-    let shell = shell_opt.unwrap_or(pw_shell);
+    let shell = target_shell;
     let base = shell.rsplit(|&b| b == b'/').next().unwrap_or(&shell);
     let mut arg0 = Vec::with_capacity(base.len() + 1);
     if simulate_login {
@@ -313,37 +443,7 @@ pub fn run_common(program_name: &[u8], args: &[&[u8]], is_runuser: bool, sys: &m
         argv.push(extra);
     }
 
-    let env_list: Vec<(Vec<u8>, Vec<u8>)>;
-    let env_refs: Option<Vec<(&[u8], &[u8])>>;
-    let env_arg = if simulate_login {
-        let path_val = if uid == 0 {
-            b"/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin".as_slice()
-        } else {
-            b"/usr/local/bin:/bin:/usr/bin".as_slice()
-        };
-        let mut pairs = alloc::vec![
-            (b"HOME".to_vec(), pw_home.clone()),
-            (b"SHELL".to_vec(), shell.clone()),
-            (b"USER".to_vec(), target_user.clone()),
-            (b"LOGNAME".to_vec(), target_user.clone()),
-            (b"PATH".to_vec(), path_val.to_vec()),
-        ];
-        if let Some(term) = sys.env_var(b"TERM") {
-            pairs.push((b"TERM".to_vec(), term));
-        }
-        env_list = pairs;
-        env_refs = Some(
-            env_list
-                .iter()
-                .map(|(k, v)| (k.as_slice(), v.as_slice()))
-                .collect(),
-        );
-        env_refs.as_deref()
-    } else {
-        None
-    };
-
-    match sys.fork_exec_wait_ns(&shell, &argv, env_arg) {
+    match sys.fork_exec_wait_ns(&shell, &argv, Some(&env_refs)) {
         Ok(rc) => rc,
         Err((_, e)) => {
             let msg = format_error(prog, Some(e), &shell);
