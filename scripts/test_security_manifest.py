@@ -114,7 +114,16 @@ def main() -> int:
     assert "should_propagate_exec_depth" in shell_src
     assert "crate::dispatch(" not in shell_src, "Generic NOFORK/NOEXEC dispatch prohibited in posix_shell.rs"
 
-    print("PASS: all 12 manifest, packaging, dispatch-gate, and fresh-process tests succeeded.")
+    # Phase 4 Gate: Central dispatch gate applies generated Seccomp-BPF and Landlock profiles
+    gate_src = (repo_root / "crates/rustbox-applets/src/security_gate.rs").read_text(encoding="utf-8")
+    sandbox_src = (repo_root / "crates/rustbox-core/src/sandbox.rs").read_text(encoding="utf-8")
+    assert "apply_sandbox_profile" in gate_src
+    assert "build_seccomp_bpf" in gate_src
+    assert "LANDLOCK_FS_WRITE_MUTATE_MASK" in gate_src
+    assert "AUDIT_ARCH_X86_64" in sandbox_src
+    assert "X32_SYSCALL_BIT" in sandbox_src
+
+    print("PASS: all 13 manifest, packaging, dispatch-gate, fresh-process, and sandbox tests succeeded.")
     return 0
 
 

@@ -44,6 +44,7 @@ pub mod quote;
 pub mod randint;
 pub mod regex_bre;
 pub mod relpath;
+pub mod sandbox;
 pub mod scols_filter;
 pub mod signal;
 pub mod size;

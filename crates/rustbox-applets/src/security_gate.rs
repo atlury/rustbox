@@ -15,9 +15,15 @@
 
 use alloc::vec::Vec;
 
+use rustbox_core::sandbox::{
+    LANDLOCK_FS_WRITE_MUTATE_MASK, SandboxProfile, build_seccomp_bpf,
+};
 use rustbox_sys::Sys;
 
-use crate::{AppletPolicy, EnvClass, ExecutionClass, MaturityClass, PrivilegeClass};
+use crate::{
+    AppletPolicy, ChildClass, EnvClass, ExecutionClass, LandlockClass, MaturityClass,
+    PrivilegeClass, SyscallClass,
+};
 
 const PR_SET_NO_NEW_PRIVS: i32 = 38;
 const PR_GET_NO_NEW_PRIVS: i32 = 39;
@@ -670,6 +676,109 @@ pub fn next_exec_depth_bytes(current: Option<&[u8]>) -> Vec<u8> {
     format_u32_ascii(cur.saturating_add(1))
 }
 
+/// Environment variable selecting sandbox enforcement mode (`auto`, `strict`, `strict-all`).
+pub const SANDBOX_MODE_ENV: &[u8] = b"RUSTBOX_SANDBOX";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SandboxMode {
+    /// Apply Landlock + Seccomp to leaf and fixed-child applets; tolerate missing
+    /// kernel support (`ENOSYS`/`EOPNOTSUPP`/`EINVAL`/`EPERM`), fail closed on hard errors.
+    Auto,
+    /// Fail closed (exit 126) on ANY Landlock or Seccomp failure, including missing kernel support.
+    Strict,
+    /// Strict enforcement including unrestricted child-spawning wrappers.
+    StrictAll,
+    /// Disabled (permitted ONLY in test / `profile-audit-all` builds; ignored in release profiles).
+    Off,
+}
+
+pub fn resolve_sandbox_mode(sys: &dyn Sys) -> SandboxMode {
+    match sys.env_var(SANDBOX_MODE_ENV).as_deref() {
+        Some(b"strict") | Some(b"enforce") => SandboxMode::Strict,
+        Some(b"strict-all") => SandboxMode::StrictAll,
+        #[cfg(any(test, feature = "profile-audit-all"))]
+        Some(b"off") | Some(b"0") => SandboxMode::Off,
+        _ => SandboxMode::Auto,
+    }
+}
+
+/// Map an immutable manifest `AppletPolicy` to its generated `SandboxProfile`.
+pub fn sandbox_profile_for(policy: &AppletPolicy) -> SandboxProfile {
+    match policy.syscall {
+        SyscallClass::PureFilter => SandboxProfile::PureFilter,
+        SyscallClass::FilesystemReader => SandboxProfile::FilesystemReader,
+        SyscallClass::FilesystemWriter => SandboxProfile::FilesystemWriter,
+        SyscallClass::BuildTool => SandboxProfile::BuildTool,
+        SyscallClass::ArchiveTool => match policy.child {
+            ChildClass::NoChild => SandboxProfile::ArchiveToolNoChild,
+            ChildClass::FixedChildList | ChildClass::UnrestrictedReviewed => {
+                SandboxProfile::ArchiveToolWithChild
+            }
+        },
+        SyscallClass::ProcessInspector => SandboxProfile::ProcessInspector,
+        SyscallClass::BlockInspector => SandboxProfile::BlockInspector,
+        SyscallClass::BlockMutator => SandboxProfile::BlockMutator,
+        SyscallClass::MountAdmin => SandboxProfile::MountAdmin,
+    }
+}
+
+fn is_degradable_sandbox_errno(errno: i32) -> bool {
+    matches!(errno, 1 | 22 | 38 | 95)
+}
+
+fn should_apply_readonly_landlock(policy: &AppletPolicy) -> bool {
+    if policy.landlock != LandlockClass::ReadOnlyInputs {
+        return false;
+    }
+    // Exclude TTY-opening pagers/stty and blkid (which may write cache via -w/-c);
+    // these remain confined by their Seccomp-BPF profile.
+    !matches!(
+        policy.canonical,
+        "less" | "more" | "stty" | "blkid"
+    )
+}
+
+/// Apply effect-class Landlock and Seccomp-BPF confinement before applet execution
+/// (Section 10 / Phase 4).
+pub fn apply_sandbox_profile(
+    invoked: &[u8],
+    policy: &AppletPolicy,
+    sys: &mut dyn Sys,
+) -> Result<(), i32> {
+    let mode = resolve_sandbox_mode(sys);
+    if mode == SandboxMode::Off {
+        return Ok(());
+    }
+    // Seccomp/Landlock restrictions are inherited across execve; avoid restricting
+    // unrestricted child-spawning wrappers (`sh`, `make`, `env`, `unshare`, `setpriv`, etc.)
+    // unless `RUSTBOX_SANDBOX=strict-all` is explicitly requested.
+    if policy.child == ChildClass::UnrestrictedReviewed && mode != SandboxMode::StrictAll {
+        return Ok(());
+    }
+
+    let strict = matches!(mode, SandboxMode::Strict | SandboxMode::StrictAll);
+
+    // 1. Apply Landlock read-only confinement for pure read-only filesystem applets.
+    if should_apply_readonly_landlock(policy) {
+        if let Err((detail, errno)) = sys.landlock_apply(LANDLOCK_FS_WRITE_MUTATE_MASK, &[]) {
+            if strict || !is_degradable_sandbox_errno(errno) {
+                return Err(emit_gate_error(invoked, Some(errno), detail, sys));
+            }
+        }
+    }
+
+    // 2. Apply generated x86_64 default-deny Seccomp-BPF filter.
+    let profile = sandbox_profile_for(policy);
+    let bpf = build_seccomp_bpf(profile);
+    if let Err((detail, errno)) = sys.seccomp_apply_filter(&bpf) {
+        if strict || !is_degradable_sandbox_errno(errno) {
+            return Err(emit_gate_error(invoked, Some(errno), detail, sys));
+        }
+    }
+
+    Ok(())
+}
+
 /// Central policy enforcement and dispatch entry point.
 /// Every public dispatch path must pass through this function before any applet runs.
 pub fn enforce_and_dispatch(
@@ -723,6 +832,10 @@ pub fn enforce_and_dispatch(
         elevated,
         sys,
     ) {
+        return Some(rc);
+    }
+
+    if let Err(rc) = apply_sandbox_profile(ctx.invoked, &applet.policy, sys) {
         return Some(rc);
     }
 
@@ -1066,5 +1179,68 @@ mod tests {
         assert!(!should_propagate_exec_depth(b"env", &[], false));
         assert!(should_propagate_exec_depth(b"env", &[b"sh"], false));
         assert!(should_propagate_exec_depth(b"cat", &[], true));
+    }
+
+    #[test]
+    fn sandbox_applies_landlock_and_seccomp_per_effect_class_and_fails_closed_when_strict() {
+        // 1. PureFilter applet (`true`) applies Seccomp-BPF only (no Landlock needed)
+        let mut sys = MockSys::default();
+        let ctx = DispatchContext::from_invoked(b"true");
+        assert_eq!(enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys), Some(0));
+        assert_eq!(sys.seccomp_filters_applied.len(), 1);
+        assert_eq!(sys.seccomp_filters_applied[0], build_seccomp_bpf(SandboxProfile::PureFilter));
+        assert!(sys.landlock_rules_applied.is_empty());
+        assert!(sys.no_new_privs);
+
+        // 2. ReadOnlyInputs applet (`cat`) applies BOTH Landlock write-block AND Seccomp-BPF
+        let mut sys_ro = MockSys::default();
+        sys_ro.stdin = b"hello\n".to_vec();
+        let ctx_cat = DispatchContext::from_invoked(b"cat");
+        assert_eq!(enforce_and_dispatch(&ctx_cat, b"cat", b"cat", &[], &mut sys_ro), Some(0));
+        assert_eq!(sys_ro.stdout, b"hello\n");
+        assert_eq!(sys_ro.landlock_rules_applied.len(), 1);
+        assert_eq!(sys_ro.landlock_rules_applied[0].0, LANDLOCK_FS_WRITE_MUTATE_MASK);
+        assert!(sys_ro.landlock_rules_applied[0].1.is_empty());
+        assert_eq!(sys_ro.seccomp_filters_applied.len(), 1);
+        assert_eq!(
+            sys_ro.seccomp_filters_applied[0],
+            build_seccomp_bpf(SandboxProfile::FilesystemReader)
+        );
+
+        // 3. Unrestricted wrapper (`sh`) does not poison child processes in Auto mode
+        let mut sys_sh = MockSys::default();
+        let ctx_sh = DispatchContext::from_invoked(b"sh");
+        assert_eq!(
+            enforce_and_dispatch(&ctx_sh, b"sh", b"sh", &[b"-c", b"true"], &mut sys_sh),
+            Some(0)
+        );
+        assert!(sys_sh.seccomp_filters_applied.is_empty());
+
+        // 4. Auto mode degrades gracefully on ENOSYS (38) but fails closed on hard error (EFAULT=14)
+        let mut sys_enosys = MockSys::default();
+        sys_enosys.seccomp_err = Some((b"nosys", 38));
+        sys_enosys.landlock_err = Some((b"nosys", 38));
+        assert_eq!(enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys_enosys), Some(0));
+
+        let mut sys_hard = MockSys::default();
+        sys_hard.seccomp_err = Some((b"bad fault", 14));
+        assert_eq!(enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys_hard), Some(126));
+
+        // 5. Strict mode (`RUSTBOX_SANDBOX=strict`) fails closed even on ENOSYS/EOPNOTSUPP!
+        let mut sys_strict_seccomp = MockSys::default();
+        sys_strict_seccomp.env.push((SANDBOX_MODE_ENV.to_vec(), b"strict".to_vec()));
+        sys_strict_seccomp.seccomp_err = Some((b"seccomp unsupported", 38));
+        assert_eq!(
+            enforce_and_dispatch(&ctx, b"true", b"true", &[], &mut sys_strict_seccomp),
+            Some(126)
+        );
+
+        let mut sys_strict_ll = MockSys::default();
+        sys_strict_ll.env.push((SANDBOX_MODE_ENV.to_vec(), b"strict".to_vec()));
+        sys_strict_ll.landlock_err = Some((b"landlock unsupported", 95));
+        assert_eq!(
+            enforce_and_dispatch(&ctx_cat, b"cat", b"cat", &[], &mut sys_strict_ll),
+            Some(126)
+        );
     }
 }
