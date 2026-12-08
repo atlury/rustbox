@@ -20,7 +20,7 @@ fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
     }
 }
 
-const WD_FLAGS: [(u32, &str, &str); 13] = [
+const WD_FLAGS: [(u32, &str, &str); 12] = [
     (0x0001, "OVERHEAT", "Reset due to CPU overheat"),
     (0x0002, "FANFAULT", "Reset due to fan failure"),
     (0x0004, "EXTERN1", "External relay 1"),
@@ -28,13 +28,52 @@ const WD_FLAGS: [(u32, &str, &str); 13] = [
     (0x0010, "POWERUNDER", "Power bad/power fault"),
     (0x0020, "CARDRESET", "Card previously reset the CPU"),
     (0x0040, "POWEROVER", "Power over voltage"),
-    (0x0100, "SETTIMEOUT", "Set timeout (in seconds)"),
-    (0x0200, "MAGICCLOSE", "Supports magic close char"),
-    (0x0400, "PRETIMEOUT", "Pretimeout (in seconds), get/set"),
-    (0x0800, "ALARMONLY", "Watchdog triggers a management or other alarm not a reboot"),
-    (0x1000, "KEEPALIVEPING", "Keep alive ping reply"),
+    (0x0080, "SETTIMEOUT", "Set timeout (in seconds)"),
+    (0x0100, "MAGICCLOSE", "Supports magic close char"),
+    (0x0200, "PRETIMEOUT", "Pretimeout (in seconds), get/set"),
+    (0x0400, "ALARMONLY", "Watchdog triggers a management or other alarm not a reboot"),
     (0x8000, "KEEPALIVEPING", "Keep alive ping reply"),
 ];
+
+fn disarm_and_close_watchdog(
+    sys: &mut dyn Sys,
+    prog: &[u8],
+    fd: i32,
+    dev_str: &str,
+    opened_writable: bool,
+) -> bool {
+    let mut disarmed_ok = true;
+    if opened_writable {
+        let mut last_err = 0i32;
+        let mut wrote = false;
+        for _ in 0..10 {
+            match sys.write_fd(fd, b"V") {
+                Ok(()) => {
+                    wrote = true;
+                    break;
+                }
+                Err(4) | Err(11) => continue,
+                Err(e) => {
+                    last_err = e;
+                    break;
+                }
+            }
+        }
+        if !wrote {
+            let m = format!(
+                "{dev_str}: write failed (watchdog may remain armed and reboot the system)"
+            );
+            emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), last_err));
+            disarmed_ok = false;
+        }
+    }
+    if let Err(e) = sys.close_fd(fd) {
+        let m = format!("{dev_str}: close failed");
+        emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), e));
+        disarmed_ok = false;
+    }
+    disarmed_ok
+}
 
 #[derive(Clone, Copy)]
 enum Col {
@@ -266,7 +305,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let _ = set_pregovernor;
     let devices: Vec<&[u8]> = if positionals.is_empty() {
         let Some(dflt) = get_default_device(sys) else {
             emit_stderr(sys, &format_ul_warn(prog, b"No default device is available.", 2));
@@ -286,10 +324,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             out.push(b'\n');
         }
         let dev_str = String::from_utf8_lossy(device);
-        let fd = match sys.open_wr_only_existing(device) {
-            Ok(f) => f,
+        if let Some(gov) = set_pregovernor {
+            let base = device.rsplit(|&b| b == b'/').next().unwrap_or(device);
+            let gov_path = format!("/sys/class/watchdog/{}/pretimeout_governor", String::from_utf8_lossy(base));
+            match sys.open_wr_only_existing(gov_path.as_bytes()) {
+                Ok(gfd) => {
+                    let wr = sys.write_fd(gfd, gov);
+                    let cl = sys.close_fd(gfd);
+                    if let Err(e) = wr.and(cl) {
+                        emit_stderr(sys, &format_ul_warn(prog, b"cannot set pretimeout governor", e));
+                        rc = 1;
+                        continue;
+                    }
+                }
+                Err(e) => {
+                    emit_stderr(sys, &format_ul_warn(prog, b"cannot set pretimeout governor", e));
+                    rc = 1;
+                    continue;
+                }
+            }
+        }
+        let (fd, opened_writable) = match sys.open_wr_only_existing(device) {
+            Ok(f) => (f, true),
             Err(13) | Err(1) if !need_write => match sys.open_file_read(device) {
-                Ok(f) => f,
+                Ok(f) => (f, false),
                 Err(e) => {
                     let m = format!("cannot read information about {dev_str}");
                     emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), e));
@@ -307,7 +365,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         if let Some(t) = set_timeout {
             if let Err(e) = sys.wdctl_set_timeout(fd, t) {
-                let _ = sys.close_fd(fd);
+                let _ = disarm_and_close_watchdog(sys, prog, fd, &dev_str, opened_writable);
                 emit_stderr(sys, &format_ul_warn(prog, b"cannot set timeout", e));
                 rc = 1;
                 continue;
@@ -315,7 +373,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if let Some(pt) = set_pretimeout {
             if let Err(e) = sys.wdctl_set_pretimeout(fd, pt) {
-                let _ = sys.close_fd(fd);
+                let _ = disarm_and_close_watchdog(sys, prog, fd, &dev_str, opened_writable);
                 emit_stderr(sys, &format_ul_warn(prog, b"cannot set pretimeout", e));
                 rc = 1;
                 continue;
@@ -323,19 +381,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         let info = match sys.wdctl_read_info(fd) {
-            Ok(i) => {
-                if (i.options & 0x0200) != 0 {
-                    let _ = sys.write_fd(fd, b"V");
-                }
-                i
-            }
+            Ok(i) => i,
             Err((_, e)) => {
                 let m = format!("{dev_str}: failed to get information about watchdog");
                 emit_stderr(sys, &format_ul_warn(prog, m.as_bytes(), e));
+                rc = 1;
                 WatchdogDevInfo::default()
             }
         };
-        let _ = sys.close_fd(fd);
+        if !disarm_and_close_watchdog(sys, prog, fd, &dev_str, opened_writable) {
+            rc = 1;
+        }
 
         let ident_len = info.identity.iter().position(|&b| b == 0).unwrap_or(32);
         let ident_str = String::from_utf8_lossy(&info.identity[..ident_len]);
@@ -485,4 +541,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
     rc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WD_FLAGS;
+
+    #[test]
+    fn watchdog_uapi_flag_bits_match_linux_kernel() {
+        assert_eq!(
+            WD_FLAGS.iter().find(|&&(_, n, _)| n == "SETTIMEOUT").map(|&(b, _, _)| b),
+            Some(0x0080)
+        );
+        assert_eq!(
+            WD_FLAGS.iter().find(|&&(_, n, _)| n == "MAGICCLOSE").map(|&(b, _, _)| b),
+            Some(0x0100)
+        );
+        assert_eq!(
+            WD_FLAGS.iter().find(|&&(_, n, _)| n == "PRETIMEOUT").map(|&(b, _, _)| b),
+            Some(0x0200)
+        );
+        assert_eq!(
+            WD_FLAGS.iter().find(|&&(_, n, _)| n == "ALARMONLY").map(|&(b, _, _)| b),
+            Some(0x0400)
+        );
+    }
 }

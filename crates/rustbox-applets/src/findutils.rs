@@ -1322,6 +1322,20 @@ fn parse_unary(
         b"-exec" | b"-execdir" | b"-ok" | b"-okdir" => {
             let dir = t == b"-execdir" || t == b"-okdir";
             let confirm = t == b"-ok" || t == b"-okdir";
+            if dir {
+                if let Some(path_val) = sys.env_var(b"PATH") {
+                    let has_relative = path_val.is_empty()
+                        || path_val
+                            .split(|&b| b == b':')
+                            .any(|comp| comp.is_empty() || !comp.starts_with(b"/"));
+                    if has_relative {
+                        return Err(find_err(
+                            &prog,
+                            "The relative path or empty entry is included in the PATH environment variable, which is insecure in combination with the -execdir action of find. Please remove that entry from $PATH",
+                        ));
+                    }
+                }
+            }
             if confirm {
                 ctx.opts.has_ok_action = true;
             }

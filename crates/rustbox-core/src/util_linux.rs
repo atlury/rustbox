@@ -1583,6 +1583,103 @@ pub const fn mbr_set_bootable(status: u8, boot: bool) -> u8 {
     }
 }
 
+/// Decodes octal escapes (`\040`, `\011`, `\012`, `\134`, etc.) used in
+/// `/etc/fstab` and `/proc/self/mountinfo`.
+pub fn decode_fstab_octal(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0usize;
+    while i < raw.len() {
+        if raw[i] == b'\\'
+            && i + 3 < raw.len()
+            && (b'0'..=b'3').contains(&raw[i + 1])
+            && (b'0'..=b'7').contains(&raw[i + 2])
+            && (b'0'..=b'7').contains(&raw[i + 3])
+        {
+            let val = ((raw[i + 1] - b'0') << 6)
+                | ((raw[i + 2] - b'0') << 3)
+                | (raw[i + 3] - b'0');
+            out.push(val);
+            i += 4;
+        } else {
+            out.push(raw[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FstabEntry {
+    pub spec: Vec<u8>,
+    pub mountpoint: Vec<u8>,
+    pub fstype: Vec<u8>,
+    pub options: Vec<u8>,
+    pub freq: i32,
+    pub passno: i32,
+}
+
+impl FstabEntry {
+    pub fn has_option(&self, opt: &[u8]) -> bool {
+        self.options.split(|&b| b == b',').any(|tok| tok == opt)
+    }
+
+    pub fn option_value(&self, key: &[u8]) -> Option<&[u8]> {
+        for tok in self.options.split(|&b| b == b',') {
+            if let Some(rest) = tok.strip_prefix(key) {
+                if let Some(val) = rest.strip_prefix(b"=") {
+                    return Some(val);
+                }
+            }
+        }
+        None
+    }
+}
+
+/// Parses `/etc/fstab` records with octal escape decoding, preserving raw Unix bytes.
+pub fn parse_fstab_entries(raw: &[u8]) -> Vec<FstabEntry> {
+    let mut out = Vec::new();
+    for line in raw.split(|&b| b == b'\n') {
+        let trimmed = trim_leading_ws(line);
+        if trimmed.is_empty() || trimmed.starts_with(b"#") {
+            continue;
+        }
+        let cols: Vec<&[u8]> = trimmed
+            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+            .filter(|c| !c.is_empty())
+            .collect();
+        if cols.len() < 3 {
+            continue;
+        }
+        let spec = decode_fstab_octal(cols[0]);
+        let mountpoint = decode_fstab_octal(cols[1]);
+        let fstype = decode_fstab_octal(cols[2]);
+        let options = if cols.len() >= 4 {
+            decode_fstab_octal(cols[3])
+        } else {
+            b"defaults".to_vec()
+        };
+        let freq = cols
+            .get(4)
+            .and_then(|s| core::str::from_utf8(s).ok())
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
+        let passno = cols
+            .get(5)
+            .and_then(|s| core::str::from_utf8(s).ok())
+            .and_then(|s| s.parse::<i32>().ok())
+            .unwrap_or(0);
+        out.push(FstabEntry {
+            spec,
+            mountpoint,
+            fstype,
+            options,
+            freq,
+            passno,
+        });
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1621,5 +1718,13 @@ mod tests {
         let (sec, usec) = uuid_extract_unix_usec(&pre_epoch_v1).unwrap();
         assert_eq!(sec, -12_111_152_074);
         assert_eq!(usec, 3_611_398);
+        let fstab = parse_fstab_entries(
+            b"# comment\n/dev/sda1 /mnt/my\\040disk ext4 rw,noauto,user 0 2\n/swapfile none swap sw,pri=5,noauto 0 0\n",
+        );
+        assert_eq!(fstab.len(), 2);
+        assert_eq!(fstab[0].mountpoint, b"/mnt/my disk");
+        assert!(fstab[0].has_option(b"noauto"));
+        assert!(fstab[0].has_option(b"user"));
+        assert_eq!(fstab[1].option_value(b"pri"), Some(b"5".as_slice()));
     }
 }

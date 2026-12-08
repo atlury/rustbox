@@ -2634,19 +2634,44 @@ pub fn run_lp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
     }
-    let seq = max_seq + 1;
-    let req_id = format!("{}-{seq}", StringLossy(&dest)).into_bytes();
-    let data_path = join_path(&spool_dir, &req_id);
-    let mut meta_name = req_id.clone();
-    meta_name.extend_from_slice(b".meta");
-    let meta_path = join_path(&spool_dir, &meta_name);
-
     let mut spooled_data = Vec::with_capacity(combined.len().saturating_mul(copies as usize));
     for _ in 0..copies {
         spooled_data.extend_from_slice(&combined);
     }
-    if let Err(errno) = write_file_create(sys, &data_path, &spooled_data, 0o600, false) {
-        emit_stderr(sys, &format_error(program_name, Some(errno), &data_path));
+
+    let mut req_id = Vec::new();
+    let mut data_path = Vec::new();
+    let mut meta_path = Vec::new();
+    let mut created_data = false;
+    let mut last_errno = 17i32;
+    for attempt in 0..1024u64 {
+        let seq = max_seq.saturating_add(1).saturating_add(attempt);
+        let cand_id = format!("{}-{seq}", StringLossy(&dest)).into_bytes();
+        let cand_data = join_path(&spool_dir, &cand_id);
+        let mut cand_meta_name = cand_id.clone();
+        cand_meta_name.extend_from_slice(b".meta");
+        let cand_meta = join_path(&spool_dir, &cand_meta_name);
+        // Never overwrite an existing or symlinked spool entry: create exclusively.
+        match write_file_create(sys, &cand_data, &spooled_data, 0o600, true) {
+            Ok(()) => {
+                req_id = cand_id;
+                data_path = cand_data;
+                meta_path = cand_meta;
+                created_data = true;
+                break;
+            }
+            Err(17) => {
+                last_errno = 17;
+                continue;
+            }
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), &cand_data));
+                return 1;
+            }
+        }
+    }
+    if !created_data {
+        emit_stderr(sys, &format_error(program_name, Some(last_errno), &spool_dir));
         return 1;
     }
 
@@ -2677,7 +2702,8 @@ pub fn run_lp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         meta.extend_from_slice(inp);
         meta.push(b'\n');
     }
-    if let Err(errno) = write_file_create(sys, &meta_path, &meta, 0o600, false) {
+    if let Err(errno) = write_file_create(sys, &meta_path, &meta, 0o600, true) {
+        let _ = sys.unlink(&data_path);
         emit_stderr(sys, &format_error(program_name, Some(errno), &meta_path));
         return 1;
     }

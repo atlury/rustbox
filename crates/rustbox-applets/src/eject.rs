@@ -56,20 +56,93 @@ fn usage(program_name: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn find_mount_source(sys: &dyn Sys, target: &[u8]) -> Option<Vec<u8>> {
-    for path in [b"/proc/mounts".as_slice(), b"/etc/fstab".as_slice()] {
-        if let Ok(data) = sys.read_file(path) {
-            for line in data.split(|&b| b == b'\n') {
-                let mut fields = line.split(|&b| b == b' ' || b == b'\t').filter(|s| !s.is_empty());
-                let Some(src) = fields.next() else { continue };
-                let Some(mnt) = fields.next() else { continue };
-                if mnt == target || src == target {
-                    return Some(src.to_vec());
+fn read_mountinfo_pairs(sys: &dyn Sys) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut pairs = Vec::new();
+    if let Ok(data) = sys.read_file(b"/proc/self/mountinfo") {
+        for line in data.split(|&b| b == b'\n') {
+            let cols: Vec<&[u8]> = line
+                .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+                .filter(|s| !s.is_empty())
+                .collect();
+            if cols.len() < 7 {
+                continue;
+            }
+            let target = rustbox_core::util_linux::decode_fstab_octal(cols[4]);
+            if let Some(sep) = cols.iter().position(|&c| c == b"-") {
+                if sep + 2 < cols.len() {
+                    let source = rustbox_core::util_linux::decode_fstab_octal(cols[sep + 2]);
+                    pairs.push((source, target));
                 }
+            }
+        }
+        if !pairs.is_empty() {
+            return pairs;
+        }
+    }
+    if let Ok(data) = sys.read_file(b"/proc/mounts") {
+        for line in data.split(|&b| b == b'\n') {
+            let mut fields = line.split(|&b| b == b' ' || b == b'\t').filter(|s| !s.is_empty());
+            let Some(src) = fields.next() else { continue };
+            let Some(mnt) = fields.next() else { continue };
+            pairs.push((
+                rustbox_core::util_linux::decode_fstab_octal(src),
+                rustbox_core::util_linux::decode_fstab_octal(mnt),
+            ));
+        }
+    }
+    pairs
+}
+
+fn find_mount_source(sys: &dyn Sys, target: &[u8]) -> Option<Vec<u8>> {
+    for (src, mnt) in read_mountinfo_pairs(sys) {
+        if mnt == target || src == target {
+            return Some(src);
+        }
+    }
+    if let Ok(data) = sys.read_file(b"/etc/fstab") {
+        for ent in rustbox_core::util_linux::parse_fstab_entries(&data) {
+            if ent.mountpoint == target || ent.spec == target {
+                return Some(ent.spec);
             }
         }
     }
     None
+}
+
+fn is_partition_of(src: &[u8], dev: &[u8]) -> bool {
+    let Some(rest) = src.strip_prefix(dev) else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    if rest.iter().all(|b| b.is_ascii_digit()) {
+        return true;
+    }
+    rest.starts_with(b"p")
+        && rest.len() > 1
+        && rest[1..].iter().all(|b| b.is_ascii_digit())
+}
+
+fn find_mountpoints_for_device(
+    sys: &dyn Sys,
+    dev: &[u8],
+    dev_rdev: u64,
+    include_partitions: bool,
+) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    for (src, mnt) in read_mountinfo_pairs(sys) {
+        let exact = src == dev
+            || (dev_rdev != 0
+                && sys.stat(&src, true).is_ok_and(|s| {
+                    (s.mode & 0o170000) == 0o060000 && s.rdev == dev_rdev
+                }));
+        let part = include_partitions && is_partition_of(&src, dev);
+        if exact || part {
+            out.push(mnt);
+        }
+    }
+    out
 }
 
 fn resolve_device_name(sys: &dyn Sys, raw: &[u8]) -> Vec<u8> {
@@ -138,6 +211,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut noop = false;
     let mut force = false;
     let mut no_unmount = false;
+    let mut no_partitions_unmount = false;
     let mut auto_opt: Option<bool> = None;
     let mut manual_opt: Option<bool> = None;
     let mut changer_slot: Option<i64> = None;
@@ -173,6 +247,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     force = true;
                 } else if v == b'm' as i32 {
                     no_unmount = true;
+                } else if v == b'M' as i32 {
+                    no_partitions_unmount = true;
                 } else if v == b'a' as i32 {
                     let s = arg.as_deref().unwrap_or(b"");
                     if s == b"on" || s == b"1" || s == b"yes" || s == b"true" {
@@ -266,8 +342,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if !no_unmount {
-        if let Some(src) = find_mount_source(sys, &target) {
-            let _ = sys.umount_flags(&src, 0);
+        let mnts = find_mountpoints_for_device(sys, &target, st.rdev, !no_partitions_unmount);
+        for mnt in mnts.iter().rev() {
+            if let Err(e) = sys.umount_flags(mnt, 0) {
+                let mut msg = b"unmount of `".to_vec();
+                msg.extend_from_slice(mnt);
+                msg.extend_from_slice(b"' failed");
+                emit_stderr(
+                    sys,
+                    &rustbox_core::util_linux::format_ul_warn(program_name, &msg, e),
+                );
+                return 1;
+            }
         }
     }
 

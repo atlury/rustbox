@@ -4822,6 +4822,62 @@ fn parse_arith_int_literal(s: &[u8]) -> Option<i64> {
 // 7. Executor & Redirection Engine
 // ============================================================================
 
+fn drop_shell_privileges_if_elevated(
+    program_name: &[u8],
+    state: &mut ShellState,
+    sys: &mut dyn Sys,
+) -> Result<(), i32> {
+    let ruid = sys.getuid();
+    let euid = sys.geteuid();
+    let rgid = sys.getgid();
+    let egid = sys.getegid();
+    let elevated = ruid != euid || rgid != egid;
+    let at_secure = sys.is_at_secure();
+    if !elevated && !at_secure {
+        return Ok(());
+    }
+    if egid != rgid {
+        let gid_res = match sys.setresgid_ids(rgid, rgid, rgid) {
+            Err(38) => sys.setgid(rgid),
+            other => other,
+        };
+        if let Err(errno) = gid_res {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"cannot drop group privileges"),
+            );
+            return Err(126);
+        }
+    }
+    if euid != ruid {
+        let uid_res = match sys.setresuid_ids(ruid, ruid, ruid) {
+            Err(38) => sys.setuid(ruid),
+            other => other,
+        };
+        if let Err(errno) = uid_res {
+            emit_stderr(
+                sys,
+                &format_error(program_name, Some(errno), b"cannot drop user privileges"),
+            );
+            return Err(126);
+        }
+    }
+    if sys.geteuid() != ruid || sys.getegid() != rgid {
+        emit_stderr(
+            sys,
+            &format_error(program_name, None, b"cannot verify privilege drop"),
+        );
+        return Err(126);
+    }
+    // Reset security-sensitive inherited variables when started under elevation / AT_SECURE.
+    state.vars.remove(b"ENV".as_slice());
+    state.vars.remove(b"CDPATH".as_slice());
+    state.vars.remove(b"BASH_ENV".as_slice());
+    state.vars.remove(b"SHELLOPTS".as_slice());
+    let _ = state.set_var(b"IFS", b" \t\n".to_vec());
+    Ok(())
+}
+
 fn run_sh_entry(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     // Handle --help / --version before sh options
     if let Some(&first) = args.first() {
@@ -4842,6 +4898,9 @@ fn run_sh_entry(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut state = ShellState::from_sys(program_name, sys);
+    if let Err(rc) = drop_shell_privileges_if_elevated(program_name, &mut state, sys) {
+        return rc;
+    }
     let mut flag_c = false;
     let mut flag_s = false;
     let mut idx = 0usize;

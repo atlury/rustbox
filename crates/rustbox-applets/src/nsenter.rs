@@ -170,6 +170,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut gid: Option<u32> = None;
     let mut follow_uid = false;
     let mut follow_gid = false;
+    let mut join_cgroup = false;
+    let mut net_socket_fd: Option<i32> = None;
     let mut saw_w = false;
     let mut saw_big_w = false;
 
@@ -193,6 +195,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return if write_stdout_checked(sys, program_name, &vmsg, 1).is_ok() { 0 } else { 1 };
                 } else if v == b'a' as i32 {
                     do_all = true;
+                } else if v == b'c' as i32 {
+                    join_cgroup = true;
                 } else if v == b't' as i32 {
                     match parse_ul_pid_str(arg.as_deref().unwrap_or(b""), false, false) {
                         Ok((pid, _)) => target_pid = pid,
@@ -230,9 +234,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                     }
                 } else if v == b'N' as i32 {
-                    if let Err(m) = parse_ul_s64_range_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse file descriptor", 0, i32::MAX as i64) {
-                        emit_stderr(sys, &m);
-                        return 1;
+                    match parse_ul_s64_range_or_err(program_name, arg.as_deref().unwrap_or(b""), b"failed to parse file descriptor", 0, i32::MAX as i64) {
+                        Ok(fd_val) => net_socket_fd = Some(fd_val as i32),
+                        Err(m) => {
+                            emit_stderr(sys, &m);
+                            return 1;
+                        }
                     }
                 } else if v == b'r' as i32 {
                     if let Some(raw) = arg.as_deref() {
@@ -437,8 +444,106 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    // Handle --net-socket (-N) fail-closed before namespace dispatch (N32).
+    if let Some(sfd) = net_socket_fd {
+        if target_pid != 0 {
+            emit_stderr(
+                sys,
+                &format_ul_warnx(
+                    program_name,
+                    b"--net-socket with --target PID requires pidfd_getfd (not supported)",
+                ),
+            );
+            return 1;
+        }
+        const SIOCGSKNS: u64 = 0x894c;
+        match sys.ioctl_val(sfd, SIOCGSKNS, 0) {
+            Ok(ns_fd) if ns_fd >= 0 => {
+                if let Some(slot) = ns_slots.iter_mut().find(|s| s.nstype == CLONE_NEWNET) {
+                    if slot.fd >= 0 {
+                        let _ = sys.close_fd(slot.fd);
+                    }
+                    slot.enabled = true;
+                    slot.fd = ns_fd;
+                }
+            }
+            Ok(_) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warnx(program_name, b"cannot determine socket network namespace"),
+                );
+                return 1;
+            }
+            Err(e) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warn(program_name, b"SIOCGSKNS failed for --net-socket", e),
+                );
+                return 1;
+            }
+        }
+    }
+
+    // Open target cgroup.procs BEFORE setns()/chroot() when --join-cgroup (-c) is requested (N31).
+    let mut cgroup_procs_fd: i32 = -1;
+    if join_cgroup {
+        if target_pid == 0 {
+            emit_stderr(
+                sys,
+                &format_ul_warnx(program_name, b"--join-cgroup requires --target PID"),
+            );
+            return 1;
+        }
+        let cg_proc_path = format!("/proc/{target_pid}/cgroup");
+        let raw_cg = match sys.read_file(cg_proc_path.as_bytes()) {
+            Ok(d) => d,
+            Err(e) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warn(program_name, b"cannot read target cgroup", e),
+                );
+                return 1;
+            }
+        };
+        let mut cg_rel: Option<Vec<u8>> = None;
+        for line in raw_cg.split(|&b| b == b'\n') {
+            if let Some(rest) = line.strip_prefix(b"0::") {
+                let p = rest.strip_suffix(b"\r").unwrap_or(rest);
+                if p.starts_with(b"/") && !p.split(|&b| b == b'/').any(|c| c == b"..") {
+                    cg_rel = Some(p.to_vec());
+                    break;
+                }
+            }
+        }
+        let Some(rel) = cg_rel else {
+            emit_stderr(
+                sys,
+                &format_ul_warnx(
+                    program_name,
+                    b"cannot join cgroup: target process is not in a unified cgroup v2 hierarchy",
+                ),
+            );
+            return 1;
+        };
+        let mut cg_procs_path = b"/sys/fs/cgroup".to_vec();
+        if rel != b"/" {
+            cg_procs_path.extend_from_slice(&rel);
+        }
+        cg_procs_path.extend_from_slice(b"/cgroup.procs");
+        match sys.open_wr_only_existing(&cg_procs_path) {
+            Ok(fd) => cgroup_procs_fd = fd,
+            Err(e) => {
+                emit_stderr(
+                    sys,
+                    &format_ul_warn(program_name, b"cannot open target cgroup.procs", e),
+                );
+                return 1;
+            }
+        }
+    }
+
     let namespaces: i32 = ns_slots.iter().filter(|s| s.enabled).fold(0, |a, s| a | s.nstype);
-    if namespaces == 0 {
+    if namespaces == 0 && cgroup_procs_fd < 0 {
         emit_stderr(sys, &format_ul_warnx(program_name, b"no namespace specified"));
         return 1;
     }
@@ -482,6 +587,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let _ = sys.close_fd(slot.fd);
             slot.fd = -1;
             slot.enabled = false;
+        }
+    }
+
+    if cgroup_procs_fd >= 0 {
+        let pid_line = format!("{}\n", sys.getpid());
+        let wr = sys.write_fd(cgroup_procs_fd, pid_line.as_bytes());
+        let cl = sys.close_fd(cgroup_procs_fd);
+        if let Err(e) = wr.and(cl) {
+            emit_stderr(
+                sys,
+                &format_ul_warn(program_name, b"cannot write PID to target cgroup.procs", e),
+            );
+            return 1;
         }
     }
 

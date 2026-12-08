@@ -4747,8 +4747,33 @@ pub fn run_sccs(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let cmd = args[idx];
     let cmd_args = &args[idx + 1..];
-    if r_opt && sys.geteuid() != sys.getuid() {
-        let _ = sys.setuid(sys.getuid());
+    if r_opt && (sys.geteuid() != sys.getuid() || sys.getegid() != sys.getgid()) {
+        let ruid = sys.getuid();
+        let rgid = sys.getgid();
+        if sys.getegid() != rgid {
+            let gid_res = match sys.setresgid_ids(rgid, rgid, rgid) {
+                Err(38) => sys.setgid(rgid),
+                other => other,
+            };
+            if let Err(errno) = gid_res {
+                emit_diag(sys, program_name, Some(errno), b"cannot drop group privileges");
+                return 1;
+            }
+        }
+        if sys.geteuid() != ruid {
+            let uid_res = match sys.setresuid_ids(ruid, ruid, ruid) {
+                Err(38) => sys.setuid(ruid),
+                other => other,
+            };
+            if let Err(errno) = uid_res {
+                emit_diag(sys, program_name, Some(errno), b"cannot drop user privileges");
+                return 1;
+            }
+        }
+        if sys.geteuid() != ruid || sys.getegid() != rgid {
+            emit_diag(sys, program_name, None, b"cannot drop privileges");
+            return 1;
+        }
     }
 
     let d_root = resolve_sccs_root(d_opt, sys);

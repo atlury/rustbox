@@ -124,7 +124,59 @@ fn apply_chmod_recursive(
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> bool {
-    let lst = match sys.stat(path, false) {
+    apply_chmod_at(
+        None,
+        path,
+        path,
+        is_cli_arg,
+        changes,
+        ref_mode,
+        umask_val,
+        recursive,
+        deref,
+        no_deref,
+        preserve_root,
+        root_id,
+        force_silent,
+        diagnose_surprises,
+        verbosity,
+        ancestors,
+        program_name,
+        locale,
+        sys,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_chmod_at(
+    parent_fd: Option<i32>,
+    leaf: &[u8],
+    path: &[u8],
+    is_cli_arg: bool,
+    changes: &[ModeChange],
+    ref_mode: Option<u32>,
+    umask_val: u32,
+    recursive: bool,
+    deref: DerefMode,
+    no_deref: bool,
+    preserve_root: bool,
+    root_id: Option<(u64, u64)>,
+    force_silent: bool,
+    diagnose_surprises: bool,
+    verbosity: Verbosity,
+    ancestors: &mut Vec<(u64, u64)>,
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> bool {
+    let lst_res = match parent_fd {
+        Some(pfd) => match sys.fstat_at(pfd, leaf, false) {
+            Err(38) => sys.stat(path, false),
+            other => other,
+        },
+        None => sys.stat(path, false),
+    };
+    let lst = match lst_res {
         Ok(s) => s,
         Err(errno) => {
             if !force_silent {
@@ -145,7 +197,14 @@ fn apply_chmod_recursive(
 
     let (eff_stat, is_dir) = if is_symlink && ((is_cli_arg && !no_deref) || deref == DerefMode::Always)
     {
-        match sys.stat(path, true) {
+        let st_res = match parent_fd {
+            Some(pfd) => match sys.fstat_at(pfd, leaf, true) {
+                Err(38) => sys.stat(path, true),
+                other => other,
+            },
+            None => sys.stat(path, true),
+        };
+        match st_res {
             Ok(s) => (s, (s.mode & 0o170000) == 0o040000),
             Err(_) => {
                 if !force_silent {
@@ -189,6 +248,56 @@ fn apply_chmod_recursive(
         }
     }
 
+    // Pin directory descriptor before mutating when recursing, so a concurrent rename
+    // replacing this directory with a symlink cannot escape the tree (N09).
+    let mut pinned_dir_fd: Option<i32> = None;
+    let mut use_fallback_readdir = false;
+    if recursive && is_dir && (!is_symlink || follow_sym) {
+        let base_fd = parent_fd.unwrap_or(rustbox_sys::AT_FDCWD);
+        let nofollow_dir = !is_symlink || !follow_sym;
+        match sys.open_dir_at(base_fd, leaf, nofollow_dir) {
+            Ok(dfd) => match sys.fstat_fd(dfd) {
+                Ok(dst)
+                    if (dst.mode & 0o170000) == 0o040000
+                        && dst.dev == eff_stat.dev
+                        && dst.ino == eff_stat.ino =>
+                {
+                    pinned_dir_fd = Some(dfd);
+                }
+                Ok(_) => {
+                    let _ = sys.close_fd(dfd);
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"directory replaced during traversal: "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                    return false;
+                }
+                Err(errno) => {
+                    let _ = sys.close_fd(dfd);
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot access "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    }
+                    return false;
+                }
+            },
+            Err(38) => {
+                use_fallback_readdir = true;
+            }
+            Err(errno) => {
+                if !force_silent {
+                    let mut msg = Vec::from(&b"cannot read directory "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                }
+                // Still attempt chmod on non-readable directory if permitted.
+                let _ = errno;
+            }
+        }
+    }
+
     let mut ok = true;
     let mut status_applied = false;
     let old_perm = eff_stat.mode & 0o7777;
@@ -203,8 +312,25 @@ fn apply_chmod_recursive(
 
         let chmod_res = if is_symlink && no_deref {
             sys.lchmod(path, new_perm)
+        } else if let Some(dfd) = pinned_dir_fd {
+            match sys.fchmod_fd(dfd, new_perm) {
+                Err(38) => match parent_fd {
+                    Some(pfd) => match sys.fchmod_at(pfd, leaf, new_perm) {
+                        Err(38) => sys.chmod_path(path, new_perm),
+                        other => other,
+                    },
+                    None => sys.chmod_path(path, new_perm),
+                },
+                other => other,
+            }
         } else if !is_symlink || follow_sym {
-            sys.chmod_path(path, new_perm)
+            match parent_fd {
+                Some(pfd) => match sys.fchmod_at(pfd, leaf, new_perm) {
+                    Err(38) => sys.chmod_path(path, new_perm),
+                    other => other,
+                },
+                None => sys.chmod_path(path, new_perm),
+            }
         } else {
             Ok(())
         };
@@ -212,10 +338,20 @@ fn apply_chmod_recursive(
             Ok(()) => {
                 status_applied = true;
                 if verbosity != Verbosity::Off {
-                    let post_perm = sys
-                        .stat(path, !is_symlink || follow_sym)
-                        .map(|s| s.mode & 0o7777)
-                        .unwrap_or(new_perm);
+                    let post_perm = if let Some(dfd) = pinned_dir_fd {
+                        sys.fstat_fd(dfd)
+                            .map(|s| s.mode & 0o7777)
+                            .unwrap_or(new_perm)
+                    } else if let Some(pfd) = parent_fd {
+                        sys.fstat_at(pfd, leaf, !is_symlink || follow_sym)
+                            .or_else(|_| sys.stat(path, !is_symlink || follow_sym))
+                            .map(|s| s.mode & 0o7777)
+                            .unwrap_or(new_perm)
+                    } else {
+                        sys.stat(path, !is_symlink || follow_sym)
+                            .map(|s| s.mode & 0o7777)
+                            .unwrap_or(new_perm)
+                    };
                     let changed = post_perm != old_perm;
                     if verbosity == Verbosity::High || (verbosity == Verbosity::Changes && changed) {
                         let old_mode_str = format_mode_string(eff_stat.mode);
@@ -275,51 +411,169 @@ fn apply_chmod_recursive(
     if recursive && is_dir && (!is_symlink || follow_sym) {
         let dev_ino = (eff_stat.dev, eff_stat.ino);
         if ancestors.contains(&dev_ino) {
+            if let Some(dfd) = pinned_dir_fd {
+                let _ = sys.close_fd(dfd);
+            }
             return ok;
         }
         ancestors.push(dev_ino);
-        match sys.read_dir(path) {
-            Ok(mut entries) => {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
-                for (name, _) in entries {
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
+        if let Some(dfd) = pinned_dir_fd {
+            match sys.read_dir_fd(dfd) {
+                Ok(mut entries) => {
+                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (name, _) in entries {
+                        if name == b"." || name == b".." {
+                            continue;
+                        }
+                        let mut child = path.to_vec();
+                        if !child.ends_with(b"/") {
+                            child.push(b'/');
+                        }
+                        child.extend_from_slice(&name);
+                        if !apply_chmod_at(
+                            Some(dfd),
+                            &name,
+                            &child,
+                            false,
+                            changes,
+                            ref_mode,
+                            umask_val,
+                            true,
+                            deref,
+                            no_deref,
+                            preserve_root,
+                            root_id,
+                            force_silent,
+                            diagnose_surprises,
+                            verbosity,
+                            ancestors,
+                            program_name,
+                            locale,
+                            sys,
+                        ) {
+                            ok = false;
+                        }
                     }
-                    child.extend_from_slice(&name);
-                    if !apply_chmod_recursive(
-                        &child,
-                        false,
-                        changes,
-                        ref_mode,
-                        umask_val,
-                        true,
-                        deref,
-                        no_deref,
-                        preserve_root,
-                        root_id,
-                        force_silent,
-                        diagnose_surprises,
-                        verbosity,
-                        ancestors,
-                        program_name,
-                        locale,
-                        sys,
-                    ) {
-                        ok = false;
+                }
+                Err(errno) => {
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot read directory "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                     }
+                    ok = false;
                 }
             }
-            Err(errno) => {
-                if !force_silent {
-                    let mut msg = Vec::from(&b"cannot read directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+            let _ = sys.close_fd(dfd);
+        } else if use_fallback_readdir {
+            match sys.read_dir(path) {
+                Ok(mut entries) => {
+                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (name, _) in entries {
+                        if name == b"." || name == b".." {
+                            continue;
+                        }
+                        let mut child = path.to_vec();
+                        if !child.ends_with(b"/") {
+                            child.push(b'/');
+                        }
+                        child.extend_from_slice(&name);
+                        if !apply_chmod_at(
+                            None,
+                            &child,
+                            &child,
+                            false,
+                            changes,
+                            ref_mode,
+                            umask_val,
+                            true,
+                            deref,
+                            no_deref,
+                            preserve_root,
+                            root_id,
+                            force_silent,
+                            diagnose_surprises,
+                            verbosity,
+                            ancestors,
+                            program_name,
+                            locale,
+                            sys,
+                        ) {
+                            ok = false;
+                        }
+                    }
                 }
+                Err(errno) => {
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot read directory "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    }
+                    ok = false;
+                }
+            }
+        } else {
+            // open_dir_at failed (e.g. EACCES on directory before chmod granted +r); retry once after chmod.
+            let base_fd = parent_fd.unwrap_or(rustbox_sys::AT_FDCWD);
+            let nofollow_dir = !is_symlink || !follow_sym;
+            if let Ok(dfd) = sys.open_dir_at(base_fd, leaf, nofollow_dir) {
+                if let Ok(dst) = sys.fstat_fd(dfd) {
+                    if (dst.mode & 0o170000) == 0o040000
+                        && dst.dev == eff_stat.dev
+                        && dst.ino == eff_stat.ino
+                    {
+                        if let Ok(mut entries) = sys.read_dir_fd(dfd) {
+                            entries.sort_by(|a, b| a.0.cmp(&b.0));
+                            for (name, _) in entries {
+                                if name == b"." || name == b".." {
+                                    continue;
+                                }
+                                let mut child = path.to_vec();
+                                if !child.ends_with(b"/") {
+                                    child.push(b'/');
+                                }
+                                child.extend_from_slice(&name);
+                                if !apply_chmod_at(
+                                    Some(dfd),
+                                    &name,
+                                    &child,
+                                    false,
+                                    changes,
+                                    ref_mode,
+                                    umask_val,
+                                    true,
+                                    deref,
+                                    no_deref,
+                                    preserve_root,
+                                    root_id,
+                                    force_silent,
+                                    diagnose_surprises,
+                                    verbosity,
+                                    ancestors,
+                                    program_name,
+                                    locale,
+                                    sys,
+                                ) {
+                                    ok = false;
+                                }
+                            }
+                        } else {
+                            ok = false;
+                        }
+                    } else {
+                        ok = false;
+                    }
+                } else {
+                    ok = false;
+                }
+                let _ = sys.close_fd(dfd);
+            } else {
                 ok = false;
             }
         }
         ancestors.pop();
+    } else if let Some(dfd) = pinned_dir_fd {
+        let _ = sys.close_fd(dfd);
     }
     ok
 }

@@ -448,24 +448,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mut updated = Vec::with_capacity(passwd_bytes.len() + new_shell.len() + 4);
-    for (idx, line) in passwd_bytes.split(|&b| b == b'\n').enumerate() {
-        if idx > 0 {
-            updated.push(b'\n');
-        }
-        if let Some(colon) = line.iter().position(|&b| b == b':') {
-            if &line[..colon] == pw.name {
-                if let Some(last_colon) = line.iter().rposition(|&b| b == b':') {
-                    updated.extend_from_slice(&line[..=last_colon]);
-                    updated.extend_from_slice(&new_shell);
-                    continue;
-                }
-            }
-        }
-        updated.extend_from_slice(line);
-    }
-
-    if !crate::shadow::write_file_atomic_safe(sys, b"/etc/passwd", &updated, 0o644) {
+    if !crate::shadow::update_passwd_entry_locked(sys, pw.name, 6, &new_shell) {
         emit_stderr(
             sys,
             &format_ul_warn(

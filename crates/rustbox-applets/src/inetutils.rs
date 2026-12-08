@@ -3919,38 +3919,99 @@ fn tftpd_handle_request(
                 return;
             }
         };
+        const MAX_TFTP_FALLBACK_BYTES: usize = 32 * 1024 * 1024;
         let mut ack0 = encode_tftp_ack(0);
-        let mut recv_data = Vec::new();
+        let mut recv_fallback = Vec::new();
+        let mut pending_cr = false;
+        let mut write_failed = false;
         let mut expected = 1u16;
         let mut rbuf = [0u8; 600];
         let _ = send_tftp_pkt(sys, tid_fd, &ack0, peer_ip, peer_port);
         loop {
             let mut got = false;
             for _ in 0..5 {
-                let Ok((rn, _, _)) = sys.net_recvfrom(tid_fd, &mut rbuf, 0, 2000) else {
+                let Ok((rn, from_ip, from_port)) = sys.net_recvfrom(tid_fd, &mut rbuf, 0, 2000) else {
                     let _ = send_tftp_pkt(sys, tid_fd, &ack0, peer_ip, peer_port);
                     continue;
                 };
+                if from_port != peer_port
+                    || parse_ip_literal(&from_ip).is_some_and(|ip| ip != peer_ip)
+                {
+                    let err = encode_tftp_err(5, b"Unknown transfer ID");
+                    if let Some(fip) = parse_ip_literal(&from_ip) {
+                        let _ = send_tftp_pkt(sys, tid_fd, &err, fip, from_port);
+                    }
+                    continue;
+                }
                 if rn >= 4 && u16::from_be_bytes([rbuf[0], rbuf[1]]) == TFTP_DATA {
                     let blk = u16::from_be_bytes([rbuf[2], rbuf[3]]);
                     if blk == expected {
                         let chunk = &rbuf[4..rn];
-                        recv_data.extend_from_slice(chunk);
+                        if let Some(wfd) = wfd_opt {
+                            let wr = if is_binary {
+                                sys.write_fd(wfd, chunk)
+                            } else {
+                                let mut out = Vec::with_capacity(chunk.len() + 1);
+                                for &b in chunk {
+                                    if pending_cr {
+                                        if b == b'\n' {
+                                            out.push(b'\n');
+                                        } else if b == 0 {
+                                            out.push(b'\r');
+                                        } else {
+                                            out.push(b'\r');
+                                            if b == b'\r' {
+                                                continue;
+                                            }
+                                            out.push(b);
+                                        }
+                                        pending_cr = false;
+                                    } else if b == b'\r' {
+                                        pending_cr = true;
+                                    } else {
+                                        out.push(b);
+                                    }
+                                }
+                                if out.is_empty() {
+                                    Ok(())
+                                } else {
+                                    sys.write_fd(wfd, &out)
+                                }
+                            };
+                            if wr.is_err() {
+                                write_failed = true;
+                                let err = encode_tftp_err(3, b"Disk full or allocation exceeded");
+                                let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                                break;
+                            }
+                        } else {
+                            if recv_fallback.len().saturating_add(chunk.len()) > MAX_TFTP_FALLBACK_BYTES {
+                                write_failed = true;
+                                let err = encode_tftp_err(3, b"Disk full or allocation exceeded");
+                                let _ = send_tftp_pkt(sys, tid_fd, &err, peer_ip, peer_port);
+                                break;
+                            }
+                            recv_fallback.extend_from_slice(chunk);
+                        }
                         ack0 = encode_tftp_ack(blk);
                         let _ = send_tftp_pkt(sys, tid_fd, &ack0, peer_ip, peer_port);
                         expected = expected.wrapping_add(1);
                         got = true;
                         if chunk.len() < 512 {
-                            let final_bytes = if is_binary {
-                                recv_data
-                            } else {
-                                netascii_to_unix(&recv_data)
-                            };
                             let write_res = if let Some(wfd) = wfd_opt {
-                                let wr = sys.write_fd(wfd, &final_bytes);
+                                let wr = if pending_cr && !is_binary {
+                                    sys.write_fd(wfd, b"\r")
+                                } else {
+                                    Ok(())
+                                };
                                 let cl = sys.close_fd(wfd);
                                 wr.and(cl)
                             } else {
+                                let final_bytes = if is_binary {
+                                    recv_fallback
+                                } else {
+                                    netascii_to_unix(&recv_fallback)
+                                };
                                 write_file_all(sys, &resolved, &final_bytes)
                             };
                             if write_res.is_err() {
@@ -3964,7 +4025,7 @@ fn tftpd_handle_request(
                     }
                 }
             }
-            if !got {
+            if !got || write_failed {
                 break;
             }
         }
@@ -4478,6 +4539,12 @@ impl FtpClientState {
                 return None;
             }
             let (dip, dport) = parse_pasv_reply(&rep)?;
+            // Reject third-party PASV IPv4 addresses (anti-bounce / SSRF protection
+            // matching GNU inetutils ftp/ftp.c:1418-1438).
+            match peer_ip {
+                IpAddr::V4(ctrl_ip) if dip == ctrl_ip => {}
+                _ => return None,
+            }
             let dfd = sys.net_socket(AF_INET, SOCK_STREAM, 0).ok()?;
             if sys
                 .net_connect_v4(dfd, SockAddrIn4 { ip: dip, port: dport }, 5000)
@@ -5750,6 +5817,7 @@ fn ftpd_write_reply(sys: &mut dyn Sys, fd: i32, line: &[u8]) -> Result<(), i32> 
 fn ftpd_serve_session(
     sys: &mut dyn Sys,
     ctrl_fd: i32,
+    ctrl_peer_ip: Option<IpAddr>,
     anon_only: bool,
     no_version: bool,
     timeout_sec: u64,
@@ -5968,15 +6036,21 @@ fn ftpd_serve_session(
                         if let Some(old) = pasv_listener.take() {
                             let _ = sys.close_fd(old);
                         }
+                        active_peer = None;
                         let nums: Vec<u8> = arg_raw
                             .split(|&b| b == b',')
-                            .filter_map(|t| parse_pos_u64(t.trim_ascii()).map(|n| n as u8))
+                            .filter_map(|t| parse_pos_u64(t.trim_ascii()).filter(|&n| n <= 255).map(|n| n as u8))
                             .collect();
                         if nums.len() == 6 {
-                            let ip = [nums[0], nums[1], nums[2], nums[3]];
+                            let ip = IpAddr::V4([nums[0], nums[1], nums[2], nums[3]]);
                             let port = ((nums[4] as u16) << 8) | (nums[5] as u16);
-                            active_peer = Some((IpAddr::V4(ip), port));
-                            let _ = ftpd_write_reply(sys, ctrl_fd, b"200 PORT command successful.");
+                            let peer_ok = ctrl_peer_ip.is_none_or(|expected| expected == ip);
+                            if port < 1024 || !peer_ok {
+                                let _ = ftpd_write_reply(sys, ctrl_fd, b"500 Illegal PORT command.");
+                            } else {
+                                active_peer = Some((ip, port));
+                                let _ = ftpd_write_reply(sys, ctrl_fd, b"200 PORT command successful.");
+                            }
                         } else {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"501 Invalid PORT argument.");
                         }
@@ -5985,6 +6059,7 @@ fn ftpd_serve_session(
                         if let Some(old) = pasv_listener.take() {
                             let _ = sys.close_fd(old);
                         }
+                        active_peer = None;
                         if arg_raw.len() >= 4 {
                             let delim = arg_raw[0];
                             let parts: Vec<&[u8]> = arg_raw.split(|&b| b == delim).collect();
@@ -5992,8 +6067,13 @@ fn ftpd_serve_session(
                                 if let (Some(ip), Some(port)) =
                                     (parse_ip_literal(parts[2]), parse_nz_port_u16(parts[3]))
                                 {
-                                    active_peer = Some((ip, port));
-                                    let _ = ftpd_write_reply(sys, ctrl_fd, b"200 EPRT command successful.");
+                                    let peer_ok = ctrl_peer_ip.is_none_or(|expected| expected == ip);
+                                    if port < 1024 || !peer_ok {
+                                        let _ = ftpd_write_reply(sys, ctrl_fd, b"500 Illegal EPRT command.");
+                                    } else {
+                                        active_peer = Some((ip, port));
+                                        let _ = ftpd_write_reply(sys, ctrl_fd, b"200 EPRT command successful.");
+                                    }
                                     continue;
                                 }
                             }
@@ -6115,26 +6195,75 @@ fn ftpd_serve_session(
                     }
                     b"STOR" | b"APPE" => {
                         let target = ftpd_resolve_path(anon_root.as_deref(), &cwd, arg_raw);
+                        let is_appe = verb.as_slice() == b"APPE";
+                        let out_fd = match sys.open_write_target(&target, is_appe) {
+                            Ok(fd) => fd,
+                            Err(_) => {
+                                let _ = ftpd_write_reply(sys, ctrl_fd, b"550 Could not open file for writing.");
+                                continue;
+                            }
+                        };
                         let Some(dfd) = ftpd_open_data(sys, ctrl_fd, &mut pasv_listener, &mut active_peer) else {
+                            let _ = sys.close_fd(out_fd);
                             continue;
                         };
-                        let mut data = Vec::new();
                         let mut buf = [0u8; 4096];
+                        let mut pending_cr = false;
+                        let mut io_ok = true;
                         loop {
                             match sock_read_with_timeout(sys, dfd, &mut buf, 5000) {
                                 Ok(0) => break,
-                                Ok(n) => data.extend_from_slice(&buf[..n]),
-                                Err(_) => break,
+                                Ok(n) => {
+                                    let chunk = &buf[..n];
+                                    let wr = if is_binary {
+                                        sys.write_fd(out_fd, chunk)
+                                    } else {
+                                        let mut out = Vec::with_capacity(n + 1);
+                                        for &b in chunk {
+                                            if pending_cr {
+                                                if b == b'\n' {
+                                                    out.push(b'\n');
+                                                } else if b == 0 {
+                                                    out.push(b'\r');
+                                                } else {
+                                                    out.push(b'\r');
+                                                    if b == b'\r' {
+                                                        continue;
+                                                    }
+                                                    out.push(b);
+                                                }
+                                                pending_cr = false;
+                                            } else if b == b'\r' {
+                                                pending_cr = true;
+                                            } else {
+                                                out.push(b);
+                                            }
+                                        }
+                                        if out.is_empty() {
+                                            Ok(())
+                                        } else {
+                                            sys.write_fd(out_fd, &out)
+                                        }
+                                    };
+                                    if wr.is_err() {
+                                        io_ok = false;
+                                        break;
+                                    }
+                                }
+                                Err(_) => {
+                                    io_ok = false;
+                                    break;
+                                }
                             }
                         }
                         let _ = sys.close_fd(dfd);
-                        let final_bytes = if is_binary { data } else { netascii_to_unix(&data) };
-                        let wr = if verb.as_slice() == b"APPE" {
-                            append_file_all(sys, &target, &final_bytes, false)
-                        } else {
-                            write_file_all(sys, &target, &final_bytes)
-                        };
-                        if wr.is_ok() {
+                        if io_ok && pending_cr && !is_binary && sys.write_fd(out_fd, b"\r").is_err() {
+                            io_ok = false;
+                        }
+                        if sys.close_fd(out_fd).is_err() {
+                            io_ok = false;
+                        }
+                        if io_ok {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"226 Transfer complete.");
                         } else {
                             let _ = ftpd_write_reply(sys, ctrl_fd, b"550 Could not write file.");
@@ -6257,7 +6386,7 @@ fn applet_ftpd(
     }
 
     if !daemon {
-        ftpd_serve_session(sys, 0, anon_only, no_version, timeout_sec);
+        ftpd_serve_session(sys, 0, None, anon_only, no_version, timeout_sec);
         return 0;
     }
 
@@ -6276,11 +6405,12 @@ fn applet_ftpd(
     loop {
         while matches!(sys.wait_pid_status(-1, true), Ok(Some(_))) {}
         match sys.net_accept(lfd, 5000) {
-            Ok((cfd, _, _)) => {
+            Ok((cfd, peer_ip_bytes, _)) => {
+                let ctrl_peer_ip = parse_ip_literal(&peer_ip_bytes);
                 match sys.fork_process() {
                     Ok(0) => {
                         let _ = sys.close_fd(lfd);
-                        ftpd_serve_session(sys, cfd, anon_only, no_version, timeout_sec);
+                        ftpd_serve_session(sys, cfd, ctrl_peer_ip, anon_only, no_version, timeout_sec);
                         let _ = sys.close_fd(cfd);
                         let _ = sys.exit_process(0);
                         return 0;
@@ -6289,7 +6419,7 @@ fn applet_ftpd(
                         let _ = sys.close_fd(cfd);
                     }
                     Err(38) => {
-                        ftpd_serve_session(sys, cfd, anon_only, no_version, timeout_sec);
+                        ftpd_serve_session(sys, cfd, ctrl_peer_ip, anon_only, no_version, timeout_sec);
                         let _ = sys.close_fd(cfd);
                     }
                     Err(_) => {

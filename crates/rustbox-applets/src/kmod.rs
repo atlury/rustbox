@@ -2278,6 +2278,81 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
 
             if do_remove {
+                let remove_cmd = if !ignore_commands {
+                    cfg.remove_cmds
+                        .iter()
+                        .rev()
+                        .find(|(rm, _)| rm == &target)
+                        .map(|(_, c)| c.clone())
+                } else {
+                    None
+                };
+                if let Some(rcmd) = remove_cmd {
+                    let expanded = rcmd.replace("$CMDLINE_OPTS", &cli_extra);
+                    if show_depends || dry_run || verbose > 0 {
+                        out.push_str(&format!("remove {expanded}\n"));
+                    }
+                    if do_kernel_call {
+                        let cmd_rc = match sys.fork_exec_stdio(
+                            b"/bin/sh",
+                            &[b"sh", b"-c", expanded.as_bytes()],
+                            None,
+                            None,
+                            false,
+                            false,
+                            None,
+                        ) {
+                            Ok((code, _, _)) => Ok(code),
+                            Err(38) => match sys.run_with_timeout(
+                                b"/bin/sh",
+                                &[b"sh", b"-c", expanded.as_bytes()],
+                                None,
+                                None,
+                                15,
+                                true,
+                                None,
+                                None,
+                            ) {
+                                rustbox_sys::TimeoutOutcome::Exited { code, .. } => Ok(code),
+                                rustbox_sys::TimeoutOutcome::Signaled { sig, .. } => Ok(128 + sig),
+                                rustbox_sys::TimeoutOutcome::ExecFailed(e)
+                                    | rustbox_sys::TimeoutOutcome::ForkFailed(e)
+                                    | rustbox_sys::TimeoutOutcome::WaitFailed(e) => Err(e),
+                            },
+                            Err(e) => Err(e),
+                        };
+                        match cmd_rc {
+                            Ok(0) => {
+                                loaded_set.remove(&target);
+                            }
+                            Ok(code) => {
+                                if !quiet {
+                                    emit_stderr(
+                                        sys,
+                                        format!(
+                                            "modprobe: ERROR: Error running remove command '{expanded}' for {target}: retcode {code}\n"
+                                        )
+                                        .as_bytes(),
+                                    );
+                                }
+                                rc = 1;
+                            }
+                            Err(e) => {
+                                if !quiet {
+                                    let mut msg = format!(
+                                        "modprobe: ERROR: could not run remove command for '{target}': "
+                                    )
+                                    .into_bytes();
+                                    append_strerror(&mut msg, e);
+                                    msg.push(b'\n');
+                                    emit_stderr(sys, &msg);
+                                }
+                                rc = 1;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if show_depends || dry_run || verbose > 0 {
                     out.push_str(&format!("rmmod {target}\n"));
                 }
@@ -2349,6 +2424,8 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     let has_install = !ignore_cmds && cfg.install_cmds.iter().any(|(im, _)| im == m);
                     out_list.push((String::from(m), rel.clone(), has_install));
+                } else if !ignore_cmds && cfg.install_cmds.iter().any(|(im, _)| im == m) {
+                    out_list.push((String::from(m), String::new(), true));
                 }
                 // Post-softdeps (weakdeps are optional and not hard-required)
                 if !ignore_cmds {
@@ -2402,8 +2479,74 @@ fn run_modprobe(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
                 if is_install {
                     if let Some((_, cmd)) = cfg.install_cmds.iter().rev().find(|(im, _)| im == &mname) {
+                        let expanded = cmd.replace("$CMDLINE_OPTS", &opts);
                         if show_depends || dry_run || verbose > 0 {
-                            out.push_str(&format!("install {cmd} {opts}\n"));
+                            if cmd.contains("$CMDLINE_OPTS") || opts.is_empty() {
+                                out.push_str(&format!("install {expanded}\n"));
+                            } else {
+                                out.push_str(&format!("install {cmd} {opts}\n"));
+                            }
+                        }
+                        if do_kernel_call {
+                            let cmd_rc = match sys.fork_exec_stdio(
+                                b"/bin/sh",
+                                &[b"sh", b"-c", expanded.as_bytes()],
+                                None,
+                                None,
+                                false,
+                                false,
+                                None,
+                            ) {
+                                Ok((code, _, _)) => Ok(code),
+                                Err(38) => match sys.run_with_timeout(
+                                    b"/bin/sh",
+                                    &[b"sh", b"-c", expanded.as_bytes()],
+                                    None,
+                                    None,
+                                    15,
+                                    true,
+                                    None,
+                                    None,
+                                ) {
+                                    rustbox_sys::TimeoutOutcome::Exited { code, .. } => Ok(code),
+                                    rustbox_sys::TimeoutOutcome::Signaled { sig, .. } => Ok(128 + sig),
+                                    rustbox_sys::TimeoutOutcome::ExecFailed(e)
+                                    | rustbox_sys::TimeoutOutcome::ForkFailed(e)
+                                    | rustbox_sys::TimeoutOutcome::WaitFailed(e) => Err(e),
+                                },
+                                Err(e) => Err(e),
+                            };
+                            match cmd_rc {
+                                Ok(0) => {
+                                    loaded_set.insert(mname);
+                                }
+                                Ok(code) => {
+                                    if !quiet {
+                                        emit_stderr(
+                                            sys,
+                                            format!(
+                                                "modprobe: ERROR: Error running install command '{expanded}' for {mname}: retcode {code}\n"
+                                            )
+                                            .as_bytes(),
+                                        );
+                                    }
+                                    rc = 1;
+                                    break;
+                                }
+                                Err(e) => {
+                                    if !quiet {
+                                        let mut msg = format!(
+                                            "modprobe: ERROR: could not run install command for '{mname}': "
+                                        )
+                                        .into_bytes();
+                                        append_strerror(&mut msg, e);
+                                        msg.push(b'\n');
+                                        emit_stderr(sys, &msg);
+                                    }
+                                    rc = 1;
+                                    break;
+                                }
+                            }
                         }
                     }
                 } else {

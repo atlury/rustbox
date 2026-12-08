@@ -5,6 +5,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::passwd::lookup_passwd_by_uid;
+use rustbox_core::util_linux::{FstabEntry, parse_fstab_entries};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -232,6 +234,80 @@ fn try_umount_one(
     }
 }
 
+fn is_restricted_caller(sys: &dyn Sys) -> bool {
+    let ruid = sys.getuid();
+    let euid = sys.geteuid();
+    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure())
+}
+
+fn drop_restricted_privileges(sys: &mut dyn Sys) {
+    let rgid = sys.getgid();
+    let ruid = sys.getuid();
+    if sys.getegid() != rgid {
+        let _ = match sys.setresgid_ids(rgid, rgid, rgid) {
+            Err(38) => sys.setgid(rgid),
+            other => other,
+        };
+    }
+    if sys.geteuid() != ruid {
+        let _ = match sys.setresuid_ids(ruid, ruid, ruid) {
+            Err(38) => sys.setuid(ruid),
+            other => other,
+        };
+    }
+}
+
+fn utab_user_matches_caller(sys: &dyn Sys, target: &[u8]) -> bool {
+    let ruid = sys.getuid();
+    let Ok(passwd_raw) = sys.read_file(b"/etc/passwd") else {
+        return false;
+    };
+    let Some(pw) = lookup_passwd_by_uid(&passwd_raw, ruid) else {
+        return false;
+    };
+    let mut needle = b"user=".to_vec();
+    needle.extend_from_slice(pw.name);
+    let Ok(utab) = sys.read_file(b"/run/mount/utab") else {
+        return false;
+    };
+    for line in utab.split(|&b| b == b'\n') {
+        let mut tgt_match = false;
+        let mut user_match = false;
+        for field in line.split(|&b| b == b' ' || b == b'\t') {
+            if let Some(t) = field.strip_prefix(b"TARGET=") {
+                if decode_mountinfo_octal(t) == target {
+                    tgt_match = true;
+                }
+            } else if let Some(opts) = field.strip_prefix(b"OPTS=") {
+                if opts.split(|&b| b == b',').any(|o| o == needle.as_slice()) {
+                    user_match = true;
+                }
+            }
+        }
+        if tgt_match && user_match {
+            return true;
+        }
+    }
+    false
+}
+
+fn fstab_authorizes_user_umount(ent: &FstabEntry, sys: &dyn Sys) -> bool {
+    if ent.has_option(b"users") {
+        return true;
+    }
+    if ent.has_option(b"user") && utab_user_matches_caller(sys, &ent.mountpoint) {
+        return true;
+    }
+    if ent.has_option(b"owner") {
+        if let Ok(st) = sys.stat(&ent.spec, true) {
+            if st.uid == sys.getuid() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
@@ -250,6 +326,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("umount");
+    let restricted = is_restricted_caller(sys);
     let mut all = false;
     let mut all_targets = false;
     let mut fake = false;
@@ -297,6 +374,94 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val: 78, arg: Some(a) } => namespace_opt = Some(a.to_vec()),
             _ => {}
         }
+    }
+
+    if restricted {
+        let disallowed = all
+            || all_targets
+            || fake
+            || force
+            || lazy
+            || recursive
+            || read_only
+            || detach_loop
+            || no_canon
+            || types_filter.is_some()
+            || opts_filter.is_some()
+            || namespace_opt.is_some();
+        if disallowed {
+            drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!("{prog}: only root can use that option\n").as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        }
+        if parsed.operands.is_empty() {
+            drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!("{prog}: bad usage\nTry '{prog} --help' for more information.\n").as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        }
+        let raw_fstab = match sys.read_file(b"/etc/fstab") {
+            Ok(data) => data,
+            Err(e) => {
+                drop_restricted_privileges(sys);
+                emit_stderr(sys, &format_error(program_name, Some(e), b"/etc/fstab"));
+                return MNT_EX_FAIL;
+            }
+        };
+        let fstab = parse_fstab_entries(&raw_fstab);
+        let mut status = 0;
+        for &op in &parsed.operands {
+            let abs = match resolve_abs_bytes(sys, op) {
+                Ok(p) => p,
+                Err(e) => {
+                    emit_stderr(sys, &format_error(program_name, Some(e), op));
+                    status = MNT_EX_FAIL;
+                    continue;
+                }
+            };
+            let Some(ent) = fstab
+                .iter()
+                .find(|e| e.mountpoint == abs || e.spec == abs || e.mountpoint.as_slice() == op || e.spec.as_slice() == op)
+            else {
+                if !quiet {
+                    emit_stderr(
+                        sys,
+                        format!(
+                            "{prog}: {}: must be superuser to unmount.\n",
+                            String::from_utf8_lossy(op)
+                        )
+                        .as_bytes(),
+                    );
+                }
+                status = MNT_EX_FAIL;
+                continue;
+            };
+            if !fstab_authorizes_user_umount(ent, sys) {
+                if !quiet {
+                    emit_stderr(
+                        sys,
+                        format!(
+                            "{prog}: {}: umount failed: Operation not permitted.\n",
+                            String::from_utf8_lossy(op)
+                        )
+                        .as_bytes(),
+                    );
+                }
+                status = MNT_EX_FAIL;
+                continue;
+            }
+            let r = try_umount_one(sys, program_name, &ent.mountpoint, 0, false, quiet);
+            if r != 0 {
+                status = r;
+            }
+        }
+        drop_restricted_privileges(sys);
+        return status;
     }
 
     if let Some(ref ns_spec) = namespace_opt {

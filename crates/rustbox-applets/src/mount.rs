@@ -5,7 +5,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_strerror, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::mount_strip_magic;
+use rustbox_core::util_linux::{
+    FstabEntry, decode_fstab_octal, mount_strip_magic, parse_fstab_entries,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -134,6 +136,221 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
+fn is_restricted_caller(sys: &dyn Sys) -> bool {
+    let ruid = sys.getuid();
+    let euid = sys.geteuid();
+    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure())
+}
+
+fn drop_restricted_privileges(sys: &mut dyn Sys) {
+    let rgid = sys.getgid();
+    let ruid = sys.getuid();
+    if sys.getegid() != rgid {
+        let _ = match sys.setresgid_ids(rgid, rgid, rgid) {
+            Err(38) => sys.setgid(rgid),
+            other => other,
+        };
+    }
+    if sys.geteuid() != ruid {
+        let _ = match sys.setresuid_ids(ruid, ruid, ruid) {
+            Err(38) => sys.setuid(ruid),
+            other => other,
+        };
+    }
+}
+
+fn parse_mount_opt_list(opts: &[u8], mut flags: u32, force_user_restrictions: bool) -> (u32, Vec<Vec<u8>>) {
+    let mut data_opts: Vec<Vec<u8>> = Vec::new();
+    if force_user_restrictions {
+        // Per util-linux mount(8): user/users/owner/group imply nosuid,nodev,noexec
+        // unless explicitly overridden later in the same fstab option list.
+        flags |= 2 | 4 | 8;
+    }
+    for tok in opts.split(|&b| b == b',') {
+        match tok {
+            b"defaults" | b"auto" | b"noauto" | b"nofail" | b"user" | b"users" | b"nouser"
+            | b"owner" | b"group" | b"_netdev" | b"comment" | b"" => {}
+            b"ro" => flags |= 1,
+            b"rw" => flags &= !1,
+            b"nosuid" => flags |= 2,
+            b"suid" => flags &= !2,
+            b"nodev" => flags |= 4,
+            b"dev" => flags &= !4,
+            b"noexec" => flags |= 8,
+            b"exec" => flags &= !8,
+            b"sync" => flags |= 16,
+            b"async" => flags &= !16,
+            b"remount" => flags |= 32,
+            b"noatime" => flags |= 1024,
+            b"atime" => flags &= !1024,
+            b"bind" => flags |= 4096,
+            b"move" => flags |= 8192,
+            b"rbind" => flags |= 4096 | 16384,
+            other => {
+                if !other.starts_with(b"x-") && !other.starts_with(b"X-") {
+                    data_opts.push(other.to_vec());
+                }
+            }
+        }
+    }
+    (flags, data_opts)
+}
+
+fn join_data_opts(data_opts: &[Vec<u8>]) -> Option<Vec<u8>> {
+    if data_opts.is_empty() {
+        return None;
+    }
+    let mut buf = Vec::new();
+    for (i, d) in data_opts.iter().enumerate() {
+        if i > 0 {
+            buf.push(b',');
+        }
+        buf.extend_from_slice(d);
+    }
+    Some(buf)
+}
+
+fn read_mounted_targets(sys: &dyn Sys) -> Vec<Vec<u8>> {
+    let Ok(raw) = sys.read_file(b"/proc/self/mountinfo") else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in raw.split(|&b| b == b'\n') {
+        let cols: Vec<&[u8]> = line
+            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+            .filter(|c| !c.is_empty())
+            .collect();
+        if cols.len() >= 5 {
+            out.push(decode_fstab_octal(cols[4]));
+        }
+    }
+    out
+}
+
+fn fstab_authorizes_user_mount(entry: &FstabEntry, sys: &dyn Sys) -> bool {
+    if entry.has_option(b"user") || entry.has_option(b"users") {
+        return true;
+    }
+    let ruid = sys.getuid();
+    if entry.has_option(b"owner") {
+        if let Ok(st) = sys.stat(&entry.spec, true) {
+            if st.uid == ruid {
+                return true;
+            }
+        }
+    }
+    if entry.has_option(b"group") {
+        if let Ok(st) = sys.stat(&entry.spec, true) {
+            if st.gid == sys.getgid() {
+                return true;
+            }
+            if let Ok(groups) = sys.getgroups() {
+                if groups.contains(&st.gid) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn matches_type_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(f) = filter else {
+        return true;
+    };
+    let (neg, list) = if let Some(rest) = f.strip_prefix(b"no") {
+        (true, rest)
+    } else {
+        (false, f)
+    };
+    let mut matched = false;
+    for tok in list.split(|&b| b == b',') {
+        if tok == fstype {
+            matched = true;
+            break;
+        }
+    }
+    if neg { !matched } else { matched }
+}
+
+fn matches_test_opts(opts: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(f) = filter else {
+        return true;
+    };
+    for req in f.split(|&b| b == b',') {
+        if req.is_empty() {
+            continue;
+        }
+        let (neg, needle) = if let Some(rest) = req.strip_prefix(b"no") {
+            (true, rest)
+        } else {
+            (false, req)
+        };
+        let present = opts.split(|&b| b == b',').any(|t| t == needle);
+        if neg == present {
+            return false;
+        }
+    }
+    true
+}
+
+fn execute_mount_call(
+    sys: &mut dyn Sys,
+    prog: &str,
+    src: Option<&[u8]>,
+    tgt: &[u8],
+    fstype: Option<&[u8]>,
+    flags: u32,
+    data_opts: &[Vec<u8>],
+) -> i32 {
+    let clean_flags = mount_strip_magic(flags) as u64;
+    let joined_data = join_data_opts(data_opts);
+    const MS_BIND: u64 = 4096;
+    const MS_REC: u64 = 16384;
+    const MS_REMOUNT: u64 = 32;
+    const VFS_RESTRICT_MASK: u64 = 1 | 2 | 4 | 8 | 16 | 1024;
+    let is_bind = (clean_flags & MS_BIND) != 0;
+    let need_bind_remount =
+        is_bind && (clean_flags & MS_REMOUNT) == 0 && (clean_flags & VFS_RESTRICT_MASK) != 0;
+    let first_flags = if need_bind_remount {
+        clean_flags & (MS_BIND | MS_REC)
+    } else {
+        clean_flags
+    };
+    if let Err(e) = sys.mount_fs(src, tgt, fstype, first_flags, joined_data.as_deref()) {
+        let mut msg = Vec::new();
+        msg.extend_from_slice(prog.as_bytes());
+        msg.extend_from_slice(b": ");
+        msg.extend_from_slice(tgt);
+        msg.extend_from_slice(b": mount system call failed: ");
+        append_strerror(&mut msg, e);
+        msg.extend_from_slice(b".\n");
+        emit_stderr(sys, &msg);
+        return MNT_EX_FAIL;
+    }
+    if need_bind_remount {
+        if let Err(e) = sys.mount_fs(
+            None,
+            tgt,
+            None,
+            MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
+            None,
+        ) {
+            let _ = sys.umount_flags(tgt, 0);
+            let mut msg = Vec::new();
+            msg.extend_from_slice(prog.as_bytes());
+            msg.extend_from_slice(b": ");
+            msg.extend_from_slice(tgt);
+            msg.extend_from_slice(b": remount bind flags failed: ");
+            append_strerror(&mut msg, e);
+            msg.extend_from_slice(b".\n");
+            emit_stderr(sys, &msg);
+            return MNT_EX_FAIL;
+        }
+    }
+    0
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut specs = Vec::with_capacity(SPECS_PART1.len() + SPECS_PART2.len() + VER_SPEC.len());
     specs.extend_from_slice(&SPECS_PART1);
@@ -157,15 +374,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("mount");
+    let restricted = is_restricted_caller(sys);
+    let mut mount_all = false;
     let mut fake = false;
     let mut flags: u32 = 0;
+    let mut explicit_flag_opt = false;
     let mut fstype: Option<Vec<u8>> = None;
+    let mut fstab_path: Option<Vec<u8>> = None;
+    let mut test_opts_filter: Option<Vec<u8>> = None;
     let mut source_opt: Option<Vec<u8>> = None;
     let mut target_opt: Option<Vec<u8>> = None;
     let mut target_prefix: Option<Vec<u8>> = None;
     let mut namespace_opt: Option<Vec<u8>> = None;
     let mut map_id_unsupported = false;
-    let mut data_opts: Vec<&[u8]> = Vec::new();
     let mut raw_opts = Vec::new();
 
     for ev in &parsed.events {
@@ -186,24 +407,66 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Err(c) => c,
                 };
             }
+            OptEvent::Option { val: 97, .. } => mount_all = true,
             OptEvent::Option { val: 102, .. } => fake = true,
+            OptEvent::Option { val: 84, arg: Some(a) } => fstab_path = Some(a.to_vec()),
+            OptEvent::Option { val: 79, arg: Some(a) } => test_opts_filter = Some(a.to_vec()),
             OptEvent::Option { val: 116, arg: Some(a) } => fstype = Some(a.to_vec()),
-            OptEvent::Option { val: 114, .. } => flags |= 1,
-            OptEvent::Option { val: 119, .. } => flags &= !1,
-            OptEvent::Option { val: 66, .. } => flags |= 4096,
-            OptEvent::Option { val: 77, .. } => flags |= 8192,
-            OptEvent::Option { val: 82, .. } => flags |= 4096 | 16384,
+            OptEvent::Option { val: 114, .. } => {
+                flags |= 1;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 119, .. } => {
+                flags &= !1;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 66, .. } => {
+                flags |= 4096;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 77, .. } => {
+                flags |= 8192;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 82, .. } => {
+                flags |= 4096 | 16384;
+                explicit_flag_opt = true;
+            }
             OptEvent::Option { val: 258 | 259, .. } => map_id_unsupported = true,
             OptEvent::Option { val: 266, arg: Some(a) } => target_prefix = Some(a.to_vec()),
             OptEvent::Option { val: 78, arg: Some(a) } => namespace_opt = Some(a.to_vec()),
-            OptEvent::Option { val: 267, .. } => flags |= 1 << 20,
-            OptEvent::Option { val: 268, .. } => flags |= 1 << 19,
-            OptEvent::Option { val: 269, .. } => flags |= 1 << 18,
-            OptEvent::Option { val: 270, .. } => flags |= 1 << 17,
-            OptEvent::Option { val: 271, .. } => flags |= (1 << 20) | 16384,
-            OptEvent::Option { val: 272, .. } => flags |= (1 << 19) | 16384,
-            OptEvent::Option { val: 273, .. } => flags |= (1 << 18) | 16384,
-            OptEvent::Option { val: 274, .. } => flags |= (1 << 17) | 16384,
+            OptEvent::Option { val: 267, .. } => {
+                flags |= 1 << 20;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 268, .. } => {
+                flags |= 1 << 19;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 269, .. } => {
+                flags |= 1 << 18;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 270, .. } => {
+                flags |= 1 << 17;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 271, .. } => {
+                flags |= (1 << 20) | 16384;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 272, .. } => {
+                flags |= (1 << 19) | 16384;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 273, .. } => {
+                flags |= (1 << 18) | 16384;
+                explicit_flag_opt = true;
+            }
+            OptEvent::Option { val: 274, .. } => {
+                flags |= (1 << 17) | 16384;
+                explicit_flag_opt = true;
+            }
             OptEvent::Option { val: 264, arg: Some(a) } => source_opt = Some(a.to_vec()),
             OptEvent::Option { val: 265, arg: Some(a) } => target_opt = Some(a.to_vec()),
             OptEvent::Option { val: 111, arg: Some(a) } => raw_opts.push(a),
@@ -218,6 +481,124 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .as_bytes(),
         );
         return MNT_EX_FAIL;
+    }
+
+    // Listing mounts without operands or -a is read-only; drop elevation first if setuid.
+    if !mount_all && source_opt.is_none() && target_opt.is_none() && parsed.operands.is_empty() {
+        if restricted {
+            drop_restricted_privileges(sys);
+        }
+        let Ok(raw) = sys.read_file(b"/proc/self/mounts") else {
+            return MNT_EX_FAIL;
+        };
+        let mut out = String::new();
+        for line in raw.split(|&b| b == b'\n') {
+            let s = core::str::from_utf8(line).unwrap_or("").trim();
+            if s.is_empty() {
+                continue;
+            }
+            let parts: Vec<&str> = s.split_ascii_whitespace().collect();
+            if parts.len() < 4 {
+                continue;
+            }
+            if let Some(ft) = fstype.as_deref() {
+                if ft != parts[2].as_bytes() {
+                    continue;
+                }
+            }
+            out.push_str(&format!("{} on {} type {} ({})\n", parts[0], parts[1], parts[2], parts[3]));
+        }
+        return match write_stdout_checked(sys, program_name, out.as_bytes(), MNT_EX_FAIL) {
+            Ok(()) => 0,
+            Err(c) => c,
+        };
+    }
+
+    if restricted {
+        // Unprivileged real UID running an elevated mount binary: enforce util-linux
+        // restricted mode (single fstab target/source with user/users/owner/group policy only).
+        let disallowed_opts = mount_all
+            || fake
+            || explicit_flag_opt
+            || fstype.is_some()
+            || fstab_path.is_some()
+            || test_opts_filter.is_some()
+            || target_prefix.is_some()
+            || namespace_opt.is_some()
+            || !raw_opts.is_empty()
+            || (source_opt.is_some() && target_opt.is_some())
+            || (source_opt.is_some() && !parsed.operands.is_empty())
+            || (target_opt.is_some() && !parsed.operands.is_empty())
+            || parsed.operands.len() > 1;
+        if disallowed_opts {
+            drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!("{prog}: only root can use that option or specify both source and target\n")
+                    .as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        }
+        let op = target_opt
+            .as_deref()
+            .or(source_opt.as_deref())
+            .or_else(|| parsed.operands.first().copied())
+            .unwrap_or(b"");
+        let raw_fstab = match sys.read_file(b"/etc/fstab") {
+            Ok(data) => data,
+            Err(e) => {
+                drop_restricted_privileges(sys);
+                let mut msg = format!("{prog}: /etc/fstab: ").into_bytes();
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return MNT_EX_FAIL;
+            }
+        };
+        let entries = parse_fstab_entries(&raw_fstab);
+        let Some(ent) = entries
+            .iter()
+            .find(|e| e.mountpoint.as_slice() == op || e.spec.as_slice() == op)
+        else {
+            drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!(
+                    "{prog}: {}: can't find in /etc/fstab.\n",
+                    String::from_utf8_lossy(op)
+                )
+                .as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        };
+        if !fstab_authorizes_user_mount(ent, sys) {
+            drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!(
+                    "{prog}: only root can mount {} on {}\n",
+                    String::from_utf8_lossy(&ent.spec),
+                    String::from_utf8_lossy(&ent.mountpoint)
+                )
+                .as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        }
+        let (ent_flags, ent_data) = parse_mount_opt_list(&ent.options, 0, true);
+        let ent_fstype = if ent.fstype == b"auto" || ent.fstype == b"none" {
+            None
+        } else {
+            Some(ent.fstype.as_slice())
+        };
+        return execute_mount_call(
+            sys,
+            prog,
+            Some(&ent.spec),
+            &ent.mountpoint,
+            ent_fstype,
+            ent_flags,
+            &ent_data,
+        );
     }
 
     if let Some(ref ns_spec) = namespace_opt {
@@ -253,51 +634,85 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let _ = sys.close_fd(fd);
     }
 
-    for o in raw_opts {
-        for tok in o.split(|&b| b == b',') {
-            match tok {
-                b"ro" => flags |= 1,
-                b"rw" => flags &= !1,
-                b"nosuid" => flags |= 2,
-                b"nodev" => flags |= 4,
-                b"noexec" => flags |= 8,
-                b"sync" => flags |= 16,
-                b"remount" => flags |= 32,
-                b"noatime" => flags |= 1024,
-                b"bind" => flags |= 4096,
-                b"move" => flags |= 8192,
-                b"rbind" => flags |= 4096 | 16384,
-                b"" => {}
-                other => data_opts.push(other),
+    if mount_all {
+        let fstab_file = fstab_path.as_deref().unwrap_or(b"/etc/fstab");
+        let raw_fstab = match sys.read_file(fstab_file) {
+            Ok(data) => data,
+            Err(e) => {
+                let mut msg = format!("{prog}: ").into_bytes();
+                msg.extend_from_slice(fstab_file);
+                msg.extend_from_slice(b": ");
+                append_strerror(&mut msg, e);
+                msg.push(b'\n');
+                emit_stderr(sys, &msg);
+                return MNT_EX_FAIL;
+            }
+        };
+        let entries = parse_fstab_entries(&raw_fstab);
+        let mounted = read_mounted_targets(sys);
+        let mut status = 0;
+        for ent in &entries {
+            if ent.has_option(b"noauto")
+                || matches!(ent.fstype.as_slice(), b"swap" | b"ignore" | b"none")
+                || ent.mountpoint.as_slice() == b"none"
+                || ent.mountpoint.as_slice() == b"swap"
+            {
+                continue;
+            }
+            if !matches_type_filter(&ent.fstype, fstype.as_deref())
+                || !matches_test_opts(&ent.options, test_opts_filter.as_deref())
+            {
+                continue;
+            }
+            let mut tgt = ent.mountpoint.clone();
+            if let Some(ref pfx) = target_prefix {
+                let mut combined = pfx.clone();
+                if !combined.ends_with(b"/") && !tgt.starts_with(b"/") {
+                    combined.push(b'/');
+                } else if combined.ends_with(b"/") && tgt.starts_with(b"/") {
+                    combined.pop();
+                }
+                combined.extend_from_slice(&tgt);
+                tgt = combined;
+            }
+            if mounted.iter().any(|m| m == &tgt) {
+                continue;
+            }
+            if fake {
+                continue;
+            }
+            let (mut ent_flags, mut ent_data) = parse_mount_opt_list(&ent.options, flags, false);
+            for o in &raw_opts {
+                let (f2, d2) = parse_mount_opt_list(o, ent_flags, false);
+                ent_flags = f2;
+                ent_data.extend(d2);
+            }
+            let ent_ft = if ent.fstype == b"auto" {
+                None
+            } else {
+                Some(ent.fstype.as_slice())
+            };
+            let rc = execute_mount_call(
+                sys,
+                prog,
+                Some(&ent.spec),
+                &tgt,
+                ent_ft,
+                ent_flags,
+                &ent_data,
+            );
+            if rc != 0 && !ent.has_option(b"nofail") {
+                status = rc;
             }
         }
+        return status;
     }
 
-    if source_opt.is_none() && target_opt.is_none() && parsed.operands.is_empty() {
-        let Ok(raw) = sys.read_file(b"/proc/self/mounts") else {
-            return MNT_EX_FAIL;
-        };
-        let mut out = String::new();
-        for line in raw.split(|&b| b == b'\n') {
-            let s = core::str::from_utf8(line).unwrap_or("").trim();
-            if s.is_empty() {
-                continue;
-            }
-            let parts: Vec<&str> = s.split_ascii_whitespace().collect();
-            if parts.len() < 4 {
-                continue;
-            }
-            if let Some(ft) = fstype.as_deref() {
-                if ft != parts[2].as_bytes() {
-                    continue;
-                }
-            }
-            out.push_str(&format!("{} on {} type {} ({})\n", parts[0], parts[1], parts[2], parts[3]));
-        }
-        return match write_stdout_checked(sys, program_name, out.as_bytes(), MNT_EX_FAIL) {
-            Ok(()) => 0,
-            Err(c) => c,
-        };
+    let mut data_opts: Vec<Vec<u8>> = Vec::new();
+    for o in raw_opts {
+        let (f2, d2) = parse_mount_opt_list(o, flags, false);
+        flags = f2;
+        data_opts.extend(d2);
     }
 
     let (src, mut tgt) = match (source_opt, target_opt, parsed.operands.as_slice()) {
@@ -328,68 +743,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
-    let clean_flags = mount_strip_magic(flags) as u64;
-    let joined_data: Option<Vec<u8>> = if data_opts.is_empty() {
-        None
-    } else {
-        let mut buf = Vec::new();
-        for (i, d) in data_opts.iter().enumerate() {
-            if i > 0 {
-                buf.push(b',');
-            }
-            buf.extend_from_slice(d);
-        }
-        Some(buf)
-    };
-
-    const MS_BIND: u64 = 4096;
-    const MS_REC: u64 = 16384;
-    const MS_REMOUNT: u64 = 32;
-    const VFS_RESTRICT_MASK: u64 = 1 | 2 | 4 | 8 | 16 | 1024;
-    let is_bind = (clean_flags & MS_BIND) != 0;
-    let need_bind_remount = is_bind && (clean_flags & MS_REMOUNT) == 0 && (clean_flags & VFS_RESTRICT_MASK) != 0;
-    let first_flags = if need_bind_remount {
-        clean_flags & (MS_BIND | MS_REC)
-    } else {
-        clean_flags
-    };
-
-    if let Err(e) = sys.mount_fs(
+    execute_mount_call(
+        sys,
+        prog,
         src.as_deref(),
         &tgt,
         fstype.as_deref(),
-        first_flags,
-        joined_data.as_deref(),
-    ) {
-        let mut msg = Vec::new();
-        msg.extend_from_slice(prog.as_bytes());
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(&tgt);
-        msg.extend_from_slice(b": mount system call failed: ");
-        append_strerror(&mut msg, e);
-        msg.extend_from_slice(b".\n");
-        emit_stderr(sys, &msg);
-        return MNT_EX_FAIL;
-    }
-    if need_bind_remount {
-        if let Err(e) = sys.mount_fs(
-            None,
-            &tgt,
-            None,
-            MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
-            None,
-        ) {
-            let _ = sys.umount_flags(&tgt, 0);
-            let mut msg = Vec::new();
-            msg.extend_from_slice(prog.as_bytes());
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(&tgt);
-            msg.extend_from_slice(b": remount bind flags failed: ");
-            append_strerror(&mut msg, e);
-            msg.extend_from_slice(b".\n");
-            emit_stderr(sys, &msg);
-            return MNT_EX_FAIL;
-        }
-    }
-    0
+        flags,
+        &data_opts,
+    )
 }

@@ -253,6 +253,72 @@ pub(crate) fn write_file_atomic_safe(
     write_atomic_private(sys, path, new_bytes, mode, owner)
 }
 
+/// Acquires `/etc/.pwd.lock`, re-reads `/etc/passwd` without following symlinks,
+/// updates only `field_idx` (0-based colon field) for `target_name` while preserving
+/// all comments and untouched lines verbatim, atomically persists the result, and
+/// releases the lock.
+pub(crate) fn update_passwd_entry_locked(
+    sys: &mut dyn Sys,
+    target_name: &[u8],
+    field_idx: usize,
+    new_val: &[u8],
+) -> bool {
+    let lock_fd = match sys.open_create_mode(b"/etc/.pwd.lock", 0o600, false, false) {
+        Ok(fd) => {
+            if let Err(e) = sys.flock_exclusive(fd) {
+                let _ = sys.close_fd(fd);
+                if e != 38 {
+                    return false;
+                }
+                None
+            } else {
+                Some(fd)
+            }
+        }
+        Err(38) => None,
+        Err(_) => return false,
+    };
+    let ok = (|| -> bool {
+        let Ok(passwd_bytes) = read_file_nofollow(sys, b"/etc/passwd") else {
+            return false;
+        };
+        let mut found = false;
+        let mut updated = Vec::with_capacity(passwd_bytes.len() + new_val.len() + 4);
+        for (line_idx, line) in passwd_bytes.split(|&b| b == b'\n').enumerate() {
+            if line_idx > 0 {
+                updated.push(b'\n');
+            }
+            let raw_line = line.strip_suffix(b"\r").unwrap_or(line);
+            if !raw_line.is_empty() && !raw_line.starts_with(b"#") {
+                let mut fields: Vec<&[u8]> = raw_line.split(|&b| b == b':').collect();
+                if fields.len() >= 7 && fields[0] == target_name && field_idx < fields.len() {
+                    fields[field_idx] = new_val;
+                    for (fi, fld) in fields.iter().enumerate() {
+                        if fi > 0 {
+                            updated.push(b':');
+                        }
+                        updated.extend_from_slice(fld);
+                    }
+                    if line.ends_with(b"\r") {
+                        updated.push(b'\r');
+                    }
+                    found = true;
+                    continue;
+                }
+            }
+            updated.extend_from_slice(line);
+        }
+        if !found {
+            return false;
+        }
+        write_file_atomic_safe(sys, b"/etc/passwd", &updated, 0o644)
+    })();
+    if let Some(fd) = lock_fd {
+        let _ = sys.close_fd(fd);
+    }
+    ok
+}
+
 fn write_file_with_backup(sys: &mut dyn Sys, path: &[u8], new_bytes: &[u8], mode: u32) -> bool {
     let owner = match sys.stat(path, false) {
         Ok(st) => {

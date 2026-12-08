@@ -181,7 +181,6 @@ struct PasswdEntry {
     name: Vec<u8>,
     uid: u32,
     gecos: Vec<u8>,
-    raw_fields: Vec<Vec<u8>>,
 }
 
 fn parse_passwd(data: &[u8]) -> Vec<PasswdEntry> {
@@ -190,21 +189,20 @@ fn parse_passwd(data: &[u8]) -> Vec<PasswdEntry> {
         if line.is_empty() || line.starts_with(b"#") {
             continue;
         }
-        let fields: Vec<Vec<u8>> = line.split(|&b| b == b':').map(|s| s.to_vec()).collect();
+        let fields: Vec<&[u8]> = line.split(|&b| b == b':').collect();
         if fields.len() < 7 {
             continue;
         }
-        let Ok(uid_s) = core::str::from_utf8(&fields[2]) else {
+        let Ok(uid_s) = core::str::from_utf8(fields[2]) else {
             continue;
         };
         let Ok(uid) = uid_s.parse::<u32>() else {
             continue;
         };
         entries.push(PasswdEntry {
-            name: fields[0].clone(),
+            name: fields[0].to_vec(),
             uid,
-            gecos: fields[4].clone(),
-            raw_fields: fields,
+            gecos: fields[4].to_vec(),
         });
     }
     entries
@@ -374,7 +372,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let passwd_data = sys.read_file(b"/etc/passwd").unwrap_or_default();
-    let mut entries = parse_passwd(&passwd_data);
+    let entries = parse_passwd(&passwd_data);
 
     let target_idx = if let Some(user_arg) = parsed.operands.first() {
         let by_name = entries.iter().position(|e| e.name.as_slice() == *user_arg);
@@ -471,19 +469,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    entries[target_idx].raw_fields[4] = new_gecos;
-    let mut out_passwd = Vec::new();
-    for e in &entries {
-        for (idx, fld) in e.raw_fields.iter().enumerate() {
-            if idx > 0 {
-                out_passwd.push(b':');
-            }
-            out_passwd.extend_from_slice(fld);
-        }
-        out_passwd.push(b'\n');
-    }
-
-    if !crate::shadow::write_file_atomic_safe(sys, b"/etc/passwd", &out_passwd, 0o644) {
+    if !crate::shadow::update_passwd_entry_locked(sys, &entries[target_idx].name, 4, &new_gecos) {
         let msg = format!(
             "{}: Permission denied.\n",
             String::from_utf8_lossy(prog)

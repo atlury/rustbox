@@ -15182,8 +15182,142 @@ fn chattr_apply(
     force: bool,
     verbose: bool,
 ) -> i32 {
+    chattr_apply_at(
+        sys,
+        None,
+        path,
+        path,
+        set_mask,
+        clr_mask,
+        exact,
+        recursive,
+        force,
+        verbose,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn chattr_apply_at(
+    sys: &mut dyn Sys,
+    parent_fd: Option<i32>,
+    leaf: &[u8],
+    path: &[u8],
+    set_mask: u32,
+    clr_mask: u32,
+    exact: Option<u32>,
+    recursive: bool,
+    force: bool,
+    verbose: bool,
+) -> i32 {
+    let base_fd = parent_fd.unwrap_or(rustbox_sys::AT_FDCWD);
+    let st_res = match parent_fd {
+        Some(pfd) => match sys.fstat_at(pfd, leaf, false) {
+            Err(38) => sys.stat(path, false),
+            other => other,
+        },
+        None => sys.stat(path, false),
+    };
+    let st = match st_res {
+        Ok(s) => s,
+        Err(_) => {
+            if !force {
+                err_bytes(sys, b"chattr: cannot open ");
+                err_bytes(sys, path);
+                err_bytes(sys, b"\n");
+                return 1;
+            }
+            return 0;
+        }
+    };
+
+    let ftype = st.mode & 0o170000;
+    if ftype == 0o120000 {
+        // Never follow symlinks when applying ext2 inode flags (N64).
+        return 0;
+    }
+
+    let is_dir = ftype == 0o040000;
     let mut rc = 0;
-    if let Ok(fd) = open_for_flags(sys, path) {
+
+    if is_dir {
+        match sys.open_dir_at(base_fd, leaf, true) {
+            Ok(dfd) => {
+                let identity_ok = sys.fstat_fd(dfd).is_ok_and(|dst| {
+                    (dst.mode & 0o170000) == 0o040000 && dst.dev == st.dev && dst.ino == st.ino
+                });
+                if !identity_ok {
+                    let _ = sys.close_fd(dfd);
+                    if !force {
+                        err_bytes(sys, b"chattr: directory replaced during traversal: ");
+                        err_bytes(sys, path);
+                        err_bytes(sys, b"\n");
+                        return 1;
+                    }
+                    return 0;
+                }
+                let cur = sys.fs_ioc_getflags(dfd).unwrap_or(0);
+                let next = match exact {
+                    Some(e) => e,
+                    None => (cur | set_mask) & !clr_mask,
+                };
+                if sys.fs_ioc_setflags(dfd, next).is_err() && !force {
+                    err_bytes(sys, b"chattr: failed to set flags on ");
+                    err_bytes(sys, path);
+                    err_bytes(sys, b"\n");
+                    rc = 1;
+                } else if verbose {
+                    let mut msg = b"Flags of ".to_vec();
+                    msg.extend_from_slice(path);
+                    msg.extend_from_slice(b" set as ");
+                    msg.extend_from_slice(&format_attr_flags(next, false));
+                    msg.push(b'\n');
+                    out_bytes(sys, &msg);
+                }
+                if recursive {
+                    if let Ok(ents) = sys.read_dir_fd(dfd) {
+                        for (name, _) in ents {
+                            if name == b"." || name == b".." {
+                                continue;
+                            }
+                            let child = join_path(path, &name);
+                            rc |= chattr_apply_at(
+                                sys,
+                                Some(dfd),
+                                &name,
+                                &child,
+                                set_mask,
+                                clr_mask,
+                                exact,
+                                true,
+                                force,
+                                verbose,
+                            );
+                        }
+                    }
+                }
+                let _ = sys.close_fd(dfd);
+                return rc;
+            }
+            Err(38) => {
+                // Fallback for mock backends lacking open_dir_at.
+            }
+            Err(_) => {
+                if !force {
+                    err_bytes(sys, b"chattr: cannot open ");
+                    err_bytes(sys, path);
+                    err_bytes(sys, b"\n");
+                    return 1;
+                }
+                return 0;
+            }
+        }
+    }
+
+    let open_res = match sys.open_at_nofollow(base_fd, leaf, false) {
+        Err(38) => open_for_flags(sys, path),
+        other => other,
+    };
+    if let Ok(fd) = open_res {
         let cur = sys.fs_ioc_getflags(fd).unwrap_or(0);
         let next = match exact {
             Some(e) => e,
@@ -15210,14 +15344,25 @@ fn chattr_apply(
         rc = 1;
     }
 
-    if recursive && matches!(sys.lstat_kind(path), Ok(FileKind::Dir)) {
+    if recursive && is_dir {
         if let Ok(ents) = sys.read_dir(path) {
             for (name, _) in ents {
                 if name == b"." || name == b".." {
                     continue;
                 }
                 let child = join_path(path, &name);
-                rc |= chattr_apply(sys, &child, set_mask, clr_mask, exact, true, force, verbose);
+                rc |= chattr_apply_at(
+                    sys,
+                    None,
+                    &child,
+                    &child,
+                    set_mask,
+                    clr_mask,
+                    exact,
+                    true,
+                    force,
+                    verbose,
+                );
             }
         }
     }

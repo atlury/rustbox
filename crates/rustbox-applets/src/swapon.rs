@@ -120,6 +120,68 @@ fn format_show_cell(row: &SwapRow, col: &str, bytes: bool) -> String {
     }
 }
 
+fn resolve_swap_spec(sys: &dyn Sys, spec: &[u8]) -> Result<Vec<u8>, i32> {
+    let (prefix_dir, val) = if let Some(v) = spec.strip_prefix(b"LABEL=") {
+        (b"/dev/disk/by-label/".as_slice(), v)
+    } else if let Some(v) = spec.strip_prefix(b"UUID=") {
+        (b"/dev/disk/by-uuid/".as_slice(), v)
+    } else if let Some(v) = spec.strip_prefix(b"PARTLABEL=") {
+        (b"/dev/disk/by-partlabel/".as_slice(), v)
+    } else if let Some(v) = spec.strip_prefix(b"PARTUUID=") {
+        (b"/dev/disk/by-partuuid/".as_slice(), v)
+    } else {
+        return Ok(spec.to_vec());
+    };
+    if val.is_empty() || val.contains(&b'/') || val == b"." || val == b".." {
+        return Err(2);
+    }
+    let mut path = prefix_dir.to_vec();
+    path.extend_from_slice(val);
+    if sys.stat(&path, true).is_ok() {
+        Ok(path)
+    } else {
+        Err(2)
+    }
+}
+
+fn parse_swap_opts(
+    opts: &[u8],
+    base_prio: Option<i32>,
+    base_discard: u32,
+) -> (Option<i32>, u32, bool, bool) {
+    let mut prio = base_prio;
+    let mut discard = base_discard;
+    let mut noauto = false;
+    let mut nofail = false;
+    for tok in opts.split(|&b| b == b',') {
+        match tok {
+            b"noauto" => noauto = true,
+            b"nofail" => nofail = true,
+            b"discard" => {
+                discard = SWAP_FLAG_DISCARD | SWAP_FLAG_DISCARD_ONCE | SWAP_FLAG_DISCARD_PAGES;
+            }
+            b"discard=once" => {
+                discard = SWAP_FLAG_DISCARD | SWAP_FLAG_DISCARD_ONCE;
+            }
+            b"discard=pages" => {
+                discard = SWAP_FLAG_DISCARD | SWAP_FLAG_DISCARD_PAGES;
+            }
+            other => {
+                if let Some(p_raw) = other.strip_prefix(b"pri=") {
+                    if let Ok(s) = core::str::from_utf8(p_raw) {
+                        if let Ok(p) = s.parse::<i32>() {
+                            if (-1..=32767).contains(&p) {
+                                prio = Some(p);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (prio, discard, noauto, nofail)
+}
+
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
     let parsed = match parse_getopt_long(
@@ -155,6 +217,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut specs: Vec<Vec<u8>> = Vec::new();
     let mut fstab_path: Vec<u8> = b"/etc/fstab".to_vec();
     let mut ifexists = false;
+    let mut fixpgsz = false;
+    let mut cli_nofail = false;
+    let mut cli_opts_raw: Vec<Vec<u8>> = Vec::new();
 
     for ev in parsed.events {
         match ev {
@@ -183,7 +248,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 },
                 101 => ifexists = true,
-                102 | 111 | 118 | 258 => {}
+                102 => fixpgsz = true,
+                111 => {
+                    if let Some(a) = arg {
+                        cli_opts_raw.push(a.to_vec());
+                    }
+                }
+                118 | 258 => {}
                 112 => {
                     match parse_ul_s32_or_err(prog, arg.unwrap_or(b""), b"failed to parse priority") {
                         Ok(p) if (-1..=32767).contains(&p) => prio = Some(p),
@@ -336,34 +407,111 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return emit_out(sys, prog, out.as_bytes());
     }
 
-    let swap_flags = match prio {
+    for opt_list in &cli_opts_raw {
+        let (p2, d2, _, nf2) = parse_swap_opts(opt_list, prio, discard);
+        prio = p2;
+        discard = d2;
+        if nf2 {
+            cli_nofail = true;
+        }
+    }
+
+    if fixpgsz {
+        emit_stderr(
+            sys,
+            format!(
+                "{}: --fixpgsz automatic swap header re-initialization is not supported\n",
+                String::from_utf8_lossy(prog)
+            )
+            .as_bytes(),
+        );
+        return 1;
+    }
+
+    let cli_swap_flags = match prio {
         Some(p) if p >= 0 => swap_make_flags(p as u32, discard) as i32,
         _ => discard as i32,
     };
 
     if all && specs.is_empty() {
-        let fstab = sys.read_file(&fstab_path).unwrap_or_default();
-        for line in fstab.split(|&b| b == b'\n') {
-            let line = line.trim_ascii();
-            if line.is_empty() || line.starts_with(b"#") {
+        let fstab = match sys.read_file(&fstab_path) {
+            Ok(data) => data,
+            Err(e) => {
+                let msg = format_error(prog, Some(e), &fstab_path);
+                let _ = emit_stderr(sys, &msg);
+                return 1;
+            }
+        };
+        let active_swaps = read_proc_swaps(sys);
+        let entries = rustbox_core::util_linux::parse_fstab_entries(&fstab);
+        let mut rc = 0;
+        for ent in entries {
+            if ent.fstype != b"swap" {
                 continue;
             }
-            let fields: Vec<&[u8]> = line
-                .split(|b| b.is_ascii_whitespace())
-                .filter(|s| !s.is_empty())
-                .collect();
-            if fields.len() >= 3 && fields[2] == b"swap" {
-                specs.push(fields[0].to_vec());
+            let (ent_prio, ent_discard, ent_noauto, ent_nofail) =
+                parse_swap_opts(&ent.options, None, 0);
+            if ent_noauto {
+                continue;
+            }
+            let eff_nofail = cli_nofail || ent_nofail;
+            let eff_prio = prio.or(ent_prio);
+            let eff_discard = if discard != 0 { discard } else { ent_discard };
+            let eff_flags = match eff_prio {
+                Some(p) if p >= 0 => swap_make_flags(p as u32, eff_discard) as i32,
+                _ => eff_discard as i32,
+            };
+            let resolved = match resolve_swap_spec(sys, &ent.spec) {
+                Ok(p) => p,
+                Err(e) => {
+                    if ifexists || eff_nofail {
+                        continue;
+                    }
+                    let msg = format_error(prog, Some(e), &ent.spec);
+                    let _ = emit_stderr(sys, &msg);
+                    rc = 1;
+                    continue;
+                }
+            };
+            if active_swaps.iter().any(|r| r.name.as_bytes() == resolved.as_slice()) {
+                continue;
+            }
+            if ifexists && sys.stat(&resolved, true).is_err() {
+                continue;
+            }
+            if let Err(e) = sys.swapon_path(&resolved, eff_flags) {
+                if eff_nofail && matches!(e, 2 | 6 | 19) {
+                    continue;
+                }
+                let msg = format_error(prog, Some(e), &resolved);
+                let _ = emit_stderr(sys, &msg);
+                rc = 1;
             }
         }
+        return rc;
     }
 
     let mut rc = 0;
-    for dev in specs {
+    for raw_spec in specs {
+        let dev = match resolve_swap_spec(sys, &raw_spec) {
+            Ok(p) => p,
+            Err(e) => {
+                if ifexists || cli_nofail {
+                    continue;
+                }
+                let msg = format_error(prog, Some(e), &raw_spec);
+                let _ = emit_stderr(sys, &msg);
+                rc = 1;
+                continue;
+            }
+        };
         if ifexists && sys.stat(&dev, true).is_err() {
             continue;
         }
-        if let Err(e) = sys.swapon_path(&dev, swap_flags) {
+        if let Err(e) = sys.swapon_path(&dev, cli_swap_flags) {
+            if cli_nofail && matches!(e, 2 | 6 | 19) {
+                continue;
+            }
             let msg = format_error(prog, Some(e), &dev);
             let _ = emit_stderr(sys, &msg);
             rc = 1;

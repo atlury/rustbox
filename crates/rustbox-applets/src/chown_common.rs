@@ -379,6 +379,61 @@ pub fn apply_ownership(
     locale: LocaleKind,
     sys: &mut dyn Sys,
 ) -> bool {
+    apply_ownership_at(
+        None,
+        path,
+        path,
+        is_cli_arg,
+        chown_mode,
+        target_uid,
+        target_gid,
+        spec_user,
+        spec_group,
+        required_uid,
+        required_gid,
+        recursive,
+        deref,
+        deref_chown,
+        preserve_root,
+        root_id,
+        force_silent,
+        verbosity,
+        ancestors,
+        passwd_db,
+        group_db,
+        program_name,
+        locale,
+        sys,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_ownership_at(
+    parent_fd: Option<i32>,
+    leaf: &[u8],
+    path: &[u8],
+    is_cli_arg: bool,
+    chown_mode: bool,
+    target_uid: Option<u32>,
+    target_gid: Option<u32>,
+    spec_user: Option<&[u8]>,
+    spec_group: Option<&[u8]>,
+    required_uid: Option<u32>,
+    required_gid: Option<u32>,
+    recursive: bool,
+    deref: DerefMode,
+    deref_chown: bool,
+    preserve_root: bool,
+    root_id: Option<(u64, u64)>,
+    force_silent: bool,
+    verbosity: Verbosity,
+    ancestors: &mut Vec<(u64, u64)>,
+    passwd_db: &[u8],
+    group_db: &[u8],
+    program_name: &[u8],
+    locale: LocaleKind,
+    sys: &mut dyn Sys,
+) -> bool {
     let follow_sym = if recursive {
         match deref {
             DerefMode::Always => true,
@@ -389,7 +444,14 @@ pub fn apply_ownership(
         false
     };
 
-    let lst = match sys.stat(path, false) {
+    let lst_res = match parent_fd {
+        Some(pfd) => match sys.fstat_at(pfd, leaf, false) {
+            Err(38) => sys.stat(path, false),
+            other => other,
+        },
+        None => sys.stat(path, false),
+    };
+    let lst = match lst_res {
         Ok(s) => s,
         Err(errno) => {
             if !force_silent {
@@ -417,7 +479,14 @@ pub fn apply_ownership(
 
     let is_symlink = (lst.mode & 0o170000) == 0o120000;
     let (eff_stat, is_dir) = if is_symlink && (follow_sym || deref_chown) {
-        match sys.stat(path, true) {
+        let st_res = match parent_fd {
+            Some(pfd) => match sys.fstat_at(pfd, leaf, true) {
+                Err(38) => sys.stat(path, true),
+                other => other,
+            },
+            None => sys.stat(path, true),
+        };
+        match st_res {
             Ok(s) => (s, (s.mode & 0o170000) == 0o040000),
             Err(errno) => {
                 if !force_silent {
@@ -475,6 +544,47 @@ pub fn apply_ownership(
         }
     }
 
+    // Pin directory descriptor before mutating when recursing to prevent TOCTOU tree escape (N09).
+    let mut pinned_dir_fd: Option<i32> = None;
+    let mut use_fallback_readdir = false;
+    if recursive && is_dir && (!is_symlink || follow_sym) {
+        let base_fd = parent_fd.unwrap_or(rustbox_sys::AT_FDCWD);
+        let nofollow_dir = !is_symlink || !follow_sym;
+        match sys.open_dir_at(base_fd, leaf, nofollow_dir) {
+            Ok(dfd) => match sys.fstat_fd(dfd) {
+                Ok(dst)
+                    if (dst.mode & 0o170000) == 0o040000
+                        && dst.dev == eff_stat.dev
+                        && dst.ino == eff_stat.ino =>
+                {
+                    pinned_dir_fd = Some(dfd);
+                }
+                Ok(_) => {
+                    let _ = sys.close_fd(dfd);
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"directory replaced during traversal: "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, None, &msg));
+                    }
+                    return false;
+                }
+                Err(errno) => {
+                    let _ = sys.close_fd(dfd);
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot access "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    }
+                    return false;
+                }
+            },
+            Err(38) => {
+                use_fallback_readdir = true;
+            }
+            Err(_) => {}
+        }
+    }
+
     let mut ok = true;
     let uid_matches = required_uid.is_none_or(|u| u == eff_stat.uid);
     let gid_matches = required_gid.is_none_or(|g| g == eff_stat.gid);
@@ -482,7 +592,26 @@ pub fn apply_ownership(
     let mut changed = false;
 
     if do_chown {
-        if let Err(errno) = sys.chown_path(path, target_uid, target_gid, deref_chown) {
+        let chown_res = if let Some(dfd) = pinned_dir_fd {
+            match sys.fchown_fd(dfd, target_uid, target_gid) {
+                Err(38) => match parent_fd {
+                    Some(pfd) => match sys.fchown_at(pfd, leaf, target_uid, target_gid, deref_chown) {
+                        Err(38) => sys.chown_path(path, target_uid, target_gid, deref_chown),
+                        other => other,
+                    },
+                    None => sys.chown_path(path, target_uid, target_gid, deref_chown),
+                },
+                other => other,
+            }
+        } else if let Some(pfd) = parent_fd {
+            match sys.fchown_at(pfd, leaf, target_uid, target_gid, deref_chown) {
+                Err(38) => sys.chown_path(path, target_uid, target_gid, deref_chown),
+                other => other,
+            }
+        } else {
+            sys.chown_path(path, target_uid, target_gid, deref_chown)
+        };
+        if let Err(errno) = chown_res {
             if !force_silent {
                 let prefix = if chown_mode {
                     &b"changing ownership of "[..]
@@ -528,56 +657,128 @@ pub fn apply_ownership(
     if recursive && is_dir && (!is_symlink || follow_sym) {
         let dev_ino = (eff_stat.dev, eff_stat.ino);
         if ancestors.contains(&dev_ino) {
+            if let Some(dfd) = pinned_dir_fd {
+                let _ = sys.close_fd(dfd);
+            }
             return ok;
         }
         ancestors.push(dev_ino);
-        match sys.read_dir(path) {
-            Ok(mut entries) => {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
-                for (name, _) in entries {
-                    let mut child = path.to_vec();
-                    if !child.ends_with(b"/") {
-                        child.push(b'/');
-                    }
-                    child.extend_from_slice(&name);
-                    if !apply_ownership(
-                        &child,
-                        false,
-                        chown_mode,
-                        target_uid,
-                        target_gid,
-                        spec_user,
-                        spec_group,
-                        required_uid,
-                        required_gid,
-                        true,
-                        deref,
-                        deref_chown,
-                        preserve_root,
-                        root_id,
-                        force_silent,
-                        verbosity,
-                        ancestors,
-                        passwd_db,
-                        group_db,
-                        program_name,
-                        locale,
-                        sys,
-                    ) {
-                        ok = false;
+        if let Some(dfd) = pinned_dir_fd {
+            match sys.read_dir_fd(dfd) {
+                Ok(mut entries) => {
+                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (name, _) in entries {
+                        if name == b"." || name == b".." {
+                            continue;
+                        }
+                        let mut child = path.to_vec();
+                        if !child.ends_with(b"/") {
+                            child.push(b'/');
+                        }
+                        child.extend_from_slice(&name);
+                        if !apply_ownership_at(
+                            Some(dfd),
+                            &name,
+                            &child,
+                            false,
+                            chown_mode,
+                            target_uid,
+                            target_gid,
+                            spec_user,
+                            spec_group,
+                            required_uid,
+                            required_gid,
+                            true,
+                            deref,
+                            deref_chown,
+                            preserve_root,
+                            root_id,
+                            force_silent,
+                            verbosity,
+                            ancestors,
+                            passwd_db,
+                            group_db,
+                            program_name,
+                            locale,
+                            sys,
+                        ) {
+                            ok = false;
+                        }
                     }
                 }
-            }
-            Err(errno) => {
-                if !force_silent {
-                    let mut msg = Vec::from(&b"cannot read directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                Err(errno) => {
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot read directory "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    }
+                    ok = false;
                 }
-                ok = false;
             }
+            let _ = sys.close_fd(dfd);
+        } else if use_fallback_readdir {
+            match sys.read_dir(path) {
+                Ok(mut entries) => {
+                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    for (name, _) in entries {
+                        if name == b"." || name == b".." {
+                            continue;
+                        }
+                        let mut child = path.to_vec();
+                        if !child.ends_with(b"/") {
+                            child.push(b'/');
+                        }
+                        child.extend_from_slice(&name);
+                        if !apply_ownership_at(
+                            None,
+                            &child,
+                            &child,
+                            false,
+                            chown_mode,
+                            target_uid,
+                            target_gid,
+                            spec_user,
+                            spec_group,
+                            required_uid,
+                            required_gid,
+                            true,
+                            deref,
+                            deref_chown,
+                            preserve_root,
+                            root_id,
+                            force_silent,
+                            verbosity,
+                            ancestors,
+                            passwd_db,
+                            group_db,
+                            program_name,
+                            locale,
+                            sys,
+                        ) {
+                            ok = false;
+                        }
+                    }
+                }
+                Err(errno) => {
+                    if !force_silent {
+                        let mut msg = Vec::from(&b"cannot read directory "[..]);
+                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                    }
+                    ok = false;
+                }
+            }
+        } else {
+            if !force_silent {
+                let mut msg = Vec::from(&b"cannot read directory "[..]);
+                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                emit_stderr(sys, &format_error(program_name, Some(13), &msg));
+            }
+            ok = false;
         }
         ancestors.pop();
+    } else if let Some(dfd) = pinned_dir_fd {
+        let _ = sys.close_fd(dfd);
     }
 
     ok

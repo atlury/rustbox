@@ -195,7 +195,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     if list_modes {
-        return emit_out(sys, prog, b"standby mem disk off no on disable show\n");
+        return emit_out(sys, prog, b"standby mem freeze disk off no on disable show\n");
     }
 
     if clock_mode == ClockMode::Auto || clock_mode == ClockMode::Unset {
@@ -336,10 +336,83 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         let _ = emit_out(sys, prog, msg.as_bytes());
-        if !dry_run && matches!(sleep_mode, b"standby" | b"mem" | b"disk") {
-            if let Ok(pfd) = sys.open_wr_only_existing(b"/sys/power/state") {
-                let _ = sys.write_fd(pfd, sleep_mode);
-                let _ = sys.close_fd(pfd);
+        let disarm_alarm = |sys: &mut dyn Sys, rtc_fd: i32| {
+            let zero = RtcDateTime::default();
+            if sys.rtc_wkalm_set(rtc_fd, false, &zero).is_err() {
+                let _ = sys.rtc_alarm_set(rtc_fd, &zero, false);
+            }
+        };
+        if !dry_run {
+            match sleep_mode {
+                b"standby" | b"mem" | b"freeze" | b"disk" => {
+                    let pfd = match sys.open_wr_only_existing(b"/sys/power/state") {
+                        Ok(p) => p,
+                        Err(e) => {
+                            disarm_alarm(sys, fd);
+                            emit_stderr(sys, &format_ul_warn(prog, b"cannot open /sys/power/state", e));
+                            let _ = sys.close_fd(fd);
+                            return 1;
+                        }
+                    };
+                    let mut state_line = sleep_mode.to_vec();
+                    state_line.push(b'\n');
+                    let wr = sys.write_fd(pfd, &state_line);
+                    let cl = sys.close_fd(pfd);
+                    if let Err(e) = wr.and(cl) {
+                        disarm_alarm(sys, fd);
+                        emit_stderr(sys, &format_ul_warn(prog, b"write /sys/power/state failed", e));
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                    disarm_alarm(sys, fd);
+                }
+                b"off" => {
+                    let pwr = sys.execvp(b"/sbin/poweroff", &[b"/sbin/poweroff"]);
+                    // If execvp returned, try kernel poweroff syscall before failing closed.
+                    const LINUX_REBOOT_CMD_POWER_OFF: u32 = 0x4321_fedc;
+                    if let Err(e) = sys.reboot_action(LINUX_REBOOT_CMD_POWER_OFF) {
+                        disarm_alarm(sys, fd);
+                        emit_stderr(
+                            sys,
+                            &format_ul_warn(
+                                prog,
+                                b"failed to power off system",
+                                if e != 0 { e } else { pwr },
+                            ),
+                        );
+                        let _ = sys.close_fd(fd);
+                        return 1;
+                    }
+                }
+                b"on" => {
+                    let mut irq_buf = [0u8; 8];
+                    loop {
+                        match sys.read_fd(fd, &mut irq_buf) {
+                            Ok(n) if n > 0 => break,
+                            Ok(_) => {
+                                disarm_alarm(sys, fd);
+                                emit_stderr(sys, &format_ul_warnx(prog, b"rtc read EOF before alarm"));
+                                let _ = sys.close_fd(fd);
+                                return 1;
+                            }
+                            Err(4) => continue,
+                            Err(e) => {
+                                disarm_alarm(sys, fd);
+                                emit_stderr(sys, &format_ul_warn(prog, b"rtc read failed", e));
+                                let _ = sys.close_fd(fd);
+                                return 1;
+                            }
+                        }
+                    }
+                    disarm_alarm(sys, fd);
+                }
+                b"no" => {}
+                _ => {
+                    disarm_alarm(sys, fd);
+                    emit_stderr(sys, &format_ul_warnx(prog, b"unsupported suspend mode"));
+                    let _ = sys.close_fd(fd);
+                    return 1;
+                }
             }
         }
         0
