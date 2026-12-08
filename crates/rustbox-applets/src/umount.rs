@@ -465,7 +465,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
             let r = try_umount_one(sys, program_name, &ent.mountpoint, 0, false, quiet);
-            if r != 0 {
+            if r == 0 {
+                let _ = crate::safe_fs::remove_utab_target(sys, &ent.mountpoint);
+            } else {
                 status = r;
             }
         }

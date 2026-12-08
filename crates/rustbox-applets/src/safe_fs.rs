@@ -289,6 +289,249 @@ pub fn verify_mount_target(
     Ok(st)
 }
 
+/// Pin a mount target directory descriptor by walking every path component from `/`
+/// with `O_DIRECTORY | O_NOFOLLOW` (rejecting ANY intermediate or final symlink with
+/// `ELOOP` and magic links — N82). When `require_root_ancestors` is true (restricted
+/// non-root elevated mount), also requires every traversed ancestor directory to be
+/// root-owned (`uid == 0`) and not world-writable (`mode & 0o002 == 0`).
+pub fn pin_mount_target_no_symlinks(
+    sys: &mut dyn Sys,
+    target: &[u8],
+    require_root_ancestors: bool,
+) -> Result<(i32, FileStat), i32> {
+    if target.is_empty() || !target.starts_with(b"/") || target.contains(&0) {
+        return Err(EINVAL);
+    }
+    if target.starts_with(b"/proc/")
+        && (target.windows(4).any(|w| w == b"/fd/")
+            || target.ends_with(b"/exe")
+            || target.ends_with(b"/root")
+            || target.ends_with(b"/cwd"))
+    {
+        return Err(ELOOP);
+    }
+    let mut comps: Vec<&[u8]> = Vec::new();
+    for comp in target.split(|&b| b == b'/') {
+        if comp.is_empty() || comp == b"." {
+            continue;
+        }
+        if comp == b".." {
+            return Err(EXDEV);
+        }
+        comps.push(comp);
+    }
+    let mut cur_fd = match sys.openat2_resolve(
+        AT_FDCWD,
+        b"/",
+        DD_O_DIRECTORY | DD_O_NOFOLLOW,
+        false,
+        false,
+        0,
+        RESOLVE_NO_MAGICLINKS,
+    ) {
+        Ok(fd) => fd,
+        Err(ENOSYS) => sys.open_dir_at(AT_FDCWD, b"/", false)?,
+        Err(e) => return Err(e),
+    };
+    let mut cur_st = match sys.fstat_fd(cur_fd) {
+        Ok(st) => st,
+        Err(e) => {
+            let _ = sys.close_fd(cur_fd);
+            return Err(e);
+        }
+    };
+    for (idx, &comp) in comps.iter().enumerate() {
+        let is_ancestor = idx + 1 < comps.len();
+        if require_root_ancestors && is_ancestor {
+            if cur_st.uid != 0 || (cur_st.mode & 0o002) != 0 {
+                let _ = sys.close_fd(cur_fd);
+                return Err(EACCES);
+            }
+        }
+        let next_fd = match open_dir_beneath_nofollow(sys, cur_fd, comp, false) {
+            Ok(fd) => fd,
+            Err(e) => {
+                let _ = sys.close_fd(cur_fd);
+                return Err(e);
+            }
+        };
+        let next_st = match sys.fstat_fd(next_fd) {
+            Ok(st) => st,
+            Err(e) => {
+                let _ = sys.close_fd(next_fd);
+                let _ = sys.close_fd(cur_fd);
+                return Err(e);
+            }
+        };
+        let _ = sys.close_fd(cur_fd);
+        cur_fd = next_fd;
+        cur_st = next_st;
+    }
+    if require_root_ancestors && (cur_st.uid != 0 || (cur_st.mode & 0o002) != 0) {
+        let _ = sys.close_fd(cur_fd);
+        return Err(EACCES);
+    }
+    Ok((cur_fd, cur_st))
+}
+
+/// Octal-escape whitespace, backslash, and control characters for `/run/mount/utab`.
+pub fn encode_utab_field(raw: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(raw.len());
+    for &b in raw {
+        if b <= 0x20 || b == b'\\' || b == b'#' || b >= 0x7f {
+            out.push(b'\\');
+            out.push(b'0' + ((b >> 6) & 7));
+            out.push(b'0' + ((b >> 3) & 7));
+            out.push(b'0' + (b & 7));
+        } else {
+            out.push(b);
+        }
+    }
+    out
+}
+
+fn utab_line_matches_target(line: &[u8], encoded_target: &[u8]) -> bool {
+    for field in line.split(|&b| b == b' ' || b == b'\t') {
+        if let Some(t) = field.strip_prefix(b"TARGET=") {
+            if t == encoded_target {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Atomically record a restricted user mount in `/run/mount/utab` (N85) so
+/// `umount` can verify ownership against the exact user who mounted it.
+pub fn record_utab_user_mount(
+    sys: &mut dyn Sys,
+    src: &[u8],
+    target: &[u8],
+    username: &[u8],
+) -> Result<(), i32> {
+    if username.is_empty()
+        || username.contains(&b',')
+        || username.contains(&b' ')
+        || username.contains(&b'\n')
+        || username.contains(&0)
+    {
+        return Err(EINVAL);
+    }
+    let _ = sys.mkdir(b"/run", 0o755);
+    let _ = sys.mkdir(b"/run/mount", 0o755);
+    let dirfd = match sys.openat2_resolve(
+        AT_FDCWD,
+        b"/run/mount",
+        DD_O_DIRECTORY | DD_O_NOFOLLOW,
+        false,
+        false,
+        0,
+        RESOLVE_NO_MAGICLINKS,
+    ) {
+        Ok(fd) => fd,
+        Err(ENOSYS) => sys.open_dir_at(AT_FDCWD, b"/run/mount", false)?,
+        Err(e) => return Err(e),
+    };
+    let lock_fd = sys.open_create_at_nofollow(dirfd, b".utab.lock", 0o600, false, false).ok();
+    if let Some(lfd) = lock_fd {
+        let _ = sys.flock_exclusive(lfd);
+    }
+
+    let enc_src = encode_utab_field(src);
+    let enc_tgt = encode_utab_field(target);
+    let enc_usr = encode_utab_field(username);
+
+    let existing = sys.read_file(b"/run/mount/utab").unwrap_or_default();
+    let mut next_buf = Vec::with_capacity(existing.len() + enc_src.len() + enc_tgt.len() + 48);
+    for line in existing.split(|&b| b == b'\n') {
+        if line.is_empty() || utab_line_matches_target(line, &enc_tgt) {
+            continue;
+        }
+        next_buf.extend_from_slice(line);
+        next_buf.push(b'\n');
+    }
+    next_buf.extend_from_slice(b"SRC=");
+    next_buf.extend_from_slice(&enc_src);
+    next_buf.extend_from_slice(b" TARGET=");
+    next_buf.extend_from_slice(&enc_tgt);
+    next_buf.extend_from_slice(b" ROOT=/ OPTS=user=");
+    next_buf.extend_from_slice(&enc_usr);
+    next_buf.push(b'\n');
+
+    let res = (|| -> Result<(), i32> {
+        let (tfd, tname) = create_temp_excl_in_dir(sys, dirfd, b".utab", 0o644)?;
+        if let Err(e) = sys.write_fd(tfd, &next_buf) {
+            let _ = sys.close_fd(tfd);
+            let _ = sys.unlink_at(dirfd, &tname, false);
+            return Err(e);
+        }
+        atomic_replace_in_dir(sys, dirfd, tfd, &tname, b"utab")
+    })();
+
+    if let Some(lfd) = lock_fd {
+        let _ = sys.close_fd(lfd);
+    }
+    let _ = sys.close_fd(dirfd);
+    res
+}
+
+/// Atomically remove a target's entry from `/run/mount/utab` upon unmount (N85).
+pub fn remove_utab_target(sys: &mut dyn Sys, target: &[u8]) -> Result<(), i32> {
+    let existing = match sys.read_file(b"/run/mount/utab") {
+        Ok(data) => data,
+        Err(2) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let enc_tgt = encode_utab_field(target);
+    let mut found = false;
+    let mut next_buf = Vec::with_capacity(existing.len());
+    for line in existing.split(|&b| b == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        if utab_line_matches_target(line, &enc_tgt) {
+            found = true;
+            continue;
+        }
+        next_buf.extend_from_slice(line);
+        next_buf.push(b'\n');
+    }
+    if !found {
+        return Ok(());
+    }
+    let dirfd = match sys.openat2_resolve(
+        AT_FDCWD,
+        b"/run/mount",
+        DD_O_DIRECTORY | DD_O_NOFOLLOW,
+        false,
+        false,
+        0,
+        RESOLVE_NO_MAGICLINKS,
+    ) {
+        Ok(fd) => fd,
+        Err(ENOSYS) => sys.open_dir_at(AT_FDCWD, b"/run/mount", false)?,
+        Err(e) => return Err(e),
+    };
+    let lock_fd = sys.open_create_at_nofollow(dirfd, b".utab.lock", 0o600, false, false).ok();
+    if let Some(lfd) = lock_fd {
+        let _ = sys.flock_exclusive(lfd);
+    }
+    let res = (|| -> Result<(), i32> {
+        let (tfd, tname) = create_temp_excl_in_dir(sys, dirfd, b".utab", 0o644)?;
+        if let Err(e) = sys.write_fd(tfd, &next_buf) {
+            let _ = sys.close_fd(tfd);
+            let _ = sys.unlink_at(dirfd, &tname, false);
+            return Err(e);
+        }
+        atomic_replace_in_dir(sys, dirfd, tfd, &tname, b"utab")
+    })();
+    if let Some(lfd) = lock_fd {
+        let _ = sys.close_fd(lfd);
+    }
+    let _ = sys.close_fd(dirfd);
+    res
+}
+
 /// Create a unique temporary file strictly inside `dirfd` with `O_CREAT | O_EXCL | O_NOFOLLOW`
 /// and private permissions (`mode`, e.g., `0o600`), never following symlinks or overwriting
 /// existing files.

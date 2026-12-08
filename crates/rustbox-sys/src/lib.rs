@@ -645,6 +645,20 @@ pub trait Sys {
         flags: u64,
         data: Option<&[u8]>,
     ) -> Result<(), i32>;
+
+    #[allow(clippy::too_many_arguments)]
+    fn mount_fs_pinned(
+        &mut self,
+        source: Option<&[u8]>,
+        target_fd: i32,
+        target_path: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
+    ) -> Result<(), i32> {
+        let _ = target_fd;
+        self.mount_fs(source, target_path, fstype, flags, data)
+    }
     fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32>;
     fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32>;
     fn unshare_flags(&mut self, flags: i32) -> Result<(), i32>;

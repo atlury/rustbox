@@ -2040,6 +2040,21 @@ impl Sys for MockSys {
         Ok(())
     }
 
+    fn mount_fs_pinned(
+        &mut self,
+        source: Option<&[u8]>,
+        target_fd: i32,
+        target_path: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
+    ) -> Result<(), i32> {
+        if !self.open_fds.contains_key(&target_fd) {
+            return Err(9);
+        }
+        self.mount_fs(source, target_path, fstype, flags, data)
+    }
+
     fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
         Ok(0)
     }

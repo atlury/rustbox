@@ -10411,45 +10411,238 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => return Err(e),
         }
 
-        // Fallback for Linux < 5.6 lacking SYS_openat2: enforce lexical resolve constraints + openat.
-        if (resolve_flags & crate::RESOLVE_BENEATH) != 0 {
-            if path.starts_with(b"/") {
-                return Err(EXDEV);
-            }
-            let mut depth: i32 = 0;
-            for comp in path.split(|&b| b == b'/') {
-                if comp.is_empty() || comp == b"." {
-                    continue;
-                }
-                if comp == b".." {
-                    depth -= 1;
-                    if depth < 0 {
-                        return Err(EXDEV);
-                    }
-                } else {
-                    depth += 1;
-                }
-            }
+        // Fallback for Linux < 5.6 lacking SYS_openat2 (N79): walk every directory component
+        // through pinned descriptors with O_NOFOLLOW | O_DIRECTORY and verify st_dev on every
+        // hop when RESOLVE_NO_XDEV is requested (never fall back to a single multi-component openat).
+        let beneath = (resolve_flags & crate::RESOLVE_BENEATH) != 0;
+        let in_root = (resolve_flags & crate::RESOLVE_IN_ROOT) != 0;
+        let no_symlinks = (resolve_flags & crate::RESOLVE_NO_SYMLINKS) != 0;
+        let no_magic = (resolve_flags & crate::RESOLVE_NO_MAGICLINKS) != 0;
+        let no_xdev = (resolve_flags & crate::RESOLVE_NO_XDEV) != 0;
+
+        if path.is_empty() {
+            return Err(ENOENT);
         }
-        if (resolve_flags & crate::RESOLVE_NO_SYMLINKS) != 0 {
-            flags |= O_NOFOLLOW as u64;
+        if beneath && path.starts_with(b"/") {
+            return Err(EXDEV);
         }
-        if (resolve_flags & crate::RESOLVE_NO_MAGICLINKS) != 0
-            && (path.starts_with(b"/proc/")
-                && (path.windows(4).any(|w| w == b"/fd/") || path.ends_with(b"/exe")))
+        if no_magic
+            && path.starts_with(b"/proc/")
+            && (path.windows(4).any(|w| w == b"/fd/")
+                || path.ends_with(b"/exe")
+                || path.ends_with(b"/root")
+                || path.ends_with(b"/cwd"))
         {
             return Err(ELOOP);
         }
-        let fd = cvt(unsafe {
+
+        // Collect clean path components; reject upward escapes when RESOLVE_BENEATH/IN_ROOT is set.
+        let mut comps: Vec<&[u8]> = Vec::new();
+        for comp in path.split(|&b| b == b'/') {
+            if comp.is_empty() || comp == b"." {
+                continue;
+            }
+            if comp == b".." {
+                if beneath || no_symlinks {
+                    return Err(EXDEV);
+                }
+                if in_root {
+                    let _ = comps.pop();
+                    continue;
+                }
+                comps.push(comp);
+            } else {
+                comps.push(comp);
+            }
+        }
+
+        // Determine starting descriptor and baseline st_dev (for RESOLVE_NO_XDEV).
+        let mut cur_fd: i32;
+        let mut owned_cur = false;
+        if path.starts_with(b"/") && !in_root {
+            cur_fd = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    AT_FDCWD as usize,
+                    b"/\0".as_ptr() as usize,
+                    O_RDONLY | O_DIRECTORY | O_CLOEXEC,
+                    0,
+                )
+            })? as i32;
+            owned_cur = true;
+        } else {
+            cur_fd = dirfd;
+        }
+
+        let base_dev = if no_xdev {
+            let st_res = if cur_fd == AT_FDCWD {
+                let mut st = [0u8; 144];
+                cvt(unsafe {
+                    syscall4(
+                        SYS_NEWFSTATAT,
+                        AT_FDCWD as usize,
+                        b".\0".as_ptr() as usize,
+                        st.as_mut_ptr() as usize,
+                        0,
+                    )
+                })
+                .map(|_| u64::from_ne_bytes(st[0..8].try_into().unwrap_or([0; 8])))
+            } else {
+                let mut st = [0u8; 144];
+                cvt(unsafe { syscall2(SYS_FSTAT, cur_fd as isize as usize, st.as_mut_ptr() as usize) })
+                    .map(|_| u64::from_ne_bytes(st[0..8].try_into().unwrap_or([0; 8])))
+            };
+            match st_res {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    if owned_cur {
+                        let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+                    }
+                    return Err(e);
+                }
+            }
+        } else {
+            None
+        };
+
+        if comps.is_empty() {
+            // Path was "." or "/"
+            let final_flags = (flags as usize) | if no_symlinks { O_NOFOLLOW } else { 0 };
+            let fd = cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    cur_fd as isize as usize,
+                    b".\0".as_ptr() as usize,
+                    final_flags,
+                    open_mode as usize,
+                )
+            });
+            if owned_cur {
+                let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+            }
+            return fd.map(|f| move_fd_above_stdio(f as i32));
+        }
+
+        // Walk intermediate components through pinned no-follow directory fds.
+        let step_flags = O_RDONLY
+            | O_DIRECTORY
+            | O_CLOEXEC
+            | if no_symlinks || beneath || no_xdev { O_NOFOLLOW } else { 0 };
+        for &comp in &comps[..comps.len() - 1] {
+            let c_comp = match to_c_path(comp) {
+                Ok(c) => c,
+                Err(e) => {
+                    if owned_cur {
+                        let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+                    }
+                    return Err(e);
+                }
+            };
+            let next_fd = match cvt(unsafe {
+                syscall4(
+                    SYS_OPENAT,
+                    cur_fd as isize as usize,
+                    c_comp.as_ptr() as usize,
+                    step_flags,
+                    0,
+                )
+            }) {
+                Ok(fd) => fd as i32,
+                Err(e) => {
+                    if owned_cur {
+                        let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+                    }
+                    return Err(e);
+                }
+            };
+            if let Some(expected_dev) = base_dev {
+                let mut st = [0u8; 144];
+                let dev_ok = cvt(unsafe {
+                    syscall2(SYS_FSTAT, next_fd as isize as usize, st.as_mut_ptr() as usize)
+                })
+                .ok()
+                .map(|_| u64::from_ne_bytes(st[0..8].try_into().unwrap_or([0; 8])))
+                    == Some(expected_dev);
+                if !dev_ok {
+                    let _ = unsafe { syscall1(SYS_CLOSE, next_fd as isize as usize) };
+                    if owned_cur {
+                        let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+                    }
+                    return Err(EXDEV);
+                }
+            }
+            if owned_cur {
+                let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+            }
+            cur_fd = next_fd;
+            owned_cur = true;
+        }
+
+        // Open the final component strictly relative to the pinned parent fd.
+        let last = comps[comps.len() - 1];
+        let c_last = match to_c_path(last) {
+            Ok(c) => c,
+            Err(e) => {
+                if owned_cur {
+                    let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+                }
+                return Err(e);
+            }
+        };
+        let final_flags = (flags as usize) | if no_symlinks { O_NOFOLLOW } else { 0 };
+        let res_fd = cvt(unsafe {
             syscall4(
                 SYS_OPENAT,
-                dirfd as isize as usize,
-                c_path.as_ptr() as usize,
-                flags as usize,
+                cur_fd as isize as usize,
+                c_last.as_ptr() as usize,
+                final_flags,
                 open_mode as usize,
             )
-        })?;
-        Ok(move_fd_above_stdio(fd as i32))
+        });
+        if owned_cur {
+            let _ = unsafe { syscall1(SYS_CLOSE, cur_fd as isize as usize) };
+        }
+        let fd = res_fd? as i32;
+        if let Some(expected_dev) = base_dev {
+            let mut st = [0u8; 144];
+            let dev_ok = cvt(unsafe {
+                syscall2(SYS_FSTAT, fd as isize as usize, st.as_mut_ptr() as usize)
+            })
+            .ok()
+            .map(|_| u64::from_ne_bytes(st[0..8].try_into().unwrap_or([0; 8])))
+                == Some(expected_dev);
+            if !dev_ok {
+                let _ = unsafe { syscall1(SYS_CLOSE, fd as isize as usize) };
+                return Err(EXDEV);
+            }
+        }
+        Ok(move_fd_above_stdio(fd))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn mount_fs_pinned(
+        &mut self,
+        source: Option<&[u8]>,
+        target_fd: i32,
+        target_path: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
+    ) -> Result<(), i32> {
+        // N82: mount directly through the kernel-pinned descriptor magic link `/proc/self/fd/<fd>`
+        // so attacker-replaceable parent directory renames cannot redirect the mount target.
+        let fd_path = format!("/proc/self/fd/{target_fd}");
+        if self.stat(b"/proc/self/fd", false).is_ok() {
+            return self.mount_fs(source, fd_path.as_bytes(), fstype, flags, data);
+        }
+        // Proc-less initramfs fallback: re-verify lstat(target_path) matches fstat(target_fd)
+        // immediately before mounting, failing closed with ESTALE (116) on mismatch.
+        let pinned = self.fstat_fd(target_fd)?;
+        let cur = self.stat(target_path, false)?;
+        if cur.dev != pinned.dev || cur.ino != pinned.ino {
+            return Err(116);
+        }
+        self.mount_fs(source, target_path, fstype, flags, data)
     }
 }
 
