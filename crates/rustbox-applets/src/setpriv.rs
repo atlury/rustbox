@@ -874,12 +874,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     } else if init_groups {
         let target_uid = ruid.or(euid).unwrap_or_else(|| sys.getuid());
-        let Some((uname, pw_gid, _, _)) = crate::shadow::lookup_passwd_uid_entry(sys, None, target_uid) else {
+        let Some((uname, pw_gid, _, _)) = crate::common::lookup_passwd_uid_entry(sys, target_uid) else {
             emit_stderr(sys, &format_ul_warnx(program_name, b"cannot resolve target user for --init-groups"));
             return SETPRIV_EXIT_PRIVERR;
         };
         let eff_gid = rgid.or(egid).unwrap_or(pw_gid);
-        let Ok(gs) = crate::shadow::collect_user_supp_gids(sys, None, &uname, eff_gid) else {
+        let Ok(gs) = crate::common::collect_user_supp_gids(sys, &uname, eff_gid) else {
             emit_stderr(sys, &format_ul_warnx(program_name, b"cannot collect groups for --init-groups"));
             return SETPRIV_EXIT_PRIVERR;
         };

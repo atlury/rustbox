@@ -28,33 +28,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "addpart",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "addpart",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "admin",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "agetty",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "agetty",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "alias",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -77,33 +50,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "uname_arch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "arpd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "asa",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "at",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -134,15 +80,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "badblocks",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "base32",
@@ -181,15 +118,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "batch",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "bc",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -217,15 +145,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "bits",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "bits",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "blkdiscard",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -239,24 +158,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "blkid",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "blkpr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "blkpr",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "blkzone",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "blkzone",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -289,15 +190,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "bridge",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "bunzip2",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -325,42 +217,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "c17",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_bintools",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "c99",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "posix_bintools",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "cal",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "cal",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "captoinfo",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "cat",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -379,24 +235,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "cfdisk",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "cfdisk",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "cflow",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "chacl",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -406,64 +244,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "chage",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "chattr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "chcpu",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "chcpu",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "chfn",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "chfn",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "chgpasswd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "chgrp",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "chgrp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "chmem",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "chmem",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -478,29 +262,11 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "choom",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "choom",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "chown",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "chown",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "chpasswd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
@@ -523,15 +289,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "chsh",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "chsh",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "cksum",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -539,15 +296,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "clear",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "cmp",
@@ -559,37 +307,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "col",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "col",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "colcrt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "colcrt",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "colon",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "colrm",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "colrm",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -622,46 +343,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "compile_et",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "compress",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "continue",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "copyfilerange",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "copyfilerange",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "coresched",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "coresched",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -685,15 +370,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "crontab",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "csplit",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -703,64 +379,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "ctags",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ctrlaltdel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ctrlaltdel",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ctstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "curl",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "curl",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "curl-config",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "curl",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "cut",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "cut",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "cxref",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -784,15 +406,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "dcb",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "dd",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -800,51 +413,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "debugfs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "delpart",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "delpart",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "delta",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "depmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "devlink",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "df",
@@ -910,24 +478,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "dnsdomainname",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "dos2unix",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "text_extras",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "dot",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -935,15 +485,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "dpll",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "du",
@@ -955,123 +496,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "dumpe2fs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2freefrag",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2fsck",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2fsprogs-fsck",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2image",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2initrd_helper",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2label",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2mmpstatus",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2scrub",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2scrub_all",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e2undo",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e4crypt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "e4defrag",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "echo",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -1081,37 +505,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "ed",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_editors",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "egrep",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "grep",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "eject",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "eject",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "enosys",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "enosys",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1130,24 +527,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ex",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_editors",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "exch",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "exch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1207,24 +586,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "fadvise",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fadvise",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "faillog",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "fallocate",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1247,15 +608,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "fdformat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fdformat",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1295,24 +647,6 @@
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "filefrag",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fincore",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fincore",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "find",
@@ -1387,69 +721,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "free",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fsck",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fsck",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "fsck.cramfs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fsck_cramfs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "fsck.ext2",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fsck.ext3",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fsck.ext4",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fsck.minix",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fsck_minix",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "fsfreeze",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1463,42 +734,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "fstrim",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ftp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "ftpd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fuse2fs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "fuser",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1522,42 +757,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "gencat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "genl",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "get",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "getconf",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "getfacl",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1573,15 +772,6 @@
       "module": "attr_tools",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "getino",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "getino",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
     {
@@ -1603,33 +793,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "getsubids",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "gettext",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "gpasswd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "grep",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -1639,65 +802,11 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "groupadd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "groupdel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "groupmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "groups",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "groups",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "grpck",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "grpconv",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "grpunconv",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
@@ -1727,24 +836,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "halt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "compat_boot",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "hardlink",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "hardlink",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "hash",
@@ -1792,127 +883,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "hugetop",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "hwclock",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "hwclock",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "i386",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ia64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "iconv",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "id",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "id",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ifconfig",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "ifstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "inetd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "inetutils-hostname",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "inetutils-logger",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "infocmp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "infotocap",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "insmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1936,60 +910,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "ip",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "ipcmk",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ipcmk",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ipcrm",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "ipcrm",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ipcs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "ipcs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "irqtop",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "irqtop",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "isosize",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "isosize",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "jobs",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -2008,64 +928,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "jq",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "jq",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "kill",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "kill",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "kmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "last",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "last",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lastb",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "last",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lastlog",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ldattach",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ldattach",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2098,37 +964,10 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "line",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ul_line",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "link",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "link",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "linux32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "linux64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2143,33 +982,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "lnstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "locale",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "localedef",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "locate",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -2179,46 +991,10 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "logger",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "logger",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "login",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "login",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "logname",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "logname",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "logsave",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "look",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "look",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2233,15 +1009,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "lp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "ls",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -2251,28 +1018,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "lsattr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "lsblk",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "lsblk",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lsclocks",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lsclocks",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2287,64 +1036,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "lsfd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lsfd",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lsipc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lsipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lsirq",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lsirq",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lslocks",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lslocks",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lslogins",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "lslogins",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "lsmem",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "lsmem",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "lsmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2494,37 +1189,10 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "mailx",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "make",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_make",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "man",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sys_ipc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mcookie",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "mcookie",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2539,51 +1207,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "mesg",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "mesg",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mips",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mips32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mips64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mk_cmds",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "mkdir",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -2593,15 +1216,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "mke2fs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "mkfifo",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -2609,78 +1223,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "mkfs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "mkfs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mkfs.bfs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "mkfs_bfs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mkfs.cramfs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "mkfs_cramfs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mkfs.ext2",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "mkfs.ext3",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "mkfs.ext4",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "mkfs.minix",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "mkfs_minix",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "mklost+found",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "mknod",
@@ -2705,24 +1247,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "mktemp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "modinfo",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "modprobe",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2755,109 +1279,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "msgfmt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "mv",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "mv",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "namei",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "namei",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "nc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "netcat",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ncursesw6-config",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "netcat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "netcat",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "netshaper",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "newgidmap",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "newgrp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "newgrp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "newuidmap",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "newusers",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ngettext",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2899,15 +1324,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "nologin",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "nologin",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "nproc",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
@@ -2926,15 +1342,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "nstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "numfmt",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -2949,51 +1356,6 @@
       "in_posix_xcu": true,
       "module": "od",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "parisc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "parisc32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "parisc64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "partx",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "partx",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "passwd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
@@ -3025,15 +1387,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "pax",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "pax",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "pccritic",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -3043,73 +1396,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "pg",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pg",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "pidof",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "pidwait",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "ping",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "ping6",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "pinky",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "pinky",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pipesz",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pipesz",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -3139,60 +1429,6 @@
       "module": "pkgconf",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pkill",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "pmap",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "poweroff",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "compat_boot",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ppc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ppc32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ppc64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
     {
@@ -3232,65 +1468,11 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "procps-kill",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "procps-uptime",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "prs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ps",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "ptx",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "ptx",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pwck",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pwconv",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
@@ -3302,51 +1484,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "pwdx",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "pwunconv",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "raw",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "raw",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rcp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rdma",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "read",
@@ -3385,73 +1522,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "readprofile",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "readprofile",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "realpath",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "realpath",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "reboot",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "compat_boot",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rename",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ul_rename",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "renice",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "renice",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "reset",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "resize2fs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "resizepart",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "resizepart",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -3475,64 +1549,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "rexec",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rexecd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rfkill",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "rfkill",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rlogin",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rlogind",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "rm",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "rm",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rmdel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -3547,15 +1567,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "rmmod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "kmod",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "rmt",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -3563,150 +1574,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "routel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rsh",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rshd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rtacct",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rtcwake",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "rtcwake",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rtmon",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "rtstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "runuser",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "runuser",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "s390",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "s390x",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sact",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sccs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "screen",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pty_mux",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "script",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "script",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "scriptlive",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "scriptlive",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "scriptreplay",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "scriptreplay",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "sdiff",
@@ -3745,15 +1612,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "setarch",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "setfacl",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -3769,15 +1627,6 @@
       "module": "attr_tools",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "setpgid",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setpgid",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
     {
@@ -3799,29 +1648,11 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "setterm",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setterm",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "sfdisk",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "sfdisk",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sg",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
@@ -3880,78 +1711,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "shadow-chfn",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-chsh",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-login",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-newgrp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-nologin",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-su",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-vigr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shadow-vipw",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "shift",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -3979,24 +1738,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "skill",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "slabtop",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "sleep",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -4006,55 +1747,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "snice",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "sort",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "sort",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sparc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sparc32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sparc32bash",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sparc64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4076,15 +1772,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "ss",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "stat",
@@ -4132,37 +1819,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "su",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "su",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sulogin",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "sulogin",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "sum",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "sum",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "swaplabel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "swaplabel",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4204,33 +1864,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "sysctl",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "syslogd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tabs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "tac",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -4247,24 +1880,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "talk",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "talkd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "tar",
@@ -4285,15 +1900,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "tc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "tee",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -4303,64 +1909,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "telnet",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "telnetd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "test",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "test_applet",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "tftp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tftpd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tic",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "time",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4384,51 +1936,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "tipc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tload",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tmux",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pty_mux",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "toe",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "top",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "touch",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -4436,15 +1943,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "tput",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "tr",
@@ -4456,28 +1954,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "traceroute",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "trap",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "tree",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "text_extras",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4501,15 +1981,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "tset",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ncurses",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "tsort",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -4528,46 +1999,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "tune2fs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "e2fsprogs",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "tunelp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "tunelp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "type",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uclampset",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "uclampset",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ul",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ul_applet",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4618,15 +2053,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "uname26",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "uncompress",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
@@ -4645,28 +2071,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "unget",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "uniq",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "uniq",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "unix2dos",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "text_extras",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4726,15 +2134,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "unzip",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "zip_unzip",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "unzstd",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
@@ -4762,33 +2161,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "useradd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "userdel",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "usermod",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shadow",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "users",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -4802,60 +2174,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "ul_kill",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "utmpdump",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "utmpdump",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uucp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uucpd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "uudecode",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uuencode",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_filters",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uuidd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "uuidd",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -4879,33 +2197,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "uustat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "uux",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "val",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "vdir",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -4913,60 +2204,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "vdpa",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "iproute2",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "vi",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_editors",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "vigr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "vipw",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "vipw",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "vipw",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "vmstat",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "w",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "wait",
@@ -4978,82 +2215,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "waitpid",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "waitpid",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "wall",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "wall",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "watch",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "procps",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "wc",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "wc",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "wdctl",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "wdctl",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "wget",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "wget",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "what",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_sccs_uucp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "whereis",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "whereis",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "which",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "compat_boot",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -5077,37 +2242,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "whois",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "inetutils",
-      "note": "Full #![no_std] #![forbid(unsafe_code)] engine verified (socket/netlink/ext2fs/terminfo/crypt/procfs); tracking upstream testsuite parity.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
       "applet": "wipefs",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "wipefs",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "write",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "write",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "x86_64",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "setarch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -5120,24 +2258,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "xgettext",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_dev_i18n",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "xxd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "text_extras",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "xz",
@@ -5311,15 +2431,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "zip",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "zip_unzip",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "zless",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -5345,15 +2456,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "zramctl",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "zramctl",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "zstd",
@@ -5407,8 +2509,8 @@
   "tier3_stub_details": [],
   "tier_counts": {
     "tier1_complete": 38,
-    "tier2_partial_engine": 562,
+    "tier2_partial_engine": 240,
     "tier3_catalog_stub": 0
   },
-  "total_native_applets": 600
+  "total_native_applets": 278
 }

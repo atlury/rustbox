@@ -342,95 +342,62 @@ fn fuzz_tar_roundtrips_and_adversarial_headers() {
 }
 
 #[test]
-fn fuzz_e2fsprogs_corruption_and_recovery() {
+fn fuzz_partition_tables_and_superblocks_fdisk_sfdisk_blkid() {
     let mut rng = SplitMix64(0xe2f5_4321_9988_7766);
 
-    // Build populated baseline ext2 and ext4 images in MockSys.
     let mut baselines: Vec<Vec<u8>> = Vec::new();
-    for (mkfs, args) in [
-        (b"mkfs.ext2".as_slice(), &[b"-L".as_slice(), b"fuzze2", b"/fs.img", b"1024"][..]),
-        (b"mkfs.ext4", &[b"-L".as_slice(), b"fuzze4", b"/fs.img", b"2048"][..]),
-    ] {
+    {
         let mut sys = MockSys::default();
-        assert_eq!(dispatch(mkfs, mkfs, args, &mut sys), Some(0));
-        sys.files.insert(b"/payload.bin".to_vec(), rng.fill_bytes(6144));
-        assert_eq!(
-            dispatch(
-                b"debugfs",
-                b"debugfs",
-                &[
-                    b"-w",
-                    b"-R",
-                    b"mkdir /d; write /payload.bin /d/a; symlink /d/sym target",
-                    b"/fs.img",
-                ],
-                &mut sys,
-            ),
-            Some(0)
-        );
-        assert_eq!(
-            dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-n", b"/fs.img"], &mut sys),
-            Some(0)
-        );
-        // Verify low-level debugfs `ln` creates an uncounted link that `e2fsck -fy` repairs back to clean.
-        assert_eq!(
-            dispatch(b"debugfs", b"debugfs", &[b"-w", b"-R", b"ln /d/a /d/b", b"/fs.img"], &mut sys),
-            Some(0)
-        );
-        assert_eq!(
-            dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-n", b"/fs.img"], &mut sys),
-            Some(4)
-        );
-        assert_eq!(
-            dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-y", b"/fs.img"], &mut sys),
-            Some(1)
-        );
-        assert_eq!(
-            dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-n", b"/fs.img"], &mut sys),
-            Some(0)
-        );
-        baselines.push(sys.files[b"/fs.img".as_slice()].clone());
+        sys.files.insert(b"/gpt.img".to_vec(), vec![0u8; 2 * 1024 * 1024]);
+        sys.stdin = b"label: gpt
+start=2048, size=1024
+".to_vec();
+        assert_eq!(dispatch(b"sfdisk", b"sfdisk", &[b"-q", b"/gpt.img"], &mut sys), Some(0));
+        baselines.push(sys.files[b"/gpt.img".as_slice()].clone());
+    }
+    {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/dos.img".to_vec(), vec![0u8; 2 * 1024 * 1024]);
+        sys.stdin = b"label: dos
+start=2048, size=1024, type=83
+".to_vec();
+        assert_eq!(dispatch(b"sfdisk", b"sfdisk", &[b"-q", b"/dos.img"], &mut sys), Some(0));
+        baselines.push(sys.files[b"/dos.img".as_slice()].clone());
+    }
+    {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/swap.img".to_vec(), vec![0u8; 256 * 1024]);
+        assert_eq!(dispatch(b"mkswap", b"mkswap", &[b"-L", b"fuzzsw", b"/swap.img"], &mut sys), Some(0));
+        baselines.push(sys.files[b"/swap.img".as_slice()].clone());
     }
 
-    // Targeted metadata-region corruptions + random bit flips.
     for img in &baselines {
-        let super_off = 1024usize;
-        let bg_off = if img.len() > 4096 { 4096 } else { 2048 };
-        let regions = [
-            (super_off, super_off + 256),        // superblock
-            (bg_off, bg_off + 128),              // block group descriptor
-            (bg_off + 4096, bg_off + 8192),      // bitmaps / inode table slice
-            (img.len() / 2, img.len() / 2 + 512), // data / extent / dir area
-        ];
-
-        for i in 0..80 {
+        for _ in 0..60 {
             let mut corrupt = img.clone();
-            let (lo, hi) = regions[i % regions.len()];
-            let flips = 1 + rng.next_usize(12);
+            let flips = 1 + rng.next_usize(16);
             for _ in 0..flips {
-                let off = lo + rng.next_usize((hi - lo).min(corrupt.len().saturating_sub(lo)));
-                if off < corrupt.len() {
-                    corrupt[off] ^= 1u8 << rng.next_usize(8);
-                }
+                let off = rng.next_usize(corrupt.len().min(32768));
+                corrupt[off] ^= 1u8 << rng.next_usize(8);
             }
             let mut sys = MockSys::default();
             sys.files.insert(b"/c.img".to_vec(), corrupt);
-            let _ = dispatch(b"dumpe2fs", b"dumpe2fs", &[b"-h", b"/c.img"], &mut sys);
-            let _ = dispatch(b"debugfs", b"debugfs", &[b"-R", b"ls -l /d; stat <2>", b"/c.img"], &mut sys);
-            let _ = dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-n", b"/c.img"], &mut sys);
-            let _ = dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-y", b"/c.img"], &mut sys);
+            let _ = dispatch(b"sfdisk", b"sfdisk", &[b"-l", b"/c.img"], &mut sys);
+            let _ = dispatch(b"sfdisk", b"sfdisk", &[b"-J", b"/c.img"], &mut sys);
+            let _ = dispatch(b"fdisk", b"fdisk", &[b"-l", b"/c.img"], &mut sys);
+            let _ = dispatch(b"blkid", b"blkid", &[b"-p", b"/c.img"], &mut sys);
+            let _ = dispatch(b"wipefs", b"wipefs", &[b"-n", b"-a", b"/c.img"], &mut sys);
         }
     }
 
-    // Completely arbitrary small/truncated images fed into e2fsck/dumpe2fs/debugfs.
-    for _ in 0..60 {
+    for _ in 0..80 {
         let len = rng.next_usize(8192);
         let junk = rng.fill_bytes(len);
         let mut sys = MockSys::default();
         sys.files.insert(b"/j.img".to_vec(), junk);
-        let _ = dispatch(b"dumpe2fs", b"dumpe2fs", &[b"/j.img"], &mut sys);
-        let _ = dispatch(b"e2fsck", b"e2fsck", &[b"-f", b"-n", b"/j.img"], &mut sys);
-        let _ = dispatch(b"debugfs", b"debugfs", &[b"-R", b"ls", b"/j.img"], &mut sys);
+        let _ = dispatch(b"sfdisk", b"sfdisk", &[b"-l", b"/j.img"], &mut sys);
+        let _ = dispatch(b"fdisk", b"fdisk", &[b"-l", b"/j.img"], &mut sys);
+        let _ = dispatch(b"blkid", b"blkid", &[b"-p", b"/j.img"], &mut sys);
+        let _ = dispatch(b"wipefs", b"wipefs", &[b"/j.img"], &mut sys);
     }
 }
 
@@ -547,27 +514,16 @@ fn fuzz_regex_and_script_parsers_grep_sed_gawk() {
 }
 
 #[test]
-fn fuzz_cpio_zip_readelf_xxd_jq_malformed_inputs() {
+fn fuzz_cpio_readelf_hexdump_malformed_inputs() {
     let mut rng = SplitMix64(0x600a_bb1e_2026_1207);
 
-    // 1. Valid seed artifacts: cpio (-H newc), zip, minimal ELF64, xxd dump, JSON.
+    // 1. Valid seed artifacts: cpio (-H newc) and minimal ELF64.
     let valid_cpio = {
         let mut sys = MockSys::default();
         sys.files.insert(b"hello.txt".to_vec(), b"cpio fuzz payload\n".to_vec());
         sys.stdin = b"hello.txt\n".to_vec();
         assert_eq!(dispatch(b"cpio", b"cpio", &[b"-o", b"-H", b"newc"], &mut sys), Some(0));
         sys.stdout
-    };
-
-    let valid_zip = {
-        let mut sys = MockSys::default();
-        sys.files.insert(b"alpha.txt".to_vec(), b"zip fuzz payload\n".repeat(4));
-        assert_eq!(dispatch(b"zip", b"zip", &[b"-q", b"arc.zip", b"alpha.txt"], &mut sys), Some(0));
-        let bytes = sys.files[b"arc.zip".as_slice()].clone();
-        sys.stdout.clear();
-        assert_eq!(dispatch(b"unzip", b"unzip", &[b"-p", b"arc.zip"], &mut sys), Some(0));
-        assert_eq!(sys.stdout, b"zip fuzz payload\n".repeat(4));
-        bytes
     };
 
     let valid_elf = {
@@ -589,17 +545,7 @@ fn fuzz_cpio_zip_readelf_xxd_jq_malformed_inputs() {
         elf
     };
 
-    let valid_xxd = {
-        let (_, dump, _) = run_in_mock(b"xxd", &[], b"Hello ELF & ZIP!\n");
-        let (rc, back, _) = run_in_mock(b"xxd", &[b"-r"], &dump);
-        assert_eq!(rc, 0);
-        assert_eq!(back, b"Hello ELF & ZIP!\n");
-        dump
-    };
-
-    let valid_json = br#"{"a":1,"b":[true,false,null,"x"],"c":{"k":"v"}}"#;
-
-    // 2. Truncate & mutate valid inputs (>= 100 adversarial cases each).
+    // 2. Truncate & mutate valid inputs (100 adversarial cases each).
     for step in 0..100usize {
         let c_mut = if step < 10 {
             valid_cpio[..(valid_cpio.len() * step / 10)].to_vec()
@@ -611,39 +557,24 @@ fn fuzz_cpio_zip_readelf_xxd_jq_malformed_inputs() {
         ext_sys.stdin = c_mut;
         let _ = dispatch(b"cpio", b"cpio", &[b"-i", b"-d", b"--no-absolute-filenames"], &mut ext_sys);
 
-        let z_mut = if step < 10 {
-            valid_zip[..(valid_zip.len() * step / 10)].to_vec()
-        } else {
-            rng.mutate(&valid_zip, 6)
-        };
-        let mut z_sys = MockSys::default();
-        z_sys.files.insert(b"bad.zip".to_vec(), z_mut.clone());
-        let _ = dispatch(b"unzip", b"unzip", &[b"-l", b"bad.zip"], &mut z_sys);
-        let _ = dispatch(b"unzip", b"unzip", &[b"-p", b"bad.zip"], &mut z_sys);
-
         let e_mut = rng.mutate(&valid_elf, 6);
         let mut e_sys = MockSys::default();
         e_sys.files.insert(b"bad.elf".to_vec(), e_mut);
         let _ = dispatch(b"readelf", b"readelf", &[b"-a", b"bad.elf"], &mut e_sys);
-
-        let x_mut = rng.mutate(&valid_xxd, 6);
-        let _ = run_in_mock(b"xxd", &[b"-r"], &x_mut);
-
-        let j_mut = rng.mutate(valid_json, 4);
-        let _ = run_in_mock(b"jq", &[b"."], &j_mut);
+        let _ = dispatch(b"nm", b"nm", &[b"bad.elf"], &mut e_sys);
+        let _ = dispatch(b"hexdump", b"hexdump", &[b"-C", b"bad.elf"], &mut e_sys);
     }
 
-    // 3. Pure random byte fuzzing across cpio, unzip, readelf, xxd -r, and jq.
+    // 3. Pure random byte fuzzing across cpio, readelf, nm, and hexdump.
     for _ in 0..80 {
         let len = rng.next_usize(384);
         let junk = rng.fill_bytes(len);
         let _ = run_in_mock(b"cpio", &[b"-t"], &junk);
-        let _ = run_in_mock(b"xxd", &[b"-r"], &junk);
-        let _ = run_in_mock(b"jq", &[b"."], &junk);
+        let _ = run_in_mock(b"hexdump", &[b"-C"], &junk);
 
         let mut sys = MockSys::default();
         sys.files.insert(b"rand.bin".to_vec(), junk);
-        let _ = dispatch(b"unzip", b"unzip", &[b"-t", b"rand.bin"], &mut sys);
         let _ = dispatch(b"readelf", b"readelf", &[b"-a", b"rand.bin"], &mut sys);
+        let _ = dispatch(b"nm", b"nm", &[b"rand.bin"], &mut sys);
     }
 }

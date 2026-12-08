@@ -872,3 +872,73 @@ pub fn fill_random_checked(sys: &mut dyn Sys, buf: &mut [u8]) -> Result<(), i32>
     let _ = sys.close_fd(fd);
     Ok(())
 }
+
+/// Look up a user entry in `/etc/passwd` by numeric UID.
+pub(crate) fn lookup_passwd_uid_entry(
+    sys: &dyn Sys,
+    uid: u32,
+) -> Option<(Vec<u8>, u32, Vec<u8>, Vec<u8>)> {
+    let raw = sys.read_file(b"/etc/passwd").ok()?;
+    for raw_line in raw.split(|&b| b == b'\n') {
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+        if line.is_empty() || line.starts_with(b"#") {
+            continue;
+        }
+        let fields: Vec<&[u8]> = line.split(|&b| b == b':').collect();
+        if fields.len() >= 7 {
+            let entry_uid = core::str::from_utf8(fields[2]).ok()?.parse::<u32>().ok();
+            if entry_uid == Some(uid) {
+                let gid = core::str::from_utf8(fields[3]).ok()?.parse::<u32>().ok()?;
+                let home = if fields[5].is_empty() {
+                    b"/".to_vec()
+                } else {
+                    fields[5].to_vec()
+                };
+                let shell = if fields[6].is_empty() {
+                    b"/bin/sh".to_vec()
+                } else {
+                    fields[6].to_vec()
+                };
+                return Some((fields[0].to_vec(), gid, home, shell));
+            }
+        }
+    }
+    None
+}
+
+/// Collect primary + supplementary group IDs for `username` from `/etc/group`.
+pub(crate) fn collect_user_supp_gids(
+    sys: &dyn Sys,
+    username: &[u8],
+    primary_gid: u32,
+) -> Result<Vec<u32>, ()> {
+    let mut gids = alloc::vec![primary_gid];
+    match sys.read_file(b"/etc/group") {
+        Ok(raw) => {
+            for raw_line in raw.split(|&b| b == b'\n') {
+                let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+                if line.is_empty() || line.starts_with(b"#") {
+                    continue;
+                }
+                let fields: Vec<&[u8]> = line.split(|&b| b == b':').collect();
+                if fields.len() >= 4 {
+                    if let Some(gid) = core::str::from_utf8(fields[2])
+                        .ok()
+                        .and_then(|s| s.parse::<u32>().ok())
+                    {
+                        if fields[3]
+                            .split(|&b| b == b',')
+                            .any(|m| !m.is_empty() && m == username)
+                            && !gids.contains(&gid)
+                        {
+                            gids.push(gid);
+                        }
+                    }
+                }
+            }
+            Ok(gids)
+        }
+        Err(2) => Ok(gids),
+        Err(_) => Err(()),
+    }
+}
