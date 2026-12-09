@@ -1277,7 +1277,7 @@ fn collect_create_entries(
     if is_dir && recursion {
         let mut children = sys.read_dir(fs_path)?;
         if opts.sort_name {
-            children.sort_by(|a, b| a.0.cmp(&b.0));
+            crate::common::sort_dir_entries(&mut children);
         }
         for (child_name, _) in children {
             if child_name == b"." || child_name == b".." {

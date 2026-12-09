@@ -525,7 +525,7 @@ fn walk_du(
         };
         match read_res {
             Ok(mut entries) => {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                crate::common::sort_dir_entries(&mut entries);
                 for (name, _) in entries {
                     if *abort_fts || write_err.is_some() {
                         break;

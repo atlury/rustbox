@@ -1831,7 +1831,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
 
             if let Ok(mut entries) = sys.read_dir(&join_sys_path(&sysroot, "/sys/devices/system/cpu/vulnerabilities")) {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                crate::common::sort_dir_entries(&mut entries);
                 for (fname, _) in entries {
                     if fname == b"." || fname == b".." {
                         continue;

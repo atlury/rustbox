@@ -246,7 +246,7 @@ fn collect_acl_walk(
     out.push(path.to_vec());
     if recursive && (st.mode & 0o170000) == 0o040000 {
         if let Ok(mut entries) = sys.read_dir(path) {
-            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            crate::common::sort_dir_entries(&mut entries);
             for (name, _) in entries {
                 if name == b"." || name == b".." {
                     continue;

@@ -402,7 +402,7 @@ fn apply_chmod_at(
         if let Some(dfd) = pinned_dir_fd {
             match sys.read_dir_fd(dfd) {
                 Ok(mut entries) => {
-                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    crate::common::sort_dir_entries(&mut entries);
                     for (name, _) in entries {
                         if name == b"." || name == b".." {
                             continue;
@@ -450,7 +450,7 @@ fn apply_chmod_at(
         } else if use_fallback_readdir {
             match sys.read_dir(path) {
                 Ok(mut entries) => {
-                    entries.sort_by(|a, b| a.0.cmp(&b.0));
+                    crate::common::sort_dir_entries(&mut entries);
                     for (name, _) in entries {
                         if name == b"." || name == b".." {
                             continue;
@@ -505,7 +505,7 @@ fn apply_chmod_at(
                         && dst.ino == eff_stat.ino
                     {
                         if let Ok(mut entries) = sys.read_dir_fd(dfd) {
-                            entries.sort_by(|a, b| a.0.cmp(&b.0));
+                            crate::common::sort_dir_entries(&mut entries);
                             for (name, _) in entries {
                                 if name == b"." || name == b".." {
                                     continue;

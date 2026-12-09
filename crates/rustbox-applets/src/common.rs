@@ -1485,6 +1485,10 @@ where
     Ok(ok)
 }
 
+pub(crate) fn sort_dir_entries(entries: &mut [(Vec<u8>, u8)]) {
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+}
+
 /// Expand directory operands recursively (sorted lexicographically) when `-r` is active.
 #[cfg(feature = "fam-archives")]
 pub fn collect_compressor_paths(
@@ -1525,7 +1529,7 @@ pub fn collect_compressor_paths(
                 }
             }
             if let Ok(mut entries) = sys.read_dir(path) {
-                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                sort_dir_entries(&mut entries);
                 for (name, _) in entries {
                     if name == b"." || name == b".." {
                         continue;
