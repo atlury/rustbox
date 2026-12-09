@@ -127,38 +127,15 @@ impl<'a> MsbReader<'a> {
     }
 
     #[inline]
-    fn ensure_bits(&mut self, n: u8) -> Result<(), &'static str> {
+    fn read_bits(&mut self, n: u8) -> Result<u32, &'static str> {
         while self.bit_cnt < n {
-            if self.byte_pos >= self.src.len() {
-                return Err("unexpected end of bzip2 stream");
-            }
-            self.bit_buf = (self.bit_buf << 8) | (self.src[self.byte_pos] as u64);
+            let byte = *self.src.get(self.byte_pos).ok_or("unexpected end of bzip2 stream")?;
+            self.bit_buf = (self.bit_buf << 8) | u64::from(byte);
             self.byte_pos += 1;
             self.bit_cnt += 8;
         }
-        Ok(())
-    }
-
-    #[inline]
-    fn read_bits(&mut self, n: u8) -> Result<u32, &'static str> {
-        if n == 0 {
-            return Ok(0);
-        }
-        self.ensure_bits(n)?;
-        let shift = self.bit_cnt - n;
-        let mask = if n == 32 {
-            u64::from(u32::MAX)
-        } else {
-            (1u64 << n) - 1
-        };
-        let val = ((self.bit_buf >> shift) & mask) as u32;
         self.bit_cnt -= n;
-        self.bit_buf &= if self.bit_cnt == 0 {
-            0
-        } else {
-            (1u64 << self.bit_cnt) - 1
-        };
-        Ok(val)
+        Ok(((self.bit_buf >> self.bit_cnt) & ((1u64 << n) - 1)) as u32)
     }
 
     fn read_u48(&mut self) -> Result<u64, &'static str> {
@@ -168,30 +145,7 @@ impl<'a> MsbReader<'a> {
     }
 
     fn read_u32(&mut self) -> Result<u32, &'static str> {
-        let hi = self.read_bits(16)?;
-        let lo = self.read_bits(16)?;
-        Ok((hi << 16) | lo)
-    }
-
-    fn align_byte(&mut self) {
-        let discard = self.bit_cnt % 8;
-        if discard != 0 {
-            self.bit_cnt -= discard;
-            self.bit_buf &= if self.bit_cnt == 0 {
-                0
-            } else {
-                (1u64 << self.bit_cnt) - 1
-            };
-        }
-        // Push unread full bytes back so outer concatenated-stream scanner sees exact byte offset.
-        let full_bytes = (self.bit_cnt / 8) as usize;
-        self.byte_pos -= full_bytes;
-        self.bit_buf = 0;
-        self.bit_cnt = 0;
-    }
-
-    fn remaining_pos(&self) -> usize {
-        self.byte_pos
+        self.read_bits(32)
     }
 }
 
@@ -361,8 +315,8 @@ fn decode_single_stream(
             if stored_stream_crc != calc_stream_crc {
                 return Err("bzip2 stream CRC mismatch");
             }
-            r.align_byte();
-            return Ok(4 + r.remaining_pos());
+            // read_bits leaves at most seven padding bits in the last byte consumed.
+            return Ok(4 + r.byte_pos);
         }
         if magic != BLOCK_HEADER_MAGIC {
             return Err("invalid bzip2 block header magic");
@@ -533,7 +487,7 @@ fn decode_single_stream(
         };
 
         let mut block_out_accounted = out.len();
-        let cur_in = 4 + r.remaining_pos();
+        let cur_in = 4 + r.byte_pos;
         let in_delta = cur_in.saturating_sub(last_accounted_in) as u64;
         last_accounted_in = cur_in;
         if in_delta > 0 {
@@ -1170,6 +1124,24 @@ pub fn bzip2_compress(src: &[u8], level: u8) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bit_reader_consumes_only_the_bytes_needed() {
+        let input = [0x82, 0x5b, 0xc1, 0x39, 0xea, 0x65];
+        for offset in 0..8 {
+            for width in 0..=32 {
+                let mut reader = MsbReader::new(&input);
+                reader.read_bits(offset).unwrap();
+                let end = usize::from(offset + width);
+                let expected = (usize::from(offset)..end).fold(0u32, |value, i| {
+                    (value << 1) | u32::from((input[i / 8] >> (7 - i % 8)) & 1)
+                });
+                assert_eq!(reader.read_bits(width), Ok(expected));
+                assert_eq!(reader.byte_pos, end.div_ceil(8));
+                assert_eq!(reader.bit_cnt as usize, (8 - end % 8) % 8);
+            }
+        }
+    }
 
     #[test]
     fn bzip2_roundtrips_edge_and_multiblock_cases() {
