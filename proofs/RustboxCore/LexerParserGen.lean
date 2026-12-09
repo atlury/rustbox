@@ -187,6 +187,18 @@ theorem m4_include_search {Path Data : Type} (read : Path → Option Data)
       (read direct).orElse (fun _ => (cli.findSome? read).orElse (fun _ => env.findSome? read)) := by
   cases h : read direct <;> simp [List.findSome?_append, h]
 
+/-- M4 accumulates decimal parameter indices with saturating multiplication and addition. -/
+theorem m4_parameter_digits (limit start : Nat) (digits : List Nat) :
+    digits.foldl (fun n d => min limit (min limit (n * 10) + d)) (min limit start) =
+      min limit (digits.foldl (fun n d => n * 10 + d) start) := by
+  induction digits generalizing start with
+  | nil => rfl
+  | cons digit rest ih =>
+    simp only [List.foldl_cons]
+    have step : min limit (min limit (min limit start * 10) + digit) =
+        min limit (start * 10 + digit) := by omega
+    rw [step, ih]
+
 /-- Bytes already written and bytes still buffered after appending a frozen-record field. -/
 def m4FrozenAppend {α : Type} (limit : Nat) (written buf part : List α) : List α × List α :=
   if part.length > limit - buf.length then

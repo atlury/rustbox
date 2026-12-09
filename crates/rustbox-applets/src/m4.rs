@@ -1020,65 +1020,45 @@ fn collect_args_stream(
     None
 }
 
-fn subst_user_macro(
-    template: &[u8],
-    name: &[u8],
-    args: &[MacroValue],
-    lquote: &[u8],
-    rquote: &[u8],
-) -> Vec<u8> {
+fn subst_user_macro(state: &M4State, mut text: &[u8], name: &[u8], args: &[MacroValue]) -> Vec<u8> {
     let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < template.len() {
-        if template[i] == b'$' && i + 1 < template.len() {
-            let nxt = template[i + 1];
-            if nxt.is_ascii_digit() {
-                let mut j = i + 1;
-                let mut idx = 0usize;
-                while j < template.len() && template[j].is_ascii_digit() {
-                    idx = idx.saturating_mul(10).saturating_add((template[j] - b'0') as usize);
-                    j += 1;
+    while let Some(pos) = text.iter().position(|&b| b == b'$') {
+        out.extend_from_slice(&text[..pos]);
+        text = &text[pos + 1..];
+        match text.first() {
+            Some(b'0'..=b'9') => {
+                let mut index = usize::from(text[0] - b'0');
+                text = &text[1..];
+                if !state.traditional {
+                    while let Some((&digit @ b'0'..=b'9', rest)) = text.split_first() {
+                        index = index.saturating_mul(10).saturating_add(usize::from(digit - b'0'));
+                        text = rest;
+                    }
                 }
-                if idx == 0 {
+                if index == 0 {
                     out.extend_from_slice(name);
-                } else if let Some(a) = args.get(idx - 1) {
-                    out.extend_from_slice(a.text());
+                } else if let Some(arg) = args.get(index - 1) {
+                    out.extend_from_slice(arg.text());
                 }
-                i = j;
-                continue;
             }
-            match nxt {
-                b'#' => {
-                    out.extend_from_slice(format!("{}", args.len()).as_bytes());
-                    i += 2;
-                    continue;
-                }
-                b'*' => {
-                    for (k, a) in args.iter().enumerate() {
-                        if k > 0 {
-                            out.push(b',');
-                        }
-                        out.extend_from_slice(a.text());
-                    }
-                    i += 2;
-                    continue;
-                }
-                b'@' => {
-                    for (k, a) in args.iter().enumerate() {
-                        if k > 0 {
-                            out.push(b',');
-                        }
-                        push_bytes!(out, lquote, a.text(), rquote);
-                    }
-                    i += 2;
-                    continue;
-                }
-                _ => {}
+            Some(b'#') => {
+                out.extend_from_slice(format!("{}", args.len()).as_bytes());
+                text = &text[1..];
             }
+            Some(b'*' | b'@') => {
+                let quoted = text[0] == b'@';
+                text = &text[1..];
+                for (i, arg) in args.iter().enumerate() {
+                    if i != 0 { out.push(b','); }
+                    if quoted { out.extend_from_slice(&state.lquote); }
+                    out.extend_from_slice(arg.text());
+                    if quoted { out.extend_from_slice(&state.rquote); }
+                }
+            }
+            _ => out.push(b'$'),
         }
-        out.push(template[i]);
-        i += 1;
     }
+    out.extend_from_slice(text);
     out
 }
 
@@ -3035,7 +3015,7 @@ fn eval_builtin(
             } else {
                 match state.macros.get(a0).and_then(|stack| stack.last()) {
                     Some(MacroValue::Text(body)) => {
-                        return (subst_user_macro(body, a0, rest, &state.lquote, &state.rquote), None);
+                        return (subst_user_macro(state, body, a0, rest), None);
                     }
                     value => value.and_then(MacroValue::builtin),
                 }
@@ -3467,7 +3447,7 @@ fn expand_macro_invocation(
             }
         }
         MacroValue::Text(tmpl) => {
-            let expanded = subst_user_macro(&tmpl, ident, &args, &state.lquote, &state.rquote);
+            let expanded = subst_user_macro(state, &tmpl, ident, &args);
             if is_traced {
                 emit_trace(
                     state,
@@ -4247,6 +4227,18 @@ mod tests {
         for &(mode, input, expected) in cases {
             let (rc, out, err, _) = run_mock(&[mode], input, &[]);
             assert_eq!((rc, out.as_slice(), err.as_slice()), (0, expected, &b""[..]));
+        }
+    }
+
+    #[test]
+    fn positional_arguments_follow_dialect() {
+        let input = b"define(`F',`$1/$10/$09/$11/$$1/$!/$')F(a,b,c,d,e,f,g,h,i,j)\n";
+        for (opts, expect) in [
+            (b"-G", b"a/a0/F9/a1/$a/$!/$\n".as_slice()),
+            (b"-g", b"a/j/i//$a/$!/$\n".as_slice()),
+        ] {
+            let (rc, out, err, _) = run_mock(&[opts], input, &[]);
+            assert_eq!((rc, out.as_slice(), err.as_slice()), (0, expect, &b""[..]));
         }
     }
 
