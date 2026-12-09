@@ -318,29 +318,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         format_json(&cols, &rows)
     } else if rows.is_empty() || cols.is_empty() {
         Vec::new()
-    } else if raw {
-        let mut buf = Vec::new();
-        if !no_headings {
-            for (idx, col) in cols.iter().enumerate() {
-                if idx > 0 {
-                    buf.push(b' ');
-                }
-                buf.extend_from_slice(col.hdr());
-            }
-            buf.push(b'\n');
-        }
-        for row in &rows {
-            for (idx, cell) in row.iter().enumerate() {
-                if idx > 0 {
-                    buf.push(b' ');
-                }
-                if let Some(bytes) = cell {
-                    buf.extend_from_slice(bytes);
-                }
-            }
-            buf.push(b'\n');
-        }
-        buf
     } else {
         let headers: Vec<&str> = cols
             .iter()
@@ -355,7 +332,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .collect()
             })
             .collect();
-        scols_render_table(&headers, &[], &whints, &str_rows, no_headings, false).into_bytes()
+        scols_render_table(&headers, &[], &whints, &str_rows, no_headings, raw).into_bytes()
     };
 
     if out.is_empty() {
@@ -364,5 +341,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     match write_stdout_checked(sys, program_name, &out, 1) {
         Ok(()) => 0,
         Err(c) => c,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn uuidparse_raw_escapes_control_and_whitespace_injection() {
+        let mut sys = MockSys::default();
+        assert_eq!(run(b"uuidparse", &[b"-r", b"-n", b"evil\x1b[31m\nuuid"], &mut sys), 0);
+        let out = String::from_utf8(sys.stdout).unwrap();
+        assert!(!out.contains('\x1b'), "raw output must escape ESC: {out:?}");
+        assert_eq!(out.lines().count(), 1, "embedded newline must not forge extra row: {out:?}");
+        assert!(out.contains("\\x1b") && out.contains("\\x0a"));
     }
 }

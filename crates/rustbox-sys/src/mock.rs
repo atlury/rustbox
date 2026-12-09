@@ -96,18 +96,24 @@ pub struct MockSys {
     pub flock_err: Option<i32>,
     pub flock_calls: usize,
     pub open_read_err: Option<(Vec<u8>, i32)>,
+    pub openat2_err: Option<i32>,
+    pub suppress_mount_id_advance: bool,
+    pub opened_mount_ids: BTreeMap<i32, (u64, u64)>,
     pub mounts: Vec<(Option<Vec<u8>>, Vec<u8>, Option<Vec<u8>>, u64, Option<Vec<u8>>)>,
+    pub pinned_mount_target_ids: Vec<(u64, u64)>,
     pub umounts: Vec<(Vec<u8>, i32)>,
 }
 
 impl MockSys {
     fn alloc_fd(&mut self, state: MockFdState) -> i32 {
+        let mnt_ids = self.mount_ids.get(&state.path).copied().unwrap_or((1, 1));
         let mut fd = if self.next_fd < 10 { 10 } else { self.next_fd };
         while self.open_fds.contains_key(&fd) {
             fd += 1;
         }
         self.next_fd = fd + 1;
         self.open_fds.insert(fd, state);
+        self.opened_mount_ids.insert(fd, mnt_ids);
         fd
     }
 
@@ -224,7 +230,7 @@ impl Sys for MockSys {
         }
         if is_dir_flag {
             if !self.mock_dir_exists(&path) {
-                return Err(2);
+                return Err(if self.files.contains_key(&path) { 20 } else { 2 });
             }
             return Ok(self.alloc_fd(MockFdState {
                 path,
@@ -352,6 +358,7 @@ impl Sys for MockSys {
         }
         self.closed_fds_from = Some(min_fd);
         self.open_fds.retain(|&fd, _| fd < min_fd);
+        self.opened_mount_ids.retain(|&fd, _| fd < min_fd);
         Ok(())
     }
     #[allow(clippy::too_many_arguments)]
@@ -365,6 +372,9 @@ impl Sys for MockSys {
         mode: u32,
         resolve_flags: u64,
     ) -> Result<i32, i32> {
+        if let Some(err) = self.openat2_err {
+            return Err(err);
+        }
         const EXDEV: i32 = 18;
         const ELOOP: i32 = 40;
         if path.is_empty() || path.contains(&0) {
@@ -692,6 +702,7 @@ impl Sys for MockSys {
         Ok(())
     }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
+        self.opened_mount_ids.remove(&fd);
         if self.open_fds.remove(&fd).is_some() {
             Ok(())
         } else {
@@ -1349,7 +1360,12 @@ impl Sys for MockSys {
     }
     fn mount_ids_fd(&self, fd: i32) -> Result<(u64, u64), i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
-        Ok(self.mount_ids.get(&state.path).copied().unwrap_or((1, 1)))
+        Ok(self
+            .opened_mount_ids
+            .get(&fd)
+            .copied()
+            .or_else(|| self.mount_ids.get(&state.path).copied())
+            .unwrap_or((1, 1)))
     }
     fn mount_fs(
         &mut self,
@@ -1377,12 +1393,14 @@ impl Sys for MockSys {
         flags: u64,
         data: Option<&[u8]>,
     ) -> Result<(), i32> {
-        if !self.open_fds.contains_key(&target_fd) {
-            return Err(9);
-        }
+        let target_ids = self.mount_ids_fd(target_fd)?;
+        self.pinned_mount_target_ids.push(target_ids);
         self.mount_fs(source, target_path, fstype, flags, data)?;
-        let id = 41 + self.mounts.len() as u64;
-        self.mount_ids.insert(target_path.to_vec(), (id, 1000 + id));
+        // MS_REMOUNT (32) modifies an already-attached mount without changing its mount ID.
+        if (flags & 32) == 0 && !self.suppress_mount_id_advance {
+            let id = 41 + self.mounts.len() as u64;
+            self.mount_ids.insert(target_path.to_vec(), (id, 1000 + id));
+        }
         Ok(())
     }
     fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
@@ -1493,6 +1511,9 @@ impl Sys for MockSys {
             return Err(err);
         }
         Ok(())
+    }
+    fn flock_exclusive_nb(&mut self, fd: i32) -> Result<(), i32> {
+        self.flock_exclusive(fd)
     }
     fn xattr_list(&self, path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
         if !self.files.contains_key(path)

@@ -133,37 +133,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn has_nonzero_caps(sys: &dyn Sys) -> bool {
-    sys.capget_v3(0).is_ok_and(|c| {
-        (c[0].0 | c[0].1 | c[0].2 | c[1].0 | c[1].1 | c[1].2) != 0
-    })
-}
-
-fn is_restricted_caller(sys: &dyn Sys) -> bool {
-    let ruid = sys.getuid();
-    let euid = sys.geteuid();
-    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure() || has_nonzero_caps(sys))
-}
-
-fn drop_restricted_privileges(sys: &mut dyn Sys) {
-    let rgid = sys.getgid();
-    let ruid = sys.getuid();
-    if sys.getegid() != rgid {
-        let _ = match sys.setresgid_ids(rgid, rgid, rgid) {
-            Err(38) => sys.setgid(rgid),
-            other => other,
-        };
-    }
-    if sys.geteuid() != ruid {
-        let _ = match sys.setresuid_ids(ruid, ruid, ruid) {
-            Err(38) => sys.setuid(ruid),
-            other => other,
-        };
-    }
-    let _ = sys.prctl_op(47, 4, 0, 0, 0);
-    let _ = sys.capset_v3([(0, 0, 0), (0, 0, 0)]);
-    let _ = sys.prctl_op(38, 1, 0, 0, 0);
-}
+use crate::safe_fs::{drop_restricted_privileges, is_restricted_caller};
 
 fn parse_mount_opt_list(opts: &[u8], mut flags: u32, force_user_restrictions: bool) -> (u32, Vec<Vec<u8>>) {
     let mut data_opts: Vec<Vec<u8>> = Vec::new();
@@ -253,25 +223,88 @@ fn read_mounted_targets(sys: &dyn Sys) -> Vec<Vec<u8>> {
         .collect()
 }
 
-fn authorized_mount_source(entry: &FstabEntry, sys: &mut dyn Sys) -> Option<(rustbox_core::util_linux::FstabUserGrants, Vec<u8>)> {
+fn is_nodev_pseudo_fstype(fstype: Option<&[u8]>) -> bool {
+    matches!(
+        fstype,
+        Some(
+            b"tmpfs"
+                | b"ramfs"
+                | b"proc"
+                | b"sysfs"
+                | b"devpts"
+                | b"cgroup2"
+                | b"mqueue"
+        )
+    )
+}
+
+fn authorized_mount_source(
+    entry: &FstabEntry,
+    ent_flags: u32,
+    ent_fstype: Option<&[u8]>,
+    sys: &mut dyn Sys,
+) -> Option<(rustbox_core::util_linux::FstabUserGrants, Vec<u8>)> {
     let grants = rustbox_core::util_linux::fstab_effective_user_grants(&entry.options);
-    if grants.user || grants.users {
-        return Some((grants, entry.spec.clone()));
+    if !grants.any() {
+        return None;
     }
-    let source = crate::common::canonicalize_path(&entry.spec, crate::common::CanMode::Existing, false, sys).ok()?;
+    let is_bind = (ent_flags & 4096) != 0;
+
+    if grants.user || grants.users {
+        if is_bind {
+            if !entry.spec.starts_with(b"/") {
+                return None;
+            }
+            let (fd, _) = crate::safe_fs::pin_mount_target_no_symlinks(sys, &entry.spec, true).ok()?;
+            let _ = sys.close_fd(fd);
+            return Some((grants, entry.spec.clone()));
+        }
+        if let Some(dev_path) = crate::safe_fs::resolve_fstab_tag_dev(sys, &entry.spec).ok()? {
+            return Some((grants, dev_path));
+        }
+        if entry.spec.starts_with(b"/") {
+            let resolved = crate::safe_fs::resolve_root_trusted_path(sys, &entry.spec, true).ok()?;
+            return Some((grants, resolved));
+        }
+        if is_nodev_pseudo_fstype(ent_fstype) {
+            return Some((grants, entry.spec.clone()));
+        }
+        return None;
+    }
+
+    // `owner` / `group`: strictly require a block device beneath root-owned `/dev/...`,
+    // never following symlinks in non-root or writable directories and never resolving against CWD.
+    if is_bind {
+        return None;
+    }
+    let source = match crate::safe_fs::resolve_fstab_tag_dev(sys, &entry.spec).ok()? {
+        Some(dev_path) => dev_path,
+        None => {
+            if !entry.spec.starts_with(b"/") {
+                return None;
+            }
+            crate::safe_fs::resolve_root_trusted_path(sys, &entry.spec, false).ok()?
+        }
+    };
     if !source.starts_with(b"/dev/") {
         return None;
     }
-    let (directory, _) = crate::safe_fs::split_parent_and_leaf(&source).ok()?;
-    let (fd, _) = crate::safe_fs::pin_mount_target_no_symlinks(sys, directory, true).ok()?;
-    let _ = sys.close_fd(fd);
-    let st = sys.stat(&source, false).ok()?;
+    let (directory, leaf) = crate::safe_fs::split_parent_and_leaf(&source).ok()?;
+    let (dirfd, _) = crate::safe_fs::pin_mount_target_no_symlinks(sys, directory, true).ok()?;
+    let st_res = match sys.fstat_at(dirfd, leaf, false) {
+        Ok(st) => Ok(st),
+        Err(38) => sys.stat(&source, false),
+        Err(e) => Err(e),
+    };
+    let _ = sys.close_fd(dirfd);
+    let st = st_res.ok()?;
     if (st.mode & 0o170000) != 0o060000 {
         return None;
     }
     let owner = grants.owner && st.uid == sys.getuid();
-    let group = grants.group && (st.gid == sys.getgid()
-        || sys.getgroups().is_ok_and(|groups| groups.contains(&st.gid)));
+    let group = grants.group
+        && (st.gid == sys.getgid()
+            || sys.getgroups().is_ok_and(|groups| groups.contains(&st.gid)));
     (owner || group).then_some((grants, source))
 }
 
@@ -292,6 +325,7 @@ fn execute_mount_call(
     const MS_REC: u64 = 16384;
     const MS_REMOUNT: u64 = 32;
     const VFS_RESTRICT_MASK: u64 = 1 | 2 | 4 | 8 | 16 | 1024;
+    const UMOUNT_NOFOLLOW: i32 = 8;
     let is_bind = (clean_flags & MS_BIND) != 0;
     let need_bind_remount =
         is_bind && (clean_flags & MS_REMOUNT) == 0 && (clean_flags & VFS_RESTRICT_MASK) != 0;
@@ -304,7 +338,7 @@ fn execute_mount_call(
     // N82: For restricted (non-root elevated) callers, pin the mount target directory fd
     // without following any intermediate or final symlinks and verify root-owned non-world-writable
     // ancestors before mounting onto the pinned fd.
-    let pinned_fd = if restricted {
+    let mut pinned_fd = if restricted {
         match crate::safe_fs::pin_mount_target_no_symlinks(sys, tgt, true) {
             Ok((fd, _)) => Some(fd),
             Err(e) => {
@@ -328,6 +362,7 @@ fn execute_mount_call(
         None
     };
 
+    let before_ids = pinned_fd.and_then(|fd| sys.mount_ids_fd(fd).ok());
     let first_res = match pinned_fd {
         Some(fd) => sys.mount_fs_pinned(src, fd, tgt, fstype, first_flags, joined_data.as_deref()),
         None => sys.mount_fs(src, tgt, fstype, first_flags, joined_data.as_deref()),
@@ -344,28 +379,55 @@ fn execute_mount_call(
         return MNT_EX_FAIL;
     }
     if need_bind_remount {
-        let remount_res = match pinned_fd {
-            Some(fd) => sys.mount_fs_pinned(
+        let rollback_umount = |sys: &mut dyn Sys, tgt: &[u8]| {
+            if sys.umount_flags(tgt, UMOUNT_NOFOLLOW).is_err() {
+                let _ = sys.umount_flags(tgt, 0);
+            }
+        };
+        let remount_res = if let Some(old_fd) = pinned_fd.take() {
+            let _ = sys.close_fd(old_fd);
+            // Re-open the newly attached bind mount through its root-pinned parent so
+            // `/proc/self/fd/<new_fd>` points to the child mount rather than the underlying mount.
+            let reopened: Result<i32, i32> = (|| {
+                let (parent_dir, leaf) = crate::safe_fs::split_parent_and_leaf(tgt)?;
+                let (pfd, _) = crate::safe_fs::pin_mount_target_no_symlinks(sys, parent_dir, true)?;
+                let nfd_res = crate::safe_fs::open_dir_beneath_nofollow(sys, pfd, leaf, false);
+                let _ = sys.close_fd(pfd);
+                let nfd = nfd_res?;
+                if let (Some((_, b_uniq)), Ok((_, a_uniq))) = (before_ids, sys.mount_ids_fd(nfd)) {
+                    if a_uniq == b_uniq {
+                        let _ = sys.close_fd(nfd);
+                        return Err(116); // ESTALE: did not cross onto new child mount
+                    }
+                }
+                Ok(nfd)
+            })();
+            match reopened {
+                Ok(new_fd) => {
+                    let r = sys.mount_fs_pinned(
+                        None,
+                        new_fd,
+                        tgt,
+                        None,
+                        MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
+                        None,
+                    );
+                    let _ = sys.close_fd(new_fd);
+                    r
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            sys.mount_fs(
                 None,
-                fd,
                 tgt,
                 None,
                 MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
                 None,
-            ),
-            None => sys.mount_fs(
-                None,
-                tgt,
-                None,
-                MS_BIND | MS_REMOUNT | (clean_flags & VFS_RESTRICT_MASK),
-                None,
-            ),
+            )
         };
         if let Err(e) = remount_res {
-            let _ = sys.umount_flags(tgt, 0);
-            if let Some(fd) = pinned_fd {
-                let _ = sys.close_fd(fd);
-            }
+            rollback_umount(sys, tgt);
             let mut msg = Vec::new();
             push_bytes!(msg, prog.as_bytes(), b": ", tgt, b": remount bind flags failed: ");
             append_strerror(&mut msg, e);
@@ -503,8 +565,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     // Listing mounts without operands or -a is read-only; drop elevation first if setuid.
     if !mount_all && source_opt.is_none() && target_opt.is_none() && parsed.operands.is_empty() {
-        if restricted {
-            drop_restricted_privileges(sys);
+        if restricted && drop_restricted_privileges(sys).is_err() {
+            return MNT_EX_FAIL;
         }
         let Ok(raw) = sys.read_file(b"/proc/self/mounts") else {
             return MNT_EX_FAIL;
@@ -549,7 +611,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             || (target_opt.is_some() && !parsed.operands.is_empty())
             || parsed.operands.len() > 1;
         if disallowed_opts {
-            drop_restricted_privileges(sys);
+            let _ = drop_restricted_privileges(sys);
             emit_stderr(
                 sys,
                 format!("{prog}: only root can use that option or specify both source and target\n")
@@ -565,7 +627,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let raw_fstab = match sys.read_file(b"/etc/fstab") {
             Ok(data) => data,
             Err(e) => {
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 let mut msg = format!("{prog}: /etc/fstab: ").into_bytes();
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
@@ -578,25 +640,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .iter()
             .find(|e| e.mountpoint.as_slice() == op || e.spec.as_slice() == op)
         else {
-            drop_restricted_privileges(sys);
+            let _ = drop_restricted_privileges(sys);
             emit_stderr(
                 sys,
                 format!(
                     "{prog}: {}: can't find in /etc/fstab.\n",
                     String::from_utf8_lossy(op)
-                )
-                .as_bytes(),
-            );
-            return MNT_EX_USAGE;
-        };
-        let Some((grants, source)) = authorized_mount_source(ent, sys) else {
-            drop_restricted_privileges(sys);
-            emit_stderr(
-                sys,
-                format!(
-                    "{prog}: only root can mount {} on {}\n",
-                    String::from_utf8_lossy(&ent.spec),
-                    String::from_utf8_lossy(&ent.mountpoint)
                 )
                 .as_bytes(),
             );
@@ -608,11 +657,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         } else {
             Some(ent.fstype.as_slice())
         };
+        let Some((grants, source)) = authorized_mount_source(ent, ent_flags, ent_fstype, sys) else {
+            let _ = drop_restricted_privileges(sys);
+            emit_stderr(
+                sys,
+                format!(
+                    "{prog}: only root can mount {} on {}\n",
+                    String::from_utf8_lossy(&ent.spec),
+                    String::from_utf8_lossy(&ent.mountpoint)
+                )
+                .as_bytes(),
+            );
+            return MNT_EX_USAGE;
+        };
         let lock = match crate::safe_fs::lock_restricted_mounts(sys) {
             Ok(lock) => lock,
             Err(e) => {
                 emit_stderr(sys, &rustbox_core::diag::format_error(program_name, Some(e), b"restricted mount lock"));
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 return MNT_EX_FAIL;
             }
         };
@@ -621,7 +683,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(e) => {
                 let _ = sys.close_fd(lock);
                 emit_stderr(sys, &rustbox_core::diag::format_error(program_name, Some(e), b"mount target identity"));
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 return MNT_EX_FAIL;
             }
         };
@@ -635,9 +697,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             &ent_data,
             true,
         );
-        if rc == 0 && (grants.user || grants.owner || grants.group) {
-            // N85 / F01 / F02: atomically record caller username in /run/mount/utab for
-            // effective user/owner/group grants so restricted `umount` verifies mounting identity.
+        if rc == 0 && grants.any() {
+            // N85 / F01 / F02: atomically record caller username and/or `users` grant in
+            // /run/mount/utab so restricted `umount` distinguishes user-initiated mounts
+            // from administrative root mounts on the same mountpoint.
             let caller_name = sys
                 .read_file(b"/etc/passwd")
                 .ok()
@@ -645,20 +708,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     rustbox_core::passwd::lookup_passwd_by_uid(&pw, sys.getuid())
                         .map(|r| r.name.to_vec())
                 });
-            let utab_res = match caller_name {
-                Some(ref name) => {
-                    crate::safe_fs::visible_mount_ids(sys, &ent.mountpoint).and_then(|(_, unique)| {
-                        if unique == before.1 { return Err(116); }
-                        crate::safe_fs::record_utab_user_mount(sys, &ent.spec, &ent.mountpoint, name, unique)
-                    })
-                }
-                None => Err(13),
+            let utab_res = if caller_name.is_none() && !grants.users {
+                Err(13)
+            } else {
+                crate::safe_fs::visible_mount_ids(sys, &ent.mountpoint).and_then(|(_, unique)| {
+                    if unique == before.1 {
+                        return Err(116);
+                    }
+                    crate::safe_fs::record_utab_mount(
+                        sys,
+                        &source,
+                        &ent.mountpoint,
+                        caller_name.as_deref(),
+                        grants.users,
+                        unique,
+                    )
+                })
             };
             if let Err(e) = utab_res {
-                // An unverifiable or unrecorded mount requires administrator cleanup.
-                // Rolling back by pathname could unmount a replacement.
                 let _ = sys.close_fd(lock);
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 let mut msg = format!("{prog}: /run/mount/utab: ").into_bytes();
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
@@ -667,7 +736,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         let _ = sys.close_fd(lock);
-        drop_restricted_privileges(sys);
+        if drop_restricted_privileges(sys).is_err() {
+            return MNT_EX_FAIL;
+        }
         return rc;
     }
 
@@ -830,8 +901,8 @@ mod tests {
     use rustbox_sys::mock::MockSys;
 
     fn setup_run_dirs(sys: &mut MockSys) {
-        for path in [b"/run".as_slice(), b"/run/mount"] {
-            sys.stats.insert(path.to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+        for path in [b"/".as_slice(), b"/dev", b"/run", b"/run/mount"] {
+            sys.stats.insert(path.to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 1, ..Default::default() });
         }
     }
 
@@ -1102,5 +1173,121 @@ mod tests {
         sys.mount_ids.insert(b"/mnt/usb".to_vec(), (42, 2042));
         assert_ne!(crate::umount::run(b"umount", &[b"/dev/sda1"], &mut sys), 0);
         assert!(sys.umounts.is_empty());
+    }
+
+    #[test]
+    fn redteam_tag_resolution_users_utab_bind_remount_repin_and_saved_suid() {
+        // 1. CWD `UUID=` symlink hijack MUST BE REJECTED for both `user` and `owner`, whereas
+        //    root-owned non-writable `/dev/disk/by-uuid/<uuid> -> ../../sda1` SUCCEEDS!
+        for opt in [b"user".as_slice(), b"owner"] {
+            let mut fstab = b"UUID=ABCD-1234 /mnt/usb ext4 ".to_vec();
+            fstab.extend_from_slice(opt);
+            fstab.extend_from_slice(b" 0 0\n");
+            let mut sys = base_restricted_mount_mock(&fstab);
+            sys.cwd = b"/tmp".to_vec();
+            sys.dirs.push(b"/tmp".to_vec());
+            sys.stats.insert(b"/tmp".to_vec(), FileStat { uid: 0, mode: 0o041777, ..Default::default() });
+            sys.symlinks.insert(b"/tmp/UUID=ABCD-1234".to_vec(), b"/dev/sda1".to_vec());
+            sys.symlinks.insert(b"UUID=ABCD-1234".to_vec(), b"/dev/sda1".to_vec());
+            assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0, "cwd UUID= symlink must be rejected");
+            assert!(sys.mounts.is_empty());
+
+            // Add root-trusted `/dev/disk/by-uuid/ABCD-1234 -> ../../sda1`
+            sys.euid = 0;
+            sys.suid = Some(0);
+            sys.egid = 0;
+            sys.sgid = Some(0);
+            sys.dirs.push(b"/dev/disk".to_vec());
+            sys.dirs.push(b"/dev/disk/by-uuid".to_vec());
+            sys.stats.insert(b"/dev/disk".to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+            sys.stats.insert(b"/dev/disk/by-uuid".to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+            sys.symlinks.insert(b"/dev/disk/by-uuid/ABCD-1234".to_vec(), b"../../sda1".to_vec());
+            assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+            assert_eq!(sys.mounts.last().unwrap().0.as_deref(), Some(b"/dev/sda1".as_slice()));
+
+            // Group-writable `/dev/disk/by-uuid` (0775) MUST fail closed!
+            sys.mounts.clear();
+            sys.euid = 0;
+            sys.suid = Some(0);
+            sys.egid = 0;
+            sys.sgid = Some(0);
+            sys.stats.get_mut(b"/dev/disk/by-uuid".as_slice()).unwrap().mode = 0o040775;
+            assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+            assert!(sys.mounts.is_empty());
+        }
+
+        // 2. `bind,user` two-step remount MUST close pre-mount fd and re-open the new child mount
+        //    (`pinned_mount_target_ids == [(1, 1), (42, 1042)]`), and roll back with UMOUNT_NOFOLLOW (8)
+        //    if the child mount unique ID fails to advance!
+        let mut sys = base_restricted_mount_mock(b"/srv/share /mnt/usb none bind,user 0 0\n");
+        sys.dirs.push(b"/srv".to_vec());
+        sys.dirs.push(b"/srv/share".to_vec());
+        sys.stats.insert(b"/srv".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 20, ..Default::default() });
+        sys.stats.insert(b"/srv/share".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 21, ..Default::default() });
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        assert_eq!(sys.mounts.len(), 2);
+        assert_eq!(sys.pinned_mount_target_ids, alloc::vec![(1, 1), (42, 1042)]);
+        assert_eq!(sys.mounts[1].3 & (4096 | 32 | 2 | 4 | 8), 4096 | 32 | 2 | 4 | 8);
+
+        let mut stale_sys = base_restricted_mount_mock(b"/srv/share /mnt/usb none bind,user 0 0\n");
+        stale_sys.dirs.push(b"/srv".to_vec());
+        stale_sys.dirs.push(b"/srv/share".to_vec());
+        stale_sys.stats.insert(b"/srv".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 20, ..Default::default() });
+        stale_sys.stats.insert(b"/srv/share".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 21, ..Default::default() });
+        stale_sys.suppress_mount_id_advance = true;
+        assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut stale_sys), 0);
+        assert_eq!(stale_sys.umounts, alloc::vec![(b"/mnt/usb".to_vec(), 8)]);
+
+        // 3. `users` fstab grant: unprivileged user MUST NOT unmount a root-initiated mount (no utab),
+        //    whereas once alice mounts under `users`, bob CAN unmount alice's `users` mount!
+        let mut users_sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 users 0 0\n");
+        users_sys.mount_ids.insert(b"/mnt/usb".to_vec(), (70, 1070));
+        users_sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"70 1 8:1 / /mnt/usb rw - ext4 /dev/sda1 rw\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut users_sys), 0);
+        assert!(users_sys.umounts.is_empty(), "users must not unmount root-mounted fs lacking utab");
+
+        let mut users_lc = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 users 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut users_lc), 0);
+        users_lc.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"42 1 8:1 / /mnt/usb rw,nosuid,nodev,noexec - ext4 /dev/sda1 rw\n".to_vec(),
+        );
+        users_lc.uid = 1001; // bob unmounts alice's `users` mount
+        users_lc.euid = 0;
+        users_lc.suid = Some(0);
+        assert_eq!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut users_lc), 0);
+        assert_eq!(users_lc.umounts.len(), 1);
+
+        // 4. Untrusted symlink inside user-owned `/home/alice` MUST NOT match live `/dev/sdb1` in umount!
+        let mut sym_sys = base_restricted_mount_mock(b"/home/alice/disk.img /mnt/usb ext4 user 0 0\n");
+        sym_sys.dirs.push(b"/home".to_vec());
+        sym_sys.dirs.push(b"/home/alice".to_vec());
+        sym_sys.stats.insert(b"/home".to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+        sym_sys.stats.insert(b"/home/alice".to_vec(), FileStat { uid: 1000, mode: 0o040755, ..Default::default() });
+        sym_sys.symlinks.insert(b"/home/alice/disk.img".to_vec(), b"/dev/sdb1".to_vec());
+        sym_sys.files.insert(b"/dev/sdb1".to_vec(), Vec::new());
+        sym_sys.mount_ids.insert(b"/mnt/usb".to_vec(), (80, 1080));
+        sym_sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"80 1 8:17 / /mnt/usb rw - ext4 /dev/sdb1 rw\n".to_vec(),
+        );
+        sym_sys.files.insert(
+            b"/run/mount/utab".to_vec(),
+            b"UNIQID=1080 SRC=/home/alice/disk.img TARGET=/mnt/usb ROOT=/ OPTS=user=alice\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sym_sys), 0);
+        assert!(sym_sys.umounts.is_empty());
+
+        // 5. Caller with temporarily-dropped euid == uid (1000) but saved-set-uid suid == 0 is treated
+        //    as restricted (cannot invoke arbitrary two-arg privileged mount) and suid is scrubbed!
+        let mut suid_sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 user 0 0\n");
+        suid_sys.euid = 1000;
+        suid_sys.suid = Some(0);
+        assert_ne!(run(b"mount", &[b"/dev/sda1", b"/mnt/usb"], &mut suid_sys), 0);
+        assert!(suid_sys.mounts.is_empty());
+        assert_eq!(suid_sys.suid, Some(1000));
     }
 }

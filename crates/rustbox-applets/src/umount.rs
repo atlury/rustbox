@@ -140,37 +140,7 @@ fn try_umount_one(
     }
 }
 
-fn has_nonzero_caps(sys: &dyn Sys) -> bool {
-    sys.capget_v3(0).is_ok_and(|c| {
-        (c[0].0 | c[0].1 | c[0].2 | c[1].0 | c[1].1 | c[1].2) != 0
-    })
-}
-
-fn is_restricted_caller(sys: &dyn Sys) -> bool {
-    let ruid = sys.getuid();
-    let euid = sys.geteuid();
-    ruid != 0 && (euid == 0 || ruid != euid || sys.is_at_secure() || has_nonzero_caps(sys))
-}
-
-fn drop_restricted_privileges(sys: &mut dyn Sys) {
-    let rgid = sys.getgid();
-    let ruid = sys.getuid();
-    if sys.getegid() != rgid {
-        let _ = match sys.setresgid_ids(rgid, rgid, rgid) {
-            Err(38) => sys.setgid(rgid),
-            other => other,
-        };
-    }
-    if sys.geteuid() != ruid {
-        let _ = match sys.setresuid_ids(ruid, ruid, ruid) {
-            Err(38) => sys.setuid(ruid),
-            other => other,
-        };
-    }
-    let _ = sys.prctl_op(47, 4, 0, 0, 0);
-    let _ = sys.capset_v3([(0, 0, 0), (0, 0, 0)]);
-    let _ = sys.prctl_op(38, 1, 0, 0, 0);
-}
+use crate::safe_fs::{drop_restricted_privileges, is_restricted_caller};
 
 fn loop_backing_file(sys: &dyn Sys, dev_path: &[u8]) -> Option<Vec<u8>> {
     let suffix = dev_path.strip_prefix(b"/dev/loop")?;
@@ -192,20 +162,13 @@ fn source_matches_fstab(sys: &dyn Sys, live_src: &[u8], fstab_spec: &[u8]) -> bo
     if live_src == fstab_spec {
         return true;
     }
-    // Never canonicalize non-path fstab specs (e.g. `tmpfs`, `none`, `proc`, `UUID=...`)
-    // against the caller's untrusted working directory.
-    let resolved_spec = fstab_spec
-        .starts_with(b"/")
-        .then(|| {
-            crate::common::canonicalize_path(
-                fstab_spec,
-                crate::common::CanMode::Existing,
-                false,
-                sys,
-            )
-            .ok()
-        })
-        .flatten();
+    // Never canonicalize non-path fstab specs against CWD, and never follow symlinks
+    // inside non-root-owned or group/world-writable directories (such as `/tmp` or `/home`).
+    let resolved_spec = if fstab_spec.starts_with(b"/") {
+        crate::safe_fs::resolve_root_trusted_path(sys, fstab_spec, false).ok()
+    } else {
+        crate::safe_fs::resolve_fstab_tag_dev(sys, fstab_spec).ok().flatten()
+    };
     if resolved_spec.as_deref() == Some(live_src) {
         return true;
     }
@@ -217,22 +180,28 @@ fn source_matches_fstab(sys: &dyn Sys, live_src: &[u8], fstab_spec: &[u8]) -> bo
     false
 }
 
-fn utab_user_matches_caller(
+fn utab_matches_mount(
     sys: &mut dyn Sys,
     live_src: &[u8],
     fstab_spec: &[u8],
     target: &[u8],
     unique: u64,
+    require_caller_user: bool,
 ) -> bool {
-    let ruid = sys.getuid();
-    let Ok(passwd_raw) = sys.read_file(b"/etc/passwd") else {
-        return false;
+    let required_opt: Vec<u8> = if require_caller_user {
+        let ruid = sys.getuid();
+        let Ok(passwd_raw) = sys.read_file(b"/etc/passwd") else {
+            return false;
+        };
+        let Some(pw) = lookup_passwd_by_uid(&passwd_raw, ruid) else {
+            return false;
+        };
+        let mut needle = b"user=".to_vec();
+        needle.extend_from_slice(pw.name);
+        needle
+    } else {
+        b"users".to_vec()
     };
-    let Some(pw) = lookup_passwd_by_uid(&passwd_raw, ruid) else {
-        return false;
-    };
-    let mut needle = b"user=".to_vec();
-    needle.extend_from_slice(pw.name);
     let Ok(utab) = crate::safe_fs::read_utab_locked(sys) else {
         return false;
     };
@@ -243,7 +212,7 @@ fn utab_user_matches_caller(
         }
         let mut tgt_match = false;
         let mut src_match = false;
-        let mut user_match = false;
+        let mut opt_match = false;
         for field in line.split(|&b| b == b' ' || b == b'\t') {
             if let Some(t) = field.strip_prefix(b"TARGET=") {
                 if decode_mountinfo_octal(t) == target {
@@ -257,13 +226,13 @@ fn utab_user_matches_caller(
             } else if let Some(opts) = field.strip_prefix(b"OPTS=") {
                 if opts
                     .split(|&b| b == b',')
-                    .any(|o| decode_mountinfo_octal(o) == needle.as_slice())
+                    .any(|o| decode_mountinfo_octal(o) == required_opt.as_slice())
                 {
-                    user_match = true;
+                    opt_match = true;
                 }
             }
         }
-        if tgt_match && src_match && user_match {
+        if tgt_match && src_match && opt_match {
             return true;
         }
     }
@@ -273,13 +242,13 @@ fn utab_user_matches_caller(
 fn fstab_authorizes_user_umount(ent: &FstabEntry, live_src: &[u8], unique: u64, sys: &mut dyn Sys) -> bool {
     let grants = rustbox_core::util_linux::fstab_effective_user_grants(&ent.options);
     if grants.users {
-        return true;
+        return utab_matches_mount(sys, live_src, &ent.spec, &ent.mountpoint, unique, false);
     }
     // Per util-linux libmount/src/context_umount.c: user, owner, and group mounts all
     // require matching mounting-user identity in utab (current device ownership alone
     // does NOT prove the caller mounted the filesystem).
     if grants.user || grants.owner || grants.group {
-        return utab_user_matches_caller(sys, live_src, &ent.spec, &ent.mountpoint, unique);
+        return utab_matches_mount(sys, live_src, &ent.spec, &ent.mountpoint, unique, true);
     }
     false
 }
@@ -355,7 +324,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             || opts_filter.is_some()
             || namespace_opt.is_some();
         if disallowed {
-            drop_restricted_privileges(sys);
+            let _ = drop_restricted_privileges(sys);
             emit_stderr(
                 sys,
                 format!("{prog}: only root can use that option\n").as_bytes(),
@@ -363,7 +332,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return MNT_EX_USAGE;
         }
         if parsed.operands.is_empty() {
-            drop_restricted_privileges(sys);
+            let _ = drop_restricted_privileges(sys);
             emit_stderr(
                 sys,
                 format!("{prog}: bad usage\nTry '{prog} --help' for more information.\n").as_bytes(),
@@ -373,7 +342,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let raw_fstab = match sys.read_file(b"/etc/fstab") {
             Ok(data) => data,
             Err(e) => {
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 emit_stderr(sys, &format_error(program_name, Some(e), b"/etc/fstab"));
                 return MNT_EX_FAIL;
             }
@@ -383,7 +352,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(lock) => lock,
             Err(e) => {
                 emit_stderr(sys, &format_error(program_name, Some(e), b"restricted mount lock"));
-                drop_restricted_privileges(sys);
+                let _ = drop_restricted_privileges(sys);
                 return MNT_EX_FAIL;
             }
         };
@@ -474,7 +443,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         let _ = sys.close_fd(lock);
-        drop_restricted_privileges(sys);
+        if drop_restricted_privileges(sys).is_err() {
+            return MNT_EX_FAIL;
+        }
         return status;
     }
 

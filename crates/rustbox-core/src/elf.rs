@@ -317,10 +317,29 @@ pub fn parse_elf_shdrs(b: &[u8], eh: &ElfHeader, strict: bool) -> Option<(Vec<El
     }
     if let Some(strsec) = sections.get(shstrndx) {
         if strsec.sh_type != SHT_NOBITS {
-            if let Some(shstrtab) = elf_section_bytes(b, strsec) {
-                let tab = shstrtab.to_vec();
+            let range = usize::try_from(strsec.sh_offset)
+                .ok()
+                .zip(usize::try_from(strsec.sh_size).ok())
+                .and_then(|(o, s)| o.checked_add(s).map(|end| o..end));
+            if let Some(shstrtab) = range.and_then(|r| b.get(r)) {
+                let max_name_bytes = b.len().saturating_mul(4).clamp(64 * 1024, 16 * 1024 * 1024);
+                let mut total_name_bytes = 0usize;
                 for sec in &mut sections {
-                    sec.name = cstr_at(&tab, sec.sh_name as usize).to_vec();
+                    let s = cstr_at(shstrtab, sec.sh_name as usize);
+                    if s.len() > 65536 {
+                        if strict {
+                            return None;
+                        }
+                        break;
+                    }
+                    total_name_bytes = total_name_bytes.saturating_add(s.len());
+                    if total_name_bytes > max_name_bytes {
+                        if strict {
+                            return None;
+                        }
+                        break;
+                    }
+                    sec.name = s.to_vec();
                 }
             }
         }
@@ -336,4 +355,63 @@ pub fn elf_section_bytes<'a>(data: &'a [u8], sec: &ElfShdr) -> Option<&'a [u8]> 
     let off = usize::try_from(sec.sh_offset).ok()?;
     let sz = usize::try_from(sec.sh_size).ok()?;
     data.get(off..off.checked_add(sz)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_elf_shdrs_rejects_aliased_shstrtab_name_amplification() {
+        // Build a compact ELF32 image with a 4096-byte .shstrtab name and 128 section headers
+        // all pointing to sh_name = 1 (128 * 4096 = 512 KiB > max(64 KiB, 4 * ~9.3 KiB) = 64 KiB).
+        let nsec: u16 = 130;
+        let mut img = alloc::vec![0u8; 52];
+        img[0..4].copy_from_slice(ELF_MAGIC);
+        img[4] = 1; // ELFCLASS32
+        img[5] = 1; // ELFDATA2LSB
+        img[6] = 1;
+        img[16..18].copy_from_slice(&1u16.to_le_bytes());
+        img[18..20].copy_from_slice(&3u16.to_le_bytes());
+        img[20..24].copy_from_slice(&1u32.to_le_bytes());
+        img[40..42].copy_from_slice(&52u16.to_le_bytes());
+        img[46..48].copy_from_slice(&40u16.to_le_bytes());
+        img[48..50].copy_from_slice(&nsec.to_le_bytes());
+        img[50..52].copy_from_slice(&1u16.to_le_bytes()); // shstrndx = 1
+
+        let str_off = img.len() as u32;
+        img.push(0);
+        img.extend(core::iter::repeat_n(b's', 4096));
+        img.push(0);
+        let str_sz = (img.len() as u32) - str_off;
+        while img.len() % 4 != 0 {
+            img.push(0);
+        }
+        let shoff = img.len() as u32;
+        img[32..36].copy_from_slice(&shoff.to_le_bytes());
+
+        // Section 0: SHT_NULL
+        img.extend_from_slice(&[0u8; 40]);
+        // Section 1: .shstrtab
+        let mut sh1 = [0u8; 40];
+        sh1[0..4].copy_from_slice(&1u32.to_le_bytes());
+        sh1[4..8].copy_from_slice(&3u32.to_le_bytes()); // SHT_STRTAB
+        sh1[16..20].copy_from_slice(&str_off.to_le_bytes());
+        sh1[20..24].copy_from_slice(&str_sz.to_le_bytes());
+        img.extend_from_slice(&sh1);
+        // Sections 2..130: aliased sh_name = 1
+        for _ in 2..nsec {
+            let mut sh = [0u8; 40];
+            sh[0..4].copy_from_slice(&1u32.to_le_bytes());
+            sh[4..8].copy_from_slice(&1u32.to_le_bytes());
+            img.extend_from_slice(&sh);
+        }
+
+        let eh = parse_elf_header(&img).expect("valid header");
+        // Strict mode (`nm` / `strip`) fails closed with None; diagnostic mode (`readelf`) caps decoded names.
+        assert!(parse_elf_shdrs(&img, &eh, true).is_none());
+        let (diag_secs, _) = parse_elf_shdrs(&img, &eh, false).expect("non-strict returns bounded Vec");
+        let total_decoded: usize = diag_secs.iter().map(|s| s.name.len()).sum();
+        assert!(total_decoded <= 64 * 1024);
+    }
 }

@@ -211,7 +211,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     pos += 1;
                     continue;
                 }
-                let g = scan_mcel(&buf[pos..], locale);
+                let g = scan_mcel(&buf[pos..limit], locale);
                 let g_bytes = &buf[pos..pos + g.len];
                 pos += g.len;
 

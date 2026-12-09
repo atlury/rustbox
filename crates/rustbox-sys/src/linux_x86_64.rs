@@ -4706,6 +4706,17 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
+    fn flock_exclusive_nb(&mut self, fd: i32) -> Result<(), i32> {
+        const SYS_FLOCK: usize = 73;
+        const LOCK_EX_NB: usize = 2 | 4;
+        loop {
+            match sys_cvt!(SYS_FLOCK, fd as isize, LOCK_EX_NB) {
+                Ok(_) => return Ok(()),
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
     fn is_at_secure(&self) -> bool {
         #[cfg(feature = "freestanding")]
         if crate::freestanding::boot_at_secure() {

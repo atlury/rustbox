@@ -951,7 +951,7 @@ pub fn scols_escape_json(s: &str) -> alloc::string::String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || c.is_control() => {
+            c if (c as u32) < 0x20 || is_unsafe_terminal_char(c) => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
@@ -969,26 +969,59 @@ pub fn scols_quote_json(s: &str) -> alloc::string::String {
     out
 }
 
-/// Append a double-quoted RFC 8259 JSON string for raw bytes, optionally lowercasing ASCII.
+/// Append a double-quoted RFC 8259 JSON string for raw bytes, optionally lowercasing ASCII,
+/// escaping ASCII controls (`0x00..=0x1f`, `0x7f`), C1/bidi terminal controls, and non-UTF-8 bytes.
 pub fn scols_push_json_bytes(out: &mut alloc::vec::Vec<u8>, bytes: &[u8], lowercase_ascii: bool) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    out.push(b'"');
-    for &b in bytes {
-        match b {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            0x09 => out.extend_from_slice(b"\\t"),
-            0x0a => out.extend_from_slice(b"\\n"),
-            0x0c => out.extend_from_slice(b"\\f"),
-            0x0d => out.extend_from_slice(b"\\r"),
-            0x00..=0x1f => {
-                out.extend_from_slice(b"\\u00");
-                out.push(HEX[usize::from(b >> 4)]);
-                out.push(HEX[usize::from(b & 0x0f)]);
+    let push_u16_esc = |out: &mut alloc::vec::Vec<u8>, v: u16| {
+        out.extend_from_slice(b"\\u");
+        out.push(HEX[usize::from((v >> 12) & 0x0f)]);
+        out.push(HEX[usize::from((v >> 8) & 0x0f)]);
+        out.push(HEX[usize::from((v >> 4) & 0x0f)]);
+        out.push(HEX[usize::from(v & 0x0f)]);
+    };
+    let push_valid_str = |out: &mut alloc::vec::Vec<u8>, s: &str| {
+        for ch in s.chars() {
+            let c = ch as u32;
+            match c {
+                0x22 => out.extend_from_slice(b"\\\""),
+                0x5c => out.extend_from_slice(b"\\\\"),
+                0x08 => out.extend_from_slice(b"\\b"),
+                0x09 => out.extend_from_slice(b"\\t"),
+                0x0a => out.extend_from_slice(b"\\n"),
+                0x0c => out.extend_from_slice(b"\\f"),
+                0x0d => out.extend_from_slice(b"\\r"),
+                0x00..=0x1f | 0x7f => push_u16_esc(out, c as u16),
+                0x20..=0x7e => {
+                    let b = ch as u8;
+                    out.push(if lowercase_ascii { b.to_ascii_lowercase() } else { b });
+                }
+                _ if is_unsafe_terminal_char(ch) && c <= 0xffff => push_u16_esc(out, c as u16),
+                _ => {
+                    let mut tmp = [0u8; 4];
+                    out.extend_from_slice(ch.encode_utf8(&mut tmp).as_bytes());
+                }
             }
-            0x20..=0x7f if lowercase_ascii => out.push(b.to_ascii_lowercase()),
-            _ => out.push(b),
+        }
+    };
+    out.push(b'"');
+    let mut rem = bytes;
+    while !rem.is_empty() {
+        match core::str::from_utf8(rem) {
+            Ok(s) => {
+                push_valid_str(out, s);
+                break;
+            }
+            Err(e) => {
+                let (valid, after) = rem.split_at(e.valid_up_to());
+                push_valid_str(out, core::str::from_utf8(valid).unwrap_or(""));
+                let err_len = e.error_len().unwrap_or(after.len()).max(1);
+                let (bad, rest) = after.split_at(err_len.min(after.len()));
+                for &b in bad {
+                    push_u16_esc(out, u16::from(b));
+                }
+                rem = rest;
+            }
         }
     }
     out.push(b'"');
@@ -1043,7 +1076,12 @@ pub fn scols_render_table(
     let mut out = alloc::string::String::new();
     if raw {
         if !noheadings {
-            out.push_str(&headers.join(" "));
+            for (ci, h) in headers.iter().enumerate() {
+                if ci > 0 {
+                    out.push(' ');
+                }
+                out.push_str(&scols_escape_raw(h));
+            }
             out.push('\n');
         }
         for row in rows {
@@ -1058,6 +1096,8 @@ pub fn scols_render_table(
         return out;
     }
 
+    let safe_headers: alloc::vec::Vec<alloc::string::String> =
+        headers.iter().map(|h| scols_escape_safe_text(h)).collect();
     let safe_rows: alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>> = rows
         .iter()
         .map(|r| {
@@ -1076,13 +1116,13 @@ pub fn scols_render_table(
                 .max()
                 .unwrap_or(0);
             let whint = whints.get(ci).copied().unwrap_or(0);
-            scols_column_width(wmax, headers[ci].chars().count(), whint, noheadings)
+            scols_column_width(wmax, safe_headers[ci].chars().count(), whint, noheadings)
         })
         .collect();
 
     if !noheadings {
         let mut line = alloc::string::String::new();
-        for (ci, h) in headers.iter().enumerate() {
+        for (ci, h) in safe_headers.iter().enumerate() {
             if ci > 0 {
                 line.push(' ');
             }
@@ -1137,12 +1177,16 @@ pub fn scols_render_json_table(
     rows: &[alloc::vec::Vec<alloc::string::String>],
 ) -> alloc::string::String {
     use core::fmt::Write;
-    let mut out = alloc::format!("{{\n   \"{root_key}\": [\n");
+    let esc_root = scols_escape_json(root_key);
+    let esc_keys: alloc::vec::Vec<alloc::string::String> = headers
+        .iter()
+        .map(|col| scols_escape_json(&col.to_ascii_lowercase()))
+        .collect();
+    let mut out = alloc::format!("{{\n   \"{esc_root}\": [\n");
     for (ri, row) in rows.iter().enumerate() {
         out.push_str(if ri == 0 { "      {\n" } else { ",{\n" });
-        for (ci, col) in headers.iter().enumerate() {
+        for (ci, key) in esc_keys.iter().enumerate() {
             let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
-            let key = col.to_ascii_lowercase();
             let comma = if ci + 1 < headers.len() { "," } else { "" };
             if numeric.get(ci).copied().unwrap_or(false) {
                 let _ = writeln!(out, "         \"{key}\": {val}{comma}");
@@ -1905,6 +1949,13 @@ pub struct FstabUserGrants {
     pub group: bool,
 }
 
+impl FstabUserGrants {
+    #[inline]
+    pub const fn any(&self) -> bool {
+        self.user || self.users || self.owner || self.group
+    }
+}
+
 /// Evaluate effective fstab user grants left-to-right per util-linux `libmount/src/optlist.c`:
 /// later `nouser`/`nousers`/`noowner`/`nogroup` cancel earlier grants.
 pub fn fstab_effective_user_grants(options: &[u8]) -> FstabUserGrants {
@@ -1991,44 +2042,82 @@ pub struct MountInfoRecord {
 }
 
 /// Parse `/proc/self/mountinfo` bytes into structured `MountInfoRecord` entries.
+/// Preserves empty `source` fields (e.g. `" - tmpfs  rw"` when mounted with `source == ""`).
 pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
     let mut out = Vec::new();
-    for line in raw.split(|&b| b == b'\n') {
-        let cols: Vec<&[u8]> = line
-            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
-            .filter(|c| !c.is_empty())
-            .collect();
-        if cols.len() < 7 {
+    for raw_line in raw.split(|&b| b == b'\n') {
+        let mut line = raw_line;
+        while matches!(line.first(), Some(b' ' | b'\t')) {
+            line = &line[1..];
+        }
+        while matches!(line.last(), Some(b'\r')) {
+            line = &line[..line.len() - 1];
+        }
+        if line.is_empty() {
             continue;
         }
-        let Some(sep) = cols.iter().position(|&c| c == b"-") else {
+        // Extract first 6 mandatory whitespace-separated fields, then locate `" - "` after field 6.
+        let mut head: Vec<&[u8]> = Vec::with_capacity(8);
+        let mut pos = 0usize;
+        let mut sep_after: Option<usize> = None;
+        while pos < line.len() {
+            while pos < line.len() && matches!(line[pos], b' ' | b'\t') {
+                pos += 1;
+            }
+            if pos >= line.len() {
+                break;
+            }
+            let start = pos;
+            while pos < line.len() && !matches!(line[pos], b' ' | b'\t') {
+                pos += 1;
+            }
+            let tok = &line[start..pos];
+            if head.len() >= 6 && tok == b"-" {
+                if pos < line.len() && line[pos] == b' ' {
+                    sep_after = Some(pos + 1);
+                }
+                break;
+            }
+            head.push(tok);
+        }
+        let Some(tail_pos) = sep_after else {
             continue;
         };
-        if sep < 6 || sep + 2 >= cols.len() {
+        if head.len() < 6 {
             continue;
         }
-        let id = core::str::from_utf8(cols[0]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let parent_id = core::str::from_utf8(cols[1]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let dev_maj_min = cols[2]
+        let tail = &line[tail_pos..];
+        let Some(sp1) = tail.iter().position(|&b| b == b' ') else {
+            continue;
+        };
+        let fstype_raw = &tail[..sp1];
+        let after_ft = &tail[sp1 + 1..];
+        let (source_raw, fs_opts_raw) = match after_ft.iter().position(|&b| b == b' ') {
+            Some(sp2) => (&after_ft[..sp2], &after_ft[sp2 + 1..]),
+            None => (after_ft, &b""[..]),
+        };
+        let id = core::str::from_utf8(head[0]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let parent_id = core::str::from_utf8(head[1]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let dev_maj_min = head[2]
             .iter()
             .position(|&b| b == b':')
             .and_then(|c| {
-                let maj = core::str::from_utf8(&cols[2][..c]).ok()?.parse::<u32>().ok()?;
-                let min = core::str::from_utf8(&cols[2][c + 1..]).ok()?.parse::<u32>().ok()?;
+                let maj = core::str::from_utf8(&head[2][..c]).ok()?.parse::<u32>().ok()?;
+                let min = core::str::from_utf8(&head[2][c + 1..]).ok()?.parse::<u32>().ok()?;
                 Some((maj, min))
             });
         out.push(MountInfoRecord {
             id,
             parent_id,
             dev_maj_min,
-            maj_min_raw: cols[2].to_vec(),
-            fsroot: decode_fstab_octal(cols[3]),
-            target: decode_fstab_octal(cols[4]),
-            vfs_opts: cols[5].to_vec(),
-            opt_fields: cols[6..sep].iter().map(|c| c.to_vec()).collect(),
-            fstype: decode_fstab_octal(cols[sep + 1]),
-            source: decode_fstab_octal(cols[sep + 2]),
-            fs_opts: cols.get(sep + 3).copied().unwrap_or(b"").to_vec(),
+            maj_min_raw: head[2].to_vec(),
+            fsroot: decode_fstab_octal(head[3]),
+            target: decode_fstab_octal(head[4]),
+            vfs_opts: head[5].to_vec(),
+            opt_fields: head[6..].iter().map(|c| c.to_vec()).collect(),
+            fstype: decode_fstab_octal(fstype_raw),
+            source: decode_fstab_octal(source_raw),
+            fs_opts: fs_opts_raw.to_vec(),
         });
     }
     out
@@ -2163,5 +2252,29 @@ mod tests {
             false,
         );
         assert_eq!(trimmed, "RANGE CONFIGURED ZONES\nr1\n");
+
+        // DEL (0x7f), Unicode C1 (\u{009b} CSI), bidi RLO (\u{202e}), and raw invalid UTF-8 (\xff)
+        // must all be escaped in scols_push_json_bytes, scols_render_json_table, and scols_render_table!
+        let mut jb2 = alloc::vec::Vec::new();
+        scols_push_json_bytes(&mut jb2, "a\x7f\u{009b}\u{202e}".as_bytes(), false);
+        assert_eq!(jb2, b"\"a\\u007f\\u009b\\u202e\"");
+        let mut jb_bad = alloc::vec::Vec::new();
+        scols_push_json_bytes(&mut jb_bad, b"x\xffy", false);
+        assert_eq!(jb_bad, b"\"x\\u00ffy\"");
+
+        let evil_rows = alloc::vec![alloc::vec![alloc::string::String::from("v\x1b[31m\u{202e}")]];
+        let evil_tbl = scols_render_table(&["H\x1b[2J"], &[false], &[], &evil_rows, false, false);
+        assert!(!evil_tbl.contains('\x1b') && !evil_tbl.contains('\u{202e}'));
+        let evil_json = scols_render_json_table("r\"k\x1b", &["C\"1\u{009b}"], &[false], &evil_rows);
+        assert!(!evil_json.contains('\x1b') && !evil_json.contains('\u{009b}') && !evil_json.contains('\u{202e}'));
+
+        // parse_mountinfo_records must preserve empty `source` (" - tmpfs  rw,inode64")
+        let mi = parse_mountinfo_records(
+            b"45 1 0:38 / /mnt/tmp rw,relatime shared:1 - tmpfs  rw,inode64\n",
+        );
+        assert_eq!(mi.len(), 1);
+        assert_eq!(mi[0].fstype, b"tmpfs");
+        assert_eq!(mi[0].source, b"");
+        assert_eq!(mi[0].fs_opts, b"rw,inode64");
     }
 }

@@ -1,22 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Read, Seek, SeekFrom, Write};
 use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::FileExt;
-use std::os::unix::io::FromRawFd;
+use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName,
 };
 
+fn meta_to_filestat(meta: &std::fs::Metadata) -> FileStat {
+    use std::os::unix::fs::MetadataExt;
+    FileStat {
+        dev: meta.dev(),
+        ino: meta.ino(),
+        nlink: meta.nlink(),
+        mode: meta.mode(),
+        uid: meta.uid(),
+        gid: meta.gid(),
+        rdev: meta.rdev(),
+        size: meta.size() as i64,
+        blksize: meta.blksize() as i64,
+        blocks_512: meta.blocks() as i64,
+        atime_sec: meta.atime(),
+        atime_nsec: meta.atime_nsec(),
+        mtime_sec: meta.mtime(),
+        mtime_nsec: meta.mtime_nsec(),
+        ctime_sec: meta.ctime(),
+        ctime_nsec: meta.ctime_nsec(),
+        btime_sec: None,
+        btime_nsec: 0,
+    }
+}
+
 pub struct UnixStdSys {
     spawned: Vec<std::process::Child>,
     stderr_error: bool,
     sanitized_env: Option<Vec<(Vec<u8>, Vec<u8>)>>,
+    files: Mutex<BTreeMap<i32, std::fs::File>>,
 }
 
 impl UnixStdSys {
@@ -25,6 +52,7 @@ impl UnixStdSys {
             spawned: Vec::new(),
             stderr_error: false,
             sanitized_env: None,
+            files: Mutex::new(BTreeMap::new()),
         }
     }
 
@@ -56,9 +84,8 @@ impl Sys for UnixStdSys {
         _above_stdio: bool,
     ) -> Result<i32, i32> {
         use std::os::unix::fs::OpenOptionsExt;
-        use std::os::unix::io::IntoRawFd;
         if dirfd != crate::AT_FDCWD || (dd_flags & crate::DD_O_DIRECTORY) != 0 {
-            return Err(95);
+            return Err(38);
         }
         let p = Path::new(OsStr::from_bytes(path));
         let mut opts = std::fs::OpenOptions::new();
@@ -79,9 +106,110 @@ impl Sys for UnixStdSys {
         if (dd_flags & crate::DD_O_TRUNC) != 0 {
             opts.truncate(true);
         }
-        opts.open(p)
-            .map(|f| f.into_raw_fd())
+        let mut cflags: i32 = 0;
+        if (dd_flags & crate::DD_O_NOFOLLOW) != 0 {
+            #[cfg(target_os = "macos")]
+            { cflags |= 0x0100; }
+            #[cfg(target_os = "linux")]
+            { cflags |= 0o400000; }
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            { return Err(38); }
+        }
+        if (dd_flags & crate::DD_O_NONBLOCK) != 0 {
+            #[cfg(target_os = "macos")]
+            { cflags |= 0x0004; }
+            #[cfg(target_os = "linux")]
+            { cflags |= 0o4000; }
+        }
+        if (dd_flags & crate::DD_O_NOCTTY) != 0 {
+            #[cfg(target_os = "macos")]
+            { cflags |= 0x20000; }
+            #[cfg(target_os = "linux")]
+            { cflags |= 0o400; }
+        }
+        if cflags != 0 {
+            opts.custom_flags(cflags);
+        }
+        let f = opts.open(p).map_err(|e| e.raw_os_error().unwrap_or(5))?;
+        let fd = f.as_raw_fd();
+        self.files.lock().unwrap().insert(fd, f);
+        Ok(fd)
+    }
+    fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
+        self.files.lock().unwrap().remove(&fd).map(|_| ()).ok_or(9)
+    }
+    fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        let mut map = self.files.lock().unwrap();
+        let f = map.get_mut(&fd).ok_or(9)?;
+        f.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
+        let mut map = self.files.lock().unwrap();
+        let f = map.get_mut(&fd).ok_or(9)?;
+        f.write(data).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        let mut map = self.files.lock().unwrap();
+        let f = map.get_mut(&fd).ok_or(9)?;
+        f.write_all(data).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> {
+        if fd < 0 { return Err(9); }
+        if offset < 0 { return Err(22); }
+        if let Some(f) = self.files.lock().unwrap().get(&fd) {
+            return f.read_at(buf, offset as u64).map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
+        let file = ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd) });
+        file.read_at(buf, offset as u64).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        let meta = f.metadata().map_err(|e| e.raw_os_error().unwrap_or(5))?;
+        Ok(meta_to_filestat(&meta))
+    }
+    fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
+        use std::os::unix::fs::PermissionsExt;
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        f.set_permissions(std::fs::Permissions::from_mode(mode & 0o7777))
             .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
+        if size < 0 { return Err(22); }
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        f.set_len(size as u64).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        let res = if data_only { f.sync_data() } else { f.sync_all() };
+        res.map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
+        let mut map = self.files.lock().unwrap();
+        let f = map.get_mut(&fd).ok_or(9)?;
+        let pos = match whence {
+            0 => SeekFrom::Start(u64::try_from(offset).map_err(|_| 22)?),
+            1 => SeekFrom::Current(offset),
+            2 => SeekFrom::End(offset),
+            _ => return Err(22),
+        };
+        f.seek(pos).map(|n| n as i64).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        f.lock().map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn flock_exclusive_nb(&mut self, fd: i32) -> Result<(), i32> {
+        let map = self.files.lock().unwrap();
+        let f = map.get(&fd).ok_or(9)?;
+        f.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => 11,
+            std::fs::TryLockError::Error(ioe) => ioe.raw_os_error().unwrap_or(5),
+        })
     }
     fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
         let d = std::time::SystemTime::now()
@@ -379,8 +507,10 @@ impl Sys for UnixStdSys {
     ) -> Result<(), i32> {
         let old_p = Path::new(OsStr::from_bytes(oldpath));
         let new_p = Path::new(OsStr::from_bytes(newpath));
-        if noreplace && new_p.symlink_metadata().is_ok() {
-            return Err(17);
+        if noreplace {
+            std::fs::hard_link(old_p, new_p).map_err(|e| e.raw_os_error().unwrap_or(17))?;
+            let _ = std::fs::remove_file(old_p);
+            return Ok(());
         }
         std::fs::rename(old_p, new_p).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
@@ -680,5 +810,52 @@ mod tests {
         let contents = std::fs::read(&path).expect("read temp file");
         let _ = std::fs::remove_file(&path);
         assert_eq!(contents, b"hello\0\0world");
+    }
+
+    #[test]
+    fn unix_std_nofollow_fd_table_flock_and_atomic_rename_noreplace() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = std::env::temp_dir().join(format!("rustbox_unix_std_sec_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let real = dir.join("real.txt");
+        let link = dir.join("link.txt");
+        let dst = dir.join("dst.txt");
+        std::os::unix::fs::symlink(&real, &link).expect("create symlink");
+
+        let mut sys = UnixStdSys::new();
+        // 1. open_create_at_nofollow / open_at_nofollow MUST reject symlinks (never drop O_NOFOLLOW)
+        assert!(sys.open_create_at_nofollow(crate::AT_FDCWD, link.as_os_str().as_bytes(), 0o600, true, false).is_err());
+        assert!(!real.exists(), "O_NOFOLLOW must not create target through dangling symlink");
+
+        let wfd = sys
+            .open_create_at_nofollow(crate::AT_FDCWD, real.as_os_str().as_bytes(), 0o600, true, true)
+            .expect("create real file");
+        assert_eq!(sys.write_fd(wfd, b"payload"), Ok(()));
+        assert_eq!(sys.flock_exclusive_nb(wfd), Ok(()));
+        assert_eq!(sys.close_fd(wfd), Ok(()));
+        assert_eq!(sys.close_fd(wfd), Err(9), "double close must fail with EBADF instead of UB");
+
+        assert!(sys.open_at_nofollow(crate::AT_FDCWD, link.as_os_str().as_bytes(), false).is_err());
+        let rfd = sys
+            .open_at_nofollow(crate::AT_FDCWD, real.as_os_str().as_bytes(), false)
+            .expect("open real file");
+        let mut buf = [0u8; 16];
+        assert_eq!(sys.read_fd(rfd, &mut buf), Ok(7));
+        assert_eq!(&buf[..7], b"payload");
+        assert_eq!(sys.close_fd(rfd), Ok(()));
+
+        // 2. rename_noreplace(..., true) rejects existing dst without overwriting it, and moves onto missing dst
+        std::fs::write(&dst, b"keep").expect("write existing dst");
+        assert!(sys.rename_noreplace(real.as_os_str().as_bytes(), dst.as_os_str().as_bytes(), true).is_err());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"keep");
+        assert_eq!(std::fs::read(&real).unwrap(), b"payload");
+
+        std::fs::remove_file(&dst).unwrap();
+        assert_eq!(sys.rename_noreplace(real.as_os_str().as_bytes(), dst.as_os_str().as_bytes(), true), Ok(()));
+        assert!(!real.exists());
+        assert_eq!(std::fs::read(&dst).unwrap(), b"payload");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

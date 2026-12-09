@@ -5,7 +5,6 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{append_try_help, format_error};
 use rustbox_core::getopt::{GetoptMode, OptSpec, ParsedArgs, parse_getopt_long};
 use rustbox_core::locale::{LocaleKind, detect_locale};
-use rustbox_core::mcel::scan_mcel;
 use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style};
 use rustbox_core::quote::quote_locale;
@@ -368,31 +367,75 @@ pub fn incomplete_mb_tail(buf: &[u8], locale: LocaleKind) -> usize {
             }
             0
         }
-        LocaleKind::EucJp | LocaleKind::Gb18030 => {
-            let mut p = buf.len().saturating_sub(16);
-            let mut last_start = p;
-            let mut last_g = None;
+        LocaleKind::EucJp => {
+            // Bytes < 0x30 can never be a trail byte in EUC-JP, giving an exact phase anchor.
+            let mut p = buf.iter().rposition(|&b| b < 0x30).map_or(0, |i| i + 1);
             while p < buf.len() {
-                last_start = p;
-                let g = scan_mcel(&buf[p..], locale);
-                let step = g.len.max(1);
-                p += step;
-                last_g = Some(g);
+                let b0 = buf[p];
+                let rem = buf.len() - p;
+                if b0 < 0x80 {
+                    p += 1;
+                } else if b0 == 0x8E {
+                    if rem == 1 {
+                        return 1;
+                    }
+                    p += if (0xA1..=0xDF).contains(&buf[p + 1]) { 2 } else { 1 };
+                } else if b0 == 0x8F {
+                    if rem == 1 {
+                        return 1;
+                    }
+                    if !(0xA1..=0xFE).contains(&buf[p + 1]) {
+                        p += 1;
+                    } else if rem == 2 {
+                        return 2;
+                    } else {
+                        p += if (0xA1..=0xFE).contains(&buf[p + 2]) { 3 } else { 1 };
+                    }
+                } else if (0xA1..=0xFE).contains(&b0) {
+                    if rem == 1 {
+                        return 1;
+                    }
+                    p += if (0xA1..=0xFE).contains(&buf[p + 1]) { 2 } else { 1 };
+                } else {
+                    p += 1;
+                }
             }
-            let Some(g) = last_g else {
-                return 0;
-            };
-            let tail_len = buf.len() - last_start;
-            if g.ch.is_none()
-                && tail_len < 4
-                && ((locale == LocaleKind::EucJp
-                    && matches!(buf[last_start], 0x8E | 0x8F | 0xA1..=0xFE))
-                    || (locale == LocaleKind::Gb18030 && matches!(buf[last_start], 0x81..=0xFE)))
-            {
-                tail_len
-            } else {
-                0
+            0
+        }
+        LocaleKind::Gb18030 => {
+            // Bytes < 0x30 can never be a 2nd/3rd/4th byte in GB18030 (ranges 0x30..=0x39, 0x40..=0xFE).
+            let mut p = buf.iter().rposition(|&b| b < 0x30).map_or(0, |i| i + 1);
+            while p < buf.len() {
+                let b0 = buf[p];
+                let rem = buf.len() - p;
+                if b0 < 0x80 {
+                    p += 1;
+                } else if (0x81..=0xFE).contains(&b0) {
+                    if rem == 1 {
+                        return 1;
+                    }
+                    let b1 = buf[p + 1];
+                    if (0x40..=0x7E).contains(&b1) || (0x80..=0xFE).contains(&b1) {
+                        p += 2;
+                    } else if (0x30..=0x39).contains(&b1) {
+                        if rem == 2 {
+                            return 2;
+                        }
+                        if !(0x81..=0xFE).contains(&buf[p + 2]) {
+                            p += 1;
+                        } else if rem == 3 {
+                            return 3;
+                        } else {
+                            p += if (0x30..=0x39).contains(&buf[p + 3]) { 4 } else { 1 };
+                        }
+                    } else {
+                        p += 1;
+                    }
+                } else {
+                    p += 1;
+                }
             }
+            0
         }
         LocaleKind::Posix | LocaleKind::Iso88591 => 0,
     }
@@ -948,11 +991,8 @@ pub fn parse_device_lock_mode(arg: Option<&[u8]>) -> Result<DeviceLockMode, ()> 
 pub fn apply_device_lock(sys: &mut dyn Sys, fd: i32, mode: DeviceLockMode) -> Result<(), i32> {
     match mode {
         DeviceLockMode::No => Ok(()),
-        DeviceLockMode::Blocking | DeviceLockMode::NonBlock => match sys.flock_exclusive(fd) {
-            Ok(()) => Ok(()),
-            Err(38) => Ok(()),
-            Err(e) => Err(e),
-        },
+        DeviceLockMode::Blocking => sys.flock_exclusive(fd),
+        DeviceLockMode::NonBlock => sys.flock_exclusive_nb(fd),
     }
 }
 
@@ -1233,8 +1273,8 @@ pub fn strip_mapped_suffix(
     None
 }
 
-/// Atomically write `data` to `dest` via a private `0600` sibling temporary file + `fchmod`/`chmod`
-/// + `rename_noreplace` (`!force` refuses to clobber existing files).
+/// Atomically write `data` to `dest` via a CSPRNG-named private `0600` sibling temporary file
+/// + `fchmod_fd` + `rename_noreplace` (`!force` uses atomic `link` fallback instead of `stat`+`rename`).
 pub fn write_atomic_output_file(
     sys: &mut dyn Sys,
     dest: &[u8],
@@ -1242,22 +1282,26 @@ pub fn write_atomic_output_file(
     mode: u32,
     force: bool,
 ) -> Result<(), &'static str> {
-    use core::sync::atomic::{AtomicU64, Ordering};
-    static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
 
     if !force && sys.stat(dest, false).is_ok() {
         return Err("destination file exists");
     }
     let slash_pos = dest.iter().rposition(|&b| b == b'/');
     let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
-    let pid = sys.getpid();
     let mut opened: Option<(Vec<u8>, i32)> = None;
     for _ in 0..64 {
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let suffix = alloc::format!(".rb.tmp.{}.{}", pid, seq);
-        let mut tmp = Vec::with_capacity(dir_prefix.len() + suffix.len());
+        let mut rnd = [0u8; 8];
+        if fill_random_checked(sys, &mut rnd).is_err() {
+            return Err("cannot create temporary output");
+        }
+        let mut tmp = Vec::with_capacity(dir_prefix.len() + 24);
         tmp.extend_from_slice(dir_prefix);
-        tmp.extend_from_slice(suffix.as_bytes());
+        tmp.extend_from_slice(b".rb.tmp.");
+        for &b in &rnd {
+            tmp.push(HEX[(b >> 4) as usize]);
+            tmp.push(HEX[(b & 0x0f) as usize]);
+        }
         match sys.open_create_mode(&tmp, 0o600, true, true) {
             Ok(fd) => {
                 opened = Some((tmp, fd));
@@ -1281,11 +1325,8 @@ pub fn write_atomic_output_file(
         }
     }
 
-    let mut need_path_chmod = false;
     if let Err(e) = sys.fchmod_fd(fd, mode & 0o0777) {
-        if e == 38 {
-            need_path_chmod = true;
-        } else {
+        if e != 38 {
             let _ = sys.close_fd(fd);
             let _ = sys.unlink(&tmp_path);
             return Err("cannot set permissions");
@@ -1296,15 +1337,17 @@ pub fn write_atomic_output_file(
         let _ = sys.unlink(&tmp_path);
         return Err("close error");
     }
-    if need_path_chmod {
-        let _ = sys.chmod_path(&tmp_path, mode & 0o0777);
-    }
 
     if let Err(e) = sys.rename_noreplace(&tmp_path, dest, !force) {
         if e == 22 || e == 38 {
-            if !force && sys.stat(dest, false).is_ok() {
+            if !force {
+                let linked = sys.linkat_follow(&tmp_path, dest, false);
                 let _ = sys.unlink(&tmp_path);
-                return Err("destination file exists");
+                return match linked {
+                    Ok(()) => Ok(()),
+                    Err(17) => Err("destination file exists"),
+                    Err(_) => Err("cannot rename temporary output"),
+                };
             }
             if sys.rename_noreplace(&tmp_path, dest, false).is_ok() {
                 return Ok(());
@@ -1432,7 +1475,7 @@ where
                 incomplete_mb_tail(&buf[..carry], locale)
             };
             let limit = carry - tail_hold;
-            let pos = match process(Some((&buf[..carry], limit)), &mut out, sys) {
+            let pos = match process(Some((&buf[..limit], limit)), &mut out, sys) {
                 Ok(p) => p,
                 Err(code) => {
                     reader.close(sys);
@@ -1460,4 +1503,76 @@ where
         }
     }
     Ok(ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn incomplete_mb_tail_handles_gb18030_4byte_and_eucjp_splits_precisely() {
+        // Complete 2-byte GB18030 (0x81 0x40) and complete 4-byte GB18030 (0x81 0x30 0x82 0x31) -> 0
+        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x40], LocaleKind::Gb18030), 0);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30, 0x82, 0x31], LocaleKind::Gb18030), 0);
+
+        // Partial 1, 2, and 3-byte prefixes of 4-byte GB18030 (0x81 0x30 0x82 0x31) -> 1, 2, 3!
+        assert_eq!(incomplete_mb_tail(&[b'A', 0x81], LocaleKind::Gb18030), 1);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30], LocaleKind::Gb18030), 2);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30, 0x82], LocaleKind::Gb18030), 3);
+
+        // Complete 2-byte followed by partial 3-byte prefix -> 3 (phase-anchored from b'A')
+        assert_eq!(
+            incomplete_mb_tail(&[b'A', 0x81, 0x7e, 0x90, 0x35, 0x81], LocaleKind::Gb18030),
+            3
+        );
+
+        // EUC-JP: complete 2-byte (0xa1 0xa1) & 3-byte SS3 (0x8f 0xa1 0xa1) -> 0; partial -> 1 or 2
+        assert_eq!(incomplete_mb_tail(&[b'x', 0xa1, 0xa1], LocaleKind::EucJp), 0);
+        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f, 0xa1, 0xa1], LocaleKind::EucJp), 0);
+        assert_eq!(incomplete_mb_tail(&[b'x', 0xa1], LocaleKind::EucJp), 1);
+        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f], LocaleKind::EucJp), 1);
+        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f, 0xa1], LocaleKind::EucJp), 2);
+    }
+
+    #[test]
+    fn write_atomic_output_file_never_calls_chmod_path_and_refuses_clobber() {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/work".to_vec());
+        sys.files.insert(b"/work/existing.out".to_vec(), b"keep".to_vec());
+        sys.chmod_calls.clear();
+
+        // `!force` MUST fail when target exists and leave existing file intact
+        assert_eq!(
+            write_atomic_output_file(&mut sys, b"/work/existing.out", b"new", 0o640, false),
+            Err("destination file exists")
+        );
+        assert_eq!(sys.files.get(b"/work/existing.out".as_slice()).unwrap(), b"keep");
+
+        // Fresh creation succeeds and never invokes symlink-following `chmod_path`
+        sys.chmod_calls.clear();
+        assert_eq!(
+            write_atomic_output_file(&mut sys, b"/work/fresh.out", b"ok_bytes", 0o640, false),
+            Ok(())
+        );
+        assert_eq!(sys.files.get(b"/work/fresh.out".as_slice()).unwrap(), b"ok_bytes");
+        assert!(
+            !sys.chmod_calls.iter().any(|(p, _)| p == b"/work/fresh.out"),
+            "must never call path-based chmod on destination"
+        );
+    }
+
+    #[test]
+    fn apply_device_lock_nonblock_fails_closed_on_enosys_or_busy() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/dev/sda".to_vec(), Vec::new());
+        let fd = sys.open_file_read(b"/dev/sda").unwrap();
+        sys.flock_err = Some(38); // ENOSYS
+        assert!(apply_device_lock(&mut sys, fd, DeviceLockMode::NonBlock).is_err());
+        sys.flock_err = Some(11); // EAGAIN
+        assert!(apply_device_lock(&mut sys, fd, DeviceLockMode::NonBlock).is_err());
+        sys.flock_err = None;
+        assert_eq!(apply_device_lock(&mut sys, fd, DeviceLockMode::NonBlock), Ok(()));
+        let _ = sys.close_fd(fd);
+    }
 }

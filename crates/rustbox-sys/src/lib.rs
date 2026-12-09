@@ -893,6 +893,9 @@ pub trait Sys {
     fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
         Err(38)
     }
+    fn flock_exclusive_nb(&mut self, _fd: i32) -> Result<(), i32> {
+        Err(38)
+    }
     fn is_at_secure(&self) -> bool {
         self.getuid() != self.geteuid() || self.getgid() != self.getegid()
     }
@@ -1021,6 +1024,23 @@ impl<T: SysOverride> Sys for T {
             return Err(38);
         }
         if access == 0 && (dd_flags & !DD_O_NONBLOCK & !DD_O_NOFOLLOW) == 0 {
+            if (dd_flags & DD_O_NOFOLLOW) != 0 {
+                if matches!(SysOverride::lstat_kind(self, path), Ok(FileKind::Symlink)) {
+                    return Err(40);
+                }
+                return match self.inner_sys_mut().openat_flags(
+                    AT_FDCWD,
+                    path,
+                    access,
+                    dd_flags,
+                    mode,
+                    cloexec,
+                    above_stdio,
+                ) {
+                    Err(2) => SysOverride::open_ro_flags(self, path, (dd_flags & DD_O_NONBLOCK) != 0),
+                    other => other,
+                };
+            }
             return SysOverride::open_ro_flags(self, path, (dd_flags & DD_O_NONBLOCK) != 0);
         }
         if access == 1
@@ -1173,6 +1193,8 @@ impl<T: SysOverride> Sys for T {
     fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32> { self.inner_sys().xattr_get(path, name, follow_symlinks) }
     fn xattr_set(&mut self, path: &[u8], name: &[u8], value: &[u8], flags: i32, follow_symlinks: bool) -> Result<(), i32> { self.inner_sys_mut().xattr_set(path, name, value, flags, follow_symlinks) }
     fn xattr_remove(&mut self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<(), i32> { self.inner_sys_mut().xattr_remove(path, name, follow_symlinks) }
+    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().flock_exclusive(fd) }
+    fn flock_exclusive_nb(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().flock_exclusive_nb(fd) }
     fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { SysOverride::fork_exec_stdio(self, file, argv, env_exact, stdin_data, capture_stdout, capture_stderr, cwd) }
 }
 
@@ -1364,6 +1386,8 @@ mod sys_override_tests {
 
         assert_eq!(sys.euidaccess_at(AT_FDCWD, b"/virtual", 4), Ok(()));
         assert_eq!(sys.open_at_nofollow(AT_FDCWD, b"/virtual", false), Ok(90_001));
+        sys.inner.symlinks.insert(b"/sym".to_vec(), b"/virtual".to_vec());
+        assert_eq!(sys.open_at_nofollow(AT_FDCWD, b"/sym", false), Err(40));
         assert_eq!(sys.open_tail_read(b"/virtual", false), Ok(90_001));
         assert_eq!(sys.write_fd_partial(90_001, b"abc"), Ok(3));
         assert_eq!(sys.writes, vec![(90_001, b"abc".to_vec())]);

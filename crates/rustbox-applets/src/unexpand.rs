@@ -134,7 +134,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     write_stdout_checked(sys, program_name, out, 1)?;
                     out.clear();
                 }
-                let g = scan_mcel(&buf[pos..], locale);
+                let g = scan_mcel(&buf[pos..limit], locale);
                 let ch_bytes = &buf[pos..pos + g.len];
                 pos += g.len;
                 let mut emit_current = true;

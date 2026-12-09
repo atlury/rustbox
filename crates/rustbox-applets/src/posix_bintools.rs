@@ -315,7 +315,10 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
 
     let count = symbytes.len() / entsize;
     let endian = obj.header.endian;
-    let mut out = Vec::with_capacity(count);
+    let mut out = Vec::new();
+    let _ = out.try_reserve(count.min(65536));
+    let max_sym_name_bytes = data.len().saturating_mul(8).clamp(256 * 1024, 32 * 1024 * 1024);
+    let mut total_sym_name_bytes = 0usize;
 
     for i in 0..count {
         let off = i.checked_mul(entsize)?;
@@ -349,7 +352,15 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
         let name = if st_name == 0 {
             Vec::new()
         } else {
-            cstr_from_table(strbytes, usize::try_from(st_name).ok()?).to_vec()
+            let s = cstr_from_table(strbytes, usize::try_from(st_name).ok()?);
+            if s.len() > 65536 {
+                return None;
+            }
+            total_sym_name_bytes = total_sym_name_bytes.saturating_add(s.len());
+            if total_sym_name_bytes > max_sym_name_bytes {
+                return None;
+            }
+            s.to_vec()
         };
 
         out.push(ElfSymbol {
@@ -703,6 +714,8 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     }
 
     let write_symtab = include_symtab && (!sym_entries.is_empty() || members.is_empty());
+    let total_member_bytes: usize = members.iter().fold(0usize, |a, m| a.saturating_add(m.data.len()));
+    let max_symtab_bytes = total_member_bytes.saturating_mul(8).clamp(1024 * 1024, 32 * 1024 * 1024);
     let symtab_body_size = if write_symtab {
         let mut sz = sym_entries
             .len()
@@ -713,6 +726,9 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
             sz = sz
                 .checked_add(sym.len() + 1)
                 .ok_or(b"symbol directory size overflow".as_slice())?;
+            if sz > max_symtab_bytes {
+                return Err(b"symbol directory exceeds maximum size budget");
+            }
         }
         sz
     } else {
@@ -2096,9 +2112,15 @@ fn scan_strings_data(
     if !scan_all {
         if let Some(obj) = parse_elf(data) {
             if !obj.sections.is_empty() {
+                let max_scan = data.len().saturating_mul(4).clamp(256 * 1024, 64 * 1024 * 1024);
+                let mut scanned = 0usize;
                 for sec in &obj.sections {
                     if (sec.sh_flags & SHF_ALLOC) != 0 && sec.sh_type != SHT_NOBITS {
                         if let Some(bytes) = section_bytes(data, sec) {
+                            scanned = scanned.saturating_add(bytes.len());
+                            if scanned > max_scan {
+                                break;
+                            }
                             let base = usize::try_from(sec.sh_offset).unwrap_or(0);
                             scan_strings_range(bytes, base, min_len, offset_radix, out);
                         }
@@ -2565,6 +2587,7 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             // Already preserved verbatim in `out[..preserved_end]`.
             new_sections.push(sec);
         } else {
+            let max_out_bytes = data.len().saturating_mul(4).clamp(256 * 1024, 64 * 1024 * 1024);
             let bytes = data
                 .get(orig_off..orig_end)
                 .ok_or(b"truncated ELF section".as_slice())?;
@@ -2573,6 +2596,9 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
                 .unwrap_or(1)
                 .clamp(1, 16);
             let aligned = align_up(out.len(), align).ok_or(b"ELF offset overflow".as_slice())?;
+            if aligned.saturating_add(bytes.len()) > max_out_bytes {
+                return Err(b"ELF section layout exceeds maximum size budget");
+            }
             out.resize(aligned, 0);
             sec.sh_offset = out.len() as u64;
             out.extend_from_slice(bytes);
@@ -3418,5 +3444,118 @@ mod tests {
             "expected output budget diagnostic, got: {:?}",
             alloc::string::String::from_utf8_lossy(&sys.mock.stderr)
         );
+    }
+
+    #[test]
+    fn redteam_elf_aliased_strtab_and_overlapping_section_amplification_rejected() {
+        // 1. ELF32 with a 4096-byte symbol name in .strtab and 200 symbols all referencing st_name = 1
+        //    (200 * 4096 = 800 KiB > max(256 KiB, 8 * ~8 KiB) = 256 KiB) -> rejected by nm and ar -s!
+        let push_sh = |dst: &mut Vec<u8>, name: u32, ty: u32, flg: u32, off: u32, sz: u32, lnk: u32, esz: u32| {
+            dst.extend_from_slice(&name.to_le_bytes());
+            dst.extend_from_slice(&ty.to_le_bytes());
+            dst.extend_from_slice(&flg.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&off.to_le_bytes());
+            dst.extend_from_slice(&sz.to_le_bytes());
+            dst.extend_from_slice(&lnk.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&4u32.to_le_bytes());
+            dst.extend_from_slice(&esz.to_le_bytes());
+        };
+        let mut sym_bomb = vec![0u8; 52];
+        sym_bomb[0..4].copy_from_slice(ELF_MAGIC);
+        sym_bomb[4] = ELFCLASS32;
+        sym_bomb[5] = 1;
+        sym_bomb[6] = 1;
+        sym_bomb[16..18].copy_from_slice(&1u16.to_le_bytes());
+        sym_bomb[18..20].copy_from_slice(&3u16.to_le_bytes());
+        sym_bomb[20..24].copy_from_slice(&1u32.to_le_bytes());
+        sym_bomb[40..42].copy_from_slice(&52u16.to_le_bytes());
+        sym_bomb[46..48].copy_from_slice(&40u16.to_le_bytes());
+        sym_bomb[48..50].copy_from_slice(&5u16.to_le_bytes());
+        sym_bomb[50..52].copy_from_slice(&4u16.to_le_bytes());
+        let text_off = sym_bomb.len() as u32;
+        sym_bomb.extend_from_slice(b"\xc3\x00\x00\x00");
+        let str_off = sym_bomb.len() as u32;
+        sym_bomb.push(0);
+        sym_bomb.extend(core::iter::repeat_n(b'Z', 4096));
+        sym_bomb.push(0);
+        let str_sz = (sym_bomb.len() as u32) - str_off;
+        while sym_bomb.len() % 4 != 0 {
+            sym_bomb.push(0);
+        }
+        let sym_off = sym_bomb.len() as u32;
+        sym_bomb.extend_from_slice(&[0u8; 16]);
+        for k in 0..200u32 {
+            sym_bomb.extend_from_slice(&1u32.to_le_bytes());
+            sym_bomb.extend_from_slice(&k.to_le_bytes());
+            sym_bomb.extend_from_slice(&1u32.to_le_bytes());
+            sym_bomb.push((STB_GLOBAL << 4) | 2);
+            sym_bomb.push(0);
+            sym_bomb.extend_from_slice(&1u16.to_le_bytes());
+        }
+        let sym_sz = (201 * 16) as u32;
+        let shstr = b"\0.text\0.symtab\0.strtab\0.shstrtab\0";
+        let shstr_off = sym_bomb.len() as u32;
+        sym_bomb.extend_from_slice(shstr);
+        while sym_bomb.len() % 4 != 0 {
+            sym_bomb.push(0);
+        }
+        let shoff = sym_bomb.len() as u32;
+        sym_bomb[32..36].copy_from_slice(&shoff.to_le_bytes());
+        push_sh(&mut sym_bomb, 0, 0, 0, 0, 0, 0, 0);
+        push_sh(&mut sym_bomb, 1, 1, 6, text_off, 1, 0, 0);
+        push_sh(&mut sym_bomb, 7, SHT_SYMTAB, 0, sym_off, sym_sz, 3, 16);
+        push_sh(&mut sym_bomb, 15, SHT_STRTAB, 0, str_off, str_sz, 0, 0);
+        push_sh(&mut sym_bomb, 23, SHT_STRTAB, 0, shstr_off, shstr.len() as u32, 0, 0);
+
+        let mut sys = BintoolsTestSys::default();
+        sys.mock.files.insert(b"symbomb.o".to_vec(), sym_bomb);
+        assert_eq!(run_nm(b"nm", &[b"symbomb.o"], &mut sys), 1);
+        assert!(sys.mock.stdout.is_empty());
+
+        // 2. ELF32 with 100 overlapping 8 KiB sections pointing at the same payload
+        //    (800 KiB > max(256 KiB, 4 * ~12 KiB) = 256 KiB):
+        //    - non-SHF_ALLOC `.comment` sections rejected by `strip_elf_bytes(..., StripMode::Debug)`
+        //    - SHF_ALLOC `.data` sections bounded in `scan_strings_data`!
+        let build_overlapping_elf = |sec_flags: u32| -> Vec<u8> {
+            let n_ov: u16 = 100;
+            let mut ov_elf = vec![0u8; 52];
+            ov_elf[0..4].copy_from_slice(ELF_MAGIC);
+            ov_elf[4] = ELFCLASS32;
+            ov_elf[5] = 1;
+            ov_elf[6] = 1;
+            ov_elf[16..18].copy_from_slice(&1u16.to_le_bytes());
+            ov_elf[18..20].copy_from_slice(&3u16.to_le_bytes());
+            ov_elf[20..24].copy_from_slice(&1u32.to_le_bytes());
+            ov_elf[40..42].copy_from_slice(&52u16.to_le_bytes());
+            ov_elf[46..48].copy_from_slice(&40u16.to_le_bytes());
+            ov_elf[48..50].copy_from_slice(&(n_ov + 2).to_le_bytes());
+            ov_elf[50..52].copy_from_slice(&1u16.to_le_bytes());
+            let ov_shstr = b"\0.shstrtab\0.comment\0";
+            let ov_shstr_off = ov_elf.len() as u32;
+            ov_elf.extend_from_slice(ov_shstr);
+            while ov_elf.len() % 4 != 0 {
+                ov_elf.push(0);
+            }
+            let payload_off = ov_elf.len() as u32;
+            for _ in 0..512 {
+                ov_elf.extend_from_slice(b"ABCDEFGHIJKLMNO\n");
+            }
+            let payload_sz = 512 * 16u32; // 8 KiB
+            let ov_shoff = ov_elf.len() as u32;
+            ov_elf[32..36].copy_from_slice(&ov_shoff.to_le_bytes());
+            push_sh(&mut ov_elf, 0, 0, 0, 0, 0, 0, 0);
+            push_sh(&mut ov_elf, 1, SHT_STRTAB, 0, ov_shstr_off, ov_shstr.len() as u32, 0, 0);
+            for _ in 0..n_ov {
+                push_sh(&mut ov_elf, 11, 1, sec_flags, payload_off, payload_sz, 0, 0);
+            }
+            ov_elf
+        };
+
+        assert!(strip_elf_bytes(&build_overlapping_elf(0), StripMode::Debug).is_err());
+        let mut s_out = Vec::new();
+        scan_strings_data(&build_overlapping_elf(2), false, 4, None, &mut s_out);
+        assert!(s_out.len() <= 300 * 1024, "strings scan must stay bounded: got {}", s_out.len());
     }
 }

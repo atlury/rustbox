@@ -394,7 +394,17 @@ fn format_blk_cell(d: &BlkDev, pkname: &str, col: &str, bytes: bool, parsable: b
         "TYPE" => d.dev_type.clone(),
         "PATH" => format!("/dev/{}", d.kname),
         "MOUNTPOINT" => d.mountpoints.last().cloned().unwrap_or_default(),
-        "MOUNTPOINTS" => d.mountpoints.join("\n"),
+        "MOUNTPOINTS" => {
+            if parsable {
+                d.mountpoints.join("\n")
+            } else {
+                d.mountpoints
+                    .iter()
+                    .map(|m| rustbox_core::util_linux::scols_escape_safe_text(m))
+                    .collect::<Vec<_>>()
+                    .join("\x00")
+            }
+        }
         "DISC-ALN" => d.disc_aln.clone(),
         "DISC-GRAN" => format_opt_size(d.disc_gran, bytes),
         "DISC-MAX" => format_opt_size(d.disc_max, bytes),
@@ -1154,6 +1164,71 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return emit_out(sys, prog, out.as_bytes());
     }
     let right: Vec<bool> = cols.iter().map(|c| is_right_col(c)).collect();
-    let out = scols_render_table(&headers, &right, &[], &flat, noheadings, raw);
+    let table_rows: Vec<Vec<String>> = if raw {
+        flat
+    } else {
+        let mut expanded = Vec::with_capacity(flat.len());
+        for row in flat {
+            let max_lines = row
+                .iter()
+                .enumerate()
+                .map(|(ci, s)| {
+                    if cols.get(ci).map(String::as_str) == Some("MOUNTPOINTS") {
+                        s.split('\x00').count()
+                    } else {
+                        1
+                    }
+                })
+                .max()
+                .unwrap_or(1);
+            for li in 0..max_lines {
+                expanded.push(
+                    row.iter()
+                        .enumerate()
+                        .map(|(ci, s)| {
+                            if cols.get(ci).map(String::as_str) == Some("MOUNTPOINTS") {
+                                s.split('\x00').nth(li).unwrap_or("").into()
+                            } else if li == 0 {
+                                s.clone()
+                            } else {
+                                String::new()
+                            }
+                        })
+                        .collect(),
+                );
+            }
+        }
+        expanded
+    };
+    let out = scols_render_table(&headers, &right, &[], &table_rows, noheadings, raw);
     emit_out(sys, prog, out.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn lsblk_mountpoints_expands_aligned_rows_and_escapes_controls() {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/sys/block".to_vec());
+        sys.dirs.push(b"/sys/block/sda".to_vec());
+        sys.dirs.push(b"/sys/dev/block".to_vec());
+        sys.symlinks.insert(b"/sys/dev/block/8:0".to_vec(), b"../../block/sda".to_vec());
+        sys.files.insert(b"/sys/block/sda/dev".to_vec(), b"8:0\n".to_vec());
+        sys.files.insert(b"/sys/block/sda/size".to_vec(), b"2048\n".to_vec());
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"30 1 8:0 / /mnt/one rw - ext4 /dev/sda rw\n31 1 8:0 / /mnt/two\\033evil rw - ext4 /dev/sda rw\n".to_vec(),
+        );
+
+        assert_eq!(run(b"lsblk", &[b"-n", b"-o", b"NAME,MOUNTPOINTS"], &mut sys), 0);
+        let aligned = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert!(!aligned.contains('\x1b'), "ESC must be escaped in aligned MOUNTPOINTS: {aligned:?}");
+        assert!(!aligned.contains("\\x0a"), "aligned MOUNTPOINTS must expand lines instead of \\x0a: {aligned:?}");
+        let lines: Vec<&str> = aligned.lines().collect();
+        assert_eq!(lines.len(), 2, "expected 2 aligned rows for 2 mountpoints, got: {lines:?}");
+        assert!(lines[0].contains("/mnt/two\\x1bevil") || lines[1].contains("/mnt/two\\x1bevil"));
+    }
 }
