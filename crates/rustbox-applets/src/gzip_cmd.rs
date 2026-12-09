@@ -1867,7 +1867,7 @@ const CPDIST: [u16; 30] = [
 fn inflate_deflate_stream(
     cursor: &mut ByteCursor<'_>,
     sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>,
-    mut budget: Option<&mut rustbox_core::limits::ResourceBudget>,
+    budget: &mut rustbox_core::limits::ResourceBudget,
 ) -> Result<(u32, u64), &'static str> {
     let mut last_in = cursor.total_read;
     let mut br = BitReader::new(cursor);
@@ -1886,12 +1886,10 @@ fn inflate_deflate_stream(
      -> Result<(), &'static str> {
         if end > start {
             let s = &win[start..end];
-            if let Some(b) = budget.as_deref_mut() {
-                let in_delta = cur_in.saturating_sub(last_in);
-                last_in = cur_in;
-                b.record_io_and_check_ratio(in_delta, s.len() as u64)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-            }
+            let in_delta = cur_in.saturating_sub(last_in);
+            last_in = cur_in;
+            budget.record_io_and_check_ratio(in_delta, s.len() as u64)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             *crc = crc32_fast_update(*crc, s);
             sink(s)?;
         }
@@ -2500,8 +2498,7 @@ fn decode_gzip_reader(
                     };
                 }
             }
-            let active_budget = if list { None } else { Some(&mut *budget) };
-            let (calc_crc, member_out) = match inflate_deflate_stream(&mut cursor, sink, active_budget) {
+            let (calc_crc, member_out) = match inflate_deflate_stream(&mut cursor, sink, budget) {
                 Ok(v) => v,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
             };
@@ -2915,7 +2912,9 @@ fn run_gzip_core(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut d
                 Ok(())
             };
             let mut sink = |chunk: &[u8]| -> Result<(), &'static str> {
-                out.extend_from_slice(chunk);
+                if !list_only && !test_only {
+                    out.extend_from_slice(chunk);
+                }
                 Ok(())
             };
             let label = if is_stdin { "stdin".into() } else { String::from_utf8_lossy(path).into_owned() };

@@ -33,6 +33,14 @@ def check(binary):
         assert subprocess.check_output([binary, codec, "-dc"], input=encoded, env=ENV) == data
         limited = subprocess.run([binary, alias, "-dc"], input=encoded, capture_output=True, env=ENV)
         assert limited.returncode and not limited.stdout and b"ratio" in limited.stderr, alias
+        if codec == "gzip":
+            for option in ("-l", "-t", "-dc"):
+                denied = subprocess.run([binary, codec, option], input=encoded, capture_output=True,
+                                        env={**ENV, "RUSTBOX_MAX_EXPANSION_RATIO": "2"})
+                assert denied.returncode == 1 and b"ratio" in denied.stderr, option
+                assert b"stdout" not in denied.stdout and data[:32] not in denied.stdout, option
+            listed = subprocess.check_output([binary, codec, "-l"], input=encoded, env=ENV)
+            assert str(len(data)).encode() in listed and b"stdout" in listed
         if alias == "xzcat":
             for options in (["-fdc"], ["-ft"]):
                 forced = subprocess.run([binary, alias, *options], input=encoded, capture_output=True, env=ENV)
