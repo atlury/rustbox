@@ -33,6 +33,16 @@ def run_bin(cmd, stdin_bytes=b"", cwd=None, timeout=3):
     env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC0"}
     return subprocess.run(cmd, input=stdin_bytes, capture_output=True, cwd=cwd, env=env, timeout=timeout)
 
+def extracted_files_match(directory, files):
+    for name, expected in files.items():
+        try:
+            with open(os.path.join(directory, name), "rb") as fh:
+                if hashlib.sha256(fh.read()).hexdigest() != expected:
+                    return False
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            return False
+    return True
+
 def rand_bytes(lo, hi):
     n = rng.randint(lo, hi)
     if rng.random() < 0.35:
@@ -87,16 +97,17 @@ if MODE == "main":
 
         # 2. Tar cross-codec compatibility (ustar, gnu, pax, gzipped)
         tar_bin = "/usr/bin/tar"
-        for idx in range(40):
+        for idx in range(-1, 40):
             src = os.path.join(tmp, f"src-{idx}")
             out_rb = os.path.join(tmp, f"outrb-{idx}")
             out_gnu = os.path.join(tmp, f"outgnu-{idx}")
             for d in (src, os.path.join(src, "sub"), out_rb, out_gnu):
                 os.makedirs(d, exist_ok=True)
             files = {}
-            for k in range(rng.randint(1, 5)):
+            block_edges = (0, 1, 511, 512, 513, 1024)
+            for k in range(len(block_edges) if idx == -1 else rng.randint(1, 5)):
                 name = f"f{k}.bin" if k % 2 == 0 else f"sub/n{k}.txt"
-                data = rand_bytes(0, 4096)
+                data = bytes([k]) * block_edges[k] if idx == -1 else rand_bytes(0, 4096)
                 with open(os.path.join(src, name), "wb") as fh:
                     fh.write(data)
                 files[name] = hashlib.sha256(data).hexdigest()
@@ -111,7 +122,7 @@ if MODE == "main":
                     r_c_rb.returncode == 0
                     and r_t_gnu.returncode == 0
                     and r_x_gnu.returncode == 0
-                    and all(hashlib.sha256(open(os.path.join(out_gnu, n), "rb").read()).hexdigest() == h for n, h in files.items())
+                    and extracted_files_match(out_gnu, files)
                 )
                 record("tar_cross_codec", ok_rb2gnu, {"dir": "rb->gnu", "fmt": fmt, "idx": idx, "errs": [r_c_rb.stderr.decode(errors="replace"), r_x_gnu.stderr.decode(errors="replace")]})
 
@@ -122,7 +133,7 @@ if MODE == "main":
                     r_c_gnu.returncode == 0
                     and r_t_rb.returncode == 0
                     and r_x_rb.returncode == 0
-                    and all(hashlib.sha256(open(os.path.join(out_rb, n), "rb").read()).hexdigest() == h for n, h in files.items())
+                    and extracted_files_match(out_rb, files)
                 )
                 record("tar_cross_codec", ok_gnu2rb, {"dir": "gnu->rb", "fmt": fmt, "idx": idx, "errs": [r_t_rb.stderr.decode(errors="replace"), r_x_rb.stderr.decode(errors="replace")]})
                 shutil.rmtree(out_rb, ignore_errors=True)

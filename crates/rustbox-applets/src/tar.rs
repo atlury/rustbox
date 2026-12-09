@@ -11,7 +11,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::Cell;
-use rustbox_core::archive_net_awk::ustar_pad_blocks;
+use rustbox_core::archive_net_awk::ustar_pad_blocks as padded_payload_bytes;
 use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress_with_budget};
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::fnmatch_glob::fnmatch_opts;
@@ -447,7 +447,7 @@ fn emit_raw_block_entry(
     out.extend_from_slice(&hdr);
     if !payload.is_empty() {
         out.extend_from_slice(payload);
-        let pad = ustar_pad_blocks(payload.len()) * 512 - payload.len();
+        let pad = padded_payload_bytes(payload.len()) - payload.len();
         if pad > 0 {
             out.resize(out.len() + pad, 0);
         }
@@ -555,9 +555,7 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
             .check_item_size(raw_size)
             .map_err(|_| "input item exceeds maximum size limit")?;
         let size_usize = usize::try_from(raw_size).map_err(|_| "input item exceeds maximum size limit")?;
-        let padded = ustar_pad_blocks(size_usize)
-            .checked_mul(512)
-            .ok_or("archive block offset overflow")?;
+        let padded = padded_payload_bytes(size_usize);
 
         // Every header block (including GNU L/K and PAX x/g extensions) counts toward entry budget
         budget
@@ -624,9 +622,7 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
             usize::try_from(effective_size).map_err(|_| "input item exceeds maximum size limit")?;
         let has_data = matches!(typeflag, b'0' | 0 | b'7');
         let data_blocks = if has_data {
-            ustar_pad_blocks(eff_size_usize)
-                .checked_mul(512)
-                .ok_or("archive block offset overflow")?
+            padded_payload_bytes(eff_size_usize)
         } else {
             padded
         };

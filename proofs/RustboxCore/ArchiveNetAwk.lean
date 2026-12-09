@@ -24,6 +24,11 @@ theorem ustar_pad_aligned (n : Nat) : ustarPadBlocks n % 512 = 0 := by
   unfold ustarPadBlocks
   exact Nat.mul_mod_left _ _
 
+theorem ustar_padding_lt_block (n : Nat) : ustarPadBlocks n < n + 512 := by
+  unfold ustarPadBlocks
+  have h := Nat.div_mul_le_self (n + 511) 512
+  omega
+
 theorem ustar_pad_zero : ustarPadBlocks 0 = 0 := by
   decide
 
