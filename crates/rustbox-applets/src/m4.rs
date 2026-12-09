@@ -59,6 +59,13 @@ m4_builtins! {
     Maketemp => b"maketemp", Mkstemp => b"mkstemp",
 }
 
+impl Builtin {
+    fn gnu_extension(self) -> bool {
+        matches!(self, Self::File | Self::Line | Self::Program | Self::Builtin | Self::Debugmode
+            | Self::Debugfile | Self::Esyscmd | Self::Format | Self::Indir | Self::Patsubst | Self::Regexp)
+    }
+}
+
 const DEFAULT_MACRO_SEQUENCE: &[u8] = br"\$\({[^}]*}\|[0-9][0-9]+\)";
 
 const DBG_A: u16 = 1 << 0;
@@ -311,34 +318,19 @@ impl M4State {
             pending_builtin_token: None,
         };
         for &id in Builtin::ALL {
-            let name = id.name();
-            if s.is_builtin_disabled(id) {
+            if s.is_builtin_disabled(id) || (opts.traditional && id.gnu_extension()) {
                 continue;
             }
-            let mut key = Vec::new();
-            if opts.prefix_builtins && !matches!(name, b"__file__" | b"__line__" | b"__program__") {
-                key.extend_from_slice(b"m4_");
-            }
-            key.extend_from_slice(name);
-            s.macros.insert(key, vec![MacroDef::Builtin(id)]);
-        }
-        if opts.prefix_builtins {
-            s.macros
-                .insert(b"m4exit".to_vec(), vec![MacroDef::Builtin(Builtin::M4Exit)]);
-        }
-        if !opts.traditional {
-            let mut gnu = Vec::new();
+            let mut name = Vec::new();
             if opts.prefix_builtins {
-                gnu.extend_from_slice(b"m4_");
+                name.extend_from_slice(b"m4_");
             }
-            gnu.extend_from_slice(b"__gnu__");
-            s.macros.insert(gnu, vec![MacroDef::User(Vec::new())]);
-            let mut unix = Vec::new();
-            if opts.prefix_builtins {
-                unix.extend_from_slice(b"m4_");
-            }
-            unix.extend_from_slice(b"__unix__");
-            s.macros.insert(unix, vec![MacroDef::User(Vec::new())]);
+            name.extend_from_slice(id.name());
+            s.define(name, MacroDef::Builtin(id));
+        }
+        let predefined: &[&[u8]] = if opts.traditional { &[b"unix"] } else { &[b"__gnu__", b"__unix__"] };
+        for &name in predefined {
+            s.define(name.to_vec(), MacroDef::User(Vec::new()));
         }
         for (k, v) in &opts.defines {
             s.define(k.clone(), MacroDef::User(v.clone()));
@@ -4295,6 +4287,22 @@ mod tests {
         let out = sys.stdout.clone();
         let err = sys.stderr.clone();
         (rc, out, err, sys)
+    }
+
+    #[test]
+    fn builtin_names_follow_dialect_and_prefix() {
+        let cases: &[(&[u8], &[u8], &[u8])] = &[
+            (b"-P", b"m4___line__ __line__ m4___file__ __file__ __gnu__ m4___gnu__ __unix__ m4___unix__\nm4exit(7)\n",
+             b"1 __line__ stdin __file__  m4___gnu__  m4___unix__\nm4exit(7)\n"),
+            (b"-G", b"unix __gnu__ builtin(len,abc) format(x) regexp(a,b) __line__ len(abc)\n",
+             b" __gnu__ builtin(len,abc) format(x) regexp(a,b) __line__ 3\n"),
+            (b"-PG", b"unix m4_unix __unix__ m4_len(xy) m4_builtin(len,abc) m4___file__ m4exit(4)\n",
+             b" m4_unix __unix__ 2 m4_builtin(len,abc) m4___file__ m4exit(4)\n"),
+        ];
+        for &(mode, input, expected) in cases {
+            let (rc, out, err, _) = run_mock(&[mode], input, &[]);
+            assert_eq!((rc, out.as_slice(), err.as_slice()), (0, expected, &b""[..]));
+        }
     }
 
     #[test]
