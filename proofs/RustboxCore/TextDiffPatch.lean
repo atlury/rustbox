@@ -92,4 +92,17 @@ theorem sedStepMatch_step_one (first line : BitVec 32) :
   unfold sedStepMatch
   bv_decide
 
+/-- One in-place text-decoder write after consuming at least one source byte.
+    The next output cursor stays within the consumed prefix, and every unread
+    input byte retains its value. -/
+theorem sedTextWrite_preserves_unread (text : Array UInt8) (byte : UInt8)
+    (written read next : Nat) (hw : written ≤ read) (hr : read < next)
+    (hn : next ≤ text.size) :
+    written + 1 ≤ next ∧
+    ∀ j, next ≤ j → (text.set written byte (by omega))[j]? = text[j]? := by
+  constructor
+  · omega
+  · intro j hj
+    exact Array.getElem?_set_ne (by omega) (by omega)
+
 end RustboxCore.TextDiffPatch
