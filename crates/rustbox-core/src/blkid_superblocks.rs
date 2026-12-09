@@ -782,6 +782,22 @@ where
     F: FnMut(u64, &mut [u8]) -> usize,
     P: FnMut(u64, u64) -> bool,
 {
+    read_superblocks(
+        size, hidden, session_offset, safeprobe, usages_filter, types_filter,
+        &mut is_covered_by_pt, &mut read_at,
+    )
+}
+
+fn read_superblocks(
+    size: u64,
+    hidden: &[(u64, u64)],
+    session_offset: u64,
+    safeprobe: bool,
+    usages_filter: &(bool, Vec<Vec<u8>>),
+    types_filter: &(bool, Vec<Vec<u8>>),
+    mut is_covered_by_pt: &mut dyn FnMut(u64, u64) -> bool,
+    mut read_at: &mut dyn FnMut(u64, &mut [u8]) -> usize,
+) -> Vec<ProbedSuperblock> {
     let mut out = Vec::new();
     if size <= 1024 {
         return out;
