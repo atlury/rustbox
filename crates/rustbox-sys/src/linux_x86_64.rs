@@ -12,8 +12,9 @@ use std::os::unix::ffi::OsStrExt;
 use crate::linux_abi::{
     read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
     read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
-    cvt, dd_flags_to_linux, openat_path, syscall1, syscall4, to_c_path,
-    O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_DIRECT, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
+    decode_file_stat, SYS_FSTAT, SYS_FSYNC, SYS_FDATASYNC, F_GETFL, F_SETFL,
+    cvt, openat_path, syscall1, syscall4, to_c_path,
+    O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
 };
 use crate::{
     cstr_field,
@@ -24,9 +25,7 @@ use crate::{
 };
 
 const SYS_CLOSE: usize = 3;
-const SYS_FSTAT: usize = 5;
 const SYS_POLL: usize = 7;
-const SYS_LSEEK: usize = 8;
 const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
@@ -50,9 +49,6 @@ const SYS_EXECVE: usize = 59;
 const SYS_WAIT4: usize = 61;
 const SYS_KILL: usize = 62;
 const SYS_FCNTL: usize = 72;
-const SYS_FSYNC: usize = 74;
-const SYS_FDATASYNC: usize = 75;
-const SYS_FTRUNCATE: usize = 77;
 const SYS_GETCWD: usize = 79;
 const SYS_CHDIR: usize = 80;
 const SYS_UNLINK: usize = 87;
@@ -98,7 +94,6 @@ const SYS_LREMOVEXATTR: usize = 198;
 const ERANGE_ERR: i32 = 34;
 const SYS_SCHED_SETAFFINITY: usize = 203;
 const SYS_SCHED_GETAFFINITY: usize = 204;
-const SYS_FADVISE64: usize = 221;
 const SYS_CLOCK_GETTIME: usize = 228;
 const SYS_EXIT_GROUP: usize = 231;
 const SYS_IOPRIO_SET: usize = 251;
@@ -137,8 +132,6 @@ const AT_SYMLINK_FOLLOW: usize = 0x400;
 const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
 const RENAME_NOREPLACE: usize = 1;
-const F_GETFL: usize = 3;
-const F_SETFL: usize = 4;
 const F_DUPFD_CLOEXEC: usize = 1030;
 const TCGETS: usize = 0x5401;
 const TCSETS: usize = 0x5402;
@@ -178,7 +171,6 @@ const ENOENT: i32 = 2;
 const EINTR: i32 = 4;
 const ENOEXEC: i32 = 8;
 const EACCES: i32 = 13;
-const ENOTDIR: i32 = 20;
 const EINVAL: i32 = 22;
 const ENOTTY: i32 = 25;
 const ENOSYS: i32 = 38;
@@ -331,30 +323,6 @@ fn clock_gettime_ts(clock_id: usize) -> Result<(i64, i64), i32> {
     };
     sys_cvt!(SYS_CLOCK_GETTIME, clock_id, (&mut ts as *mut Timespec))?;
     Ok((ts.tv_sec, ts.tv_nsec))
-}
-
-
-fn decode_file_stat(st: &[u8; 144]) -> FileStat {
-    FileStat {
-        dev: u64::from_le_bytes(st[0..8].try_into().unwrap()),
-        ino: u64::from_le_bytes(st[8..16].try_into().unwrap()),
-        nlink: u64::from_le_bytes(st[16..24].try_into().unwrap()),
-        mode: u32::from_le_bytes(st[24..28].try_into().unwrap()),
-        uid: u32::from_le_bytes(st[28..32].try_into().unwrap()),
-        gid: u32::from_le_bytes(st[32..36].try_into().unwrap()),
-        rdev: u64::from_le_bytes(st[40..48].try_into().unwrap()),
-        size: i64::from_le_bytes(st[48..56].try_into().unwrap()),
-        blksize: i64::from_le_bytes(st[56..64].try_into().unwrap()),
-        blocks_512: i64::from_le_bytes(st[64..72].try_into().unwrap()),
-        atime_sec: i64::from_le_bytes(st[72..80].try_into().unwrap()),
-        atime_nsec: i64::from_le_bytes(st[80..88].try_into().unwrap()),
-        mtime_sec: i64::from_le_bytes(st[88..96].try_into().unwrap()),
-        mtime_nsec: i64::from_le_bytes(st[96..104].try_into().unwrap()),
-        ctime_sec: i64::from_le_bytes(st[104..112].try_into().unwrap()),
-        ctime_nsec: i64::from_le_bytes(st[112..120].try_into().unwrap()),
-        btime_sec: None,
-        btime_nsec: 0,
-    }
 }
 
 fn gnu_dev_makedev(major: u32, minor: u32) -> u64 {
@@ -1211,13 +1179,10 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
-        let mut st = [0u8; 144];
-        sys_cvt!(SYS_FSTAT, fd as isize, st.as_mut_ptr())?;
-        Ok(decode_file_stat(&st))
+        crate::linux_abi::fstat_fd(fd)
     }
     fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
-        sys_cvt!(SYS_FTRUNCATE, fd as isize, size as isize)?;
-        Ok(())
+        crate::linux_abi::ftruncate(fd, size)
     }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         sys_cvt!(SYS_CLOSE, fd as isize)?;
@@ -1600,8 +1565,7 @@ impl Sys for LinuxX86_64Sys {
         Ok(fd)
     }
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
-        let nr = if data_only { SYS_FDATASYNC } else { SYS_FSYNC };
-        sys_cvt!(nr, fd as isize).map(|_| ())
+        crate::linux_abi::fsync(fd, data_only)
     }
     fn statfs_info(&self, path: &[u8]) -> Result<StatFsInfo, i32> {
         let c_path = to_c_path(path)?;
@@ -1901,31 +1865,10 @@ impl Sys for LinuxX86_64Sys {
         DD_SIGUSR1_COUNT.swap(0, core::sync::atomic::Ordering::SeqCst)
     }
     fn dd_set_fd_flags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
-        let add = flags & !(DD_O_NOCTTY | DD_O_NOFOLLOW);
-        if add == 0 {
-            return Ok(());
-        }
-        let old_flags = sys_cvt!(SYS_FCNTL, fd as isize, F_GETFL, 0)?;
-        let mut new_flags = old_flags | dd_flags_to_linux(add);
-        if new_flags == old_flags && (add & DD_O_DIRECTORY) == 0 {
-            return Ok(());
-        }
-        if (add & DD_O_DIRECTORY) != 0 {
-            let st = self.fstat_fd(fd)?;
-            if (st.mode & 0o170000) != 0o040000 {
-                return Err(ENOTDIR);
-            }
-            new_flags &= !O_DIRECTORY;
-        }
-        if new_flags != old_flags {
-            sys_cvt!(SYS_FCNTL, fd as isize, F_SETFL, new_flags)?;
-        }
-        Ok(())
+        crate::linux_abi::dd_set_fd_flags(fd, flags)
     }
     fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> {
-        let old_flags = sys_cvt!(SYS_FCNTL, fd as isize, F_GETFL, 0)?;
-        sys_cvt!(SYS_FCNTL, fd as isize, F_SETFL, old_flags & !O_DIRECT)?;
-        Ok(())
+        crate::linux_abi::dd_clear_direct(fd)
     }
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
         write_once(fd, data)
@@ -2461,8 +2404,7 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
     fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
-        sys_cvt!(SYS_FADVISE64, fd as isize, offset, len, advice as isize)?;
-        Ok(())
+        crate::linux_abi::fadvise(fd, offset, len, advice)
     }
     fn setsid_exec(
         &mut self,
@@ -3161,8 +3103,7 @@ impl Sys for LinuxX86_64Sys {
         }
     }
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
-        let pos = sys_cvt!(SYS_LSEEK, fd as isize, offset, whence as isize)?;
-        Ok(pos as i64)
+        crate::linux_abi::lseek(fd, offset, whence)
     }
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
         const SYS_SCHED_GET_PRIORITY_MAX: usize = 146;

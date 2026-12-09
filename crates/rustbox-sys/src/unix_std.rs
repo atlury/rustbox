@@ -89,6 +89,21 @@ impl Default for UnixStdSys {
 
 impl Sys for UnixStdSys {
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> {
+        crate::linux_abi::dd_clear_direct(fd)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn dd_set_fd_flags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
+        crate::linux_abi::dd_set_fd_flags(fd, flags)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
+        crate::linux_abi::fadvise(fd, offset, len, advice)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         crate::linux_abi::effective_access_at(dirfd, name, mode)
     }
@@ -245,6 +260,10 @@ impl Sys for UnixStdSys {
         file.read_at(buf, offset as u64).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::fstat_fd(fd);
+        }
         let map = self.files.lock().unwrap();
         let f = map.get(&fd).ok_or(9)?;
         let meta = f.metadata().map_err(|e| e.raw_os_error().unwrap_or(5))?;
@@ -258,18 +277,30 @@ impl Sys for UnixStdSys {
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::ftruncate(fd, size);
+        }
         if size < 0 { return Err(22); }
         let map = self.files.lock().unwrap();
         let f = map.get(&fd).ok_or(9)?;
         f.set_len(size as u64).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::fsync(fd, data_only);
+        }
         let map = self.files.lock().unwrap();
         let f = map.get(&fd).ok_or(9)?;
         let res = if data_only { f.sync_data() } else { f.sync_all() };
         res.map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::lseek(fd, offset, whence);
+        }
         let mut map = self.files.lock().unwrap();
         let f = map.get_mut(&fd).ok_or(9)?;
         let pos = match whence {

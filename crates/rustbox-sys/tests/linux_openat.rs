@@ -71,3 +71,25 @@ fn opens_and_stats_relative_to_the_original_directory() {
     assert_eq!(fs::read(original.join(name)).unwrap(), b"replacement");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn inherited_descriptors_report_linux_metadata() {
+    use std::os::unix::fs::MetadataExt;
+    let sys = OsSys::new();
+    for fd in 0..=2 {
+        let metadata = fs::metadata(format!("/proc/self/fd/{fd}")).unwrap();
+        let st = sys.fstat_fd(fd).unwrap();
+        assert_eq!(
+            (st.dev, st.ino, st.nlink),
+            (metadata.dev(), metadata.ino(), metadata.nlink())
+        );
+        assert_eq!(
+            (st.mode, st.uid, st.gid),
+            (metadata.mode(), metadata.uid(), metadata.gid())
+        );
+        assert_eq!(
+            (st.rdev, st.blksize),
+            (metadata.rdev(), metadata.blksize() as i64)
+        );
+    }
+}

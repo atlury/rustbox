@@ -39,3 +39,21 @@ with tempfile.TemporaryDirectory() as tmp:
     with open("/dev/full", "wb", buffering=0) as full:
         r = dd(input=b"x", stdout=full)
     assert r.returncode != 0 and b"No space left on device" in r.stderr, r.stderr
+
+    for sync in ("fsync", "fdatasync"):
+        with copy.open("wb") as output:
+            r = dd(f"conv={sync}", input=payload, stdout=output)
+        assert r.returncode == 0 and copy.read_bytes() == payload, r.stderr
+    copy.write_bytes(b"prefix")
+    with copy.open("r+b") as output:
+        r = dd("oflag=append", input=b"!", stdout=output)
+    assert r.returncode == 0 and copy.read_bytes() == b"prefix!", r.stderr
+    with copy.open("wb") as output:
+        r = dd("bs=1", "seek=3", input=b"x", stdout=output)
+    assert r.returncode == 0 and copy.read_bytes() == b"\x00\x00\x00x", r.stderr
+    with original.open("rb") as source:
+        source.seek(7)
+        r = dd("bs=1", "skip=3", "count=5", stdin=source, stdout=subprocess.PIPE)
+        assert r.returncode == 0 and r.stdout == payload[10:15] and source.tell() == 15
+    r = dd("iflag=directory", input=b"x", stdout=subprocess.PIPE)
+    assert r.returncode != 0 and b"Not a directory" in r.stderr, r.stderr

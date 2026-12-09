@@ -4,7 +4,7 @@ use core::arch::asm;
 
 use crate::{
     DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
-    DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, UtsName,
+    DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FileStat, UtsName,
 };
 use alloc::vec::Vec;
 
@@ -56,6 +56,8 @@ pub(super) fn uname() -> Result<UtsName, i32> {
     Ok(UtsName::from_fields(fields))
 }
 
+pub(super) const F_GETFL: usize = 3;
+pub(super) const F_SETFL: usize = 4;
 pub(super) const O_RDONLY: usize = 0;
 pub(super) const O_WRONLY: usize = 1;
 pub(super) const O_RDWR: usize = 2;
@@ -453,6 +455,136 @@ pub(super) fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
         }
     }
     Ok(())
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(super) const SYS_FSTAT: usize = 5;
+#[cfg(target_arch = "aarch64")]
+const SYS_FSTAT: usize = 80;
+#[cfg(target_arch = "x86_64")]
+const SYS_LSEEK: usize = 8;
+#[cfg(target_arch = "aarch64")]
+const SYS_LSEEK: usize = 62;
+#[cfg(target_arch = "x86_64")]
+const SYS_FTRUNCATE: usize = 77;
+#[cfg(target_arch = "aarch64")]
+const SYS_FTRUNCATE: usize = 46;
+#[cfg(target_arch = "x86_64")]
+pub(super) const SYS_FSYNC: usize = 74;
+#[cfg(target_arch = "aarch64")]
+const SYS_FSYNC: usize = 82;
+#[cfg(target_arch = "x86_64")]
+pub(super) const SYS_FDATASYNC: usize = 75;
+#[cfg(target_arch = "aarch64")]
+const SYS_FDATASYNC: usize = 83;
+#[cfg(target_arch = "x86_64")]
+const SYS_FADVISE64: usize = 221;
+#[cfg(target_arch = "aarch64")]
+const SYS_FADVISE64: usize = 223;
+
+pub(super) fn decode_file_stat(st: &[u8; 144]) -> FileStat {
+    let word = |i: usize| u32::from_ne_bytes(st[i..i + 4].try_into().unwrap());
+    let long = |i: usize| u64::from_ne_bytes(st[i..i + 8].try_into().unwrap());
+    #[cfg(target_arch = "x86_64")]
+    let (nlink, mode, uid, gid, rdev, blksize) = (
+        long(16),
+        word(24),
+        word(28),
+        word(32),
+        long(40),
+        long(56) as i64,
+    );
+    #[cfg(target_arch = "aarch64")]
+    let (nlink, mode, uid, gid, rdev, blksize) = (
+        u64::from(word(20)),
+        word(16),
+        word(24),
+        word(28),
+        long(32),
+        i64::from(word(56) as i32),
+    );
+    FileStat {
+        dev: long(0),
+        ino: long(8),
+        nlink,
+        mode,
+        uid,
+        gid,
+        rdev,
+        size: i64::from_ne_bytes(st[48..56].try_into().unwrap()),
+        blksize,
+        blocks_512: i64::from_ne_bytes(st[64..72].try_into().unwrap()),
+        atime_sec: i64::from_ne_bytes(st[72..80].try_into().unwrap()),
+        atime_nsec: i64::from_ne_bytes(st[80..88].try_into().unwrap()),
+        mtime_sec: i64::from_ne_bytes(st[88..96].try_into().unwrap()),
+        mtime_nsec: i64::from_ne_bytes(st[96..104].try_into().unwrap()),
+        ctime_sec: i64::from_ne_bytes(st[104..112].try_into().unwrap()),
+        ctime_nsec: i64::from_ne_bytes(st[112..120].try_into().unwrap()),
+        btime_sec: None,
+        btime_nsec: 0,
+    }
+}
+
+pub(super) fn fstat_fd(fd: i32) -> Result<FileStat, i32> {
+    // The x86_64 kernel writes 144 bytes and the AArch64 kernel writes 128.
+    let mut stat = [0u8; 144];
+    cvt(unsafe { syscall3(SYS_FSTAT, fd as usize, stat.as_mut_ptr() as usize, 0) })?;
+    Ok(decode_file_stat(&stat))
+}
+
+pub(super) fn lseek(fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
+    cvt(unsafe { syscall3(SYS_LSEEK, fd as usize, offset as usize, whence as usize) })
+        .map(|n| n as i64)
+}
+
+pub(super) fn ftruncate(fd: i32, size: i64) -> Result<(), i32> {
+    cvt(unsafe { syscall3(SYS_FTRUNCATE, fd as usize, size as usize, 0) }).map(|_| ())
+}
+
+pub(super) fn fsync(fd: i32, data_only: bool) -> Result<(), i32> {
+    let nr = if data_only { SYS_FDATASYNC } else { SYS_FSYNC };
+    cvt(unsafe { syscall1(nr, fd as usize) }).map(|_| ())
+}
+
+pub(super) fn fadvise(fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
+    cvt(unsafe {
+        syscall4(
+            SYS_FADVISE64,
+            fd as usize,
+            offset as usize,
+            len as usize,
+            advice as usize,
+        )
+    })
+    .map(|_| ())
+}
+
+pub(super) fn dd_set_fd_flags(fd: i32, flags: u32) -> Result<(), i32> {
+    let add = flags & !(DD_O_NOCTTY | DD_O_NOFOLLOW);
+    if add == 0 {
+        return Ok(());
+    }
+    let old_flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_GETFL, 0) })?;
+    let mut new_flags = old_flags | dd_flags_to_linux(add);
+    if new_flags == old_flags && (add & DD_O_DIRECTORY) == 0 {
+        return Ok(());
+    }
+    if (add & DD_O_DIRECTORY) != 0 {
+        let st = fstat_fd(fd)?;
+        if (st.mode & 0o170000) != 0o040000 {
+            return Err(20);
+        }
+        new_flags &= !O_DIRECTORY;
+    }
+    if new_flags != old_flags {
+        cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_SETFL, new_flags) })?;
+    }
+    Ok(())
+}
+
+pub(super) fn dd_clear_direct(fd: i32) -> Result<(), i32> {
+    let flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_GETFL, 0) })?;
+    cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_SETFL, flags & !O_DIRECT) }).map(|_| ())
 }
 
 #[cfg(test)]
