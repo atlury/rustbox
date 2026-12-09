@@ -2431,7 +2431,7 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
             }
 
             // Finalize directory modes and timestamps deepest-first
-            deferred_dirs.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+            rustbox_core::sort_records_by(&mut deferred_dirs, |a, b| b.1.len().cmp(&a.1.len()));
             for (is_abs, segs, dmode, mtime, uid, gid) in deferred_dirs {
                 if let Ok((p_dfd, p_owns, leaf)) =
                     open_extract_parent_nofollow(sys, base_dir, is_abs, &segs, false)
