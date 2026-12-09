@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -1236,17 +1235,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    // Cache helper for parsable / readable modes
-    let unique_cache_names: Vec<String> = {
-        let mut seen = BTreeSet::new();
-        let mut names = Vec::new();
-        for c in &caches {
-            if seen.insert(c.name.clone()) {
-                names.push(c.name.clone());
-            }
-        }
-        names
-    };
+    let cache_groups: Vec<_> = caches.chunk_by(|a, b| a.name == b.name).collect();
 
     match mode {
         OutputMode::Caches => {
@@ -1269,27 +1258,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     "COHERENCY-SIZE".into(),
                 ]
             };
-            let mut uniq: Vec<(&CacheEntry, usize, u64)> = Vec::new();
-            for cname in &unique_cache_names {
-                let mut total = 0u64;
-                let mut cnt = 0usize;
-                let mut first = None;
-                for c in &caches {
-                    if &c.name == cname {
-                        if first.is_none() {
-                            first = Some(c);
-                        }
-                        total += c.size;
-                        cnt += 1;
-                    }
-                }
-                if let Some(f) = first {
-                    uniq.push((f, cnt, total));
-                }
-            }
-            let table: Vec<Vec<String>> = uniq
-                .iter()
-                .map(|&(c, _cnt, total)| {
+            let table: Vec<Vec<String>> = cache_groups.iter()
+                .map(|group| {
+                    let c = &group[0];
+                    let total: u64 = group.iter().map(|c| c.size).sum();
                     cols.iter()
                         .map(|col| match col.as_str() {
                             "NAME" => c.name.clone(),
@@ -1367,11 +1339,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         continue;
                     }
                     let sep = if compatible { "," } else { ":" };
-                    let h = if unique_cache_names.is_empty() {
-                        String::new()
-                    } else {
-                        unique_cache_names.join(sep)
-                    };
+                    let mut h = String::new();
+                    for (i, group) in cache_groups.iter().enumerate() {
+                        if i != 0 {
+                            h.push_str(sep);
+                        }
+                        h.push_str(&group[0].name);
+                    }
                     if compatible && i != 0 {
                         hdr_parts.push(String::new());
                     }
@@ -1410,12 +1384,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             row_parts.push(String::new());
                         }
                         let mut cids: Vec<String> = Vec::new();
-                        for cname in &unique_cache_names {
-                            let hit = caches.iter().find(|ca| {
-                                &ca.name == cname
-                                    && !ca.sharedmap.is_empty()
-                                    && bitset_get(&ca.sharedmap, cpu.logical_id)
-                            });
+                        for group in &cache_groups {
+                            let hit = group.iter().find(|ca| bitset_get(&ca.sharedmap, cpu.logical_id));
                             cids.push(hit.map(|ca| format!("{}", ca.id)).unwrap_or_default());
                         }
                         let sep = if compatible { "," } else { ":" };
@@ -1747,15 +1717,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
 
-            for cname in &unique_cache_names {
-                let mut total = 0u64;
-                let mut cnt = 0usize;
-                for c in &caches {
-                    if &c.name == cname {
-                        total += c.size;
-                        cnt += 1;
-                    }
-                }
+            for group in &cache_groups {
+                let cname = &group[0].name;
+                let cnt = group.len();
+                let total: u64 = group.iter().map(|c| c.size).sum();
                 if total == 0 {
                     continue;
                 }
