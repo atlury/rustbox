@@ -491,8 +491,24 @@ impl Sys for UnixStdSys {
     fn process_exists(&self, pid: i32) -> bool {
         pid > 0
     }
+    #[cfg(target_os = "linux")]
+    fn get_umask_checked(&mut self) -> Result<u32, i32> {
+        let status = std::fs::read("/proc/thread-self/status")
+            .map_err(|e| e.raw_os_error().unwrap_or(5))?;
+        let field = status.split(|&b| b == b'\n')
+            .find_map(|line| line.strip_prefix(b"Umask:")).ok_or(5)?;
+        match field.trim_ascii() {
+            [b'0', a @ b'0'..=b'7', b @ b'0'..=b'7', c @ b'0'..=b'7'] =>
+                Ok(u32::from(*a - b'0') * 64 + u32::from(*b - b'0') * 8 + u32::from(*c - b'0')),
+            _ => Err(5),
+        }
+    }
+
     fn get_umask(&mut self) -> u32 {
-        0o022
+        #[cfg(target_os = "linux")]
+        { self.get_umask_checked().unwrap_or(0o777) }
+        #[cfg(not(target_os = "linux"))]
+        { 0o022 }
     }
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         std::io::stdin()

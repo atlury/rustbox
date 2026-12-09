@@ -2108,7 +2108,7 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
             let is_root = sys.geteuid() == 0;
             let preserve_perms = opts.preserve_perms.unwrap_or(is_root);
             let preserve_owner = opts.same_owner.unwrap_or(is_root);
-            let umask = sys.get_umask();
+            let mut umask = None;
             let passwd_db = if preserve_owner && !opts.numeric_owner {
                 sys.read_file(b"/etc/passwd").unwrap_or_default()
             } else {
@@ -2182,7 +2182,13 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
                 let eff_mode = if preserve_perms {
                     ent.mode & 0o7777
                 } else {
-                    (ent.mode & 0o0777) & !umask
+                    match *umask.get_or_insert_with(|| sys.get_umask_checked()) {
+                        Ok(mask) => (ent.mode & 0o0777) & !mask,
+                        Err(errno) => {
+                            emit_stderr(sys, &format_error(program_name, Some(errno), b"cannot read file creation mask"));
+                            return 2;
+                        }
+                    }
                 };
 
                 match ent.typeflag {
