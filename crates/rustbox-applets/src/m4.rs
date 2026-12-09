@@ -7,6 +7,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{ArgMatchError, argmatch};
+use rustbox_core::diag::{append_strerror, format_error, short_program_name};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
@@ -465,7 +466,7 @@ impl M4State {
     fn warn_at(&mut self, sys: &mut dyn Sys, file: &[u8], line_no: usize, msg: &[u8]) {
         let _ = self.suppress_warnings;
         let mut line = Vec::new();
-        push_bytes!(line, &self.program_name, b":", file, format!(":{line_no}: ").as_bytes(), msg);
+        push_bytes!(line, short_program_name(&self.program_name), b":", file, format!(":{line_no}: ").as_bytes(), msg);
         line.push(b'\n');
         emit_stderr(sys, &line);
         if self.fatal_warnings && self.warning_exit.is_none() {
@@ -1798,14 +1799,8 @@ fn open_with_search(
 fn operand_error(verb: &[u8], operand: &[u8], err: i32) -> Vec<u8> {
     let mut msg = verb.to_vec();
     push_bytes!(msg, b" `", operand, b"': ");
-    rustbox_core::diag::append_strerror(&mut msg, err);
+    append_strerror(&mut msg, err);
     msg
-}
-
-fn report_error(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) {
-    let mut line = prog.to_vec();
-    push_bytes!(line, b": ", msg, b"\n");
-    emit_stderr(sys, &line);
 }
 
 fn pow2_f64(exp: i32) -> f64 {
@@ -3805,9 +3800,8 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> R
         Ok((_, bytes)) => bytes,
         Err(e) => {
             let mut msg = b"cannot open ".to_vec();
-            push_bytes!(msg, path, b": ");
-            rustbox_core::diag::append_strerror(&mut msg, e);
-            report_error(sys, &state.program_name, &msg);
+            msg.extend_from_slice(path);
+            emit_stderr(sys, &format_error(&state.program_name, Some(e), &msg));
             return Err(1);
         }
     };
@@ -4289,7 +4283,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             process_stream(&mut state, sys, &mut out);
                         }
                         Err(e) => {
-                            report_error(sys, prog, &operand_error(b"cannot open", &f, e));
+                            emit_stderr(sys, &format_error(prog, None, &operand_error(b"cannot open", &f, e)));
                             state.warning_exit = Some(1);
                         }
                     }
@@ -4356,10 +4350,10 @@ mod tests {
     #[test]
     fn missing_input_preserves_bytes_and_continues_after_fatal_warnings() {
         let mut sys = MockSys::default();
-        sys.stdin = b"followed\n".to_vec();
+        sys.stdin = b"__program__ followed\n".to_vec();
         assert_eq!(run(b"/bin/m4", &[b"-EE", b"missing_\xff", b"-"], &mut sys), 1);
-        assert_eq!(sys.stdout, b"followed\n");
-        assert_eq!(sys.stderr, b"/bin/m4: cannot open `missing_\xff': No such file or directory\n");
+        assert_eq!(sys.stdout, b"/bin/m4 followed\n");
+        assert_eq!(sys.stderr, b"m4: cannot open `missing_\xff': No such file or directory\n");
 
         let (rc, _, err, _) = run_mock(&[], b"include(no\xff)undivert(no\xfe)", &[]);
         assert_eq!(rc, 1);
