@@ -2282,6 +2282,15 @@ fn readin_and_parse(
     let mut last_rule_had_nl = false;
 
     while byte_pos < input.len() {
+        // Rules inside a start-condition block may be indented.
+        if !sc_scope_stack.is_empty() {
+            while matches!(input.get(byte_pos), Some(b' ' | b'\t')) {
+                byte_pos += 1;
+            }
+            if byte_pos == input.len() {
+                break;
+            }
+        }
         if input[byte_pos] == b'\n' {
             byte_pos += 1;
             cur_line += 1;
