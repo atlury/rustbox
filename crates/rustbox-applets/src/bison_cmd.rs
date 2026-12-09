@@ -7193,16 +7193,14 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             out
         };
 
-        // Map (lr0_state, kernel_lookaheads) -> final state id, indexed directly by lr0_state
+        // Each LR(1) state owns one kernel. Group its state number by LR(0) core.
         let n_lr0 = states.len();
         let mut lr1_kernels: Vec<Vec<(usize, Vec<u64>)>> = vec![Vec::new(); n_lr0];
-        let mut lr1_by_lr0: Vec<Vec<(Vec<(usize, Vec<u64>)>, usize)>> = vec![Vec::new(); n_lr0];
-        let mut lr0_claimed = vec![false; n_lr0];
+        let mut lr1_by_lr0: Vec<Vec<usize>> = vec![Vec::new(); n_lr0];
         let mut eof_la = vec![0u64; nw_tok];
         bs_set(&mut eof_la, 0);
         lr1_kernels[0] = states[0].items.iter().map(|&it| (it, eof_la.clone())).collect();
-        lr1_by_lr0[0].push((lr1_kernels[0].clone(), 0));
-        lr0_claimed[0] = true;
+        lr1_by_lr0[0].push(0);
 
         // Clear transitions on LR(0) templates before BFS reconstruction; store split target mapping
         let orig_lr0_trans: Vec<Vec<Transition>> =
@@ -7255,21 +7253,19 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                     let bare: Vec<usize> = next_kern.iter().map(|&(it, _)| it).collect();
                     *state_map.get(&bare).unwrap_or(&0)
                 };
-                let target = if let Some(&(_, sid)) = lr1_by_lr0[next_lr0]
-                    .iter()
-                    .find(|(k, _)| *k == next_kern)
+                let siblings = &mut lr1_by_lr0[next_lr0];
+                let target = if let Some(&sid) = siblings.iter().find(|&&sid| lr1_kernels[sid] == next_kern)
                 {
                     sid
-                } else if !lr0_claimed[next_lr0] {
-                    lr0_claimed[next_lr0] = true;
-                    lr1_kernels[next_lr0] = next_kern.clone();
-                    lr1_by_lr0[next_lr0].push((next_kern, next_lr0));
+                } else if siblings.is_empty() {
+                    lr1_kernels[next_lr0] = next_kern;
+                    siblings.push(next_lr0);
                     next_lr0
                 } else {
                     let sid = states.len();
                     let items_only: Vec<usize> = next_kern.iter().map(|&(it, _)| it).collect();
-                    lr1_kernels.push(next_kern.clone());
-                    lr1_by_lr0[next_lr0].push((next_kern, sid));
+                    lr1_kernels.push(next_kern);
+                    siblings.push(sid);
                     states.push(LrState {
                         number: sid,
                         accessing_symbol: sym,
