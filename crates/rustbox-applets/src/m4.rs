@@ -514,22 +514,14 @@ impl M4State {
         }
         let msgs = core::mem::take(&mut self.pending_debug);
         for m in msgs {
-            self.emit_debug(sys, &m);
-        }
-    }
-
-    fn emit_debug(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
-        match &self.debug_file {
-            None => emit_stderr(sys, bytes),
-            Some(None) => {}
-            Some(Some(_)) => self.debug_buf.extend_from_slice(bytes),
+            emit_debug(sys, &self.debug_file, &mut self.debug_buf, &m);
         }
     }
 
     fn debug_msg(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
         let mut line = b"m4debug: ".to_vec();
         push_bytes!(line, bytes, b'\n');
-        self.emit_debug(sys, &line);
+        emit_debug(sys, &self.debug_file, &mut self.debug_buf, &line);
     }
 
     fn emit_raw_bytes(&mut self, out: &mut Vec<u8>, bytes: &[u8]) {
@@ -2527,6 +2519,57 @@ fn mkstemp_m4(
     Vec::new()
 }
 
+fn emit_debug(sys: &mut dyn Sys, file: &Option<Option<Vec<u8>>>, buffer: &mut Vec<u8>, bytes: &[u8]) {
+    match file {
+        None => emit_stderr(sys, bytes),
+        Some(None) => {}
+        Some(Some(_)) => buffer.extend_from_slice(bytes),
+    }
+}
+
+fn dump_definitions(state: &mut M4State, sys: &mut dyn Sys, args: &[M4Arg]) {
+    let mut indices = Vec::new();
+    for (i, arg) in args.iter().enumerate() {
+        if state.macros.get(&arg.text).is_some_and(|stack| !stack.is_empty()) {
+            indices.push(i);
+        } else {
+            let msg = format!("undefined macro `{}'", String::from_utf8_lossy(&arg.text));
+            state.warn(sys, msg.as_bytes());
+        }
+    }
+    rustbox_core::sort_indices_by_key(&mut indices, |i| &args[i].text);
+
+    let mut line = Vec::new();
+    let mut dump = |name: &[u8], stack: &[MacroDef]| {
+        let Some(def) = stack.last() else { return };
+        line.clear();
+        push_bytes!(line, name, b":\t");
+        match def {
+            MacroDef::User(u) if state.debug_flags & DBG_Q != 0 => {
+                push_bytes!(line, &state.lquote, u, &state.rquote);
+            }
+            MacroDef::User(u) => line.extend_from_slice(u),
+            MacroDef::Builtin(id) => {
+                push_bytes!(line, b'<', builtin_name_by_id(*id).unwrap_or(b"builtin"), b'>');
+            }
+        }
+        line.push(b'\n');
+        emit_debug(sys, &state.debug_file, &mut state.debug_buf, &line);
+    };
+    if args.is_empty() {
+        for (name, stack) in &state.macros {
+            dump(name, stack);
+        }
+    } else {
+        for i in indices {
+            let name = &args[i].text;
+            if let Some(stack) = state.macros.get(name) {
+                dump(name, stack);
+            }
+        }
+    }
+}
+
 fn eval_builtin(
     state: &mut M4State,
     sys: &mut dyn Sys,
@@ -3121,45 +3164,7 @@ fn eval_builtin(
             (Vec::new(), None)
         }
         B_DUMPDEF => {
-            let mut list: Vec<(Vec<u8>, MacroDef)> = Vec::new();
-            if args.is_empty() {
-                for (name, stack) in &state.macros {
-                    if let Some(top) = stack.last() {
-                        list.push((name.clone(), top.clone()));
-                    }
-                }
-            } else {
-                for a in args {
-                    if let Some(top) = state.macros.get(&a.text).and_then(|s| s.last()) {
-                        list.push((a.text.clone(), top.clone()));
-                    } else {
-                        let msg = format!(
-                            "undefined macro `{}'",
-                            String::from_utf8_lossy(&a.text)
-                        );
-                        state.warn(sys, msg.as_bytes());
-                    }
-                }
-            }
-            list.sort_by(|x, y| x.0.cmp(&y.0));
-            for (name, def) in list {
-                let mut line = Vec::new();
-                push_bytes!(line, &name, b":\t");
-                match def {
-                    MacroDef::User(u) => {
-                        if (state.debug_flags & DBG_Q) != 0 {
-                            push_bytes!(line, &state.lquote, &u, &state.rquote);
-                        } else {
-                            line.extend_from_slice(&u);
-                        }
-                    }
-                    MacroDef::Builtin(bid) => {
-                        push_bytes!(line, b'<', builtin_name_by_id(bid).unwrap_or(b"builtin"), b'>');
-                    }
-                }
-                line.push(b'\n');
-                state.emit_debug(sys, &line);
-            }
+            dump_definitions(state, sys, args);
             (Vec::new(), None)
         }
         B_BUILTIN => {
@@ -3552,7 +3557,7 @@ fn emit_trace(
         }
     }
     tr.push(b'\n');
-    state.emit_debug(sys, &tr);
+    emit_debug(sys, &state.debug_file, &mut state.debug_buf, &tr);
 }
 
 fn expand_macro_invocation(

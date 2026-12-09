@@ -1,4 +1,5 @@
 import Std.Tactic.BVDecide
+import Init.Data.List.Sort.Lemmas
 
 namespace RustboxCore.LexerParserGen
 
@@ -123,5 +124,14 @@ theorem flexFoldedRange_swap (lo hi b : BitVec 8)
 
 example : flexFoldedRange 97 122 65 = true := by decide
 example : flexFoldedRange 97 122 49 = false := by decide
+
+/-- A complete m4 dump skips empty stacks in an already name-ordered macro table. -/
+theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
+    (table : List (Name × List Def))
+    (ordered : table.Pairwise (fun a b => le a.1 b.1 = true)) :
+    let live := table.filter (fun entry => !entry.2.isEmpty)
+    live.mergeSort (fun a b => le a.1 b.1) = live := by
+  apply List.mergeSort_of_pairwise
+  exact List.Pairwise.filter _ ordered
 
 end RustboxCore.LexerParserGen
