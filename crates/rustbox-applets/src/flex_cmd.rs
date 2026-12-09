@@ -1038,14 +1038,18 @@ enum Ast {
 struct DiagCtx<'a> {
     filename: &'a [u8],
     had_error: bool,
-    last_line: usize,
+    fatal_line: Option<usize>,
     sys: &'a mut dyn Sys,
 }
 
 impl<'a> DiagCtx<'a> {
     fn line_err(&mut self, line: usize, msg: &[u8]) {
+        self.fatal_line = Some(line);
+        self.reject_line(line, msg);
+    }
+
+    fn reject_line(&mut self, line: usize, msg: &[u8]) {
         self.had_error = true;
-        self.last_line = line;
         let mut out = Vec::new();
         push_bytes!(out, self.filename, format!(":{}: ", line).as_bytes(), msg);
         out.push(b'\n');
@@ -1453,6 +1457,7 @@ struct AstParser<'a, 'b> {
     pos: usize,
     csize: usize,
     caseins: bool,
+    nowarn: bool,
     posix_compat: bool,
     dot_all: bool,
     ignore_ws: bool,
@@ -1758,15 +1763,6 @@ impl<'a, 'b> AstParser<'a, 'b> {
                         break;
                     }
                 }
-                if self.caseins {
-                    for b in b'a'..=b'z' {
-                        let u = b - b'a' + b'A';
-                        if set[b as usize] || set[u as usize] {
-                            set[b as usize] = true;
-                            set[u as usize] = true;
-                        }
-                    }
-                }
                 let mut members = Vec::new();
                 for (byte, &present) in set[..self.csize].iter().enumerate().skip(1) {
                     if present {
@@ -1799,6 +1795,18 @@ impl<'a, 'b> AstParser<'a, 'b> {
         }
     }
 
+    fn class_byte(&mut self) -> u8 {
+        let byte = self.src[self.pos];
+        self.pos += 1;
+        if byte == b'\\' { parse_escaped_byte(self.src, &mut self.pos) } else { byte }
+    }
+
+    fn class_warning(&mut self, message: &[u8]) {
+        let mut out = Vec::new();
+        push_bytes!(out, self.diag.filename, format!(":{}: warning, ", self.line).as_bytes(), message, b"\n");
+        emit_stderr(self.diag.sys, &out);
+    }
+
     fn parse_ccl_bitmap(&mut self) -> Result<[bool; CSIZE], ()> {
         if self.pos >= self.src.len() || self.src[self.pos] != b'[' {
             self.diag.line_err(self.line, b"bad character class");
@@ -1812,7 +1820,6 @@ impl<'a, 'b> AstParser<'a, 'b> {
         }
         let mut bits = [false; CSIZE];
         let mut first = true;
-        let mut last_char: Option<u8> = None;
         while self.pos < self.src.len() {
             if self.src[self.pos] == b']' && !first {
                 self.pos += 1;
@@ -1827,45 +1834,56 @@ impl<'a, 'b> AstParser<'a, 'b> {
             if self.src[self.pos..].starts_with(b"[:") {
                 if let Some(end_off) = self.src[self.pos + 2..].windows(2).position(|w| w == b":]") {
                     let cname = &self.src[self.pos + 2..self.pos + 2 + end_off];
-                    if add_posix_bits(&mut bits, cname, self.csize) {
+                    if self.caseins && matches!(cname, b"^upper" | b"^lower") {
+                        if !self.nowarn {
+                            self.class_warning(if cname == b"^upper" {
+                                b"[:^upper:] ambiguous in case insensitive scanner"
+                            } else {
+                                b"[:^lower:] is ambiguous in case insensitive scanner"
+                            });
+                        }
                         self.pos += 2 + end_off + 2;
-                        last_char = None;
+                        continue;
+                    }
+                    let class = if self.caseins && matches!(cname, b"upper" | b"lower") {
+                        &b"alpha"[..]
+                    } else { cname };
+                    if add_posix_bits(&mut bits, class, self.csize) {
+                        self.pos += 2 + end_off + 2;
                         continue;
                     }
                 }
             }
-            let range_separator = self.src[self.pos] == b'-';
-            let ch = if self.src[self.pos] == b'\\' {
-                self.pos += 1;
-                parse_escaped_byte(self.src, &mut self.pos)
-            } else {
-                let c = self.src[self.pos];
-                self.pos += 1;
-                c
-            };
-            if range_separator
-                && last_char.is_some()
-                && self.pos < self.src.len()
-                && self.src[self.pos] != b']'
+            let lo = self.class_byte();
+            let hi = if self.src.get(self.pos) == Some(&b'-')
+                && self.src.get(self.pos + 1).is_some_and(|&b| b != b']')
             {
-                let hi = if self.src[self.pos] == b'\\' {
-                    self.pos += 1;
-                    parse_escaped_byte(self.src, &mut self.pos)
-                } else {
-                    let c = self.src[self.pos];
-                    self.pos += 1;
-                    c
-                };
-                let lo = last_char.unwrap();
-                if lo <= hi {
-                    for v in lo..=hi {
-                        bits[v as usize] = true;
-                    }
-                }
-                last_char = None;
+                self.pos += 1;
+                self.class_byte()
             } else {
-                bits[ch as usize] = true;
-                last_char = Some(ch);
+                lo
+            };
+            if self.caseins && !self.nowarn && lo != hi {
+                let ambiguous = lo.is_ascii_lowercase() != hi.is_ascii_lowercase()
+                    || lo.is_ascii_uppercase() != hi.is_ascii_uppercase()
+                    || (!lo.is_ascii_alphabetic() && !hi.is_ascii_alphabetic()
+                        && (lo..=hi).any(|b| b.is_ascii_alphabetic() && !(lo..=hi).contains(&(b ^ 32))));
+                if ambiguous {
+                    let mut msg = b"the character range [".to_vec();
+                    msg.extend_from_slice(&[lo, b'-', hi]);
+                    msg.extend_from_slice(b"] is ambiguous in a case-insensitive scanner");
+                    self.class_warning(&msg);
+                }
+            }
+            if lo > hi {
+                self.diag.reject_line(self.line, b"negative range in character class");
+                continue;
+            }
+            bits[usize::from(lo)..=usize::from(hi)].fill(true);
+            if self.caseins && lo.is_ascii_alphabetic() && hi.is_ascii_alphabetic() {
+                for byte in (lo ^ 32)..=(hi ^ 32) {
+                    bits[usize::from(byte)] = true;
+                }
             }
         }
         self.diag.line_err(self.line, b"bad character class");
@@ -2682,6 +2700,7 @@ fn readin_and_parse(
             pos: 0,
             csize: opts.csize,
             caseins: opts.caseins,
+            nowarn: opts.nowarn,
             posix_compat: opts.posix_compat || opts.lex_compat,
             dot_all: false,
             ignore_ws: false,
@@ -5758,16 +5777,16 @@ fn run_flex_impl(
         let mut diag = DiagCtx {
             filename: &infilename,
             had_error: false,
-            last_line: 1,
+            fatal_line: None,
             sys,
         };
         let (p, f) = readin_and_parse(&input_bytes, &infilename, &mut opts, &mut diag);
-        let err = diag.had_error;
-        let last_line = diag.last_line;
-        if err {
-            let mut out = Vec::new();
-            push_bytes!(out, &infilename, format!(":{}: fatal parse error\n", last_line).as_bytes());
-            emit_stderr(sys, &out);
+        if diag.had_error {
+            if let Some(line) = diag.fatal_line {
+                let mut out = Vec::new();
+                push_bytes!(out, &infilename, format!(":{line}: fatal parse error\n").as_bytes());
+                emit_stderr(sys, &out);
+            }
             return 1;
         }
         (p, f)
