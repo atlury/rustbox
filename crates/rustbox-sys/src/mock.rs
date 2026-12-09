@@ -692,6 +692,9 @@ impl Sys for MockSys {
         Ok(self.groups.clone())
     }
     fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
+        if let Some(e) = self.get_random_err {
+            return Err(e);
+        }
         for slot in buf.iter_mut() {
             *slot = self.next_rng;
             self.next_rng = self.next_rng.wrapping_add(17);

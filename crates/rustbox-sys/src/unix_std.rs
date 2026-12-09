@@ -9,7 +9,7 @@ use std::os::unix::fs::FileExt;
 use std::os::unix::io::{AsRawFd, FromRawFd};
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use crate::{
     FileKind, FileStat, NET_AF_INET, NET_AF_INET6, NET_SOCK_DGRAM, NET_SOCK_STREAM, SockAddrIn4,
@@ -572,16 +572,6 @@ impl Sys for UnixStdSys {
         }
         Ok(groups)
     }
-    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        for (i, slot) in buf.iter_mut().enumerate() {
-            *slot = ((nanos >> ((i % 16) * 8)) as u8).wrapping_add(i as u8);
-        }
-        Ok(())
-    }
     fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         use std::os::unix::fs::DirBuilderExt;
         std::fs::DirBuilder::new().mode(mode & 0o7777).create(OsStr::from_bytes(path))
@@ -960,8 +950,13 @@ impl Sys for UnixStdSys {
         }
     }
     fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
-        let mut f = std::fs::File::open("/dev/urandom").map_err(|e| e.raw_os_error().unwrap_or(5))?;
-        f.read_exact(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
+        #[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+        { crate::linux_abi::get_random_bytes(buf) }
+        #[cfg(not(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"))))]
+        {
+            let mut f = std::fs::File::open("/dev/urandom").map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            f.read_exact(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
+        }
     }
     fn net_socket(&mut self, domain: i32, sock_type: i32, _protocol: i32) -> Result<i32, i32> {
         use std::sync::atomic::Ordering;

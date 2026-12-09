@@ -926,34 +926,9 @@ pub fn apply_device_lock(sys: &mut dyn Sys, fd: i32, mode: DeviceLockMode) -> Re
     }
 }
 
-/// Fills `buf` with cryptographically strong random bytes via `getrandom`,
-/// falling back to reading `/dev/urandom` only if `getrandom` fails, and
-/// returning `Err` instead of leaving predictable zero bytes if both fail (N13).
+/// Fill the complete buffer from the system entropy source or report its failure.
 pub fn fill_random_checked(sys: &mut dyn Sys, buf: &mut [u8]) -> Result<(), i32> {
-    if buf.is_empty() {
-        return Ok(());
-    }
-    if sys.getrandom(buf).is_ok() {
-        return Ok(());
-    }
-    let fd = sys.open_file_read(b"/dev/urandom")?;
-    let mut got = 0usize;
-    while got < buf.len() {
-        match sys.read_fd(fd, &mut buf[got..]) {
-            Ok(0) => {
-                let _ = sys.close_fd(fd);
-                return Err(5);
-            }
-            Ok(n) => got += n,
-            Err(4) => continue,
-            Err(e) => {
-                let _ = sys.close_fd(fd);
-                return Err(e);
-            }
-        }
-    }
-    let _ = sys.close_fd(fd);
-    Ok(())
+    if buf.is_empty() { Ok(()) } else { sys.getrandom(buf) }
 }
 
 /// Look up a user entry in `/etc/passwd` by numeric UID.

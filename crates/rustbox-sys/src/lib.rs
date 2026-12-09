@@ -225,7 +225,9 @@ pub trait Sys {
     fn getgid(&self) -> u32;
     fn getegid(&self) -> u32;
     fn getgroups(&self) -> Result<Vec<u32>, i32>;
-    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32>;
+    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
+        self.get_random_bytes(buf)
+    }
     fn create_file_excl(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         let fd = self.openat_flags(AT_FDCWD, path, 2, DD_O_CREAT | DD_O_EXCL, mode, true, false)?;
         let _ = self.close_fd(fd);

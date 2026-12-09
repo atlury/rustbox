@@ -14,6 +14,7 @@ mod native {
     pub(crate) const O_DIRECT: usize = 0o40000;
     pub(crate) const O_DIRECTORY: usize = 0o200000;
     pub(crate) const O_NOFOLLOW: usize = 0o400000;
+    pub(crate) const SYS_GETRANDOM: usize = 318;
     pub(crate) const SYS_CLOSE: usize = 3;
     pub(crate) const SYS_FADVISE64: usize = 221;
     pub(crate) const SYS_FCHMODAT: usize = 268;
@@ -43,6 +44,7 @@ mod native {
     pub(crate) const O_DIRECT: usize = 0o200000;
     pub(crate) const O_DIRECTORY: usize = 0o40000;
     pub(crate) const O_NOFOLLOW: usize = 0o100000;
+    pub(crate) const SYS_GETRANDOM: usize = 278;
     pub(crate) const SYS_CLOSE: usize = 57;
     pub(crate) const SYS_FADVISE64: usize = 223;
     pub(crate) const SYS_FCHMODAT: usize = 53;
@@ -102,6 +104,37 @@ pub(super) fn cvt(ret: isize) -> Result<usize, i32> {
     } else {
         Ok(ret as usize)
     }
+}
+
+fn fill_entropy(mut buf: &mut [u8], mut read: impl FnMut(&mut [u8]) -> Result<usize, i32>) -> Result<(), i32> {
+    while !buf.is_empty() {
+        match read(buf) {
+            Ok(0) => return Err(5),
+            Ok(n) => buf = buf.get_mut(n..).ok_or(5)?,
+            Err(4) => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn get_random_bytes(buf: &mut [u8]) -> Result<(), i32> {
+    match fill_entropy(buf, |part| cvt(unsafe {
+        syscall3(native::SYS_GETRANDOM, part.as_mut_ptr() as usize, part.len(), 0)
+    })) {
+        Err(1 | 13 | 38) => {}
+        result => return result,
+    }
+
+    let fd = openat_flags(crate::AT_FDCWD, b"/dev/urandom", 0, DD_O_NONBLOCK | DD_O_NOCTTY, 0, true, true)?;
+    let result = fstat_fd(fd).and_then(|stat| {
+        // Verify the opened Linux urandom character device (major 1, minor 9).
+        if stat.mode & 0o170000 != 0o020000 || stat.rdev != 0x109 {
+            return Err(19);
+        }
+        fill_entropy(buf, |part| read_from_fd(fd, part))
+    });
+    result.and(cvt(unsafe { syscall1(SYS_CLOSE, fd as usize) }).map(|_| ()))
 }
 
 pub(super) fn uname() -> Result<UtsName, i32> {

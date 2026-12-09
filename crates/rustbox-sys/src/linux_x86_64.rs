@@ -113,7 +113,6 @@ const SYS_SYNCFS: usize = 306;
 const SYS_SCHED_SETATTR: usize = 314;
 const SYS_SCHED_GETATTR: usize = 315;
 const SYS_RENAMEAT2: usize = 316;
-const SYS_GETRANDOM: usize = 318;
 const SYS_STATX: usize = 332;
 const SYS_PIDFD_OPEN: usize = 434;
 const SYS_FACCESSAT2: usize = 439;
@@ -1131,18 +1130,6 @@ impl Sys for LinuxX86_64Sys {
         buf.truncate(actual);
         Ok(buf)
     }
-    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
-        let mut off = 0usize;
-        while off < buf.len() {
-            match sys_cvt!(SYS_GETRANDOM, buf[off..].as_mut_ptr(), buf.len() - off, 0) {
-                Ok(0) => return Err(5),
-                Ok(n) => off += n,
-                Err(e) if e == EINTR => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
-    }
     fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         self.mkdir_at(crate::AT_FDCWD, path, mode)
     }
@@ -1810,16 +1797,7 @@ impl Sys for LinuxX86_64Sys {
         }
     }
     fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
-        let mut off = 0usize;
-        while off < buf.len() {
-            match sys_cvt!(SYS_GETRANDOM, buf[off..].as_mut_ptr(), buf.len() - off, 0) {
-                Ok(n) if n > 0 => off += n,
-                Ok(_) => return Err(5),
-                Err(EINTR) => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        Ok(())
+        crate::linux_abi::get_random_bytes(buf)
     }
     fn reset_sigchld_default(&mut self) {
         set_signal_disposition(SIGCHLD, 0);
