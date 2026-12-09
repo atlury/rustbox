@@ -513,17 +513,11 @@ fn cell_truthy(cell: &ScolsCell) -> bool {
     }
 }
 
-fn node_to_cell<F>(
-    node: &Node,
-    lookup: &mut F,
-) -> Result<(ScolsCell, bool), String>
-where
-    F: FnMut(&str) -> ScolsCell,
-{
+fn node_to_cell(node: &Node, lookup: &mut dyn FnMut(&str) -> ScolsCell) -> Result<ScolsCell, String> {
     match node {
-        Node::Param(Param::Literal(c)) => Ok((c.clone(), false)),
-        Node::Param(Param::Holder(name)) => Ok((lookup(name), true)),
-        _ => Ok((ScolsCell::Bool(eval_node(node, lookup)?), false)),
+        Node::Param(Param::Literal(c)) => Ok(c.clone()),
+        Node::Param(Param::Holder(name)) => Ok(lookup(name)),
+        _ => Ok(ScolsCell::Bool(eval_node(node, lookup)?)),
     }
 }
 
@@ -669,10 +663,7 @@ fn cmp_cells(op: CmpOp, l: ScolsCell, r: ScolsCell) -> bool {
     }
 }
 
-fn eval_node<F>(node: &Node, lookup: &mut F) -> Result<bool, String>
-where
-    F: FnMut(&str) -> ScolsCell,
-{
+fn eval_node(node: &Node, lookup: &mut dyn FnMut(&str) -> ScolsCell) -> Result<bool, String> {
     match node {
         Node::Param(Param::Literal(c)) => Ok(cell_truthy(c)),
         Node::Param(Param::Holder(name)) => Ok(cell_truthy(&lookup(name))),
@@ -680,7 +671,7 @@ where
         Node::Or(l, r) => Ok(eval_node(l, lookup)? || eval_node(r, lookup)?),
         Node::Not(inner) => Ok(!eval_node(inner, lookup)?),
         Node::Regex { negate, lhs, re } => {
-            let (lcell, _) = node_to_cell(lhs, lookup)?;
+            let lcell = node_to_cell(lhs, lookup)?;
             let matched = match cast_cell(lcell, ScolsDataType::String) {
                 Ok(ScolsCell::Str(s)) => re.has_match(&s),
                 Ok(ScolsCell::Empty(_)) => re.has_match(b""),
@@ -689,8 +680,8 @@ where
             Ok(if *negate { !matched } else { matched })
         }
         Node::Cmp(op, lhs, rhs) => {
-            let (lcell, _) = node_to_cell(lhs, lookup)?;
-            let (rcell, _) = node_to_cell(rhs, lookup)?;
+            let lcell = node_to_cell(lhs, lookup)?;
+            let rcell = node_to_cell(rhs, lookup)?;
             let ty = guess_datatype(lhs, &lcell, rhs, &rcell);
             // If casting fails (e.g. non-numeric holder string compared with u64), match libsmartcols behavior or propagate?
             // Wait: in filter-param.c, fetch_holder_data returns rc if cast_param fails and filter_eval_expr propagates error,
