@@ -2,10 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
-};
+use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::signal::{SIGINT, SIGPIPE};
@@ -38,9 +35,8 @@ const SPECS: [OptSpec<'static>; 3] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Copy standard input to each FILE, and also to standard output.\n\n",
@@ -54,11 +50,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         set behavior on write error.  See MODE below\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nMODE determines behavior with write errors on the outputs:\n",
+            "\n",
+            "MODE determines behavior with write errors on the outputs:\n",
             "  warn           diagnose errors writing to any output\n",
             "  warn-nopipe    diagnose errors writing to any output not a pipe\n",
             "  exit           exit on error writing to any output\n",
@@ -70,9 +64,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "writing to non pipe outputs.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "tee");
-    out
+        "tee",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

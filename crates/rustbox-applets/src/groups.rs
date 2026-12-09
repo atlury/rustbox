@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
-};
+use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_core::passwd::{
     lookup_group_by_gid, lookup_passwd_by_name, user_groups_from_etc_group,
@@ -16,19 +13,17 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [USERNAME]...\n",
             "Print group memberships for each USERNAME or, if no USERNAME is specified, for\n",
             "the current process (which may differ if the groups database has changed).\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "groups");
-    out
+        b"",
+        "groups",
+    )
 }
 
 fn append_group(

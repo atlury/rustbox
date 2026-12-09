@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_core::quote::quote_with_style;
 use rustbox_core::utmp::{UTMP_USER_PROCESS, parse_utmp_records};
@@ -13,16 +10,17 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION]... [FILE]\n",
-        "Output who is currently logged in according to FILE.\n",
-        "If FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "users");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]... [FILE]\n",
+            "Output who is currently logged in according to FILE.\n",
+            "If FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n\n",
+        )
+        .as_bytes(),
+        b"",
+        "users",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

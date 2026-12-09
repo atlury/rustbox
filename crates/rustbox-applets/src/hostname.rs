@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
@@ -31,18 +28,17 @@ const SPECS: [OptSpec<'static>; 11] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" [NAME]\n  or:  ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " OPTION\n",
+            " [NAME]\n",
+            "  or:  @PROG@ OPTION\n",
             "Print or set the hostname of the current system.\n\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "hostname");
-    out
+        b"",
+        "hostname",
+    )
 }
 
 fn usage_text(program_name: &[u8]) -> Vec<u8> {

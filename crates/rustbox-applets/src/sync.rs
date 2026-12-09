@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_quoteaf, format_version,
-};
+use rustbox_core::diag::{format_error, format_quoteaf, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_sys::{SyncMode, SyncStep, Sys};
 
@@ -16,19 +13,20 @@ const SPECS: [OptSpec<'static>; 2] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION] [FILE]...\n",
-        "Synchronize cached writes to persistent storage\n\n",
-        "If one or more files are specified, sync only them,\n",
-        "or their containing file systems.\n\n",
-        "  -d, --data             sync only file data, no unneeded metadata\n",
-        "  -f, --file-system      sync the file systems that contain the files\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "sync");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION] [FILE]...\n",
+            "Synchronize cached writes to persistent storage\n\n",
+            "If one or more files are specified, sync only them,\n",
+            "or their containing file systems.\n\n",
+            "  -d, --data             sync only file data, no unneeded metadata\n",
+            "  -f, --file-system      sync the file systems that contain the files\n",
+        )
+        .as_bytes(),
+        b"",
+        "sync",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

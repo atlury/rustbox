@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -85,9 +82,8 @@ const EXTRA_SPECS: [OptSpec<'static>; 37] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Paginate or columnate FILE(s) for printing.\n\n",
@@ -163,10 +159,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         no interference with -S or -s\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "pr");
-    out
+        b"",
+        "pr",
+    )
 }
 
 const ANYWHERE: i32 = 0;

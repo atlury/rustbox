@@ -1315,3 +1315,149 @@ pub fn write_atomic_output_file(
     }
     Ok(())
 }
+
+fn push_subst_prog(out: &mut Vec<u8>, tpl: &[u8], prog: &[u8]) {
+    const TAG: &[u8] = b"@PROG@";
+    let mut i = 0usize;
+    while i < tpl.len() {
+        if i + TAG.len() <= tpl.len() && &tpl[i..i + TAG.len()] == TAG {
+            out.extend_from_slice(prog);
+            i += TAG.len();
+        } else {
+            out.push(tpl[i]);
+            i += 1;
+        }
+    }
+}
+
+/// Build canonical GNU Coreutils `--help` text (`Usage: <prog><body[@PROG@]> + --help/--version + <tail[@PROG@]> + ancillary_info`).
+pub fn gnu_help(program_name: &[u8], body: &[u8], tail: &[u8], applet: &str) -> Vec<u8> {
+    use rustbox_core::diag::{
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
+    };
+    let mut out = Vec::with_capacity(body.len() + tail.len() + 256);
+    out.extend_from_slice(b"Usage: ");
+    out.extend_from_slice(program_name);
+    push_subst_prog(&mut out, body, program_name);
+    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
+    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_subst_prog(&mut out, tail, program_name);
+    append_ancillary_info(&mut out, applet);
+    out
+}
+
+/// Coalesce a primary option (`-t VAL` / `-w VAL`) or legacy digit option (`-0`..`-9` + optional rest).
+pub fn coalesce_digit_opt_arg<'a>(
+    val: i32,
+    primary_opt: u8,
+    arg: Option<&'a [u8]>,
+    scratch: &'a mut Vec<u8>,
+) -> &'a [u8] {
+    if val == i32::from(primary_opt) {
+        arg.unwrap_or_default()
+    } else {
+        scratch.clear();
+        scratch.push(val as u8);
+        if let Some(rest) = arg {
+            scratch.extend_from_slice(rest);
+        }
+        scratch.as_slice()
+    }
+}
+
+/// Stream files (or `"-"` when `operands.is_empty()`) through a multibyte-carry chunk processor.
+/// Calls `process(Some((buf, limit)), out, sys)` for ready chunks and `process(None, out, sys)` at each file's EOF.
+pub fn stream_mb_files<P>(
+    program_name: &[u8],
+    operands: &[&[u8]],
+    locale: LocaleKind,
+    quote_colon: bool,
+    sys: &mut dyn Sys,
+    mut process: P,
+) -> Result<bool, i32>
+where
+    P: FnMut(Option<(&[u8], usize)>, &mut Vec<u8>, &mut dyn Sys) -> Result<usize, i32>,
+{
+    use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_colon};
+    let default_stdin = [b"-".as_slice()];
+    let files = if operands.is_empty() {
+        &default_stdin[..]
+    } else {
+        operands
+    };
+    let quote_path = |p: &[u8]| {
+        if quote_colon {
+            quote_shell_escape_colon(p, locale)
+        } else {
+            quote_shell_escape(p, locale)
+        }
+    };
+    let mut out = Vec::with_capacity(8192);
+    let mut buf = [0u8; 16388];
+    let mut ok = true;
+    for &file in files {
+        let mut reader = match InputReader::open(file, sys) {
+            Ok(r) => r,
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), &quote_path(file)));
+                ok = false;
+                continue;
+            }
+        };
+        let mut carry = 0usize;
+        let mut eof = false;
+        while !eof || carry > 0 {
+            let tail_hold = if eof {
+                0
+            } else {
+                incomplete_mb_tail(&buf[..carry], locale)
+            };
+            if !eof && carry == tail_hold {
+                match reader.read_chunk(&mut buf[carry..], sys) {
+                    Ok(0) => eof = true,
+                    Ok(n) => carry += n,
+                    Err(errno) => {
+                        emit_stderr(
+                            sys,
+                            &format_error(program_name, Some(errno), &quote_path(file)),
+                        );
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+            let tail_hold = if eof {
+                0
+            } else {
+                incomplete_mb_tail(&buf[..carry], locale)
+            };
+            let limit = carry - tail_hold;
+            let pos = match process(Some((&buf[..carry], limit)), &mut out, sys) {
+                Ok(p) => p,
+                Err(code) => {
+                    reader.close(sys);
+                    return Err(code);
+                }
+            };
+            let rem = carry - pos;
+            if rem > 0 {
+                buf.copy_within(pos..carry, 0);
+            }
+            carry = rem;
+            if !out.is_empty() {
+                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+                    reader.close(sys);
+                    return Err(code);
+                }
+                out.clear();
+            }
+        }
+        reader.close(sys);
+        process(None, &mut out, sys)?;
+        if !out.is_empty() {
+            write_stdout_checked(sys, program_name, &out, 1)?;
+            out.clear();
+        }
+    }
+    Ok(ok)
+}

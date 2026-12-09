@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
@@ -171,9 +168,8 @@ struct MountEntry {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Show information about the file system on which each FILE resides,\n",
@@ -216,11 +212,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         (ignored)\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nDisplay values are in units of the first available SIZE from --block-size,\n",
+            "\n",
+            "Display values are in units of the first available SIZE from --block-size,\n",
             "and the DF_BLOCK_SIZE, BLOCK_SIZE and BLOCKSIZE environment variables.\n",
             "Otherwise, units default to 1024 bytes (or 512 if POSIXLY_CORRECT is set).\n\n",
             "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
@@ -231,9 +225,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "'size', 'used', 'avail', 'pcent', 'file' and 'target' (see info page).\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "df");
-    out
+        "df",
+    )
 }
 
 fn sanitize_df_cell(raw: &[u8], tty_out: bool, locale: LocaleKind) -> Vec<u8> {

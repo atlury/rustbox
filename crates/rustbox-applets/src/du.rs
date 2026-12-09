@@ -5,10 +5,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
@@ -67,11 +64,11 @@ const SPECS: [OptSpec<'static>; 28] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [FILE]...\n  or:  ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... --files0-from=F\n",
+            " [OPTION]... [FILE]...\n",
+            "  or:  @PROG@ [OPTION]... --files0-from=F\n",
             "Summarize device usage of the set of FILEs, recursively for directories.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
             "  -0, --null\n",
@@ -140,11 +137,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         skip directories on different file systems\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nDisplay values are in units of the first available SIZE from --block-size,\n",
+            "\n",
+            "Display values are in units of the first available SIZE from --block-size,\n",
             "and the DU_BLOCK_SIZE, BLOCK_SIZE and BLOCKSIZE environment variables.\n",
             "Otherwise, units default to 1024 bytes (or 512 if POSIXLY_CORRECT is set).\n\n",
             "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
@@ -155,9 +150,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Also the TIME_STYLE environment variable sets the default style to use.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "du");
-    out
+        "du",
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_quoteaf, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_quoteaf, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_locale;
 use rustbox_core::size::{TruncateParseError, TruncateRelMode, parse_truncate_size};
@@ -28,9 +25,8 @@ const SPECS: [OptSpec<'static>; 4] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " OPTION... FILE...\n",
             "Shrink or extend the size of each FILE to the specified size\n\n",
@@ -45,9 +41,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -s, --size=SIZE        set or adjust the file size by SIZE bytes\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
             "\n",
             "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
@@ -58,9 +51,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "'/' round down to multiple of, '%' round up to multiple of.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "truncate");
-    out
+        "truncate",
+    )
 }
 
 fn usable_st_size(st: &FileStat) -> bool {

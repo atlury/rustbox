@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
@@ -36,9 +33,8 @@ const AUTHORS: [Author; 1] = [Author {
 }];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... DURATION COMMAND [ARG]...\n",
             "Start COMMAND, and kill it if still running after DURATION.\n\n",
@@ -61,11 +57,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         diagnose to standard error any signal sent upon timeout\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nDURATION is a floating point number with an optional suffix:\n",
+            "\n",
+            "DURATION is a floating point number with an optional suffix:\n",
             "'s' for seconds (the default), 'm' for minutes, 'h' for hours or 'd' for days.\n",
             "A duration of 0 disables the associated timeout.\n\n",
             "Upon timeout, send the TERM signal to COMMAND, if no other SIGNAL specified.\n",
@@ -80,9 +74,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -    the exit status of COMMAND otherwise\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "timeout");
-    out
+        "timeout",
+    )
 }
 
 fn parse_duration_arg(

@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_extra_operand, format_missing_operand, format_missing_operand_after,
-    format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
@@ -56,9 +52,8 @@ enum SetItem {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... STRING1 [STRING2]\n",
             "Translate, squeeze, and/or delete characters from standard input,\n",
@@ -76,11 +71,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         first truncate ARRAY1 to length of ARRAY2\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nARRAYs are specified as strings of characters.  Most represent themselves.\n",
+            "\n",
+            "ARRAYs are specified as strings of characters.  Most represent themselves.\n",
             "Interpreted sequences are:\n\n",
             "  \\NNN            character with octal value NNN (1 to 3 octal digits)\n",
             "  \\\\              backslash\n",
@@ -116,9 +109,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Arguments like '[...]' should be quoted, to avoid potential shell globbing.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "tr");
-    out
+        "tr",
+    )
 }
 
 fn in_class(b: u8, cls: CharClass, _locale: LocaleKind) -> bool {

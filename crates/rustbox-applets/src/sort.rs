@@ -4,10 +4,7 @@ use alloc::format;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::extfloat80::parse_f80;
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::decode_utf8_char;
@@ -178,11 +175,11 @@ struct KeyField {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [FILE]...\n  or:  ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... --files0-from=F\n",
+            " [OPTION]... [FILE]...\n",
+            "  or:  @PROG@ [OPTION]... --files0-from=F\n",
             "Write sorted concatenation of all FILE(s) to standard output.\n\n",
             "With no FILE, or when FILE is -, read standard input.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
@@ -215,8 +212,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "           general-numeric -g, human-numeric -h, month -M,\n",
             "           numeric -n, random -R, version -V\n",
             "  -V, --version-sort\n",
-            "         natural sort of (version) numbers within text\n",
-            "\nOther options:\n\n",
+            "         natural sort of (version) numbers within text\n\n",
+            "Other options:\n\n",
             "      --batch-size=NMERGE\n",
             "         merge at most NMERGE inputs at once; for more use temp files\n",
             "  -c, --check, --check=diagnose-first\n",
@@ -255,18 +252,16 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is a\n",
+            "\n",
+            "KEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is a\n",
             "field number and C a character position in the field; both are origin 1, and\n",
             "the stop position defaults to the line's end.  If neither -t nor -b is in\n",
             "effect, characters in a field are counted from the beginning of the preceding\n",
             "whitespace.  OPTS is one or more single-letter ordering options [bdfgiMhnRrV],\n",
             "which override global ordering options for that key.  If no key is given, use\n",
-            "the entire line as the key.  Use --debug to diagnose incorrect key usage.\n",
-            "\nSIZE may be followed by the following multiplicative suffixes:\n",
+            "the entire line as the key.  Use --debug to diagnose incorrect key usage.\n\n",
+            "SIZE may be followed by the following multiplicative suffixes:\n",
             "% 1% of memory, b 1, K 1024 (default), and so on for M, G, T, P, E, Z, Y, R, Q.\n\n",
             "*** WARNING ***\n",
             "The locale specified by the environment affects sort order.\n",
@@ -274,9 +269,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "native byte values.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "sort");
-    out
+        "sort",
+    )
 }
 
 #[inline]

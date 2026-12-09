@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_with_style;
@@ -27,19 +24,20 @@ const SPECS: [OptSpec<'static>; 6] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION]... [FILE]\n",
-        "Print the current time, the length of time the system has been up,\n",
-        "the number of users on the system, and the average number of jobs\n",
-        "in the run queue over the last 1, 5 and 15 minutes.  Processes in\n",
-        "an uninterruptible sleep state also contribute to the load average.\n",
-        "If FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "uptime");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]... [FILE]\n",
+            "Print the current time, the length of time the system has been up,\n",
+            "the number of users on the system, and the average number of jobs\n",
+            "in the run queue over the last 1, 5 and 15 minutes.  Processes in\n",
+            "an uninterruptible sleep state also contribute to the load average.\n",
+            "If FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n\n",
+        )
+        .as_bytes(),
+        b"",
+        "uptime",
+    )
 }
 
 fn decimal_comma(sys: &dyn Sys) -> bool {

@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_missing_operand, format_missing_operand_after, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_sys::Sys;
@@ -38,9 +35,8 @@ enum CheckOrder {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE1 FILE2\n",
             "Compare sorted files FILE1 and FILE2 line by line.\n\n",
@@ -64,22 +60,16 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
             "\n",
             "Comparisons honor the rules specified by 'LC_COLLATE'.\n\n",
-            "Examples:\n  ",
+            "Examples:\n",
+            "  @PROG@ -12 file1 file2  Print only lines present in both file1 and file2.\n",
+            "  @PROG@ -3 file1 file2  Print lines in file1 not in file2, and vice versa.\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out,
-        program_name, b" -12 file1 file2  Print only lines present in both file1 and file2.\n  ",
-        program_name, b" -3 file1 file2  Print lines in file1 not in file2, and vice versa.\n"
-    );
-    append_ancillary_info(&mut out, "comm");
-    out
+        "comm",
+    )
 }
 
 fn read_comm_line(

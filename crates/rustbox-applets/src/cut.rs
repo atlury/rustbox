@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -105,9 +102,8 @@ fn bytesearch_delim_ok(delim: &[u8], locale: LocaleKind) -> bool {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " OPTION... [FILE]...\n",
             "Print selected parts of lines from each FILE to standard output.\n\n",
@@ -140,11 +136,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nUse one, and only one of -b, -c, -f or -F.  Each LIST is made up of one\n",
+            "\n",
+            "Use one, and only one of -b, -c, -f or -F.  Each LIST is made up of one\n",
             "range, or many ranges separated by commas.  Selected input is written\n",
             "in the same order that it is read, and is written exactly once.\n",
             "Each range is one of:\n\n",
@@ -154,9 +148,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -M    from first to M'th (included) byte, character or field\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "cut");
-    out
+        "cut",
+    )
 }
 
 fn emit_cut_fatal(program_name: &[u8], msg: &[u8], sys: &mut dyn Sys) -> i32 {

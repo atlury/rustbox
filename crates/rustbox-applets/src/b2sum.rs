@@ -1,17 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-};
 use rustbox_sys::Sys;
 
 use crate::cksum::run_checksum_applet;
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Print or check BLAKE2b (512-bit) checksums.\n",
@@ -46,11 +42,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         warn about improperly formatted checksum lines\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nThe sums are computed as described in RFC 7693.\n",
+            "\n",
+            "The sums are computed as described in RFC 7693.\n",
             "When checking, the input should be a former output of this program.\n",
             "The default mode is to print a line with: checksum, a space,\n",
             "a character indicating input mode ('*' for binary, ' ' for text\n",
@@ -58,9 +52,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "There is no difference between binary mode and text mode on GNU systems.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "b2sum");
-    out
+        "b2sum",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

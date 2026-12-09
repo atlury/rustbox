@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -56,9 +53,8 @@ enum Section {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Write each FILE to standard output, with line numbers added.\n\n",
@@ -77,11 +73,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -w, --number-width=NUMBER       use NUMBER columns for line numbers\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nDefault options are: -bt -d'\\:' -fn -hn -i1 -l1 -n'rn' -s<TAB> -v1 -w6\n\n",
+            "\n",
+            "Default options are: -bt -d'\\:' -fn -hn -i1 -l1 -n'rn' -s<TAB> -v1 -w6\n\n",
             "CC are two delimiter characters used to construct logical page delimiters;\n",
             "a missing second character implies ':'.  As a GNU extension one can specify\n",
             "more than two characters, and also specifying the empty string (-d '')\n",
@@ -98,9 +92,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  rz     right justified, leading zeros\n\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "nl");
-    out
+        "nl",
+    )
 }
 
 fn parse_style(

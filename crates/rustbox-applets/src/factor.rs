@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, format_error, format_version_authors};
 use rustbox_core::factor::{factorize, format_factors_line, parse_factor_decimal};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_locale;
@@ -35,9 +32,8 @@ const SPECS: [OptSpec<'static>; 2] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION] [NUMBER]...\n",
             "Print the prime factors of each specified integer NUMBER.  If none\n",
@@ -46,10 +42,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         print repeated factors in form p^e unless e is 1\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "factor");
-    out
+        b"",
+        "factor",
+    )
 }
 
 fn process_token(

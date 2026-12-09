@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_missing_operand, format_missing_operand_after, format_version,
-};
+use rustbox_core::diag::{format_error, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_sys::Sys;
@@ -16,11 +13,11 @@ use crate::chown_common::{
 use crate::common::{current_locale, emit_stderr};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... GROUP FILE...\n  or:  ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... --reference=RFILE FILE...\n",
+            " [OPTION]... GROUP FILE...\n",
+            "  or:  @PROG@ [OPTION]... --reference=RFILE FILE...\n",
             "Change the group of each FILE to GROUP.\n",
             "With --reference, change the group of each FILE to that of RFILE.\n\n",
             "  -c, --changes\n",
@@ -60,14 +57,15 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         do not traverse any symbolic links\n\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out,
-        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, b"\nExamples:\n  ", program_name,
-        b" staff /u      Change the group of /u to \"staff\".\n  ", program_name,
-        b" -hR staff /u  Change the group of /u and subfiles to \"staff\".\n"
-    );
-    append_ancillary_info(&mut out, "chgrp");
-    out
+        concat!(
+            "\n",
+            "Examples:\n",
+            "  @PROG@ staff /u      Change the group of /u to \"staff\".\n",
+            "  @PROG@ -hR staff /u  Change the group of /u and subfiles to \"staff\".\n",
+        )
+        .as_bytes(),
+        "chgrp",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

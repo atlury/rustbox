@@ -3,10 +3,7 @@
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_missing_operand, format_missing_operand_after, format_version,
-};
+use rustbox_core::diag::{format_error, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
@@ -39,9 +36,8 @@ struct Control {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE PATTERN...\n",
             "Output pieces of FILE separated by PATTERN(s) to files 'xx00', 'xx01', ...,\n",
@@ -64,11 +60,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         suppress empty output files\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nEach PATTERN may be:\n",
+            "\n",
+            "Each PATTERN may be:\n",
             "  INTEGER            copy up to but not including specified line number\n",
             "  /REGEXP/[OFFSET]   copy up to but not including a matching line\n",
             "  %REGEXP%[OFFSET]   skip to, but not including a matching line\n",
@@ -77,9 +71,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "A line OFFSET is an integer optionally preceded by '+' or '-'\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "csplit");
-    out
+        "csplit",
+    )
 }
 
 #[derive(Clone)]

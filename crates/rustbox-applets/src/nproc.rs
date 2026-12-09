@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
@@ -21,24 +18,25 @@ const SPECS: [OptSpec<'static>; 2] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION]...\n",
-        "Print the number of processing units available to the current process,\n",
-        "which may be less than the number of online processors.\n",
-        "If the 'OMP_NUM_THREADS' or 'OMP_THREAD_LIMIT' environment variables are set,\n",
-        "then they will determine the minimum and maximum returned value respectively.\n\n",
-        "      --all\n",
-        "         print the number of installed processors,\n",
-        "         disregarding any OpenMP environment variables, or CPU quotas.\n",
-        "      --ignore=N\n",
-        "         if possible, exclude N processing units.\n",
-        "         The result is guaranteed to be at least 1.\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "nproc");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]...\n",
+            "Print the number of processing units available to the current process,\n",
+            "which may be less than the number of online processors.\n",
+            "If the 'OMP_NUM_THREADS' or 'OMP_THREAD_LIMIT' environment variables are set,\n",
+            "then they will determine the minimum and maximum returned value respectively.\n\n",
+            "      --all\n",
+            "         print the number of installed processors,\n",
+            "         disregarding any OpenMP environment variables, or CPU quotas.\n",
+            "      --ignore=N\n",
+            "         if possible, exclude N processing units.\n",
+            "         The result is guaranteed to be at least 1.\n",
+        )
+        .as_bytes(),
+        b"",
+        "nproc",
+    )
 }
 
 fn parse_u64_strict(bytes: &[u8]) -> Option<u64> {

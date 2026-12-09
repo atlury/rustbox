@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_extra_operand, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -79,9 +76,8 @@ const GROUP_CANDS: &[(&[u8], GroupingMethod)] = &[
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [INPUT [OUTPUT]]\n",
             "Filter adjacent matching lines from INPUT (or standard input),\n",
@@ -114,19 +110,16 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         compare no more than N characters in lines\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nA field is a run of blanks (usually spaces and/or TABs), then non-blank\n",
+            "\n",
+            "A field is a run of blanks (usually spaces and/or TABs), then non-blank\n",
             "characters.  Fields are skipped before chars.\n\n",
             "'uniq' does not detect repeated lines unless they are adjacent.\n",
             "You may want to sort the input first, or use 'sort -u' without 'uniq'.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "uniq");
-    out
+        "uniq",
+    )
 }
 
 fn parse_size_opt(

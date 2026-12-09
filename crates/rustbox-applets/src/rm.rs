@@ -4,10 +4,7 @@ use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_missing_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_missing_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
@@ -64,9 +61,8 @@ const SPECS: [OptSpec<'static>; 13] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Remove (unlink) the FILE(s).\n\n",
@@ -99,32 +95,23 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         explain what is being done\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nBy default, rm does not remove directories.  Use the --recursive (-r or -R)\n",
+            "\n",
+            "By default, rm does not remove directories.  Use the --recursive (-r or -R)\n",
             "option to remove each listed directory, too, along with all of its contents.\n\n",
             "Any attempt to remove a file whose last file name component is '.' or '..'\n",
             "is rejected with a diagnostic.\n\n",
             "To remove a file whose name starts with a '-', for example '-foo',\n",
             "use one of these commands:\n",
-            "  ",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, program_name, b" -- -foo\n\n  ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " ./-foo\n\n",
+            "  @PROG@ -- -foo\n\n",
+            "  @PROG@ ./-foo\n\n",
             "If you use rm to remove a file, it might be possible to recover\n",
             "some of its contents, given sufficient expertise and/or time.  For greater\n",
             "assurance that the contents are unrecoverable, consider using shred(1).\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "rm");
-    out
+        "rm",
+    )
 }
 
 fn nonexistent_file_errno(err: i32) -> bool {

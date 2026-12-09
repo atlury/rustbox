@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error, format_version};
+use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::expand_tabs::TabStops;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
-use rustbox_core::quote::quote_shell_escape_colon;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, incomplete_mb_tail, write_stdout_checked,
+    coalesce_digit_opt_arg, current_locale, emit_stderr, gnu_help, stream_mb_files,
+    write_stdout_checked,
 };
 use crate::expand::{emit_tab_error, eucjp_err_byte_width};
 
@@ -33,35 +33,26 @@ const SPECS: [OptSpec<'static>; 14] = [
     OptSpec::short_opt(b'9'),
 ];
 
-fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... [FILE]...\n",
-            "Convert blanks in each FILE to tabs, writing to standard output.\n\n",
-            "With no FILE, or when FILE is -, read standard input.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "  -a, --all\n",
-            "         convert all blanks, instead of just initial blanks\n",
-            "      --first-only\n",
-            "         convert only leading sequences of blanks (overrides -a)\n",
-            "  -t, --tabs=N\n",
-            "         have tabs N characters apart instead of 8 (enables -a)\n",
-            "  -t, --tabs=LIST\n",
-            "         use comma separated list of tab positions.\n",
-            "         The last specified position can be prefixed with '/'\n",
-            "         to specify a tab size to use after the last\n",
-            "         explicitly specified tab stop.  Also a prefix of '+'\n",
-            "         can be used to align remaining tab stops relative to\n",
-            "         the last specified tab stop instead of the first column\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "unexpand");
-    out
-}
+const HELP_BODY: &[u8] = concat!(
+    " [OPTION]... [FILE]...\n",
+    "Convert blanks in each FILE to tabs, writing to standard output.\n\n",
+    "With no FILE, or when FILE is -, read standard input.\n\n",
+    "Mandatory arguments to long options are mandatory for short options too.\n",
+    "  -a, --all\n",
+    "         convert all blanks, instead of just initial blanks\n",
+    "      --first-only\n",
+    "         convert only leading sequences of blanks (overrides -a)\n",
+    "  -t, --tabs=N\n",
+    "         have tabs N characters apart instead of 8 (enables -a)\n",
+    "  -t, --tabs=LIST\n",
+    "         use comma separated list of tab positions.\n",
+    "         The last specified position can be prefixed with '/'\n",
+    "         to specify a tab size to use after the last\n",
+    "         explicitly specified tab stop.  Also a prefix of '+'\n",
+    "         can be used to align remaining tab stops relative to\n",
+    "         the last specified tab stop instead of the first column\n",
+)
+.as_bytes();
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
@@ -72,11 +63,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut convert_entire_line = false;
     let mut convert_first_only = false;
     let mut tabs = TabStops::default();
+    let mut scratch = Vec::new();
 
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &gnu_help(program_name, HELP_BODY, b"", "unexpand"),
+                    1,
+                );
             }
             OptEvent::Version => {
                 return crate::common::emit_stdout_exit(sys, program_name, &format_version("unexpand", &["David MacKenzie"]), 1);
@@ -89,16 +86,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if x == b't' as i32 {
                         convert_entire_line = true;
                     }
-                    let mut tmp = Vec::new();
-                    let raw = if x == b't' as i32 {
-                        arg.unwrap_or_default()
-                    } else {
-                        tmp.push(x as u8);
-                        if let Some(rest) = arg {
-                            tmp.extend_from_slice(rest);
-                        }
-                        &tmp
-                    };
+                    let raw = coalesce_digit_opt_arg(x, b't', arg, &mut scratch);
                     if let Err(err) = tabs.parse_tab_stops(raw) {
                         if x != b't' as i32
                             && matches!(err, rustbox_core::expand_tabs::TabParseError::TooLarge(_))
@@ -123,15 +111,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let files: Vec<&[u8]> = if parsed.operands.is_empty() {
-        alloc::vec![b"-".as_slice()]
-    } else {
-        parsed.operands
-    };
-
-    let mut out = Vec::new();
-    let mut ok = true;
-
     let mut convert = true;
     let mut prev_blank = true;
     let mut one_blank_before_tab_stop = false;
@@ -139,50 +118,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut tab_index: usize = 0;
     let mut pending_blank: Vec<u8> = Vec::new();
 
-    for file in files {
-        let mut reader = match InputReader::open(file, sys) {
-            Ok(r) => r,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape_colon(file, locale)),
-                );
-                ok = false;
-                continue;
-            }
-        };
-
-        let mut buf = [0u8; 8196];
-        let mut carry = 0usize;
-        let mut eof = false;
-        while !eof || carry > 0 {
-            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
-            if !eof && carry == tail_hold {
-                match reader.read_chunk(&mut buf[carry..], sys) {
-                    Ok(0) => eof = true,
-                    Ok(n) => carry += n,
-                    Err(errno) => {
-                        emit_stderr(
-                            sys,
-                            &format_error(program_name, Some(errno), &quote_shell_escape_colon(file, locale)),
-                        );
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
-            let limit = carry - tail_hold;
+    let ok = match stream_mb_files(
+        program_name,
+        &parsed.operands,
+        locale,
+        true,
+        sys,
+        |chunk, out, sys| {
+            let Some((buf, limit)) = chunk else {
+                return Ok(0);
+            };
             let mut pos = 0usize;
             while pos < limit {
                 if out.len() >= 8192 {
-                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                        reader.close(sys);
-                        return code;
-                    }
+                    write_stdout_checked(sys, program_name, out, 1)?;
                     out.clear();
                 }
-                let g = scan_mcel(&buf[pos..carry], locale);
+                let g = scan_mcel(&buf[pos..], locale);
                 let ch_bytes = &buf[pos..pos + g.len];
                 pos += g.len;
                 let mut emit_current = true;
@@ -190,10 +142,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if convert {
                     let blank = g.is_sep;
                     if blank {
-                        let Some((next_tab_column, last_tab)) = tabs.next_tab_column(column, &mut tab_index) else {
-                            reader.close(sys);
-                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                            return 1;
+                        let Some((next_tab_column, last_tab)) =
+                            tabs.next_tab_column(column, &mut tab_index)
+                        else {
+                            emit_stderr(
+                                sys,
+                                &format_error(program_name, None, b"input line is too long"),
+                            );
+                            return Err(1);
                         };
                         if last_tab {
                             convert = false;
@@ -244,9 +200,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             u64::try_from(g.width).unwrap_or(1)
                         };
                         let Some(next_col) = column.checked_add(w) else {
-                            reader.close(sys);
-                            emit_stderr(sys, &format_error(program_name, None, b"input line is too long"));
-                            return 1;
+                            emit_stderr(
+                                sys,
+                                &format_error(program_name, None, b"input line is too long"),
+                            );
+                            return Err(1);
                         };
                         column = next_col;
                     }
@@ -276,31 +234,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     pending_blank.clear();
                 }
             }
-            let rem = carry - pos;
-            if rem > 0 {
-                buf.copy_within(pos..carry, 0);
-            }
-            carry = rem;
-            if !out.is_empty() {
-                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                    reader.close(sys);
-                    return code;
-                }
-                out.clear();
-            }
-        }
-        reader.close(sys);
-    }
+            Ok(pos)
+        },
+    ) {
+        Ok(ok) => ok,
+        Err(code) => return code,
+    };
 
     if !pending_blank.is_empty() {
         if pending_blank.len() > 1 && one_blank_before_tab_stop {
             pending_blank[0] = b'\t';
         }
-        out.extend_from_slice(&pending_blank);
-    }
-
-    if !out.is_empty() {
-        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
+        if let Err(code) = write_stdout_checked(sys, program_name, &pending_blank, 1) {
             return code;
         }
     }

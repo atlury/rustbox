@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::passwd::lookup_passwd_by_name;
 use rustbox_core::quote::quote_shell_escape;
@@ -31,9 +28,8 @@ const SPECS: [OptSpec<'static>; 10] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [USER]...\n\n",
             "  -l     produce long format output for the specified USERs\n",
@@ -49,13 +45,14 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         attempt to canonicalize hostnames via DNS\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
-        b"\nA lightweight 'finger' program;  print user information.\nThe utmp file will be /var/run/utmp.\n",
-    );
-    append_ancillary_info(&mut out, "pinky");
-    out
+        concat!(
+            "\n",
+            "A lightweight 'finger' program;  print user information.\n",
+            "The utmp file will be /var/run/utmp.\n",
+        )
+        .as_bytes(),
+        "pinky",
+    )
 }
 
 fn create_fullname(gecos: &[u8], user_name: &[u8]) -> Vec<u8> {

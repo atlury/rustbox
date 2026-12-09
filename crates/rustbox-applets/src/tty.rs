@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_extra_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_sys::Sys;
 
@@ -23,17 +20,18 @@ const SPECS: [OptSpec<'static>; 2] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION]...\n",
-        "Print the file name of the terminal connected to standard input.\n\n",
-        "  -s, --silent, --quiet\n",
-        "         print nothing, only return an exit status\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "tty");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]...\n",
+            "Print the file name of the terminal connected to standard input.\n\n",
+            "  -s, --silent, --quiet\n",
+            "         print nothing, only return an exit status\n",
+        )
+        .as_bytes(),
+        b"",
+        "tty",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

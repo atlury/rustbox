@@ -3,11 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_extra_operand, format_error, format_missing_operand, format_missing_operand_after,
-    format_version,
-};
+use rustbox_core::diag::{format_extra_operand, format_error, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -57,9 +53,8 @@ struct OwnedLine {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE1 FILE2\n",
             "For each pair of input lines with identical join fields, write a line to\n",
@@ -97,11 +92,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nUnless -t CHAR is given, leading blanks separate fields and are ignored,\n",
+            "\n",
+            "Unless -t CHAR is given, leading blanks separate fields and are ignored,\n",
             "else fields are separated by CHAR.  Any FIELD is a field number counted\n",
             "from 1.  FORMAT is one or more comma or blank separated specifications,\n",
             "each being 'FILENUM.FIELD' or '0'.  Default FORMAT outputs the join field,\n",
@@ -116,9 +109,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "warning message will be given.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "join");
-    out
+        "join",
+    )
 }
 
 fn parse_join_field(

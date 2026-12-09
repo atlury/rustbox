@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_missing_operand, format_version_authors,
-};
+use rustbox_core::diag::{Author, format_error, format_missing_operand, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_core::relpath::{compute_relpath, path_prefix};
@@ -37,9 +34,8 @@ const AUTHORS: [Author; 1] = [Author {
 }];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE...\n",
             "Print the resolved absolute file name.\n",
@@ -55,10 +51,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -z, --zero                   end each output line with NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "realpath");
-    out
+        b"",
+        "realpath",
+    )
 }
 
 fn realpath_canon(

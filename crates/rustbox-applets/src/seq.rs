@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_extra_operand, format_missing_operand, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_missing_operand, format_version};
 use rustbox_core::extfloat80::{ExtFloat80, FloatConv, FloatFormatSpec, format_extfloat, parse_f80};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
@@ -91,14 +88,12 @@ struct Operand {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" [OPTION]... LAST\n  or:  ", program_name,
-        b" [OPTION]... FIRST LAST\n  or:  ", program_name
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... FIRST INCREMENT LAST\n",
+            " [OPTION]... LAST\n",
+            "  or:  @PROG@ [OPTION]... FIRST LAST\n",
+            "  or:  @PROG@ [OPTION]... FIRST INCREMENT LAST\n",
             "Print numbers from FIRST to LAST, in steps of INCREMENT.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
             "  -f, --format=FORMAT\n",
@@ -109,11 +104,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         equalize width by padding with leading zeroes\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nIf FIRST or INCREMENT is omitted, it defaults to 1.  That is, an\n",
+            "\n",
+            "If FIRST or INCREMENT is omitted, it defaults to 1.  That is, an\n",
             "omitted INCREMENT defaults to 1 even when LAST is smaller than FIRST.\n",
             "The sequence of numbers ends when the sum of the current number and\n",
             "INCREMENT would become greater than LAST.\n",
@@ -126,9 +119,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "decimal numbers with maximum precision PREC, and to %g otherwise.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "seq");
-    out
+        "seq",
+    )
 }
 
 fn scan_arg(

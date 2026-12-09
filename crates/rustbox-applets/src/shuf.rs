@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_extra_operand, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
@@ -28,14 +25,12 @@ const SPECS: [OptSpec<'static>; 7] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" [OPTION]... [FILE]\n  or:  ", program_name,
-        b" -e [OPTION]... [ARG]...\n  or:  ", program_name
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " -i LO-HI [OPTION]...\n",
+            " [OPTION]... [FILE]\n",
+            "  or:  @PROG@ -e [OPTION]... [ARG]...\n",
+            "  or:  @PROG@ -i LO-HI [OPTION]...\n",
             "Write a random permutation of the input lines to standard output.\n\n",
             "With no FILE, or when FILE is -, read standard input.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
@@ -48,10 +43,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -z, --zero-terminated     line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "shuf");
-    out
+        b"",
+        "shuf",
+    )
 }
 
 fn parse_u64_digits(s: &[u8]) -> Result<u64, i32> {

@@ -2,10 +2,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape;
@@ -41,9 +38,8 @@ const AUTHORS: [Author; 2] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Concatenate FILE(s) to standard output.\n\n",
@@ -60,14 +56,15 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -v, --show-nonprinting   use ^ and M- notation, except for LFD and TAB\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out,
-        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, b"\nExamples:\n  ", program_name,
-        b" f - g  Output f's contents, then standard input, then g's contents.\n  ", program_name,
-        b"        Copy standard input to standard output.\n"
-    );
-    append_ancillary_info(&mut out, "cat");
-    out
+        concat!(
+            "\n",
+            "Examples:\n",
+            "  @PROG@ f - g  Output f's contents, then standard input, then g's contents.\n",
+            "  @PROG@        Copy standard input to standard output.\n",
+        )
+        .as_bytes(),
+        "cat",
+    )
 }
 
 struct LineCounter {

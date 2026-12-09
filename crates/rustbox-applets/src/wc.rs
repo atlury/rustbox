@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
@@ -119,11 +116,11 @@ const SPECS: [OptSpec<'static>; 8] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [FILE]...\n  or:  ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... --files0-from=F\n",
+            " [OPTION]... [FILE]...\n",
+            "  or:  @PROG@ [OPTION]... --files0-from=F\n",
             "Print newline, word, and byte counts for each FILE, and a total line if\n",
             "more than one FILE is specified.  A word is a nonempty sequence of non white\n",
             "space delimited by white space characters or by start or end of input.\n\n",
@@ -151,10 +148,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         WHEN can be: auto, always, only, never\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "wc");
-    out
+        b"",
+        "wc",
+    )
 }
 
 fn decimal_digits(mut n: u64) -> usize {

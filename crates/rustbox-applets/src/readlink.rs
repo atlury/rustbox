@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_missing_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_missing_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_with_style;
 use rustbox_sys::Sys;
@@ -26,38 +23,39 @@ const SPECS: [OptSpec<'static>; 8] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(concat!(
-        " [OPTION]... FILE...\n",
-        "Print value of a symbolic link or canonical file name\n\n",
-        "  -f, --canonicalize\n",
-        "         canonicalize by following every symlink\n",
-        "         in every component of the given name recursively;\n",
-        "         all but the last component must exist\n",
-        "  -e, --canonicalize-existing\n",
-        "         canonicalize by following every symlink\n",
-        "         in every component of the given name recursively;\n",
-        "         all components must exist\n",
-        "  -m, --canonicalize-missing\n",
-        "         canonicalize by following every symlink\n",
-        "         in every component of the given name recursively,\n",
-        "         without requirements on components existence\n",
-        "  -n, --no-newline\n",
-        "         do not output the trailing delimiter\n",
-        "  -q, --quiet\n",
-        "  -s, --silent\n",
-        "         suppress most error messages\n",
-        "         (on by default if POSIXLY_CORRECT is not set)\n",
-        "  -v, --verbose\n",
-        "         report error messages\n",
-        "         (on by default if POSIXLY_CORRECT is set)\n",
-        "  -z, --zero\n",
-        "         end each output line with NUL, not newline\n",
-    ).as_bytes());
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "readlink");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " [OPTION]... FILE...\n",
+            "Print value of a symbolic link or canonical file name\n\n",
+            "  -f, --canonicalize\n",
+            "         canonicalize by following every symlink\n",
+            "         in every component of the given name recursively;\n",
+            "         all but the last component must exist\n",
+            "  -e, --canonicalize-existing\n",
+            "         canonicalize by following every symlink\n",
+            "         in every component of the given name recursively;\n",
+            "         all components must exist\n",
+            "  -m, --canonicalize-missing\n",
+            "         canonicalize by following every symlink\n",
+            "         in every component of the given name recursively,\n",
+            "         without requirements on components existence\n",
+            "  -n, --no-newline\n",
+            "         do not output the trailing delimiter\n",
+            "  -q, --quiet\n",
+            "  -s, --silent\n",
+            "         suppress most error messages\n",
+            "         (on by default if POSIXLY_CORRECT is not set)\n",
+            "  -v, --verbose\n",
+            "         report error messages\n",
+            "         (on by default if POSIXLY_CORRECT is set)\n",
+            "  -z, --zero\n",
+            "         end each output line with NUL, not newline\n",
+        )
+        .as_bytes(),
+        b"",
+        "readlink",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

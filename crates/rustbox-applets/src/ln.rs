@@ -2,10 +2,7 @@
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_extra_operand, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
@@ -43,15 +40,13 @@ const SPECS: [OptSpec<'static>; 15] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" [OPTION]... [-T] TARGET LINK_NAME\n  or:  ", program_name,
-        b" [OPTION]... TARGET\n  or:  ", program_name,
-        b" [OPTION]... TARGET... DIRECTORY\n  or:  ", program_name
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPTION]... -t DIRECTORY TARGET...\n",
+            " [OPTION]... [-T] TARGET LINK_NAME\n",
+            "  or:  @PROG@ [OPTION]... TARGET\n",
+            "  or:  @PROG@ [OPTION]... TARGET... DIRECTORY\n",
+            "  or:  @PROG@ [OPTION]... -t DIRECTORY TARGET...\n",
             "In the 1st form, create a link to TARGET with the name LINK_NAME.\n",
             "In the 2nd form, create a link to TARGET in the current directory.\n",
             "In the 3rd and 4th forms, create links to each TARGET in DIRECTORY.\n",
@@ -93,11 +88,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         print name of each linked file\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nThe backup suffix is '~', unless set with --suffix or SIMPLE_BACKUP_SUFFIX.\n",
+            "\n",
+            "The backup suffix is '~', unless set with --suffix or SIMPLE_BACKUP_SUFFIX.\n",
             "The version control method may be selected via the --backup option or through\n",
             "the VERSION_CONTROL environment variable.  Here are the values:\n\n",
             "  none, off       never make backups (even if --backup is given)\n",
@@ -108,9 +101,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "behavior when a TARGET is a symbolic link, defaulting to -P.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "ln");
-    out
+        "ln",
+    )
 }
 
 fn convert_abs_rel(from: &[u8], dest: &[u8], sys: &dyn Sys) -> Vec<u8> {

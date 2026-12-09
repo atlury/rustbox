@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_missing_operand, format_version,
-};
+use rustbox_core::diag::{format_error, format_missing_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
@@ -27,9 +24,8 @@ const SPECS: [OptSpec<'static>; 3] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... NAME...\n",
             "Diagnose invalid or non-portable file names.\n\n",
@@ -39,10 +35,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         check for all POSIX systems (equivalent to -p -P)\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "pathchk");
-    out
+        b"",
+        "pathchk",
+    )
 }
 
 fn is_portable_byte(b: u8) -> bool {

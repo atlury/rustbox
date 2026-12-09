@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_extra_operand, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_extra_operand, format_version};
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
@@ -85,9 +82,8 @@ enum ParseState {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]\n",
             "Output commands to set the LS_COLORS environment variable.\n\n",
@@ -102,18 +98,15 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         output fully escaped colors for display\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nIf FILE is specified, read it to determine which colors to use for which\n",
+            "\n",
+            "If FILE is specified, read it to determine which colors to use for which\n",
             "file types and extensions.  Otherwise, a precompiled database is used.\n",
             "For details on the format of these files, run 'dircolors --print-database'.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "dircolors");
-    out
+        "dircolors",
+    )
 }
 
 fn is_c_space(b: u8) -> bool {

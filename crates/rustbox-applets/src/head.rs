@@ -2,10 +2,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
@@ -46,9 +43,8 @@ enum HeaderMode {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE]...\n",
             "Print the first 10 lines of each FILE to standard output.\n",
@@ -69,19 +65,16 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nNUM may have a multiplier suffix:\n",
+            "\n",
+            "NUM may have a multiplier suffix:\n",
             "b 512, kB 1000, K 1024, MB 1000*1000, M 1024*1024,\n",
             "GB 1000*1000*1000, G 1024*1024*1024, and so on for T, P, E, Z, Y, R, Q.\n",
             "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "head");
-    out
+        "head",
+    )
 }
 
 fn parse_head_num(

@@ -4,10 +4,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::extfloat80::{ExtFloat80, bf16_to_f32, dtoastr, f16_to_f32, ftoastr, ldtoastr, od_pad_at};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
@@ -91,15 +88,13 @@ const SPECS: [OptSpec<'static>; 24] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" [OPTION]... [FILE]...\n  or:  ", program_name,
-        b" [-abcdfilosx]... [FILE] [[+]OFFSET[.][b]]\n  or:  ", program_name
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " --traditional [OPTION]... [FILE] [[+]OFFSET[.][b] [+][LABEL][.][b]]\n",
-            "\nWrite an unambiguous representation, octal bytes by default,\n",
+            " [OPTION]... [FILE]...\n",
+            "  or:  @PROG@ [-abcdfilosx]... [FILE] [[+]OFFSET[.][b]]\n",
+            "  or:  @PROG@ --traditional [OPTION]... [FILE] [[+]OFFSET[.][b] [+][LABEL][.][b]]\n\n",
+            "Write an unambiguous representation, octal bytes by default,\n",
             "of FILE to standard output.  With more than one FILE argument,\n",
             "concatenate them in the listed order to form the input.\n\n",
             "With no FILE, or when FILE is -, read standard input.\n\n",
@@ -133,11 +128,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         accept arguments in third form above\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\n\nTraditional format specifications may be intermixed; they accumulate:\n",
+            "\n\n",
+            "Traditional format specifications may be intermixed; they accumulate:\n",
             "  -a   same as -t a,  select named characters, ignoring high-order bit\n",
             "  -b   same as -t o1, select octal bytes\n",
             "  -c   same as -t c,  select printable characters or backslash escapes\n",
@@ -147,8 +140,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -l   same as -t dL, select decimal longs\n",
             "  -o   same as -t o2, select octal 2-byte units\n",
             "  -s   same as -t d2, select decimal 2-byte units\n",
-            "  -x   same as -t x2, select hexadecimal 2-byte units\n",
-            "\n\nTYPE is made up of one or more of these specifications:\n",
+            "  -x   same as -t x2, select hexadecimal 2-byte units\n\n\n",
+            "TYPE is made up of one or more of these specifications:\n",
             "  a          named character, ignoring high-order bit\n",
             "  c          printable character or backslash escape\n",
             "  d[SIZE]    signed decimal, SIZE bytes per integer\n",
@@ -162,8 +155,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "H for Half precision float, F for sizeof(float), D for sizeof(double),\n",
             "or L for sizeof(long double).\n\n",
             "Adding a z suffix to any type displays printable characters at the end of\n",
-            "each output line.\n\n",
-            "\nBYTES is hex with 0x or 0X prefix, and may have a multiplier suffix:\n",
+            "each output line.\n\n\n",
+            "BYTES is hex with 0x or 0X prefix, and may have a multiplier suffix:\n",
             "  b    512\n",
             "  KB   1000\n",
             "  K    1024\n",
@@ -173,9 +166,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "od");
-    out
+        "od",
+    )
 }
 
 fn decode_type_string(

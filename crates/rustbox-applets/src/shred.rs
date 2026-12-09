@@ -4,10 +4,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::expr_eval::{shred_periodic_bytes, shred_round_up};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
@@ -68,9 +65,8 @@ const PATTERNS: &[i32] = &[
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE...\n",
             "Overwrite the specified FILE(s) repeatedly, in order to make it harder\n",
@@ -98,11 +94,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         add a final overwrite with zeros to hide shredding\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nFILE will be skipped with a diagnostic message if it is a FIFO, socket, or\n",
+            "\n",
+            "FILE will be skipped with a diagnostic message if it is a FIFO, socket, or\n",
             "terminal, since its data does not reside on disk.\n\n",
             "Delete FILE(s) if --remove (-u) is specified.  The default is not to remove\n",
             "the files because it is common to operate on device files like /dev/hda,\n",
@@ -118,9 +112,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "be recovered later.  See the GNU coreutils manual for details.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "shred");
-    out
+        "shred",
+    )
 }
 
 struct ShredRng {

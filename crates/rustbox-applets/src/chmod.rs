@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_missing_operand, format_missing_operand_after, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_missing_operand, format_missing_operand_after, format_version};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{ModeChange, mode_adjust, mode_compile};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
@@ -29,19 +26,12 @@ enum DerefMode {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... MODE[,MODE]... FILE...\n",
-            "  or:  ",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, program_name, b" [OPTION]... OCTAL-MODE FILE...\n  or:  ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... --reference=RFILE FILE...\n",
+            "  or:  @PROG@ [OPTION]... OCTAL-MODE FILE...\n",
+            "  or:  @PROG@ [OPTION]... --reference=RFILE FILE...\n",
             "Change the mode of each FILE to MODE.\n",
             "With --reference, change the mode of each FILE to that of RFILE.\n\n",
             "  -c, --changes\n",
@@ -75,13 +65,13 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         do not traverse any symbolic links\n\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
-        b"\nEach MODE is of the form '[ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=][0-7]+'.\n",
-    );
-    append_ancillary_info(&mut out, "chmod");
-    out
+        concat!(
+            "\n",
+            "Each MODE is of the form '[ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=][0-7]+'.\n",
+        )
+        .as_bytes(),
+        "chmod",
+    )
 }
 
 fn is_dash_mode(arg: &[u8]) -> bool {

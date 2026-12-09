@@ -2,10 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -88,9 +85,8 @@ const INVALID_ENTRIES: [(&[u8], InvalidMode); 4] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [NUMBER]...\n",
             "Reformat NUMBER(s), or the numbers from standard input if none are specified.\n\n",
@@ -141,11 +137,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         line delimiter is NUL, not newline\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nUNIT options:\n",
+            "\n",
+            "UNIT options:\n",
             "  none       no auto-scaling is done; suffixes will trigger an error\n",
             "  auto       accept optional single/two letter suffix:\n",
             "               1K = 1000, 1k = 1000,\n",
@@ -177,35 +171,30 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "will zero pad the number. Optional negative values (%-10f) will left align.\n",
             "Optional precision (%.1f) will override the input determined precision.\n\n",
             "Exit status is 0 if all input numbers were successfully converted.\n",
-            "By default, ",
-        )
-        .as_bytes(),
-    );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(
-        concat!(
-            " will stop at the first conversion error with exit status 2.\n",
+            "By default, @PROG@ will stop at the first conversion error with exit status 2.\n",
             "With --invalid='fail' a warning is printed for each conversion error\n",
             "and the exit status is 2.  With --invalid='warn' each conversion error is\n",
             "diagnosed, but the exit status is 0.  With --invalid='ignore' conversion\n",
             "errors are not diagnosed and the exit status is 0.\n\n",
-            "Examples:\n  $ ",
+            "Examples:\n",
+            "  $ @PROG@ --to=si 1000\n",
+            "            -> \"1.0k\"\n",
+            "  $ @PROG@ --to=iec 2048\n",
+            "           -> \"2.0K\"\n",
+            "  $ @PROG@ --to=iec-i 4096\n",
+            "           -> \"4.0Ki\"\n",
+            "  $ echo 1K | @PROG@ --from=si\n",
+            "           -> \"1000\"\n",
+            "  $ echo 1K | @PROG@ --from=iec\n",
+            "           -> \"1024\"\n",
+            "  $ df -B1 | @PROG@ --header --field 2-4 --to=si\n",
+            "  $ ls -l  | @PROG@ --header --field 5 --to=iec\n",
+            "  $ ls -lh | @PROG@ --header --field 5 --from=iec --padding=10\n",
+            "  $ ls -lh | @PROG@ --header --field 5 --from=iec --format %10f\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out,
-        program_name, b" --to=si 1000\n            -> \"1.0k\"\n  $ ", program_name,
-        b" --to=iec 2048\n           -> \"2.0K\"\n  $ ", program_name,
-        b" --to=iec-i 4096\n           -> \"4.0Ki\"\n  $ echo 1K | ", program_name,
-        b" --from=si\n           -> \"1000\"\n  $ echo 1K | ", program_name,
-        b" --from=iec\n           -> \"1024\"\n  $ df -B1 | ", program_name,
-        b" --header --field 2-4 --to=si\n  $ ls -l  | ", program_name,
-        b" --header --field 5 --to=iec\n  $ ls -lh | ", program_name,
-        b" --header --field 5 --from=iec --padding=10\n  $ ls -lh | ", program_name,
-        b" --header --field 5 --from=iec --format %10f\n"
-    );
-    append_ancillary_info(&mut out, "numfmt");
-    out
+        "numfmt",
+    )
 }
 
 fn emit_numfmt_fatal(program_name: &[u8], msg: &[u8], sys: &mut dyn Sys) -> i32 {

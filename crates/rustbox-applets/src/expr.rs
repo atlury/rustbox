@@ -2,10 +2,7 @@
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_version};
 use rustbox_core::expr_eval::{BigInt, expr_is_null_bytes, strintcmp};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
@@ -57,14 +54,16 @@ impl Value {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" EXPRESSION\n  or:  ", program_name, b" OPTION\n\n",
-        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            "\nPrint the value of EXPRESSION to standard output.  A blank line below\n",
+            " EXPRESSION\n",
+            "  or:  @PROG@ OPTION\n\n",
+        )
+        .as_bytes(),
+        concat!(
+            "\n",
+            "Print the value of EXPRESSION to standard output.  A blank line below\n",
             "separates increasing precedence groups.  EXPRESSION may be:\n\n",
             "  ARG1 | ARG2       ARG1 if it is neither null nor 0, otherwise ARG2\n\n",
             "  ARG1 & ARG2       ARG1 if neither argument is null or 0, otherwise 0\n\n",
@@ -95,9 +94,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "or 0, 2 if EXPRESSION is syntactically invalid, and 3 if an error occurred.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "expr");
-    out
+        "expr",
+    )
 }
 
 fn syntax_err(program_name: &[u8], msg: &[u8], sys: &mut dyn Sys) -> i32 {

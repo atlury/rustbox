@@ -2,10 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_extra_operand, format_error, format_version,
-};
+use rustbox_core::diag::{format_extra_operand, format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::utmp::{
@@ -39,9 +36,8 @@ const SPECS: [OptSpec<'static>; 16] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [ FILE | ARG1 ARG2 ]\n",
             "Print information about users who are currently logged in.\n\n",
@@ -63,17 +59,14 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "      --writable    same as -T\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nIf FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n",
+            "\n",
+            "If FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n",
             "If ARG1 ARG2 given, -m presumed: 'am i' or 'mom likes' are usual.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "who");
-    out
+        "who",
+    )
 }
 
 #[derive(Default)]

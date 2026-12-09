@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_extra_operand, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_extra_operand, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
@@ -81,9 +78,8 @@ enum SplitWay {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... [FILE [PREFIX]]\n",
             "Output pieces of FILE to PREFIXaa, PREFIXab, ...;\n",
@@ -123,11 +119,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         print a diagnostic just before each output file is opened\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(
         concat!(
-            "\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
+            "\n",
+            "The SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
             "Units are K,M,G,T,P,E,Z,Y,R,Q (powers of 1024) or KB,MB,... (powers of 1000).\n",
             "Binary prefixes can be used, too: KiB=K, MiB=M, and so on.\n\n",
             "CHUNKS may be:\n",
@@ -141,9 +135,8 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "if the input size cannot easily be determined.\n",
         )
         .as_bytes(),
-    );
-    append_ancillary_info(&mut out, "split");
-    out
+        "split",
+    )
 }
 
 fn parse_pos_intmax_clamped(raw: &[u8]) -> Option<u64> {

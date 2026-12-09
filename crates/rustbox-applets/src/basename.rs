@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    format_extra_operand, format_missing_operand, format_version,
-};
+use rustbox_core::diag::{format_extra_operand, format_missing_operand, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::path::basename_with_suffix;
 use rustbox_core::quote::quote_with_style;
@@ -20,29 +17,33 @@ const SPECS: [OptSpec<'static>; 3] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name, b" NAME [SUFFIX]\n  or:  ", program_name);
-    out.extend_from_slice(concat!(
-        " OPTION... NAME...\n",
-        "Print NAME with any leading directory components removed.\n",
-        "If specified, also remove a trailing SUFFIX.\n\n",
-        "Mandatory arguments to long options are mandatory for short options too.\n",
-        "  -a, --multiple\n",
-        "         support multiple arguments and treat each as a NAME\n",
-        "  -s, --suffix=SUFFIX\n",
-        "         remove a trailing SUFFIX; implies -a\n",
-        "  -z, --zero\n",
-        "         end each output line with NUL, not newline\n",
-    ).as_bytes());
-    push_bytes!(out,
-        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, b"\nExamples:\n  ", program_name,
-        b" /usr/bin/sort          -> \"sort\"\n  ", program_name,
-        b" include/stdio.h .h     -> \"stdio\"\n  ", program_name,
-        b" -s .h include/stdio.h  -> \"stdio\"\n  ", program_name,
-        b" -a any/str1 any/str2   -> \"str1\" followed by \"str2\"\n"
-    );
-    append_ancillary_info(&mut out, "basename");
-    out
+    crate::common::gnu_help(
+        program_name,
+        concat!(
+            " NAME [SUFFIX]\n",
+            "  or:  @PROG@ OPTION... NAME...\n",
+            "Print NAME with any leading directory components removed.\n",
+            "If specified, also remove a trailing SUFFIX.\n\n",
+            "Mandatory arguments to long options are mandatory for short options too.\n",
+            "  -a, --multiple\n",
+            "         support multiple arguments and treat each as a NAME\n",
+            "  -s, --suffix=SUFFIX\n",
+            "         remove a trailing SUFFIX; implies -a\n",
+            "  -z, --zero\n",
+            "         end each output line with NUL, not newline\n",
+        )
+        .as_bytes(),
+        concat!(
+            "\n",
+            "Examples:\n",
+            "  @PROG@ /usr/bin/sort          -> \"sort\"\n",
+            "  @PROG@ include/stdio.h .h     -> \"stdio\"\n",
+            "  @PROG@ -s .h include/stdio.h  -> \"stdio\"\n",
+            "  @PROG@ -a any/str1 any/str2   -> \"str1\" followed by \"str2\"\n",
+        )
+        .as_bytes(),
+        "basename",
+    )
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

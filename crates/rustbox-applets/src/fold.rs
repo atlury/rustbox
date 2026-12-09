@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
-    format_version,
-};
+use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::mcel::{Mcel, scan_mcel};
-use rustbox_core::quote::{quote_locale, quote_shell_escape};
+use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, incomplete_mb_tail, write_stdout_checked,
+    coalesce_digit_opt_arg, current_locale, emit_stderr, gnu_help, stream_mb_files,
+    write_stdout_checked,
 };
 
 const TAB_WIDTH: usize = 8;
@@ -41,30 +39,21 @@ const SPECS: [OptSpec<'static>; 14] = [
     OptSpec::short_opt(b'9'),
 ];
 
-fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
-        concat!(
-            " [OPTION]... [FILE]...\n",
-            "Wrap input lines in each FILE, writing to standard output.\n\n",
-            "With no FILE, or when FILE is -, read standard input.\n\n",
-            "Mandatory arguments to long options are mandatory for short options too.\n",
-            "  -b, --bytes\n",
-            "         count bytes rather than columns\n",
-            "  -c, --characters\n",
-            "         count characters rather than columns\n",
-            "  -s, --spaces\n",
-            "         break after blanks, or in words greater than WIDTH\n",
-            "  -w, --width=WIDTH\n",
-            "         use WIDTH columns instead of 80\n",
-        )
-        .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "fold");
-    out
-}
+const HELP_BODY: &[u8] = concat!(
+    " [OPTION]... [FILE]...\n",
+    "Wrap input lines in each FILE, writing to standard output.\n\n",
+    "With no FILE, or when FILE is -, read standard input.\n\n",
+    "Mandatory arguments to long options are mandatory for short options too.\n",
+    "  -b, --bytes\n",
+    "         count bytes rather than columns\n",
+    "  -c, --characters\n",
+    "         count characters rather than columns\n",
+    "  -s, --spaces\n",
+    "         break after blanks, or in words greater than WIDTH\n",
+    "  -w, --width=WIDTH\n",
+    "         use WIDTH columns instead of 80\n",
+)
+.as_bytes();
 
 fn parse_width(raw: &[u8]) -> Result<usize, i32> {
     let mut i = 0;
@@ -125,22 +114,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut mode = CountMode::Columns;
     let mut break_spaces = false;
 
+    let mut scratch = Vec::new();
     for ev in &parsed.events {
         match *ev {
             OptEvent::Option { val, .. } if val == b'b' as i32 => mode = CountMode::Bytes,
             OptEvent::Option { val, .. } if val == b'c' as i32 => mode = CountMode::Characters,
             OptEvent::Option { val, .. } if val == b's' as i32 => break_spaces = true,
             OptEvent::Option { val, arg } => {
-                let mut tmp = Vec::new();
-                let raw = if val == b'w' as i32 {
-                    arg.unwrap_or_default()
-                } else {
-                    tmp.push(val as u8);
-                    if let Some(rest) = arg {
-                        tmp.extend_from_slice(rest);
-                    }
-                    &tmp
-                };
+                let raw = coalesce_digit_opt_arg(val, b'w', arg, &mut scratch);
                 match parse_width(raw) {
                     Ok(w) => width = w,
                     Err(errno) => {
@@ -153,7 +134,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             OptEvent::Help => {
-                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
+                return crate::common::emit_stdout_exit(
+                    sys,
+                    program_name,
+                    &gnu_help(program_name, HELP_BODY, b"", "fold"),
+                    1,
+                );
             }
             OptEvent::Version => {
                 return crate::common::emit_stdout_exit(sys, program_name, &format_version("fold", &["David MacKenzie"]), 1);
@@ -161,51 +147,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let files: Vec<&[u8]> = if parsed.operands.is_empty() {
-        alloc::vec![b"-".as_slice()]
-    } else {
-        parsed.operands
-    };
-
-    let mut ok = true;
-    for file in files {
-        let mut reader = match InputReader::open(file, sys) {
-            Ok(r) => r,
-            Err(errno) => {
-                emit_stderr(
-                    sys,
-                    &format_error(program_name, Some(errno), &quote_shell_escape(file, locale)),
-                );
-                ok = false;
-                continue;
-            }
-        };
-        let mut buf = [0u8; 65540];
-        let mut carry = 0usize;
-        let mut eof = false;
-        let mut col = 0usize;
-        let mut last_width = 0usize;
-        let mut line_out: Vec<u8> = Vec::new();
-        let mut out = Vec::with_capacity(65536);
-
-        while !eof || carry > 0 {
-            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
-            if !eof && carry == tail_hold {
-                match reader.read_chunk(&mut buf[carry..], sys) {
-                    Ok(0) => eof = true,
-                    Ok(n) => carry += n,
-                    Err(errno) => {
-                        emit_stderr(
-                            sys,
-                            &format_error(program_name, Some(errno), &quote_shell_escape(file, locale)),
-                        );
-                        ok = false;
-                        break;
-                    }
+    let mut col = 0usize;
+    let mut last_width = 0usize;
+    let mut line_out: Vec<u8> = Vec::new();
+    let res = stream_mb_files(
+        program_name,
+        &parsed.operands,
+        locale,
+        false,
+        sys,
+        |chunk, out, sys| {
+            let Some((buf, limit)) = chunk else {
+                if !line_out.is_empty() {
+                    out.extend_from_slice(&line_out);
+                    line_out.clear();
                 }
-            }
-            let tail_hold = if eof { 0 } else { incomplete_mb_tail(&buf[..carry], locale) };
-            let limit = carry - tail_hold;
+                col = 0;
+                last_width = 0;
+                return Ok(0);
+            };
             let mut pos = 0usize;
             while pos < limit {
                 if !break_spaces && buf[pos] == b'\n' {
@@ -218,10 +178,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     last_width = 0;
                     pos = end;
                     if out.len() >= 8192 {
-                        if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                            reader.close(sys);
-                            return code;
-                        }
+                        write_stdout_checked(sys, program_name, out, 1)?;
                         out.clear();
                     }
                     continue;
@@ -233,16 +190,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         end += 1;
                     }
                     if end > pos {
-                        let count = end - pos;
                         out.extend_from_slice(&buf[pos..end]);
-                        col += count;
+                        col += end - pos;
                         last_width = 1;
                         pos = end;
                         if out.len() >= 8192 {
-                            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                                reader.close(sys);
-                                return code;
-                            }
+                            write_stdout_checked(sys, program_name, out, 1)?;
                             out.clear();
                         }
                         continue;
@@ -258,7 +211,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     pos += 1;
                     continue;
                 }
-                let g = scan_mcel(&buf[pos..carry], locale);
+                let g = scan_mcel(&buf[pos..], locale);
                 let g_bytes = &buf[pos..pos + g.len];
                 pos += g.len;
 
@@ -314,35 +267,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     break;
                 }
                 if out.len() >= 8192 {
-                    if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                        reader.close(sys);
-                        return code;
-                    }
+                    write_stdout_checked(sys, program_name, out, 1)?;
                     out.clear();
                 }
             }
-            let rem = carry - pos;
-            if rem > 0 {
-                buf.copy_within(pos..carry, 0);
-            }
-            carry = rem;
-            if !out.is_empty() {
-                if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                    reader.close(sys);
-                    return code;
-                }
-                out.clear();
-            }
-        }
-        reader.close(sys);
-        if !line_out.is_empty() {
-            out.extend_from_slice(&line_out);
-        }
-        if !out.is_empty() {
-            if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
-                return code;
-            }
-        }
+            Ok(pos)
+        },
+    );
+    match res {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(code) => code,
     }
-    if ok { 0 } else { 1 }
 }

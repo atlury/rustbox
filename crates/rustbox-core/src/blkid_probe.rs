@@ -5,6 +5,10 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::blkid_superblocks::{UlEncoding, ul_encode_to_utf8};
+use crate::byte_io::{read_u16_be, read_u16_le, read_u32_be, read_u32_le, read_u64_le};
+use crate::disklabel::{is_bsd_dos_type, is_extended_dos_type};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuperblockSig {
     pub usage: &'static [u8],
@@ -188,9 +192,9 @@ where
         if let Some(magic_off) = gpt_off {
             let mut dguid = [0u8; 16];
             dguid.copy_from_slice(&hdr[56..72]);
-            let ent_lba = u64::from_le_bytes(hdr[72..80].try_into().unwrap_or([0; 8]));
-            let raw_num_ent = u32::from_le_bytes([hdr[80], hdr[81], hdr[82], hdr[83]]);
-            let ent_sz = u32::from_le_bytes([hdr[84], hdr[85], hdr[86], hdr[87]]);
+            let ent_lba = read_u64_le(&hdr, 72);
+            let raw_num_ent = read_u32_le(&hdr, 80);
+            let ent_sz = read_u32_le(&hdr, 84);
             if raw_num_ent == 0
                 || u64::from(raw_num_ent) > crate::limits::MAX_PART_ENTRIES
                 || !(128..=512).contains(&ent_sz)
@@ -221,33 +225,18 @@ where
                     }
                     let mut pguid = [0u8; 16];
                     pguid.copy_from_slice(&ebuf[16..32]);
-                    let first_lba = u64::from_le_bytes(ebuf[32..40].try_into().unwrap_or([0; 8]));
-                    let last_lba = u64::from_le_bytes(ebuf[40..48].try_into().unwrap_or([0; 8]));
+                    let first_lba = read_u64_le(&ebuf, 32);
+                    let last_lba = read_u64_le(&ebuf, 40);
                     if last_lba < first_lba {
                         continue;
                     }
-                    let attr = u64::from_le_bytes(ebuf[48..56].try_into().unwrap_or([0; 8]));
-                    let mut pname = Vec::new();
-                    for chunk in ebuf[56..128].chunks_exact(2) {
-                        let ch = u16::from_le_bytes([chunk[0], chunk[1]]);
-                        if ch == 0 {
-                            break;
-                        }
-                        if ch < 0x80 {
-                            pname.push(ch as u8);
-                        } else {
-                            let mut tmp = [0u8; 4];
-                            if let Some(c) = char::from_u32(u32::from(ch)) {
-                                pname.extend_from_slice(c.encode_utf8(&mut tmp).as_bytes());
-                            }
-                        }
-                    }
+                    let attr = read_u64_le(&ebuf, 48);
                     parts.push(PartEntry {
                         nr: i + 1,
                         start_sec: first_lba,
                         nr_sectors: last_lba - first_lba + 1,
                         part_type: format_guid_le(&tguid),
-                        name: pname,
+                        name: ul_encode_to_utf8(UlEncoding::Utf16Le, &ebuf[56..128]),
                         uuid: format_guid_le(&pguid),
                         flags: format!("0x{attr:x}").into_bytes(),
                     });
@@ -276,25 +265,18 @@ where
             if read_exact_at(read_at, label_off, &mut lbuf) < 404 {
                 continue;
             }
-            let mag1 = u32::from_le_bytes([lbuf[0], lbuf[1], lbuf[2], lbuf[3]]);
-            let mag2 = u32::from_le_bytes([lbuf[132], lbuf[133], lbuf[134], lbuf[135]]);
-            if mag1 != 0x8256_4557 || mag2 != 0x8256_4557 {
+            if read_u32_le(&lbuf, 0) != 0x8256_4557 || read_u32_le(&lbuf, 132) != 0x8256_4557 {
                 continue;
             }
-            let mut xsum = 0u16;
-            for ch in lbuf.chunks_exact(2) {
-                xsum ^= u16::from_le_bytes([ch[0], ch[1]]);
-            }
+            let xsum = lbuf.chunks_exact(2).fold(0u16, |acc, ch| acc ^ read_u16_le(ch, 0));
             if xsum != 0 {
                 continue;
             }
-            let nparts = usize::from(u16::from_le_bytes([lbuf[138], lbuf[139]])).min(16);
+            let nparts = usize::from(read_u16_le(&lbuf, 138)).min(16);
             let mut out = Vec::new();
             let freebsd_rel = if let Some((ptype, parent_start, _)) = parent_info {
-                if ptype == 0xa5 && nparts >= 3 {
-                    let c_off = 148 + 2 * 16;
-                    let p2_offset = u32::from_le_bytes([lbuf[c_off + 4], lbuf[c_off + 5], lbuf[c_off + 6], lbuf[c_off + 7]]);
-                    if p2_offset == 0 { parent_start } else { 0 }
+                if ptype == 0xa5 && nparts >= 3 && read_u32_le(&lbuf, 148 + 2 * 16 + 4) == 0 {
+                    parent_start
                 } else {
                     0
                 }
@@ -303,8 +285,8 @@ where
             };
             for i in 0..nparts {
                 let po = 148 + i * 16;
-                let p_size = u32::from_le_bytes([lbuf[po], lbuf[po + 1], lbuf[po + 2], lbuf[po + 3]]);
-                let p_offset = u32::from_le_bytes([lbuf[po + 4], lbuf[po + 5], lbuf[po + 6], lbuf[po + 7]]);
+                let p_size = read_u32_le(&lbuf, po);
+                let p_offset = read_u32_le(&lbuf, po + 4);
                 let p_fstype = lbuf[po + 12];
                 if p_fstype == 0 {
                     continue;
@@ -339,7 +321,7 @@ where
     if allow(b"dos") && !is_hidden(hidden, 510, 2) {
         let mut mbr = [0u8; 512];
         if read_exact_at(&mut read_at, 0, &mut mbr) == 512 && mbr[510] == 0x55 && mbr[511] == 0xaa {
-            let disk_id = u32::from_le_bytes([mbr[440], mbr[441], mbr[442], mbr[443]]);
+            let disk_id = read_u32_le(&mbr, 440);
             let mut parts = Vec::new();
             let mut saw_nonzero = false;
             let mut ext_base = 0u64;
@@ -348,16 +330,16 @@ where
                 let off = 446 + (idx as usize) * 16;
                 let boot = mbr[off];
                 let ptype = mbr[off + 4];
-                let start = u32::from_le_bytes([mbr[off + 8], mbr[off + 9], mbr[off + 10], mbr[off + 11]]);
-                let count = u32::from_le_bytes([mbr[off + 12], mbr[off + 13], mbr[off + 14], mbr[off + 15]]);
+                let start = read_u32_le(&mbr, off + 8);
+                let count = read_u32_le(&mbr, off + 12);
                 if ptype == 0 || count == 0 {
                     continue;
                 }
                 saw_nonzero = true;
-                if matches!(ptype, 0x05 | 0x0f | 0x85) && ext_base == 0 {
+                if is_extended_dos_type(ptype) && ext_base == 0 {
                     ext_base = u64::from(start);
                 }
-                if matches!(ptype, 0xa5 | 0xa6 | 0xa9) {
+                if is_bsd_dos_type(ptype) {
                     bsd_parents.push((ptype, u64::from(start), u64::from(count)));
                 }
                 let uuid = if disk_id != 0 {
@@ -394,8 +376,8 @@ where
                         break;
                     }
                     let e1_type = ebr[450];
-                    let e1_start = u32::from_le_bytes([ebr[454], ebr[455], ebr[456], ebr[457]]);
-                    let e1_cnt = u32::from_le_bytes([ebr[458], ebr[459], ebr[460], ebr[461]]);
+                    let e1_start = read_u32_le(&ebr, 454);
+                    let e1_cnt = read_u32_le(&ebr, 458);
                     if e1_type != 0 && e1_cnt != 0 {
                         let uuid = if disk_id != 0 {
                             format!("{disk_id:08x}-{lnr:02}").into_bytes()
@@ -414,7 +396,7 @@ where
                         lnr += 1;
                     }
                     let e2_type = ebr[466];
-                    let e2_start = u32::from_le_bytes([ebr[470], ebr[471], ebr[472], ebr[473]]);
+                    let e2_start = read_u32_le(&ebr, 470);
                     if e2_type == 0 || e2_start == 0 {
                         break;
                     }
@@ -473,17 +455,14 @@ where
     if allow(b"sgi") && !is_hidden(hidden, 0, 4) && size >= 512 {
         let mut sgi = [0u8; 512];
         if read_exact_at(&mut read_at, 0, &mut sgi) == 512 && sgi[0..4] == [0x0b, 0xe5, 0xa9, 0x41] {
-            let mut sum = 0u32;
-            for ch in sgi.chunks_exact(4) {
-                sum = sum.wrapping_add(u32::from_be_bytes([ch[0], ch[1], ch[2], ch[3]]));
-            }
+            let sum = sgi.chunks_exact(4).fold(0u32, |acc, ch| acc.wrapping_add(read_u32_be(ch, 0)));
             if sum == 0 {
                 let mut parts = Vec::new();
                 for i in 0..16usize {
                     let off = 312 + i * 12;
-                    let num_blocks = u32::from_be_bytes([sgi[off], sgi[off + 1], sgi[off + 2], sgi[off + 3]]);
-                    let first_block = u32::from_be_bytes([sgi[off + 4], sgi[off + 5], sgi[off + 6], sgi[off + 7]]);
-                    let ptype = u32::from_be_bytes([sgi[off + 8], sgi[off + 9], sgi[off + 10], sgi[off + 11]]);
+                    let num_blocks = read_u32_be(&sgi, off);
+                    let first_block = read_u32_be(&sgi, off + 4);
+                    let ptype = read_u32_be(&sgi, off + 8);
                     if num_blocks == 0 {
                         continue;
                     }
@@ -512,31 +491,23 @@ where
     if allow(b"sun") && !is_hidden(hidden, 508, 2) && size >= 512 {
         let mut sun = [0u8; 512];
         if read_exact_at(&mut read_at, 0, &mut sun) == 512 && sun[508] == 0xda && sun[509] == 0xbe {
-            let mut xsum = 0u16;
-            for ch in sun.chunks_exact(2) {
-                xsum ^= u16::from_be_bytes([ch[0], ch[1]]);
-            }
+            let xsum = sun.chunks_exact(2).fold(0u16, |acc, ch| acc ^ read_u16_be(ch, 0));
             if xsum == 0 {
-                let nhead = u64::from(u16::from_be_bytes([sun[436], sun[437]]));
-                let nsect = u64::from(u16::from_be_bytes([sun[438], sun[439]]));
-                let spc = nhead.saturating_mul(nsect);
-                let vtoc_ver = u32::from_be_bytes([sun[128], sun[129], sun[130], sun[131]]);
-                let vtoc_nparts = u16::from_be_bytes([sun[140], sun[141]]);
-                let vtoc_sanity = u32::from_be_bytes([sun[188], sun[189], sun[190], sun[191]]);
+                let spc = u64::from(read_u16_be(&sun, 436)).saturating_mul(u64::from(read_u16_be(&sun, 438)));
+                let vtoc_ver = read_u32_be(&sun, 128);
+                let vtoc_nparts = read_u16_be(&sun, 140);
+                let vtoc_sanity = read_u32_be(&sun, 188);
                 let valid_vtoc = vtoc_sanity == 0x600d_deee && vtoc_ver == 1 && vtoc_nparts <= 8;
                 let nparts = if valid_vtoc { usize::from(vtoc_nparts) } else { 8 };
                 let use_vtoc = valid_vtoc || (vtoc_sanity == 0 && vtoc_ver == 0 && vtoc_nparts == 0);
                 let mut parts = Vec::new();
                 for i in 0..nparts {
                     let poff = 444 + i * 8;
-                    let start_cyl = u64::from(u32::from_be_bytes([sun[poff], sun[poff + 1], sun[poff + 2], sun[poff + 3]]));
-                    let num_sec = u64::from(u32::from_be_bytes([sun[poff + 4], sun[poff + 5], sun[poff + 6], sun[poff + 7]]));
+                    let start_cyl = u64::from(read_u32_be(&sun, poff));
+                    let num_sec = u64::from(read_u32_be(&sun, poff + 4));
                     let (ptype, pflags) = if use_vtoc {
                         let ioff = 142 + i * 4;
-                        (
-                            u16::from_be_bytes([sun[ioff], sun[ioff + 1]]),
-                            u16::from_be_bytes([sun[ioff + 2], sun[ioff + 3]]),
-                        )
+                        (read_u16_be(&sun, ioff), read_u16_be(&sun, ioff + 2))
                     } else {
                         (0, 0)
                     };
@@ -569,7 +540,7 @@ where
         let mut rs = [0u8; 512];
         if read_exact_at(&mut read_at, 0, &mut rs) == 512 {
             let disk_sectors = size / 512;
-            let rssize = u32::from_be_bytes([rs[0x1c2], rs[0x1c3], rs[0x1c4], rs[0x1c5]]);
+            let rssize = read_u32_be(&rs, 0x1c2);
             let is_linux_alnum = |b: u8| -> bool {
                 b.is_ascii_alphanumeric()
                     || matches!(b, 0xc0..=0xd6 | 0xd8..=0xf6 | 0xf8..=0xff)
@@ -578,8 +549,8 @@ where
                 let end = u64::from(st) + u64::from(sz);
                 st > 0 && st <= maxoff && sz > 0 && sz <= maxoff && end <= u64::from(maxoff)
             };
-            let bsl_start = u32::from_be_bytes([rs[0x1f6], rs[0x1f7], rs[0x1f8], rs[0x1f9]]);
-            let bsl_len = u32::from_be_bytes([rs[0x1fa], rs[0x1fb], rs[0x1fc], rs[0x1fd]]);
+            let bsl_start = read_u32_be(&rs, 0x1f6);
+            let bsl_len = read_u32_be(&rs, 0x1fa);
             let bsl_ok = (bsl_start == 0 && bsl_len == 0) || is_valid_dim(bsl_start, bsl_len, rssize);
             if rssize >= 2 && u64::from(rssize) <= disk_sectors && bsl_ok {
                 let mut first_magic = None;
@@ -587,8 +558,8 @@ where
                     let off = 0x1c6 + i * 12;
                     let flags = rs[off];
                     let id = &rs[off + 1..off + 4];
-                    let st = u32::from_be_bytes([rs[off + 4], rs[off + 5], rs[off + 6], rs[off + 7]]);
-                    let sz = u32::from_be_bytes([rs[off + 8], rs[off + 9], rs[off + 10], rs[off + 11]]);
+                    let st = read_u32_be(&rs, off + 4);
+                    let sz = read_u32_be(&rs, off + 8);
                     if (flags & 1) != 0
                         && is_linux_alnum(id[0])
                         && is_linux_alnum(id[1])
@@ -630,8 +601,8 @@ where
                             continue;
                         }
                         let id = &rs[off + 1..off + 4];
-                        let st = u32::from_be_bytes([rs[off + 4], rs[off + 5], rs[off + 6], rs[off + 7]]);
-                        let sz = u32::from_be_bytes([rs[off + 8], rs[off + 9], rs[off + 10], rs[off + 11]]);
+                        let st = read_u32_be(&rs, off + 4);
+                        let sz = read_u32_be(&rs, off + 8);
                         if id == b"XGM" {
                             has_xgm = true;
                             let x0start = st;
@@ -655,15 +626,14 @@ where
                                 if jid == b"XGM" {
                                     break;
                                 }
-                                let jst = u32::from_be_bytes([xrs[joff + 4], xrs[joff + 5], xrs[joff + 6], xrs[joff + 7]]);
-                                let jsz = u32::from_be_bytes([xrs[joff + 8], xrs[joff + 9], xrs[joff + 10], xrs[joff + 11]]);
+                                let jst = read_u32_be(&xrs, joff + 4);
+                                let jsz = read_u32_be(&xrs, joff + 8);
                                 push_atari(&mut parts, &mut next_nr, xstart.wrapping_add(jst), jsz, jid, true);
                                 let noff = 0x1c6 + (j + 1) * 12;
                                 if (xrs[noff] & 1) == 0 || &xrs[noff + 1..noff + 4] != b"XGM" {
                                     break;
                                 }
-                                let nst = u32::from_be_bytes([xrs[noff + 4], xrs[noff + 5], xrs[noff + 6], xrs[noff + 7]]);
-                                xstart = x0start.wrapping_add(nst);
+                                xstart = x0start.wrapping_add(read_u32_be(&xrs, noff + 4));
                             }
                         } else {
                             push_atari(&mut parts, &mut next_nr, st, sz, id, false);
@@ -680,9 +650,7 @@ where
                                 next_nr += 1;
                                 continue;
                             }
-                            let st = u32::from_be_bytes([rs[off + 4], rs[off + 5], rs[off + 6], rs[off + 7]]);
-                            let sz = u32::from_be_bytes([rs[off + 8], rs[off + 9], rs[off + 10], rs[off + 11]]);
-                            push_atari(&mut parts, &mut next_nr, st, sz, id, false);
+                            push_atari(&mut parts, &mut next_nr, read_u32_be(&rs, off + 4), read_u32_be(&rs, off + 8), id, false);
                         }
                     }
                     return Some(PartTable {
@@ -932,27 +900,20 @@ pub fn format_gpt_guid_upper(u: &[u8; 16]) -> Vec<u8> {
 }
 
 pub fn resolve_gpt_part_type_guid(spec: &[u8]) -> Option<[u8; 16]> {
+    const ALIASES: &[(&str, &str, &[u8])] = &[
+        ("L", "linux", b"0FC63DAF-8483-4772-8E79-3D69D8477DE4"),
+        ("S", "swap", b"0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"),
+        ("H", "home", b"933AC7E1-2EB4-4F13-B844-0E14E2AEF915"),
+        ("U", "uefi", b"C12A7328-F81F-11D2-BA4B-00A0C93EC93B"),
+        ("R", "raid", b"A19D880F-05FC-4D3B-A006-743F0F84911E"),
+        ("V", "lvm", b"E6D6D379-F507-44C2-A23C-238F2A3DF928"),
+        ("X", "xbootldr", b"BC13C2FF-59E6-4262-A352-B275FD6F7172"),
+    ];
     let s = core::str::from_utf8(spec).ok()?.trim();
-    if s.eq_ignore_ascii_case("L") || s.eq_ignore_ascii_case("linux") {
-        return parse_gpt_guid(b"0FC63DAF-8483-4772-8E79-3D69D8477DE4");
-    }
-    if s.eq_ignore_ascii_case("S") || s.eq_ignore_ascii_case("swap") {
-        return parse_gpt_guid(b"0657FD6D-A4AB-43C4-84E5-0933C84B4F4F");
-    }
-    if s.eq_ignore_ascii_case("H") || s.eq_ignore_ascii_case("home") {
-        return parse_gpt_guid(b"933AC7E1-2EB4-4F13-B844-0E14E2AEF915");
-    }
-    if s.eq_ignore_ascii_case("U") || s.eq_ignore_ascii_case("uefi") {
-        return parse_gpt_guid(b"C12A7328-F81F-11D2-BA4B-00A0C93EC93B");
-    }
-    if s.eq_ignore_ascii_case("R") || s.eq_ignore_ascii_case("raid") {
-        return parse_gpt_guid(b"A19D880F-05FC-4D3B-A006-743F0F84911E");
-    }
-    if s.eq_ignore_ascii_case("V") || s.eq_ignore_ascii_case("lvm") {
-        return parse_gpt_guid(b"E6D6D379-F507-44C2-A23C-238F2A3DF928");
-    }
-    if s.eq_ignore_ascii_case("X") || s.eq_ignore_ascii_case("xbootldr") {
-        return parse_gpt_guid(b"BC13C2FF-59E6-4262-A352-B275FD6F7172");
+    for &(short, long, guid) in ALIASES {
+        if s.eq_ignore_ascii_case(short) || s.eq_ignore_ascii_case(long) {
+            return parse_gpt_guid(guid);
+        }
     }
     parse_gpt_guid(s.as_bytes())
 }

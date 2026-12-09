@@ -2,10 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::argmatch::{argmatch, format_argmatch_error};
-use rustbox_core::diag::{
-    HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
-    format_error, format_quoteaf, format_version,
-};
+use rustbox_core::diag::{append_try_help, format_error, format_quoteaf, format_version};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::posixtm::{parse_posixtime, utc_year_from_epoch};
@@ -51,9 +48,8 @@ const SPECS: [OptSpec<'static>; 9] = [
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
             " [OPTION]... FILE...\n",
             "Update the access and modification times of each FILE to the current time.\n\n",
@@ -86,10 +82,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         modification time (-m): 'modify', 'mtime'\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "touch");
-    out
+        b"",
+        "touch",
+    )
 }
 
 fn posix2_version(sys: &dyn Sys) -> i64 {

@@ -2,10 +2,7 @@
 
 use alloc::vec::Vec;
 use core::cmp::Ordering;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
@@ -71,13 +68,11 @@ struct OutputFields {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out,
-        b"Usage: ", program_name, b" [OPTION]... [INPUT]...   (without -G)\n  or:  ", program_name
-    );
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " -G [OPTION]... [INPUT [OUTPUT]]\n",
+            " [OPTION]... [INPUT]...   (without -G)\n",
+            "  or:  @PROG@ -G [OPTION]... [INPUT [OUTPUT]]\n",
             "Output a permuted index, including context, of the words in the input files.\n\n",
             "With no FILE, or when FILE is -, read standard input.\n\n",
             "Mandatory arguments to long options are mandatory for short options too.\n",
@@ -101,10 +96,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "  -w, --width=NUMBER             output width in columns, reference excluded\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "ptx");
-    out
+        b"",
+        "ptx",
+    )
 }
 
 #[inline]

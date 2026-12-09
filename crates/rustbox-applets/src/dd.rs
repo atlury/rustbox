@@ -3,10 +3,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::diag::{
-    Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
-    append_try_help, format_error, format_version_authors,
-};
+use rustbox_core::diag::{Author, append_try_help, format_error, format_version_authors};
 use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
@@ -168,18 +165,11 @@ enum StatusLevel {
 }
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    push_bytes!(out, b"Usage: ", program_name);
-    out.extend_from_slice(
+    crate::common::gnu_help(
+        program_name,
         concat!(
-            " [OPERAND]...\n  or:  ",
-        )
-        .as_bytes(),
-    );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(
-        concat!(
-            " OPTION\n",
+            " [OPERAND]...\n",
+            "  or:  @PROG@ OPTION\n",
             "Copy a file, converting and formatting according to the operands.\n\n",
             "  bs=BYTES        read and write up to BYTES bytes at a time (default: 512);\n",
             "                  overrides ibs and obs\n",
@@ -205,10 +195,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "If N ends in 'B', it counts bytes not blocks.\n\n",
         )
         .as_bytes(),
-    );
-    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
-    append_ancillary_info(&mut out, "dd");
-    out
+        b"",
+        "dd",
+    )
 }
 
 fn format_usage_fail(program_name: &[u8]) -> Vec<u8> {
