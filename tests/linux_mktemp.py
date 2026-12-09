@@ -11,6 +11,11 @@ import tempfile
 
 binary = Path(sys.argv[1]).resolve()
 with tempfile.TemporaryDirectory() as tmp:
+    invalid = subprocess.run([binary, "mktemp", "--suffix=.o", "prefixXX"], cwd=tmp,
+                             env={**os.environ, "LC_ALL": "C"}, capture_output=True)
+    assert (invalid.returncode, invalid.stdout, invalid.stderr) == (
+        1, b"", b"mktemp: too few X's in template 'prefixXX'\n")
+    assert not os.listdir(tmp)
     template = os.fsencode(tmp) + b"/private-\xff-XXXXXXXX"
     for mask in (0o000, 0o022, 0o077, 0o200, 0o777):
         for flags, kind, permissions in [

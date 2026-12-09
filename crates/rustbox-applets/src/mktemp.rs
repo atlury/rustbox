@@ -125,7 +125,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         parsed.operands[0]
     };
 
-    let (template_only, full_template, suffix_len) = if let Some(sfx) = suffix_arg {
+    let (full_template, suffix_len) = if let Some(sfx) = suffix_arg {
         if !raw_template.ends_with(b"X") {
             let mut msg = Vec::from(&b"with --suffix, template "[..]);
             push_bytes!(msg, &quote_locale(raw_template, locale), b" must end in X");
@@ -134,17 +134,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         let mut combined = raw_template.to_vec();
         combined.extend_from_slice(sfx);
-        (raw_template.to_vec(), combined, sfx.len())
+        (combined, sfx.len())
     } else {
         let sfx_start = raw_template
             .iter()
             .rposition(|&b| b == b'X')
             .map_or(raw_template.len(), |idx| idx + 1);
-        (
-            raw_template.to_vec(),
-            raw_template.to_vec(),
-            raw_template.len() - sfx_start,
-        )
+        (raw_template.to_vec(), raw_template.len() - sfx_start)
     };
 
     let suffix_slice = &full_template[full_template.len() - suffix_len..];
@@ -163,7 +159,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .count();
     if x_count < 3 {
         let mut msg = Vec::from(&b"too few X's in template "[..]);
-        msg.extend_from_slice(&quote_locale(&template_only, locale));
+        msg.extend_from_slice(&quote_locale(raw_template, locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return 1;
     }
