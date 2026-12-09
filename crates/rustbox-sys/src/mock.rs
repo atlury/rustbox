@@ -617,28 +617,19 @@ impl Sys for MockSys {
         Ok(n)
     }
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        if follow_symlinks && self.symlinks.contains_key(path) {
+            let target = self.resolve_symlink_target(path);
+            if self.symlinks.contains_key(&target) { return Err(40); }
+            return self.stat(&target, false);
+        }
         if let Some(st) = self.stats.get(path) {
             return Ok(*st);
         }
-        if self.symlinks.contains_key(path) {
-            if !follow_symlinks {
-                return Ok(FileStat {
-                    dev: 1,
-                    ino: 999_001,
-                    nlink: 1,
-                    mode: 0o120777,
-                    size: self.symlinks.get(path).map(|v| v.len()).unwrap_or(0) as i64,
-                    blksize: 4096,
-                    ..Default::default()
-                });
-            }
-            if let Some(target) = self.symlinks.get(path) {
-                if target.as_slice() != path {
-                    if let Ok(st) = self.stat(target, false) {
-                        return Ok(st);
-                    }
-                }
-            }
+        if let Some(target) = self.symlinks.get(path) {
+            return Ok(FileStat {
+                dev: 1, ino: 999_001, nlink: 1, mode: 0o120777, size: target.len() as i64,
+                blksize: 4096, ..Default::default()
+            });
         }
         if let Some(data) = self.files.get(path) {
             let mut h = 0xcbf2_9ce4_8422_2325u64;
@@ -1118,16 +1109,16 @@ impl Sys for MockSys {
     fn chown_path(
         &mut self,
         path: &[u8],
-        _uid: Option<u32>,
-        _gid: Option<u32>,
-        _deref: bool,
+        uid: Option<u32>,
+        gid: Option<u32>,
+        deref: bool,
     ) -> Result<(), i32> {
-        if !self.files.contains_key(path)
-            && !self.dirs.iter().any(|d| d.as_slice() == path)
-            && !self.stats.contains_key(path)
-        {
-            return Err(2);
-        }
+        let target = if deref { self.resolve_symlink_target(path) } else { path.to_vec() };
+        if deref && self.symlinks.contains_key(&target) { return Err(40); }
+        let mut st = self.stat(&target, false)?;
+        st.uid = uid.unwrap_or(st.uid);
+        st.gid = gid.unwrap_or(st.gid);
+        self.stats.insert(target, st);
         Ok(())
     }
     fn dup2_fd(&mut self, _oldfd: i32, _newfd: i32) -> Result<(), i32> {
