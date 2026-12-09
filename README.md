@@ -29,9 +29,12 @@ python3 scripts/audit_applet_completeness.py
 # 3. Host workspace unit tests (zero warnings)
 RUSTFLAGS="-D warnings" cargo test --workspace --offline
 
-# 4. Build the freestanding multicall ELF (inside Linux x86_64)
+# 4. Build and install the multicall on Linux x86_64 with GNU ld.bfd or LLD.
 RUSTFLAGS="-D warnings -C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \
-  cargo build --release --offline --target x86_64-unknown-linux-gnu -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding
+  cargo rustc --release --offline --target x86_64-unknown-linux-gnu -p rustbox-multicall-abi \
+    --bin rustbox-freestanding --features freestanding -- -C llvm-args=--enable-machine-outliner=always
+install -Dm755 target/x86_64-unknown-linux-gnu/release/rustbox-freestanding target/bin/rustbox
+target/bin/rustbox --list
 
 # 5. Executable POSIX.1-2024, specification denominator & QEMU Linux VM gates
 python3 scripts/run_vm_privileged_tests.py
