@@ -4169,18 +4169,14 @@ fn parse_grammar_file(
         st.symbols[s].used_in_rule = true;
     }
 
-    // Compute default rule precedences (last terminal with precedence on RHS if rule has no %prec and default_prec)
+    // Only the last terminal can supply default precedence, even when it has none.
     if st.default_prec {
-        for r in 0..st.rules.len() {
-            if st.rules[r].prec_sym.is_none() {
-                let mut chosen = None;
-                for &rs in &st.rules[r].rhs {
-                    let cid = st.symbols[rs].content_id;
-                    if st.contents[cid].class == SymClass::Token && st.contents[cid].prec != 0 {
-                        chosen = Some(rs);
-                    }
-                }
-                st.rules[r].prec_sym = chosen;
+        for rule in &mut st.rules {
+            if rule.prec_sym.is_none() {
+                let content = |s: usize| &st.contents[st.symbols[s].content_id];
+                rule.prec_sym = rule.rhs.iter().copied()
+                    .rfind(|&s| content(s).class == SymClass::Token)
+                    .filter(|&s| content(s).prec != 0);
             }
         }
     }

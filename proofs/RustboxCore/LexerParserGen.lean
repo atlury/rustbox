@@ -134,4 +134,13 @@ theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
   apply List.mergeSort_of_pairwise
   exact List.Pairwise.filter _ ordered
 
+/-- None denotes a nonterminal and zero denotes a token without declared precedence. -/
+def bisonDefaultPrec (rhs : List (Option Nat)) : Option Nat :=
+  (rhs.reverse.findSome? id).filter (· != 0)
+
+theorem bison_last_terminal (beforeTokens : List (Option Nat)) (prec trailing : Nat) :
+    bisonDefaultPrec (beforeTokens ++ [some prec] ++ List.replicate trailing none) =
+      (some prec).filter (· != 0) := by
+  simp [bisonDefaultPrec, List.findSome?_append]
+
 end RustboxCore.LexerParserGen
