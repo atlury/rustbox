@@ -1573,19 +1573,7 @@ impl Default for NmOpts {
     }
 }
 
-#[derive(Clone)]
-struct NmEntry<'a> {
-    name: &'a [u8],
-    sym_char: u8,
-    value: u64,
-    size: u64,
-    is_undefined: bool,
-    bind: u8,
-    sym_type: u8,
-    section_name: Vec<u8>,
-}
-
-fn classify_elf_symbol(obj: &ElfObject, sym: &ElfSymbol) -> (u8, bool, Vec<u8>) {
+fn classify_elf_symbol<'a>(obj: &'a ElfObject, sym: &ElfSymbol<'_>) -> (u8, &'a [u8]) {
     let bind = sym.st_info >> 4;
     let stype = sym.st_info & 0xf;
 
@@ -1595,26 +1583,13 @@ fn classify_elf_symbol(obj: &ElfObject, sym: &ElfSymbol) -> (u8, bool, Vec<u8>) 
         } else {
             b'U'
         };
-        return (ch, true, b"*UND*".to_vec());
+        return (ch, b"*UND*");
     }
 
-    if bind == STB_GNU_UNIQUE {
-        let sec_name = obj
-            .sections
-            .get(sym.st_shndx as usize)
-            .map(|s| s.name.clone())
-            .unwrap_or_default();
-        return (b'u', false, sec_name);
-    }
-
-    if bind == STB_WEAK {
-        let ch = if stype == STT_OBJECT { b'V' } else { b'W' };
-        let sec_name = obj
-            .sections
-            .get(sym.st_shndx as usize)
-            .map(|s| s.name.clone())
-            .unwrap_or_default();
-        return (ch, false, sec_name);
+    let section = obj.sections.get(sym.st_shndx as usize);
+    if matches!(bind, STB_GNU_UNIQUE | STB_WEAK) {
+        let ch = if bind == STB_GNU_UNIQUE { b'u' } else if stype == STT_OBJECT { b'V' } else { b'W' };
+        return (ch, section.map_or(&[], |s| s.name.as_slice()));
     }
 
     let is_global = bind != STB_LOCAL;
@@ -1623,18 +1598,18 @@ fn classify_elf_symbol(obj: &ElfObject, sym: &ElfSymbol) -> (u8, bool, Vec<u8>) 
     };
 
     if sym.st_shndx == SHN_ABS {
-        return (apply_case(b'A'), false, b"*ABS*".to_vec());
+        return (apply_case(b'A'), b"*ABS*");
     }
     if sym.st_shndx == SHN_COMMON {
-        return (apply_case(b'C'), false, b"*COM*".to_vec());
+        return (apply_case(b'C'), b"*COM*");
     }
 
-    let Some(sec) = obj.sections.get(sym.st_shndx as usize) else {
-        return (b'?', false, Vec::new());
+    let Some(sec) = section else {
+        return (b'?', &[]);
     };
 
     if stype == STT_GNU_IFUNC {
-        return (b'i', false, sec.name.clone());
+        return (b'i', &sec.name);
     }
 
     let ch = if sec.sh_type == SHT_NOBITS && (sec.sh_flags & SHF_ALLOC) != 0 {
@@ -1657,7 +1632,7 @@ fn classify_elf_symbol(obj: &ElfObject, sym: &ElfSymbol) -> (u8, bool, Vec<u8>) 
         b'n'
     };
 
-    (ch, false, sec.name.clone())
+    (ch, &sec.name)
 }
 
 fn nm_radix_width(class: ElfClass, radix: NumRadix) -> usize {
@@ -1735,41 +1710,17 @@ fn format_nm_object(
         return false;
     };
 
-    let mut entries: Vec<NmEntry> = Vec::new();
-    for sym in syms.into_iter().skip(1) {
+    let mut order: Vec<usize> = (1..syms.len()).filter(|&i| {
+        let sym = &syms[i];
         let bind = sym.st_info >> 4;
-        let stype = sym.st_info & 0xf;
-        if stype == STT_SECTION || stype == STT_FILE || sym.name.is_empty() {
-            continue;
-        }
-        let (sym_char, is_undefined, section_name) = classify_elf_symbol(&obj, &sym);
-        if opts.undefined_only && !is_undefined {
-            continue;
-        }
-        if opts.external_only && bind == STB_LOCAL {
-            continue;
-        }
-        if opts.externals_and_statics
-            && bind != STB_GLOBAL
-            && bind != STB_WEAK
-            && bind != STB_GNU_UNIQUE
-            && bind != STB_LOCAL
-        {
-            continue;
-        }
-        entries.push(NmEntry {
-            name: sym.name,
-            sym_char,
-            value: sym.st_value,
-            size: sym.st_size,
-            is_undefined,
-            bind,
-            sym_type: stype,
-            section_name,
-        });
-    }
+        !matches!(sym.st_info & 0xf, STT_SECTION | STT_FILE)
+            && !sym.name.is_empty()
+            && (!opts.undefined_only || sym.st_shndx == SHN_UNDEF)
+            && (!opts.external_only || bind != STB_LOCAL)
+            && (!opts.externals_and_statics || matches!(bind, STB_GLOBAL | STB_WEAK | STB_GNU_UNIQUE | STB_LOCAL))
+    }).collect();
 
-    if entries.is_empty() {
+    if order.is_empty() {
         let mut msg = file_label.to_vec();
         if let Some(mem) = member_label {
             push_bytes!(msg, b':', mem);
@@ -1780,11 +1731,12 @@ fn format_nm_object(
     }
 
     if !opts.no_sort {
-        entries.sort_by(|a, b| {
+        rustbox_core::sort_indices_by(&mut order, &mut |&i, &j| {
+            let (a, b) = (&syms[i], &syms[j]);
             let ord = if opts.numeric_sort {
-                a.value.cmp(&b.value).then_with(|| a.name.cmp(&b.name))
+                a.st_value.cmp(&b.st_value).then_with(|| a.name.cmp(b.name))
             } else {
-                a.name.cmp(&b.name).then_with(|| a.value.cmp(&b.value))
+                a.name.cmp(b.name).then_with(|| a.st_value.cmp(&b.st_value))
             };
             if opts.reverse_sort {
                 ord.reverse()
@@ -1793,7 +1745,7 @@ fn format_nm_object(
             }
         });
     } else if opts.reverse_sort {
-        entries.reverse();
+        order.reverse();
     }
 
     if show_header && !opts.print_file_name && opts.format != NmFormat::Posix {
@@ -1813,12 +1765,15 @@ fn format_nm_object(
 
     let addr_width = nm_radix_width(obj.header.class, opts.radix);
 
-    for e in &entries {
+    for i in order {
+        let sym = &syms[i];
+        let (sym_char, section_name) = classify_elf_symbol(&obj, sym);
+        let is_undefined = sym.st_shndx == SHN_UNDEF;
         let est_line = file_label
             .len()
             .saturating_add(member_label.map_or(0, <[u8]>::len))
-            .saturating_add(e.name.len())
-            .saturating_add(e.section_name.len())
+            .saturating_add(sym.name.len())
+            .saturating_add(section_name.len())
             .saturating_add(96);
         if out.len().saturating_add(est_line) > max_out_bytes {
             out.clear();
@@ -1847,64 +1802,64 @@ fn format_nm_object(
 
         match opts.format {
             NmFormat::Bsd => {
-                if e.is_undefined {
+                if is_undefined {
                     for _ in 0..addr_width {
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, e.value, opts.radix, addr_width, b'0');
+                    push_u64_padded(out, sym.st_value, opts.radix, addr_width, b'0');
                 }
                 out.push(b' ');
-                out.push(e.sym_char);
-                push_bytes!(out, b' ', &e.name, b'\n');
+                out.push(sym_char);
+                push_bytes!(out, b' ', sym.name, b'\n');
             }
             NmFormat::Posix => {
-                push_bytes!(out, &e.name, b' ');
-                out.push(e.sym_char);
-                if !e.is_undefined {
+                push_bytes!(out, sym.name, b' ');
+                out.push(sym_char);
+                if !is_undefined {
                     out.push(b' ');
-                    push_u64_padded(out, e.value, opts.radix, 0, b'0');
+                    push_u64_padded(out, sym.st_value, opts.radix, 0, b'0');
                     out.push(b' ');
-                    push_u64_padded(out, e.size, opts.radix, 0, b'0');
+                    push_u64_padded(out, sym.st_size, opts.radix, 0, b'0');
                 }
                 out.push(b'\n');
             }
             NmFormat::Sysv => {
-                out.extend_from_slice(&e.name);
-                for _ in e.name.len()..20 {
+                out.extend_from_slice(sym.name);
+                for _ in sym.name.len()..20 {
                     out.push(b' ');
                 }
                 out.push(b'|');
-                if e.is_undefined {
+                if is_undefined {
                     for _ in 0..addr_width {
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, e.value, opts.radix, addr_width, b'0');
+                    push_u64_padded(out, sym.st_value, opts.radix, addr_width, b'0');
                 }
                 push_bytes!(out, b'|', b' ', b' ');
-                out.push(e.sym_char);
+                out.push(sym_char);
                 out.extend_from_slice(b"  |");
-                let bstr = sysv_bind_str(e.bind);
+                let bstr = sysv_bind_str(sym.st_info >> 4);
                 out.extend_from_slice(bstr);
                 for _ in bstr.len()..7 {
                     out.push(b' ');
                 }
                 out.push(b'|');
-                let tstr = rustbox_core::elf::symbol_type_name(e.sym_type, true).unwrap_or("UNKNOWN").as_bytes();
+                let tstr = rustbox_core::elf::symbol_type_name(sym.st_info & 0xf, true).unwrap_or("UNKNOWN").as_bytes();
                 out.extend_from_slice(tstr);
                 for _ in tstr.len()..8 {
                     out.push(b' ');
                 }
                 out.push(b'|');
-                if e.is_undefined {
+                if is_undefined {
                     for _ in 0..addr_width {
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, e.size, opts.radix, addr_width, b'0');
+                    push_u64_padded(out, sym.st_size, opts.radix, addr_width, b'0');
                 }
-                push_bytes!(out, b"|     |", &e.section_name, b'\n');
+                push_bytes!(out, b"|     |", section_name, b'\n');
             }
         }
     }
