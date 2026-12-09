@@ -903,6 +903,23 @@ fn parse_frac_ns(s: &[u8]) -> Option<i64> {
     Some(ns)
 }
 
+/// Parse the seconds after an epoch timestamp's `@`, rounding down to nanoseconds.
+pub fn parse_epoch_seconds(input: &[u8]) -> Option<(i64, i64)> {
+    let (whole, fraction) = match input.iter().position(|&b| b == b'.') {
+        Some(dot) => (&input[..dot], &input[dot + 1..]),
+        None => return Some((core::str::from_utf8(input).ok()?.parse().ok()?, 0)),
+    };
+    let seconds: i64 = core::str::from_utf8(whole).ok()?.parse().ok()?;
+    let ns = parse_frac_ns(fraction)?;
+    if whole.starts_with(b"-") {
+        let discarded = fraction.get(9..).unwrap_or_default().iter().any(|&b| b != b'0');
+        if ns != 0 || discarded {
+            return Some((seconds.checked_sub(1)?, 1_000_000_000 - ns - i64::from(discarded)));
+        }
+    }
+    Some((seconds, ns))
+}
+
 fn parse_signed_zone_offset(tok: &[u8]) -> Option<i32> {
     let (sign, rest) = if let Some(r) = tok.strip_prefix(b"+") {
         (1i32, r)
@@ -1155,25 +1172,15 @@ fn parse_datetime(
         });
 
     if let Some(after_at) = trimmed.strip_prefix(b"@") {
-        let (neg, unsigned) = if let Some(r) = after_at.strip_prefix(b"-") {
-            (true, r)
-        } else if let Some(r) = after_at.strip_prefix(b"+") {
-            (false, r)
-        } else {
-            (false, after_at)
-        };
-        let (sec_part, ns) = if let Some(dot) = unsigned.iter().position(|&b| b == b'.') {
-            let ns = parse_frac_ns(&unsigned[dot + 1..]).ok_or_else(|| debug.clone())?;
-            (&unsigned[..dot], ns)
-        } else {
-            (unsigned, 0)
-        };
-        let abs_s = parse_i64_digits(sec_part).ok_or_else(|| debug.clone())?;
-        let mut sec = if neg { -abs_s } else { abs_s };
-        let mut adj_ns = ns;
-        if neg && ns > 0 {
-            sec -= 1;
-            adj_ns = 1_000_000_000 - ns;
+        let (sec, adj_ns) = parse_epoch_seconds(after_at).ok_or_else(|| debug.clone())?;
+        // The Linux broken-down time interface stores years since 1900 in a signed int.
+        let utc_year = civil_from_days(sec.div_euclid(86_400)).0 - 1900;
+        if !(i64::from(i32::MIN) - 1..=i64::from(i32::MAX) + 1).contains(&utc_year) {
+            return Err(debug);
+        }
+        let local = sec + i64::from(active_tz.resolve_utc(sec).0);
+        if i32::try_from(civil_from_days(local.div_euclid(86_400)).0 - 1900).is_err() {
+            return Err(debug);
         }
         debug.push(format!("parsed number of seconds part: number of seconds: {sec}").into_bytes());
         debug.push(b"input timezone: '@timespec' - always UTC".to_vec());
@@ -2080,6 +2087,27 @@ fn apply_rel_unit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn civil_date_rejects_epochs_outside_linux_tm_year() {
+        for zone in [b"EST5".as_slice(), b"EST5EDT,M3.2.0,M11.1.0"] {
+            let tz = TzRule::from_env_or_zoneinfo(zone, None);
+            for epoch in [b"@-9223372036854775808.0".as_slice(), b"@9223372036854775807"] {
+                assert!(parse_gnu_datetime(epoch, 0, 0, &tz, &mut |_| None).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn epoch_fraction_rounds_down_at_nanosecond_precision() {
+        assert_eq!(parse_epoch_seconds(b"-1.25"), Some((-2, 750_000_000)));
+        assert_eq!(parse_epoch_seconds(b"-0.0000000001"), Some((-1, 999_999_999)));
+        assert_eq!(parse_epoch_seconds(b"-0.9999999999"), Some((-1, 0)));
+        assert_eq!(parse_epoch_seconds(b"+1.0000000001"), Some((1, 0)));
+        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.0"), Some((i64::MIN, 0)));
+        assert_eq!(parse_epoch_seconds(b"-9223372036854775808.1"), None);
+        assert_eq!(parse_epoch_seconds(b"1.bad"), None);
+    }
 
     #[test]
     fn parses_posix_tz_and_gnu_dates() {

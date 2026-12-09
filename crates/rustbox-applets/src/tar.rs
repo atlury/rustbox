@@ -20,7 +20,7 @@ use rustbox_core::mode::{ModeChange, mode_adjust, mode_compile};
 use rustbox_core::passwd::{
     lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_uid_in_passwd,
 };
-use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime};
+use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_epoch_seconds, parse_gnu_datetime};
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
 use rustbox_sys::{AT_FDCWD, FileKind, Sys};
 
@@ -1337,9 +1337,7 @@ fn load_list_file(sys: &mut dyn Sys, path: &[u8], null_sep: bool) -> Result<Vec<
 
 fn parse_mtime_spec(spec: &[u8], sys: &mut dyn Sys) -> Result<i64, &'static [u8]> {
     if let Some(rest) = spec.strip_prefix(b"@") {
-        let s = core::str::from_utf8(rest).map_err(|_| b"invalid --mtime".as_slice())?;
-        let int_s = s.split('.').next().unwrap_or(s);
-        return int_s.parse::<i64>().map_err(|_| b"invalid --mtime".as_slice());
+        return parse_epoch_seconds(rest).map(|(sec, _)| sec).ok_or(b"invalid --mtime");
     }
     if spec.starts_with(b"/") || spec.starts_with(b"./") {
         if let Ok(st) = sys.stat(spec, true) {
