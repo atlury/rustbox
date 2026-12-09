@@ -24,6 +24,35 @@ impl ElfClass {
     }
 }
 
+pub fn symbol_type_name(kind: u8, gnu_ifunc: bool) -> Option<&'static str> {
+    Some(match kind {
+        0 => "NOTYPE",
+        1 => "OBJECT",
+        2 => "FUNC",
+        3 => "SECTION",
+        4 => "FILE",
+        5 => "COMMON",
+        6 => "TLS",
+        10 if gnu_ifunc => "IFUNC",
+        _ => return None,
+    })
+}
+
+/// Base-relative relocations in the x86-64 and AArch64 ABIs, including ILP32.
+pub fn relative_relocation_name(machine: u16, class: ElfClass, info: u64) -> Option<&'static str> {
+    let kind = if class.is_64() { info as u32 } else { u32::from(info as u8) };
+    Some(match (machine, class, kind) {
+        (62, _, 8) => "R_X86_64_RELATIVE",
+        (62, _, 37) => "R_X86_64_IRELATIVE",
+        (62, _, 38) => "R_X86_64_RELATIVE64",
+        (183, ElfClass::Elf64, 1027) => "R_AARCH64_RELATIVE",
+        (183, ElfClass::Elf64, 1032) => "R_AARCH64_IRELATIVE",
+        (183, ElfClass::Elf32, 183) => "R_AARCH64_P32_RELATIVE",
+        (183, ElfClass::Elf32, 188) => "R_AARCH64_P32_IRELATIVE",
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ElfHeader {
     pub class: ElfClass,
@@ -360,6 +389,23 @@ pub fn elf_section_bytes<'a>(data: &'a [u8], sec: &ElfShdr) -> Option<&'a [u8]> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_relocation_types_ignore_only_the_symbol_index() {
+        use ElfClass::{Elf32, Elf64};
+        for (machine, class, info, name) in [
+            (62, Elf64, 0xffff_ffff_0000_0025, "R_X86_64_IRELATIVE"),
+            (62, Elf32, 0xffff_ff25, "R_X86_64_IRELATIVE"),
+            (183, Elf64, 0xffff_ffff_0000_0408, "R_AARCH64_IRELATIVE"),
+            (183, Elf32, 0xffff_ffbc, "R_AARCH64_P32_IRELATIVE"),
+        ] {
+            assert_eq!(relative_relocation_name(machine, class, info), Some(name));
+        }
+        assert_eq!(relative_relocation_name(183, Elf64, 0xbc), None);
+        assert_eq!(relative_relocation_name(62, Elf64, 0x125), None);
+        assert_eq!(relative_relocation_name(3, Elf32, 37), None);
+        assert_eq!(symbol_type_name(10, false), None);
+    }
 
     #[test]
     fn parse_elf_shdrs_rejects_aliased_shstrtab_name_amplification() {

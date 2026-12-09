@@ -1681,20 +1681,6 @@ fn sysv_bind_str(bind: u8) -> &'static [u8] {
     }
 }
 
-fn sysv_type_str(stype: u8) -> &'static [u8] {
-    match stype {
-        0 => b"NOTYPE",
-        1 => b"OBJECT",
-        2 => b"FUNC",
-        3 => b"SECTION",
-        4 => b"FILE",
-        5 => b"COMMON",
-        6 => b"TLS",
-        10 => b"IFUNC",
-        _ => b"UNKNOWN",
-    }
-}
-
 const MIN_NM_OUTPUT_BUDGET: usize = 2 * 1024 * 1024;
 const MAX_NM_OUTPUT_BUDGET: usize = 32 * 1024 * 1024;
 
@@ -1905,7 +1891,7 @@ fn format_nm_object(
                     out.push(b' ');
                 }
                 out.push(b'|');
-                let tstr = sysv_type_str(e.sym_type);
+                let tstr = rustbox_core::elf::symbol_type_name(e.sym_type, true).unwrap_or("UNKNOWN").as_bytes();
                 out.extend_from_slice(tstr);
                 for _ in tstr.len()..8 {
                     out.push(b' ');

@@ -1,4 +1,5 @@
 import RustboxCore.Ar
+import RustboxCore.Elf
 import RustboxCore.Path
 import RustboxCore.Passwd
 import RustboxCore.Hostid

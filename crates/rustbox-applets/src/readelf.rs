@@ -9,7 +9,7 @@ use rustbox_core::byte_io::{cstr_at, get_u16, get_u32, get_u64};
 use rustbox_core::diag::format_error;
 use rustbox_core::elf::{
     ElfPhdr as Phdr, ElfShdr as Shdr, elf_section_bytes, parse_elf_header, parse_elf_phdrs,
-    parse_elf_shdrs,
+    parse_elf_shdrs, relative_relocation_name, symbol_type_name,
 };
 use rustbox_sys::Sys;
 
@@ -603,14 +603,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                         2 => "WEAK",
                         _ => "OTHER",
                     };
-                    let stype = match st_info & 0xf {
-                        0 => "NOTYPE",
-                        1 => "OBJECT",
-                        2 => "FUNC",
-                        3 => "SECTION",
-                        4 => "FILE",
-                        _ => "OTHER",
-                    };
+                    let stype = symbol_type_name(st_info & 0xf, matches!(eh.osabi, 3 | 9)).unwrap_or("OTHER");
                     let sym_name = String::from_utf8_lossy(cstr_at(strtab, st_name as usize));
                     out.push_str(&format!(
                         "  {idx:4}: {st_val:016x} {st_size:5} {stype:<7} {bind:<6} DEFAULT {st_shndx:3} {sym_name}\n"
@@ -713,7 +706,12 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                             get_u32(rbytes, base + 4, endian).unwrap_or(0) as u64,
                         )
                     };
-                    out.push_str(&format!("  {roff:012x}  {rinfo:012x}\n"));
+                    out.push_str(&format!("  {roff:012x}  {rinfo:012x}"));
+                    if let Some(name) = relative_relocation_name(eh.e_machine, eh.class, rinfo) {
+                        out.push(' ');
+                        out.push_str(name);
+                    }
+                    out.push('\n');
                 }
             }
             if !rel_any {
