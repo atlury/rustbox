@@ -207,21 +207,16 @@ fn format_cmp_byte_char(b: u8) -> Vec<u8> {
 }
 
 pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    const SPECS: [OptSpec<'static>; 6] = [
+    const SPECS: &[OptSpec<'static>] = &[
         OptSpec::flag("print-bytes", b'b'),
         OptSpec::flag("print-chars", b'c'),
         OptSpec::req("ignore-initial", b'i'),
         OptSpec::flag("verbose", b'l'),
         OptSpec::req("bytes", b'n'),
         OptSpec::flag("quiet", b's'),
-    ];
-    const EXTRA: [OptSpec<'static>; 2] = [
         OptSpec::long_flag("silent", b's' as i32),
         OptSpec::flag("version", b'v'),
     ];
-    let mut all = Vec::with_capacity(SPECS.len() + EXTRA.len());
-    all.extend_from_slice(&SPECS);
-    all.extend_from_slice(&EXTRA);
 
     let mut print_bytes = false;
     let mut verbose = false;
@@ -233,7 +228,7 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let parsed = match parse_getopt_long(
         program_name,
         args,
-        &all,
+        SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         current_locale(sys),
