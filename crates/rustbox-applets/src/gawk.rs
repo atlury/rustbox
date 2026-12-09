@@ -20,7 +20,7 @@ use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_locale};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
+use crate::common::{current_locale, emit_out, emit_stderr, finish_stdout, read_all_stdin};
 
 const GAWK_VERSION: &[u8] = b"GNU Awk 5.4.0 (rustbox)\n";
 const GAWK_HELP: &[u8] = b"Usage: awk [POSIX or GNU style options] -f progfile [--] file ...\n       awk [POSIX or GNU style options] [--] 'program' file ...\n";
@@ -2257,7 +2257,6 @@ enum LvalAddr {
 
 struct AwkVm<'a> {
     sys: &'a mut dyn Sys,
-    prog_name: Vec<u8>,
     locale: LocaleKind,
     byte_mode: bool,
     posix_mode: bool,
@@ -3560,7 +3559,7 @@ impl<'a> AwkVm<'a> {
                     self.fatal = Some("'system' function is not allowed in sandbox mode".to_string());
                     return Err(Flow::Exit(2));
                 }
-                self.flush_all_outputs();
+                self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
                 let cmd = self.eval_arg_bytes(args, 0)?;
                 if cmd.is_empty() {
                     return Ok(Val::Num(0.0));
@@ -3598,7 +3597,7 @@ impl<'a> AwkVm<'a> {
                 Ok(Val::Num(if found { 0.0 } else { -1.0 }))
             }
             "fflush" => {
-                self.flush_all_outputs();
+                self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
                 Ok(Val::Num(0.0))
             }
             _ => {
@@ -3791,7 +3790,7 @@ impl<'a> AwkVm<'a> {
                 match redir {
                     None => {
                         if self.stdout_buf.len().saturating_add(payload.len()) > self.max_item_bytes {
-                            self.flush_all_outputs();
+                            self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
                         }
                         self.stdout_buf.extend_from_slice(&payload);
                     }
@@ -4052,10 +4051,16 @@ impl<'a> AwkVm<'a> {
         );
     }
 
-    fn flush_all_outputs(&mut self) {
+    fn flush_all_outputs(&mut self) -> Result<(), &str> {
         if !self.stdout_buf.is_empty() {
             let buf = core::mem::take(&mut self.stdout_buf);
-            let _ = write_stdout_checked(self.sys, &self.prog_name, &buf, 2);
+            if let Err(errno) = self.sys.write_stdout(&buf).and_then(|()| self.sys.flush_stdout())
+                && self.fatal.is_none()
+            {
+                let mut message = b"write error: ".to_vec();
+                rustbox_core::diag::append_strerror(&mut message, errno);
+                self.fatal = Some(String::from_utf8_lossy(&message).into_owned());
+            }
         }
         let files = core::mem::take(&mut self.out_files);
         for (path, (append, bytes)) in files {
@@ -4071,6 +4076,10 @@ impl<'a> AwkVm<'a> {
         let pipes = core::mem::take(&mut self.out_pipes);
         for (cmd, bytes) in pipes {
             self.run_out_pipe(&cmd, &bytes);
+        }
+        match self.fatal.as_deref() {
+            Some(msg) => Err(msg),
+            None => Ok(()),
         }
     }
 }
@@ -4345,12 +4354,10 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
             break;
         }
         if matches!(a, b"-h" | b"--help" | b"-Whelp" | b"--usage") {
-            let _ = write_stdout_checked(sys, program_name, GAWK_HELP, 1);
-            return finish_stdout(sys, program_name, 0, 1);
+            return emit_out(sys, program_name, GAWK_HELP);
         }
         if matches!(a, b"-V" | b"--version" | b"-Wversion" | b"--copyright" | b"-C") {
-            let _ = write_stdout_checked(sys, program_name, GAWK_VERSION, 1);
-            return finish_stdout(sys, program_name, 0, 1);
+            return emit_out(sys, program_name, GAWK_VERSION);
         }
         if let Some(val) = a.strip_prefix(b"--field-separator=") {
             fs_opt = Some(unescape_awk_bytes(val));
@@ -4524,11 +4531,9 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
                         b""
                     };
                     if wval == b"version" {
-                        let _ = write_stdout_checked(sys, program_name, GAWK_VERSION, 1);
-                        return finish_stdout(sys, program_name, 0, 1);
+                        return emit_out(sys, program_name, GAWK_VERSION);
                     } else if wval == b"help" || wval == b"usage" {
-                        let _ = write_stdout_checked(sys, program_name, GAWK_HELP, 1);
-                        return finish_stdout(sys, program_name, 0, 1);
+                        return emit_out(sys, program_name, GAWK_HELP);
                     } else if wval == b"posix" {
                         posix_mode = true;
                     } else if wval == b"sandbox" {
@@ -4601,7 +4606,6 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
     let locale = current_locale(sys);
     let mut vm = AwkVm {
         sys,
-        prog_name: program_name.to_vec(),
         locale,
         byte_mode,
         posix_mode,
@@ -4775,10 +4779,10 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         }
     }
 
-    vm.flush_all_outputs();
-    if let Some(msg) = vm.fatal.take() {
-        emit_stderr(sys, format!("awk: fatal: {msg}\n").as_bytes());
-        return finish_stdout(sys, program_name, 2, 1);
+    if let Err(msg) = vm.flush_all_outputs() {
+        let diagnostic = format!("awk: fatal: {msg}\n");
+        emit_stderr(sys, diagnostic.as_bytes());
+        return 2;
     }
     finish_stdout(sys, program_name, exit_code.unwrap_or(0), 1)
 }
