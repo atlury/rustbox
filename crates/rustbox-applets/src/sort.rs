@@ -2652,15 +2652,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut chunk_lines: Vec<Vec<u8>> = Vec::new();
         let mut chunk_bytes = 0usize;
 
+        let sort_chunk = |lines: &mut [Vec<u8>]| {
+            lines.sort_by(|a, b| {
+                compare_lines(a, b, &cfg.keys, &cfg.global, cfg.tab, disable_last_resort, &env)
+            });
+        };
+
         let flush_chunk_to_temp = |lines: &mut Vec<Vec<u8>>,
                                    temp_nodes: &mut Vec<TempNode>,
                                    temp_idx: &mut usize,
                                    sigpipe_was_default: &mut Option<bool>,
                                    sys: &mut dyn Sys|
          -> Result<MergeSource, i32> {
-            lines.sort_by(|a, b| {
-                compare_lines(a, b, &cfg.keys, &cfg.global, cfg.tab, disable_last_resort, &env)
-            });
+            sort_chunk(lines);
             let (node, wfd) = create_temp_node(
                 &cfg.temp_dirs,
                 temp_idx,
@@ -2756,9 +2760,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         if spilled.is_empty() {
-            chunk_lines.sort_by(|a, b| {
-                compare_lines(a, b, &cfg.keys, &cfg.global, cfg.tab, disable_last_resort, &env)
-            });
+            sort_chunk(&mut chunk_lines);
             let rc = emit_lines_output(
                 &chunk_lines,
                 delim,
