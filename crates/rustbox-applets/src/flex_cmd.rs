@@ -679,46 +679,16 @@ impl FlexState {
         self.scname.push(name.to_vec());
     }
 
-    fn cclinit(&mut self) -> usize {
+    // mkeccl expects ascending byte values with NUL last.
+    fn add_char_class(&mut self, members: Vec<u8>, negated: bool) -> usize {
+        if self.useecs && !members.is_empty() {
+            mkeccl(&members, &mut self.nextecm, &mut self.ecgroup, self.csize, self.csize);
+        }
+        self.ccl_has_nl.push(members.contains(&b'\n') != negated);
+        self.ccl_ng.push(negated);
+        self.ccl_members.push(members);
         self.lastccl += 1;
-        self.ccl_members.push(Vec::new());
-        self.ccl_ng.push(false);
-        self.ccl_has_nl.push(false);
         self.lastccl
-    }
-
-    fn ccladd(&mut self, cclp: usize, ch: u8) {
-        if !self.ccl_members[cclp].contains(&ch) {
-            self.ccl_members[cclp].push(ch);
-            if ch == b'\n' {
-                self.ccl_has_nl[cclp] = true;
-            }
-        }
-    }
-
-    fn cclnegate(&mut self, cclp: usize) {
-        self.ccl_ng[cclp] = true;
-        self.ccl_has_nl[cclp] = !self.ccl_has_nl[cclp];
-    }
-
-    fn ccl_finish_ecs(&mut self, cclp: usize) {
-        // Sort with NUL (`0`) last (`cclcmp`), then call `mkeccl`
-        self.ccl_members[cclp].sort_by(|&a, &b| {
-            if a == 0 && b == 0 {
-                core::cmp::Ordering::Equal
-            } else if a == 0 {
-                core::cmp::Ordering::Greater
-            } else if b == 0 {
-                core::cmp::Ordering::Less
-            } else {
-                a.cmp(&b)
-            }
-        });
-        if self.useecs && !self.ccl_members[cclp].is_empty() {
-            let elems = self.ccl_members[cclp].clone();
-            let csize = self.csize;
-            mkeccl(&elems, &mut self.nextecm, &mut self.ecgroup, csize, csize);
-        }
     }
 
     fn super_free_epsilon(&self, state: usize) -> bool {
@@ -1691,15 +1661,8 @@ impl<'a, 'b> AstParser<'a, 'b> {
         match b {
             b'.' => {
                 self.pos += 1;
-                let ccl = self.fs.cclinit();
-                if self.dot_all {
-                    self.fs.cclnegate(ccl);
-                } else {
-                    self.fs.ccladd(ccl, b'\n');
-                    self.fs.cclnegate(ccl);
-                }
-                self.fs.ccl_finish_ecs(ccl);
-                Ok(Ast::Ccl(ccl))
+                let excluded = if self.dot_all { Vec::new() } else { vec![b'\n'] };
+                Ok(Ast::Ccl(self.fs.add_char_class(excluded, true)))
             }
             b'(' => {
                 self.pos += 1;
@@ -1804,18 +1767,16 @@ impl<'a, 'b> AstParser<'a, 'b> {
                         }
                     }
                 }
-                let ccl = self.fs.cclinit();
-                // Always keep raw positive membership if <= half or negative? If negated in Flex:
-                // Flex calls ccladd + cclnegate ONLY when leading `^`. When positive, just adds all members!
-                // Wait: for `{+}`/`{-}` if more than half or originally negated, wait: mkeccl produces IDENTICAL equivalence classes whether negated or positive!
-                // Note `ccl_members` matching `(b as usize) < csize` and `!ccl_ng` equals positive set!
-                for k in 0..self.csize {
-                    if set[k] {
-                        self.fs.ccladd(ccl, k as u8);
+                let mut members = Vec::new();
+                for (byte, &present) in set[..self.csize].iter().enumerate().skip(1) {
+                    if present {
+                        members.push(byte as u8);
                     }
                 }
-                self.fs.ccl_finish_ecs(ccl);
-                Ok(Ast::Ccl(ccl))
+                if set[0] {
+                    members.push(0);
+                }
+                Ok(Ast::Ccl(self.fs.add_char_class(members, false)))
             }
             b'\\' => {
                 self.pos += 1;
@@ -1831,11 +1792,8 @@ impl<'a, 'b> AstParser<'a, 'b> {
 
     fn char_ast(&mut self, ch: u8) -> Ast {
         if self.caseins && ch.is_ascii_alphabetic() {
-            let ccl = self.fs.cclinit();
-            self.fs.ccladd(ccl, ch.to_ascii_lowercase());
-            self.fs.ccladd(ccl, ch.to_ascii_uppercase());
-            self.fs.ccl_finish_ecs(ccl);
-            Ast::Ccl(ccl)
+            let members = vec![ch.to_ascii_uppercase(), ch.to_ascii_lowercase()];
+            Ast::Ccl(self.fs.add_char_class(members, false))
         } else {
             Ast::Char(ch)
         }
@@ -2834,9 +2792,7 @@ fn readin_and_parse(
     fs.rule_useful.push(false);
     fs.rule_type.push(0);
 
-    let def_ccl = fs.cclinit();
-    fs.cclnegate(def_ccl);
-    fs.ccl_finish_ecs(def_ccl);
+    let def_ccl = fs.add_char_class(Vec::new(), true);
     let def_rule_st = fs.mkstate(-(def_ccl as i32));
     fs.add_accept(def_rule_st, def_id as i32);
     for sc in 1..=fs.lastsc {
