@@ -3508,11 +3508,11 @@ impl<'a> AwkVm<'a> {
                     else if how.starts_with(b"@val_") { false } else { sort_indices };
                 let value_order = if numeric { ValueOrder::Number }
                     else if how.starts_with(b"@val_str_") { ValueOrder::String } else { ValueOrder::Type };
-                let mut items: Vec<(Vec<u8>, ArrayElem)> = self.arrays[src_id]
-                    .iter()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect();
-                items.sort_by(|(ka, va), (kb, vb)| {
+                let items: Vec<_> = self.arrays[src_id].iter().collect();
+                let mut order: Vec<usize> = (0..items.len()).collect();
+                rustbox_core::sort_indices_by(&mut order, &mut |&a, &b| {
+                    let (ka, va) = items[a];
+                    let (kb, vb) = items[b];
                     let ord = if by_index {
                         if numeric {
                             let number = |k: &[u8]| parse_awk_number(k, false).map_or(0.0, |(n, _)| n);
@@ -3527,9 +3527,10 @@ impl<'a> AwkVm<'a> {
                 });
                 let n = items.len();
                 let mut rebuilt = BTreeMap::new();
-                for (i, (k, v)) in items.into_iter().enumerate() {
-                    let idx_key = format!("{}", i + 1).into_bytes();
-                    let elem = if sort_indices { ArrayElem::Scalar(Val::Str(k)) } else { v };
+                for (i, j) in order.into_iter().enumerate() {
+                    let (k, v) = items[j];
+                    let idx_key = (i + 1).to_string().into_bytes();
+                    let elem = if sort_indices { ArrayElem::Scalar(Val::Str(k.clone())) } else { v.clone() };
                     rebuilt.insert(idx_key, elem);
                 }
                 self.arrays[dst_id] = rebuilt;
