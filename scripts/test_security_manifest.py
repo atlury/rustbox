@@ -19,7 +19,7 @@ def main() -> int:
     # Positive: real repo manifest passes all structural + bijection checks
     errs = gm.validate_manifest(manifest, check_repo_bijection=True, check_release=False)
     assert not errs, f"Real manifest failed validation: {errs}"
-    assert len(manifest["applets"]) == 278, f"Expected 278 applets, got {len(manifest['applets'])}"
+    assert len(manifest["applets"]) == 244, f"Expected 244 applets, got {len(manifest['applets'])}"
 
     # Negative Rule 1: duplicate names rejected
     m1 = copy.deepcopy(manifest)
@@ -108,11 +108,11 @@ def main() -> int:
     assert "dispatch_with_context" in top_lib
     assert "enforce_non_applet_invocation" in top_lib
 
-    # Phase 3 Gate: Shell in-process dispatch is strictly gated by manifest execution policy
-    shell_src = (repo_root / "crates/rustbox-applets/src/posix_shell.rs").read_text(encoding="utf-8")
-    assert "may_execute_in_process_from_shell" in shell_src
-    assert "should_propagate_exec_depth" in shell_src
-    assert "crate::dispatch(" not in shell_src, "Generic NOFORK/NOEXEC dispatch prohibited in posix_shell.rs"
+    # Phase 3 Gate: posix_shell and posix_make are removed; manifest forbids them
+    assert not (repo_root / "crates/rustbox-applets/src/posix_shell.rs").exists()
+    assert not (repo_root / "crates/rustbox-applets/src/posix_make.rs").exists()
+    applet_names = {a["name"] for a in manifest["applets"]}
+    assert "sh" not in applet_names and "make" not in applet_names
 
     # Phase 4 Gate: Central dispatch gate applies generated Seccomp-BPF and Landlock profiles
     gate_src = (repo_root / "crates/rustbox-applets/src/security_gate.rs").read_text(encoding="utf-8")
@@ -180,13 +180,7 @@ def main() -> int:
         r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
         r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec)\s*\("
     )
-    multi_applet_non_spawners = {
-        "locate", "updatedb", "rmt",
-        ".", ":", "alias", "bg", "break", "cd", "colon", "continue", "dot",
-        "exit", "export", "fc", "fg", "getopts", "hash", "jobs", "read",
-        "readonly", "return", "set", "shift", "times", "trap", "type",
-        "ulimit", "umask", "unalias", "unset", "wait",
-    }
+    multi_applet_non_spawners = {"locate", "updatedb", "rmt"}
     mod_map = {}
     for a in manifest["applets"]:
         mod_map.setdefault(a["module"], []).append(a)

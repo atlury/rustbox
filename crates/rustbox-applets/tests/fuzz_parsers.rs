@@ -665,30 +665,7 @@ fn fuzz_file_magic_and_ar_patch_diff_parsers() {
 fn fuzz_shell_bison_flex_m4_bc_parsers() {
     let mut rng = SplitMix64(0x54e1_1b15_0f1e_2026);
 
-    // 1. POSIX shell parser (`sh -n` syntax-check mode exercises full lexer/parser without looping)
-    let sh_tokens: &[&str] = &[
-        "if ", "then ", "else ", "elif ", "fi", "case ", " in ", ";; ", "esac",
-        "for x in a b; do ", "done", "{ ", " }", "( ", " )", "$( ", " )", "$((1+2))",
-        "${x:-def}", "${#x}", "'q'", "\"$x\"", "&& ", "|| ", "| ", "; ", "\n", "echo ",
-        "<<EOF\nhi\nEOF\n", "\\", "`true`",
-    ];
-    for _ in 0..300 {
-        let mut script = String::new();
-        let n = 1 + rng.next_usize(12);
-        for _ in 0..n {
-            script.push_str(sh_tokens[rng.next_usize(sh_tokens.len())]);
-        }
-        let _ = run_in_mock(b"sh", &[b"-n", b"-c", script.as_bytes()], b"");
-    }
-    // Deeply nested subshell/command-substitution boundary
-    let deep_sh = format!("{}true{}", "(".repeat(80), ")".repeat(80));
-    let _ = run_in_mock(b"sh", &[b"-n", b"-c", deep_sh.as_bytes()], b"");
-    for _ in 0..120 {
-        let raw = rng.fill_rand_bytes(1, 64);
-        let _ = run_in_mock(b"sh", &[b"-n", b"-c", &raw], b"");
-    }
-
-    // 2. `bison` grammar parser & `flex` scanner definition parser
+    // 1. `bison` grammar parser & `flex` scanner definition parser
     let bison_seed = b"%token A B\n%%\ns: A s B | /* empty */ ;\n%%\n";
     let flex_seed = b"%%\n[a-z]+ { return 1; }\n[0-9]+ { return 2; }\n%%\n";
     for step in 0..60 {

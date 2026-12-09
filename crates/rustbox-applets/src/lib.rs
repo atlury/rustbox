@@ -75,12 +75,17 @@ mod tests {
             assert!(pair[0].name < pair[1].name, "{} !< {}", pair[0].name, pair[1].name);
         }
         #[cfg(feature = "profile-rustbox-target")]
-        assert_eq!(NATIVE_APPLETS.len(), 278);
+        {
+            assert_eq!(NATIVE_APPLETS.len(), 244);
+            assert!(find(b"sh").is_none());
+            assert!(find(b"make").is_none());
+        }
 
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 240);
-            assert!(find(b"make").is_some());
+            assert_eq!(NATIVE_APPLETS.len(), 206);
+            assert!(find(b"sh").is_none());
+            assert!(find(b"make").is_none());
             assert!(find(b"bison").is_some());
             assert!(find(b"file").is_some());
             assert!(find(b"tar").is_some());
@@ -93,7 +98,9 @@ mod tests {
 
         #[cfg(all(feature = "profile-modern-storage", not(feature = "fam-kernel-build")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 197);
+            assert_eq!(NATIVE_APPLETS.len(), 164);
+            assert!(find(b"sh").is_none());
+            assert!(find(b"make").is_none());
             assert!(find(b"mount").is_some());
             assert!(find(b"fdisk").is_some());
             assert!(find(b"sfdisk").is_some());

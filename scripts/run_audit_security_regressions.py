@@ -208,18 +208,18 @@ with tempfile.TemporaryDirectory(prefix="rb-audit-sec-") as td:
         and p_f_gz.returncode == 0 and b"gzip" in p_f_gz.stdout.lower(),
         f"elf={p_f_elf.stdout.strip()[:80]!r} gz={p_f_gz.stdout.strip()[:80]!r}")
 
-    # 10. sed -i atomic temp safety + patch directory refusal + sh async & pipeline safety
+    # 10. sed -i atomic temp safety + yes | head pipeline safety
     sed_f = os.path.join(td, "edit.txt")
     with open(sed_f, "wb") as f:
         f.write(b"alpha\n")
     os.chmod(sed_f, 0o640)
     p_sed = run_rb("sed", ["-i", "s/alpha/beta/", sed_f])
-    p_sh = run_rb("sh", ["-c", f"{ELF} yes | {ELF} head -n 3"], timeout=5)
-    rec("E05", "sed -i preserves mode cleanly and sh streams pipelines without hang",
+    p_pipe = subprocess.run(["/bin/sh", "-c", f"{ELF} yes | {ELF} head -n 3"], capture_output=True, timeout=5)
+    rec("E05", "sed -i preserves mode cleanly and yes | head streams without hang",
         p_sed.returncode == 0 and open(sed_f, "rb").read() == b"beta\n"
         and stat.S_IMODE(os.stat(sed_f).st_mode) == 0o640
-        and p_sh.returncode == 0 and p_sh.stdout == b"y\ny\ny\n",
-        f"sed={p_sed.returncode} sh=({p_sh.returncode},{p_sh.stdout!r})")
+        and p_pipe.returncode == 0 and p_pipe.stdout == b"y\ny\ny\n",
+        f"sed={p_sed.returncode} pipe=({p_pipe.returncode},{p_pipe.stdout!r})")
 
     # 11. uuidgen uniqueness (v4 + v7)
     p_u1 = run_rb("uuidgen", ["-r"])
@@ -240,20 +240,18 @@ with tempfile.TemporaryDirectory(prefix="rb-audit-sec-") as td:
     p_ld_strip = run_rb("awk", ["BEGIN{print ENVIRON[\"LD_PRELOAD\"]}"], env={"LD_PRELOAD": "/tmp/evil.so"})
     p_list = subprocess.run([ELF, "--list"], capture_output=True, timeout=15)
     listed = [ln for ln in p_list.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
-    rec("S01", "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 278 applets",
+    rec("S01", "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 244 applets",
         no_suid and p_depth_ok.returncode == 0 and p_depth_fail.returncode == 126 and p_depth_bad.returncode == 126
         and p_ld_strip.returncode == 0 and p_ld_strip.stdout.strip() == b""
-        and p_list.returncode == 0 and len(listed) == 278,
+        and p_list.returncode == 0 and len(listed) == 244 and "sh" not in listed and "make" not in listed,
         f"no_suid={no_suid} depth=({p_depth_ok.returncode},{p_depth_fail.returncode},{p_depth_bad.returncode}) ld={p_ld_strip.stdout!r} count={len(listed)}")
 
-    # 13. Phase 3 live state-contamination isolation across sh subshells and fresh-process applets
-    p_iso = run_rb(
-        "sh",
-        ["-c", f"( umask 077; cd /tmp; export LEAK=1 ); printf '%s:%s' \"$(umask)\" \"${{LEAK:-clean}}\""],
-    )
-    rec("S02", "live sh isolates subshell umask/cwd/env mutations from subsequent execution",
-        p_iso.returncode == 0 and p_iso.stdout.endswith(b":clean") and not p_iso.stdout.startswith(b"0077:"),
-        f"rc={p_iso.returncode} out={p_iso.stdout!r}")
+    # 13. Phase 3 removed sh/make fail closed when invoked
+    p_nosh = run_rb("sh", ["-c", "true"])
+    p_nomake = run_rb("make", ["--version"])
+    rec("S02", "removed sh and make applets are absent and fail closed",
+        p_nosh.returncode != 0 and p_nomake.returncode != 0,
+        f"sh_rc={p_nosh.returncode} make_rc={p_nomake.returncode}")
 
     # 14. Delta N80: install -s strips an ELF copy cleanly under both auto and strict sandbox modes
     inst_src = os.path.join(td, "inst_src.bin")

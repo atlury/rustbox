@@ -1227,8 +1227,8 @@ mod tests {
                 allowed += 1;
             }
         }
-        // 30 POSIX required builtins + aliases `colon`/`dot` + 7 audited safe intrinsics = 39 entries.
-        assert_eq!(allowed, 39);
+        // 7 audited safe intrinsics (`[`, `echo`, `false`, `printf`, `pwd`, `test`, `true`).
+        assert_eq!(allowed, 7);
         for forbidden in [
             b"cat".as_slice(),
             b"sh",
@@ -1319,14 +1319,14 @@ mod tests {
             build_seccomp_bpf(SandboxProfile::FilesystemReader)
         );
 
-        // 3. Unrestricted wrapper (`sh`) does not poison child processes in Auto mode
-        let mut sys_sh = MockSys::default();
-        let ctx_sh = DispatchContext::from_invoked(b"sh");
+        // 3. Unrestricted wrapper (`env`) does not poison child processes in Auto mode
+        let mut sys_env = MockSys::default();
+        let ctx_env = DispatchContext::from_invoked(b"env");
         assert_eq!(
-            enforce_and_dispatch(&ctx_sh, b"sh", b"sh", &[b"-c", b"true"], &mut sys_sh),
+            enforce_and_dispatch(&ctx_env, b"env", b"env", &[], &mut sys_env),
             Some(0)
         );
-        assert!(sys_sh.seccomp_filters_applied.is_empty());
+        assert!(sys_env.seccomp_filters_applied.is_empty());
 
         // 4. Auto mode degrades gracefully on ENOSYS (38) but fails closed on hard error (EFAULT=14)
         let mut sys_enosys = MockSys::default();
@@ -1383,11 +1383,11 @@ mod tests {
             },
         );
 
-        // Even `sh` (which has EnvClass::Inherit + close_extra_fds=false) MUST drop caps,
+        // Even `env` (which has EnvClass::Inherit + close_extra_fds=false) MUST drop caps,
         // sanitize env, and close fds when launched with unexpected capabilities!
-        let ctx_sh = DispatchContext::from_invoked(b"sh");
+        let ctx_env = DispatchContext::from_invoked(b"env");
         assert_eq!(
-            enforce_and_dispatch(&ctx_sh, b"sh", b"sh", &[b"-c", b"true"], &mut sys),
+            enforce_and_dispatch(&ctx_env, b"env", b"env", &[], &mut sys),
             Some(0)
         );
         assert!(sys.ambient_caps_cleared);

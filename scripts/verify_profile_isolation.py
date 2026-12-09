@@ -85,8 +85,8 @@ def main() -> int:
             "kernel-builder",
             "profile-kernel-builder",
             exp_kb,
-            ["sh", "make", "bison", "flex", "m4", "gawk", "file", "tar", "cpio", "xz", "zstd", "readelf"],
-            ["mount", "umount", "fdisk", "sfdisk", "swapon", "swapoff", "losetup", "wipefs", "setpriv", "getfacl"],
+            ["bison", "flex", "m4", "gawk", "file", "tar", "cpio", "xz", "zstd", "readelf"],
+            ["sh", "make", "mount", "umount", "fdisk", "sfdisk", "swapon", "swapoff", "losetup", "wipefs", "setpriv", "getfacl"],
             [
                 "rustbox_applets::fdisk::",
                 "rustbox_applets::sfdisk::",
@@ -101,8 +101,8 @@ def main() -> int:
             "modern-storage",
             "profile-modern-storage",
             exp_ms,
-            ["sh", "mount", "umount", "fdisk", "sfdisk", "swapon", "swapoff", "blkid", "lsblk", "losetup", "wipefs", "setpriv", "getfacl"],
-            ["bison", "flex", "m4", "gawk", "make", "file", "tar", "cpio", "xz", "zstd", "readelf", "pkgconf"],
+            ["mount", "umount", "fdisk", "sfdisk", "swapon", "swapoff", "blkid", "lsblk", "losetup", "wipefs", "setpriv", "getfacl"],
+            ["sh", "make", "bison", "flex", "m4", "gawk", "file", "tar", "cpio", "xz", "zstd", "readelf", "pkgconf"],
             [
                 "rustbox_applets::bison_cmd::",
                 "rustbox_applets::flex_cmd::",
@@ -118,8 +118,8 @@ def main() -> int:
             "fam-coreutils",
             "fam-coreutils",
             exp_min,
-            ["sh", "cat", "ls", "cp", "mv", "rm", "sed", "grep", "diff"],
-            ["mount", "fdisk", "bison", "file", "tar", "less", "flock"],
+            ["cat", "ls", "cp", "mv", "rm", "sed", "grep", "diff"],
+            ["sh", "make", "mount", "fdisk", "bison", "file", "tar", "less", "flock"],
             [
                 "rustbox_applets::fdisk::",
                 "rustbox_applets::bison_cmd::",
@@ -131,8 +131,8 @@ def main() -> int:
             "rustbox-target",
             "profile-rustbox-target",
             exp_rt,
-            ["sh", "make", "bison", "file", "tar", "mount", "fdisk", "sfdisk", "swapon", "setpriv", "getfacl"],
-            ["su", "mke2fs", "curl", "telnetd", "modprobe", "ed", "tmux"],
+            ["bison", "file", "tar", "mount", "fdisk", "sfdisk", "swapon", "setpriv", "getfacl"],
+            ["sh", "make", "su", "mke2fs", "curl", "telnetd", "modprobe", "ed", "tmux"],
             [],
         ),
     ]

@@ -4,13 +4,7 @@
 
 pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("."),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!(":"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("["),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("alias"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("ar"),
     #[cfg(feature = "fam-coreutils")]
@@ -31,8 +25,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("basenc"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("bc"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("bg"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("bison"),
     #[cfg(feature = "fam-storage")]
@@ -43,8 +35,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("blockdev"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("bomtool"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("break"),
     #[cfg(feature = "fam-archives")]
     native_applet!("bunzip2"),
     #[cfg(feature = "fam-archives")]
@@ -53,8 +43,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("bzip2"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("cat"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("cd"),
     #[cfg(feature = "fam-acl-attr")]
     native_applet!("chacl"),
     #[cfg(feature = "fam-coreutils")]
@@ -71,16 +59,10 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("cksum"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("cmp"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("colon"),
     #[cfg(feature = "fam-sys-util")]
     native_applet!("column"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("comm"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("command"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("continue"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("cp"),
     #[cfg(feature = "fam-archives")]
@@ -110,8 +92,6 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-namespaces-admin")]
     native_applet!("dmesg"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("dot"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("du"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("echo"),
@@ -120,15 +100,7 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-coreutils")]
     native_applet!("env"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("eval"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("exec"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("exit"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("expand"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("export"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("expr"),
     #[cfg(feature = "fam-coreutils")]
@@ -137,12 +109,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("fallocate"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("false"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("fc"),
     #[cfg(feature = "fam-storage")]
     native_applet!("fdisk"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("fg"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("fgrep"),
     #[cfg(feature = "fam-file-magic")]
@@ -178,8 +146,6 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-coreutils")]
     native_applet!("getopt"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("getopts"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("grep"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("groups"),
@@ -189,8 +155,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("gzexe"),
     #[cfg(feature = "fam-archives")]
     native_applet!("gzip"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("hash"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("head"),
     #[cfg(feature = "fam-sys-util")]
@@ -205,8 +169,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("install"),
     #[cfg(feature = "fam-namespaces-admin")]
     native_applet!("ionice"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("jobs"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("join"),
     #[cfg(feature = "fam-coreutils")]
@@ -267,8 +229,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("lzmore"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("m4"),
-    #[cfg(feature = "fam-kernel-build")]
-    native_applet!("make"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("md5sum"),
     #[cfg(feature = "fam-coreutils")]
@@ -333,18 +293,12 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("ptx"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("pwd"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("read"),
     #[cfg(feature = "fam-kernel-build")]
     native_applet!("readelf"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("readlink"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("readonly"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("realpath"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("return"),
     #[cfg(feature = "fam-sys-util")]
     native_applet!("rev"),
     #[cfg(feature = "fam-coreutils")]
@@ -359,8 +313,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("sed"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("seq"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("set"),
     #[cfg(feature = "fam-acl-attr")]
     native_applet!("setfacl"),
     #[cfg(feature = "fam-acl-attr")]
@@ -372,8 +324,6 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-storage")]
     native_applet!("sfdisk"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("sh"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("sha1sum"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("sha224sum"),
@@ -383,8 +333,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("sha384sum"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("sha512sum"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("shift"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("shred"),
     #[cfg(feature = "fam-coreutils")]
@@ -432,13 +380,9 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-coreutils")]
     native_applet!("timeout"),
     #[cfg(feature = "fam-coreutils")]
-    native_applet!("times"),
-    #[cfg(feature = "fam-coreutils")]
     native_applet!("touch"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("tr"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("trap"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("true"),
     #[cfg(feature = "fam-coreutils")]
@@ -447,16 +391,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("tsort"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("tty"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("type"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("ulimit"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("umask"),
     #[cfg(feature = "fam-storage")]
     native_applet!("umount"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("unalias"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("uname"),
     #[cfg(feature = "fam-archives")]
@@ -471,8 +407,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("unlz4"),
     #[cfg(feature = "fam-archives")]
     native_applet!("unlzma"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("unset"),
     #[cfg(feature = "fam-namespaces-admin")]
     native_applet!("unshare"),
     #[cfg(feature = "fam-archives")]
@@ -493,8 +427,6 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("uuidparse"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("vdir"),
-    #[cfg(feature = "fam-coreutils")]
-    native_applet!("wait"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("wc"),
     #[cfg(feature = "fam-coreutils")]

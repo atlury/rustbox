@@ -153,7 +153,6 @@ MODULE_TO_FAMILY: dict[str, str] = {
     "gawk": "fam-kernel-build",
     "findutils": "fam-kernel-build",
     "patch": "fam-kernel-build",
-    "posix_make": "fam-kernel-build",
     "posix_bintools": "fam-kernel-build",
     "readelf": "fam-kernel-build",
     "pkgconf": "fam-kernel-build",
@@ -463,7 +462,7 @@ def resolve_oracle(name: str, mod: str, releases: dict[str, dict[str, Any]]) -> 
         return rel("xz")
     if mod == "zstd_cmd":
         return rel("zstd")
-    if mod in {"posix_shell", "posix_make", "posix_bintools", "readelf"}:
+    if mod in {"posix_bintools", "readelf"}:
         return {"package": "posix-2024", "version": "IEEE-1003.1-2024", "utility": name}
     if mod in {
         "blkdiscard", "blkid", "blockdev", "chrt", "column", "dmesg", "fallocate",

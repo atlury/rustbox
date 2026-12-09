@@ -225,94 +225,6 @@
   },
   "applets": [
     {
-      "name": ".",
-      "canonical": ".",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_dot",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "."
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": ":",
-      "canonical": ":",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_colon",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": ":"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "[",
       "canonical": "test",
       "module": "test_applet",
@@ -358,50 +270,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "alias",
-      "canonical": "alias",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_alias",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "alias"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -882,50 +750,6 @@
       ]
     },
     {
-      "name": "bg",
-      "canonical": "bg",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_bg",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "bg"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "bison",
       "canonical": "bison",
       "module": "bison_cmd",
@@ -1167,50 +991,6 @@
       ]
     },
     {
-      "name": "break",
-      "canonical": "break",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_break",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "break"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "bunzip2",
       "canonical": "bzip2",
       "module": "bzip2_cmd",
@@ -1412,50 +1192,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "cd",
-      "canonical": "cd",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_cd",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "cd"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -1845,50 +1581,6 @@
       ]
     },
     {
-      "name": "colon",
-      "canonical": ":",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_colon",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "colon"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "column",
       "canonical": "column",
       "module": "column",
@@ -1982,94 +1674,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "command",
-      "canonical": "command",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_command",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "execute-children"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
-      "child_policy": "unrestricted-reviewed",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "command"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": "continue",
-      "canonical": "continue",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_continue",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "continue"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -2751,50 +2355,6 @@
       ]
     },
     {
-      "name": "dot",
-      "canonical": ".",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_dot",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "dot"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "du",
       "canonical": "du",
       "module": "du",
@@ -2985,138 +2545,6 @@
       ]
     },
     {
-      "name": "eval",
-      "canonical": "eval",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_eval",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "execute-children"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
-      "child_policy": "unrestricted-reviewed",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "eval"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": "exec",
-      "canonical": "exec",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_exec",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "execute-children"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "POSIX shell exec/eval/command builtin can execute arbitrary user commands",
-      "child_policy": "unrestricted-reviewed",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "exec"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": "exit",
-      "canonical": "exit",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_exit",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "exit"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "expand",
       "canonical": "expand",
       "module": "expand",
@@ -3162,50 +2590,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "export",
-      "canonical": "export",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_export",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "export"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -3402,50 +2786,6 @@
       ]
     },
     {
-      "name": "fc",
-      "canonical": "fc",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_fc",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "fc"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "fdisk",
       "canonical": "fdisk",
       "module": "fdisk",
@@ -3493,50 +2833,6 @@
         "vm:privileged-suite",
         "audit:security-regressions",
         "cargo:fdisk"
-      ]
-    },
-    {
-      "name": "fg",
-      "canonical": "fg",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_fg",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "fg"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -4344,50 +3640,6 @@
       ]
     },
     {
-      "name": "getopts",
-      "canonical": "getopts",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_getopts",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "getopts"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "grep",
       "canonical": "grep",
       "module": "grep",
@@ -4638,50 +3890,6 @@
         "cargo:zstd_cmd",
         "audit:security-regressions",
         "cfindings:F12"
-      ]
-    },
-    {
-      "name": "hash",
-      "canonical": "hash",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_hash",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "hash"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -5013,50 +4221,6 @@
       "tests": [
         "vm:privileged-suite",
         "cargo:rustbox-core"
-      ]
-    },
-    {
-      "name": "jobs",
-      "canonical": "jobs",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_jobs",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "jobs"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -6488,51 +5652,6 @@
         "package": "m4",
         "version": "1.4.21",
         "utility": "m4"
-      },
-      "tests": [
-        "posix:conformance",
-        "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "make",
-      "canonical": "make",
-      "module": "posix_make",
-      "entry": "posix_make::run",
-      "family": "fam-kernel-build",
-      "profiles": [
-        "kernel-builder",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "execute-children",
-        "filesystem-read",
-        "filesystem-write"
-      ],
-      "execution": "exec-self",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
-      "child_policy": "unrestricted-reviewed",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 134217728,
-        "max_nesting": 512,
-        "max_entries": 1000000,
-        "max_expansion_ratio": 100
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "make"
       },
       "tests": [
         "posix:conformance",
@@ -8076,50 +7195,6 @@
       ]
     },
     {
-      "name": "read",
-      "canonical": "read",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_read",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "read"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "readelf",
       "canonical": "readelf",
       "module": "readelf",
@@ -8215,50 +7290,6 @@
       ]
     },
     {
-      "name": "readonly",
-      "canonical": "readonly",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_readonly",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "readonly"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "realpath",
       "canonical": "realpath",
       "module": "realpath",
@@ -8304,50 +7335,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "return",
-      "canonical": "return",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_return",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "return"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -8693,50 +7680,6 @@
       ]
     },
     {
-      "name": "set",
-      "canonical": "set",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_set",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "set"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "setfacl",
       "canonical": "setfacl",
       "module": "acl_tools",
@@ -8977,52 +7920,6 @@
       ]
     },
     {
-      "name": "sh",
-      "canonical": "sh",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_sh",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "execute-children",
-        "filesystem-read",
-        "filesystem-write"
-      ],
-      "execution": "exec-self",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
-      "child_policy": "unrestricted-reviewed",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 134217728,
-        "max_nesting": 512,
-        "max_entries": 1000000,
-        "max_expansion_ratio": 100
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "sh"
-      },
-      "tests": [
-        "posix:conformance",
-        "cargo:rustbox-applets"
-      ]
-    },
-    {
       "name": "sha1sum",
       "canonical": "cksum",
       "module": "cksum",
@@ -9260,50 +8157,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "shift",
-      "canonical": "shift",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_shift",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "shift"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -10411,50 +9264,6 @@
       ]
     },
     {
-      "name": "times",
-      "canonical": "times",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_times",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "times"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "touch",
       "canonical": "touch",
       "module": "touch",
@@ -10550,50 +9359,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "trap",
-      "canonical": "trap",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_trap",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "trap"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -10791,138 +9556,6 @@
       ]
     },
     {
-      "name": "type",
-      "canonical": "type",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_type",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "type"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": "ulimit",
-      "canonical": "ulimit",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_ulimit",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "ulimit"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
-      "name": "umask",
-      "canonical": "umask",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_umask",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "umask"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
-      ]
-    },
-    {
       "name": "umount",
       "canonical": "umount",
       "module": "umount",
@@ -10970,50 +9603,6 @@
         "vm:privileged-suite",
         "audit:security-regressions",
         "cfindings:F04"
-      ]
-    },
-    {
-      "name": "unalias",
-      "canonical": "unalias",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_unalias",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "unalias"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -11364,50 +9953,6 @@
         "cargo:zstd_cmd",
         "audit:security-regressions",
         "cfindings:F12"
-      ]
-    },
-    {
-      "name": "unset",
-      "canonical": "unset",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_unset",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "unset"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {
@@ -11896,50 +10441,6 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
-      ]
-    },
-    {
-      "name": "wait",
-      "canonical": "wait",
-      "module": "posix_shell",
-      "entry": "posix_shell::run_wait",
-      "family": "fam-coreutils",
-      "profiles": [
-        "kernel-builder",
-        "modern-storage",
-        "rustbox-target",
-        "audit-all"
-      ],
-      "maturity": "releasable",
-      "privilege": "unprivileged-only",
-      "effects": [
-        "none"
-      ],
-      "execution": "in-process-required",
-      "syscall_profile": "pure-filter",
-      "landlock_profile": "none-pure",
-      "landlock_rationale": "POSIX shell builtin; no direct filesystem writes outside shell redirections",
-      "child_policy": "no-child",
-      "environment_policy": "inherit",
-      "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
-        "cloexec_internal": true
-      },
-      "input_limits": {
-        "max_item_bytes": 16777216,
-        "max_nesting": 256,
-        "max_entries": 65536,
-        "max_expansion_ratio": 1
-      },
-      "oracle": {
-        "package": "posix-2024",
-        "version": "IEEE-1003.1-2024",
-        "utility": "wait"
-      },
-      "tests": [
-        "cargo:posix_shell",
-        "posix:sh-posix-expansions-pipelines-heredoc-trap"
       ]
     },
     {

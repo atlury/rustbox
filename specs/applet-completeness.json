@@ -1,37 +1,10 @@
 {
   "applets": [
     {
-      "applet": ".",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": ":",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "[",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "test_applet",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "alias",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -127,15 +100,6 @@
       "uses_catalog_module": true
     },
     {
-      "applet": "bg",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "bison",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
@@ -181,15 +145,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "break",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "bunzip2",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -221,15 +176,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "cat",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "cd",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -307,15 +253,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "colon",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "column",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -329,24 +266,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "comm",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "command",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "continue",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -478,15 +397,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "dot",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "du",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -523,46 +433,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "eval",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "exec",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "exit",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "expand",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "expand",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "export",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -604,28 +478,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "fc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "fdisk",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "fdisk",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "fg",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -784,15 +640,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "getopts",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "grep",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -836,15 +683,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "hash",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "head",
@@ -905,15 +743,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "ionice",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "jobs",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1187,15 +1016,6 @@
       "note": "Real clean-room engine paired with catalog help/version strings.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "make",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_make",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "md5sum",
@@ -1486,15 +1306,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "read",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "readelf",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1513,28 +1324,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "readonly",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "realpath",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "realpath",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "return",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1603,15 +1396,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "set",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "setfacl",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1657,15 +1441,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "sh",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "sha1sum",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
@@ -1706,15 +1481,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "cksum",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "shift",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1927,15 +1693,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "times",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "touch",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -1949,15 +1706,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "tr",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "trap",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1999,46 +1747,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "type",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "ulimit",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "umask",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "umount",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "umount",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "unalias",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2105,15 +1817,6 @@
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
       "uses_catalog_module": true
-    },
-    {
-      "applet": "unset",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
     },
     {
       "applet": "unshare",
@@ -2201,15 +1904,6 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "ls",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "wait",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "posix_shell",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -2509,8 +2203,8 @@
   "tier3_stub_details": [],
   "tier_counts": {
     "tier1_complete": 38,
-    "tier2_partial_engine": 240,
+    "tier2_partial_engine": 206,
     "tier3_catalog_stub": 0
   },
-  "total_native_applets": 278
+  "total_native_applets": 244
 }

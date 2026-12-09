@@ -171,17 +171,17 @@ with tempfile.TemporaryDirectory(prefix="rb-cfindings-") as td:
         p_h1.returncode == 0 and len(p_h1.stdout) == 0 and p_h2.returncode == 0 and p_h2.stdout == b"prefix\n",
         f"single_len={len(p_h1.stdout)} prefixed={p_h2.stdout!r}")
 
-    # F19: sh & runs background job asynchronously with real kernel PID
-    p_sh_bg = run_rb("sh", ["-c", f"sleep 0.4 & bg=$!; [ \"$bg\" != \"$$\" ] && [ -d \"/proc/$bg\" ] && wait \"$bg\" && echo ASYNC_OK"])
-    rec("F19", "sh & forks real asynchronous background PID",
-        p_sh_bg.returncode == 0 and b"ASYNC_OK" in p_sh_bg.stdout,
-        f"rc={p_sh_bg.returncode} out={p_sh_bg.stdout!r} err={p_sh_bg.stderr!r}")
+    # F19: removed sh/make applets fail closed
+    p_nosh = run_rb("sh", ["-c", "true"])
+    rec("F19", "removed posix shell applet fails closed",
+        p_nosh.returncode != 0,
+        f"rc={p_nosh.returncode}")
 
-    # F20: sh | runs concurrent pipeline with early consumer close (yes | head -n 3)
+    # F20: rustbox yes | rustbox head -n 3 streams cleanly and stops infinite producer early
     t0 = time.monotonic()
-    p_sh_pipe = run_rb("sh", ["-c", f"{ELF} yes | {ELF} head -n 3"], timeout=5)
+    p_sh_pipe = subprocess.run(["/bin/sh", "-c", f"{ELF} yes | {ELF} head -n 3"], capture_output=True, timeout=5)
     dt = time.monotonic() - t0
-    rec("F20", "sh | streams concurrently and stops infinite producer early",
+    rec("F20", "yes | head streams concurrently and stops infinite producer early",
         p_sh_pipe.returncode == 0 and p_sh_pipe.stdout == b"y\ny\ny\n" and dt < 3.0,
         f"rc={p_sh_pipe.returncode} dt={dt:.2f} out={p_sh_pipe.stdout!r}")
 
