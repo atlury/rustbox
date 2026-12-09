@@ -651,24 +651,27 @@ pub fn cpulist_parse(s: &[u8], nbits: usize, fail: bool) -> (Vec<u64>, i32) {
     (words, 0)
 }
 
-pub fn cpumask_create_raw(words: &[u64], nbits: usize) -> Vec<u8> {
-    let total_nibbles = (nbits / 4).max(1);
-    let mut out = Vec::with_capacity(total_nibbles);
-    let mut nib = total_nibbles;
-    while nib > 0 {
-        nib -= 1;
-        let bit_base = nib * 4;
-        let word = words.get(bit_base / 64).copied().unwrap_or(0);
-        let val = nibble_at(word, ((bit_base % 64) / 4) as u64) as u8;
-        out.push(ul_hex_enc_nibble(val));
+fn format_cpu_mask(words: &[u64], nbits: usize, padded: bool) -> Vec<u8> {
+    let digits = nbits.div_ceil(4).max(1);
+    let mut out = Vec::new();
+    for nib in (0..digits).rev() {
+        let bit = nib * 4;
+        let word = words.get(bit / 64).copied().unwrap_or(0);
+        let width = (nbits - bit).min(4);
+        let val = ((word >> (bit % 64)) & ((1 << width) - 1)) as u8;
+        if padded || val != 0 || !out.is_empty() || nib == 0 {
+            out.push(ul_hex_enc_nibble(val));
+        }
     }
     out
 }
 
+pub fn cpumask_create_raw(words: &[u64], nbits: usize) -> Vec<u8> {
+    format_cpu_mask(words, nbits, true)
+}
+
 pub fn cpumask_create(words: &[u64], nbits: usize) -> Vec<u8> {
-    let raw = cpumask_create_raw(words, nbits);
-    let start = raw.iter().position(|&b| b != b'0').unwrap_or(raw.len() - 1);
-    raw[start..].to_vec()
+    format_cpu_mask(words, nbits, false)
 }
 
 fn find_next_bit(words: &[u64], start: usize, nbits: usize) -> usize {
@@ -2175,6 +2178,17 @@ pub fn matches_mount_opts_filter(opts: &[u8], filter: Option<&[u8]>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_mask_formats_exact_bit_width() {
+        let words = [0, u64::MAX];
+        for (width, top) in [(65, "1"), (66, "3"), (67, "7"), (68, "f")] {
+            assert_eq!(cpumask_create(&words, width), alloc::format!("{top}0000000000000000").as_bytes());
+        }
+        assert_eq!(cpumask_create_raw(&[1], 9), b"001");
+        assert_eq!(cpumask_create(&[1], 9), b"1");
+        assert_eq!(cpumask_create_raw(&[u64::MAX], 0), b"0");
+    }
 
     #[test]
     fn parses_util_linux_numbers_and_sizes() {

@@ -40,6 +40,10 @@ theorem cpuWord_eraseLowest (word : BitVec 64) (h : word ≠ 0) :
     word &&& (word - 1) < word := by
   bv_decide
 
+theorem cpuMask_digit_in_range (bit width : Nat) (h : bit < width) :
+    bit / 4 < (width + 3) / 4 ∧ bit % 4 < min (width - (bit / 4) * 4) 4 := by
+  omega
+
 theorem nibbleAt_bounds (word nib : BitVec 64) :
     nibbleAt word nib ≤ 0xF#64 := by
   unfold nibbleAt
