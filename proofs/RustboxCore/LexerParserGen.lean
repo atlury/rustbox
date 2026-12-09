@@ -1,5 +1,25 @@
 namespace RustboxCore.LexerParserGen
 
+/-- Logical class numbers used by mkeccl. Number size denotes the NUL byte. -/
+def flexClassKeys (size : Nat) (member : Nat → Bool) : List Nat :=
+  (List.range' 1 size).filter fun k => member (if k = size then 0 else k)
+
+theorem flexClassKeys_ordered (size : Nat) (member : Nat → Bool) :
+    (flexClassKeys size member).Pairwise (· < ·) := by
+  exact List.Pairwise.filter _ (List.pairwise_lt_range' 1)
+
+theorem flexClassKeys_member (size k : Nat) (member : Nat → Bool) :
+    k ∈ flexClassKeys size member ↔
+      0 < k ∧ k ≤ size ∧ member (if k = size then 0 else k) = true := by
+  simp only [flexClassKeys, List.mem_filter, List.mem_range'_1]
+  constructor
+  · rintro ⟨⟨lo, hi⟩, h⟩
+    exact ⟨lo, by omega, h⟩
+  · rintro ⟨lo, hi, h⟩
+    exact ⟨⟨lo, by omega⟩, h⟩
+
+example : flexClassKeys 256 (fun b => b == 0 || b == 10 || b == 65) = [10, 65, 256] := by decide
+
 /-- Apply an explicit condition list to the active conditions of the enclosing rule block. -/
 def flexScope (active : List Nat) : List Nat → List Nat
   | [] => active

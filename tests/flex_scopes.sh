@@ -8,10 +8,12 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 sed 's/^<A>{$/&   /' >scope.l <<'LEX'
 %option main noyywrap nodefault
-%x A B
+%x A B U
 %%
 <A>{
 }
+<INITIAL>@    BEGIN(U);
+<U>[\000\nA]   ECHO;
 <INITIAL>^arch:[a-zA-Z][a-zA-Z0-9:\-_]*$   ECHO;
     a         BEGIN(A);
     %{
@@ -37,8 +39,8 @@ printf '\nSTALE_SCANNER_TRAILER\n' >>scanner.c
 "$binary" flex -w -o scanner.c scope.l 2>warnings
 test ! -s warnings
 cc scanner.c -o scanner
-printf 'arch:i386:x86-64\naxyz!bxyz!xyz}\n' | ./scanner >out
-printf 'arch:i386:x86-64\nxyzxy-----\n' >expected
+printf 'arch:i386:x86-64\naxyz!bxyz!xyz}\n@A\000\nz' | ./scanner >out
+printf 'arch:i386:x86-64\nxyzxy-----\nA\000\n-' >expected
 cmp expected out
 mkdir lex.backup
 if "$binary" flex -bw -o scanner.c scope.l 2>warnings; then
