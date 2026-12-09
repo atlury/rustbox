@@ -36,3 +36,30 @@ test "$(./split bce)" = ble
 test "$(./split ace)" = are
 test "$(./split bcd)" = brd
 if ./split acc; then exit 1; fi
+sed 's/canonical-lr/lalr/' split.y > merged.y
+if "$binary" bison -v -d -o merged.c merged.y 2>failure; then exit 1; fi
+test ! -e merged.c
+test ! -e merged.h
+grep -q 'reduce/reduce conflicts: 2 found, 0 expected' failure
+grep -q 'conflicts: 2 reduce/reduce' merged.output
+cp merged.y input-copy
+if "$binary" bison --report=states --report-file=merged.y -o merged.c merged.y 2>collision; then exit 1; fi
+cmp input-copy merged.y
+ln merged.y alias.y
+ln -s merged.y symlink.y
+for report in ./merged.y alias.y symlink.y; do
+    if "$binary" bison -v --report-file="$report" -o merged.c merged.y 2>collision; then exit 1; fi
+    cmp input-copy merged.y
+done
+rm merged.output
+if "$binary" bison -fsyntax-only -v -o merged.c merged.y 2>failure; then exit 1; fi
+test ! -e merged.output
+cp split.y valid-copy
+ln split.y valid-alias.y
+if "$binary" bison -v --report-file=valid-alias.y -o named.c split.y 2>collision; then exit 1; fi
+grep -Fq valid-alias.y collision
+if "$binary" bison -v --report-file=valid-alias.y -o stdin.c - <split.y 2>collision; then exit 1; fi
+grep -Fq valid-alias.y collision
+cmp valid-copy split.y
+test ! -e named.c
+test ! -e stdin.c

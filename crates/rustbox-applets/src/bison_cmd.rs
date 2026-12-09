@@ -9535,6 +9535,15 @@ pub(crate) fn write_bison_target_nofollow(
     path: &[u8],
     data: &[u8],
 ) -> Result<(), i32> {
+    write_target_file(sys, path, data, None)
+}
+
+fn write_target_file(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    data: &[u8],
+    protected: Option<(u64, u64)>,
+) -> Result<(), i32> {
     let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(path)?;
     if leaf.is_empty() || leaf == b"." || leaf == b".." {
         return Err(21);
@@ -9555,6 +9564,10 @@ pub(crate) fn write_bison_target_nofollow(
             return Err(22);
         }
         if matches!(kind, 0o020000 | 0o010000) {
+            if protected == Some((st.dev, st.ino)) {
+                let _ = sys.close_fd(dir_fd);
+                return Err(22);
+            }
             let fd = match sys.openat_flags(
                 dir_fd,
                 leaf,
@@ -9573,7 +9586,8 @@ pub(crate) fn write_bison_target_nofollow(
             let _ = sys.close_fd(dir_fd);
             let ok_special = sys
                 .fstat_fd(fd)
-                .is_ok_and(|fst| matches!(fst.mode & 0o170000, 0o020000 | 0o010000));
+                .is_ok_and(|fst| matches!(fst.mode & 0o170000, 0o020000 | 0o010000)
+                    && protected != Some((fst.dev, fst.ino)));
             if !ok_special {
                 let _ = sys.close_fd(fd);
                 return Err(22);
@@ -9583,7 +9597,13 @@ pub(crate) fn write_bison_target_nofollow(
             return res;
         }
     }
-    let fd = match sys.open_create_at_nofollow(dir_fd, leaf, 0o666, true, false) {
+    // Open a report without truncating it until we have compared both open-file identities.
+    let flags = rustbox_sys::DD_O_CREAT | rustbox_sys::DD_O_NOFOLLOW | if protected.is_some() {
+        rustbox_sys::DD_O_NONBLOCK | rustbox_sys::DD_O_NOCTTY
+    } else {
+        rustbox_sys::DD_O_TRUNC
+    };
+    let fd = match sys.openat_flags(dir_fd, leaf, 1, flags, 0o666, true, true) {
         Ok(f) => f,
         Err(e) => {
             let _ = sys.close_fd(dir_fd);
@@ -9591,13 +9611,17 @@ pub(crate) fn write_bison_target_nofollow(
         }
     };
     let _ = sys.close_fd(dir_fd);
-    let res = sys.write_fd(fd, data);
-    let _ = sys.close_fd(fd);
-    res
-}
-
-fn write_target_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
-    write_bison_target_nofollow(sys, path, data)
+    let res = (|| {
+        if let Some(input) = protected {
+            let output = sys.fstat_fd(fd)?;
+            if output.mode & 0o170000 != 0o100000 || (output.dev, output.ino) == input {
+                return Err(22);
+            }
+            sys.ftruncate_fd(fd, 0)?;
+        }
+        sys.write_fd(fd, data)
+    })();
+    res.and(sys.close_fd(fd))
 }
 
 fn read_bison_file_bounded(
@@ -9605,15 +9629,24 @@ fn read_bison_file_bounded(
     path: &[u8],
     max_bytes: usize,
 ) -> Result<Vec<u8>, i32> {
-    let fd = sys.openat_flags(
-        rustbox_sys::AT_FDCWD,
-        path,
-        0,
-        rustbox_sys::DD_O_NONBLOCK,
-        0,
-        true,
-        false,
-    )?;
+    let fd = open_bison_input(sys, path)?;
+    read_bison_fd_bounded(sys, fd, max_bytes)
+}
+
+fn bison_file_error(sys: &mut dyn Sys, prog: &[u8], action: &[u8], path: &[u8], errno: i32) -> i32 {
+    let mut msg = action.to_vec();
+    msg.extend_from_slice(&crate::bison_diag::shell_quote(path));
+    emit_stderr(sys, &rustbox_core::diag::format_error(prog, Some(errno), &msg));
+    1
+}
+
+fn open_bison_input(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
+    sys.openat_flags(
+        rustbox_sys::AT_FDCWD, path, 0, rustbox_sys::DD_O_NONBLOCK, 0, true, false,
+    )
+}
+
+fn read_bison_fd_bounded(sys: &mut dyn Sys, fd: i32, max_bytes: usize) -> Result<Vec<u8>, i32> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 16384];
     loop {
@@ -10237,9 +10270,10 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     let budget = crate::security_gate::resource_budget_for_env(b"bison", sys);
     let max_input_bytes = budget.max_item_bytes.min(usize::MAX as u64) as usize;
     let grammar_file = operands.remove(0);
-    let src = if grammar_file == b"-" {
+    let identity = |sys: &dyn Sys, fd| sys.fstat_fd(fd).map(|s| (s.dev, s.ino));
+    let (src, grammar_identity) = if grammar_file == b"-" {
         match read_all_stdin(sys) {
-            Ok(d) if d.len() <= max_input_bytes => d,
+            Ok(d) if d.len() <= max_input_bytes => (d, identity(sys, 0)),
             Ok(_) => {
                 emit_stderr(sys, b"bison: input exceeds resource budget\n");
                 return 1;
@@ -10247,7 +10281,10 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             Err(_) => return 1,
         }
     } else {
-        match read_bison_file_bounded(sys, &grammar_file, max_input_bytes) {
+        match open_bison_input(sys, &grammar_file).and_then(|fd| {
+            let id = identity(sys, fd);
+            read_bison_fd_bounded(sys, fd, max_input_bytes).map(|data| (data, id))
+        }) {
             Ok(d) => d,
             Err(27) => {
                 emit_stderr(sys, b"bison: input exceeds resource budget\n");
@@ -10566,11 +10603,15 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         .unwrap_or(DEFAULT_DATADIR);
 
     let utf8 = is_utf8_locale(sys);
-    if !st.diag.has_complaint && allow_verbose {
+    if allow_verbose {
         if let Some(ref vf) = names.verbose_file {
+            let input = match grammar_identity {
+                Ok(id) => id,
+                Err(e) => return bison_file_error(sys, eff_prog, b"cannot identify grammar ", &st.grammar_file, e),
+            };
             let rep = render_verbose_output(&st, &auto, utf8);
-            if write_target_file(sys, vf, &rep).is_err() {
-                return 1;
+            if let Err(e) = write_target_file(sys, vf, &rep, Some(input)) {
+                return bison_file_error(sys, eff_prog, b"cannot write report ", vf, e);
             }
         }
     }
@@ -10730,7 +10771,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         if let Ok(out_files) = skel_res {
             if m4_code == 0 && !st.diag.has_error() {
                 for (path, content) in out_files {
-                    if write_target_file(sys, &path, &content).is_err() {
+                    if write_bison_target_nofollow(sys, &path, &content).is_err() {
                         return 1;
                     }
                 }

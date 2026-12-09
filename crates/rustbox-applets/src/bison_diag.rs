@@ -1012,7 +1012,7 @@ pub fn format_invalid_arg_msg(prog: &[u8], err: &ArgMatchErr, opt: &[u8], valid:
     m
 }
 
-fn shell_quote(s: &[u8]) -> Vec<u8> {
+pub(super) fn shell_quote(s: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(s.len() + 2);
     out.push(b'\'');
     for &b in s {
