@@ -9,7 +9,8 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
-    format_ul_try_help, format_ul_version, format_ul_warnx, scols_column_width, scols_escape_json,
+    decode_fstab_octal_lossy as unescape_octal, format_ul_try_help, format_ul_version,
+    format_ul_warnx, parse_mountinfo_records, scols_column_width, scols_escape_json,
     scols_escape_pairs, scols_escape_raw, ul_size_to_human,
 };
 use rustbox_sys::Sys;
@@ -256,53 +257,16 @@ fn scsi_type_name(t: u32) -> &'static str {
     }
 }
 
-fn unescape_octal(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0usize;
-    while i < b.len() {
-        if b[i] == b'\\'
-            && i + 3 < b.len()
-            && (b'0'..=b'7').contains(&b[i + 1])
-            && (b'0'..=b'7').contains(&b[i + 2])
-            && (b'0'..=b'7').contains(&b[i + 3])
-        {
-            let v = ((b[i + 1] - b'0') << 6) | ((b[i + 2] - b'0') << 3) | (b[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn load_mountpoints(sys: &dyn Sys, sysroot: &[u8]) -> (BTreeMap<(u32, u32), Vec<String>>, BTreeMap<String, Vec<String>>) {
     let mut by_mm: BTreeMap<(u32, u32), Vec<String>> = BTreeMap::new();
     let mut by_dev: BTreeMap<String, Vec<String>> = BTreeMap::new();
 
     if let Ok(mi) = sys.read_file(&join_path(sysroot, "/proc/self/mountinfo")) {
-        for line in mi.split(|&b| b == b'\n') {
-            let s = String::from_utf8_lossy(line);
-            let s = s.trim();
-            if s.is_empty() {
-                continue;
-            }
-            let Some((left, right)) = s.split_once(" - ") else {
-                continue;
-            };
-            let lcols: Vec<&str> = left.split(' ').collect();
-            let rcols: Vec<&str> = right.split(' ').collect();
-            if lcols.len() < 5 || rcols.len() < 2 {
-                continue;
-            }
-            let target = unescape_octal(lcols[4]);
-            let src = unescape_octal(rcols[1]);
-            if let Some((a, b)) = lcols[2].split_once(':') {
-                if let (Ok(maj), Ok(min)) = (a.parse::<u32>(), b.parse::<u32>()) {
-                    by_mm.entry((maj, min)).or_default().push(target.clone());
-                }
+        for rec in parse_mountinfo_records(&mi) {
+            let target = String::from_utf8_lossy(&rec.target).into_owned();
+            let src = String::from_utf8_lossy(&rec.source);
+            if let Some(mm) = rec.dev_maj_min {
+                by_mm.entry(mm).or_default().push(target.clone());
             }
             if let Some(k) = src.strip_prefix("/dev/") {
                 by_dev.entry(String::from(k)).or_default().push(target);

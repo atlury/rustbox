@@ -51,7 +51,6 @@ const SYS_FDATASYNC: usize = 75;
 const SYS_FTRUNCATE: usize = 77;
 const SYS_GETCWD: usize = 79;
 const SYS_CHDIR: usize = 80;
-const SYS_LINK: usize = 86;
 const SYS_UNLINK: usize = 87;
 const SYS_FCHMOD: usize = 91;
 const SYS_FCHOWN: usize = 93;
@@ -155,9 +154,6 @@ const O_NOATIME: usize = 0o1000000;
 const O_CLOEXEC: usize = 0o2000000;
 const O_SYNC: usize = 0o4010000;
 const RENAME_NOREPLACE: usize = 1;
-const SEEK_SET: usize = 0;
-const SEEK_CUR: usize = 1;
-const SEEK_END: usize = 2;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
 const F_DUPFD_CLOEXEC: usize = 1030;
@@ -1089,10 +1085,36 @@ fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
 }
 
 impl Sys for LinuxX86_64Sys {
+    fn openat_flags(
+        &mut self,
+        dirfd: i32,
+        path: &[u8],
+        access: u8,
+        dd_flags: u32,
+        mode: u32,
+        cloexec: bool,
+        above_stdio: bool,
+    ) -> Result<i32, i32> {
+        let c_path = to_c_path(path)?;
+        let acc = match access {
+            1 => O_WRONLY,
+            2 => O_RDWR,
+            _ => O_RDONLY,
+        };
+        let flags = acc | dd_flags_to_linux(dd_flags) | if cloexec { O_CLOEXEC } else { 0 };
+        let raw_mode = if (dd_flags & DD_O_CREAT) != 0 { (mode & 0o7777) as usize } else { 0 };
+        let fd = loop {
+            match sys_cvt!(SYS_OPENAT, dirfd as isize, c_path.as_ptr(), flags, raw_mode) {
+                Ok(fd) => break fd as i32,
+                Err(EINTR) => continue,
+                Err(e) => return Err(e),
+            }
+        };
+        Ok(if above_stdio { move_fd_above_stdio(fd) } else { fd })
+    }
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
         write_all_fd(1, data)
     }
-
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
         let res = write_all_fd(2, data);
         if res.is_err() {
@@ -1100,21 +1122,17 @@ impl Sys for LinuxX86_64Sys {
         }
         res
     }
-
     fn take_stderr_error(&mut self) -> bool {
         STDERR_WRITE_ERROR.swap(false, core::sync::atomic::Ordering::Relaxed)
     }
-
     fn flush_stdout(&mut self) -> Result<(), i32> {
         Ok(())
     }
-
     fn is_tty(&self, fd: i32) -> bool {
         let mut termios = [0u8; 64];
         sys_cvt!(SYS_IOCTL, fd, TCGETS, termios.as_mut_ptr())
         .is_ok()
     }
-
     fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> {
         if !self.is_tty(fd) {
             return Err(ENOTTY);
@@ -1125,19 +1143,10 @@ impl Sys for LinuxX86_64Sys {
         buf.truncate(n);
         Ok(buf)
     }
-
-    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        let old_c = to_c_path(oldpath)?;
-        let new_c = to_c_path(newpath)?;
-        sys_cvt!(SYS_LINK, old_c.as_ptr(), new_c.as_ptr())
-        .map(|_| ())
-    }
-
     fn unlink(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_UNLINK, c_path.as_ptr()).map(|_| ())
     }
-
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         let fd = openat_path(AT_FDCWD, path, O_RDONLY | O_CLOEXEC, 0)?;
 
@@ -1158,18 +1167,15 @@ impl Sys for LinuxX86_64Sys {
         close_raw(fd);
         Ok(out)
     }
-
     fn geteuid(&self) -> u32 {
         (sys_raw!(SYS_GETEUID, 0)) as u32
     }
-
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         if let Some(ref env) = self.sanitized_env {
             return env.clone();
         }
         self.raw_os_env_vars()
     }
-
     fn env_raw_entries(&self) -> Vec<Vec<u8>> {
         if let Some(ref env) = self.sanitized_env {
             return env
@@ -1199,7 +1205,6 @@ impl Sys for LinuxX86_64Sys {
                 .collect()
         }
     }
-
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
         if name.contains(&0) || name.contains(&b'=') {
             return None;
@@ -1219,7 +1224,6 @@ impl Sys for LinuxX86_64Sys {
             std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
         }
     }
-
     fn uname(&self) -> Result<UtsName, i32> {
         let mut buf = [0u8; 65 * 6];
         sys_cvt!(SYS_UNAME, buf.as_mut_ptr())?;
@@ -1231,24 +1235,16 @@ impl Sys for LinuxX86_64Sys {
             machine: cstr_field(&buf[260..325]),
         })
     }
-
     fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
         sys_cvt!(SYS_SETHOSTNAME, name.as_ptr(), name.len()).map(|_| ())
     }
-
     fn get_niceness(&self) -> Result<i32, i32> {
         let ret = sys_cvt!(SYS_GETPRIORITY, 0, 0)?;
         Ok(20 - (ret as i32))
     }
-
     fn set_niceness(&mut self, niceval: i32) -> Result<(), i32> {
         sys_cvt!(SYS_SETPRIORITY, 0, 0, niceval as isize).map(|_| ())
     }
-
-    fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
-        self.execvp_with_env(file, argv, &[])
-    }
-
     fn execvp_with_env(
         &mut self,
         file: &[u8],
@@ -1279,7 +1275,6 @@ impl Sys for LinuxX86_64Sys {
         let path_env = self.env_var(b"PATH").unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
         execve_with_env_pairs(file, argv, env_pairs, path_env)
     }
-
     fn nproc(&self, all: bool) -> usize {
         if all {
             return self
@@ -1294,7 +1289,6 @@ impl Sys for LinuxX86_64Sys {
             None => aff.max(1),
         }
     }
-
     fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         let c_path = to_c_path(path)?;
         let mut size = 256usize;
@@ -1308,7 +1302,6 @@ impl Sys for LinuxX86_64Sys {
             size *= 2;
         }
     }
-
     fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> {
         let c_path = to_c_path(path)?;
         let mut st = [0u8; 144];
@@ -1320,7 +1313,6 @@ impl Sys for LinuxX86_64Sys {
             _ => Ok(FileKind::Other),
         }
     }
-
     fn getcwd(&self) -> Result<Vec<u8>, i32> {
         let mut buf = vec![0u8; 4096];
         let n = sys_cvt!(SYS_GETCWD, buf.as_mut_ptr(), buf.len())?;
@@ -1331,7 +1323,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(buf)
     }
-
     fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> {
         let mut req = Timespec {
             tv_sec: secs.min(i64::MAX as u64) as i64,
@@ -1346,11 +1337,9 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn sync_all(&mut self) {
         let _ = sys_raw!(SYS_SYNC, 0);
     }
-
     fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)> {
         let c_path = to_c_path(path).map_err(|e| (SyncStep::Open, e))?;
         let mut fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_RDONLY | O_NONBLOCK | O_CLOEXEC, 0);
@@ -1394,11 +1383,6 @@ impl Sys for LinuxX86_64Sys {
         }
         res
     }
-
-    fn clock_realtime_sec(&self) -> Result<i64, i32> {
-        Ok(clock_gettime_ts(0)?.0)
-    }
-
     fn process_exists(&self, pid: i32) -> bool {
         if pid <= 0 {
             return false;
@@ -1408,23 +1392,19 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => e == EPERM,
         }
     }
-
     fn get_umask(&mut self) -> u32 {
         let mask = sys_raw!(SYS_UMASK, 0) as u32;
         let _ = sys_raw!(SYS_UMASK, mask);
         mask
     }
-
     fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         self.mknod(path, S_IFIFO | (mode & 0o7777), 0)
     }
-
     fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_MKNODAT, AT_FDCWD, c_path.as_ptr(), kind_and_mode, dev)?;
         Ok(())
     }
-
     fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         const ELOOP_ERR: i32 = 40;
         const O_PATH_FLAG: usize = 0o1000_0000;
@@ -1453,16 +1433,13 @@ impl Sys for LinuxX86_64Sys {
         res?;
         Ok(())
     }
-
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         read_from_fd(0, buf)
     }
-
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let c_path = to_c_path(path)?;
         stat_at_single(AT_FDCWD, c_path.as_ptr() as usize, follow_symlinks)
     }
-
     fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32> {
         let c_path = to_c_path(path)?;
         let mut sfs = [0u8; 120];
@@ -1474,19 +1451,15 @@ impl Sys for LinuxX86_64Sys {
             Ok(namelen as usize)
         }
     }
-
     fn getuid(&self) -> u32 {
         unsafe { syscall1(SYS_GETUID, 0) as u32 }
     }
-
     fn getgid(&self) -> u32 {
         unsafe { syscall1(SYS_GETGID, 0) as u32 }
     }
-
     fn getegid(&self) -> u32 {
         unsafe { syscall1(SYS_GETEGID, 0) as u32 }
     }
-
     fn getgroups(&self) -> Result<Vec<u32>, i32> {
         let n = sys_cvt!(SYS_GETGROUPS, 0, 0)?;
         if n == 0 {
@@ -1497,7 +1470,6 @@ impl Sys for LinuxX86_64Sys {
         buf.truncate(actual);
         Ok(buf)
     }
-
     fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
         let mut off = 0usize;
         while off < buf.len() {
@@ -1510,86 +1482,44 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
-
-    fn create_file_excl(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        let c_path = to_c_path(path)?;
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, (mode & 0o7777))? as usize;
-        close_raw(fd as i32);
-        Ok(())
-    }
-
     fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_MKDIRAT, AT_FDCWD, c_path.as_ptr(), (mode & 0o7777))?;
         Ok(())
     }
-
     fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_UNLINKAT, AT_FDCWD, c_path.as_ptr(), AT_REMOVEDIR)?;
         Ok(())
     }
-
-    fn open_truncate_target(&mut self, path: &[u8], no_create: bool) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let flags = O_WRONLY | O_NONBLOCK | O_CLOEXEC | if no_create { 0 } else { O_CREAT };
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0o666)?;
-        Ok(fd as i32)
-    }
-
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
         let mut st = [0u8; 144];
         sys_cvt!(SYS_FSTAT, fd as isize, st.as_mut_ptr())?;
         Ok(decode_file_stat(&st))
     }
-
-    fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
-        let pos = sys_cvt!(SYS_LSEEK, fd as isize, 0, SEEK_END)?;
-        Ok(pos as i64)
-    }
-
     fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
         sys_cvt!(SYS_FTRUNCATE, fd as isize, size as isize)?;
         Ok(())
     }
-
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         sys_cvt!(SYS_CLOSE, fd as isize)?;
         Ok(())
     }
-
     fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32> {
         sys_cvt!(SYS_KILL, pid as isize, sig as isize)?;
         Ok(())
     }
-
     fn ignore_signal(&mut self, sig: i32) {
         if sig > 0 {
             set_signal_disposition(sig as usize, 1);
         }
     }
-
-    fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_RDONLY | O_CLOEXEC, 0)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
         read_from_fd(fd, buf)
     }
-
-    fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let flags = O_WRONLY | O_CREAT | O_CLOEXEC | if append { O_APPEND } else { O_TRUNC };
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0o666)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
         write_all_fd(fd, data)
     }
-
     fn utimensat_path(
         &mut self,
         fd: Option<i32>,
@@ -1630,37 +1560,30 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_UTIMENSAT, dfd, path_ptr, ts_ptr, flags)?;
         Ok(())
     }
-
     fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
         clock_gettime_ts(0)
     }
-
     fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
         clock_gettime_ts(7)
     }
-
     fn chroot_dir(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_CHROOT, c_path.as_ptr())?;
         Ok(())
     }
-
     fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_CHDIR, c_path.as_ptr())?;
         Ok(())
     }
-
     fn setuid(&mut self, uid: u32) -> Result<(), i32> {
         sys_cvt!(SYS_SETUID, uid)?;
         Ok(())
     }
-
     fn setgid(&mut self, gid: u32) -> Result<(), i32> {
         sys_cvt!(SYS_SETGID, gid)?;
         Ok(())
     }
-
     fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
         let ptr = if gids.is_empty() {
             0
@@ -1670,24 +1593,12 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_SETGROUPS, gids.len(), ptr)?;
         Ok(())
     }
-
-    fn lseek_cur(&self, fd: i32) -> Result<i64, i32> {
-        let pos = sys_cvt!(SYS_LSEEK, fd as isize, 0, SEEK_CUR)?;
-        Ok(pos as i64)
-    }
-
-    fn lseek_set(&self, fd: i32, offset: i64) -> Result<i64, i32> {
-        let pos = sys_cvt!(SYS_LSEEK, fd as isize, offset as isize, SEEK_SET)?;
-        Ok(pos as i64)
-    }
-
     fn stdout_is_append(&self) -> bool {
         match sys_cvt!(SYS_FCNTL, 1, F_GETFL) {
             Ok(flags) => (flags & O_APPEND) != 0,
             Err(_) => false,
         }
     }
-
     fn run_with_timeout(
         &mut self,
         command: &[u8],
@@ -1894,7 +1805,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn linkat_follow(
         &mut self,
         oldpath: &[u8],
@@ -1907,14 +1817,12 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_LINKAT, AT_FDCWD, old_c.as_ptr(), AT_FDCWD, new_c.as_ptr(), flags)
         .map(|_| ())
     }
-
     fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
         let tgt_c = to_c_path(target)?;
         let link_c = to_c_path(linkpath)?;
         sys_cvt!(SYS_SYMLINKAT, tgt_c.as_ptr(), AT_FDCWD, link_c.as_ptr())
         .map(|_| ())
     }
-
     fn rename_noreplace(
         &mut self,
         oldpath: &[u8],
@@ -1927,7 +1835,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_RENAMEAT2, AT_FDCWD, old_c.as_ptr(), AT_FDCWD, new_c.as_ptr(), flags)
         .map(|_| ())
     }
-
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         match sys_cvt!(SYS_FACCESSAT2, AT_FDCWD, c_path.as_ptr(), mode, AT_EACCESS) {
@@ -1937,21 +1844,18 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => Err(e),
         }
     }
-
     fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         let fd = openat_path(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?;
         let res = read_dir_from_raw_fd(fd);
         let _ = sys_raw!(SYS_CLOSE, fd as isize);
         res
     }
-
     fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
         let fd = openat_path(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?;
         let res = read_dir_entries_from_raw_fd(fd, true);
         let _ = sys_raw!(SYS_CLOSE, fd as isize);
         res
     }
-
     fn open_shred_write(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
         let c_path = to_c_path(path)?;
         let flags = O_WRONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC;
@@ -1977,18 +1881,10 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(fd)
     }
-
-    fn open_dir_readonly(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_RDONLY | O_DIRECTORY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC, 0)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
         let nr = if data_only { SYS_FDATASYNC } else { SYS_FSYNC };
         sys_cvt!(nr, fd as isize).map(|_| ())
     }
-
     fn statfs_info(&self, path: &[u8]) -> Result<StatFsInfo, i32> {
         let c_path = to_c_path(path)?;
         let mut sfs = [0u8; 120];
@@ -2006,130 +1902,11 @@ impl Sys for LinuxX86_64Sys {
             frsize: u64::from_le_bytes(sfs[72..80].try_into().unwrap()),
         })
     }
-
     fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_FCHMODAT, AT_FDCWD, c_path.as_ptr(), (mode & 0o7777))?;
         Ok(())
     }
-
-    fn open_dd_output(
-        &mut self,
-        path: &[u8],
-        creat: bool,
-        excl: bool,
-        trunc: bool,
-        append: bool,
-    ) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let mut flags = O_RDWR | O_CLOEXEC;
-        if creat {
-            flags |= O_CREAT;
-        }
-        if excl {
-            flags |= O_EXCL;
-        }
-        if trunc {
-            flags |= O_TRUNC;
-        }
-        if append {
-            flags |= O_APPEND;
-        }
-        let mut fd_res = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0o666);
-        if fd_res.is_err() {
-            let mut wr_flags = O_WRONLY | O_CLOEXEC;
-            if creat {
-                wr_flags |= O_CREAT;
-            }
-            if excl {
-                wr_flags |= O_EXCL;
-            }
-            if trunc {
-                wr_flags |= O_TRUNC;
-            }
-            if append {
-                wr_flags |= O_APPEND;
-            }
-            fd_res = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), wr_flags, 0o666);
-        }
-        Ok(move_fd_above_stdio(fd_res? as i32))
-    }
-
-    fn run_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], input: &[u8]) -> Result<i32, i32> {
-        let mut pipe_fds = [0i32; 2];
-        sys_cvt!(SYS_PIPE2, pipe_fds.as_mut_ptr(), O_CLOEXEC)?;
-        let pid_res = sys_cvt!(SYS_FORK);
-        let pid = match pid_res {
-            Ok(p) => p as i32,
-            Err(e) => {
-                let _ = sys_raw!(SYS_CLOSE, pipe_fds[0] as isize);
-                let _ = sys_raw!(SYS_CLOSE, pipe_fds[1] as isize);
-                return Err(e);
-            }
-        };
-        if pid == 0 {
-            let _ = sys_raw!(SYS_CLOSE, pipe_fds[1] as isize);
-            let _ = sys_raw!(SYS_DUP2, pipe_fds[0] as isize, 0);
-            if pipe_fds[0] > 0 {
-                let _ = sys_raw!(SYS_CLOSE, pipe_fds[0] as isize);
-            }
-            let code = self.execvp_with_env(
-                b"/bin/sh",
-                &[b"/bin/sh", b"-c", shell_cmd],
-                &[(b"FILE", file_env)],
-            );
-            sys_raw!(SYS_EXIT_GROUP, code as isize);
-            loop {}
-        }
-        let _ = sys_raw!(SYS_CLOSE, pipe_fds[0] as isize);
-        // Ignore SIGPIPE while writing to the child pipe so early child exit returns EPIPE
-        // instead of terminating the parent process, then restore the previous disposition.
-        #[repr(C)]
-        struct KernelSigaction {
-            sa_handler: usize,
-            sa_flags: usize,
-            sa_restorer: usize,
-            sa_mask: u64,
-        }
-        let mut old_pipe = KernelSigaction {
-            sa_handler: 0,
-            sa_flags: 0,
-            sa_restorer: 0,
-            sa_mask: 0,
-        };
-        let ign_pipe = KernelSigaction {
-            sa_handler: 1,
-            sa_flags: 0,
-            sa_restorer: 0,
-            sa_mask: 0,
-        };
-        let saved_pipe = sys_cvt!(SYS_RT_SIGACTION, SIGPIPE, (&ign_pipe as *const KernelSigaction), (&mut old_pipe as *mut KernelSigaction), 8)
-        .is_ok();
-        let wr_res = write_all_fd(pipe_fds[1], input);
-        let _ = sys_raw!(SYS_CLOSE, pipe_fds[1] as isize);
-        if saved_pipe {
-            let _ = sys_raw!(SYS_RT_SIGACTION, SIGPIPE, (&old_pipe as *const KernelSigaction), 0, 8);
-        }
-        let mut status = 0i32;
-        loop {
-            match sys_cvt!(SYS_WAIT4, pid as isize, (&mut status as *mut i32), 0, 0) {
-                Ok(_) => break,
-                Err(EINTR) => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        if let Err(e) = wr_res {
-            if e != 32 {
-                return Err(e);
-            }
-        }
-        if (status & 0x7f) == 0 {
-            Ok((status >> 8) & 0xff)
-        } else {
-            Ok(128 + (status & 0x7f))
-        }
-    }
-
     fn ignore_sigpipe_checked(&mut self) -> bool {
         #[repr(C)]
         struct KernelSigaction {
@@ -2153,7 +1930,6 @@ impl Sys for LinuxX86_64Sys {
         let _ = sys_raw!(SYS_RT_SIGACTION, SIGPIPE, (&new_act as *const KernelSigaction), (&mut old as *mut KernelSigaction), 8);
         old.sa_handler == 0
     }
-
     fn spawn_filter_pipe(
         &mut self,
         shell_cmd: &[u8],
@@ -2197,7 +1973,6 @@ impl Sys for LinuxX86_64Sys {
         let write_fd = move_fd_above_stdio(pipe_fds[1]);
         Ok((write_fd, pid))
     }
-
     fn wait_filter_child(&mut self, pid: i32) -> Result<(bool, i32), i32> {
         let mut status = 0i32;
         loop {
@@ -2213,7 +1988,6 @@ impl Sys for LinuxX86_64Sys {
             Ok((true, status & 0x7f))
         }
     }
-
     fn spawn_coprocess(
         &mut self,
         shell_cmd: &[u8],
@@ -2372,7 +2146,6 @@ impl Sys for LinuxX86_64Sys {
         let wfd = move_fd_above_stdio(ptoc[1]);
         Ok((rfd, wfd, pid))
     }
-
     fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> {
         let mut status = 0i32;
         let flags = if nohang { 1usize } else { 0usize };
@@ -2385,7 +2158,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn dd_install_sigusr1(&mut self, enable_sigusr1: bool) {
         DD_SIGUSR1_COUNT.store(0, core::sync::atomic::Ordering::SeqCst);
         if !enable_sigusr1 {
@@ -2407,52 +2179,9 @@ impl Sys for LinuxX86_64Sys {
         };
         let _ = sys_raw!(SYS_RT_SIGACTION, SIGUSR1, (&act as *const KernelSigaction), 0, 8);
     }
-
     fn dd_take_sigusr1(&mut self) -> u32 {
         DD_SIGUSR1_COUNT.swap(0, core::sync::atomic::Ordering::SeqCst)
     }
-
-    fn open_dd_input_flags(&mut self, path: &[u8], flags: u32) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let open_flags = O_RDONLY | O_CLOEXEC | dd_flags_to_linux(flags);
-        let fd = loop {
-            match sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), open_flags, 0) {
-                Ok(fd) => break fd as i32,
-                Err(EINTR) => continue,
-                Err(e) => return Err(e),
-            }
-        };
-        Ok(move_fd_above_stdio(fd))
-    }
-
-    fn open_dd_output_flags(
-        &mut self,
-        path: &[u8],
-        flags: u32,
-        try_rdwr: bool,
-    ) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let common_flags = O_CLOEXEC | dd_flags_to_linux(flags);
-        let open_mode = |mode_bits: usize| -> Result<i32, i32> {
-            loop {
-                match sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), mode_bits | common_flags, 0o666) {
-                    Ok(fd) => return Ok(fd as i32),
-                    Err(EINTR) => continue,
-                    Err(e) => return Err(e),
-                }
-            }
-        };
-        let fd = if try_rdwr {
-            match open_mode(O_RDWR) {
-                Ok(f) => f,
-                Err(_) => open_mode(O_WRONLY)?,
-            }
-        } else {
-            open_mode(O_WRONLY)?
-        };
-        Ok(move_fd_above_stdio(fd))
-    }
-
     fn dd_set_fd_flags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
         let add = flags & !(DD_O_NOCTTY | DD_O_NOFOLLOW);
         if add == 0 {
@@ -2475,20 +2204,17 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
-
     fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> {
         let old_flags = sys_cvt!(SYS_FCNTL, fd as isize, F_GETFL, 0)?;
         sys_cvt!(SYS_FCNTL, fd as isize, F_SETFL, old_flags & !O_DIRECT)?;
         Ok(())
     }
-
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
         if data.is_empty() {
             return Ok(0);
         }
         sys_cvt!(SYS_WRITE, fd as isize, data.as_ptr(), data.len())
     }
-
     fn get_nofile_cur(&self) -> u64 {
         let mut rlim = [1024u64; 2];
         if sys_cvt!(SYS_GETRLIMIT, RLIMIT_NOFILE, rlim.as_mut_ptr())
@@ -2499,7 +2225,6 @@ impl Sys for LinuxX86_64Sys {
             1024
         }
     }
-
     fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
         let mut off = 0usize;
         while off < buf.len() {
@@ -2512,11 +2237,9 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
-
     fn reset_sigchld_default(&mut self) {
         set_signal_disposition(SIGCHLD, 0);
     }
-
     fn create_sort_temp_file(&mut self, dir: &[u8]) -> Result<(i32, Vec<u8>), i32> {
         let mut seed_buf = [0u8; 8];
         if self.get_random_bytes(&mut seed_buf).is_err() {
@@ -2567,7 +2290,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Err(EEXIST)
     }
-
     fn spawn_sort_compressor(
         &mut self,
         prog: &[u8],
@@ -2649,22 +2371,18 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok((parent_fd, pid))
     }
-
     fn inotify_init(&mut self) -> Result<i32, i32> {
         sys_cvt!(SYS_INOTIFY_INIT1, IN_NONBLOCK | IN_CLOEXEC).map(|fd| fd as i32)
     }
-
     fn inotify_add_watch(&mut self, fd: i32, path: &[u8], mask: u32) -> Result<i32, i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_INOTIFY_ADD_WATCH, fd as isize, c_path.as_ptr(), mask)
         .map(|wd| wd as i32)
     }
-
     fn inotify_rm_watch(&mut self, fd: i32, wd: i32) -> Result<(), i32> {
         sys_cvt!(SYS_INOTIFY_RM_WATCH, fd as isize, wd as isize)?;
         Ok(())
     }
-
     fn inotify_read_events(&mut self, fd: i32) -> Result<Vec<InotifyEvent>, i32> {
         let mut raw = [0u8; 4096];
         let mut out = Vec::new();
@@ -2700,7 +2418,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(out)
     }
-
     fn poll_tail(
         &mut self,
         inotify_fd: Option<i32>,
@@ -2739,37 +2456,19 @@ impl Sys for LinuxX86_64Sys {
             out_idx.is_some_and(|i| (pfds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0);
         Ok((fd_ready, stdout_broken))
     }
-
-    fn open_tail_read(&mut self, path: &[u8], nonblocking: bool) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let flags = O_RDONLY | O_CLOEXEC | if nonblocking { O_NONBLOCK } else { 0 };
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
-    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> {
-        let c_name = to_c_path(name)?;
-        let flags = O_RDONLY | O_DIRECTORY | O_CLOEXEC | if nofollow { O_NOFOLLOW } else { 0 };
-        let fd = sys_cvt!(SYS_OPENAT, dirfd as isize, c_name.as_ptr(), flags, 0)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         read_dir_from_raw_fd(fd)
     }
-
     fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let c_name = to_c_path(name)?;
         stat_at_single(dirfd as isize, c_name.as_ptr() as usize, follow_symlinks)
     }
-
     fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         let flags = if remove_dir { AT_REMOVEDIR } else { 0 };
         sys_cvt!(SYS_UNLINKAT, dirfd as isize, c_name.as_ptr(), flags)?;
         Ok(())
     }
-
     fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         match sys_cvt!(SYS_FACCESSAT2, dirfd as isize, c_name.as_ptr(), mode, AT_EACCESS) {
@@ -2779,19 +2478,16 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => Err(e),
         }
     }
-
     fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         sys_cvt!(SYS_FCHMODAT, dirfd as isize, c_name.as_ptr(), (mode & 0o7777))?;
         Ok(())
     }
-
     fn ficlone_fd(&mut self, dst_fd: i32, src_fd: i32) -> Result<(), i32> {
         const FICLONE: usize = 0x4004_9409;
         sys_cvt!(SYS_IOCTL, dst_fd as isize, FICLONE, src_fd as isize)?;
         Ok(())
     }
-
     fn chown_path(
         &mut self,
         path: &[u8],
@@ -2806,18 +2502,10 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_FCHOWNAT, AT_FDCWD, c_path.as_ptr(), raw_uid, raw_gid, flags)?;
         Ok(())
     }
-
-    fn open_nohup_out(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0o600)?;
-        Ok(fd as i32)
-    }
-
     fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32> {
         sys_cvt!(SYS_DUP2, oldfd as isize, newfd as isize)?;
         Ok(())
     }
-
     fn cpu_avx_support(&self) -> (bool, bool) {
         #[allow(unused_unsafe)]
         let (mut avx2, mut avx512) = unsafe {
@@ -2857,7 +2545,6 @@ impl Sys for LinuxX86_64Sys {
         }
         (avx2, avx512)
     }
-
     fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
         let c_old = to_c_path(oldpath)?;
         let c_new = to_c_path(newpath)?;
@@ -2873,26 +2560,6 @@ impl Sys for LinuxX86_64Sys {
         })?;
         Ok(())
     }
-
-    fn open_create_mode(
-        &mut self,
-        path: &[u8],
-        mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let mut flags = O_WRONLY | O_CREAT | O_CLOEXEC;
-        if trunc {
-            flags |= O_TRUNC;
-        }
-        if excl {
-            flags |= O_EXCL;
-        }
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, (mode & 0o7777))?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn execvp_env_full(
         &mut self,
         file: &[u8],
@@ -2937,7 +2604,6 @@ impl Sys for LinuxX86_64Sys {
         let path_env = path_lookup.unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
         execve_with_env_pairs(file, argv, env_pairs, path_env)
     }
-
     fn execvp_raw_env(&mut self, file: &[u8], argv: &[&[u8]], env_raw: &[&[u8]]) -> i32 {
         let mut env_cstrs: Vec<Vec<u8>> = Vec::with_capacity(env_raw.len());
         let mut path_lookup = None;
@@ -2958,7 +2624,6 @@ impl Sys for LinuxX86_64Sys {
         let path_env = path_lookup.unwrap_or_else(|| b"/bin:/usr/bin".to_vec());
         execve_with_raw_cstrs(file, argv, env_cstrs, path_env)
     }
-
     fn env_apply_signals(
         &mut self,
         actions: &[(i32, u8)],
@@ -3035,7 +2700,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(out)
     }
-
     fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> {
         let mut kt = KernelTermios {
             c_iflag: 0,
@@ -3057,7 +2721,6 @@ impl Sys for LinuxX86_64Sys {
             c_cc,
         })
     }
-
     fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32> {
         let mut c_cc = [0u8; 19];
         c_cc.copy_from_slice(&state.c_cc[..19]);
@@ -3073,7 +2736,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, req, (&kt as *const KernelTermios))?;
         Ok(())
     }
-
     fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> {
         let mut ws = KernelWinsize {
             ws_row: 0,
@@ -3084,7 +2746,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, TIOCGWINSZ, (&mut ws as *mut KernelWinsize))?;
         Ok((ws.ws_row, ws.ws_col))
     }
-
     fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32> {
         let mut ws = KernelWinsize {
             ws_row: rows,
@@ -3095,12 +2756,10 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, TIOCSWINSZ, (&mut ws as *mut KernelWinsize))?;
         Ok(())
     }
-
     fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
         sys_cvt!(SYS_FADVISE64, fd as isize, offset, len, advice as isize)?;
         Ok(())
     }
-
     fn setsid_exec(
         &mut self,
         force_fork: bool,
@@ -3145,13 +2804,6 @@ impl Sys for LinuxX86_64Sys {
         let err = self.execvp_with_env(file, argv, &[]);
         Err((b"exec", err))
     }
-
-    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_RDWR | O_CLOEXEC, 0)?;
-        Ok(fd as i32)
-    }
-
     fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> {
         loop {
             match sys_cvt!(SYS_PREAD64, fd as isize, buf.as_mut_ptr(), buf.len(), offset) {
@@ -3161,53 +2813,44 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
         sys_cvt!(SYS_FCHMOD, fd as isize, (mode & 0o7777))?;
         Ok(())
     }
-
     fn pivot_root_paths(&mut self, new_root: &[u8], put_old: &[u8]) -> Result<(), i32> {
         let c_new = to_c_path(new_root)?;
         let c_old = to_c_path(put_old)?;
         sys_cvt!(SYS_PIVOT_ROOT, c_new.as_ptr(), c_old.as_ptr())?;
         Ok(())
     }
-
     fn fsfreeze_fd(&mut self, fd: i32, freeze: bool) -> Result<(), i32> {
         let req = if freeze { FIFREEZE } else { FITHAW };
         sys_cvt!(SYS_IOCTL, fd as isize, req, 0)?;
         Ok(())
     }
-
     fn getpriority_who(&self, which: i32, who: u32) -> Result<i32, i32> {
         let raw = sys_cvt!(SYS_GETPRIORITY, which as isize, who)?;
         Ok(20 - (raw as i32))
     }
-
     fn ioprio_get(&self, which: i32, who: i32) -> Result<i32, i32> {
         let r = sys_cvt!(SYS_IOPRIO_GET, which as isize, who as isize)?;
         Ok(r as i32)
     }
-
     fn ioprio_set(&mut self, which: i32, who: i32, ioprio: i32) -> Result<(), i32> {
         sys_cvt!(SYS_IOPRIO_SET, which as isize, who as isize, ioprio as isize)?;
         Ok(())
     }
-
     fn mount_move(&mut self, src: &[u8], target: &[u8]) -> Result<(), i32> {
         let c_src = to_c_path(src)?;
         let c_tgt = to_c_path(target)?;
         sys_cvt!(SYS_MOUNT, c_src.as_ptr(), c_tgt.as_ptr(), 0, MS_MOVE, 0)?;
         Ok(())
     }
-
     fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32> {
         let c_tgt = to_c_path(target)?;
         sys_cvt!(SYS_UMOUNT2, c_tgt.as_ptr(), flags)?;
         Ok(())
     }
-
     fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> {
         fn remove_dir_fd_iterative(root_dfd: i32) {
             const MAX_DEPTH: usize = 512;
@@ -3330,7 +2973,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
         let Ok(c_file) = to_c_path(file) else {
             return ENOENT;
@@ -3374,30 +3016,24 @@ impl Sys for LinuxX86_64Sys {
         }
         err
     }
-
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_FACCESSAT, AT_FDCWD, c_path.as_ptr(), 1)?;
         Ok(())
     }
-
     fn getpid(&self) -> i32 {
         unsafe { syscall0(SYS_GETPID) as i32 }
     }
-
     fn getppid(&self) -> i32 {
         unsafe { syscall0(SYS_GETPPID) as i32 }
     }
-
     fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32> {
         sys_cvt!(SYS_SCHED_GETAFFINITY, pid as isize, mask.len(), mask.as_mut_ptr())
     }
-
     fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32> {
         sys_cvt!(SYS_SCHED_SETAFFINITY, pid as isize, mask.len(), mask.as_ptr())?;
         Ok(())
     }
-
     fn sched_getattr_pid(&self, pid: i32) -> Result<SchedUclampAttr, i32> {
         #[repr(C)]
         struct RawSchedAttr {
@@ -3437,7 +3073,6 @@ impl Sys for LinuxX86_64Sys {
             sched_util_max: raw.sched_util_max,
         })
     }
-
     fn sched_setattr_pid(&mut self, pid: i32, attr: &SchedUclampAttr) -> Result<(), i32> {
         #[repr(C)]
         struct RawSchedAttr {
@@ -3467,30 +3102,19 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_SCHED_SETATTR, pid as isize, (&raw as *const RawSchedAttr), 0)?;
         Ok(())
     }
-
     fn pidfd_open_pid(&self, pid: i32) -> Result<i32, i32> {
         sys_cvt!(SYS_PIDFD_OPEN, pid as isize, 0).map(|fd| fd as i32)
     }
-
     fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> {
         let mut buf = [0u64; 16];
         sys_cvt!(SYS_FSTATFS, fd as isize, buf.as_mut_ptr())?;
         Ok(buf[0])
     }
-
     fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_SWAPOFF, c_path.as_ptr())?;
         Ok(())
     }
-
-    fn open_blkdiscard_fd(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let flags = O_RDWR | if force { 0 } else { O_EXCL };
-        sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0)
-        .map(|fd| fd as i32)
-    }
-
     fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
         const BLKGETSIZE64: usize = 0x8008_1272;
         const BLKSSZGET: usize = 0x1268;
@@ -3504,7 +3128,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok((blksize, secsize))
     }
-
     fn blkdev_discard_range(&mut self, fd: i32, act: u8, start: u64, len: u64) -> Result<(), i32> {
         const BLKDISCARD: usize = 0x1277;
         const BLKSECDISCARD: usize = 0x127d;
@@ -3518,29 +3141,10 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, req, range.as_ptr())?;
         Ok(())
     }
-
     fn ioctl_val(&mut self, fd: i32, req: u64, val: i64) -> Result<i32, i32> {
         sys_cvt!(SYS_IOCTL, fd as isize, req, val as isize)
         .map(|rv| rv as i32)
     }
-
-    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let mut nul = Vec::with_capacity(path.len() + 1);
-        nul.extend_from_slice(path);
-        nul.push(0);
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, nul.as_ptr(), O_WRONLY | O_CLOEXEC, 0)?;
-        Ok(fd as i32)
-    }
-
-    fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32> {
-        let mut nul = Vec::with_capacity(path.len() + 1);
-        nul.extend_from_slice(path);
-        nul.push(0);
-        let flags = O_RDONLY | if nonblock { O_NONBLOCK } else { 0 };
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, nul.as_ptr(), flags, 0)?;
-        Ok(fd as i32)
-    }
-
     fn blockdev_ioctl_typed(
         &mut self,
         fd: i32,
@@ -3588,7 +3192,6 @@ impl Sys for LinuxX86_64Sys {
             _ => Err(22),
         }
     }
-
     fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> {
         const BLKGETSIZE64: usize = 0x8008_1272;
         const BLKGETSIZE: usize = 0x1260;
@@ -3602,28 +3205,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, BLKGETSIZE, (&mut sects as *mut u64))?;
         Ok(sects << 9)
     }
-
-    fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32> {
-        const EISDIR: i32 = 21;
-        let mut nul = Vec::with_capacity(path.len() + 1);
-        nul.extend_from_slice(path);
-        nul.push(0);
-        let access_flag = match mode_kind {
-            1 => O_WRONLY,
-            2 => O_RDWR,
-            _ => O_RDONLY,
-        };
-        let fl = access_flag | O_NOCTTY | O_CREAT;
-        match sys_cvt!(SYS_OPENAT, AT_FDCWD, nul.as_ptr(), fl, 0o666) {
-            Ok(fd) => Ok((fd as i32, mode_kind)),
-            Err(e) if e == EISDIR => {
-                let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, nul.as_ptr(), O_RDONLY | O_NOCTTY, 0)?;
-                Ok((fd as i32, 0))
-            }
-            Err(e) => Err(e),
-        }
-    }
-
     fn acquire_file_lock(
         &mut self,
         fd: i32,
@@ -3756,7 +3337,6 @@ impl Sys for LinuxX86_64Sys {
         }
         res
     }
-
     fn fork_exec_wait_flock(
         &mut self,
         close_fd: Option<i32>,
@@ -3795,20 +3375,9 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => Err(e),
         }
     }
-
     fn page_size(&self) -> usize {
         4096
     }
-
-    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> {
-        let mut nul = Vec::with_capacity(path.len() + 1);
-        nul.extend_from_slice(path);
-        nul.push(0);
-        let flags = O_RDWR | if create { O_CREAT } else { 0 };
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, nul.as_ptr(), flags, 0o666)?;
-        Ok(fd as i32)
-    }
-
     fn fallocate_fd(
         &mut self,
         fd: i32,
@@ -3887,12 +3456,10 @@ impl Sys for LinuxX86_64Sys {
             Err(e) => Err(e),
         }
     }
-
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
         let pos = sys_cvt!(SYS_LSEEK, fd as isize, offset, whence as isize)?;
         Ok(pos as i64)
     }
-
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
         const SYS_SCHED_GET_PRIORITY_MAX: usize = 146;
         const SYS_SCHED_GET_PRIORITY_MIN: usize = 147;
@@ -3900,7 +3467,6 @@ impl Sys for LinuxX86_64Sys {
         let max = sys_cvt!(SYS_SCHED_GET_PRIORITY_MAX, policy as isize)? as i32;
         Ok((min, max))
     }
-
     fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)> {
         const SYS_SCHED_GETPARAM: usize = 143;
         const SYS_SCHED_GETSCHEDULER: usize = 145;
@@ -3915,7 +3481,6 @@ impl Sys for LinuxX86_64Sys {
         .map_err(|e| (1u8, e))?;
         Ok((policy, param.sched_priority))
     }
-
     fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32> {
         const SYS_SCHED_SETSCHEDULER: usize = 144;
         #[repr(C)]
@@ -3926,26 +3491,12 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_SCHED_SETSCHEDULER, pid as isize, policy as isize, (&param as *const SchedParam))?;
         Ok(())
     }
-
-    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, excl: bool) -> Result<i32, i32> {
-        let mut c_path = Vec::with_capacity(path.len() + 1);
-        c_path.extend_from_slice(path);
-        c_path.push(0);
-        let mut flags = if write { O_RDWR } else { O_RDONLY };
-        if excl {
-            flags |= O_EXCL;
-        }
-        let fd = sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), flags, 0)?;
-        Ok(fd as i32)
-    }
-
     fn fitrim_ioctl(&mut self, fd: i32, start: u64, len: u64, minlen: u64) -> Result<u64, i32> {
         const FITRIM: usize = 0xc018_5879;
         let mut range = [start, len, minlen];
         sys_cvt!(SYS_IOCTL, fd as isize, FITRIM, range.as_mut_ptr())?;
         Ok(range[1])
     }
-
     fn prlimit64_call(
         &mut self,
         pid: i32,
@@ -3965,7 +3516,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_PRLIMIT64, pid as isize, resource as isize, new_ptr, old_arr.as_mut_ptr())?;
         Ok((old_arr[0], old_arr[1]))
     }
-
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32> {
         const SYS_RT_SIGQUEUEINFO: usize = 129;
         let mut si = [0u8; 128];
@@ -3977,7 +3527,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_RT_SIGQUEUEINFO, pid as isize, sig as isize, si.as_mut_ptr())?;
         Ok(())
     }
-
     fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32> {
         const SYS_PIDFD_SEND_SIGNAL: usize = 424;
         let mut si = [0u8; 128];
@@ -3995,39 +3544,33 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_PIDFD_SEND_SIGNAL, pidfd as isize, sig as isize, si_ptr, 0)?;
         Ok(())
     }
-
     fn clock_gettime_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
         const SYS_CLOCK_GETTIME: usize = 228;
         let mut ts = [0i64; 2];
         sys_cvt!(SYS_CLOCK_GETTIME, clock_id as isize, ts.as_mut_ptr())?;
         Ok((ts[0], ts[1]))
     }
-
     fn clock_getres_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
         const SYS_CLOCK_GETRES: usize = 229;
         let mut ts = [0i64; 2];
         sys_cvt!(SYS_CLOCK_GETRES, clock_id as isize, ts.as_mut_ptr())?;
         Ok((ts[0], ts[1]))
     }
-
     fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32> {
         const SYS_SYSLOG: usize = 103;
         let ret = sys_cvt!(SYS_SYSLOG, syslog_type as isize, 0, level as isize)?;
         Ok(ret as i32)
     }
-
     fn setns_fd(&mut self, fd: i32, nstype: i32) -> Result<(), i32> {
         const SYS_SETNS: usize = 308;
         sys_cvt!(SYS_SETNS, fd as isize, nstype as isize)?;
         Ok(())
     }
-
     fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32> {
         const SYS_FCHDIR: usize = 81;
         sys_cvt!(SYS_FCHDIR, fd as isize)?;
         Ok(())
     }
-
     fn fork_exec_wait_ns(
         &mut self,
         file: &[u8],
@@ -4076,45 +3619,38 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn prctl_op(&mut self, option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> Result<i32, i32> {
         let ret = sys_cvt!(SYS_PRCTL, option as isize, arg2, arg3, arg4, arg5)?;
         Ok(ret as i32)
     }
-
     fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
         const PR_GET_PDEATHSIG: usize = 2;
         let mut sig: i32 = 0;
         sys_cvt!(SYS_PRCTL, PR_GET_PDEATHSIG, (&mut sig as *mut i32), 0, 0, 0)?;
         Ok(sig)
     }
-
     fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
         const SYS_GETRESUID: usize = 118;
         let (mut r, mut e, mut s) = (0u32, 0u32, 0u32);
         sys_cvt!(SYS_GETRESUID, (&mut r as *mut u32), (&mut e as *mut u32), (&mut s as *mut u32))?;
         Ok((r, e, s))
     }
-
     fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
         const SYS_GETRESGID: usize = 120;
         let (mut r, mut e, mut s) = (0u32, 0u32, 0u32);
         sys_cvt!(SYS_GETRESGID, (&mut r as *mut u32), (&mut e as *mut u32), (&mut s as *mut u32))?;
         Ok((r, e, s))
     }
-
     fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
         const SYS_SETRESUID: usize = 117;
         sys_cvt!(SYS_SETRESUID, r, e, s)?;
         Ok(())
     }
-
     fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
         const SYS_SETRESGID: usize = 119;
         sys_cvt!(SYS_SETRESGID, r, e, s)?;
         Ok(())
     }
-
     fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
         const SYS_CAPGET: usize = 125;
         #[repr(C)]
@@ -4143,7 +3679,6 @@ impl Sys for LinuxX86_64Sys {
             (data[1].effective, data[1].permitted, data[1].inheritable),
         ])
     }
-
     fn capset_v3(&mut self, caps: [(u32, u32, u32); 2]) -> Result<(), i32> {
         const SYS_CAPSET: usize = 126;
         #[repr(C)]
@@ -4168,7 +3703,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_CAPSET, (&mut hdr as *mut CapHeader), data.as_ptr())?;
         Ok(())
     }
-
     fn mount_ids_fd(&self, fd: i32) -> Result<(u64, u64), i32> {
         const STATX_MNT_ID: u32 = 0x1000;
         const STATX_MNT_ID_UNIQUE: u32 = 0x4000;
@@ -4182,7 +3716,6 @@ impl Sys for LinuxX86_64Sys {
         };
         Ok((query(STATX_MNT_ID)?, query(STATX_MNT_ID_UNIQUE)?))
     }
-
     fn mount_fs(
         &mut self,
         source: Option<&[u8]>,
@@ -4198,23 +3731,19 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_MOUNT, c_src.as_ref().map_or(0, |v| v.as_ptr() as usize), c_tgt.as_ptr(), c_fs.as_ref().map_or(0, |v| v.as_ptr() as usize), flags, c_data.as_ref().map_or(0, |v| v.as_ptr() as usize))?;
         Ok(())
     }
-
     fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32> {
         let n = sys_cvt!(SYS_SYSLOG, syslog_type as isize, buf.as_mut_ptr(), buf.len())?;
         Ok(n)
     }
-
     fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_SWAPON, c_path.as_ptr(), swapflags as isize)?;
         Ok(())
     }
-
     fn unshare_flags(&mut self, flags: i32) -> Result<(), i32> {
         sys_cvt!(SYS_UNSHARE, flags as isize)?;
         Ok(())
     }
-
     fn xattr_list(&self, path: &[u8], follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
         let c_path = to_c_path(path)?;
         let nr = if follow_symlinks {
@@ -4247,7 +3776,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Err(ERANGE_ERR)
     }
-
     fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32> {
         let c_path = to_c_path(path)?;
         let c_name = to_c_path(name)?;
@@ -4276,7 +3804,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Err(ERANGE_ERR)
     }
-
     fn xattr_set(
         &mut self,
         path: &[u8],
@@ -4295,7 +3822,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(nr, c_path.as_ptr(), c_name.as_ptr(), value.as_ptr(), value.len(), flags as isize)
         .map(|_| ())
     }
-
     fn xattr_remove(
         &mut self,
         path: &[u8],
@@ -4311,85 +3837,6 @@ impl Sys for LinuxX86_64Sys {
         };
         sys_cvt!(nr, c_path.as_ptr(), c_name.as_ptr()).map(|_| ())
     }
-
-    fn fork_exec_capture(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_overrides: &[(&[u8], &[u8])],
-        capture_stdout: bool,
-        suppress_stderr: bool,
-    ) -> Result<(i32, Vec<u8>), i32> {
-        let mut pfd = [-1i32; 2];
-        if capture_stdout {
-            sys_cvt!(SYS_PIPE2, pfd.as_mut_ptr(), 0)?;
-        }
-        let pid = match sys_cvt!(SYS_FORK) {
-            Ok(p) => p,
-            Err(e) => {
-                if capture_stdout {
-                    unsafe {
-                        syscall1(SYS_CLOSE, pfd[0] as usize);
-                        syscall1(SYS_CLOSE, pfd[1] as usize);
-                    }
-                }
-                return Err(e);
-            }
-        };
-        if pid == 0 {
-            if capture_stdout {
-                unsafe {
-                    syscall1(SYS_CLOSE, pfd[0] as usize);
-                    if pfd[1] != 1 {
-                        syscall2(SYS_DUP2, pfd[1] as usize, 1);
-                        syscall1(SYS_CLOSE, pfd[1] as usize);
-                    }
-                }
-            }
-            if suppress_stderr {
-                if let Ok(nfd) = sys_cvt!(SYS_OPENAT, AT_FDCWD, b"/dev/null\0".as_ptr(), 2, 0) {
-                    if nfd != 2 {
-                        unsafe {
-                            syscall2(SYS_DUP2, nfd, 2);
-                            syscall1(SYS_CLOSE, nfd);
-                        }
-                    }
-                }
-            }
-            let rc = self.execvp_with_env(file, argv, env_overrides);
-            sys_raw!(SYS_EXIT_GROUP, rc);
-            unreachable!();
-        }
-        let mut out = Vec::new();
-        if capture_stdout {
-            sys_raw!(SYS_CLOSE, pfd[1]);
-            let mut buf = [0u8; 4096];
-            loop {
-                match sys_cvt!(SYS_READ, pfd[0], buf.as_mut_ptr(), buf.len()) {
-                    Ok(0) => break,
-                    Ok(n) => out.extend_from_slice(&buf[..n]),
-                    Err(4) => continue,
-                    Err(_) => break,
-                }
-            }
-            sys_raw!(SYS_CLOSE, pfd[0]);
-        }
-        let mut status: i32 = 0;
-        loop {
-            match sys_cvt!(SYS_WAIT4, pid, (&mut status as *mut i32), 0, 0) {
-                Ok(_) => break,
-                Err(4) => continue,
-                Err(e) => return Err(e),
-            }
-        }
-        let code = if (status & 0x7f) == 0 {
-            (status >> 8) & 0xff
-        } else {
-            128 + (status & 0x7f)
-        };
-        Ok((code, out))
-    }
-
     fn fork_exec_stdio(
         &mut self,
         file: &[u8],
@@ -4679,7 +4126,6 @@ impl Sys for LinuxX86_64Sys {
         };
         Ok((code, out, err))
     }
-
     fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
         if offset < 0 {
             return Err(EINVAL);
@@ -4692,12 +4138,10 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn net_socket(&mut self, domain: i32, sock_type: i32, protocol: i32) -> Result<i32, i32> {
         let fd = sys_cvt!(SYS_SOCKET, domain as isize, (sock_type as isize as usize) | SOCK_CLOEXEC, protocol as isize)?;
         Ok(fd as i32)
     }
-
     fn net_set_reuseaddr(&mut self, fd: i32, enable: bool) -> Result<(), i32> {
         let val: i32 = i32::from(enable);
         setsockopt_raw(
@@ -4708,7 +4152,6 @@ impl Sys for LinuxX86_64Sys {
             core::mem::size_of::<i32>(),
         )
     }
-
     fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> {
         let rtv = RawTimeval {
             tv_sec: (recv_ms / 1000) as i64,
@@ -4733,7 +4176,6 @@ impl Sys for LinuxX86_64Sys {
             core::mem::size_of::<RawTimeval>(),
         )
     }
-
     fn net_set_ttl_hops(&mut self, fd: i32, is_v6: bool, ttl: i32) -> Result<(), i32> {
         let (level, opt) = if is_v6 {
             (IPPROTO_IPV6, IPV6_UNICAST_HOPS)
@@ -4748,7 +4190,6 @@ impl Sys for LinuxX86_64Sys {
             core::mem::size_of::<i32>(),
         )
     }
-
     fn net_bind_v4(&mut self, fd: i32, addr: SockAddrIn4) -> Result<u16, i32> {
         let raw = encode_sockaddr_in4(addr);
         sys_cvt!(SYS_BIND, fd as isize, raw.as_ptr(), raw.len())?;
@@ -4760,7 +4201,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(u16::from_be_bytes([bound[2], bound[3]]))
     }
-
     fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> {
         let raw = encode_sockaddr_in6(addr);
         sys_cvt!(SYS_BIND, fd as isize, raw.as_ptr(), raw.len())?;
@@ -4772,22 +4212,18 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(u16::from_be_bytes([bound[2], bound[3]]))
     }
-
     fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> {
         let raw = encode_sockaddr_in4(addr);
         connect_raw(fd, &raw, timeout_ms)
     }
-
     fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> {
         let raw = encode_sockaddr_in6(addr);
         connect_raw(fd, &raw, timeout_ms)
     }
-
     fn net_listen(&mut self, fd: i32, backlog: i32) -> Result<(), i32> {
         sys_cvt!(SYS_LISTEN, fd as isize, backlog as isize)?;
         Ok(())
     }
-
     fn net_accept(&mut self, fd: i32, timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
         if timeout_ms > 0 {
             ppoll_wait_fd(fd, POLLIN, timeout_ms)?;
@@ -4805,7 +4241,6 @@ impl Sys for LinuxX86_64Sys {
         let (peer_ip, peer_port) = decode_sockaddr(&addr, addrlen as usize);
         Ok((new_fd, peer_ip, peer_port))
     }
-
     fn net_sendto_v4(
         &mut self,
         fd: i32,
@@ -4822,7 +4257,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn net_sendto_v6(
         &mut self,
         fd: i32,
@@ -4839,7 +4273,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn net_recvfrom(
         &mut self,
         fd: i32,
@@ -4863,7 +4296,6 @@ impl Sys for LinuxX86_64Sys {
         let (peer_ip, peer_port) = decode_sockaddr(&addr, addrlen as usize);
         Ok((n, peer_ip, peer_port))
     }
-
     fn net_poll_fds(&mut self, fds: &mut [(i32, i16, i16)], timeout_ms: i32) -> Result<usize, i32> {
         let mut pfds: Vec<RawPollFd> = fds
             .iter()
@@ -4931,12 +4363,10 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(ready)
     }
-
     fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> {
         sys_cvt!(SYS_SHUTDOWN, fd as isize, how as isize)?;
         Ok(())
     }
-
     fn spawn_exec(
         &mut self,
         file: &[u8],
@@ -4999,7 +4429,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(pid)
     }
-
     fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> {
         let flags = if nohang { 1usize } else { 0usize };
         let mut wstatus = 0i32;
@@ -5027,18 +4456,15 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
     fn fork_process(&mut self) -> Result<i32, i32> {
         sys_cvt!(SYS_FORK).map(|v| v as i32)
     }
-
     fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> {
         const O_PATH_FLAG: usize = 0o1000_0000;
         let c_path = to_c_path(path)?;
         sys_cvt!(SYS_OPENAT, AT_FDCWD, c_path.as_ptr(), O_PATH_FLAG | O_CLOEXEC, 0)
         .map(|fd| fd as i32)
     }
-
     fn landlock_apply(
         &mut self,
         handled_fs: u64,
@@ -5105,7 +4531,6 @@ impl Sys for LinuxX86_64Sys {
         let _ = sys_raw!(SYS_CLOSE, rs_fd as isize);
         Ok(())
     }
-
     fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
         const SYS_PRCTL: usize = 157;
         const SYS_SECCOMP: usize = 317;
@@ -5144,7 +4569,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
-
     fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
         const LOOP_CTL_GET_FREE: usize = 0x4c82;
         let fd = openat_path(AT_FDCWD, b"/dev/loop-control", O_RDWR | O_CLOEXEC, 0)?;
@@ -5152,7 +4576,6 @@ impl Sys for LinuxX86_64Sys {
         let _ = sys_raw!(SYS_CLOSE, fd as isize);
         idx.map(|n| n as i32)
     }
-
     fn loop_attach_file(
         &mut self,
         loop_path: &[u8],
@@ -5241,54 +4664,23 @@ impl Sys for LinuxX86_64Sys {
         let _ = sys_raw!(SYS_CLOSE, file_fd as isize);
         Ok(())
     }
-
     fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
         let raw_uid = uid.unwrap_or(u32::MAX) as usize;
         let raw_gid = gid.unwrap_or(u32::MAX) as usize;
         sys_cvt!(SYS_FCHOWN, fd as isize, raw_uid, raw_gid)?;
         Ok(())
     }
-
-    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
-        let c_name = to_c_path(name)?;
-        let flags = O_NOFOLLOW | O_CLOEXEC | if write { O_WRONLY } else { O_RDONLY };
-        let fd = sys_cvt!(SYS_OPENAT, dirfd as isize, c_name.as_ptr(), flags, 0)?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
-    fn open_create_at_nofollow(
-        &mut self,
-        dirfd: i32,
-        name: &[u8],
-        mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        let c_name = to_c_path(name)?;
-        let mut flags = O_WRONLY | O_CREAT | O_NOFOLLOW | O_CLOEXEC;
-        if trunc {
-            flags |= O_TRUNC;
-        }
-        if excl {
-            flags |= O_EXCL;
-        }
-        let fd = sys_cvt!(SYS_OPENAT, dirfd as isize, c_name.as_ptr(), flags, (mode & 0o7777))?;
-        Ok(move_fd_above_stdio(fd as i32))
-    }
-
     fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         sys_cvt!(SYS_MKDIRAT, dirfd as isize, c_name.as_ptr(), (mode & 0o7777))?;
         Ok(())
     }
-
     fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
         let c_target = to_c_path(target)?;
         let c_link = to_c_path(linkname)?;
         sys_cvt!(SYS_SYMLINKAT, c_target.as_ptr(), dirfd as isize, c_link.as_ptr())?;
         Ok(())
     }
-
     fn link_at(
         &mut self,
         olddirfd: i32,
@@ -5303,7 +4695,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_LINKAT, olddirfd as isize, c_old.as_ptr(), newdirfd as isize, c_new.as_ptr(), flags)?;
         Ok(())
     }
-
     fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
         const SYS_FLOCK: usize = 73;
         const LOCK_EX: usize = 2;
@@ -5315,18 +4706,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
     }
-
-    fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> {
-        let mut fds = [0i32; 2];
-        sys_cvt!(SYS_PIPE2, fds.as_mut_ptr(), O_CLOEXEC)?;
-        Ok((move_fd_above_stdio(fds[0]), move_fd_above_stdio(fds[1])))
-    }
-
-    fn exit_process(&mut self, status: i32) -> Result<(), i32> {
-        sys_raw!(SYS_EXIT_GROUP, status as isize);
-        unreachable!()
-    }
-
     fn is_at_secure(&self) -> bool {
         #[cfg(feature = "freestanding")]
         if crate::freestanding::boot_at_secure() {
@@ -5334,7 +4713,6 @@ impl Sys for LinuxX86_64Sys {
         }
         self.getuid() != self.geteuid() || self.getgid() != self.getegid()
     }
-
     fn fchown_at(
         &mut self,
         dirfd: i32,
@@ -5350,7 +4728,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_FCHOWNAT, dirfd as isize, c_name.as_ptr(), raw_uid, raw_gid, flags)?;
         Ok(())
     }
-
     fn rename_at(
         &mut self,
         olddirfd: i32,
@@ -5363,13 +4740,11 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_RENAMEAT2, olddirfd as isize, c_old.as_ptr(), newdirfd as isize, c_new.as_ptr(), 0)?;
         Ok(())
     }
-
     fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         sys_cvt!(SYS_MKNODAT, dirfd as isize, c_name.as_ptr(), (0o010000 | (mode & 0o7777)), 0)?;
         Ok(())
     }
-
     fn mknod_at(
         &mut self,
         dirfd: i32,
@@ -5381,7 +4756,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_MKNODAT, dirfd as isize, c_name.as_ptr(), kind_and_mode, dev)?;
         Ok(())
     }
-
     fn utimensat_at(
         &mut self,
         dirfd: i32,
@@ -5409,16 +4783,13 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_UTIMENSAT, dirfd as isize, c_name.as_ptr(), ts_ptr, flags)?;
         Ok(())
     }
-
     fn setsid(&mut self) -> Result<i32, i32> {
         let sid = sys_cvt!(SYS_SETSID)?;
         Ok(sid as i32)
     }
-
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
         self.sanitized_env = Some(entries);
     }
-
     fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> {
         const SYS_CLOSE_RANGE: usize = 436;
         if min_fd < 0 {
@@ -5495,7 +4866,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(())
     }
-
     #[allow(clippy::too_many_arguments)]
     fn openat2_resolve(
         &mut self,
@@ -5740,7 +5110,6 @@ impl Sys for LinuxX86_64Sys {
         }
         Ok(move_fd_above_stdio(fd))
     }
-
     #[allow(clippy::too_many_arguments)]
     fn mount_fs_pinned(
         &mut self,

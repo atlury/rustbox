@@ -6,8 +6,8 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_size_or_err,
-    ul_size_to_human,
+    format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, matches_fstype_filter,
+    parse_fstab_entries, parse_mountinfo_records, parse_ul_size_or_err, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -24,28 +24,6 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
         "\nUsage:\n {p} [options] -A|-a|<mountpoint>\n\nDiscard unused blocks on a mounted filesystem.\n\nOptions:\n -a, --all                trim mounted filesystems\n -A, --fstab              trim filesystems from /etc/fstab\n -I, --listed-in <list>   trim filesystems listed in specified files\n -o, --offset <num>       the offset in bytes to start discarding from\n -l, --length <num>       the number of bytes to discard\n -m, --minimum <num>      the minimum extent length to discard\n -t, --types <list>       limit the set of filesystem types\n -v, --verbose            print number of discarded bytes\n     --quiet-unsupported  suppress error messages if trim unsupported\n -n, --dry-run            does everything, but trim\n\n -h, --help          display this help\n -V, --version       display version\n\nArguments:\n Values for <num> may be followed by a suffix: KiB, MiB,\n GiB, TiB, PiB, EiB, ZiB, or YiB (where the \"iB\" is optional).\n\nFor more details see fstrim(8).\n"
     )
     .into_bytes()
-}
-
-fn unescape_mount_field(field: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(field.len());
-    let mut i = 0;
-    while i < field.len() {
-        if field[i] == b'\\' && i + 3 < field.len() {
-            let a = field[i + 1];
-            let b = field[i + 2];
-            let c = field[i + 3];
-            if (b'0'..=b'7').contains(&a) && (b'0'..=b'7').contains(&b) && (b'0'..=b'7').contains(&c)
-            {
-                let v = ((a - b'0') << 6) | ((b - b'0') << 3) | (c - b'0');
-                out.push(v);
-                i += 4;
-                continue;
-            }
-        }
-        out.push(field[i]);
-        i += 1;
-    }
-    out
 }
 
 fn trim_one(
@@ -132,13 +110,7 @@ fn trim_one(
 }
 
 fn match_types(types_filter: Option<&[u8]>, fstype: &[u8]) -> bool {
-    let Some(flt) = types_filter else {
-        return true;
-    };
-    let negate = flt.starts_with(b"no");
-    let list = if negate { &flt[2..] } else { flt };
-    let found = list.split(|&b| b == b',').any(|t| t == fstype);
-    if negate { !found } else { found }
+    matches_fstype_filter(fstype, types_filter)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -290,45 +262,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             continue;
         };
         if path.ends_with(b"mountinfo") {
-            for line in data.split(|&b| b == b'\n') {
-                if line.is_empty() {
+            for rec in parse_mountinfo_records(&data) {
+                if !rec.source.starts_with(b"/") || !match_types(types_filter, &rec.fstype) {
                     continue;
                 }
-                let fields: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
-                let Some(sep) = fields.iter().position(|&f| f == b"-") else {
-                    continue;
-                };
-                if fields.len() <= sep + 2 || fields.len() < 5 {
-                    continue;
-                }
-                let target = unescape_mount_field(fields[4]);
-                let fstype = fields[sep + 1];
-                let source = unescape_mount_field(fields[sep + 2]);
-                if !source.starts_with(b"/") || !match_types(types_filter, fstype) {
-                    continue;
-                }
-                if !seen_srcs.contains(&source) {
-                    seen_srcs.push(source);
-                    targets.push(target);
+                if !seen_srcs.contains(&rec.source) {
+                    seen_srcs.push(rec.source);
+                    targets.push(rec.target);
                 }
             }
         } else {
-            for line in data.split(|&b| b == b'\n') {
-                let trim = line.trim_ascii();
-                if trim.is_empty() || trim.starts_with(b"#") {
+            for ent in parse_fstab_entries(&data) {
+                if ent.mountpoint == b"none" || ent.fstype == b"swap" || !match_types(types_filter, &ent.fstype) {
                     continue;
                 }
-                let cols: Vec<&[u8]> = trim
-                    .split(|&b| b == b' ' || b == b'\t')
-                    .filter(|c| !c.is_empty())
-                    .collect();
-                if cols.len() < 3 {
-                    continue;
-                }
-                if cols[1] == b"none" || cols[2] == b"swap" || !match_types(types_filter, cols[2]) {
-                    continue;
-                }
-                targets.push(unescape_mount_field(cols[1]));
+                targets.push(ent.mountpoint);
             }
         }
     }

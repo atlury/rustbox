@@ -5,8 +5,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use crate::{
-    FileKind, FileStat, SchedUclampAttr, SockAddrIn4,
-    SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -197,6 +196,77 @@ impl MockSys {
 }
 
 impl Sys for MockSys {
+    fn openat_flags(
+        &mut self,
+        dirfd: i32,
+        name: &[u8],
+        access: u8,
+        dd_flags: u32,
+        mode: u32,
+        _cloexec: bool,
+        _above_stdio: bool,
+    ) -> Result<i32, i32> {
+        let path = self.resolve_mock_at(dirfd, name)?;
+        let nofollow = (dd_flags & crate::DD_O_NOFOLLOW) != 0;
+        let is_dir_flag = (dd_flags & crate::DD_O_DIRECTORY) != 0;
+        let creat = (dd_flags & crate::DD_O_CREAT) != 0;
+        let excl = (dd_flags & crate::DD_O_EXCL) != 0;
+        let trunc = (dd_flags & crate::DD_O_TRUNC) != 0;
+        let append = (dd_flags & crate::DD_O_APPEND) != 0;
+
+        if let Some((ref err_path, errno)) = self.open_read_err {
+            if access == 0 && *err_path == path {
+                return Err(errno);
+            }
+        }
+        if nofollow && self.symlinks.contains_key(&path) {
+            return Err(40);
+        }
+        if is_dir_flag {
+            if !self.mock_dir_exists(&path) {
+                return Err(2);
+            }
+            return Ok(self.alloc_fd(MockFdState {
+                path,
+                offset: Cell::new(0),
+                readable: true,
+                writable: false,
+                append: false,
+            }));
+        }
+        if creat && excl && (self.files.contains_key(&path) || self.mock_dir_exists(&path)) {
+            return Err(17);
+        }
+        if self.mock_dir_exists(&path) && (creat || access != 0) {
+            return Err(21);
+        }
+        let open_path = if self.files.contains_key(&path) {
+            path.clone()
+        } else if !nofollow && self.symlinks.contains_key(&path) {
+            let resolved = self.resolve_symlink_target(&path);
+            if !self.files.contains_key(&resolved) && !creat {
+                return Err(2);
+            }
+            resolved
+        } else if creat {
+            path.clone()
+        } else {
+            return Err(2);
+        };
+        if creat && nofollow {
+            self.chmod_calls.push((open_path.clone(), mode & !self.umask & 0o7777));
+        }
+        if (trunc && access != 0) || !self.files.contains_key(&open_path) {
+            self.files.insert(open_path.clone(), Vec::new());
+        }
+        Ok(self.alloc_fd(MockFdState {
+            path: open_path,
+            offset: Cell::new(0),
+            readable: access != 1,
+            writable: access != 0,
+            append,
+        }))
+    }
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
         if let Some(err) = self.stdout_err {
             return Err(err);
@@ -209,19 +279,16 @@ impl Sys for MockSys {
         self.stdout.extend_from_slice(data);
         Ok(())
     }
-
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
         self.stderr.extend_from_slice(data);
         Ok(())
     }
-
     fn flush_stdout(&mut self) -> Result<(), i32> {
         if let Some(err) = self.stdout_err {
             return Err(err);
         }
         Ok(())
     }
-
     fn is_tty(&self, fd: i32) -> bool {
         match fd {
             0 => self.stdin_is_tty,
@@ -229,7 +296,6 @@ impl Sys for MockSys {
             _ => false,
         }
     }
-
     fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> {
         if let Some(res) = &self.tty_name_result {
             return res.clone();
@@ -240,15 +306,6 @@ impl Sys for MockSys {
             Err(25)
         }
     }
-
-    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        if let Some(err) = self.link_err {
-            return Err(err);
-        }
-        self.links.push((oldpath.to_vec(), newpath.to_vec()));
-        Ok(())
-    }
-
     fn unlink(&mut self, path: &[u8]) -> Result<(), i32> {
         if let Some(err) = self.unlink_err {
             return Err(err);
@@ -259,7 +316,6 @@ impl Sys for MockSys {
         self.unlinks.push(path.to_vec());
         Ok(())
     }
-
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         if let Some(d) = self.files.get(path) {
             return Ok(d.clone());
@@ -272,26 +328,21 @@ impl Sys for MockSys {
         }
         Err(2)
     }
-
     fn geteuid(&self) -> u32 {
         self.euid
     }
-
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         self.env.clone()
     }
-
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
         self.env
             .iter()
             .rfind(|(k, _)| k.as_slice() == name)
             .map(|(_, v)| v.clone())
     }
-
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
         self.env = entries;
     }
-
     fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> {
         if let Some(err) = self.close_fds_err {
             return Err(err);
@@ -303,7 +354,6 @@ impl Sys for MockSys {
         self.open_fds.retain(|&fd, _| fd < min_fd);
         Ok(())
     }
-
     #[allow(clippy::too_many_arguments)]
     fn openat2_resolve(
         &mut self,
@@ -415,7 +465,6 @@ impl Sys for MockSys {
             self.open_file_read(&resolved)
         }
     }
-
     fn uname(&self) -> Result<UtsName, i32> {
         Ok(self.utsname.clone().unwrap_or_else(|| UtsName {
             sysname: b"Linux".to_vec(),
@@ -425,28 +474,16 @@ impl Sys for MockSys {
             machine: b"x86_64".to_vec(),
         }))
     }
-
-    fn sethostname(&mut self, _name: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
     fn get_niceness(&self) -> Result<i32, i32> {
         Ok(self.niceness)
     }
-
     fn set_niceness(&mut self, niceval: i32) -> Result<(), i32> {
         self.niceness = niceval;
         Ok(())
     }
-
-    fn execvp(&mut self, _file: &[u8], _argv: &[&[u8]]) -> i32 {
-        2
-    }
-
     fn nproc(&self, _all: bool) -> usize {
         self.cpu_count.max(1)
     }
-
     fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         if let Some(target) = self.symlinks.get(path) {
             Ok(target.clone())
@@ -456,7 +493,6 @@ impl Sys for MockSys {
             Err(2)
         }
     }
-
     fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> {
         if self.symlinks.contains_key(path) {
             Ok(FileKind::Symlink)
@@ -468,7 +504,6 @@ impl Sys for MockSys {
             Err(2)
         }
     }
-
     fn getcwd(&self) -> Result<Vec<u8>, i32> {
         if self.cwd.is_empty() {
             Ok(b"/".to_vec())
@@ -476,15 +511,12 @@ impl Sys for MockSys {
             Ok(self.cwd.clone())
         }
     }
-
     fn nanosleep(&self, _secs: u64, _nsecs: u32) -> Result<(), i32> {
         Ok(())
     }
-
     fn sync_all(&mut self) {
         self.synced_all = true;
     }
-
     fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)> {
         if !self.files.contains_key(path) && !self.dirs.iter().any(|d| d.as_slice() == path) {
             return Err((SyncStep::Open, 2));
@@ -492,22 +524,15 @@ impl Sys for MockSys {
         self.synced_files.push((path.to_vec(), mode));
         Ok(())
     }
-
-    fn clock_realtime_sec(&self) -> Result<i64, i32> {
-        Ok(self.now_sec)
-    }
-
     fn process_exists(&self, pid: i32) -> bool {
         match &self.live_pids {
             Some(pids) => pids.contains(&pid),
             None => pid > 0,
         }
     }
-
     fn get_umask(&mut self) -> u32 {
         self.umask
     }
-
     fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         if let Some(err) = self.mkfifo_err {
             return Err(err);
@@ -516,7 +541,6 @@ impl Sys for MockSys {
             .push((path.to_vec(), 0o010000 | (mode & 0o7777), 0));
         Ok(())
     }
-
     fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
         if let Some(err) = self.mknod_err {
             return Err(err);
@@ -525,7 +549,6 @@ impl Sys for MockSys {
             .push((path.to_vec(), kind_and_mode, dev));
         Ok(())
     }
-
     fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         if let Some(err) = self.lchmod_err {
             return Err(err);
@@ -533,7 +556,6 @@ impl Sys for MockSys {
         self.chmod_calls.push((path.to_vec(), mode & 0o7777));
         Ok(())
     }
-
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         if let Some(p) = self.stdin_seek_override.take() {
             self.stdin_pos = p;
@@ -546,7 +568,6 @@ impl Sys for MockSys {
         self.stdin_pos += n;
         Ok(n)
     }
-
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         if let Some(st) = self.stats.get(path) {
             return Ok(*st);
@@ -616,27 +637,21 @@ impl Sys for MockSys {
         }
         Err(2)
     }
-
     fn statfs_namelen(&self, _path: &[u8]) -> Result<usize, i32> {
         Ok(255)
     }
-
     fn getuid(&self) -> u32 {
         self.uid
     }
-
     fn getgid(&self) -> u32 {
         self.gid
     }
-
     fn getegid(&self) -> u32 {
         self.egid
     }
-
     fn getgroups(&self) -> Result<Vec<u32>, i32> {
         Ok(self.groups.clone())
     }
-
     fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
         for slot in buf.iter_mut() {
             *slot = self.next_rng;
@@ -644,15 +659,6 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
-    fn create_file_excl(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
-        if self.files.contains_key(path) || self.dirs.iter().any(|d| d.as_slice() == path) {
-            return Err(17);
-        }
-        self.files.insert(path.to_vec(), Vec::new());
-        Ok(())
-    }
-
     fn mkdir(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
         if self.files.contains_key(path) || self.dirs.iter().any(|d| d.as_slice() == path) {
             return Err(17);
@@ -660,7 +666,6 @@ impl Sys for MockSys {
         self.dirs.push(path.to_vec());
         Ok(())
     }
-
     fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
         if let Some(pos) = self.dirs.iter().position(|d| d.as_slice() == path) {
             self.dirs.remove(pos);
@@ -669,32 +674,10 @@ impl Sys for MockSys {
             Err(2)
         }
     }
-
-    fn open_truncate_target(&mut self, path: &[u8], no_create: bool) -> Result<i32, i32> {
-        if !self.files.contains_key(path) {
-            if no_create {
-                return Err(2);
-            }
-            self.files.insert(path.to_vec(), Vec::new());
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: false,
-            writable: true,
-            append: false,
-        }))
-    }
-
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
         self.stat(&state.path, true)
     }
-
-    fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
-        self.seek_fd(fd, 0, 2)
-    }
-
     fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
         if size < 0 {
             return Err(22);
@@ -708,7 +691,6 @@ impl Sys for MockSys {
         data.resize(size as usize, 0);
         Ok(())
     }
-
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         if self.open_fds.remove(&fd).is_some() {
             Ok(())
@@ -716,7 +698,6 @@ impl Sys for MockSys {
             Err(9)
         }
     }
-
     fn execvp_with_env(
         &mut self,
         _file: &[u8],
@@ -725,7 +706,6 @@ impl Sys for MockSys {
     ) -> i32 {
         2
     }
-
     fn kill_signal(&mut self, pid: i32, _sig: i32) -> Result<(), i32> {
         if self.process_exists(pid) {
             Ok(())
@@ -733,30 +713,7 @@ impl Sys for MockSys {
             Err(3)
         }
     }
-
     fn ignore_signal(&mut self, _sig: i32) {}
-
-    fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
-        let open_path = if self.files.contains_key(path) {
-            path.to_vec()
-        } else if self.symlinks.contains_key(path) {
-            let r = self.resolve_symlink_target(path);
-            if !self.files.contains_key(&r) {
-                return Err(2);
-            }
-            r
-        } else {
-            return Err(2);
-        };
-        Ok(self.alloc_fd(MockFdState {
-            path: open_path,
-            offset: Cell::new(0),
-            readable: true,
-            writable: false,
-            append: false,
-        }))
-    }
-
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
         if !state.readable {
@@ -772,20 +729,6 @@ impl Sys for MockSys {
         state.offset.set(pos + n);
         Ok(n)
     }
-
-    fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> {
-        if !append || !self.files.contains_key(path) {
-            self.files.insert(path.to_vec(), Vec::new());
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: false,
-            writable: true,
-            append,
-        }))
-    }
-
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
         if !self.open_fds.contains_key(&fd) {
             if fd == 1 {
@@ -819,7 +762,6 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn utimensat_path(
         &mut self,
         _fd: Option<i32>,
@@ -829,35 +771,25 @@ impl Sys for MockSys {
     ) -> Result<(), i32> {
         Ok(())
     }
-
     fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
         Ok((self.now_sec, 0))
     }
-
-    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
-        Err(95)
-    }
-
     fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(2)
     }
-
     fn chdir(&mut self, _path: &[u8]) -> Result<(), i32> {
         Ok(())
     }
-
     fn setuid(&mut self, uid: u32) -> Result<(), i32> {
         self.uid = uid;
         self.euid = uid;
         Ok(())
     }
-
     fn setgid(&mut self, gid: u32) -> Result<(), i32> {
         self.gid = gid;
         self.egid = gid;
         Ok(())
     }
-
     fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
         if let Some(err) = self.setgroups_err {
             return Err(err);
@@ -869,19 +801,6 @@ impl Sys for MockSys {
         self.groups = gids.to_vec();
         Ok(())
     }
-
-    fn lseek_cur(&self, fd: i32) -> Result<i64, i32> {
-        self.seek_fd(fd, 0, 1)
-    }
-
-    fn lseek_set(&self, fd: i32, offset: i64) -> Result<i64, i32> {
-        self.seek_fd(fd, offset, 0)
-    }
-
-    fn stdout_is_append(&self) -> bool {
-        false
-    }
-
     fn run_with_timeout(
         &mut self,
         _command: &[u8],
@@ -896,7 +815,6 @@ impl Sys for MockSys {
         self.timeout_outcome
             .unwrap_or(TimeoutOutcome::Exited { timed_out: false, code: 0 })
     }
-
     fn linkat_follow(
         &mut self,
         oldpath: &[u8],
@@ -905,12 +823,10 @@ impl Sys for MockSys {
     ) -> Result<(), i32> {
         self.link(oldpath, newpath)
     }
-
     fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
         self.symlinks.insert(linkpath.to_vec(), target.to_vec());
         Ok(())
     }
-
     fn rename_noreplace(
         &mut self,
         oldpath: &[u8],
@@ -1012,7 +928,6 @@ impl Sys for MockSys {
             Err(2)
         }
     }
-
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         let st = self.stat(path, true)?;
         let ok = match mode {
@@ -1023,7 +938,6 @@ impl Sys for MockSys {
         };
         if ok { Ok(()) } else { Err(13) }
     }
-
     fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         if !self.dirs.iter().any(|d| d.as_slice() == path) && path != b"." {
             return Err(2);
@@ -1056,7 +970,6 @@ impl Sys for MockSys {
         }
         Ok(out)
     }
-
     fn open_shred_write(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
         if self.files.contains_key(path) || self.stats.contains_key(path) {
             self.files.entry(path.to_vec()).or_default();
@@ -1071,11 +984,6 @@ impl Sys for MockSys {
         }
         Err(95)
     }
-
-    fn open_dir_readonly(&mut self, _path: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
     fn fsync_fd(&mut self, _fd: i32, data_only: bool) -> Result<(), i32> {
         if data_only {
             self.fdatasync_calls += 1;
@@ -1085,7 +993,6 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn statfs_info(&self, _path: &[u8]) -> Result<StatFsInfo, i32> {
         Ok(StatFsInfo {
             f_type: 0xef53,
@@ -1100,7 +1007,6 @@ impl Sys for MockSys {
             namelen: 255,
         })
     }
-
     fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         if !self.files.contains_key(path)
             && !self.dirs.iter().any(|d| d.as_slice() == path)
@@ -1111,22 +1017,9 @@ impl Sys for MockSys {
         self.chmod_calls.push((path.to_vec(), mode & 0o7777));
         Ok(())
     }
-
-    fn open_dd_output(
-        &mut self,
-        _path: &[u8],
-        _creat: bool,
-        _excl: bool,
-        _trunc: bool,
-        _append: bool,
-    ) -> Result<i32, i32> {
-        Err(95)
-    }
-
     fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
         Ok(0)
     }
-
     fn chown_path(
         &mut self,
         path: &[u8],
@@ -1142,19 +1035,12 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
-    fn open_nohup_out(&mut self, _path: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
     fn dup2_fd(&mut self, _oldfd: i32, _newfd: i32) -> Result<(), i32> {
         Ok(())
     }
-
     fn cpu_avx_support(&self) -> (bool, bool) {
         (false, false)
     }
-
     fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
         match (self.files.remove(oldpath), self.files.remove(newpath)) {
             (Some(a), Some(b)) => {
@@ -1173,29 +1059,6 @@ impl Sys for MockSys {
             }
         }
     }
-
-    fn open_create_mode(
-        &mut self,
-        path: &[u8],
-        _mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        if excl && self.files.contains_key(path) {
-            return Err(17);
-        }
-        if trunc || !self.files.contains_key(path) {
-            self.files.insert(path.to_vec(), Vec::new());
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: false,
-            writable: true,
-            append: false,
-        }))
-    }
-
     fn execvp_env_full(
         &mut self,
         _file: &[u8],
@@ -1207,11 +1070,9 @@ impl Sys for MockSys {
     ) -> i32 {
         2
     }
-
     fn tcgetattr_fd(&self, _fd: i32) -> Result<TermiosState, i32> {
         self.termios_state.ok_or(25)
     }
-
     fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, state: &TermiosState) -> Result<(), i32> {
         if self.termios_state.is_none() {
             return Err(25);
@@ -1219,11 +1080,9 @@ impl Sys for MockSys {
         self.termios_state = Some(*state);
         Ok(())
     }
-
     fn tiocgwinsz_fd(&self, _fd: i32) -> Result<(u16, u16), i32> {
         self.winsz_state.ok_or(25)
     }
-
     fn tiocswinsz_fd(&mut self, _fd: i32, rows: u16, cols: u16) -> Result<(), i32> {
         if self.winsz_state.is_none() {
             return Err(25);
@@ -1231,11 +1090,6 @@ impl Sys for MockSys {
         self.winsz_state = Some((rows, cols));
         Ok(())
     }
-
-    fn fadvise_fd(&mut self, _fd: i32, _offset: i64, _len: i64, _advice: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
     fn setsid_exec(
         &mut self,
         _force_fork: bool,
@@ -1246,20 +1100,6 @@ impl Sys for MockSys {
     ) -> Result<i32, (&'static [u8], i32)> {
         Err((b"exec", 2))
     }
-
-    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
-        if !self.files.contains_key(path) {
-            return Err(2);
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: true,
-            writable: true,
-            append: false,
-        }))
-    }
-
     fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> {
         if offset < 0 {
             return Err(22);
@@ -1277,7 +1117,6 @@ impl Sys for MockSys {
         buf[..n].copy_from_slice(&data[off..off + n]);
         Ok(n)
     }
-
     fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
         let path = state.path.clone();
@@ -1287,31 +1126,15 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
-    fn pivot_root_paths(&mut self, _new_root: &[u8], _put_old: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn fsfreeze_fd(&mut self, _fd: i32, _freeze: bool) -> Result<(), i32> {
-        Err(25)
-    }
-
     fn getpriority_who(&self, _which: i32, _who: u32) -> Result<i32, i32> {
         Ok(self.niceness)
     }
-
     fn ioprio_get(&self, _which: i32, _who: i32) -> Result<i32, i32> {
         Ok(4)
     }
-
     fn ioprio_set(&mut self, _which: i32, _who: i32, _ioprio: i32) -> Result<(), i32> {
         Ok(())
     }
-
-    fn mount_move(&mut self, _src: &[u8], _target: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
     fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32> {
         if self.euid == 0 || (self.caps[0].0 & (1 << 21)) != 0 {
             self.umounts.push((target.to_vec(), flags));
@@ -1320,127 +1143,24 @@ impl Sys for MockSys {
             Err(1)
         }
     }
-
-    fn cleanup_old_root_if_initramfs(&mut self, _cfd: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn execv_direct(&mut self, _file: &[u8], _argv: &[&[u8]]) -> i32 {
-        2
-    }
-
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
         self.euidaccess(path, 1)
     }
-
     fn getpid(&self) -> i32 {
         1
     }
-
     fn sched_getaffinity_bytes(&self, _pid: i32, mask: &mut [u8]) -> Result<usize, i32> {
         if let Some(b) = mask.first_mut() {
             *b = 1;
         }
         Ok(mask.len().min(8))
     }
-
     fn sched_setaffinity_bytes(&mut self, _pid: i32, _mask: &[u8]) -> Result<(), i32> {
         Ok(())
     }
-
-    fn sched_getattr_pid(&self, _pid: i32) -> Result<SchedUclampAttr, i32> {
-        Err(38)
-    }
-
-    fn sched_setattr_pid(&mut self, _pid: i32, _attr: &SchedUclampAttr) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn pidfd_open_pid(&self, _pid: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn fstatfs_type(&self, _fd: i32) -> Result<u64, i32> {
-        Err(38)
-    }
-
     fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(1)
     }
-
-    fn open_blkdiscard_fd(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
-        if self.files.contains_key(path) {
-            Ok(self.alloc_fd(MockFdState {
-                path: path.to_vec(),
-                offset: Cell::new(0),
-                readable: true,
-                writable: true,
-                append: false,
-            }))
-        } else {
-            Err(2)
-        }
-    }
-
-    fn blkdev_geometry(&self, _fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
-        Err((b"BLKGETSIZE64 ioctl failed", 25))
-    }
-
-    fn blkdev_discard_range(&mut self, _fd: i32, _act: u8, _start: u64, _len: u64) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn ioctl_val(&mut self, _fd: i32, _req: u64, _val: i64) -> Result<i32, i32> {
-        Err(25)
-    }
-
-    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
-        if self.files.contains_key(path) {
-            Ok(self.alloc_fd(MockFdState {
-                path: path.to_vec(),
-                offset: Cell::new(0),
-                readable: false,
-                writable: true,
-                append: false,
-            }))
-        } else {
-            Err(2)
-        }
-    }
-
-    fn open_ro_flags(&mut self, path: &[u8], _nonblock: bool) -> Result<i32, i32> {
-        self.open_file_read(path)
-    }
-
-    fn blockdev_ioctl_typed(
-        &mut self,
-        _fd: i32,
-        _ioc: u64,
-        _kind: u8,
-        _init_val: i64,
-        _noptr: bool,
-    ) -> Result<u64, i32> {
-        Err(25)
-    }
-
-    fn blkdev_get_size_bytes(&self, _fd: i32) -> Result<u64, i32> {
-        Err(25)
-    }
-
-    fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32> {
-        if !self.files.contains_key(path) {
-            self.files.insert(path.to_vec(), Vec::new());
-        }
-        let fd = self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: true,
-            writable: true,
-            append: false,
-        });
-        Ok((fd, mode_kind))
-    }
-
     fn acquire_file_lock(
         &mut self,
         _fd: i32,
@@ -1453,7 +1173,6 @@ impl Sys for MockSys {
     ) -> Result<(), i32> {
         Ok(())
     }
-
     fn fork_exec_wait_flock(
         &mut self,
         _close_fd: Option<i32>,
@@ -1463,28 +1182,9 @@ impl Sys for MockSys {
     ) -> Result<i32, i32> {
         Ok(0)
     }
-
     fn page_size(&self) -> usize {
         4096
     }
-
-    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> {
-        if !self.files.contains_key(path) {
-            if create {
-                self.files.insert(path.to_vec(), Vec::new());
-            } else {
-                return Err(2);
-            }
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path: path.to_vec(),
-            offset: Cell::new(0),
-            readable: true,
-            writable: true,
-            append: false,
-        }))
-    }
-
     fn fallocate_fd(
         &mut self,
         _fd: i32,
@@ -1495,11 +1195,9 @@ impl Sys for MockSys {
     ) -> Result<(), i32> {
         Ok(())
     }
-
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
         self.seek_fd(fd, offset, whence)
     }
-
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
         match policy {
             1 | 2 => Ok((1, 99)),
@@ -1507,27 +1205,15 @@ impl Sys for MockSys {
             _ => Err(22),
         }
     }
-
     fn sched_getscheduler_pid(&self, _pid: i32) -> Result<(i32, i32), (u8, i32)> {
         Ok((0, 0))
     }
-
     fn sched_setscheduler_pid(&mut self, _pid: i32, _policy: i32, _prio: i32) -> Result<(), i32> {
         Ok(())
     }
-
-    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, _excl: bool) -> Result<i32, i32> {
-        if write {
-            self.open_file_rdwr(path)
-        } else {
-            self.open_file_read(path)
-        }
-    }
-
     fn fitrim_ioctl(&mut self, _fd: i32, _start: u64, _len: u64, _minlen: u64) -> Result<u64, i32> {
         Err(95)
     }
-
     fn prlimit64_call(
         &mut self,
         _pid: i32,
@@ -1536,35 +1222,27 @@ impl Sys for MockSys {
     ) -> Result<(u64, u64), i32> {
         Ok(new_lim.unwrap_or((u64::MAX, u64::MAX)))
     }
-
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, _value: i32) -> Result<(), i32> {
         self.kill_signal(pid, sig)
     }
-
     fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
         Ok(())
     }
-
     fn clock_gettime_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
         Ok((0, 0))
     }
-
     fn clock_getres_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
         Ok((0, 1))
     }
-
     fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
         Ok(0)
     }
-
     fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
         Ok(())
     }
-
     fn fchdir_fd(&mut self, _fd: i32) -> Result<(), i32> {
         Ok(())
     }
-
     fn fork_exec_wait_ns(
         &mut self,
         _file: &[u8],
@@ -1573,7 +1251,6 @@ impl Sys for MockSys {
     ) -> Result<i32, (u8, i32)> {
         Ok(0)
     }
-
     fn prctl_op(&mut self, option: i32, arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
         const PR_SET_NO_NEW_PRIVS: i32 = 38;
         const PR_GET_NO_NEW_PRIVS: i32 = 39;
@@ -1597,19 +1274,15 @@ impl Sys for MockSys {
             _ => Ok(0),
         }
     }
-
     fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
         Ok(0)
     }
-
     fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
         Ok((self.uid, self.euid, self.suid.unwrap_or(self.euid)))
     }
-
     fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
         Ok((self.gid, self.egid, self.sgid.unwrap_or(self.egid)))
     }
-
     fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
         if let Some(err) = self.setresuid_err {
             return Err(err);
@@ -1621,7 +1294,6 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
         if let Some(err) = self.setresgid_err {
             return Err(err);
@@ -1633,11 +1305,9 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn capget_v3(&self, _pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
         Ok(self.caps)
     }
-
     fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32> {
         if let Some(err) = self.capset_err {
             return Err(err);
@@ -1647,14 +1317,12 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn is_at_secure(&self) -> bool {
         if let Some(v) = self.at_secure {
             return v;
         }
         self.uid != self.euid || self.gid != self.egid
     }
-
     fn landlock_apply(
         &mut self,
         handled_fs: u64,
@@ -1668,7 +1336,6 @@ impl Sys for MockSys {
             .push((handled_fs, rules.to_vec()));
         Ok(())
     }
-
     fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
         if let Some(err) = self.seccomp_err {
             return Err(err);
@@ -1680,12 +1347,10 @@ impl Sys for MockSys {
         self.seccomp_filters_applied.push(bpf_insns.to_vec());
         Ok(())
     }
-
     fn mount_ids_fd(&self, fd: i32) -> Result<(u64, u64), i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
         Ok(self.mount_ids.get(&state.path).copied().unwrap_or((1, 1)))
     }
-
     fn mount_fs(
         &mut self,
         source: Option<&[u8]>,
@@ -1703,7 +1368,6 @@ impl Sys for MockSys {
         ));
         Ok(())
     }
-
     fn mount_fs_pinned(
         &mut self,
         source: Option<&[u8]>,
@@ -1721,19 +1385,15 @@ impl Sys for MockSys {
         self.mount_ids.insert(target_path.to_vec(), (id, 1000 + id));
         Ok(())
     }
-
     fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
         Ok(0)
     }
-
     fn swapon_path(&mut self, _path: &[u8], _swapflags: i32) -> Result<(), i32> {
         Ok(())
     }
-
     fn unshare_flags(&mut self, _flags: i32) -> Result<(), i32> {
         Ok(())
     }
-
     fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
         let state = self.open_fds.get(&fd).ok_or(9)?;
         let path = state.path.clone();
@@ -1747,34 +1407,14 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
-    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> {
-        let path = self.resolve_mock_at(dirfd, name)?;
-        if nofollow && self.symlinks.contains_key(&path) {
-            return Err(40);
-        }
-        if !self.mock_dir_exists(&path) {
-            return Err(2);
-        }
-        Ok(self.alloc_fd(MockFdState {
-            path,
-            offset: Cell::new(0),
-            readable: true,
-            writable: false,
-            append: false,
-        }))
-    }
-
     fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         let path = self.open_fds.get(&fd).ok_or(9)?.path.clone();
         self.read_dir(&path)
     }
-
     fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.stat(&path, follow_symlinks)
     }
-
     fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         if remove_dir {
@@ -1783,56 +1423,18 @@ impl Sys for MockSys {
             self.unlink(&path)
         }
     }
-
     fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.chmod_path(&path, mode)
     }
-
-    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
-        let path = self.resolve_mock_at(dirfd, name)?;
-        if let Some((ref err_path, errno)) = self.open_read_err {
-            if !write && *err_path == path {
-                return Err(errno);
-            }
-        }
-        if self.symlinks.contains_key(&path) {
-            return Err(40);
-        }
-        if write {
-            self.open_wr_only_existing(&path)
-        } else {
-            self.open_file_read(&path)
-        }
-    }
-
-    fn open_create_at_nofollow(
-        &mut self,
-        dirfd: i32,
-        name: &[u8],
-        mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        let path = self.resolve_mock_at(dirfd, name)?;
-        if self.symlinks.contains_key(&path) {
-            return Err(40);
-        }
-        let fd = self.open_create_mode(&path, mode, trunc, excl)?;
-        self.chmod_calls.push((path, mode & !self.umask & 0o7777));
-        Ok(fd)
-    }
-
     fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.mkdir(&path, mode)
     }
-
     fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, linkname)?;
         self.symlink(target, &path)
     }
-
     fn link_at(
         &mut self,
         olddirfd: i32,
@@ -1845,7 +1447,6 @@ impl Sys for MockSys {
         let npath = self.resolve_mock_at(newdirfd, newname)?;
         self.linkat_follow(&opath, &npath, follow)
     }
-
     fn rename_at(
         &mut self,
         olddirfd: i32,
@@ -1857,7 +1458,6 @@ impl Sys for MockSys {
         let npath = self.resolve_mock_at(newdirfd, newname)?;
         self.rename_noreplace(&opath, &npath, false)
     }
-
     fn fchown_at(
         &mut self,
         dirfd: i32,
@@ -1869,17 +1469,14 @@ impl Sys for MockSys {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.chown_path(&path, uid, gid, follow)
     }
-
     fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.mkfifo(&path, mode)
     }
-
     fn mknod_at(&mut self, dirfd: i32, name: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.mknod(&path, kind_and_mode, dev)
     }
-
     fn utimensat_at(
         &mut self,
         dirfd: i32,
@@ -1890,7 +1487,6 @@ impl Sys for MockSys {
         let path = self.resolve_mock_at(dirfd, name)?;
         self.utimensat_path(None, Some(&path), times, no_deref)
     }
-
     fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
         self.flock_calls += 1;
         if let Some(err) = self.flock_err {
@@ -1898,7 +1494,6 @@ impl Sys for MockSys {
         }
         Ok(())
     }
-
     fn xattr_list(&self, path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
         if !self.files.contains_key(path)
             && !self.stats.contains_key(path)
@@ -1913,7 +1508,6 @@ impl Sys for MockSys {
             .map(|(_, k)| k.clone())
             .collect())
     }
-
     fn xattr_get(&self, path: &[u8], name: &[u8], _follow_symlinks: bool) -> Result<Vec<u8>, i32> {
         if !self.files.contains_key(path)
             && !self.stats.contains_key(path)
@@ -1926,7 +1520,6 @@ impl Sys for MockSys {
             .cloned()
             .ok_or(61)
     }
-
     fn xattr_set(
         &mut self,
         path: &[u8],
@@ -1951,7 +1544,6 @@ impl Sys for MockSys {
         self.xattrs.insert(key, value.to_vec());
         Ok(())
     }
-
     fn xattr_remove(
         &mut self,
         path: &[u8],
@@ -1969,18 +1561,6 @@ impl Sys for MockSys {
             .map(|_| ())
             .ok_or(61)
     }
-
-    fn fork_exec_capture(
-        &mut self,
-        _file: &[u8],
-        _argv: &[&[u8]],
-        _env_overrides: &[(&[u8], &[u8])],
-        _capture_stdout: bool,
-        _suppress_stderr: bool,
-    ) -> Result<(i32, Vec<u8>), i32> {
-        Err(38)
-    }
-
     fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
         if offset < 0 {
             return Err(22);
@@ -2001,89 +1581,9 @@ impl Sys for MockSys {
         file[off..end].copy_from_slice(data);
         Ok(data.len())
     }
-
-    fn net_socket(&mut self, _domain: i32, _sock_type: i32, _protocol: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn net_set_reuseaddr(&mut self, _fd: i32, _enable: bool) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_set_timeout_ms(&mut self, _fd: i32, _recv_ms: u32, _send_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_set_ttl_hops(&mut self, _fd: i32, _is_v6: bool, _ttl: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_bind_v4(&mut self, _fd: i32, _addr: SockAddrIn4) -> Result<u16, i32> {
-        Err(38)
-    }
-
-    fn net_bind_v6(&mut self, _fd: i32, _addr: SockAddrIn6) -> Result<u16, i32> {
-        Err(38)
-    }
-
-    fn net_connect_v4(&mut self, _fd: i32, _addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_connect_v6(&mut self, _fd: i32, _addr: SockAddrIn6, _timeout_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_listen(&mut self, _fd: i32, _backlog: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_accept(&mut self, _fd: i32, _timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
-        Err(38)
-    }
-
-    fn net_sendto_v4(
-        &mut self,
-        _fd: i32,
-        _buf: &[u8],
-        _flags: i32,
-        _addr: SockAddrIn4,
-    ) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_sendto_v6(
-        &mut self,
-        _fd: i32,
-        _buf: &[u8],
-        _flags: i32,
-        _addr: SockAddrIn6,
-    ) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_recvfrom(
-        &mut self,
-        _fd: i32,
-        _buf: &mut [u8],
-        _flags: i32,
-        _timeout_ms: u32,
-    ) -> Result<(usize, Vec<u8>, u16), i32> {
-        Err(38)
-    }
-
-    fn net_poll_fds(&mut self, _fds: &mut [(i32, i16, i16)], _timeout_ms: i32) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_shutdown(&mut self, _fd: i32, _how: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
         self.next_free_loop.ok_or(38)
     }
-
     fn loop_attach_file(
         &mut self,
         loop_path: &[u8],
@@ -2107,7 +1607,6 @@ impl Sys for MockSys {
         ));
         Ok(())
     }
-
     fn create_sort_temp_file(&mut self, dir: &[u8]) -> Result<(i32, Vec<u8>), i32> {
         let mut n = self.next_fd.max(1) as usize;
         for _ in 0..128 {

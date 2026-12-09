@@ -5,10 +5,12 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::mode::{linux_major, linux_minor};
-use rustbox_core::util_linux::{format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx};
+use rustbox_core::util_linux::{
+    format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_mountinfo_records,
+};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{CanMode, canonicalize_path, current_locale, emit_stderr, write_stdout_checked};
 
 const MOUNTPOINT_EXIT_NOMNT: i32 = 32;
 const OPT_NOFOLLOW: i32 = 256;
@@ -34,122 +36,18 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn unescape_mount_field(field: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(field.len());
-    let mut i = 0usize;
-    while i < field.len() {
-        if field[i] == b'\\'
-            && i + 3 < field.len()
-            && (b'0'..=b'3').contains(&field[i + 1])
-            && (b'0'..=b'7').contains(&field[i + 2])
-            && (b'0'..=b'7').contains(&field[i + 3])
-        {
-            let v = ((field[i + 1] - b'0') << 6)
-                | ((field[i + 2] - b'0') << 3)
-                | (field[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(field[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
-fn canonicalize_existing_path(path: &[u8], sys: &dyn Sys) -> Result<Vec<u8>, i32> {
-    let mut abs = if path.starts_with(b"/") {
-        path.to_vec()
-    } else {
-        let mut cwd = sys.getcwd()?;
-        if !cwd.ends_with(b"/") {
-            cwd.push(b'/');
-        }
-        cwd.extend_from_slice(path);
-        cwd
-    };
-
-    for _ in 0..40 {
-        let mut resolved = Vec::new();
-        let parts: Vec<&[u8]> = abs
-            .split(|&b| b == b'/')
-            .filter(|s| !s.is_empty() && *s != b".")
-            .collect();
-        let mut expanded = false;
-        for (idx, part) in parts.iter().enumerate() {
-            if *part == b".." {
-                if let Some(pos) = resolved.iter().rposition(|&b| b == b'/') {
-                    resolved.truncate(pos);
-                }
-                continue;
-            }
-            push_bytes!(resolved, b'/', part);
-            if let Ok(target) = sys.readlink(&resolved) {
-                let mut next = if target.starts_with(b"/") {
-                    target
-                } else {
-                    let parent = match resolved.iter().rposition(|&b| b == b'/') {
-                        Some(0) | None => b"/".to_vec(),
-                        Some(p) => resolved[..p].to_vec(),
-                    };
-                    let mut joined = parent;
-                    if !joined.ends_with(b"/") {
-                        joined.push(b'/');
-                    }
-                    joined.extend_from_slice(&target);
-                    joined
-                };
-                for rem in &parts[idx + 1..] {
-                    push_bytes!(next, b'/', rem);
-                }
-                abs = next;
-                expanded = true;
-                break;
-            }
-        }
-        if !expanded {
-            if resolved.is_empty() {
-                resolved.push(b'/');
-            }
-            return Ok(resolved);
-        }
-    }
-    Err(40)
-}
-
 fn dir_to_device(
     path: &[u8],
     st_dev: u64,
     st_ino: u64,
     sys: &dyn Sys,
 ) -> Result<Option<(u32, u32)>, i32> {
-    let canon = canonicalize_existing_path(path, sys).unwrap_or_else(|_| path.to_vec());
+    let canon = canonicalize_path(path, CanMode::Existing, false, sys).unwrap_or_else(|_| path.to_vec());
     if let Ok(mountinfo) = sys.read_file(b"/proc/self/mountinfo") {
-        for line in mountinfo.split(|&b| b == b'\n').rev() {
-            if line.is_empty() {
-                continue;
-            }
-            let mut fields = line.split(|&b| b == b' ');
-            let _id = fields.next();
-            let _parent = fields.next();
-            let Some(majmin) = fields.next() else {
-                continue;
-            };
-            let _root = fields.next();
-            let Some(raw_target) = fields.next() else {
-                continue;
-            };
-            let target = unescape_mount_field(raw_target);
-            if target == canon {
-                if let Some(colon) = majmin.iter().position(|&b| b == b':') {
-                    if let (Ok(maj_s), Ok(min_s)) = (
-                        core::str::from_utf8(&majmin[..colon]),
-                        core::str::from_utf8(&majmin[colon + 1..]),
-                    ) {
-                        if let (Ok(maj), Ok(min)) = (maj_s.parse::<u32>(), min_s.parse::<u32>()) {
-                            return Ok(Some((maj, min)));
-                        }
-                    }
+        for rec in parse_mountinfo_records(&mountinfo).into_iter().rev() {
+            if rec.target == canon {
+                if let Some(mm) = rec.dev_maj_min {
+                    return Ok(Some(mm));
                 }
             }
         }

@@ -175,12 +175,6 @@ impl<'a> rustbox_sys::SysOverride for OverlaySys<'a> {
         }
         self.inner.fstat_fd(fd)
     }
-    fn lseek_end(&self, fd: i32) -> Result<i64, i32> {
-        if let Some((_, fi, _)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
-            return Ok(self.files[*fi].1.len() as i64);
-        }
-        self.inner.lseek_end(fd)
-    }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         if let Some(pos) = self.open_fds.iter().position(|(id, _, _)| *id == fd) {
             self.open_fds.remove(pos);
@@ -212,12 +206,6 @@ impl<'a> rustbox_sys::SysOverride for OverlaySys<'a> {
             return Ok(n);
         }
         self.inner.read_fd(fd, buf)
-    }
-    fn lseek_cur(&self, fd: i32) -> Result<i64, i32> {
-        if let Some((_, _, pos)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
-            return Ok(*pos as i64);
-        }
-        self.inner.lseek_cur(fd)
     }
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         if self.find_file(path).is_some() {

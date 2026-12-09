@@ -9,8 +9,9 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
-    format_ul_version, format_ul_warnx, parse_ul_pid_or_err, parse_ul_s32_or_err,
-    scols_column_width, scols_escape_json, scols_escape_pairs, scols_escape_raw, ul_size_to_human,
+    format_ul_version, format_ul_warnx, matches_fstype_filter, parse_fstab_entries,
+    parse_mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_column_width,
+    scols_escape_json, scols_escape_pairs, scols_escape_raw, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -143,28 +144,6 @@ struct MntRow {
     tid: String,
 }
 
-fn unescape_octal(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0usize;
-    while i < b.len() {
-        if b[i] == b'\\'
-            && i + 3 < b.len()
-            && (b'0'..=b'7').contains(&b[i + 1])
-            && (b'0'..=b'7').contains(&b[i + 2])
-            && (b'0'..=b'7').contains(&b[i + 3])
-        {
-            let v = ((b[i + 1] - b'0') << 6) | ((b[i + 2] - b'0') << 3) | (b[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn merge_options(vfs: &str, fs: &str) -> String {
     let mut out: Vec<&str> = Vec::new();
     let mut vfs_has_ro_rw = false;
@@ -219,120 +198,73 @@ fn propagation_from_opt_fields(opt_fields: &str) -> String {
 
 fn parse_mountinfo(sys: &dyn Sys, path: &[u8], tid_str: &str) -> Vec<MntRow> {
     let data = sys.read_file(path).unwrap_or_default();
-    let mut rows = Vec::new();
-    for line in data.split(|&b| b == b'\n') {
-        let s = String::from_utf8_lossy(line);
-        let s = s.trim();
-        if s.is_empty() {
-            continue;
-        }
-        let Some((left, right)) = s.split_once(" - ") else {
-            continue;
-        };
-        let lcols: Vec<&str> = left.split(' ').collect();
-        let rcols: Vec<&str> = right.split(' ').collect();
-        if lcols.len() < 6 || rcols.len() < 2 {
-            continue;
-        }
-        let target = unescape_octal(lcols[4]);
-        let fsroot = unescape_octal(lcols[3]);
-        let vfs_opts = String::from(lcols[5]);
-        let opt_fields = if lcols.len() > 6 {
-            lcols[6..]
+    parse_mountinfo_records(&data)
+        .into_iter()
+        .map(|rec| {
+            let vfs_opts = String::from_utf8_lossy(&rec.vfs_opts).into_owned();
+            let fs_opts = String::from_utf8_lossy(&rec.fs_opts).into_owned();
+            let opt_fields = rec
+                .opt_fields
                 .iter()
-                .copied()
-                .filter(|x| !x.is_empty())
+                .map(|f| String::from_utf8_lossy(f).into_owned())
                 .collect::<Vec<_>>()
-                .join(" ")
-        } else {
-            String::new()
-        };
-        let propagation = propagation_from_opt_fields(&opt_fields);
-        let fstype = unescape_octal(rcols[0]);
-        let source = unescape_octal(rcols[1]);
-        let fs_opts = rcols.get(2).copied().unwrap_or("");
-        let options = merge_options(&vfs_opts, fs_opts);
-        let id_num = lcols[0].parse::<u32>().ok();
-        let parent_num = lcols[1].parse::<u32>().ok();
-        rows.push(MntRow {
-            id_num,
-            parent_num,
-            id: String::from(lcols[0]),
-            parent: String::from(lcols[1]),
-            maj_min: String::from(lcols[2]),
-            fsroot,
-            target,
-            source,
-            fstype,
-            vfs_opts,
-            fs_opts: String::from(fs_opts),
-            options,
-            opt_fields,
-            propagation,
-            freq: String::new(),
-            passno: String::new(),
-            tid: String::from(tid_str),
-        });
-    }
-    rows
+                .join(" ");
+            let propagation = propagation_from_opt_fields(&opt_fields);
+            let options = merge_options(&vfs_opts, &fs_opts);
+            MntRow {
+                id_num: u32::try_from(rec.id).ok(),
+                parent_num: u32::try_from(rec.parent_id).ok(),
+                id: format!("{}", rec.id),
+                parent: format!("{}", rec.parent_id),
+                maj_min: String::from_utf8_lossy(&rec.maj_min_raw).into_owned(),
+                fsroot: String::from_utf8_lossy(&rec.fsroot).into_owned(),
+                target: String::from_utf8_lossy(&rec.target).into_owned(),
+                source: String::from_utf8_lossy(&rec.source).into_owned(),
+                fstype: String::from_utf8_lossy(&rec.fstype).into_owned(),
+                vfs_opts,
+                fs_opts,
+                options,
+                opt_fields,
+                propagation,
+                freq: String::new(),
+                passno: String::new(),
+                tid: String::from(tid_str),
+            }
+        })
+        .collect()
 }
 
 fn parse_fstab(sys: &dyn Sys, path: &[u8]) -> Vec<MntRow> {
     let data = sys.read_file(path).unwrap_or_default();
-    let mut rows = Vec::new();
-    for raw_line in data.split(|&b| b == b'\n') {
-        let s = String::from_utf8_lossy(raw_line);
-        let t = s.trim();
-        if t.is_empty() || t.starts_with('#') {
-            continue;
-        }
-        let cols: Vec<&str> = t.split_whitespace().collect();
-        if cols.len() < 4 {
-            continue;
-        }
-        rows.push(MntRow {
-            id_num: None,
-            parent_num: None,
-            id: String::new(),
-            parent: String::new(),
-            maj_min: String::new(),
-            fsroot: String::from("/"),
-            source: unescape_octal(cols[0]),
-            target: unescape_octal(cols[1]),
-            fstype: String::from(cols[2]),
-            vfs_opts: String::from(cols[3]),
-            fs_opts: String::new(),
-            options: String::from(cols[3]),
-            opt_fields: String::new(),
-            propagation: String::new(),
-            freq: cols.get(4).copied().unwrap_or("0").into(),
-            passno: cols.get(5).copied().unwrap_or("0").into(),
-            tid: String::new(),
-        });
-    }
-    rows
+    parse_fstab_entries(&data)
+        .into_iter()
+        .map(|ent| {
+            let opts = String::from_utf8_lossy(&ent.options).into_owned();
+            MntRow {
+                id_num: None,
+                parent_num: None,
+                id: String::new(),
+                parent: String::new(),
+                maj_min: String::new(),
+                fsroot: String::from("/"),
+                source: String::from_utf8_lossy(&ent.spec).into_owned(),
+                target: String::from_utf8_lossy(&ent.mountpoint).into_owned(),
+                fstype: String::from_utf8_lossy(&ent.fstype).into_owned(),
+                vfs_opts: opts.clone(),
+                fs_opts: String::new(),
+                options: opts,
+                opt_fields: String::new(),
+                propagation: String::new(),
+                freq: format!("{}", ent.freq),
+                passno: format!("{}", ent.passno),
+                tid: String::new(),
+            }
+        })
+        .collect()
 }
 
 fn match_mnt_fstype(fstype: &str, pattern: &str) -> bool {
-    if pattern.is_empty() {
-        return true;
-    }
-    let (negated, rest) = if let Some(r) = pattern.strip_prefix("no") {
-        (true, r)
-    } else {
-        (false, pattern)
-    };
-    let mut matched = false;
-    for item in rest.split(',') {
-        if item.is_empty() {
-            continue;
-        }
-        if item == fstype {
-            matched = true;
-            break;
-        }
-    }
-    if negated { !matched } else { matched }
+    matches_fstype_filter(fstype.as_bytes(), Some(pattern.as_bytes()))
 }
 
 fn match_mnt_options(optstr: &str, pattern: &str) -> bool {

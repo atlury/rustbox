@@ -12,6 +12,9 @@ use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::numfmt_scale::display_width;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
+use rustbox_core::util_linux::{
+    decode_fstab_octal as unescape_mount_field, parse_mountinfo_records,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{
@@ -233,34 +236,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn unescape_mount_field(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0usize;
-    while i < raw.len() {
-        if raw[i] == b'\\' && i + 3 < raw.len() && raw[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
-        {
-            let v = ((raw[i + 1] - b'0') << 6) | ((raw[i + 2] - b'0') << 3) | (raw[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
-fn parse_u32_ascii(raw: &[u8]) -> Option<u32> {
-    if raw.is_empty() || !raw.iter().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let mut v = 0u32;
-    for &b in raw {
-        v = v.checked_mul(10)?.checked_add(u32::from(b - b'0'))?;
-    }
-    Some(v)
-}
-
 fn sanitize_df_cell(raw: &[u8], tty_out: bool, locale: LocaleKind) -> Vec<u8> {
     if !tty_out {
         return raw
@@ -328,32 +303,12 @@ fn canon_dev_path(path: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
 fn read_mounts(sys: &dyn Sys) -> Vec<MountEntry> {
     let mut out = Vec::new();
     if let Ok(data) = sys.read_file(b"/proc/self/mountinfo") {
-        for line in data.split(|&b| b == b'\n') {
-            if line.is_empty() {
-                continue;
-            }
-            let fields: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
-            if fields.len() < 10 {
-                continue;
-            }
-            let Some(dash_pos) = fields.iter().position(|&f| f == b"-") else {
-                continue;
-            };
-            if dash_pos + 2 >= fields.len() {
-                continue;
-            }
-            let dev_maj_min = fields[2]
-                .iter()
-                .position(|&b| b == b':')
-                .and_then(|c| Some((parse_u32_ascii(&fields[2][..c])?, parse_u32_ascii(&fields[2][c + 1..])?)));
-            let target = unescape_mount_field(fields[4]);
-            let fstype = unescape_mount_field(fields[dash_pos + 1]);
-            let source = unescape_mount_field(fields[dash_pos + 2]);
+        for rec in parse_mountinfo_records(&data) {
             out.push(MountEntry {
-                dev_maj_min,
-                target,
-                fstype,
-                source,
+                dev_maj_min: rec.dev_maj_min,
+                target: rec.target,
+                fstype: rec.fstype,
+                source: rec.source,
             });
         }
     } else if let Ok(data) = sys.read_file(b"/proc/mounts") {

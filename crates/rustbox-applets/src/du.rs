@@ -16,6 +16,9 @@ use rustbox_core::path::base_name;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_core::size::{parse_unsigned_with_radix_and_suffix, parse_unsigned_with_suffix};
 use rustbox_core::tz_datetime::TzRule;
+use rustbox_core::util_linux::{
+    decode_fstab_octal as unescape_mount_field, parse_mountinfo_records,
+};
 use rustbox_sys::{FileKind, Sys};
 
 use crate::common::{
@@ -442,38 +445,11 @@ fn append_du_entry(
     }
 }
 
-fn unescape_mount_field(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0usize;
-    while i < raw.len() {
-        if raw[i] == b'\\'
-            && i + 3 < raw.len()
-            && raw[i + 1..i + 4].iter().all(|b| (b'0'..=b'7').contains(b))
-        {
-            let v = ((raw[i + 1] - b'0') << 6) | ((raw[i + 2] - b'0') << 3) | (raw[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
 fn load_mount_dev_inos(sys: &mut dyn Sys) -> BTreeSet<(u64, u64)> {
     let mut out = BTreeSet::new();
     let mut targets: Vec<Vec<u8>> = Vec::new();
     if let Ok(data) = sys.read_file(b"/proc/self/mountinfo") {
-        for line in data.split(|&b| b == b'\n') {
-            if line.is_empty() {
-                continue;
-            }
-            let fields: Vec<&[u8]> = line.split(|&b| b == b' ').collect();
-            if fields.len() >= 10 {
-                targets.push(unescape_mount_field(fields[4]));
-            }
-        }
+        targets.extend(parse_mountinfo_records(&data).into_iter().map(|r| r.target));
     } else if let Ok(data) = sys.read_file(b"/proc/mounts").or_else(|_| sys.read_file(b"/etc/mtab")) {
         for line in data.split(|&b| b == b'\n') {
             if line.is_empty() {

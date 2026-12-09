@@ -4,14 +4,13 @@ use std::ffi::OsStr;
 use std::io::{IsTerminal, Read, Write};
 use std::mem::ManuallyDrop;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{FileExt, PermissionsExt};
+use std::os::unix::fs::FileExt;
 use std::os::unix::io::FromRawFd;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FileKind, FileStat, SchedUclampAttr, SockAddrIn4, SockAddrIn6, StatFsInfo, SyncMode, SyncStep,
-    Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName,
 };
 
 pub struct UnixStdSys {
@@ -46,12 +45,65 @@ impl Default for UnixStdSys {
 }
 
 impl Sys for UnixStdSys {
+    fn openat_flags(
+        &mut self,
+        dirfd: i32,
+        path: &[u8],
+        access: u8,
+        dd_flags: u32,
+        mode: u32,
+        _cloexec: bool,
+        _above_stdio: bool,
+    ) -> Result<i32, i32> {
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::os::unix::io::IntoRawFd;
+        if dirfd != crate::AT_FDCWD || (dd_flags & crate::DD_O_DIRECTORY) != 0 {
+            return Err(95);
+        }
+        let p = Path::new(OsStr::from_bytes(path));
+        let mut opts = std::fs::OpenOptions::new();
+        match access {
+            1 => { opts.write(true); }
+            2 => { opts.read(true).write(true); }
+            _ => { opts.read(true); }
+        }
+        if (dd_flags & crate::DD_O_APPEND) != 0 {
+            opts.append(true);
+        }
+        if (dd_flags & crate::DD_O_CREAT) != 0 {
+            opts.create(true).mode(mode & 0o7777);
+            if (dd_flags & crate::DD_O_EXCL) != 0 {
+                opts.create_new(true);
+            }
+        }
+        if (dd_flags & crate::DD_O_TRUNC) != 0 {
+            opts.truncate(true);
+        }
+        opts.open(p)
+            .map(|f| f.into_raw_fd())
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
+        let d = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| 22)?;
+        Ok((d.as_secs() as i64, d.subsec_nanos() as i64))
+    }
+    fn linkat_follow(
+        &mut self,
+        oldpath: &[u8],
+        newpath: &[u8],
+        _follow_symlinks: bool,
+    ) -> Result<(), i32> {
+        let src = Path::new(OsStr::from_bytes(oldpath));
+        let dst = Path::new(OsStr::from_bytes(newpath));
+        std::fs::hard_link(src, dst).map_err(|e| e.raw_os_error().unwrap_or(1))
+    }
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
         std::io::stdout()
             .write_all(data)
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
         let res = std::io::stderr()
             .write_all(data)
@@ -61,17 +113,14 @@ impl Sys for UnixStdSys {
         }
         res
     }
-
     fn take_stderr_error(&mut self) -> bool {
         core::mem::take(&mut self.stderr_error)
     }
-
     fn flush_stdout(&mut self) -> Result<(), i32> {
         std::io::stdout()
             .flush()
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn is_tty(&self, fd: i32) -> bool {
         match fd {
             0 => std::io::stdin().is_terminal(),
@@ -80,34 +129,23 @@ impl Sys for UnixStdSys {
             _ => false,
         }
     }
-
     fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> {
         if !self.is_tty(fd) {
             return Err(25);
         }
         Ok(b"/dev/tty".to_vec())
     }
-
-    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        let old_p = Path::new(OsStr::from_bytes(oldpath));
-        let new_p = Path::new(OsStr::from_bytes(newpath));
-        std::fs::hard_link(old_p, new_p).map_err(|e| e.raw_os_error().unwrap_or(5))
-    }
-
     fn unlink(&mut self, path: &[u8]) -> Result<(), i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::remove_file(p).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::read(p).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn geteuid(&self) -> u32 {
         0
     }
-
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         if let Some(ref env) = self.sanitized_env {
             return env.clone();
@@ -116,7 +154,6 @@ impl Sys for UnixStdSys {
             .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
             .collect()
     }
-
     fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
         if let Some(ref env) = self.sanitized_env {
             return env
@@ -126,11 +163,9 @@ impl Sys for UnixStdSys {
         }
         std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
     }
-
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
         self.sanitized_env = Some(entries);
     }
-
     fn uname(&self) -> Result<UtsName, i32> {
         Ok(UtsName {
             sysname: b"Unix".to_vec(),
@@ -140,44 +175,17 @@ impl Sys for UnixStdSys {
             machine: std::env::consts::ARCH.as_bytes().to_vec(),
         })
     }
-
-    fn sethostname(&mut self, _name: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn get_niceness(&self) -> Result<i32, i32> {
-        Ok(0)
-    }
-
-    fn set_niceness(&mut self, _niceval: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
-        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
-        self.apply_sanitized_env(&mut cmd);
-        for a in argv.iter().skip(1) {
-            cmd.arg(OsStr::from_bytes(a));
-        }
-        match cmd.status() {
-            Ok(st) => std::process::exit(st.code().unwrap_or(1)),
-            Err(e) => e.raw_os_error().unwrap_or(2),
-        }
-    }
-
     fn nproc(&self, _all: bool) -> usize {
         std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(1)
     }
-
     fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::read_link(p)
             .map(|t| t.as_os_str().as_bytes().to_vec())
             .map_err(|e| e.raw_os_error().unwrap_or(22))
     }
-
     fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> {
         let p = Path::new(OsStr::from_bytes(path));
         let meta = std::fs::symlink_metadata(p).map_err(|e| e.raw_os_error().unwrap_or(2))?;
@@ -189,62 +197,33 @@ impl Sys for UnixStdSys {
             Ok(FileKind::Other)
         }
     }
-
     fn getcwd(&self) -> Result<Vec<u8>, i32> {
         std::env::current_dir()
             .map(|p| p.as_os_str().as_bytes().to_vec())
             .map_err(|e| e.raw_os_error().unwrap_or(2))
     }
-
     fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> {
         std::thread::sleep(Duration::new(secs, nsecs));
         Ok(())
     }
-
     fn sync_all(&mut self) {}
-
     fn sync_file(&mut self, path: &[u8], _mode: SyncMode) -> Result<(), (SyncStep, i32)> {
         let p = Path::new(OsStr::from_bytes(path));
         let f = std::fs::File::open(p).map_err(|e| (SyncStep::Open, e.raw_os_error().unwrap_or(2)))?;
         f.sync_all()
             .map_err(|e| (SyncStep::Sync, e.raw_os_error().unwrap_or(5)))
     }
-
-    fn clock_realtime_sec(&self) -> Result<i64, i32> {
-        Ok(SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as i64)
-    }
-
     fn process_exists(&self, pid: i32) -> bool {
         pid > 0
     }
-
     fn get_umask(&mut self) -> u32 {
         0o022
     }
-
-    fn mkfifo(&mut self, _path: &[u8], _mode: u32) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn mknod(&mut self, _path: &[u8], _kind_and_mode: u32, _dev: u64) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        let p = Path::new(OsStr::from_bytes(path));
-        let perms = std::fs::Permissions::from_mode(mode & 0o7777);
-        std::fs::set_permissions(p, perms).map_err(|e| e.raw_os_error().unwrap_or(5))
-    }
-
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         std::io::stdin()
             .read(buf)
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         use std::os::unix::fs::MetadataExt;
         let p = Path::new(OsStr::from_bytes(path));
@@ -275,27 +254,21 @@ impl Sys for UnixStdSys {
             btime_nsec: 0,
         })
     }
-
     fn statfs_namelen(&self, _path: &[u8]) -> Result<usize, i32> {
         Ok(255)
     }
-
     fn getuid(&self) -> u32 {
         0
     }
-
     fn getgid(&self) -> u32 {
         0
     }
-
     fn getegid(&self) -> u32 {
         0
     }
-
     fn getgroups(&self) -> Result<Vec<u32>, i32> {
         Ok(Vec::new())
     }
-
     fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -306,47 +279,14 @@ impl Sys for UnixStdSys {
         }
         Ok(())
     }
-
-    fn create_file_excl(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
-        let p = Path::new(OsStr::from_bytes(path));
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(p)
-            .map(|_| ())
-            .map_err(|e| e.raw_os_error().unwrap_or(17))
-    }
-
     fn mkdir(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::create_dir(p).map_err(|e| e.raw_os_error().unwrap_or(17))
     }
-
     fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::remove_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))
     }
-
-    fn open_truncate_target(&mut self, _path: &[u8], _no_create: bool) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn fstat_fd(&self, _fd: i32) -> Result<FileStat, i32> {
-        Err(9)
-    }
-
-    fn lseek_end(&self, _fd: i32) -> Result<i64, i32> {
-        Err(9)
-    }
-
-    fn ftruncate_fd(&mut self, _fd: i32, _size: i64) -> Result<(), i32> {
-        Err(9)
-    }
-
-    fn close_fd(&mut self, _fd: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
     fn execvp_with_env(
         &mut self,
         file: &[u8],
@@ -366,80 +306,10 @@ impl Sys for UnixStdSys {
             Err(e) => e.raw_os_error().unwrap_or(2),
         }
     }
-
-    fn kill_signal(&mut self, _pid: i32, _sig: i32) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn ignore_signal(&mut self, _sig: i32) {}
-
-    fn open_file_read(&mut self, _path: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn read_fd(&mut self, _fd: i32, _buf: &mut [u8]) -> Result<usize, i32> {
-        Err(9)
-    }
-
-    fn open_write_target(&mut self, _path: &[u8], _append: bool) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn write_fd(&mut self, _fd: i32, _data: &[u8]) -> Result<(), i32> {
-        Err(9)
-    }
-
-    fn utimensat_path(
-        &mut self,
-        _fd: Option<i32>,
-        _path: Option<&[u8]>,
-        _times: Option<[(i64, i64); 2]>,
-        _no_deref: bool,
-    ) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
-        Ok((self.clock_realtime_sec()?, 0))
-    }
-
-    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
-        Err(95)
-    }
-
-    fn chroot_dir(&mut self, _path: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
     fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let p = Path::new(OsStr::from_bytes(path));
         std::env::set_current_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))
     }
-
-    fn setuid(&mut self, _uid: u32) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn setgid(&mut self, _gid: u32) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn setgroups(&mut self, _gids: &[u32]) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn lseek_cur(&self, _fd: i32) -> Result<i64, i32> {
-        Err(29)
-    }
-
-    fn lseek_set(&self, _fd: i32, _offset: i64) -> Result<i64, i32> {
-        Err(29)
-    }
-
-    fn stdout_is_append(&self) -> bool {
-        false
-    }
-
     fn run_with_timeout(
         &mut self,
         command: &[u8],
@@ -496,22 +366,11 @@ impl Sys for UnixStdSys {
             Err(e) => TimeoutOutcome::WaitFailed(e.raw_os_error().unwrap_or(10)),
         }
     }
-
-    fn linkat_follow(
-        &mut self,
-        oldpath: &[u8],
-        newpath: &[u8],
-        _follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        self.link(oldpath, newpath)
-    }
-
     fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
         let tgt = Path::new(OsStr::from_bytes(target));
         let lnk = Path::new(OsStr::from_bytes(linkpath));
         std::os::unix::fs::symlink(tgt, lnk).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn rename_noreplace(
         &mut self,
         oldpath: &[u8],
@@ -525,7 +384,6 @@ impl Sys for UnixStdSys {
         }
         std::fs::rename(old_p, new_p).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         let st = self.stat(path, true)?;
         let ok = match mode {
@@ -536,7 +394,6 @@ impl Sys for UnixStdSys {
         };
         if ok { Ok(()) } else { Err(13) }
     }
-
     fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         let p = Path::new(OsStr::from_bytes(path));
         let rd = std::fs::read_dir(p).map_err(|e| e.raw_os_error().unwrap_or(2))?;
@@ -558,7 +415,6 @@ impl Sys for UnixStdSys {
         }
         Ok(out)
     }
-
     fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
         use std::os::unix::fs::{DirEntryExt, MetadataExt};
         let p = Path::new(OsStr::from_bytes(path));
@@ -584,94 +440,12 @@ impl Sys for UnixStdSys {
         }
         Ok(out)
     }
-
-    fn open_shred_write(&mut self, _path: &[u8], _force: bool) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn open_dir_readonly(&mut self, _path: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn fsync_fd(&mut self, _fd: i32, _data_only: bool) -> Result<(), i32> {
-        Err(9)
-    }
-
-    fn statfs_info(&self, _path: &[u8]) -> Result<StatFsInfo, i32> {
-        Err(95)
-    }
-
     fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
         use std::os::unix::fs::PermissionsExt;
         let p = Path::new(OsStr::from_bytes(path));
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o7777))
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
-    fn open_dd_output(
-        &mut self,
-        _path: &[u8],
-        _creat: bool,
-        _excl: bool,
-        _trunc: bool,
-        _append: bool,
-    ) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn run_filter_pipe(&mut self, _shell_cmd: &[u8], _file_env: &[u8], _input: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn chown_path(
-        &mut self,
-        _path: &[u8],
-        _uid: Option<u32>,
-        _gid: Option<u32>,
-        _deref: bool,
-    ) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn open_nohup_out(&mut self, _path: &[u8]) -> Result<i32, i32> {
-        Err(95)
-    }
-
-    fn dup2_fd(&mut self, _oldfd: i32, _newfd: i32) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn cpu_avx_support(&self) -> (bool, bool) {
-        (false, false)
-    }
-
-    fn rename_exchange(&mut self, _oldpath: &[u8], _newpath: &[u8]) -> Result<(), i32> {
-        Err(95)
-    }
-
-    fn open_create_mode(
-        &mut self,
-        path: &[u8],
-        mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        use std::os::unix::fs::OpenOptionsExt;
-        use std::os::unix::io::IntoRawFd;
-        let p = Path::new(OsStr::from_bytes(path));
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create(true).mode(mode & 0o7777);
-        if trunc {
-            opts.truncate(true);
-        }
-        if excl {
-            opts.create_new(true);
-        }
-        opts.open(p)
-            .map(|f| f.into_raw_fd())
-            .map_err(|e| e.raw_os_error().unwrap_or(5))
-    }
-
     fn execvp_env_full(
         &mut self,
         file: &[u8],
@@ -694,410 +468,15 @@ impl Sys for UnixStdSys {
             Err(e) => e.raw_os_error().unwrap_or(2),
         }
     }
-
-    fn tcgetattr_fd(&self, _fd: i32) -> Result<TermiosState, i32> {
-        Err(25)
-    }
-
-    fn tcsetattr_fd(&mut self, _fd: i32, _drain: bool, _state: &TermiosState) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn tiocgwinsz_fd(&self, _fd: i32) -> Result<(u16, u16), i32> {
-        Err(25)
-    }
-
-    fn tiocswinsz_fd(&mut self, _fd: i32, _rows: u16, _cols: u16) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn fadvise_fd(&mut self, _fd: i32, _offset: i64, _len: i64, _advice: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn setsid_exec(
-        &mut self,
-        _force_fork: bool,
-        _wait_child: bool,
-        _ctty: bool,
-        _file: &[u8],
-        _argv: &[&[u8]],
-    ) -> Result<i32, (&'static [u8], i32)> {
-        Err((b"setsid failed", 95))
-    }
-
-    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
-        use std::os::unix::io::IntoRawFd;
-        let p = Path::new(OsStr::from_bytes(path));
-        std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(p)
-            .map(|f| f.into_raw_fd())
-            .map_err(|e| e.raw_os_error().unwrap_or(5))
-    }
-
-    fn pread_fd(&mut self, _fd: i32, _buf: &mut [u8], _offset: i64) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn fchmod_fd(&mut self, _fd: i32, _mode: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn pivot_root_paths(&mut self, _new_root: &[u8], _put_old: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn fsfreeze_fd(&mut self, _fd: i32, _freeze: bool) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn getpriority_who(&self, _which: i32, _who: u32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn ioprio_get(&self, _which: i32, _who: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn ioprio_set(&mut self, _which: i32, _who: i32, _ioprio: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn mount_move(&mut self, _src: &[u8], _target: &[u8]) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn umount_flags(&mut self, _target: &[u8], _flags: i32) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn cleanup_old_root_if_initramfs(&mut self, _cfd: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
-        self.execvp(file, argv)
-    }
-
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
         self.euidaccess(path, 1)
     }
-
     fn getpid(&self) -> i32 {
         std::process::id() as i32
     }
-
     fn getppid(&self) -> i32 {
         std::os::unix::process::parent_id() as i32
     }
-
-    fn sched_getaffinity_bytes(&self, _pid: i32, _mask: &mut [u8]) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn sched_setaffinity_bytes(&mut self, _pid: i32, _mask: &[u8]) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn sched_getattr_pid(&self, _pid: i32) -> Result<SchedUclampAttr, i32> {
-        Err(38)
-    }
-
-    fn sched_setattr_pid(&mut self, _pid: i32, _attr: &SchedUclampAttr) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn pidfd_open_pid(&self, _pid: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn fstatfs_type(&self, _fd: i32) -> Result<u64, i32> {
-        Err(38)
-    }
-
-    fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn open_blkdiscard_fd(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
-        self.open_file_rdwr(path)
-    }
-
-    fn blkdev_geometry(&self, _fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
-        Err((b"BLKGETSIZE64 ioctl failed", 25))
-    }
-
-    fn blkdev_discard_range(&mut self, _fd: i32, _act: u8, _start: u64, _len: u64) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn ioctl_val(&mut self, _fd: i32, _req: u64, _val: i64) -> Result<i32, i32> {
-        Err(25)
-    }
-
-    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.open_write_target(path, false)
-    }
-
-    fn open_ro_flags(&mut self, path: &[u8], _nonblock: bool) -> Result<i32, i32> {
-        self.open_file_read(path)
-    }
-
-    fn blockdev_ioctl_typed(
-        &mut self,
-        _fd: i32,
-        _ioc: u64,
-        _kind: u8,
-        _init_val: i64,
-        _noptr: bool,
-    ) -> Result<u64, i32> {
-        Err(25)
-    }
-
-    fn blkdev_get_size_bytes(&self, _fd: i32) -> Result<u64, i32> {
-        Err(25)
-    }
-
-    fn open_flock_file(&mut self, path: &[u8], _mode_kind: u8) -> Result<(i32, u8), i32> {
-        let fd = self.open_create_mode(path, 0o666, false, false)?;
-        Ok((fd, 0))
-    }
-
-    fn acquire_file_lock(
-        &mut self,
-        _fd: i32,
-        _use_fcntl_ofd: bool,
-        _op: i32,
-        _nonblock: bool,
-        _start: i64,
-        _len: i64,
-        _timeout: Option<(i64, i64)>,
-    ) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn fork_exec_wait_flock(
-        &mut self,
-        _close_fd: Option<i32>,
-        _cmd: &[u8],
-        _argv: &[&[u8]],
-        _program_name: &[u8],
-    ) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn page_size(&self) -> usize {
-        4096
-    }
-
-    fn open_fallocate_file(&mut self, _path: &[u8], _create: bool) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn fallocate_fd(
-        &mut self,
-        _fd: i32,
-        _mode: i32,
-        _offset: i64,
-        _len: i64,
-        _posix_mode: bool,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn lseek_whence(&self, _fd: i32, _offset: i64, _whence: i32) -> Result<i64, i32> {
-        Err(38)
-    }
-
-    fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
-        match policy {
-            1 | 2 => Ok((1, 99)),
-            0 | 3 | 5 | 6 => Ok((0, 0)),
-            _ => Err(22),
-        }
-    }
-
-    fn sched_getscheduler_pid(&self, _pid: i32) -> Result<(i32, i32), (u8, i32)> {
-        Ok((0, 0))
-    }
-
-    fn sched_setscheduler_pid(&mut self, _pid: i32, _policy: i32, _prio: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn open_blkzone_dev(&mut self, _path: &[u8], _write: bool, _excl: bool) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn fitrim_ioctl(&mut self, _fd: i32, _start: u64, _len: u64, _minlen: u64) -> Result<u64, i32> {
-        Err(38)
-    }
-
-    fn prlimit64_call(
-        &mut self,
-        _pid: i32,
-        _resource: i32,
-        _new_lim: Option<(u64, u64)>,
-    ) -> Result<(u64, u64), i32> {
-        Err(38)
-    }
-
-    fn kill_sigqueue(&mut self, _pid: i32, _sig: i32, _value: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn clock_gettime_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
-        Err(38)
-    }
-
-    fn clock_getres_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
-        Err(38)
-    }
-
-    fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn fchdir_fd(&mut self, _fd: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn fork_exec_wait_ns(
-        &mut self,
-        _file: &[u8],
-        _argv: &[&[u8]],
-        _env_exact: Option<&[(&[u8], &[u8])]>,
-    ) -> Result<i32, (u8, i32)> {
-        Err((0, 38))
-    }
-
-    fn prctl_op(&mut self, _option: i32, _arg2: u64, _arg3: u64, _arg4: u64, _arg5: u64) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        let u = self.getuid();
-        let e = self.geteuid();
-        Ok((u, e, e))
-    }
-
-    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        let g = self.getgid();
-        let e = self.getegid();
-        Ok((g, e, e))
-    }
-
-    fn setresuid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn setresgid_ids(&mut self, _r: u32, _e: u32, _s: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn capget_v3(&self, _pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
-        Err(38)
-    }
-
-    fn capset_v3(&mut self, _data: [(u32, u32, u32); 2]) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn mount_fs(
-        &mut self,
-        _source: Option<&[u8]>,
-        _target: &[u8],
-        _fstype: Option<&[u8]>,
-        _flags: u64,
-        _data: Option<&[u8]>,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn swapon_path(&mut self, _path: &[u8], _swapflags: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn unshare_flags(&mut self, _flags: i32) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn xattr_list(&self, _path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
-        Err(38)
-    }
-
-    fn xattr_get(&self, _path: &[u8], _name: &[u8], _follow_symlinks: bool) -> Result<Vec<u8>, i32> {
-        Err(38)
-    }
-
-    fn xattr_set(
-        &mut self,
-        _path: &[u8],
-        _name: &[u8],
-        _value: &[u8],
-        _flags: i32,
-        _follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn xattr_remove(
-        &mut self,
-        _path: &[u8],
-        _name: &[u8],
-        _follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn fork_exec_capture(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_overrides: &[(&[u8], &[u8])],
-        capture_stdout: bool,
-        suppress_stderr: bool,
-    ) -> Result<(i32, Vec<u8>), i32> {
-        let mut cmd = std::process::Command::new(OsStr::from_bytes(file));
-        for a in argv.iter().skip(1) {
-            cmd.arg(OsStr::from_bytes(a));
-        }
-        for (k, v) in env_overrides {
-            cmd.env(OsStr::from_bytes(k), OsStr::from_bytes(v));
-        }
-        cmd.stdout(if capture_stdout {
-            std::process::Stdio::piped()
-        } else {
-            std::process::Stdio::inherit()
-        });
-        cmd.stderr(if suppress_stderr {
-            std::process::Stdio::null()
-        } else {
-            std::process::Stdio::inherit()
-        });
-        let out = cmd.output().map_err(|e| e.raw_os_error().unwrap_or(2))?;
-        let rc = out.status.code().unwrap_or(1);
-        Ok((rc, out.stdout))
-    }
-
     fn fork_exec_stdio(
         &mut self,
         file: &[u8],
@@ -1146,7 +525,6 @@ impl Sys for UnixStdSys {
         let rc = out.status.code().unwrap_or(1);
         Ok((rc, out.stdout, out.stderr))
     }
-
     fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> {
         if fd < 0 {
             return Err(9);
@@ -1158,85 +536,6 @@ impl Sys for UnixStdSys {
         file.write_at(data, offset as u64)
             .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
-
-    fn net_socket(&mut self, _domain: i32, _sock_type: i32, _protocol: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn net_set_reuseaddr(&mut self, _fd: i32, _enable: bool) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_set_timeout_ms(&mut self, _fd: i32, _recv_ms: u32, _send_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_set_ttl_hops(&mut self, _fd: i32, _is_v6: bool, _ttl: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_bind_v4(&mut self, _fd: i32, _addr: SockAddrIn4) -> Result<u16, i32> {
-        Err(38)
-    }
-
-    fn net_bind_v6(&mut self, _fd: i32, _addr: SockAddrIn6) -> Result<u16, i32> {
-        Err(38)
-    }
-
-    fn net_connect_v4(&mut self, _fd: i32, _addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_connect_v6(&mut self, _fd: i32, _addr: SockAddrIn6, _timeout_ms: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_listen(&mut self, _fd: i32, _backlog: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn net_accept(&mut self, _fd: i32, _timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> {
-        Err(38)
-    }
-
-    fn net_sendto_v4(
-        &mut self,
-        _fd: i32,
-        _buf: &[u8],
-        _flags: i32,
-        _addr: SockAddrIn4,
-    ) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_sendto_v6(
-        &mut self,
-        _fd: i32,
-        _buf: &[u8],
-        _flags: i32,
-        _addr: SockAddrIn6,
-    ) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_recvfrom(
-        &mut self,
-        _fd: i32,
-        _buf: &mut [u8],
-        _flags: i32,
-        _timeout_ms: u32,
-    ) -> Result<(usize, Vec<u8>, u16), i32> {
-        Err(38)
-    }
-
-    fn net_poll_fds(&mut self, _fds: &mut [(i32, i16, i16)], _timeout_ms: i32) -> Result<usize, i32> {
-        Err(38)
-    }
-
-    fn net_shutdown(&mut self, _fd: i32, _how: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn spawn_exec(
         &mut self,
         file: &[u8],
@@ -1255,7 +554,6 @@ impl Sys for UnixStdSys {
         self.spawned.push(child);
         Ok(pid)
     }
-
     fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> {
         use std::os::unix::process::ExitStatusExt;
         if self.spawned.is_empty() {
@@ -1291,7 +589,6 @@ impl Sys for UnixStdSys {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
-
     fn spawn_coprocess(
         &mut self,
         shell_cmd: &[u8],
@@ -1336,7 +633,6 @@ impl Sys for UnixStdSys {
         self.spawned.push(child);
         Ok((rfd, wfd, pid))
     }
-
     fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> {
         use std::os::unix::process::ExitStatusExt;
         let Some(idx) = self.spawned.iter().position(|c| c.id() as i32 == pid) else {

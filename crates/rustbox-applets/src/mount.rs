@@ -6,7 +6,9 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{append_strerror, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
-    FstabEntry, decode_fstab_octal, mount_strip_magic, parse_fstab_entries,
+    FstabEntry, matches_fstype_filter as matches_type_filter,
+    matches_mount_opts_filter as matches_test_opts, mount_strip_magic, parse_fstab_entries,
+    parse_mountinfo_records,
 };
 use rustbox_sys::Sys;
 
@@ -229,17 +231,10 @@ fn read_mounted_targets(sys: &dyn Sys) -> Vec<Vec<u8>> {
     let Ok(raw) = sys.read_file(b"/proc/self/mountinfo") else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for line in raw.split(|&b| b == b'\n') {
-        let cols: Vec<&[u8]> = line
-            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
-            .filter(|c| !c.is_empty())
-            .collect();
-        if cols.len() >= 5 {
-            out.push(decode_fstab_octal(cols[4]));
-        }
-    }
-    out
+    parse_mountinfo_records(&raw)
+        .into_iter()
+        .map(|r| r.target)
+        .collect()
 }
 
 fn authorized_mount_source(entry: &FstabEntry, sys: &mut dyn Sys) -> Option<(rustbox_core::util_linux::FstabUserGrants, Vec<u8>)> {
@@ -262,46 +257,6 @@ fn authorized_mount_source(entry: &FstabEntry, sys: &mut dyn Sys) -> Option<(rus
     let group = grants.group && (st.gid == sys.getgid()
         || sys.getgroups().is_ok_and(|groups| groups.contains(&st.gid)));
     (owner || group).then_some((grants, source))
-}
-
-fn matches_type_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
-    let Some(f) = filter else {
-        return true;
-    };
-    let (neg, list) = if let Some(rest) = f.strip_prefix(b"no") {
-        (true, rest)
-    } else {
-        (false, f)
-    };
-    let mut matched = false;
-    for tok in list.split(|&b| b == b',') {
-        if tok == fstype {
-            matched = true;
-            break;
-        }
-    }
-    if neg { !matched } else { matched }
-}
-
-fn matches_test_opts(opts: &[u8], filter: Option<&[u8]>) -> bool {
-    let Some(f) = filter else {
-        return true;
-    };
-    for req in f.split(|&b| b == b',') {
-        if req.is_empty() {
-            continue;
-        }
-        let (neg, needle) = if let Some(rest) = req.strip_prefix(b"no") {
-            (true, rest)
-        } else {
-            (false, req)
-        };
-        let present = opts.split(|&b| b == b',').any(|t| t == needle);
-        if neg == present {
-            return false;
-        }
-    }
-    true
 }
 
 #[allow(clippy::too_many_arguments)]

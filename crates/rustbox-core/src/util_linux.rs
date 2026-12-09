@@ -1911,6 +1911,120 @@ pub fn parse_fstab_entries(raw: &[u8]) -> Vec<FstabEntry> {
     out
 }
 
+/// Decodes octal escapes in an `/etc/fstab` or `/proc/self/mountinfo` token into a UTF-8 `String`.
+pub fn decode_fstab_octal_lossy(s: &str) -> alloc::string::String {
+    alloc::string::String::from_utf8_lossy(&decode_fstab_octal(s.as_bytes())).into_owned()
+}
+
+/// Canonical parsed record from `/proc/self/mountinfo` (preserving raw byte paths).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountInfoRecord {
+    pub id: u64,
+    pub parent_id: u64,
+    pub dev_maj_min: Option<(u32, u32)>,
+    pub maj_min_raw: Vec<u8>,
+    pub fsroot: Vec<u8>,
+    pub target: Vec<u8>,
+    pub vfs_opts: Vec<u8>,
+    pub opt_fields: Vec<Vec<u8>>,
+    pub fstype: Vec<u8>,
+    pub source: Vec<u8>,
+    pub fs_opts: Vec<u8>,
+}
+
+/// Parse `/proc/self/mountinfo` bytes into structured `MountInfoRecord` entries.
+pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
+    let mut out = Vec::new();
+    for line in raw.split(|&b| b == b'\n') {
+        let cols: Vec<&[u8]> = line
+            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+            .filter(|c| !c.is_empty())
+            .collect();
+        if cols.len() < 7 {
+            continue;
+        }
+        let Some(sep) = cols.iter().position(|&c| c == b"-") else {
+            continue;
+        };
+        if sep < 6 || sep + 2 >= cols.len() {
+            continue;
+        }
+        let id = core::str::from_utf8(cols[0]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let parent_id = core::str::from_utf8(cols[1]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let dev_maj_min = cols[2]
+            .iter()
+            .position(|&b| b == b':')
+            .and_then(|c| {
+                let maj = core::str::from_utf8(&cols[2][..c]).ok()?.parse::<u32>().ok()?;
+                let min = core::str::from_utf8(&cols[2][c + 1..]).ok()?.parse::<u32>().ok()?;
+                Some((maj, min))
+            });
+        out.push(MountInfoRecord {
+            id,
+            parent_id,
+            dev_maj_min,
+            maj_min_raw: cols[2].to_vec(),
+            fsroot: decode_fstab_octal(cols[3]),
+            target: decode_fstab_octal(cols[4]),
+            vfs_opts: cols[5].to_vec(),
+            opt_fields: cols[6..sep].iter().map(|c| c.to_vec()).collect(),
+            fstype: decode_fstab_octal(cols[sep + 1]),
+            source: decode_fstab_octal(cols[sep + 2]),
+            fs_opts: cols.get(sep + 3).copied().unwrap_or(b"").to_vec(),
+        });
+    }
+    out
+}
+
+/// Match a filesystem type against a comma-separated `-t [no]type1,type2` filter.
+pub fn matches_fstype_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(spec) = filter else {
+        return true;
+    };
+    if spec.is_empty() {
+        return true;
+    }
+    let (negate_all, rest) = if let Some(r) = spec.strip_prefix(b"no") {
+        (true, r)
+    } else {
+        (false, spec)
+    };
+    let mut matched = false;
+    for tok in rest.split(|&b| b == b',').filter(|t| !t.is_empty()) {
+        if !negate_all {
+            if let Some(nt) = tok.strip_prefix(b"no") {
+                if fstype == nt {
+                    return false;
+                }
+                continue;
+            }
+        }
+        if fstype == tok {
+            matched = true;
+        }
+    }
+    if negate_all { !matched } else { matched }
+}
+
+/// Match a mount option string against a comma-separated `-O [no]opt1,opt2` filter.
+pub fn matches_mount_opts_filter(opts: &[u8], filter: Option<&[u8]>) -> bool {
+    let Some(spec) = filter else {
+        return true;
+    };
+    for req in spec.split(|&b| b == b',').filter(|t| !t.is_empty()) {
+        let (neg, key) = if let Some(k) = req.strip_prefix(b"no") {
+            (true, k)
+        } else {
+            (false, req)
+        };
+        let has = opts.split(|&b| b == b',').any(|o| o == key);
+        if neg == has {
+            return false;
+        }
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,7 +6,11 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::passwd::lookup_passwd_by_uid;
-use rustbox_core::util_linux::{FstabEntry, parse_fstab_entries};
+use rustbox_core::util_linux::{
+    FstabEntry, MountInfoRecord as MountInfoEntry, decode_fstab_octal as decode_mountinfo_octal,
+    matches_fstype_filter, matches_mount_opts_filter as matches_opts_filter, parse_fstab_entries,
+    parse_mountinfo_records,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
@@ -66,29 +70,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
-fn decode_mountinfo_octal(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0usize;
-    while i < raw.len() {
-        if raw[i] == b'\\'
-            && i + 3 < raw.len()
-            && (b'0'..=b'3').contains(&raw[i + 1])
-            && (b'0'..=b'7').contains(&raw[i + 2])
-            && (b'0'..=b'7').contains(&raw[i + 3])
-        {
-            let val = ((raw[i + 1] - b'0') << 6)
-                | ((raw[i + 2] - b'0') << 3)
-                | (raw[i + 3] - b'0');
-            out.push(val);
-            i += 4;
-        } else {
-            out.push(raw[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
 fn normalize_bytes(raw: &[u8]) -> Vec<u8> {
     let mut parts: Vec<&[u8]> = Vec::new();
     for seg in raw.split(|&b| b == b'/') {
@@ -128,87 +109,10 @@ fn resolve_abs_bytes(sys: &dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
     Ok(normalize_bytes(&joined))
 }
 
-struct MountInfoEntry {
-    id: u64,
-    target: Vec<u8>,
-    fstype: Vec<u8>,
-    source: Vec<u8>,
-    opts: Vec<u8>,
-}
-
 fn read_mountinfo_entries(sys: &dyn Sys) -> Vec<MountInfoEntry> {
-    let Ok(raw) = sys.read_file(b"/proc/self/mountinfo") else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for line in raw.split(|&b| b == b'\n') {
-        let cols: Vec<&[u8]> = line
-            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
-            .filter(|c| !c.is_empty())
-            .collect();
-        if cols.len() < 7 {
-            continue;
-        }
-        let target = decode_mountinfo_octal(cols[4]);
-        let opts = cols[5].to_vec();
-        let Some(sep) = cols.iter().position(|&c| c == b"-") else {
-            continue;
-        };
-        if sep + 2 >= cols.len() {
-            continue;
-        }
-        let fstype = decode_mountinfo_octal(cols[sep + 1]);
-        let source = decode_mountinfo_octal(cols[sep + 2]);
-        let Some(id) = core::str::from_utf8(cols[0]).ok().and_then(|v| v.parse().ok()) else { continue };
-        out.push(MountInfoEntry {
-            id,
-            target,
-            fstype,
-            source,
-            opts,
-        });
-    }
-    out
-}
-
-fn matches_fstype_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
-    let Some(spec) = filter else {
-        return true;
-    };
-    let (negate_all, rest) = if let Some(r) = spec.strip_prefix(b"no") {
-        (true, r)
-    } else {
-        (false, spec)
-    };
-    let mut matched = false;
-    for tok in rest.split(|&b| b == b',').filter(|t| !t.is_empty()) {
-        if let Some(nt) = tok.strip_prefix(b"no") {
-            if fstype == nt {
-                return false;
-            }
-        } else if fstype == tok {
-            matched = true;
-        }
-    }
-    if negate_all { !matched } else { matched }
-}
-
-fn matches_opts_filter(opts: &[u8], filter: Option<&[u8]>) -> bool {
-    let Some(spec) = filter else {
-        return true;
-    };
-    for req in spec.split(|&b| b == b',').filter(|t| !t.is_empty()) {
-        let (neg, key) = if let Some(k) = req.strip_prefix(b"no") {
-            (true, k)
-        } else {
-            (false, req)
-        };
-        let has = opts.split(|&b| b == b',').any(|o| o == key);
-        if neg == has {
-            return false;
-        }
-    }
-    true
+    sys.read_file(b"/proc/self/mountinfo")
+        .map(|raw| parse_mountinfo_records(&raw))
+        .unwrap_or_default()
 }
 
 fn try_umount_one(
@@ -606,7 +510,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             }
             if !matches_fstype_filter(&ent.fstype, types_filter.as_deref())
-                || !matches_opts_filter(&ent.opts, opts_filter.as_deref())
+                || !matches_opts_filter(&ent.vfs_opts, opts_filter.as_deref())
             {
                 continue;
             }
@@ -646,7 +550,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         || abs.as_slice() == b"/"
                         || (m.starts_with(&abs) && m.get(abs.len()) == Some(&b'/')))
                         && matches_fstype_filter(&ent.fstype, types_filter.as_deref())
-                        && matches_opts_filter(&ent.opts, opts_filter.as_deref())
+                        && matches_opts_filter(&ent.vfs_opts, opts_filter.as_deref())
                 })
                 .collect();
             if matched.is_empty() {
@@ -694,7 +598,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             for ent in entries.iter().rev() {
                 if (ent.source == abs || ent.target == abs)
                     && matches_fstype_filter(&ent.fstype, types_filter.as_deref())
-                    && matches_opts_filter(&ent.opts, opts_filter.as_deref())
+                    && matches_opts_filter(&ent.vfs_opts, opts_filter.as_deref())
                 {
                     targets.push(ent.target.clone());
                 }

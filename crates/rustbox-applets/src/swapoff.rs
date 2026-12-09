@@ -4,7 +4,8 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
-    format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, uuid_unparse_lower,
+    decode_fstab_octal as unescape_proc_field, format_ul_try_help, format_ul_version,
+    format_ul_warn, format_ul_warnx, parse_fstab_entries, uuid_unparse_lower,
 };
 use rustbox_sys::Sys;
 
@@ -36,29 +37,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out
 }
 
-fn unescape_proc_field(field: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(field.len());
-    let mut i = 0usize;
-    while i < field.len() {
-        if field[i] == b'\\'
-            && i + 3 < field.len()
-            && (b'0'..=b'3').contains(&field[i + 1])
-            && (b'0'..=b'7').contains(&field[i + 2])
-            && (b'0'..=b'7').contains(&field[i + 3])
-        {
-            let v = ((field[i + 1] - b'0') << 6)
-                | ((field[i + 2] - b'0') << 3)
-                | (field[i + 3] - b'0');
-            out.push(v);
-            i += 4;
-        } else {
-            out.push(field[i]);
-            i += 1;
-        }
-    }
-    out
-}
-
 fn parse_proc_swaps(sys: &dyn Sys) -> Vec<(Vec<u8>, Vec<u8>)> {
     let Ok(bytes) = sys.read_file(b"/proc/swaps") else {
         return Vec::new();
@@ -86,28 +64,11 @@ fn parse_fstab_swaps(sys: &dyn Sys) -> Vec<Vec<u8>> {
     let Ok(bytes) = sys.read_file(b"/etc/fstab") else {
         return Vec::new();
     };
-    let mut entries = Vec::new();
-    for line in bytes.split(|&b| b == b'\n') {
-        let mut s = line;
-        while let Some(&b) = s.first() {
-            if b == b' ' || b == b'\t' {
-                s = &s[1..];
-            } else {
-                break;
-            }
-        }
-        if s.is_empty() || s[0] == b'#' {
-            continue;
-        }
-        let fields: Vec<&[u8]> = s
-            .split(|&b| b == b' ' || b == b'\t')
-            .filter(|f| !f.is_empty())
-            .collect();
-        if fields.len() >= 3 && fields[2] == b"swap" {
-            entries.push(unescape_proc_field(fields[0]));
-        }
-    }
-    entries
+    parse_fstab_entries(&bytes)
+        .into_iter()
+        .filter(|e| e.fstype == b"swap")
+        .map(|e| e.spec)
+        .collect()
 }
 
 fn probe_swapfile_tag(path: &[u8], is_uuid: bool, expected: &[u8], sys: &mut dyn Sys) -> bool {
