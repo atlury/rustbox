@@ -12,7 +12,8 @@ use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
 use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
-use crate::wave27_catalog::{M4_HELP, M4_VERSION};
+use crate::wave27_catalog::M4_VERSION;
+use crate::wave32_data::M4_HELP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MacroValue {
@@ -3872,12 +3873,21 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let val = value.unwrap_or_default();
             match option {
                 Help => {
-                    let text = String::from_utf8_lossy(M4_HELP).replacen(
-                        "Usage: m4 ",
-                        &format!("Usage: {} ", String::from_utf8_lossy(prog)),
-                        1,
-                    );
-                    if let Err(c) = write_stdout_checked(sys, prog, text.as_bytes(), 1) {
+                    let text = match M4_HELP.read() {
+                        Ok(text) => text,
+                        Err(errno) => {
+                            emit_stderr(sys, &format_error(prog, Some(errno), b"cannot read help text"));
+                            return 1;
+                        }
+                    };
+                    let text = if prog == b"m4" {
+                        text
+                    } else if let Some(body) = text.strip_prefix(b"Usage: m4") {
+                        [b"Usage: ", prog, body].concat()
+                    } else {
+                        text
+                    };
+                    if let Err(c) = write_stdout_checked(sys, prog, &text, 1) {
                         return c;
                     }
                     return finish_stdout(sys, prog, 0, 1);

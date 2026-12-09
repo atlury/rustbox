@@ -31,6 +31,7 @@ macro_rules! template {
     };
 }
 
+pub static M4_HELP: Template = template!("help/m4.txt");
 pub static FLEX_SKEL: Template = template!("flex_skel.txt");
 
 macro_rules! bison_templates {
