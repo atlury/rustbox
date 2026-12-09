@@ -13,6 +13,9 @@ pub mod mock;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux_x86_64;
 
+#[cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+mod linux_abi;
+
 #[cfg(all(not(all(target_os = "linux", target_arch = "x86_64")), not(feature = "freestanding")))]
 mod unix_std;
 

@@ -9,6 +9,7 @@ use std::ffi::OsStr;
 #[cfg(not(feature = "freestanding"))]
 use std::os::unix::ffi::OsStrExt;
 
+use crate::linux_abi::{cvt, syscall1};
 use crate::{
     cstr_field,
     DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
@@ -45,7 +46,6 @@ const SYS_FORK: usize = 57;
 const SYS_EXECVE: usize = 59;
 const SYS_WAIT4: usize = 61;
 const SYS_KILL: usize = 62;
-const SYS_UNAME: usize = 63;
 const SYS_FCNTL: usize = 72;
 const SYS_FSYNC: usize = 74;
 const SYS_FDATASYNC: usize = 75;
@@ -243,22 +243,6 @@ unsafe fn syscall0(nr: usize) -> isize {
 }
 
 #[inline]
-unsafe fn syscall1(nr: usize, a1: usize) -> isize {
-    let ret: isize;
-    unsafe {
-        asm!(
-            "syscall",
-            inlateout("rax") nr as isize => ret,
-            in("rdi") a1,
-            out("rcx") _,
-            out("r11") _,
-            options(nostack)
-        );
-    }
-    ret
-}
-
-#[inline]
 unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
     let ret: isize;
     unsafe {
@@ -366,14 +350,6 @@ unsafe fn syscall6(
         );
     }
     ret
-}
-
-fn cvt(ret: isize) -> Result<usize, i32> {
-    if ret < 0 && ret >= -4095 {
-        Err((-ret) as i32)
-    } else {
-        Ok(ret as usize)
-    }
 }
 
 macro_rules! sys_raw {
@@ -1221,10 +1197,7 @@ impl Sys for LinuxX86_64Sys {
         }
     }
     fn uname(&self) -> Result<UtsName, i32> {
-        let mut buf = [[0u8; 65]; 6];
-        sys_cvt!(SYS_UNAME, buf.as_mut_ptr())?;
-        let [fields @ .., _domain] = &buf;
-        Ok(UtsName::from_fields(fields))
+        crate::linux_abi::uname()
     }
     fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
         sys_cvt!(SYS_SETHOSTNAME, name.as_ptr(), name.len()).map(|_| ())

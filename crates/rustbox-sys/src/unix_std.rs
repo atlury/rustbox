@@ -318,6 +318,11 @@ impl Sys for UnixStdSys {
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
         self.sanitized_env = Some(entries);
     }
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn uname(&self) -> Result<UtsName, i32> {
+        crate::linux_abi::uname()
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
     fn uname(&self) -> Result<UtsName, i32> {
         #[cfg(target_vendor = "apple")]
         type Native = [[u8; 256]; 5];
