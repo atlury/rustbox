@@ -112,7 +112,7 @@
       ]
     },
     "fam-kernel-build": {
-      "description": "Linux kernel build toolchain (make, gawk, bc, m4, flex, bison, findutils, patch, bintools, readelf, pkgconf)",
+      "description": "Linux kernel build toolchain (gawk, bc, m4, flex, bison, findutils, patch, bintools, readelf, pkgconf, curl, wget)",
       "profiles": [
         "kernel-builder",
         "rustbox-target",
@@ -1615,6 +1615,56 @@
         "cargo:zstd_cmd",
         "audit:security-regressions",
         "cfindings:F12"
+      ]
+    },
+    {
+      "name": "curl",
+      "canonical": "curl",
+      "module": "net_fetch",
+      "entry": "net_fetch::run_curl",
+      "family": "fam-kernel-build",
+      "profiles": [
+        "kernel-builder",
+        "rustbox-target",
+        "audit-all"
+      ],
+      "maturity": "releasable",
+      "privilege": "unprivileged-only",
+      "effects": [
+        "filesystem-read",
+        "filesystem-write",
+        "network-client"
+      ],
+      "execution": "exec-self",
+      "syscall_profile": "network-client",
+      "landlock_profile": "write-targets",
+      "landlock_rationale": "Controlled HTTP/HTTPS download materialization via safe_fs O_NOFOLLOW; seccomp network-client restricts sockets to AF_INET/AF_INET6 STREAM/DGRAM and blocks exec/listen/accept/mount",
+      "child_policy": "no-child",
+      "environment_policy": "sanitized",
+      "fd_policy": {
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
+        "cloexec_internal": true
+      },
+      "input_limits": {
+        "max_item_bytes": 268435456,
+        "max_nesting": 64,
+        "max_entries": 65536,
+        "max_expansion_ratio": 1
+      },
+      "oracle": {
+        "package": "rfc9110-tls13",
+        "version": "RFC-9110-8446",
+        "utility": "curl"
+      },
+      "tests": [
+        "cargo:net_fetch",
+        "cargo:http_client",
+        "cargo:tls13"
       ]
     },
     {
@@ -8717,6 +8767,56 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
+      ]
+    },
+    {
+      "name": "wget",
+      "canonical": "wget",
+      "module": "net_fetch",
+      "entry": "net_fetch::run_wget",
+      "family": "fam-kernel-build",
+      "profiles": [
+        "kernel-builder",
+        "rustbox-target",
+        "audit-all"
+      ],
+      "maturity": "releasable",
+      "privilege": "unprivileged-only",
+      "effects": [
+        "filesystem-read",
+        "filesystem-write",
+        "network-client"
+      ],
+      "execution": "exec-self",
+      "syscall_profile": "network-client",
+      "landlock_profile": "write-targets",
+      "landlock_rationale": "Controlled HTTP/HTTPS download materialization via safe_fs O_NOFOLLOW; seccomp network-client restricts sockets to AF_INET/AF_INET6 STREAM/DGRAM and blocks exec/listen/accept/mount",
+      "child_policy": "no-child",
+      "environment_policy": "sanitized",
+      "fd_policy": {
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
+        "cloexec_internal": true
+      },
+      "input_limits": {
+        "max_item_bytes": 268435456,
+        "max_nesting": 64,
+        "max_entries": 65536,
+        "max_expansion_ratio": 1
+      },
+      "oracle": {
+        "package": "rfc9110-tls13",
+        "version": "RFC-9110-8446",
+        "utility": "wget"
+      },
+      "tests": [
+        "cargo:net_fetch",
+        "cargo:http_client",
+        "cargo:tls13"
       ]
     },
     {

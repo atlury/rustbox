@@ -30,6 +30,7 @@ pub mod factor;
 pub mod fnmatch_glob;
 pub mod getopt;
 pub mod hostid;
+pub mod http_client;
 pub mod inet_iproute;
 pub mod lexer_parser_gen;
 pub mod limits;

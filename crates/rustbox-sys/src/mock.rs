@@ -1,12 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::cell::Cell;
 
 use crate::{
-    FileKind, FileStat, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, NET_AF_INET, NET_AF_INET6, NET_SOCK_DGRAM, NET_SOCK_STREAM, SockAddrIn4,
+    SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
+
+pub type MockTcpHandler = Box<dyn FnMut(&[u8], u16, &mut Vec<u8>, &mut Vec<u8>)>;
+pub type MockUdpHandler = Box<dyn FnMut(&[u8], u16, &[u8]) -> Option<Vec<u8>>>;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MockSocketState {
+    pub is_udp: bool,
+    pub connected: bool,
+    pub peer_ip: Vec<u8>,
+    pub peer_port: u16,
+    pub tx_buf: Vec<u8>,
+    pub rx_buf: Vec<u8>,
+    pub rx_pos: usize,
+    pub udp_rx: Vec<(Vec<u8>, Vec<u8>, u16)>,
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MockFdState {
@@ -102,6 +119,11 @@ pub struct MockSys {
     pub mounts: Vec<(Option<Vec<u8>>, Vec<u8>, Option<Vec<u8>>, u64, Option<Vec<u8>>)>,
     pub pinned_mount_target_ids: Vec<(u64, u64)>,
     pub umounts: Vec<(Vec<u8>, i32)>,
+    pub get_random_err: Option<i32>,
+    pub net_connect_err: Option<i32>,
+    pub mock_sockets: BTreeMap<i32, MockSocketState>,
+    pub tcp_handler: Option<MockTcpHandler>,
+    pub udp_handler: Option<MockUdpHandler>,
 }
 
 impl MockSys {
@@ -703,6 +725,9 @@ impl Sys for MockSys {
     }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         self.opened_mount_ids.remove(&fd);
+        if self.mock_sockets.remove(&fd).is_some() {
+            return Ok(());
+        }
         if self.open_fds.remove(&fd).is_some() {
             Ok(())
         } else {
@@ -726,6 +751,24 @@ impl Sys for MockSys {
     }
     fn ignore_signal(&mut self, _sig: i32) {}
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        if self.mock_sockets.contains_key(&fd) {
+            if let Some(mut handler) = self.tcp_handler.take() {
+                if let Some(sock) = self.mock_sockets.get_mut(&fd) {
+                    if sock.rx_pos >= sock.rx_buf.len() {
+                        handler(&sock.peer_ip, sock.peer_port, &mut sock.tx_buf, &mut sock.rx_buf);
+                    }
+                }
+                self.tcp_handler = Some(handler);
+            }
+            let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+            if sock.rx_pos >= sock.rx_buf.len() {
+                return Ok(0);
+            }
+            let n = buf.len().min(sock.rx_buf.len() - sock.rx_pos);
+            buf[..n].copy_from_slice(&sock.rx_buf[sock.rx_pos..sock.rx_pos + n]);
+            sock.rx_pos += n;
+            return Ok(n);
+        }
         let state = self.open_fds.get(&fd).ok_or(9)?;
         if !state.readable {
             return Err(9);
@@ -741,6 +784,22 @@ impl Sys for MockSys {
         Ok(n)
     }
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        if self.mock_sockets.contains_key(&fd) {
+            {
+                let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+                if !sock.connected {
+                    return Err(107);
+                }
+                sock.tx_buf.extend_from_slice(data);
+            }
+            if let Some(mut handler) = self.tcp_handler.take() {
+                if let Some(sock) = self.mock_sockets.get_mut(&fd) {
+                    handler(&sock.peer_ip, sock.peer_port, &mut sock.tx_buf, &mut sock.rx_buf);
+                }
+                self.tcp_handler = Some(handler);
+            }
+            return Ok(());
+        }
         if !self.open_fds.contains_key(&fd) {
             if fd == 1 {
                 return self.write_stdout(data);
@@ -1657,6 +1716,116 @@ impl Sys for MockSys {
             }
         }
         Err(17)
+    }
+    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
+        if let Some(e) = self.get_random_err {
+            return Err(e);
+        }
+        let mut s = u64::from(self.next_rng).wrapping_add(0x9E37_79B9_7F4A_7C15);
+        for chunk in buf.chunks_mut(8) {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let bytes = z.to_le_bytes();
+            chunk.copy_from_slice(&bytes[..chunk.len()]);
+        }
+        Ok(())
+    }
+    fn net_socket(&mut self, domain: i32, sock_type: i32, _protocol: i32) -> Result<i32, i32> {
+        if domain != NET_AF_INET && domain != NET_AF_INET6 {
+            return Err(97);
+        }
+        let base_type = sock_type & 0xf;
+        if base_type != NET_SOCK_STREAM && base_type != NET_SOCK_DGRAM {
+            return Err(94);
+        }
+        let mut fd = if self.next_fd < 10 { 10 } else { self.next_fd };
+        while self.open_fds.contains_key(&fd) || self.mock_sockets.contains_key(&fd) {
+            fd += 1;
+        }
+        self.next_fd = fd + 1;
+        self.mock_sockets.insert(
+            fd,
+            MockSocketState {
+                is_udp: base_type == NET_SOCK_DGRAM,
+                ..MockSocketState::default()
+            },
+        );
+        Ok(fd)
+    }
+    fn net_set_timeout_ms(&mut self, fd: i32, _recv_ms: u32, _send_ms: u32) -> Result<(), i32> {
+        if self.mock_sockets.contains_key(&fd) {
+            Ok(())
+        } else {
+            Err(9)
+        }
+    }
+    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
+        if let Some(e) = self.net_connect_err {
+            return Err(e);
+        }
+        let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+        sock.connected = true;
+        sock.peer_ip = addr.ip.to_vec();
+        sock.peer_port = addr.port;
+        Ok(())
+    }
+    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, _timeout_ms: u32) -> Result<(), i32> {
+        if let Some(e) = self.net_connect_err {
+            return Err(e);
+        }
+        let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+        sock.connected = true;
+        sock.peer_ip = addr.ip.to_vec();
+        sock.peer_port = addr.port;
+        Ok(())
+    }
+    fn net_sendto_v4(&mut self, fd: i32, buf: &[u8], _flags: i32, addr: SockAddrIn4) -> Result<usize, i32> {
+        let resp = if let Some(mut h) = self.udp_handler.take() {
+            let r = h(&addr.ip, addr.port, buf);
+            self.udp_handler = Some(h);
+            r
+        } else {
+            None
+        };
+        let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+        if let Some(pkt) = resp {
+            sock.udp_rx.push((pkt, addr.ip.to_vec(), addr.port));
+        }
+        Ok(buf.len())
+    }
+    fn net_sendto_v6(&mut self, fd: i32, buf: &[u8], _flags: i32, addr: SockAddrIn6) -> Result<usize, i32> {
+        let resp = if let Some(mut h) = self.udp_handler.take() {
+            let r = h(&addr.ip, addr.port, buf);
+            self.udp_handler = Some(h);
+            r
+        } else {
+            None
+        };
+        let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+        if let Some(pkt) = resp {
+            sock.udp_rx.push((pkt, addr.ip.to_vec(), addr.port));
+        }
+        Ok(buf.len())
+    }
+    fn net_recvfrom(&mut self, fd: i32, buf: &mut [u8], _flags: i32, _timeout_ms: u32) -> Result<(usize, Vec<u8>, u16), i32> {
+        let sock = self.mock_sockets.get_mut(&fd).ok_or(9)?;
+        if sock.udp_rx.is_empty() {
+            return Err(11);
+        }
+        let (pkt, ip, port) = sock.udp_rx.remove(0);
+        let n = buf.len().min(pkt.len());
+        buf[..n].copy_from_slice(&pkt[..n]);
+        Ok((n, ip, port))
+    }
+    fn net_shutdown(&mut self, fd: i32, _how: i32) -> Result<(), i32> {
+        if self.mock_sockets.contains_key(&fd) {
+            Ok(())
+        } else {
+            Err(9)
+        }
     }
 }
 

@@ -22,9 +22,11 @@ use rustbox_core::sandbox::{
 };
 use rustbox_sys::Sys;
 
+#[cfg(not(feature = "profile-audit-all"))]
+use crate::MaturityClass;
 use crate::{
-    AppletPolicy, ChildClass, EnvClass, ExecutionClass, LandlockClass, MaturityClass,
-    PrivilegeClass, SyscallClass,
+    AppletPolicy, ChildClass, EnvClass, ExecutionClass, LandlockClass, PrivilegeClass,
+    SyscallClass,
 };
 
 const PR_SET_NO_NEW_PRIVS: i32 = 38;
@@ -821,6 +823,7 @@ pub fn sandbox_profile_for(policy: &AppletPolicy) -> SandboxProfile {
         SyscallClass::BlockInspector => SandboxProfile::BlockInspector,
         SyscallClass::BlockMutator => SandboxProfile::BlockMutator,
         SyscallClass::MountAdmin => SandboxProfile::MountAdmin,
+        SyscallClass::NetworkClient => SandboxProfile::NetworkClient,
     }
 }
 

@@ -51,10 +51,12 @@ pub const SECCOMP_RET_ALLOW: u32 = 0x7FFF_0000;
 
 const SECCOMP_DATA_NR_OFF: u32 = 0;
 const SECCOMP_DATA_ARCH_OFF: u32 = 4;
+const SECCOMP_DATA_ARG0_LO_OFF: u32 = 16;
 const SECCOMP_DATA_ARG1_LO_OFF: u32 = 24;
 const SECCOMP_DATA_ARG2_LO_OFF: u32 = 32;
 
 const SYS_IOCTL: u32 = 16;
+const SYS_SOCKET: u32 = 41;
 const SYS_OPENAT: u32 = 257;
 const SYS_OPENAT2: u32 = 437;
 
@@ -141,6 +143,7 @@ pub enum SandboxProfile {
     FilesystemReader,
     TerminalReader,
     FilesystemWriter,
+    NetworkClient,
     BuildTool,
     ArchiveToolNoChild,
     ArchiveToolWithChild,
@@ -362,6 +365,23 @@ const BLOCK_MUTATOR_EXTRA_SYSCALLS: &[u32] = &[
     168, // swapoff
 ];
 
+/// Client-only IPv4/IPv6 TCP/UDP syscalls (`SYS_SOCKET` itself is argument-filtered by
+/// `emit_network_socket_guard` to allow ONLY `AF_INET`/`AF_INET6` + `SOCK_STREAM`/`SOCK_DGRAM`;
+/// inbound server syscalls `listen`/`accept`/`accept4` are strictly omitted).
+const NETWORK_CLIENT_SYSCALLS: &[u32] = &[
+    42, // connect
+    44, // sendto
+    45, // recvfrom
+    46, // sendmsg
+    47, // recvmsg
+    48, // shutdown
+    49, // bind
+    51, // getsockname
+    52, // getpeername
+    54, // setsockopt
+    55, // getsockopt
+];
+
 const MOUNT_ADMIN_EXTRA_SYSCALLS: &[u32] = &[
     105, // setuid
     106, // setgid
@@ -394,7 +414,7 @@ const MOUNT_ADMIN_EXTRA_SYSCALLS: &[u32] = &[
 fn ioctl_allowlist_for(profile: SandboxProfile) -> Option<&'static [u32]> {
     match profile {
         SandboxProfile::PureFilter | SandboxProfile::ProcessInspector => Some(PURE_FILTER_IOCTLS),
-        SandboxProfile::FilesystemReader => Some(FS_READER_IOCTLS),
+        SandboxProfile::FilesystemReader | SandboxProfile::NetworkClient => Some(FS_READER_IOCTLS),
         SandboxProfile::TerminalReader => Some(TERMINAL_READER_IOCTLS),
         SandboxProfile::BlockInspector => Some(BLOCK_INSPECTOR_IOCTLS),
         SandboxProfile::FilesystemWriter
@@ -436,6 +456,13 @@ pub fn allowed_syscalls(profile: SandboxProfile) -> Vec<u32> {
             nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
             nrs.extend_from_slice(FS_UNRESTRICTED_OPEN_IOCTL_SYSCALLS);
             nrs.extend_from_slice(FS_WRITE_SYSCALLS);
+        }
+        SandboxProfile::NetworkClient => {
+            nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
+            nrs.push(SYS_OPENAT);
+            nrs.push(SYS_OPENAT2);
+            nrs.extend_from_slice(FS_WRITE_SYSCALLS);
+            nrs.extend_from_slice(NETWORK_CLIENT_SYSCALLS);
         }
         SandboxProfile::ArchiveToolWithChild | SandboxProfile::BuildTool => {
             nrs.extend_from_slice(FS_READ_CORE_SYSCALLS);
@@ -497,6 +524,36 @@ fn emit_readonly_open_guards(insns: &mut Vec<SockFilter>) {
     insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_ENOSYS));
 }
 
+/// Emit a self-contained BPF sub-block for `NetworkClient` that allows `socket(domain, type, proto)`
+/// ONLY for `AF_INET` (2) / `AF_INET6` (10) and `SOCK_STREAM` (1) / `SOCK_DGRAM` (2)
+/// (with optional `SOCK_NONBLOCK` 0x800 and `SOCK_CLOEXEC` 0x80000), blocking `AF_UNIX`,
+/// `AF_NETLINK`, `AF_PACKET`, and `SOCK_RAW` with `EPERM`.
+fn emit_network_socket_guard(insns: &mut Vec<SockFilter>) {
+    const ALLOWED_TYPES: [u32; 8] = [
+        1,
+        2,
+        1 | 0x80000,
+        2 | 0x80000,
+        1 | 0x800,
+        2 | 0x800,
+        1 | 0x80800,
+        2 | 0x80800,
+    ];
+    let k = ALLOWED_TYPES.len();
+    // Sub-block after initial JEQ: 3 (domain check) + 1 (LD arg1) + k (type checks) + 2 (DENY, ALLOW) = k + 6 = 14.
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, (k + 6) as u8, SYS_SOCKET));
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG0_LO_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 1, 0, 2)); // AF_INET -> jump to LD arg1
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, (k + 1) as u8, 10)); // !AF_INET6 -> DENY
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG1_LO_OFF));
+    for (i, &ty) in ALLOWED_TYPES.iter().enumerate() {
+        let jump_to_allow = (k - i) as u8;
+        insns.push(SockFilter::new(BPF_JMP_JEQ_K, jump_to_allow, 0, ty));
+    }
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW));
+}
+
 /// Generate a classic Linux x86_64 Seccomp-BPF filter program as `Vec<SockFilter>`.
 pub fn build_seccomp_instructions(profile: SandboxProfile) -> Vec<SockFilter> {
     let allow = allowed_syscalls(profile);
@@ -512,7 +569,7 @@ pub fn build_seccomp_instructions(profile: SandboxProfile) -> Vec<SockFilter> {
     insns.push(SockFilter::new(BPF_JMP_JGE_K, 0, 1, X32_SYSCALL_BIT));
     insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
 
-    // 3. Enforce request-level ioctl allowlist on read-only & terminal profiles (N77).
+    // 3. Enforce request-level ioctl allowlist on read-only, terminal, and network-client profiles (N77).
     if let Some(reqs) = ioctl_allowlist_for(profile) {
         emit_ioctl_allowlist_guard(&mut insns, reqs);
     }
@@ -520,6 +577,11 @@ pub fn build_seccomp_instructions(profile: SandboxProfile) -> Vec<SockFilter> {
     // 4. Enforce read-only openat flags & openat2->ENOSYS on read-only profiles (N77).
     if enforces_readonly_openat(profile) {
         emit_readonly_open_guards(&mut insns);
+    }
+
+    // 4b. Enforce AF_INET/AF_INET6 + SOCK_STREAM/SOCK_DGRAM socket guard on NetworkClient.
+    if profile == SandboxProfile::NetworkClient {
+        emit_network_socket_guard(&mut insns);
     }
 
     // 5. Chunked allowlist jumps (max 200 per chunk so `jt: u8` never overflows).
@@ -606,8 +668,9 @@ mod tests {
 
     const SYS_READ: u32 = 0;
     const SYS_WRITE: u32 = 1;
-    const SYS_SOCKET: u32 = 41;
     const SYS_CONNECT: u32 = 42;
+    const SYS_ACCEPT: u32 = 43;
+    const SYS_LISTEN: u32 = 50;
     const SYS_FORK: u32 = 57;
     const SYS_EXECVE: u32 = 59;
     const SYS_PTRACE: u32 = 101;
@@ -619,6 +682,7 @@ mod tests {
     const SYS_EXIT_GROUP: u32 = 231;
     const SYS_UNLINKAT: u32 = 263;
     const SYS_UNSHARE: u32 = 272;
+    const SYS_ACCEPT4: u32 = 288;
     const SYS_BPF: u32 = 321;
 
     const O_RDONLY: u64 = 0;
@@ -648,6 +712,7 @@ mod tests {
             SandboxProfile::FilesystemReader,
             SandboxProfile::TerminalReader,
             SandboxProfile::FilesystemWriter,
+            SandboxProfile::NetworkClient,
             SandboxProfile::BuildTool,
             SandboxProfile::ArchiveToolNoChild,
             SandboxProfile::ArchiveToolWithChild,
@@ -781,6 +846,21 @@ mod tests {
         assert_eq!(eval_seccomp_bpf(&ma, AUDIT_ARCH_X86_64, SYS_UNSHARE, [0; 6]), SECCOMP_RET_ALLOW);
         for denied in [SYS_SOCKET, SYS_CONNECT, SYS_PTRACE, SYS_INIT_MODULE, SYS_BPF] {
             assert_eq!(eval_seccomp_bpf(&ma, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
+        }
+
+        // NetworkClient (curl/wget): allows AF_INET/AF_INET6 STREAM/DGRAM + connect/sendto/recvfrom,
+        // blocks AF_UNIX/AF_NETLINK/AF_PACKET/SOCK_RAW, listen/accept/accept4, execve/fork, mount, TIOCSTI!
+        let nc = build_seccomp_instructions(SandboxProfile::NetworkClient);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 1 | 0x80000, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [10, 2 | 0x80000, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_CONNECT, [0; 6]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [1 /* AF_UNIX */, 1, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [16 /* AF_NETLINK */, 2, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [17 /* AF_PACKET */, 3, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2 /* AF_INET */, 3 /* SOCK_RAW */, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, TIOCSTI, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        for denied in [SYS_LISTEN, SYS_ACCEPT, SYS_ACCEPT4, SYS_FORK, SYS_EXECVE, SYS_MOUNT, SYS_UMOUNT2, SYS_UNSHARE, SYS_PTRACE, SYS_BPF] {
+            assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
         }
     }
 }

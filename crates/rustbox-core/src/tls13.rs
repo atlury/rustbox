@@ -4094,7 +4094,7 @@ mod tests {
         }
 
         let mock = MockTlsServerIo {
-            cert_der,
+            cert_der: cert_der.clone(),
             from_client: Vec::new(),
             to_client: Vec::new(),
             to_client_pos: 0,
@@ -4130,6 +4130,164 @@ mod tests {
         let n = stream.read(&mut out).unwrap();
         assert_eq!(&out[..n], b"PING TLS13");
         assert_eq!(stream.read(&mut out).unwrap(), 0);
+
+        // End-to-end HTTP/1.1 over TLS 1.3 (verified X.509 SAN + chunked framing + unauthenticated EOF rejection)
+        struct TlsHttpTestAdapter<I: TlsIo>(Tls13ClientStream<I>);
+        impl<I: TlsIo> crate::http_client::HttpTransport for TlsHttpTestAdapter<I> {
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, crate::http_client::HttpError> {
+                self.0.read(buf).map_err(crate::http_client::HttpError::Tls)
+            }
+            fn write_all(&mut self, data: &[u8]) -> Result<(), crate::http_client::HttpError> {
+                self.0.write_all(data).map_err(crate::http_client::HttpError::Tls)
+            }
+        }
+
+        // Reuse MockTlsServerIo with a fixed HTTP response + optional close_notify!
+        struct MockHttpsServerIo {
+            inner: MockTlsServerIo,
+            http_resp: Vec<u8>,
+            send_close_notify: bool,
+        }
+        impl TlsIo for MockHttpsServerIo {
+            fn write_all(&mut self, buf: &[u8]) -> Result<(), i32> {
+                self.inner.write_all(buf)
+            }
+            fn read(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
+                if self.inner.stage == 1
+                    && self.inner.to_client_pos >= self.inner.to_client.len()
+                    && !self.inner.from_client.is_empty()
+                {
+                    let mut pos = 0usize;
+                    let mut hdr = [0u8; 5];
+                    hdr.copy_from_slice(&self.inner.from_client[pos..pos + 5]);
+                    let rlen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                    let payload = &self.inner.from_client[pos + 5..pos + 5 + rlen];
+                    let (ityp, _cf) = decrypt_inner_record(
+                        self.inner.suite,
+                        self.inner.c_hs_keys.as_mut().unwrap(),
+                        &hdr,
+                        payload,
+                    )
+                    .unwrap();
+                    assert_eq!(ityp, 0x16);
+                    pos += 5 + rlen;
+                    while pos < self.inner.from_client.len() {
+                        hdr.copy_from_slice(&self.inner.from_client[pos..pos + 5]);
+                        let alen = u16::from_be_bytes([hdr[3], hdr[4]]) as usize;
+                        let apay = &self.inner.from_client[pos + 5..pos + 5 + alen];
+                        pos += 5 + alen;
+                        let (atyp, _req) = decrypt_inner_record(
+                            self.inner.suite,
+                            self.inner.c_app_keys.as_mut().unwrap(),
+                            &hdr,
+                            apay,
+                        )
+                        .unwrap();
+                        if atyp == 0x17 {
+                            let mut resp = self.http_resp.clone();
+                            resp.push(0x17);
+                            let olen = resp.len() + 16;
+                            let rhdr = [0x17, 0x03, 0x03, (olen >> 8) as u8, olen as u8];
+                            let rct = self
+                                .inner
+                                .suite
+                                .seal(self.inner.s_app_keys.as_mut().unwrap(), &rhdr, &resp)
+                                .unwrap();
+                            self.inner.to_client.extend_from_slice(&rhdr);
+                            self.inner.to_client.extend_from_slice(&rct);
+                            if self.send_close_notify {
+                                let close_inner = vec![1u8, 0, 0x15];
+                                let clen = close_inner.len() + 16;
+                                let chdr = [0x17, 0x03, 0x03, (clen >> 8) as u8, clen as u8];
+                                let cct = self
+                                    .inner
+                                    .suite
+                                    .seal(self.inner.s_app_keys.as_mut().unwrap(), &chdr, &close_inner)
+                                    .unwrap();
+                                self.inner.to_client.extend_from_slice(&chdr);
+                                self.inner.to_client.extend_from_slice(&cct);
+                            }
+                        }
+                    }
+                    self.inner.from_client.clear();
+                }
+                self.inner.read(buf)
+            }
+        }
+
+        // 1) Verified HTTPS chunked response succeeds
+        let https_ok = MockHttpsServerIo {
+            inner: MockTlsServerIo {
+                cert_der: cert_der.clone(),
+                from_client: Vec::new(),
+                to_client: Vec::new(),
+                to_client_pos: 0,
+                stage: 0,
+                suite: CipherSuite::ChaCha20Poly1305Sha256,
+                c_hs_keys: None,
+                s_hs_keys: None,
+                c_app_keys: None,
+                s_app_keys: None,
+                c_hs_secret: Vec::new(),
+                transcript: Vec::new(),
+            },
+            http_resp: b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n6\r\nLINUX_\r\n4\r\n6.12\r\n0\r\n\r\n".to_vec(),
+            send_close_notify: true,
+        };
+        let mut h_stream = TlsHttpTestAdapter(Tls13ClientStream::connect(https_ok, &cfg, &rand).unwrap());
+        let mut body = Vec::new();
+        let mut budget = crate::limits::ResourceBudget::archive_default();
+        let (head, _) = crate::http_client::execute_http11_exchange(
+            &mut h_stream,
+            b"GET /linux.tar.xz HTTP/1.1\r\nHost: test.local\r\nConnection: close\r\n\r\n",
+            false,
+            &mut budget,
+            |_| Ok(crate::http_client::BodyDisposition::Deliver),
+            |c| {
+                body.extend_from_slice(c);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(head.status, 200);
+        assert_eq!(body, b"LINUX_6.12");
+
+        // 2) Unframed UntilEof HTTPS response WITHOUT close_notify MUST fail closed against truncation!
+        let https_trunc = MockHttpsServerIo {
+            inner: MockTlsServerIo {
+                cert_der,
+                from_client: Vec::new(),
+                to_client: Vec::new(),
+                to_client_pos: 0,
+                stage: 0,
+                suite: CipherSuite::ChaCha20Poly1305Sha256,
+                c_hs_keys: None,
+                s_hs_keys: None,
+                c_app_keys: None,
+                s_app_keys: None,
+                c_hs_secret: Vec::new(),
+                transcript: Vec::new(),
+            },
+            http_resp: b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nPARTIAL_UNAUTHENTICATED_EOF".to_vec(),
+            send_close_notify: false,
+        };
+        let mut t_stream = TlsHttpTestAdapter(Tls13ClientStream::connect(https_trunc, &cfg, &rand).unwrap());
+        let mut t_body = Vec::new();
+        let res_trunc = crate::http_client::execute_http11_exchange(
+            &mut t_stream,
+            b"GET /eof HTTP/1.1\r\nHost: test.local\r\nConnection: close\r\n\r\n",
+            false,
+            &mut budget,
+            |_| Ok(crate::http_client::BodyDisposition::Deliver),
+            |c| {
+                t_body.extend_from_slice(c);
+                Ok(())
+            },
+        );
+        assert!(matches!(
+            res_trunc,
+            Err(crate::http_client::HttpError::Tls(TlsError::UnexpectedEof))
+        ));
     }
 
     fn build_signed_cert(

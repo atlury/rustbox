@@ -325,9 +325,9 @@ mod tests {
         }
         assert_eq!(APPLETS.len(), rustbox_applets::NATIVE_APPLETS.len());
         #[cfg(feature = "profile-rustbox-target")]
-        assert_eq!(APPLETS.len(), 188);
+        assert_eq!(APPLETS.len(), 190);
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
-        assert_eq!(APPLETS.len(), 150);
+        assert_eq!(APPLETS.len(), 152);
         #[cfg(all(feature = "profile-modern-storage", not(feature = "fam-kernel-build")))]
         assert_eq!(APPLETS.len(), 142);
         for name in [

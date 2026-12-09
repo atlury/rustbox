@@ -771,6 +771,31 @@ fn fuzz_mountinfo_fstab_passwd_getopt_and_dns_network_parsers() {
         let _ = rustbox_core::dns::lookup_etc_hosts(&host_in, b"localhost");
         let _ = rustbox_core::dns::parse_resolv_conf(&host_in);
     }
+
+    // 5. HTTP/1.1 URL, redirect, header, chunked framing, and curl/wget response parsers
+    let seed_http = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+    let base_url = rustbox_core::http_client::ParsedUrl::parse(b"https://cdn.kernel.org/pub/linux/").unwrap();
+    for step in 0..160 {
+        let u_in = rng.fill_rand_bytes(0, 96);
+        let _ = rustbox_core::http_client::ParsedUrl::parse(&u_in);
+        let _ = rustbox_core::http_client::resolve_redirect_url(&base_url, &u_in);
+        let _ = rustbox_core::http_client::parse_and_validate_user_header(&u_in);
+        let _ = rustbox_core::http_client::sanitize_remote_filename(&u_in, Some(b"index.html"));
+
+        let wire = if step % 2 == 0 {
+            rng.mutate(seed_http, 8)
+        } else {
+            rng.fill_rand_bytes(0, 192)
+        };
+        let mut sys = MockSys::default();
+        sys.tcp_handler = Some(Box::new(move |_ip, _port, tx, rx| {
+            if !tx.is_empty() {
+                tx.clear();
+                rx.extend_from_slice(&wire);
+            }
+        }));
+        let _ = dispatch(b"curl", b"curl", &[b"-s", b"http://127.0.0.1:8080/test.bin"], &mut sys);
+    }
 }
 
 #[test]
@@ -993,5 +1018,48 @@ fn resource_budget_over_limit_enforcement_n78() {
         let mut budget = ResourceBudget::new(4096, 8, 3, 0);
         let err = safe_dir_walk_with_budget(&mut sys, b"/walkroot", &mut budget, true, &mut |_, _, _, _| Ok(()));
         assert_eq!(err, Err(13));
+    }
+
+    // 7. `curl` and `wget` enforce ResourceBudget max_item_bytes before committing output
+    {
+        let mut s_curl = MockSys::default();
+        s_curl.env.push((b"RUSTBOX_MAX_ITEM_BYTES".to_vec(), b"12".to_vec()));
+        s_curl.tcp_handler = Some(Box::new(|_ip, _port, tx, rx| {
+            if tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                tx.clear();
+                rx.extend_from_slice(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 32\r\n\r\n0123456789abcdef0123456789abcdef",
+                );
+            }
+        }));
+        let rc_c = dispatch(
+            b"curl",
+            b"curl",
+            &[b"-s", b"-o", b"over.bin", b"http://127.0.0.1:8080/over.bin"],
+            &mut s_curl,
+        )
+        .unwrap();
+        assert_ne!(rc_c, 0);
+        assert!(!s_curl.files.contains_key(b"over.bin".as_slice()));
+
+        let mut s_wget = MockSys::default();
+        s_wget.env.push((b"RUSTBOX_MAX_ITEM_BYTES".to_vec(), b"12".to_vec()));
+        s_wget.tcp_handler = Some(Box::new(|_ip, _port, tx, rx| {
+            if tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                tx.clear();
+                rx.extend_from_slice(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10\r\n0123456789abcdef\r\n0\r\n\r\n",
+                );
+            }
+        }));
+        let rc_w = dispatch(
+            b"wget",
+            b"wget",
+            &[b"-q", b"-O", b"over_w.bin", b"http://127.0.0.1:8080/over_w.bin"],
+            &mut s_wget,
+        )
+        .unwrap();
+        assert_ne!(rc_w, 0);
+        assert!(!s_wget.files.contains_key(b"over_w.bin".as_slice()));
     }
 }

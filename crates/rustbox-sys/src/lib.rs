@@ -129,6 +129,11 @@ pub struct SockAddrIn6 {
     pub scope_id: u32,
 }
 
+pub const NET_AF_INET: i32 = 2;
+pub const NET_AF_INET6: i32 = 10;
+pub const NET_SOCK_STREAM: i32 = 1;
+pub const NET_SOCK_DGRAM: i32 = 2;
+
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
 pub trait Sys {
     fn openat_flags(
@@ -1196,6 +1201,22 @@ impl<T: SysOverride> Sys for T {
     fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().flock_exclusive(fd) }
     fn flock_exclusive_nb(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().flock_exclusive_nb(fd) }
     fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { SysOverride::fork_exec_stdio(self, file, argv, env_exact, stdin_data, capture_stdout, capture_stderr, cwd) }
+    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> { self.inner_sys().get_random_bytes(buf) }
+    fn net_socket(&mut self, domain: i32, sock_type: i32, protocol: i32) -> Result<i32, i32> { self.inner_sys_mut().net_socket(domain, sock_type, protocol) }
+    fn net_set_reuseaddr(&mut self, fd: i32, enable: bool) -> Result<(), i32> { self.inner_sys_mut().net_set_reuseaddr(fd, enable) }
+    fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_set_timeout_ms(fd, recv_ms, send_ms) }
+    fn net_set_ttl_hops(&mut self, fd: i32, is_v6: bool, ttl: i32) -> Result<(), i32> { self.inner_sys_mut().net_set_ttl_hops(fd, is_v6, ttl) }
+    fn net_bind_v4(&mut self, fd: i32, addr: SockAddrIn4) -> Result<u16, i32> { self.inner_sys_mut().net_bind_v4(fd, addr) }
+    fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> { self.inner_sys_mut().net_bind_v6(fd, addr) }
+    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_connect_v4(fd, addr, timeout_ms) }
+    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_connect_v6(fd, addr, timeout_ms) }
+    fn net_listen(&mut self, fd: i32, backlog: i32) -> Result<(), i32> { self.inner_sys_mut().net_listen(fd, backlog) }
+    fn net_accept(&mut self, fd: i32, timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> { self.inner_sys_mut().net_accept(fd, timeout_ms) }
+    fn net_sendto_v4(&mut self, fd: i32, buf: &[u8], flags: i32, addr: SockAddrIn4) -> Result<usize, i32> { self.inner_sys_mut().net_sendto_v4(fd, buf, flags, addr) }
+    fn net_sendto_v6(&mut self, fd: i32, buf: &[u8], flags: i32, addr: SockAddrIn6) -> Result<usize, i32> { self.inner_sys_mut().net_sendto_v6(fd, buf, flags, addr) }
+    fn net_recvfrom(&mut self, fd: i32, buf: &mut [u8], flags: i32, timeout_ms: u32) -> Result<(usize, Vec<u8>, u16), i32> { self.inner_sys_mut().net_recvfrom(fd, buf, flags, timeout_ms) }
+    fn net_poll_fds(&mut self, fds: &mut [(i32, i16, i16)], timeout_ms: i32) -> Result<usize, i32> { self.inner_sys_mut().net_poll_fds(fds, timeout_ms) }
+    fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> { self.inner_sys_mut().net_shutdown(fd, how) }
 }
 
 pub const AT_FDCWD: i32 = -100;

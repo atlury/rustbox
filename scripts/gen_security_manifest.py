@@ -35,6 +35,7 @@ VALID_EFFECTS = {
     "none",
     "filesystem-read",
     "filesystem-write",
+    "network-client",
     "raw-block",
     "mount",
     "process-control",
@@ -54,6 +55,7 @@ VALID_SYSCALL_PROFILES = (
     "block-inspector",
     "block-mutator",
     "mount-admin",
+    "network-client",
 )
 VALID_CHILD_POLICIES = ("no-child", "fixed-child-list", "unrestricted-reviewed")
 VALID_ENV_POLICIES = ("inherit", "sanitized", "exact-allowlist", "empty")
@@ -92,7 +94,7 @@ FAMILIES: dict[str, dict[str, Any]] = {
         "depends_on": ["fam-coreutils", "fam-pagers"],
     },
     "fam-kernel-build": {
-        "description": "Linux kernel build toolchain (make, gawk, bc, m4, flex, bison, findutils, patch, bintools, readelf, pkgconf)",
+        "description": "Linux kernel build toolchain (gawk, bc, m4, flex, bison, findutils, patch, bintools, readelf, pkgconf, curl, wget)",
         "profiles": ["kernel-builder", "rustbox-target", "audit-all"],
         "depends_on": ["fam-coreutils"],
     },
@@ -148,6 +150,7 @@ MODULE_TO_FAMILY: dict[str, str] = {
     "posix_bintools": "fam-kernel-build",
     "readelf": "fam-kernel-build",
     "pkgconf": "fam-kernel-build",
+    "net_fetch": "fam-kernel-build",
     # fam-file-magic
     "file_cmd": "fam-file-magic",
     # fam-storage
@@ -318,6 +321,11 @@ MOUNT_ADMIN_APPLETS = {
     "switch_root", "umount", "unshare",
 }
 
+# Miniature HTTPS/HTTP network fetch clients
+NETWORK_CLIENT_APPLETS = {
+    "curl", "wget",
+}
+
 # Applets with privileged operations (root-required or root-optional)
 PRIVILEGE_MAP: dict[str, Any] = {
     # Root-required system/kernel operations
@@ -439,6 +447,8 @@ def resolve_oracle(name: str, mod: str, releases: dict[str, dict[str, Any]]) -> 
         return rel("xz")
     if mod == "zstd_cmd":
         return rel("zstd")
+    if mod == "net_fetch":
+        return {"package": "rfc9110-tls13", "version": "RFC-9110-8446", "utility": name}
     if mod in {"posix_bintools", "readelf"}:
         return {"package": "posix-2024", "version": "IEEE-1003.1-2024", "utility": name}
     if mod in {
@@ -599,6 +609,16 @@ def build_applet_record(
         close_extra = True
         limits = {"max_item_bytes": 256 * 1024 * 1024, "max_nesting": 256, "max_entries": 1_000_000, "max_expansion_ratio": 1}
         tests = ["cfindings:regressions", "audit:security-regressions", "cargo:rustbox-applets"]
+    elif name in NETWORK_CLIENT_APPLETS:
+        syscall_profile = "network-client"
+        effects = ["filesystem-read", "filesystem-write", "network-client"]
+        landlock_profile = "write-targets"
+        landlock_rationale = "Controlled HTTP/HTTPS download materialization via safe_fs O_NOFOLLOW; seccomp network-client restricts sockets to AF_INET/AF_INET6 STREAM/DGRAM and blocks exec/listen/accept/mount"
+        child_policy = "no-child"
+        env_policy = "sanitized"
+        close_extra = True
+        limits = {"max_item_bytes": 256 * 1024 * 1024, "max_nesting": 64, "max_entries": 65536, "max_expansion_ratio": 1}
+        tests = ["cargo:net_fetch", "cargo:http_client", "cargo:tls13"]
     elif name == "date":
         syscall_profile = "filesystem-writer"
         effects = ["filesystem-read", "process-control"]
@@ -995,6 +1015,7 @@ def _rust_syscall(sc: str) -> str:
         "block-inspector": "SyscallClass::BlockInspector",
         "block-mutator": "SyscallClass::BlockMutator",
         "mount-admin": "SyscallClass::MountAdmin",
+        "network-client": "SyscallClass::NetworkClient",
     }[sc]
 
 
@@ -1088,6 +1109,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
         "    BlockInspector,",
         "    BlockMutator,",
         "    MountAdmin,",
+        "    NetworkClient,",
         "}",
         "",
         "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",

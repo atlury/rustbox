@@ -76,19 +76,23 @@ mod tests {
         }
         #[cfg(feature = "profile-rustbox-target")]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 188);
+            assert_eq!(NATIVE_APPLETS.len(), 190);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
+            assert!(find(b"curl").is_some());
+            assert!(find(b"wget").is_some());
         }
 
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 150);
+            assert_eq!(NATIVE_APPLETS.len(), 152);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
             assert!(find(b"bison").is_some());
             assert!(find(b"file").is_some());
             assert!(find(b"tar").is_some());
+            assert!(find(b"curl").is_some());
+            assert!(find(b"wget").is_some());
             assert!(find(b"mount").is_none());
             assert!(find(b"fdisk").is_none());
             assert!(find(b"sfdisk").is_none());
@@ -111,6 +115,8 @@ mod tests {
             assert!(find(b"file").is_none());
             assert!(find(b"tar").is_none());
             assert!(find(b"gawk").is_none());
+            assert!(find(b"curl").is_none());
+            assert!(find(b"wget").is_none());
         }
     }
 

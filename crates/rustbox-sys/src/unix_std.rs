@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FileKind, FileStat, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName,
+    FileKind, FileStat, NET_AF_INET, NET_AF_INET6, NET_SOCK_DGRAM, NET_SOCK_STREAM, SockAddrIn4,
+    SockAddrIn6, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName,
 };
 
 fn meta_to_filestat(meta: &std::fs::Metadata) -> FileStat {
@@ -44,6 +45,10 @@ pub struct UnixStdSys {
     stderr_error: bool,
     sanitized_env: Option<Vec<(Vec<u8>, Vec<u8>)>>,
     files: Mutex<BTreeMap<i32, std::fs::File>>,
+    tcp_pending: Mutex<BTreeMap<i32, (i32, Option<(u32, u32)>)>>,
+    tcp_streams: Mutex<BTreeMap<i32, std::net::TcpStream>>,
+    udp_socks: Mutex<BTreeMap<i32, std::net::UdpSocket>>,
+    next_net_fd: std::sync::atomic::AtomicI32,
 }
 
 impl UnixStdSys {
@@ -53,6 +58,10 @@ impl UnixStdSys {
             stderr_error: false,
             sanitized_env: None,
             files: Mutex::new(BTreeMap::new()),
+            tcp_pending: Mutex::new(BTreeMap::new()),
+            tcp_streams: Mutex::new(BTreeMap::new()),
+            udp_socks: Mutex::new(BTreeMap::new()),
+            next_net_fd: std::sync::atomic::AtomicI32::new(10_000),
         }
     }
 
@@ -136,19 +145,34 @@ impl Sys for UnixStdSys {
         Ok(fd)
     }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
+        if self.tcp_streams.lock().unwrap().remove(&fd).is_some()
+            || self.tcp_pending.lock().unwrap().remove(&fd).is_some()
+            || self.udp_socks.lock().unwrap().remove(&fd).is_some()
+        {
+            return Ok(());
+        }
         self.files.lock().unwrap().remove(&fd).map(|_| ()).ok_or(9)
     }
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
+            return s.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
         let mut map = self.files.lock().unwrap();
         let f = map.get_mut(&fd).ok_or(9)?;
         f.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
+        if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
+            return s.write(data).map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
         let mut map = self.files.lock().unwrap();
         let f = map.get_mut(&fd).ok_or(9)?;
         f.write(data).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
+            return s.write_all(data).map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
         let mut map = self.files.lock().unwrap();
         let f = map.get_mut(&fd).ok_or(9)?;
         f.write_all(data).map_err(|e| e.raw_os_error().unwrap_or(5))
@@ -782,6 +806,128 @@ impl Sys for UnixStdSys {
             let st = child.wait().map_err(|e| e.raw_os_error().unwrap_or(10))?;
             Ok(Some(st.into_raw()))
         }
+    }
+    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> {
+        let mut f = std::fs::File::open("/dev/urandom").map_err(|e| e.raw_os_error().unwrap_or(5))?;
+        f.read_exact(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn net_socket(&mut self, domain: i32, sock_type: i32, _protocol: i32) -> Result<i32, i32> {
+        use std::sync::atomic::Ordering;
+        if domain != NET_AF_INET && domain != NET_AF_INET6 {
+            return Err(97);
+        }
+        let fd = self.next_net_fd.fetch_add(1, Ordering::Relaxed);
+        let base_type = sock_type & 0xf;
+        if base_type == NET_SOCK_STREAM {
+            self.tcp_pending.lock().unwrap().insert(fd, (domain, None));
+            Ok(fd)
+        } else if base_type == NET_SOCK_DGRAM {
+            let bind_addr = if domain == NET_AF_INET6 { "[::]:0" } else { "0.0.0.0:0" };
+            let sock = std::net::UdpSocket::bind(bind_addr).map_err(|e| e.raw_os_error().unwrap_or(5))?;
+            self.udp_socks.lock().unwrap().insert(fd, sock);
+            Ok(fd)
+        } else {
+            Err(94)
+        }
+    }
+    fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> {
+        let rdur = (recv_ms > 0).then(|| Duration::from_millis(u64::from(recv_ms)));
+        let sdur = (send_ms > 0).then(|| Duration::from_millis(u64::from(send_ms)));
+        if let Some(entry) = self.tcp_pending.lock().unwrap().get_mut(&fd) {
+            entry.1 = Some((recv_ms, send_ms));
+            return Ok(());
+        }
+        if let Some(s) = self.tcp_streams.lock().unwrap().get(&fd) {
+            s.set_read_timeout(rdur).map_err(|e| e.raw_os_error().unwrap_or(22))?;
+            s.set_write_timeout(sdur).map_err(|e| e.raw_os_error().unwrap_or(22))?;
+            return Ok(());
+        }
+        if let Some(u) = self.udp_socks.lock().unwrap().get(&fd) {
+            u.set_read_timeout(rdur).map_err(|e| e.raw_os_error().unwrap_or(22))?;
+            u.set_write_timeout(sdur).map_err(|e| e.raw_os_error().unwrap_or(22))?;
+            return Ok(());
+        }
+        Err(9)
+    }
+    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> {
+        let pending = self.tcp_pending.lock().unwrap().remove(&fd).ok_or(9)?;
+        let sa = std::net::SocketAddr::V4(std::net::SocketAddrV4::new(
+            std::net::Ipv4Addr::from(addr.ip),
+            addr.port,
+        ));
+        let stream = if timeout_ms > 0 {
+            std::net::TcpStream::connect_timeout(&sa, Duration::from_millis(u64::from(timeout_ms)))
+        } else {
+            std::net::TcpStream::connect(sa)
+        }
+        .map_err(|e| e.raw_os_error().unwrap_or(111))?;
+        if let Some((rm, sm)) = pending.1 {
+            let _ = stream.set_read_timeout((rm > 0).then(|| Duration::from_millis(u64::from(rm))));
+            let _ = stream.set_write_timeout((sm > 0).then(|| Duration::from_millis(u64::from(sm))));
+        }
+        self.tcp_streams.lock().unwrap().insert(fd, stream);
+        Ok(())
+    }
+    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> {
+        let pending = self.tcp_pending.lock().unwrap().remove(&fd).ok_or(9)?;
+        let sa = std::net::SocketAddr::V6(std::net::SocketAddrV6::new(
+            std::net::Ipv6Addr::from(addr.ip),
+            addr.port,
+            addr.flowinfo,
+            addr.scope_id,
+        ));
+        let stream = if timeout_ms > 0 {
+            std::net::TcpStream::connect_timeout(&sa, Duration::from_millis(u64::from(timeout_ms)))
+        } else {
+            std::net::TcpStream::connect(sa)
+        }
+        .map_err(|e| e.raw_os_error().unwrap_or(111))?;
+        if let Some((rm, sm)) = pending.1 {
+            let _ = stream.set_read_timeout((rm > 0).then(|| Duration::from_millis(u64::from(rm))));
+            let _ = stream.set_write_timeout((sm > 0).then(|| Duration::from_millis(u64::from(sm))));
+        }
+        self.tcp_streams.lock().unwrap().insert(fd, stream);
+        Ok(())
+    }
+    fn net_sendto_v4(&mut self, fd: i32, buf: &[u8], _flags: i32, addr: SockAddrIn4) -> Result<usize, i32> {
+        let map = self.udp_socks.lock().unwrap();
+        let u = map.get(&fd).ok_or(9)?;
+        let sa = std::net::SocketAddrV4::new(std::net::Ipv4Addr::from(addr.ip), addr.port);
+        u.send_to(buf, sa).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn net_sendto_v6(&mut self, fd: i32, buf: &[u8], _flags: i32, addr: SockAddrIn6) -> Result<usize, i32> {
+        let map = self.udp_socks.lock().unwrap();
+        let u = map.get(&fd).ok_or(9)?;
+        let sa = std::net::SocketAddrV6::new(
+            std::net::Ipv6Addr::from(addr.ip),
+            addr.port,
+            addr.flowinfo,
+            addr.scope_id,
+        );
+        u.send_to(buf, sa).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+    fn net_recvfrom(&mut self, fd: i32, buf: &mut [u8], _flags: i32, timeout_ms: u32) -> Result<(usize, Vec<u8>, u16), i32> {
+        let map = self.udp_socks.lock().unwrap();
+        let u = map.get(&fd).ok_or(9)?;
+        if timeout_ms > 0 {
+            let _ = u.set_read_timeout(Some(Duration::from_millis(u64::from(timeout_ms))));
+        }
+        let (n, peer) = u.recv_from(buf).map_err(|e| e.raw_os_error().unwrap_or(11))?;
+        let (ip_vec, port) = match peer {
+            std::net::SocketAddr::V4(v4) => (v4.ip().octets().to_vec(), v4.port()),
+            std::net::SocketAddr::V6(v6) => (v6.ip().octets().to_vec(), v6.port()),
+        };
+        Ok((n, ip_vec, port))
+    }
+    fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> {
+        let map = self.tcp_streams.lock().unwrap();
+        let s = map.get(&fd).ok_or(9)?;
+        let mode = match how {
+            0 => std::net::Shutdown::Read,
+            1 => std::net::Shutdown::Write,
+            _ => std::net::Shutdown::Both,
+        };
+        s.shutdown(mode).map_err(|e| e.raw_os_error().unwrap_or(22))
     }
 }
 

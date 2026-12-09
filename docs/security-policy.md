@@ -6,17 +6,17 @@
 ## Summary
 
 - **Policy version:** `phase-7-releasable`
-- **Total registered applets:** `188`
+- **Total registered applets:** `190`
 - **Dispatch aliases:** `1`
 
 ## Build Profiles
 
 | Profile | Release? | Families | Applet Count |
 | --- | --- | --- | ---: |
-| `kernel-builder` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic` | 150 |
+| `kernel-builder` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic` | 152 |
 | `modern-storage` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 142 |
-| `rustbox-target` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 188 |
-| `audit-all` | no (CI-only) | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 188 |
+| `rustbox-target` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 190 |
+| `audit-all` | no (CI-only) | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 190 |
 
 ## Syscall Effect Classes
 
@@ -31,6 +31,7 @@
 | `block-inspector` | 4 |
 | `block-mutator` | 11 |
 | `mount-admin` | 9 |
+| `network-client` | 2 |
 
 ## Privileged Applets (`root-required` / `root-optional`)
 
@@ -104,6 +105,7 @@
 | `comm` | `comm` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `cp` | `cp` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `cpio` | `cpio` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `cpio pinned` |
+| `curl` | `curl` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `network-client` | `write-targets` | `no-child` | `sanitized` | `rfc9110-tls13 RFC-9110-8446` |
 | `cut` | `cut` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `date` | `date` | `fam-coreutils` | `releasable` | `root-optional` | `exec-self` | `filesystem-writer` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `dd` | `dd` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
@@ -251,6 +253,7 @@
 | `uuidgen` | `uuidgen` | `fam-sys-util` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `uuidparse` | `uuidparse` | `fam-sys-util` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `wc` | `wc` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `wget` | `wget` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `network-client` | `write-targets` | `no-child` | `sanitized` | `rfc9110-tls13 RFC-9110-8446` |
 | `whoami` | `whoami` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `wipefs` | `wipefs` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `xargs` | `xargs` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `findutils 4.10.0` |

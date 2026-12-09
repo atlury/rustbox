@@ -61,6 +61,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("cp"),
     #[cfg(feature = "fam-archives")]
     native_applet!("cpio"),
+    #[cfg(feature = "fam-kernel-build")]
+    native_applet!("curl"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("cut"),
     #[cfg(feature = "fam-coreutils")]
@@ -355,6 +357,8 @@ pub static APPLETS: &[Applet] = &[
     native_applet!("uuidparse"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("wc"),
+    #[cfg(feature = "fam-kernel-build")]
+    native_applet!("wget"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("whoami"),
     #[cfg(feature = "fam-storage")]
