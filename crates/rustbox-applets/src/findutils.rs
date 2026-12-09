@@ -20,9 +20,8 @@ use crate::common::{
     current_locale, emit_stderr, finish_stdout, is_posixly_correct, read_all_stdin,
     write_stdout_checked,
 };
-use crate::wave27_catalog::{
-    FIND_HELP, FIND_VERSION, XARGS_HELP, XARGS_VERSION,
-};
+use crate::wave27_catalog::{FIND_VERSION, XARGS_HELP, XARGS_VERSION};
+use crate::wave32_data::FIND_HELP;
 
 const DAY_SECS: i64 = 86_400;
 const NSEC_PER_SEC: i64 = 1_000_000_000;
@@ -2431,7 +2430,7 @@ pub fn run_find(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 break;
             }
             b"--help" => {
-                if let Err(c) = write_stdout_checked(sys, prog, FIND_HELP, 1) {
+                if let Err(c) = FIND_HELP.write_help(sys, prog, None) {
                     return c;
                 }
                 return finish_stdout(sys, prog, 0, 1);

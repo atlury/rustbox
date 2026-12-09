@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Each generator template uses an independent bzip2 stream with 100 kB blocks.
+// Each embedded text uses an independent bzip2 stream with 100 kB blocks.
 
 use alloc::vec::Vec;
+use crate::common::{emit_stderr, write_stdout_checked};
+use rustbox_core::diag::format_error;
+use rustbox_sys::Sys;
 use rustbox_core::{bzip2::bzip2_decompress_to_limit, limits::ResourceBudget};
 
 #[derive(Debug)]
@@ -20,6 +23,20 @@ impl Template {
         }
         Ok(bytes)
     }
+
+    /// Writes a help page, replacing its initial usage label for applets that print argv[0].
+    pub fn write_help(&self, sys: &mut dyn Sys, prog: &[u8], usage_prefix: Option<&[u8]>) -> Result<(), i32> {
+        let text = self.read().map_err(|errno| {
+            emit_stderr(sys, &format_error(prog, Some(errno), b"cannot read help text"));
+            1
+        })?;
+        if let Some(body) = usage_prefix.and_then(|prefix| text.strip_prefix(prefix)) {
+            let rendered = [b"Usage: ", prog, body].concat();
+            write_stdout_checked(sys, prog, &rendered, 1)
+        } else {
+            write_stdout_checked(sys, prog, &text, 1)
+        }
+    }
 }
 
 macro_rules! template {
@@ -31,6 +48,7 @@ macro_rules! template {
     };
 }
 
+pub static FIND_HELP: Template = template!("help/find.txt");
 pub static M4_HELP: Template = template!("help/m4.txt");
 pub static FLEX_SKEL: Template = template!("flex_skel.txt");
 

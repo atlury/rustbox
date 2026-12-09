@@ -3873,21 +3873,8 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             let val = value.unwrap_or_default();
             match option {
                 Help => {
-                    let text = match M4_HELP.read() {
-                        Ok(text) => text,
-                        Err(errno) => {
-                            emit_stderr(sys, &format_error(prog, Some(errno), b"cannot read help text"));
-                            return 1;
-                        }
-                    };
-                    let text = if prog == b"m4" {
-                        text
-                    } else if let Some(body) = text.strip_prefix(b"Usage: m4") {
-                        [b"Usage: ", prog, body].concat()
-                    } else {
-                        text
-                    };
-                    if let Err(c) = write_stdout_checked(sys, prog, &text, 1) {
+                    let prefix = (prog != b"m4").then_some(b"Usage: m4".as_slice());
+                    if let Err(c) = M4_HELP.write_help(sys, prog, prefix) {
                         return c;
                     }
                     return finish_stdout(sys, prog, 0, 1);
