@@ -3091,17 +3091,7 @@ impl<'a> AwkVm<'a> {
                 }
                 let cmd = self.eval_expr(ce)?.to_bytes(&conv);
                 if !self.in_pipes.contains_key(&cmd) {
-                    let env_pairs = self.environ_pairs();
-                    let refs: Vec<(&[u8], &[u8])> = env_pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
-                    let data = match self.sys.fork_exec_stdio(
-                        b"/bin/sh",
-                        &[b"sh", b"-c", &cmd],
-                        Some(&refs),
-                        None,
-                        true,
-                        false,
-                        None,
-                    ) {
+                    let data = match self.run_shell(&cmd, None, true) {
                         Ok((_, out, _)) if out.len() <= self.max_item_bytes => out,
                         Ok(_) => {
                             self.fatal = Some("pipe output exceeds resource budget".to_string());
@@ -3148,6 +3138,19 @@ impl<'a> AwkVm<'a> {
             }
         }
         out
+    }
+
+    fn run_shell(
+        &mut self,
+        cmd: &[u8],
+        input: Option<&[u8]>,
+        capture_stdout: bool,
+    ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
+        let env = self.environ_pairs();
+        let refs: Vec<_> = env.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
+        self.sys.fork_exec_stdio(
+            b"/bin/sh", &[b"sh", b"-c", cmd], Some(&refs), input, capture_stdout, false, None,
+        )
     }
 
     // --- Built-in & User Function Calls ---
@@ -3595,9 +3598,7 @@ impl<'a> AwkVm<'a> {
                 if cmd.is_empty() {
                     return Ok(Val::Num(0.0));
                 }
-                let env_pairs = self.environ_pairs();
-                let refs: Vec<(&[u8], &[u8])> = env_pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
-                match self.sys.fork_exec_stdio(b"/bin/sh", &[b"sh", b"-c", &cmd], Some(&refs), None, false, false, None) {
+                match self.run_shell(&cmd, None, false) {
                     Ok((rc, _, _)) => Ok(Val::Num(f64::from(rc))),
                     Err(_) => Ok(Val::Num(-1.0)),
                 }
@@ -4070,17 +4071,7 @@ impl<'a> AwkVm<'a> {
             self.fatal = Some("pipe redirection is not allowed in sandbox mode".to_string());
             return;
         }
-        let env_pairs = self.environ_pairs();
-        let refs: Vec<(&[u8], &[u8])> = env_pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
-        let _ = self.sys.fork_exec_stdio(
-            b"/bin/sh",
-            &[b"sh", b"-c", cmd],
-            Some(&refs),
-            Some(stdin_bytes),
-            false,
-            false,
-            None,
-        );
+        let _ = self.run_shell(cmd, Some(stdin_bytes), false);
     }
 
     fn flush_buffered_stdout(&mut self) -> Result<(), Flow> {
