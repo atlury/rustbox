@@ -1129,7 +1129,12 @@ fn decode_utf8_at(b: &[u8], i: usize) -> Option<(u32, usize)> {
     rustbox_core::mcel::decode_utf8_char(b.get(i..)?).map(|(c, n)| (c as u32, n))
 }
 
-use rustbox_core::wc_core::unicode_char_width;
+fn unicode_char_width(cp: u32) -> usize {
+    if cp == 0x00ad {
+        return 1;
+    }
+    rustbox_core::wc_core::unicode_char_width(cp)
+}
 
 pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     if raw.is_empty() {

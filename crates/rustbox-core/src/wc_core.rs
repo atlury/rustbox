@@ -84,9 +84,16 @@ pub fn unicode_char_width(ch: u32) -> usize {
             | 0x06ea..=0x06ed
             | 0x0711
             | 0x0730..=0x074a
+            | 0x07a6..=0x07b0
+            | 0x0900..=0x0902
+            | 0x093c
+            | 0x0941..=0x0948
+            | 0x094d
+            | 0x0951..=0x0957
             | 0x0e31
             | 0x0e34..=0x0e3a
             | 0x0e47..=0x0e4e
+            | 0x1160..=0x11ff
             | 0x1ab0..=0x1aff
             | 0x1dc0..=0x1dff
             | 0x200b..=0x200f
@@ -162,7 +169,8 @@ pub fn unicode_char_width(ch: u32) -> usize {
             | 0x1f680..=0x1f6ff
             | 0x1f900..=0x1f9ff
             | 0x1fa70..=0x1faff
-            | 0x20000..=0x3ffff
+            | 0x20000..=0x2fffd
+            | 0x30000..=0x3fffd
     ) {
         return 2;
     }
@@ -442,5 +450,15 @@ mod tests {
             count_wc_slice(nbsp, LocaleKind::Utf8, false, true),
             WcCounts { lines: 1, words: 4, chars: 9, bytes: 14, max_line_length: 11 }
         );
+    }
+
+    #[test]
+    fn combining_marks_and_noncharacter_widths() {
+        for cp in [0x0900u32, 0x093c, 0x0941, 0x094d, 0x0951, 0x07a6, 0x1160, 0x11ff] {
+            assert_eq!(unicode_char_width(cp), 0, "U+{cp:04X} must be zero-width");
+        }
+        assert_eq!(unicode_char_width(0x2fffe), 1);
+        assert_eq!(unicode_char_width(0x3ffff), 1);
+        assert_eq!(unicode_char_width(0x20000), 2);
     }
 }

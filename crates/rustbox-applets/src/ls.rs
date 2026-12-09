@@ -759,7 +759,11 @@ fn format_ls_time(
 }
 
 fn char_display_width(ch: char) -> usize {
-    rustbox_core::wc_core::unicode_char_width(ch as u32)
+    let cp = ch as u32;
+    if cp == 0x00ad {
+        return 1;
+    }
+    rustbox_core::wc_core::unicode_char_width(cp)
 }
 
 fn display_width(bytes: &[u8], locale: LocaleKind) -> usize {

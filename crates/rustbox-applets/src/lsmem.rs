@@ -533,9 +533,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .iter()
                 .map(|r| r.iter().map(|(v, _, _)| v.clone().unwrap_or_default()).collect())
                 .collect();
-            out.push_str(&rustbox_core::util_linux::scols_render_table(
-                &headers, &right, &[], &table, noheadings, raw,
-            ));
+            if !raw && noheadings {
+                let full = rustbox_core::util_linux::scols_render_table(
+                    &headers, &right, &[], &table, false, false,
+                );
+                if let Some((_, body)) = full.split_once('\n') {
+                    out.push_str(body);
+                }
+            } else {
+                out.push_str(&rustbox_core::util_linux::scols_render_table(
+                    &headers, &right, &[], &table, noheadings, raw,
+                ));
+            }
         }
         if want_summary {
             out.push('\n');

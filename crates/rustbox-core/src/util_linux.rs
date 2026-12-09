@@ -1036,45 +1036,49 @@ pub fn scols_render_table(
         .collect();
 
     if !noheadings {
+        let mut line = alloc::string::String::new();
         for (ci, h) in headers.iter().enumerate() {
             if ci > 0 {
-                out.push(' ');
+                line.push(' ');
             }
             let r_align = right.get(ci).copied().unwrap_or(false);
             if ci + 1 == ncols && !r_align {
-                out.push_str(h);
+                line.push_str(h);
             } else if r_align {
-                let _ = write!(out, "{h:>w$}", w = widths[ci]);
+                let _ = write!(line, "{h:>w$}", w = widths[ci]);
             } else {
-                let _ = write!(out, "{h:<w$}", w = widths[ci]);
+                let _ = write!(line, "{h:<w$}", w = widths[ci]);
             }
         }
+        out.push_str(line.trim_end_matches(' '));
         out.push('\n');
     }
 
     for row in rows {
+        let mut line = alloc::string::String::new();
         for ci in 0..ncols {
             if ci > 0 {
-                out.push(' ');
+                line.push(' ');
             }
             let cell = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
             let r_align = right.get(ci).copied().unwrap_or(false);
             let clen = cell.chars().count();
             let pad = widths[ci].saturating_sub(clen);
             if ci + 1 == ncols && (!r_align || cell.is_empty()) {
-                out.push_str(cell);
+                line.push_str(cell);
             } else if r_align {
                 for _ in 0..pad {
-                    out.push(' ');
+                    line.push(' ');
                 }
-                out.push_str(cell);
+                line.push_str(cell);
             } else {
-                out.push_str(cell);
+                line.push_str(cell);
                 for _ in 0..pad {
-                    out.push(' ');
+                    line.push(' ');
                 }
             }
         }
+        out.push_str(line.trim_end_matches(' '));
         out.push('\n');
     }
     out
@@ -1892,5 +1896,21 @@ mod tests {
         assert_eq!(tbl, "NAME NUM\na\"b   42\n");
         let raw = scols_render_table(&["NAME", "NUM"], &[false, true], &[], &rows, true, true);
         assert_eq!(raw, "a\"b 42\n");
+
+        // Rows with empty trailing cells must not emit trailing spaces (libsmartcols parity)
+        let sparse = alloc::vec![alloc::vec![
+            alloc::string::String::from("r1"),
+            alloc::string::String::new(),
+            alloc::string::String::new(),
+        ]];
+        let trimmed = scols_render_table(
+            &["RANGE", "CONFIGURED", "ZONES"],
+            &[false, true, false],
+            &[],
+            &sparse,
+            false,
+            false,
+        );
+        assert_eq!(trimmed, "RANGE CONFIGURED ZONES\nr1\n");
     }
 }
