@@ -16,6 +16,15 @@ use crate::{
     SockAddrIn6, SyncMode, SyncStep, Sys, TimeoutOutcome, UtsName,
 };
 
+// POSIX credential queries in the hosted Unix runtime.
+unsafe extern "C" {
+    fn getuid() -> u32;
+    fn geteuid() -> u32;
+    fn getgid() -> u32;
+    fn getegid() -> u32;
+    fn getgroups(size: i32, groups: *mut u32) -> i32;
+}
+
 fn meta_to_filestat(meta: &std::fs::Metadata) -> FileStat {
     use std::os::unix::fs::MetadataExt;
     FileStat {
@@ -385,7 +394,7 @@ impl Sys for UnixStdSys {
         std::fs::read(p).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn geteuid(&self) -> u32 {
-        0
+        unsafe { geteuid() }
     }
     fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
         if let Some(ref env) = self.sanitized_env {
@@ -521,16 +530,28 @@ impl Sys for UnixStdSys {
         Ok(255)
     }
     fn getuid(&self) -> u32 {
-        0
+        unsafe { getuid() }
     }
     fn getgid(&self) -> u32 {
-        0
+        unsafe { getgid() }
     }
     fn getegid(&self) -> u32 {
-        0
+        unsafe { getegid() }
     }
     fn getgroups(&self) -> Result<Vec<u32>, i32> {
-        Ok(Vec::new())
+        let count = unsafe { getgroups(0, core::ptr::null_mut()) };
+        if count < 0 {
+            return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(5));
+        }
+        let mut groups = vec![0; count as usize];
+        if count > 0 {
+            let n = unsafe { getgroups(count, groups.as_mut_ptr()) };
+            if n < 0 {
+                return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(5));
+            }
+            groups.truncate(n as usize);
+        }
+        Ok(groups)
     }
     fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
         let nanos = SystemTime::now()
