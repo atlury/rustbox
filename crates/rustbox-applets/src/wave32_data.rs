@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The kernel-builder profile stores each generator template as a separate zlib stream.
+// Each generator template uses an independent bzip2 stream with 100 kB blocks.
 
 use alloc::vec::Vec;
+use rustbox_core::{bzip2::bzip2_decompress_to_limit, limits::ResourceBudget};
 
 #[derive(Debug)]
 pub struct Template {
@@ -11,14 +12,20 @@ pub struct Template {
 
 impl Template {
     pub fn read(&self) -> Result<Vec<u8>, i32> {
-        rustbox_core::zlib_cramfs::zlib_decompress(self.compressed, self.length).map_err(|_| 5)
+        let bytes = bzip2_decompress_to_limit(
+            self.compressed, &mut ResourceBudget::archive_default(), self.length,
+        ).map_err(|_| 5)?;
+        if bytes.len() != self.length {
+            return Err(5);
+        }
+        Ok(bytes)
     }
 }
 
 macro_rules! template {
     ($($path:literal),+) => {
         Template {
-            compressed: include_bytes!(concat!(env!("OUT_DIR"), "/", $($path),+, ".z")),
+            compressed: include_bytes!(concat!(env!("OUT_DIR"), "/", $($path),+, ".bz2")),
             length: include_bytes!(concat!("../assets/", $($path),+)).len(),
         }
     };

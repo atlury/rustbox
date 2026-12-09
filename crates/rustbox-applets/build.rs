@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use rustbox_core::zlib_cramfs::{zlib_compress, zlib_decompress};
+use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress};
 use std::{env, fs, io, path::Path};
 
 fn pack(src: &Path, out: &Path) -> io::Result<()> {
@@ -11,11 +11,11 @@ fn pack(src: &Path, out: &Path) -> io::Result<()> {
             pack(&entry.path(), &target)?;
         } else {
             let plain = fs::read(entry.path())?;
-            let compressed = zlib_compress(&plain);
-            if zlib_decompress(&compressed, plain.len()).as_deref() != Ok(plain.as_slice()) {
+            let compressed = bzip2_compress(&plain, 1);
+            if bzip2_decompress(&compressed).as_deref() != Ok(plain.as_slice()) {
                 return Err(io::Error::other(format!("invalid template encoding: {}", entry.path().display())));
             }
-            fs::write(target.with_added_extension("z"), compressed)?;
+            fs::write(target.with_added_extension("bz2"), compressed)?;
         }
     }
     Ok(())
