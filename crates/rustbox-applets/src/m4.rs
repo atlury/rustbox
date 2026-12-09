@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -238,7 +238,7 @@ fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) 
 
 struct M4State {
     macros: BTreeMap<Vec<u8>, Vec<MacroDef>>,
-    traced: BTreeMap<Vec<u8>, bool>,
+    traced: BTreeSet<Vec<u8>>,
     debug_flags: u16,
     trace_all: bool,
     fatal_warnings: bool,
@@ -318,7 +318,7 @@ impl M4State {
         });
         let mut s = Self {
             macros: BTreeMap::new(),
-            traced: BTreeMap::new(),
+            traced: BTreeSet::new(),
             debug_flags,
             trace_all: (debug_flags & DBG_T) != 0,
             fatal_warnings: opts.fatal_warnings,
@@ -405,7 +405,7 @@ impl M4State {
             s.macros.remove(k);
         }
         for t in &opts.traces {
-            s.traced.insert(t.clone(), true);
+            s.traced.insert(t.clone());
         }
         s
     }
@@ -3336,7 +3336,7 @@ fn eval_builtin(
                 let mut had_nonempty = false;
                 for a in args {
                     if !a.text.is_empty() {
-                        state.traced.insert(a.text.clone(), true);
+                        state.traced.insert(a.text.clone());
                         had_nonempty = true;
                     }
                 }
@@ -3570,7 +3570,7 @@ fn expand_macro_invocation(
         && !state.starts_at_bcom()
         && !state.starts_at_lquote();
     if matches!(def, MacroDef::Builtin(B_DNL)) && !has_paren {
-        if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident) {
+        if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident) {
             emit_trace(state, sys, state.depth + 1, ident, None, None);
         }
         eat_to_newline(state, sys);
@@ -3636,7 +3636,7 @@ fn expand_macro_invocation(
     state.call_file = Some(loc_open_file.clone());
     state.call_line = Some(loc_open_line);
     let is_traced =
-        state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains_key(ident);
+        state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident);
     let trace_args = if has_paren {
         Some(args.as_slice())
     } else {
@@ -4460,7 +4460,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 state.macros.remove(&k);
             }
             CliAction::Trace(t) => {
-                state.traced.insert(t, true);
+                state.traced.insert(t);
             }
             CliAction::Synclines => state.synclines = true,
             CliAction::IncludeDir(d) => state.include_dirs.push(d),
