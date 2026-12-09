@@ -10,7 +10,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
-const SPECS: [OptSpec<'static>; 31] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::opt("mount", b'm'),
     OptSpec::opt("uts", b'u'),
     OptSpec::opt("ipc", b'i'),
@@ -42,9 +42,6 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec::long_req("setgroups", 268),
     OptSpec::long_flag("keep-caps", 269),
     OptSpec::short_flag(b'h'),
-];
-
-const EXTRA_SPECS: [OptSpec<'static>; 3] = [
     OptSpec::long_req("monotonic", 270),
     OptSpec::long_req("boottime", 271),
     OptSpec::short_flag(b'V'),
@@ -84,14 +81,11 @@ fn write_proc_map(sys: &mut dyn Sys, path: &[u8], content: &[u8]) -> Result<(), 
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let mut all_specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
-    all_specs.extend_from_slice(&SPECS);
-    all_specs.extend_from_slice(&EXTRA_SPECS);
 
     let parsed = match parse_getopt_long(
         prog,
         args,
-        &all_specs,
+        SPECS,
         GetoptMode::StopAtFirstNonOpt,
         is_posixly_correct(sys),
         current_locale(sys),
