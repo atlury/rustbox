@@ -582,9 +582,10 @@ impl Sys for UnixStdSys {
         }
         Ok(())
     }
-    fn mkdir(&mut self, path: &[u8], _mode: u32) -> Result<(), i32> {
-        let p = Path::new(OsStr::from_bytes(path));
-        std::fs::create_dir(p).map_err(|e| e.raw_os_error().unwrap_or(17))
+    fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(mode & 0o7777).create(OsStr::from_bytes(path))
+            .map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let p = Path::new(OsStr::from_bytes(path));
