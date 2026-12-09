@@ -471,8 +471,10 @@ fn decode_single_stream(
         for (i, &b) in l_col.iter().enumerate() {
             let pos = cftab[b as usize] as usize;
             cftab[b as usize] += 1;
-            inv[pos] = i as u32;
+            // At most 900,000 rows. One word holds the next row and its output byte.
+            inv[pos] = ((i as u32) << 8) | u32::from(b);
         }
+        drop(l_col);
 
         // Walk inverse BWT + optional de-randomization + RLE1 decode + block CRC
         let mut block_crc = 0xffff_ffffu32;
@@ -498,8 +500,9 @@ fn decode_single_stream(
 
         let mut i = 0usize;
         while i < n {
-            t_pos = inv[t_pos] as usize;
-            let mut ch = l_col[t_pos];
+            let entry = inv[t_pos];
+            t_pos = (entry >> 8) as usize;
+            let mut ch = entry as u8;
             if randomized {
                 if rand_to_go == 0 {
                     ch ^= 1;
