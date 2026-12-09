@@ -377,6 +377,7 @@ pub fn pin_mount_target_no_symlinks(
 /// Serialize cooperating elevated Rustbox callers across the mount syscall and
 /// ownership bookkeeping. The utab file lock is nested strictly inside this lock.
 pub fn lock_restricted_mounts(sys: &mut dyn Sys) -> Result<i32, i32> {
+    let _ = sys.mkdir(b"/run", 0o755);
     let _ = sys.mkdir(b"/run/mount", 0o755);
     let (dir, _) = pin_mount_target_no_symlinks(sys, b"/run/mount", true)?;
     let lock = sys.open_create_at_nofollow(dir, b"rustbox-mount.lock", 0o600, false, false);
@@ -419,17 +420,18 @@ pub fn encode_utab_field(raw: &[u8]) -> Vec<u8> {
     out
 }
 
-fn utab_line_matches(line: &[u8], encoded_target: &[u8], encoded_src: Option<&[u8]>) -> bool {
+fn utab_line_matches(line: &[u8], raw_target: &[u8], raw_src: Option<&[u8]>) -> bool {
+    use rustbox_core::util_linux::decode_fstab_octal;
     let mut tgt_ok = false;
-    let mut src_ok = encoded_src.is_none();
+    let mut src_ok = raw_src.is_none();
     for field in line.split(|&b| b == b' ' || b == b'\t') {
         if let Some(t) = field.strip_prefix(b"TARGET=") {
-            if t == encoded_target {
+            if decode_fstab_octal(t) == raw_target {
                 tgt_ok = true;
             }
-        } else if let Some(expected_src) = encoded_src {
+        } else if let Some(expected_src) = raw_src {
             if let Some(s) = field.strip_prefix(b"SRC=") {
-                if s == expected_src {
+                if decode_fstab_octal(s) == expected_src {
                     src_ok = true;
                 }
             }
@@ -477,9 +479,34 @@ pub fn read_utab(sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
     result
 }
 
+/// Lock-serialized `O_NOFOLLOW` snapshot of `/run/mount/utab` from a root-pinned `/run/mount`.
+pub fn read_utab_locked(sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
+    let dirfd = match pin_mount_target_no_symlinks(sys, b"/run/mount", true) {
+        Ok((fd, _)) => fd,
+        Err(2) => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let lock_fd = match sys.open_create_at_nofollow(dirfd, b"utab.lock", 0o600, false, false) {
+        Ok(fd) => fd,
+        Err(e) => {
+            let _ = sys.close_fd(dirfd);
+            return Err(e);
+        }
+    };
+    if let Err(e) = sys.flock_exclusive(lock_fd) {
+        let _ = sys.close_fd(lock_fd);
+        let _ = sys.close_fd(dirfd);
+        return Err(e);
+    }
+    let result = read_utab_at(sys, dirfd);
+    let _ = sys.close_fd(lock_fd);
+    let _ = sys.close_fd(dirfd);
+    result
+}
+
 /// Execute a lock-protected read-modify-replace transaction on `/run/mount/utab` (F03).
-/// Fails closed if `/run/mount` cannot be opened safely, `utab.lock` cannot be opened
-/// or locked exclusively, or `utab` fails to read for any reason other than `ENOENT`.
+/// Fails closed if `/run` or `/run/mount` traverses symlinks or non-root/writable ancestors,
+/// `utab.lock` cannot be opened or locked exclusively, or `utab` fails with non-`ENOENT`.
 fn with_utab_lock<F>(sys: &mut dyn Sys, create_dir: bool, modify: F) -> Result<(), i32>
 where
     F: FnOnce(&[u8]) -> Result<Option<Vec<u8>>, i32>,
@@ -488,16 +515,8 @@ where
         let _ = sys.mkdir(b"/run", 0o755);
         let _ = sys.mkdir(b"/run/mount", 0o755);
     }
-    let dirfd = match sys.openat2_resolve(
-        AT_FDCWD,
-        b"/run/mount",
-        DD_O_DIRECTORY | DD_O_NOFOLLOW,
-        false,
-        false,
-        0,
-        RESOLVE_NO_MAGICLINKS,
-    ) {
-        Ok(fd) => fd,
+    let dirfd = match pin_mount_target_no_symlinks(sys, b"/run/mount", true) {
+        Ok((fd, _)) => fd,
         Err(2) if !create_dir => return Ok(()),
         Err(e) => return Err(e),
     };
@@ -560,7 +579,7 @@ pub fn record_utab_user_mount(
     with_utab_lock(sys, true, |existing| {
         let mut next_buf = Vec::with_capacity(existing.len() + enc_src.len() + enc_tgt.len() + 48);
         for line in existing.split(|&b| b == b'\n') {
-            if line.is_empty() || (utab_line_matches(line, &enc_tgt, None)
+            if line.is_empty() || (utab_line_matches(line, target, None)
                 && line.split(u8::is_ascii_whitespace).any(|f| f == id.as_bytes())) {
                 continue;
             }
@@ -578,8 +597,6 @@ pub fn remove_utab_entry(
     src: Option<&[u8]>,
     unique_id: u64,
 ) -> Result<(), i32> {
-    let enc_tgt = encode_utab_field(target);
-    let enc_src = src.map(encode_utab_field);
     let id = alloc::format!("UNIQID={unique_id}");
     with_utab_lock(sys, false, |existing| {
         let mut found = false;
@@ -588,7 +605,7 @@ pub fn remove_utab_entry(
             if line.is_empty() {
                 continue;
             }
-            if utab_line_matches(line, &enc_tgt, enc_src.as_deref())
+            if utab_line_matches(line, target, src)
                 && line.split(u8::is_ascii_whitespace).any(|f| f == id.as_bytes()) {
                 found = true;
                 continue;
@@ -1068,8 +1085,20 @@ mod tests {
 
         // 6. Matching source removal succeeds and preserves /mnt/b
         assert_eq!(remove_utab_entry(&mut sys, b"/mnt/a", Some(b"/dev/sda1"), 101), Ok(()));
-        let utab_final = sys.files.get(b"/run/mount/utab".as_slice()).unwrap();
+        let utab_final = sys.files.get(b"/run/mount/utab".as_slice()).unwrap().clone();
         assert!(!utab_final.windows(b"TARGET=/mnt/a".len()).any(|w| w == b"TARGET=/mnt/a"));
         assert!(utab_final.windows(b"TARGET=/mnt/b".len()).any(|w| w == b"TARGET=/mnt/b"));
+
+        // 7. Intermediate symlink on `/run` or world-writable `/run/mount` MUST fail closed!
+        sys.stats.insert(b"/run/mount".to_vec(), FileStat { uid: 0, mode: S_IFDIR | 0o777, ..Default::default() });
+        assert_eq!(record_utab_user_mount(&mut sys, b"/dev/sdc1", b"/mnt/c", b"carol", 102), Err(EACCES));
+        assert_eq!(read_utab_locked(&mut sys), Err(EACCES));
+        sys.stats.insert(b"/run/mount".to_vec(), FileStat { uid: 0, mode: S_IFDIR | 0o755, ..Default::default() });
+
+        sys.symlinks.insert(b"/run".to_vec(), b"/tmp/evil_run".to_vec());
+        assert_eq!(record_utab_user_mount(&mut sys, b"/dev/sdc1", b"/mnt/c", b"carol", 102), Err(ELOOP));
+        assert_eq!(read_utab_locked(&mut sys), Err(ELOOP));
+        sys.symlinks.remove(b"/run".as_slice());
+        assert_eq!(sys.files.get(b"/run/mount/utab".as_slice()).unwrap(), &utab_final);
     }
 }

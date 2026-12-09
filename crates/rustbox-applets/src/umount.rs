@@ -192,7 +192,20 @@ fn source_matches_fstab(sys: &dyn Sys, live_src: &[u8], fstab_spec: &[u8]) -> bo
     if live_src == fstab_spec {
         return true;
     }
-    let resolved_spec = crate::common::canonicalize_path(fstab_spec, crate::common::CanMode::Existing, false, sys).ok();
+    // Never canonicalize non-path fstab specs (e.g. `tmpfs`, `none`, `proc`, `UUID=...`)
+    // against the caller's untrusted working directory.
+    let resolved_spec = fstab_spec
+        .starts_with(b"/")
+        .then(|| {
+            crate::common::canonicalize_path(
+                fstab_spec,
+                crate::common::CanMode::Existing,
+                false,
+                sys,
+            )
+            .ok()
+        })
+        .flatten();
     if resolved_spec.as_deref() == Some(live_src) {
         return true;
     }
@@ -220,7 +233,7 @@ fn utab_user_matches_caller(
     };
     let mut needle = b"user=".to_vec();
     needle.extend_from_slice(pw.name);
-    let Ok(utab) = crate::safe_fs::read_utab(sys) else {
+    let Ok(utab) = crate::safe_fs::read_utab_locked(sys) else {
         return false;
     };
     let identity = format!("UNIQID={unique}");
@@ -242,7 +255,10 @@ fn utab_user_matches_caller(
                     src_match = true;
                 }
             } else if let Some(opts) = field.strip_prefix(b"OPTS=") {
-                if opts.split(|&b| b == b',').any(|o| o == needle.as_slice()) {
+                if opts
+                    .split(|&b| b == b',')
+                    .any(|o| decode_mountinfo_octal(o) == needle.as_slice())
+                {
                     user_match = true;
                 }
             }

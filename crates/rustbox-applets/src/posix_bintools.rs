@@ -469,7 +469,10 @@ fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry>> {
 /// Inspect at most one permitted name plus its terminator. The caller charges
 /// every accepted span to its cumulative name budget before copying it.
 fn decode_gnu_longname(table: &[u8], off: usize) -> Result<&[u8], &'static [u8]> {
-    let tail = table.get(off..).ok_or(b"invalid GNU long name entry".as_slice())?;
+    if off >= table.len() {
+        return Err(b"invalid GNU long name entry");
+    }
+    let tail = &table[off..];
     let prefix = &tail[..tail.len().min(MAX_PATH_BYTES + 1)];
     let len = prefix.iter().position(|b| matches!(b, b'/' | b'\n' | 0)).unwrap_or(prefix.len());
     if len > MAX_PATH_BYTES {
@@ -1602,6 +1605,16 @@ fn sysv_type_str(stype: u8) -> &'static [u8] {
     }
 }
 
+const MIN_NM_OUTPUT_BUDGET: usize = 2 * 1024 * 1024;
+const MAX_NM_OUTPUT_BUDGET: usize = 32 * 1024 * 1024;
+
+fn nm_output_budget_for_input(input_len: usize) -> usize {
+    input_len
+        .saturating_mul(32)
+        .clamp(MIN_NM_OUTPUT_BUDGET, MAX_NM_OUTPUT_BUDGET)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn format_nm_object(
     data: &[u8],
     file_label: &[u8],
@@ -1609,6 +1622,7 @@ fn format_nm_object(
     show_header: bool,
     opts: &NmOpts,
     out: &mut Vec<u8>,
+    max_out_bytes: usize,
     stderr_msgs: &mut Vec<u8>,
     program_name: &[u8],
 ) -> bool {
@@ -1724,6 +1738,19 @@ fn format_nm_object(
     let addr_width = nm_radix_width(obj.header.class, opts.radix);
 
     for e in &entries {
+        let est_line = file_label
+            .len()
+            .saturating_add(member_label.map_or(0, <[u8]>::len))
+            .saturating_add(e.name.len())
+            .saturating_add(e.section_name.len())
+            .saturating_add(96);
+        if out.len().saturating_add(est_line) > max_out_bytes {
+            out.clear();
+            let mut msg = file_label.to_vec();
+            msg.extend_from_slice(b": symbol listing exceeds maximum output budget");
+            stderr_msgs.extend_from_slice(&format_error(program_name, None, &msg));
+            return false;
+        }
         if opts.print_file_name {
             match opts.format {
                 NmFormat::Posix => {
@@ -1941,33 +1968,47 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
 
+        let max_out_bytes = nm_output_budget_for_input(data.len());
         if data.get(0..8) == Some(AR_MAGIC.as_slice()) {
             match parse_ar_archive(&data) {
                 Ok(ar) => {
+                    let mut aborted_budget = false;
                     if opts.print_armap && !ar.symtab.is_empty() {
                         out.extend_from_slice(b"\nArchive index:\n");
-                        let mut off_to_name: BTreeMap<usize, &[u8]> = BTreeMap::new();
-                        // Approximate lookup by scanning member data isn't needed if we match index order,
-                        // or show symbol name in armap:
-                        let _ = &mut off_to_name;
                         for ent in &ar.symtab {
+                            if out.len().saturating_add(ent.name.len() + 32) > max_out_bytes {
+                                out.clear();
+                                let mut msg = path.to_vec();
+                                msg.extend_from_slice(b": symbol listing exceeds maximum output budget");
+                                err_out.extend_from_slice(&format_error(program_name, None, &msg));
+                                exit_code = 1;
+                                aborted_budget = true;
+                                break;
+                            }
                             push_bytes!(out, &ent.name, b" at offset ");
                             push_u64_decimal(&mut out, u64::from(ent.offset));
                             out.push(b'\n');
                         }
                     }
-                    for m in &ar.members {
-                        if !format_nm_object(
-                            &m.data,
-                            path,
-                            Some(&m.name),
-                            true,
-                            &opts,
-                            &mut out,
-                            &mut err_out,
-                            program_name,
-                        ) {
-                            exit_code = 1;
+                    if !aborted_budget {
+                        for m in &ar.members {
+                            let prev_len = out.len();
+                            if !format_nm_object(
+                                &m.data,
+                                path,
+                                Some(&m.name),
+                                true,
+                                &opts,
+                                &mut out,
+                                max_out_bytes,
+                                &mut err_out,
+                                program_name,
+                            ) {
+                                exit_code = 1;
+                                if out.is_empty() && prev_len > 0 {
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -1985,6 +2026,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             multiple_files,
             &opts,
             &mut out,
+            max_out_bytes,
             &mut err_out,
             program_name,
         ) {
@@ -3247,6 +3289,8 @@ mod tests {
         let name = decode_gnu_longname(&table, 0).unwrap();
         assert_eq!(name.len(), MAX_PATH_BYTES);
         assert_eq!(name.as_ptr(), table.as_ptr());
+        assert!(decode_gnu_longname(b"", 0).is_err(), "empty // table must reject /0");
+        assert!(decode_gnu_longname(&table, table.len()).is_err(), "off == table.len() must fail");
         assert!(decode_gnu_longname(&table, table.len() + 1).is_err());
         // Case 1: Single oversized (> MAX_PATH_BYTES) GNU `//` longname entry referenced repeatedly
         let mut oversized = Vec::new();
@@ -3296,5 +3340,83 @@ mod tests {
         sys.mock.stderr.clear();
         assert_eq!(run_strip(b"strip", &[b"bomb.a"], &mut sys), 1);
         assert!(!sys.mock.stderr.is_empty());
+
+        // Case 4: `nm -A` longname x symbol-count stdout amplification bomb (14 KiB archive -> >2.4 MiB stdout)
+        let mut obj = vec![0u8; 52];
+        obj[0..4].copy_from_slice(ELF_MAGIC);
+        obj[4] = ELFCLASS32;
+        obj[5] = 1; // ELFDATA2LSB
+        obj[6] = 1;
+        obj[16..18].copy_from_slice(&1u16.to_le_bytes()); // ET_REL
+        obj[18..20].copy_from_slice(&3u16.to_le_bytes()); // EM_386
+        obj[20..24].copy_from_slice(&1u32.to_le_bytes());
+        obj[40..42].copy_from_slice(&52u16.to_le_bytes());
+        obj[46..48].copy_from_slice(&40u16.to_le_bytes());
+        obj[48..50].copy_from_slice(&5u16.to_le_bytes());
+        obj[50..52].copy_from_slice(&4u16.to_le_bytes());
+        let text_off = obj.len() as u32;
+        obj.extend_from_slice(b"\xc3\x00\x00\x00");
+        let str_off = obj.len() as u32;
+        obj.extend_from_slice(b"\0s\0\0");
+        let sym_off = obj.len() as u32;
+        obj.extend_from_slice(&[0u8; 16]); // STN_UNDEF
+        for k in 0..600u32 {
+            obj.extend_from_slice(&1u32.to_le_bytes()); // st_name = "s"
+            obj.extend_from_slice(&k.to_le_bytes());
+            obj.extend_from_slice(&1u32.to_le_bytes());
+            obj.push((STB_GLOBAL << 4) | 2);
+            obj.push(0);
+            obj.extend_from_slice(&1u16.to_le_bytes()); // .text
+        }
+        let sym_sz = (601 * 16) as u32;
+        let shstr = b"\0.text\0.symtab\0.strtab\0.shstrtab\0";
+        let shstr_off = obj.len() as u32;
+        obj.extend_from_slice(shstr);
+        while obj.len() % 4 != 0 {
+            obj.push(0);
+        }
+        let shoff = obj.len() as u32;
+        obj[32..36].copy_from_slice(&shoff.to_le_bytes());
+        let push_sh = |dst: &mut Vec<u8>, name: u32, ty: u32, flg: u32, off: u32, sz: u32, lnk: u32, esz: u32| {
+            dst.extend_from_slice(&name.to_le_bytes());
+            dst.extend_from_slice(&ty.to_le_bytes());
+            dst.extend_from_slice(&flg.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&off.to_le_bytes());
+            dst.extend_from_slice(&sz.to_le_bytes());
+            dst.extend_from_slice(&lnk.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&4u32.to_le_bytes());
+            dst.extend_from_slice(&esz.to_le_bytes());
+        };
+        push_sh(&mut obj, 0, 0, 0, 0, 0, 0, 0);
+        push_sh(&mut obj, 1, 1, 6, text_off, 1, 0, 0); // .text (SHT_PROGBITS, ALLOC|EXEC)
+        push_sh(&mut obj, 7, SHT_SYMTAB, 0, sym_off, sym_sz, 3, 16); // .symtab
+        push_sh(&mut obj, 15, SHT_STRTAB, 0, str_off, 4, 0, 0); // .strtab
+        push_sh(&mut obj, 23, SHT_STRTAB, 0, shstr_off, shstr.len() as u32, 0, 0); // .shstrtab
+
+        let mut amp_ar = Vec::new();
+        amp_ar.extend_from_slice(AR_MAGIC);
+        let mut long_4000 = vec![b'x'; 4000];
+        long_4000.extend_from_slice(b"/\n");
+        push_ar_header(&mut amp_ar, b"//", 0, 0, 0, 0, long_4000.len());
+        amp_ar.extend_from_slice(&long_4000);
+        push_ar_header(&mut amp_ar, b"/0", 0, 0, 0, 0o100644, obj.len());
+        amp_ar.extend_from_slice(&obj);
+        if amp_ar.len() % 2 == 1 {
+            amp_ar.push(b'\n');
+        }
+        assert!(parse_ar_archive(&amp_ar).is_ok(), "single 4000-byte member archive is valid");
+
+        sys.mock.files.insert(b"amp.a".to_vec(), amp_ar);
+        sys.mock.stdout.clear();
+        sys.mock.stderr.clear();
+        assert_eq!(run_nm(b"nm", &[b"-A", b"amp.a"], &mut sys), 1);
+        assert!(sys.mock.stdout.is_empty(), "amplification bomb must not emit partial stdout");
+        assert!(
+            sys.mock.stderr.windows(b"exceeds maximum output budget".len()).any(|w| w == b"exceeds maximum output budget"),
+            "expected output budget diagnostic, got: {:?}",
+            alloc::string::String::from_utf8_lossy(&sys.mock.stderr)
+        );
     }
 }

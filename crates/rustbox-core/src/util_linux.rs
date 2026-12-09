@@ -1221,8 +1221,22 @@ pub fn scols_render_pairs(
 
 /// Escape a UTF-8 string for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
 pub fn scols_escape_pairs(s: &str) -> alloc::string::String {
-    let bytes = scols_escape_pairs_bytes(s.as_bytes());
-    alloc::string::String::from_utf8(bytes).unwrap_or_default()
+    use core::fmt::Write;
+    let mut out = alloc::string::String::with_capacity(s.len());
+    for ch in s.chars() {
+        let code = ch as u32;
+        if matches!(ch, '"' | '\\' | '$' | '`') || code < 0x20 || code == 0x7f {
+            let _ = write!(out, "\\x{:02x}", code as u8);
+        } else if is_unsafe_terminal_char(ch) {
+            let mut buf = [0u8; 4];
+            for &b in ch.encode_utf8(&mut buf).as_bytes() {
+                let _ = write!(out, "\\x{b:02x}");
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 /// Escape a string for libsmartcols `--raw` whitespace-delimited output.

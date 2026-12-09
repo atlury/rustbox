@@ -167,22 +167,38 @@ fn drop_restricted_privileges(sys: &mut dyn Sys) {
 
 fn parse_mount_opt_list(opts: &[u8], mut flags: u32, force_user_restrictions: bool) -> (u32, Vec<Vec<u8>>) {
     let mut data_opts: Vec<Vec<u8>> = Vec::new();
+    let grants = rustbox_core::util_linux::fstab_effective_user_grants(opts);
     let mut saw_user_grant = false;
     for tok in opts.split(|&b| b == b',') {
         match tok {
             b"defaults" | b"auto" | b"noauto" | b"nofail" | b"nouser" | b"nousers"
             | b"noowner" | b"nogroup" | b"_netdev" | b"comment" | b"" => {}
-            b"owner" | b"group" => {
-                flags |= 2 | 4;
-                saw_user_grant = true;
+            b"owner" => {
+                if grants.owner {
+                    flags |= 2 | 4;
+                    saw_user_grant = true;
+                }
             }
-            b"user" | b"users" => {
-                // Per util-linux libmount/src/optmap.c & optlist.c (F01): user/users
-                // imply nosuid,nodev,noexec at the exact position they appear in the option list
-                // so an earlier `suid`/`dev`/`exec` cannot survive a later `user`, while a later
-                // explicit `suid`/`dev`/`exec` can still override it.
-                flags |= 2 | 4 | 8;
-                saw_user_grant = true;
+            b"group" => {
+                if grants.group {
+                    flags |= 2 | 4;
+                    saw_user_grant = true;
+                }
+            }
+            b"user" => {
+                // Per util-linux libmount/src/optmap.c & optlist.c (F01): an effective `user`
+                // grant implies nosuid,nodev,noexec at its position in the option list, while
+                // a `user` token revoked by a later `nouser` does not inject MS_NOEXEC.
+                if grants.user {
+                    flags |= 2 | 4 | 8;
+                    saw_user_grant = true;
+                }
+            }
+            b"users" => {
+                if grants.users {
+                    flags |= 2 | 4 | 8;
+                    saw_user_grant = true;
+                }
             }
             b"ro" => flags |= 1,
             b"rw" => flags &= !1,
@@ -949,6 +965,13 @@ mod tests {
         assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
         let flags = sys.mounts.last().expect("mount recorded").3;
         assert_eq!(flags & (2 | 4 | 8), 2 | 4 | 8);
+
+        // 5. `owner,exec,user,nouser` -> revoked `user` must NOT inject MS_NOEXEC (8) over `owner,exec`!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 owner,exec,user,nouser 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        let flags = sys.mounts.last().expect("mount recorded").3;
+        assert_eq!(flags & (2 | 4), 2 | 4, "owner must still enforce MS_NOSUID|MS_NODEV");
+        assert_eq!(flags & 8, 0, "revoked user must not force MS_NOEXEC over owner,exec");
     }
 
     #[test]
@@ -1019,6 +1042,41 @@ mod tests {
         sys.files.insert(
             b"/proc/self/mountinfo".to_vec(),
             b"42 1 8:1 / /mnt/usb rw,nosuid,nodev - ext4 /dev/sda1 rw\n".to_vec(),
+        );
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.suid = Some(0);
+        assert_eq!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert_eq!(sys.umounts.len(), 1);
+
+        // 5. CWD-relative pseudo-fs spec hijack: fstab has `tmpfs /mnt/usb tmpfs user 0 0`, attacker
+        //    sets cwd=/dev where /dev/tmpfs -> /dev/sdb1, while /dev/sdb1 is mounted on /mnt/usb -> MUST DENY!
+        let mut sys = base_restricted_mount_mock(b"tmpfs /mnt/usb tmpfs user 0 0\n");
+        sys.cwd = b"/dev".to_vec();
+        sys.symlinks.insert(b"/dev/tmpfs".to_vec(), b"/dev/sdb1".to_vec());
+        sys.files.insert(b"/dev/sdb1".to_vec(), Vec::new());
+        sys.mount_ids.insert(b"/mnt/usb".to_vec(), (60, 1060));
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"60 1 8:17 / /mnt/usb rw - ext4 /dev/sdb1 rw\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/run/mount/utab".to_vec(),
+            b"UNIQID=1060 SRC=/dev/sdb1 TARGET=/mnt/usb ROOT=/ OPTS=user=alice\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert!(sys.umounts.is_empty(), "non-path fstab spec must never resolve against caller cwd");
+
+        // 6. Octal-escaped username in OPTS=user=... round-trips through record_utab_user_mount -> umount!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 user 0 0\n");
+        sys.files.insert(
+            b"/etc/passwd".to_vec(),
+            b"root:x:0:0::/root:/bin/sh\na#b:x:1000:1000::/home/ab:/bin/sh\n".to_vec(),
+        );
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"42 1 8:1 / /mnt/usb rw,nosuid,nodev,noexec - ext4 /dev/sda1 rw\n".to_vec(),
         );
         sys.uid = 1000;
         sys.euid = 0;
