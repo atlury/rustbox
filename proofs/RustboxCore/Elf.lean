@@ -59,4 +59,22 @@ theorem u64_radix_buffer_fits (value : UInt64) (base : Nat) (hb : 8 ≤ base) :
   Nat.lt_of_lt_of_le (Nat.lt_trans value.toNat_lt (by decide : 2 ^ 64 < 8 ^ 22))
     (Nat.pow_le_pow_left hb 22)
 
+/-- M4 collects at most 32 magnitude digits before padding for radices 2 through 36. -/
+theorem m4_radix_digits (value : UInt32) (base : Nat) (hb : 2 ≤ base) :
+    readDigits base (radixDigits base value.toNat 32) = value.toNat ∧
+    (radixDigits base value.toNat 32).length ≤ 32 ∧
+    ∀ d ∈ radixDigits base value.toNat 32, d < base :=
+  radixDigits_spec _ hb _ _ (Nat.lt_of_lt_of_le value.toNat_lt (Nat.pow_le_pow_left hb 32))
+
+/-- Reversing the collected digits and padding places every zero before the magnitude. -/
+theorem m4_radix_padding (digits : List Nat) (width : Nat) :
+    (digits ++ List.replicate (width - digits.length) 0).reverse =
+      List.replicate (width - digits.length) 0 ++ digits.reverse ∧
+    (digits ++ List.replicate (width - digits.length) 0).length = max width digits.length := by
+  simp
+  omega
+
+example : (radixDigits 2 (2 ^ 31) 32).reverse = 1 :: List.replicate 31 0 := by decide
+example : (radixDigits 36 35 32 ++ [0, 0]).reverse = [0, 0, 35] := by decide
+
 end RustboxCore.Elf

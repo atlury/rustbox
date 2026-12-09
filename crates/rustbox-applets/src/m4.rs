@@ -1529,41 +1529,29 @@ impl<'a> EvalParser<'a> {
 }
 
 fn format_radix_i32(v: i32, radix: u32, min_width: usize) -> Vec<u8> {
-    if radix < 1 || radix > 36 {
-        return Vec::new();
+    let mut out = Vec::new();
+    if !(1..=36).contains(&radix) {
+        return out;
     }
-    let neg = v < 0;
-    let mag: u32 = if neg {
-        (v as i64).unsigned_abs() as u32
-    } else {
-        v as u32
-    };
-    let mut digits = Vec::new();
+    let mut value = v.unsigned_abs();
     if radix == 1 {
-        digits.resize(min_width.saturating_sub(mag as usize), b'0');
-        digits.resize(digits.len() + mag.min(4096) as usize, b'1');
-        if neg {
-            digits.insert(0, b'-');
-        }
-        return digits;
-    } else if mag == 0 {
-        digits.push(b'0');
+        out.resize(value.min(4096) as usize, b'1');
+        out.resize(out.len() + min_width.saturating_sub(value as usize), b'0');
     } else {
-        let mut x = mag;
-        while x > 0 {
-            let d = (x % radix) as u8;
-            digits.push(if d < 10 { b'0' + d } else { b'a' + (d - 10) });
-            x /= radix;
+        loop {
+            out.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(value % radix) as usize]);
+            value /= radix;
+            if value == 0 {
+                break;
+            }
         }
-        digits.reverse();
+        out.resize(min_width.max(out.len()), b'0');
     }
-    while digits.len() < min_width {
-        digits.insert(0, b'0');
+    if v < 0 {
+        out.push(b'-');
     }
-    if neg {
-        digits.insert(0, b'-');
-    }
-    digits
+    out.reverse();
+    out
 }
 
 fn expand_translit_set(s: &[u8]) -> Vec<u8> {
@@ -4288,6 +4276,13 @@ divert`'dnl\n";
         assert_eq!(rc, 1);
         let err_s = String::from_utf8_lossy(&err);
         assert!(err_s.contains("recursion limit of 9 exceeded, use -L<N> to change it"));
+    }
+
+    #[test]
+    fn eval_signed_radix_padding() {
+        assert_eq!(format_radix_i32(i32::MIN, 2, 0), b"-10000000000000000000000000000000");
+        assert_eq!(format_radix_i32(-35, 36, 3), b"-00z");
+        assert_eq!(format_radix_i32(0, 1, 0), b"");
     }
 
     #[test]
