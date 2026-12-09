@@ -477,3 +477,5 @@ def main : IO Unit := do
     IO.println s!"aroffset:{off}:{size}:{result.elim "none" toString}"
   for xs in [[], [2], [4, 1, 3, 2, 0, 1], (List.range 96).reverse] do
     IO.println s!"indexsort:{RustboxCore.IndexSort.sortIndices (· % 3) xs}"
+  for (limit, count) in ([(0, 0), (0, 1), (4, 4), (4, 5), (259, 259), (258, 259)] : List (Nat × Nat)) do
+    IO.println s!"bzitem:{limit}:{count}:{RustboxCore.Bzip2CpioZip.runFits limit 0 count}"

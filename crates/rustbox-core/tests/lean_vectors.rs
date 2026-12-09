@@ -777,6 +777,14 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         expected.push(format!("indexsort:{indices:?}"));
     }
 
+    for (limit, count) in [(0, 0), (0, 1), (4, 4), (4, 5), (259, 259), (258, 259)] {
+        let encoded = rustbox_core::bzip2::bzip2_compress(&vec![b'a'; count], 1);
+        let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
+        budget.max_item_bytes = limit;
+        let fits = rustbox_core::bzip2::bzip2_decompress_with_budget(&encoded, &mut budget).is_ok();
+        expected.push(format!("bzitem:{limit}:{count}:{fits}"));
+    }
+
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()

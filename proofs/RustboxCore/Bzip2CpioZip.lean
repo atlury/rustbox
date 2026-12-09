@@ -9,6 +9,15 @@ def bzip2ClampLevel (level : Nat) : Nat :=
 def bzip2BlockLimit (level : Nat) : Nat :=
   bzip2ClampLevel level * 100000
 
+def runFits (limit written count : Nat) : Bool := decide (count ≤ limit - written)
+
+/-- Checking the remaining space before a literal or repeat is exact, including
+    a zero-length repeat at the limit. The output length starts at zero. -/
+theorem runFits_iff (limit written count : Nat) (h : written ≤ limit) :
+    runFits limit written count = true ↔ written + count ≤ limit := by
+  simp [runFits]
+  omega
+
 theorem bzip2_clamp_bounds (level : Nat) :
     1 ≤ bzip2ClampLevel level ∧ bzip2ClampLevel level ≤ 9 := by
   unfold bzip2ClampLevel
