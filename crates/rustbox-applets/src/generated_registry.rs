@@ -93,6 +93,7 @@ pub struct AppletPolicy {
 
 pub type NativeAppletFn = fn(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32;
 
+#[derive(Clone, Copy)]
 pub struct NativeApplet {
     pub name: &'static str,
     pub run: NativeAppletFn,
@@ -418,7 +419,7 @@ pub mod yes;
 pub mod zstd_cmd;
 
 // Sorted registry with mandatory immutable AppletPolicy per compiled applet (S-01, S-02).
-pub static NATIVE_APPLETS: &[NativeApplet] = &[
+applet_registry! {
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "[", run: test_applet::run_bracket, policy: AppletPolicy { canonical: "test", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::InProcessSafe, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
@@ -799,4 +800,4 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "zstdcat", run: zstd_cmd::run_zstdcat, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "zstdmt", run: zstd_cmd::run_zstdmt, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-];
+}

@@ -1172,6 +1172,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
         "",
         "pub type NativeAppletFn = fn(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32;",
         "",
+        "#[derive(Clone, Copy)]",
         "pub struct NativeApplet {",
         "    pub name: &'static str,",
         "    pub run: NativeAppletFn,",
@@ -1205,7 +1206,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
     lines += [
         "",
         "// Sorted registry with mandatory immutable AppletPolicy per compiled applet (S-01, S-02).",
-        "pub static NATIVE_APPLETS: &[NativeApplet] = &[",
+        "applet_registry! {",
     ]
     for a in applets:
         lim = a["input_limits"]
@@ -1231,7 +1232,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
             f'}} }} }},'
         )
     lines += [
-        "];",
+        "}",
         "",
     ]
     return "\n".join(lines)

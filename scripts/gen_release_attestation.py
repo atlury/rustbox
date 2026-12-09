@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate source-bound, fail-closed release attestation, SBOM, evidence digest ledger,
+"""Generate the suite-wide compatibility ELF attestation, SBOM, evidence digest ledger,
 unsafe inventory, and dynamically-computed static-ELF verification report into
 evidence/release-attestation.json (Phase 7 / Delta N81)."""
 from __future__ import annotations
@@ -59,7 +59,7 @@ def load_json_if_exists(path: Path) -> dict | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate fail-closed Rustbox release attestation.")
+    parser = argparse.ArgumentParser(description="Generate the suite-wide compatibility ELF attestation.")
     parser.add_argument(
         "--require-clean",
         action="store_true",
@@ -310,6 +310,7 @@ def main() -> int:
             "manifest_matches_git_commit": manifest_matches_head,
         },
         "artifact": {
+            "scope": "suite-wide compatibility ELF",
             "path": str(ELF_PATH.relative_to(ROOT)),
             "profile": "rustbox-target",
             "size_bytes": elf_st.st_size,

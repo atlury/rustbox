@@ -1,19 +1,16 @@
 # Rustbox
 
-Rustbox is a single `#![no_std]` (`alloc`-only), `#![forbid(unsafe_code)]`, freestanding static Linux `x86_64` multicall executable implementing **578** GNU, POSIX.1-2024, and Linux system utilities in clean-room Rust.
+Rustbox builds freestanding static Linux x86-64 executables from safe Rust applet engines. Each independent engine has one executable. Commands that share an engine have hard-linked names for the same small multicall. For example, `uname` and `arch` share kernel identity code. Each command enters through its manifest policy.
 
-## Key Properties
+Build all packaged engines with the pinned Rust toolchain and the `x86_64-unknown-linux-musl` target installed:
 
-- **Single freestanding static ELF:** `0` `DT_NEEDED` shared-library dependencies, `0` dynamic relocations (`12,251,272` bytes stripped, SHA-256 `6451a1d9f646a916bce5234796ca265590aaa5dedb33b99767ab25fafdd417ff`).
-- **Safe Rust & formal invariants:** `339` safe-crate files across `src/`, `crates/rustbox-core/`, and `crates/rustbox-applets/` with `0` raw pointers (`*const`/`*mut`) and `0` `unsafe` tokens, quarantined to `6` raw-syscall/entrypoint boundary files under `crates/rustbox-sys/` (`5`) and `crates/rustbox-multicall-abi/` (`1`: `freestanding_main.rs`), paired with `47` sorry-free Lean 4 proof files in `proofs/` and `5` TLA+ concurrency/crash specs in `proofs/tla/`.
-- **Zero catalog stubs:** `578/578` applets backed by clean-room `#![no_std]` engines (`tier3_catalog_stub = 0`).
-- **Multicall interface:**
-
-```text
-rustbox APPLET [ARGUMENT]...
-APPLET [ARGUMENT]...       # via symlink to rustbox
-rustbox --list             # lists all 578 supported applets
+```sh
+python3 scripts/build_standalone.py
 ```
+
+The command prints a content-addressed directory beneath `target/engines/`. To build just the kernel identity engine, pass `uname`. Preserve hard links when copying or archiving the output. Names sharing an inode also share ownership, permissions, ACLs and file capabilities.
+
+The suite-wide `rustbox APPLET` executable remains a compatibility and differential-test target during migration. The seven verification requirements and the engine packaging rule are recorded in the [implementation plan](docs/implementation-plan.md).
 
 ## Repository Layout
 
@@ -42,7 +39,7 @@ python3 scripts/audit_applet_completeness.py
 # 3. Host workspace unit tests (zero warnings)
 RUSTFLAGS="-D warnings" cargo test --workspace --offline
 
-# 4. Freestanding static Linux x86_64 ELF build (inside Linux x86_64 toolchain environment)
+# 4. Build the suite-wide compatibility ELF for differential tests (inside Linux x86_64)
 RUSTFLAGS="-C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \
   cargo build --release --offline -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding
 

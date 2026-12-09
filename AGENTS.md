@@ -10,11 +10,15 @@
 - Prefer clean first-principles designs and shared engines over bug-for-bug
   historical GNU museum parity, obsolete 1970s paper-printer/teletype applets,
   wrapper-script bloat, or legacy non-UTF-8 multibyte encodings.
-- Rustbox is one multicall executable.  Do not introduce final per-applet
-  executables or duplicate shared runtimes.
-- The final multicall must be a fully static, self-contained ELF with no
-  `DT_NEEDED` entries.  Integrated utilities must not require package shared
-  libraries at runtime.
+- Rule 8. Package commands by working engine. An independent applet gets a
+  standalone binary. Applets with a common engine share a small multicall ELF,
+  installed under their command names. Shared formatting or syscall helpers
+  alone do not constitute a common engine.
+- Each release ELF must be fully static and self-contained, with no interpreter
+  or `DT_NEEDED` entries. Bind dispatch to the engine's applets at link time.
+  Apply the selected applet's policy before entering its implementation.
+  Hard-linked names have one owner, mode, ACL and file capability set. Retire
+  the suite-wide multicall from deployment as the replacements are verified.
 - Support UTF-8 text and preserve raw Unix argument and filename bytes (`&[u8]`).
   Never insert panicking UTF-8 assumptions into byte-oriented filesystem or CLI
   paths.
