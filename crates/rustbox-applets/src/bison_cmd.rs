@@ -7282,7 +7282,7 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         }
     } else {
         // 6. LALR(1) lookahead computation (`ielr` degrades cleanly to LALR(1))
-        let _ = compute_lalr_lookaheads(
+        compute_lalr_lookaheads(
             ntok,
             nnterms,
             ritem.as_slice(),
@@ -7494,20 +7494,7 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
     }
 
     // Build final goto map after any state splitting/pruning (`step 8` uses this)
-    let mut goto_from = Vec::new();
-    let mut goto_to = Vec::new();
-    let mut goto_map = vec![0usize; nnterms + 1];
-    for v in 0..nnterms {
-        goto_map[v] = goto_from.len();
-        let sym = ntok + v;
-        for s in 0..nstates {
-            if let Some(t) = states[s].transitions.iter().find(|t| !t.disabled && t.sym == sym) {
-                goto_from.push(s);
-                goto_to.push(t.target);
-            }
-        }
-    }
-    goto_map[nnterms] = goto_from.len();
+    let (goto_map, gotos) = index_gotos(&states, ntok, nnterms);
 
     // 8. Pack tables (matches tables.c)
     let nvectors = nstates + nnterms;
@@ -7645,29 +7632,26 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
     }
 
     let mut yydefgoto = vec![0i32; nnterms];
+    let mut counts = vec![0usize; nstates];
     for v in 0..nnterms {
-        let begin = goto_map[v];
-        let end = goto_map[v + 1];
+        let row = &gotos[goto_map[v]..goto_map[v + 1]];
         let mut def_s = 0usize;
-        if begin != end {
-            let mut counts = vec![0usize; nstates];
-            for i in begin..end {
-                counts[goto_to[i]] += 1;
-            }
-            let mut max = 0usize;
-            for s in 0..nstates {
-                if counts[s] > max {
-                    max = counts[s];
-                    def_s = s;
-                }
+        let mut max = 0usize;
+        for &(_, dst) in row {
+            counts[dst] += 1;
+            let n = counts[dst];
+            if n > max || (n == max && dst < def_s) {
+                max = n;
+                def_s = dst;
             }
         }
         yydefgoto[v] = def_s as i32;
         let symno = nstates + v;
-        for i in begin..end {
-            if goto_to[i] != def_s {
-                froms[symno].push(goto_from[i] as i32);
-                tos[symno].push(goto_to[i] as i32);
+        for &(src, dst) in row {
+            counts[dst] = 0;
+            if dst != def_s {
+                froms[symno].push(src as i32);
+                tos[symno].push(dst as i32);
             }
         }
         if !froms[symno].is_empty() {
@@ -7834,6 +7818,33 @@ fn table_ninf_remap(tab: &mut [i32], size: usize, ninf: i32) -> i32 {
     res
 }
 
+// Group nonterminal transitions by symbol, preserving source-state order.
+fn index_gotos(states: &[LrState], ntok: usize, nnterms: usize) -> (Vec<usize>, Vec<(usize, usize)>) {
+    let enabled_goto = |t: &&Transition| !t.disabled && t.sym >= ntok;
+    let mut offsets = vec![0; nnterms + 1];
+    for state in states {
+        for t in state.transitions.iter().filter(enabled_goto) {
+            offsets[t.sym - ntok] += 1;
+        }
+    }
+    let mut total = 0;
+    for end in &mut offsets[..nnterms] {
+        total += *end;
+        *end = total;
+    }
+    offsets[nnterms] = total;
+    let mut gotos = vec![(0, 0); total];
+    // Fill each range backwards. Its exclusive end becomes its start.
+    for (src, state) in states.iter().enumerate().rev() {
+        for t in state.transitions.iter().filter(enabled_goto) {
+            let end = &mut offsets[t.sym - ntok];
+            *end -= 1;
+            gotos[*end] = (src, t.target);
+        }
+    }
+    (offsets, gotos)
+}
+
 fn compute_lalr_lookaheads(
     ntok: usize,
     nnterms: usize,
@@ -7843,7 +7854,7 @@ fn compute_lalr_lookaheads(
     nullable: &[bool],
     default_red_only_accept: bool,
     states: &mut [LrState],
-) -> (Vec<usize>, Vec<usize>, Vec<usize>, Vec<Vec<u64>>) {
+) {
     let nw_tok = bitset_words(ntok);
     for s in 0..states.len() {
         let r_cnt = states[s].reductions.rules.len();
@@ -7859,36 +7870,21 @@ fn compute_lalr_lookaheads(
         }
     }
 
-    let nstates_lalr = states.len();
-    let mut goto_from = Vec::new();
-    let mut goto_to = Vec::new();
-    let mut goto_map = vec![0usize; nnterms + 1];
-    for v in 0..nnterms {
-        goto_map[v] = goto_from.len();
-        let sym = ntok + v;
-        for s in 0..nstates_lalr {
-            if let Some(t) = states[s].transitions.iter().find(|t| t.sym == sym) {
-                goto_from.push(s);
-                goto_to.push(t.target);
-            }
-        }
-    }
-    goto_map[nnterms] = goto_from.len();
-    let ngotos = goto_from.len();
+    let (goto_map, gotos) = index_gotos(states, ntok, nnterms);
+    let ngotos = gotos.len();
 
     let map_goto = |src: usize, sym: usize| -> usize {
         let begin = goto_map[sym - ntok];
         let end = goto_map[sym - ntok + 1];
-        goto_from[begin..end]
-            .binary_search(&src)
+        gotos[begin..end]
+            .binary_search_by_key(&src, |&(from, _)| from)
             .map(|off| begin + off)
             .unwrap()
     };
 
     let mut goto_follows = vec![vec![0u64; nw_tok]; ngotos];
     let mut reads_adj = vec![Vec::new(); ngotos];
-    for g in 0..ngotos {
-        let dst = goto_to[g];
+    for (g, &(_, dst)) in gotos.iter().enumerate() {
         for t in &states[dst].transitions {
             if t.sym < ntok {
                 bs_set(&mut goto_follows[g], t.sym);
@@ -7902,9 +7898,7 @@ fn compute_lalr_lookaheads(
 
     let mut includes_adj = vec![Vec::new(); ngotos];
     let mut lookback: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
-    for g in 0..ngotos {
-        let src = goto_from[g];
-        let dst = goto_to[g];
+    for (g, &(src, dst)) in gotos.iter().enumerate() {
         let var = states[dst].accessing_symbol - ntok;
         for &r in &derives[var] {
             let mut path = vec![src];
@@ -7951,8 +7945,6 @@ fn compute_lalr_lookaheads(
             bs_or(&mut states[s].reductions.lookaheads[ri], &goto_follows[g]);
         }
     }
-
-    (goto_map, goto_from, goto_to, goto_follows)
 }
 
 pub(crate) fn relation_digraph(adj: &[Vec<usize>], sets: &mut [Vec<u64>]) {

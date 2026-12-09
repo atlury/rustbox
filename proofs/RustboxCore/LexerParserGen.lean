@@ -155,4 +155,20 @@ theorem bison_kernel_lookup {K : Type} (kernel : Nat → K) (accept : K → Bool
   | cons i ids ih =>
     cases h : accept (kernel i) <;> simp only [List.map_cons, List.find?, h] <;> first | exact ih | rfl
 
+/-- Fix one nonterminal. Its enabled transition in each source row, if any,
+    is placed at the front of its range as the rows are visited backwards. -/
+theorem bison_goto_order {Row Edge : Type} (pick : Row → Option Edge) (rows : List Row) :
+    rows.reverse.foldl (fun acc row =>
+      match pick row with | none => acc | some edge => edge :: acc) [] = rows.filterMap pick := by
+  rw [List.foldl_reverse]
+  induction rows with
+  | nil => rfl
+  | cons row rest ih =>
+    cases h : pick row <;> simp [List.foldr, List.filterMap_cons, h, ih]
+
+/-- One edge consumes one free position in its symbol's allocated range. -/
+theorem bison_goto_slot (base count free : Nat) (work : 0 < free) (fits : free ≤ count) :
+    base ≤ base + free - 1 ∧ base + free - 1 < base + count ∧
+    base + free - 1 = base + (free - 1) := by omega
+
 end RustboxCore.LexerParserGen
