@@ -136,6 +136,28 @@ theorem flexFoldedRange_swap (lo hi b : BitVec 8)
 example : flexFoldedRange 97 122 65 = true := by decide
 example : flexFoldedRange 97 122 49 = false := by decide
 
+/-- M4 attributes a newline to its current line until the next byte is read. -/
+private def m4ReadByte (pos : Nat × Bool) (newline : Bool) : Nat × Bool :=
+  (pos.1 + pos.2.toNat, newline)
+
+private theorem m4_next_line (bytes : List Bool) (pos : Nat × Bool) :
+    let q := bytes.foldl m4ReadByte pos
+    q.1 + q.2.toNat = pos.1 + pos.2.toNat + bytes.count true := by
+  induction bytes generalizing pos with
+  | nil => simp
+  | cons b bs ih =>
+    simp only [List.foldl_cons]
+    rw [ih]
+    cases b <;> simp [m4ReadByte] <;> omega
+
+/-- Bulk consumption defers exactly the last newline, as individual reads do. -/
+theorem m4_bulk_line (initial : List Bool) (last : Bool) (pos : Nat × Bool) :
+    (initial ++ [last]).foldl m4ReadByte pos =
+      (pos.1 + pos.2.toNat + ((initial ++ [last]).count true - last.toNat), last) := by
+  simp only [List.foldl_append, List.foldl_cons, List.foldl_nil, m4ReadByte]
+  rw [m4_next_line]
+  cases last <;> simp
+
 /-- A complete m4 dump skips empty stacks in an already name-ordered macro table. -/
 theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
     (table : List (Name × List Def))

@@ -3716,25 +3716,20 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
         if state.take_builtin_token().is_some() {
             continue;
         }
-        let Some(b) = state.peek_byte() else {
+        // take_builtin_token already removed exhausted input chunks.
+        let Some(top) = state.chunks.last() else {
             break;
         };
+        let b = top.bytes[top.pos];
+        // Scanning may consume the chunk. Save its location only for -s output.
+        let (tok_file, tok_line) = if state.synclines {
+            (top.orig_file.clone(), top.line + usize::from(top.file.is_some() && top.pending_nl))
+        } else {
+            (Vec::new(), 0)
+        };
         if state.starts_at_bcom() {
-            let (cf, cl) = {
-                let mut peek_f = state.current_file().to_vec();
-                let mut peek_l = state.current_line();
-                if let Some(top) = state.chunks.last() {
-                    peek_f = top.orig_file.clone();
-                    peek_l = if top.file.is_some() && top.pending_nl {
-                        top.line + 1
-                    } else {
-                        top.line
-                    };
-                }
-                (peek_f, peek_l)
-            };
             if let Some(c) = scan_comment_stream(state, sys) {
-                state.emit_bytes_at(out, &c, &cf, cl);
+                state.emit_bytes_at(out, &c, &tok_file, tok_line);
             }
             continue;
         }
@@ -3754,39 +3749,17 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             continue;
         }
         if is_ident_start(b) {
-            let mut tok_f = Vec::new();
-            let mut tok_l = 1usize;
-            if let Some(top) = state.chunks.last() {
-                tok_f = top.orig_file.clone();
-                tok_l = if top.file.is_some() && top.pending_nl {
-                    top.line + 1
-                } else {
-                    top.line
-                };
-            }
             scan_ident_into(state, &mut ident_buf);
             if state.macros.contains_key(ident_buf.as_slice()) {
                 expand_macro_invocation(state, sys, out, &ident_buf);
             } else {
-                state.emit_bytes_at(out, &ident_buf, &tok_f, tok_l);
+                state.emit_bytes_at(out, &ident_buf, &tok_file, tok_line);
             }
             continue;
         }
         if state.starts_at_lquote() {
-            let (tok_f, tok_l) = if let Some(top) = state.chunks.last() {
-                (
-                    top.orig_file.clone(),
-                    if top.file.is_some() && top.pending_nl {
-                        top.line + 1
-                    } else {
-                        top.line
-                    },
-                )
-            } else {
-                state.current_file_line()
-            };
             if let Some(q) = scan_quoted_stream(state, sys) {
-                state.emit_bytes_at(out, &q, &tok_f, tok_l);
+                state.emit_bytes_at(out, &q, &tok_file, tok_line);
             }
             continue;
         }
@@ -3815,21 +3788,9 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             }
             lit_buf.clear();
             lit_buf.extend_from_slice(&rem[..n]);
-            let tok_file = top.orig_file.clone();
-            let tok_line = if top.file.is_some() {
-                if top.pending_nl {
-                    top.line += 1;
-                    top.pending_nl = false;
-                }
-                let l = top.line;
-                if lit_buf[0] == b'\n' {
-                    top.pending_nl = true;
-                }
-                advance_file_slice(&mut top.line, &mut top.pending_nl, &lit_buf[1..]);
-                l
-            } else {
-                top.line
-            };
+            if top.file.is_some() {
+                advance_file_slice(&mut top.line, &mut top.pending_nl, &lit_buf);
+            }
             top.pos += n;
             state.emit_bytes_at(out, &lit_buf, &tok_file, tok_line);
         } else if let Some(ch) = state.next_byte() {
