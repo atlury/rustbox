@@ -41,24 +41,15 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "gawk",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "b2sum",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "b2sum",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "base32",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "base32",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -77,15 +68,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "basename",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "basenc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "basenc",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -133,15 +115,6 @@
       "module": "blockdev",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "bomtool",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pkgconf",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
       "uses_catalog_module": false
     },
     {
@@ -289,10 +262,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "csplit",
+      "applet": "curl",
       "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "csplit",
+      "in_posix_xcu": false,
+      "module": "net_fetch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -314,15 +287,6 @@
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
-    },
-    {
-      "applet": "dc",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "bc_dc",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
     },
     {
       "applet": "dd",
@@ -347,33 +311,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "diffutils",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "diff3",
-      "in_gnu_bootstrap": true,
-      "in_posix_xcu": false,
-      "module": "diffutils",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "dir",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ls",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "dircolors",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "dircolors",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -451,15 +388,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "factor",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "factor",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "fallocate",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -502,7 +430,7 @@
       "module": "file_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "find",
@@ -559,15 +487,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "fmt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "fmt",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "fold",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -599,18 +518,9 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "gawk",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "gawkbug",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gawk",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "getfacl",
@@ -662,27 +572,18 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "gzexe",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "gzip",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "head",
@@ -698,15 +599,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "hexdump",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "hostid",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "hostid",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -775,15 +667,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "lessecho",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "less",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "lex",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -806,24 +689,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "ln",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "locate",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "findutils",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "logname",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "logname",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -887,27 +752,27 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "lz4_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "lz4c",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "lz4_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "lz4cat",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "lz4_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "lzcat",
@@ -916,61 +781,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzcmp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzdiff",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzegrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzfgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzless",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "lzma",
@@ -979,7 +790,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "lzmadec",
@@ -988,25 +799,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzmainfo",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "lzmore",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "m4",
@@ -1067,15 +860,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "mktemp",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "more",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "more",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1207,24 +991,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "pccritic",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pkgconf",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pinky",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pinky",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "pivot_root",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
@@ -1249,15 +1015,6 @@
       "module": "pkgconf",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "pr",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "pr",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
     {
@@ -1288,19 +1045,19 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "ptx",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ptx",
+      "applet": "pwd",
+      "in_gnu_bootstrap": true,
+      "in_posix_xcu": true,
+      "module": "pwd",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
     },
     {
-      "applet": "pwd",
-      "in_gnu_bootstrap": true,
-      "in_posix_xcu": true,
-      "module": "pwd",
+      "applet": "ranlib",
+      "in_gnu_bootstrap": false,
+      "in_posix_xcu": false,
+      "module": "posix_bintools",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1355,24 +1112,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "rmdir",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "rmt",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "tar",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "sdiff",
-      "in_gnu_bootstrap": true,
-      "in_posix_xcu": false,
-      "module": "diffutils",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1495,15 +1234,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "shuf",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "shuf",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "sleep",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -1519,15 +1249,6 @@
       "module": "sort",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "spdxtool",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "pkgconf",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
       "uses_catalog_module": false
     },
     {
@@ -1580,15 +1301,6 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "stty",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "sum",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "sum",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1652,9 +1364,9 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "tar",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "taskset",
@@ -1769,9 +1481,9 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": true,
       "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "unexpand",
@@ -1805,9 +1517,9 @@
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "lz4_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "unlzma",
@@ -1816,7 +1528,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "unshare",
@@ -1834,49 +1546,22 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "unzstd",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "updatedb",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "findutils",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "uptime",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "uptime",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "users",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "users",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
-      "applet": "util-linux-kill",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ul_kill",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1900,15 +1585,6 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "vdir",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "ls",
-      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": false
-    },
-    {
       "applet": "wc",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
@@ -1918,10 +1594,10 @@
       "uses_catalog_module": false
     },
     {
-      "applet": "who",
+      "applet": "wget",
       "in_gnu_bootstrap": false,
-      "in_posix_xcu": true,
-      "module": "who",
+      "in_posix_xcu": false,
+      "module": "net_fetch",
       "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
       "uses_catalog_module": false
@@ -1960,7 +1636,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "xzcat",
@@ -1969,16 +1645,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzcmp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "xzdec",
@@ -1987,61 +1654,7 @@
       "module": "xz_cmd",
       "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
       "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzdiff",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzegrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzfgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzless",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "xzmore",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "xz_cmd",
-      "note": "Passes >=80%-100% of upstream CLI/fixture suite with full clean-room engine.",
-      "tier": "tier1_complete",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "yacc",
@@ -2066,135 +1679,36 @@
       "in_gnu_bootstrap": true,
       "in_posix_xcu": true,
       "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zcmp",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zdiff",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zegrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zfgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zforce",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zless",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zmore",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "znew",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "gzip_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "zstd",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "zstdcat",
       "in_gnu_bootstrap": true,
       "in_posix_xcu": false,
       "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zstdgrep",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
-    },
-    {
-      "applet": "zstdless",
-      "in_gnu_bootstrap": false,
-      "in_posix_xcu": false,
-      "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
-      "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     },
     {
       "applet": "zstdmt",
       "in_gnu_bootstrap": false,
       "in_posix_xcu": false,
       "module": "zstd_cmd",
-      "note": "Real clean-room engine paired with catalog help/version strings.",
+      "note": "Clean-room #![no_std] #![forbid(unsafe_code)] engine.",
       "tier": "tier2_partial_engine",
-      "uses_catalog_module": true
+      "uses_catalog_module": false
     }
   ],
   "gnu_bootstrap_catalog_stubs": [],
@@ -2202,9 +1716,9 @@
   "schema": 2,
   "tier3_stub_details": [],
   "tier_counts": {
-    "tier1_complete": 38,
-    "tier2_partial_engine": 206,
+    "tier1_complete": 20,
+    "tier2_partial_engine": 170,
     "tier3_catalog_stub": 0
   },
-  "total_native_applets": 244
+  "total_native_applets": 190
 }
