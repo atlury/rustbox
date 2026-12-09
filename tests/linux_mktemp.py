@@ -2,6 +2,7 @@
 """Verify the permissions requested by the public mktemp applet."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import stat
 import subprocess
@@ -23,3 +24,18 @@ with tempfile.TemporaryDirectory() as tmp:
             info = os.lstat(path)
             assert kind(info.st_mode)
             assert stat.S_IMODE(info.st_mode) == permissions & ~mask, (mask, flags, oct(info.st_mode))
+
+    shared = os.fsencode(tmp) + b"/shared-XXX"
+
+    def create(_):
+        result = subprocess.run([binary, "mktemp", shared], umask=0, capture_output=True, check=True)
+        assert not result.stderr
+        path = result.stdout.removesuffix(b"\n")
+        assert path.startswith(shared[:-3]) and len(path) == len(shared)
+        info = os.lstat(path)
+        assert stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+        return path, info.st_ino
+
+    with ThreadPoolExecutor(max_workers=8) as workers:
+        created = list(workers.map(create, range(64)))
+    assert len({path for path, _ in created}) == len({inode for _, inode in created}) == 64
