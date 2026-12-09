@@ -2250,7 +2250,9 @@ fn bcj_transform(id: u64, start_off: u32, is_enc: bool, buf: &mut [u8]) {
                 }
                 let mut src = u32::from_le_bytes([buf[i + 1], buf[i + 2], buf[i + 3], buf[i + 4]]);
                 let b = buf[i + 4];
-                if (b == 0x00 || b == 0xFF) && !matches!((prev_mask >> 1) & 7, 3 | 5 | 6 | 7) {
+                let sign_byte = matches!(b, 0 | 0xFF);
+                let overlap = prev_mask >> 1;
+                if sign_byte && matches!(overlap, 0 | 1 | 2 | 4) {
                     let pos = start_off.wrapping_add((i + 5) as u32);
                     loop {
                         let dest = if is_enc { src.wrapping_add(pos) } else { src.wrapping_sub(pos) };
@@ -2258,13 +2260,13 @@ fn bcj_transform(id: u64, start_off: u32, is_enc: bool, buf: &mut [u8]) {
                             src = dest;
                             break;
                         }
-                        let j = (prev_mask >> 1) & 7;
+                        let j = overlap.trailing_zeros() + 1;
                         let bit_byte = (dest >> (24 - j * 8)) as u8;
                         if bit_byte != 0x00 && bit_byte != 0xFF {
                             src = dest;
                             break;
                         }
-                        src = dest ^ (((1u32) << (32 - j * 8)).wrapping_sub(1));
+                        src = dest ^ (u32::MAX >> (j * 8));
                     }
                     let le = src.to_le_bytes();
                     buf[i + 1] = le[0];
@@ -2272,8 +2274,12 @@ fn bcj_transform(id: u64, start_off: u32, is_enc: bool, buf: &mut [u8]) {
                     buf[i + 3] = le[2];
                     buf[i + 4] = if (src & 0x0100_0000) != 0 { 0xFF } else { 0x00 };
                     i += 5;
+                    prev_mask = 0;
                 } else {
                     prev_mask |= 1;
+                    if sign_byte {
+                        prev_mask |= 0x10;
+                    }
                     i += 1;
                 }
             }
@@ -4049,6 +4055,23 @@ pub fn run_lzmadec(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b
 mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn x86_bcj_overlapping_instructions_match_liblzma() {
+        let cases: &[(&[u8], &[u8])] = &[
+            (&[0xe8, 0xe9, 0xe9, 0xff, 0x11, 0xe8, 0, 0xff, 0xe9, 0xff],
+             &[0xe8, 0xe9, 0xe9, 0xff, 0x11, 0xe8, 0, 0xff, 0xe9, 0xff]),
+            (&[0xe8, 0xff, 0xee, 0x55, 0xe8, 0xe9, 0xff, 0xff, 0, 0, 0xe8, 0xff, 0xff, 0, 0],
+             &[0xe8, 0xff, 0xee, 0x55, 0xe8, 0x26, 0x12, 0, 0xff, 0, 0xe8, 0x42, 0x12, 1, 0]),
+        ];
+        for &(plain, encoded) in cases {
+            let mut bytes = plain.to_vec();
+            bcj_transform(FILTER_X86, 0x1234, true, &mut bytes);
+            assert_eq!(bytes, encoded);
+            bcj_transform(FILTER_X86, 0x1234, false, &mut bytes);
+            assert_eq!(bytes, plain);
+        }
+    }
 
     #[test]
     fn xz_bcj_arm64_and_atomic_overwrite_roundtrip() {
