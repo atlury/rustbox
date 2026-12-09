@@ -10,6 +10,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::{
+    cstr_field,
     DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
     DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FileKind, FileStat,
     InotifyEvent, SchedUclampAttr, SockAddrIn4,
@@ -443,11 +444,6 @@ fn to_c_path(path: &[u8]) -> Result<Vec<u8>, i32> {
     c.extend_from_slice(path);
     c.push(0);
     Ok(c)
-}
-
-fn cstr_field(buf: &[u8]) -> Vec<u8> {
-    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    buf[..len].to_vec()
 }
 
 fn clock_gettime_ts(clock_id: usize) -> Result<(i64, i64), i32> {
@@ -1225,15 +1221,10 @@ impl Sys for LinuxX86_64Sys {
         }
     }
     fn uname(&self) -> Result<UtsName, i32> {
-        let mut buf = [0u8; 65 * 6];
+        let mut buf = [[0u8; 65]; 6];
         sys_cvt!(SYS_UNAME, buf.as_mut_ptr())?;
-        Ok(UtsName {
-            sysname: cstr_field(&buf[0..65]),
-            nodename: cstr_field(&buf[65..130]),
-            release: cstr_field(&buf[130..195]),
-            version: cstr_field(&buf[195..260]),
-            machine: cstr_field(&buf[260..325]),
-        })
+        let [fields @ .., _domain] = &buf;
+        Ok(UtsName::from_fields(fields))
     }
     fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
         sys_cvt!(SYS_SETHOSTNAME, name.as_ptr(), name.len()).map(|_| ())

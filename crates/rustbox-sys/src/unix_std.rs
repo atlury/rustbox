@@ -319,13 +319,30 @@ impl Sys for UnixStdSys {
         self.sanitized_env = Some(entries);
     }
     fn uname(&self) -> Result<UtsName, i32> {
-        Ok(UtsName {
-            sysname: b"Unix".to_vec(),
-            nodename: b"localhost".to_vec(),
-            release: b"0.0".to_vec(),
-            version: b"0".to_vec(),
-            machine: std::env::consts::ARCH.as_bytes().to_vec(),
-        })
+        #[cfg(target_vendor = "apple")]
+        type Native = [[u8; 256]; 5];
+        #[cfg(target_os = "linux")]
+        type Native = [[u8; 65]; 6];
+
+        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+        {
+            // The native ABI writes five fixed-width byte fields, plus domainname on Linux.
+            unsafe extern "C" {
+                #[link_name = "uname"]
+                safe fn native_uname(out: &mut Native) -> i32;
+            }
+            let mut buf: Native = [[0; _]; _];
+            if native_uname(&mut buf) != 0 {
+                return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(5));
+            }
+            #[cfg(target_os = "linux")]
+            let [fields @ .., _domain] = &buf;
+            #[cfg(target_vendor = "apple")]
+            let fields = &buf;
+            Ok(UtsName::from_fields(fields))
+        }
+        #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
+        Err(38)
     }
     fn nproc(&self, _all: bool) -> usize {
         std::thread::available_parallelism()

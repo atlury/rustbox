@@ -13,14 +13,8 @@ use rustbox_sys::Sys;
 use crate::common::{
     append_line, current_locale, emit_stderr, is_posixly_correct, };
 
-const PRINT_KERNEL_NAME: u32 = 1;
-const PRINT_NODENAME: u32 = 2;
-const PRINT_KERNEL_RELEASE: u32 = 4;
-const PRINT_KERNEL_VERSION: u32 = 8;
-const PRINT_MACHINE: u32 = 16;
-const PRINT_PROCESSOR: u32 = 32;
-const PRINT_HARDWARE_PLATFORM: u32 = 64;
-const PRINT_OPERATING_SYSTEM: u32 = 128;
+// Field order is part of the uname output contract.
+const FIELD_KEYS: &[u8; 8] = b"snrvmpio";
 
 const UNAME_SPECS: [OptSpec<'static>; 12] = [
     OptSpec::flag("all", b'a'),
@@ -120,7 +114,8 @@ pub fn run_uname(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     let parsed = parse_cli_or_ret!(
         program_name, args, &UNAME_SPECS, GetoptMode::Permute, locale, 1, sys
     );
-    let mut toprint: u32 = 0;
+    let mut selected = [false; 8];
+    let mut all = false;
     let mut labeled = false;
     for ev in &parsed.events {
         match ev {
@@ -130,62 +125,63 @@ pub fn run_uname(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             OptEvent::Version => {
                 return crate::common::emit_stdout_exit(sys, program_name, &format_version("uname", &["David MacKenzie"]), 1);
             }
-            OptEvent::Option { val, .. } => match *val as u8 {
-                b'a' => {
-                    toprint = u32::MAX;
-                    labeled = false;
+            OptEvent::Option { val, .. } => {
+                let key = *val as u8;
+                if matches!(key, b'a' | b'A') {
+                    selected.fill(true);
+                    all = true;
+                    labeled = key == b'A';
+                } else if let Some(i) = FIELD_KEYS.iter().position(|&k| k == key) {
+                    selected[i] = true;
                 }
-                b'A' => {
-                    toprint = u32::MAX;
-                    labeled = true;
-                }
-                b's' => toprint |= PRINT_KERNEL_NAME,
-                b'n' => toprint |= PRINT_NODENAME,
-                b'r' => toprint |= PRINT_KERNEL_RELEASE,
-                b'v' => toprint |= PRINT_KERNEL_VERSION,
-                b'm' => toprint |= PRINT_MACHINE,
-                b'p' => toprint |= PRINT_PROCESSOR,
-                b'i' => toprint |= PRINT_HARDWARE_PLATFORM,
-                b'o' => toprint |= PRINT_OPERATING_SYSTEM,
-                _ => {}
-            },
+            }
         }
     }
     if let Some(&first) = parsed.operands.first() {
         emit_stderr(sys, &format_extra_operand(program_name, first, locale));
         return 1;
     }
-    if toprint == 0 {
-        toprint = PRINT_KERNEL_NAME;
+    if !selected.contains(&true) {
+        selected[0] = true;
     }
-    let u = match sys.uname() {
-        Ok(u) => u,
-        Err(e) => {
-            emit_stderr(sys, &format_error(program_name, Some(e), b"cannot get system name"));
-            return 1;
+    let identity = if selected[..5].contains(&true) {
+        match sys.uname() {
+            Ok(u) => Some(u),
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), b"cannot get system name"));
+                return 1;
+            }
         }
+    } else {
+        None
     };
-
-    let fields: [(u32, &[u8], &[u8]); 8] = [
-        (PRINT_KERNEL_NAME, b"Kernel name", &u.sysname),
-        (PRINT_NODENAME, b"Node name", &u.nodename),
-        (PRINT_KERNEL_RELEASE, b"Kernel release", &u.release),
-        (PRINT_KERNEL_VERSION, b"Kernel version", &u.version),
-        (PRINT_MACHINE, b"Machine", &u.machine),
-        (PRINT_PROCESSOR, b"Processor", b"unknown"),
-        (PRINT_HARDWARE_PLATFORM, b"Hardware platform", b"unknown"),
-        (PRINT_OPERATING_SYSTEM, b"Operating system", b"GNU/Linux"),
+    let u = identity.as_ref();
+    let processor: Option<&[u8]> = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some(b"arm")
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Some(b"i386")
+    } else {
+        None
+    };
+    let os: Option<&[u8]> = if cfg!(target_os = "linux") { Some(b"GNU/Linux") }
+        else if cfg!(target_os = "macos") { Some(b"Darwin") } else { None };
+    let fields: [(&[u8], Option<&[u8]>); 8] = [
+        (b"Kernel name", u.map(|u| u.sysname.as_slice())),
+        (b"Node name", u.map(|u| u.nodename.as_slice())),
+        (b"Kernel release", u.map(|u| u.release.as_slice())),
+        (b"Kernel version", u.map(|u| u.version.as_slice())),
+        (b"Machine", u.map(|u| u.machine.as_slice())),
+        (b"Processor", processor),
+        (b"Hardware platform", None),
+        (b"Operating system", os),
     ];
-
     let mut out = Vec::new();
     let mut printed = false;
-    for (mask, label, val) in fields {
-        if (toprint & mask) == 0 {
+    for ((label, value), wanted) in fields.into_iter().zip(selected) {
+        if !wanted || (all && value.is_none()) {
             continue;
         }
-        if toprint == u32::MAX && (mask == PRINT_PROCESSOR || mask == PRINT_HARDWARE_PLATFORM) {
-            continue;
-        }
+        let val = value.unwrap_or(b"unknown");
         if labeled {
             push_bytes!(out, label, b": ", val);
             out.push(b'\n');

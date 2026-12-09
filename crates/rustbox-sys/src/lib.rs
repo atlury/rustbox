@@ -25,6 +25,33 @@ pub struct UtsName {
     pub machine: Vec<u8>,
 }
 
+#[cfg(any(target_os = "linux", target_vendor = "apple", test))]
+fn cstr_field(buf: &[u8]) -> Vec<u8> {
+    let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    buf[..len].to_vec()
+}
+
+#[cfg(any(target_os = "linux", target_vendor = "apple", test))]
+impl UtsName {
+    fn from_fields<const N: usize>(fields: &[[u8; N]; 5]) -> Self {
+        let [sysname, nodename, release, version, machine] = fields.each_ref().map(|f| cstr_field(f));
+        Self { sysname, nodename, release, version, machine }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn uname_fields_preserve_bytes_up_to_the_first_nul() {
+    let u = UtsName::from_fields(&[
+        [255, 0, 128], [0, 255, 0], [254, 128, 32], [1, 2, 0], [0, 0, 0],
+    ]);
+    assert_eq!(u.sysname, [255]);
+    assert!(u.nodename.is_empty());
+    assert_eq!(u.release, [254, 128, 32]);
+    assert_eq!(u.version, [1, 2]);
+    assert!(u.machine.is_empty());
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Symlink,

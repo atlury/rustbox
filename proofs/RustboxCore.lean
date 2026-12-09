@@ -45,3 +45,4 @@ import RustboxCore.TarHeader
 import RustboxCore.Ext2Layout
 import RustboxCore.LzwRegexBounds
 import RustboxCore.Bzip2CpioZip
+import RustboxCore.Uname
