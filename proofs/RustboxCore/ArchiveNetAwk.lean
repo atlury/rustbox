@@ -114,4 +114,15 @@ theorem awkOutput_preserves_order (events : List AwkOutput) (written pending : L
   | cons event rest ih =>
     cases event <;> simp [awkOutputStep, awkOutputBytes, List.foldl, ih, List.append_assoc]
 
+/-- The observable resume check uses the opened regular file's two 64-bit identifiers.
+    An inode number can be reused after unlink. -/
+def awkResumeOffset (savedDev savedIno dev ino : UInt64) (offset : Int64) : Option Int64 :=
+  if savedDev == dev && savedIno == ino then some offset else none
+
+theorem awk_resume_offset_iff (savedDev savedIno dev ino : UInt64) (saved result : Int64) :
+    awkResumeOffset savedDev savedIno dev ino saved = some result ↔
+      savedDev = dev ∧ savedIno = ino ∧ saved = result := by
+  by_cases hd : savedDev = dev <;> by_cases hi : savedIno = ino <;>
+    simp [awkResumeOffset, hd, hi]
+
 end RustboxCore.ArchiveNetAwk

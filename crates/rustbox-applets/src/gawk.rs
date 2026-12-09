@@ -2283,6 +2283,52 @@ enum LvalAddr {
     ArrElem(usize, Vec<u8>),
 }
 
+#[derive(Clone, Copy)]
+struct FilePosition {
+    dev: u64,
+    ino: u64,
+    offset: i64,
+}
+
+#[derive(Clone, Copy)]
+enum OutputHandle {
+    Open(i32),
+    Parked(FilePosition),
+}
+
+struct OutputFile {
+    handle: OutputHandle,
+    append: bool,
+    pending: Vec<u8>,
+}
+
+impl OutputFile {
+    fn flush(&mut self, sys: &mut dyn Sys, close: bool) -> Result<(), i32> {
+        let OutputHandle::Open(fd) = self.handle else { return Ok(()) };
+        let bytes = core::mem::take(&mut self.pending);
+        let written = if bytes.is_empty() { Ok(()) } else { sys.write_fd(fd, &bytes) };
+        if close { written.and(sys.close_fd(fd)) } else { written }
+    }
+
+    // Only seekable regular files can release their descriptor under fd pressure.
+    fn park(&mut self, sys: &mut dyn Sys) -> Result<bool, i32> {
+        let OutputHandle::Open(fd) = self.handle else { return Ok(false) };
+        let st = sys.fstat_fd(fd)?;
+        if st.mode & 0o170000 != 0o100000 {
+            return Ok(false);
+        }
+        self.flush(sys, false)?;
+        let offset = sys.lseek_cur(fd)?;
+        self.handle = OutputHandle::Parked(FilePosition { dev: st.dev, ino: st.ino, offset });
+        sys.close_fd(fd)?;
+        Ok(true)
+    }
+}
+
+fn output_error(path: &[u8], errno: i32) -> String {
+    format!("cannot write file `{}' (errno {errno})", String::from_utf8_lossy(path))
+}
+
 struct AwkVm<'a> {
     sys: &'a mut dyn Sys,
     locale: LocaleKind,
@@ -2305,7 +2351,7 @@ struct AwkVm<'a> {
     rng_state: u64,
     last_seed: u64,
     stdout_buf: Vec<u8>,
-    out_files: BTreeMap<Vec<u8>, (bool, Vec<u8>)>, // path -> (append, buffered_bytes)
+    out_files: Vec<(Vec<u8>, OutputFile)>,
     out_pipes: BTreeMap<Vec<u8>, Vec<u8>>,         // cmd -> buffered_stdin
     in_files: BTreeMap<Vec<u8>, InputBuffer>,
     in_pipes: BTreeMap<Vec<u8>, InputBuffer>,
@@ -3097,6 +3143,7 @@ impl<'a> AwkVm<'a> {
                             self.fatal = Some("pipe output exceeds resource budget".to_string());
                             return Err(Flow::Exit(2));
                         }
+                        Err(_) if self.fatal.is_some() => return Err(Flow::Exit(2)),
                         Err(errno) => {
                             let _ = self.set_scalar("ERRNO", Val::Num(f64::from(errno)));
                             return Ok(Val::Num(-1.0));
@@ -3148,9 +3195,9 @@ impl<'a> AwkVm<'a> {
     ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
         let env = self.environ_pairs();
         let refs: Vec<_> = env.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
-        self.sys.fork_exec_stdio(
+        self.with_file_capacity(|sys| sys.fork_exec_stdio(
             b"/bin/sh", &[b"sh", b"-c", cmd], Some(&refs), input, capture_stdout, false, None,
-        )
+        ))
     }
 
     // --- Built-in & User Function Calls ---
@@ -3593,32 +3640,32 @@ impl<'a> AwkVm<'a> {
                     self.fatal = Some("'system' function is not allowed in sandbox mode".to_string());
                     return Err(Flow::Exit(2));
                 }
-                self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
+                self.flush_all_outputs(false).map_err(|_| Flow::Exit(2))?;
                 let cmd = self.eval_arg_bytes(args, 0)?;
                 if cmd.is_empty() {
                     return Ok(Val::Num(0.0));
                 }
                 match self.run_shell(&cmd, None, false) {
                     Ok((rc, _, _)) => Ok(Val::Num(f64::from(rc))),
+                    Err(_) if self.fatal.is_some() => Err(Flow::Exit(2)),
                     Err(_) => Ok(Val::Num(-1.0)),
                 }
             }
             "close" => {
                 let key = self.eval_arg_bytes(args, 0)?;
                 let mut found = false;
-                if let Some((append, bytes)) = self.out_files.remove(&key) {
-                    if let Err(e) = self.write_target_file(&key, append, &bytes) {
-                        self.fatal = Some(format!(
-                            "cannot open file `{}' for output (errno {e})",
-                            String::from_utf8_lossy(&key)
-                        ));
+                if let Ok(i) = self.file_index(&key) {
+                    let (_, mut file) = self.out_files.remove(i);
+                    if let Err(errno) = file.flush(self.sys, true) {
+                        self.out_pipes.clear();
+                        self.fatal = Some(output_error(&key, errno));
                         return Err(Flow::Exit(2));
                     }
                     found = true;
                 }
                 if let Some(stdin_bytes) = self.out_pipes.remove(&key) {
                     self.flush_buffered_stdout()?;
-                    self.run_out_pipe(&key, &stdin_bytes);
+                    self.run_out_pipe(&key, &stdin_bytes)?;
                     found = true;
                 }
                 if self.in_files.remove(&key).is_some() {
@@ -3630,7 +3677,7 @@ impl<'a> AwkVm<'a> {
                 Ok(Val::Num(if found { 0.0 } else { -1.0 }))
             }
             "fflush" => {
-                self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
+                self.flush_all_outputs(false).map_err(|_| Flow::Exit(2))?;
                 Ok(Val::Num(0.0))
             }
             _ => {
@@ -3823,7 +3870,7 @@ impl<'a> AwkVm<'a> {
                 match redir {
                     None => {
                         if self.stdout_buf.len().saturating_add(payload.len()) > self.max_item_bytes {
-                            self.flush_all_outputs().map_err(|_| Flow::Exit(2))?;
+                            self.flush_all_outputs(false).map_err(|_| Flow::Exit(2))?;
                         }
                         self.stdout_buf.extend_from_slice(&payload);
                     }
@@ -3840,12 +3887,7 @@ impl<'a> AwkVm<'a> {
                         } else if target == b"/dev/stderr" {
                             emit_stderr(self.sys, &payload);
                         } else if target != b"/dev/null" {
-                            let entry = self.out_files.entry(target).or_insert_with(|| (is_append, Vec::new()));
-                            if entry.1.len().saturating_add(payload.len()) > self.max_item_bytes {
-                                self.fatal = Some("redirected output exceeds resource budget".to_string());
-                                return Err(Flow::Exit(2));
-                            }
-                            entry.1.extend_from_slice(&payload);
+                            self.buffer_file(target, is_append, &payload)?;
                         }
                     }
                     Some(Redir::Pipe(e)) => {
@@ -4004,74 +4046,115 @@ impl<'a> AwkVm<'a> {
         }
     }
 
-    fn write_target_file(&mut self, path: &[u8], append: bool, data: &[u8]) -> Result<(), i32> {
+    fn file_index(&self, path: &[u8]) -> Result<usize, usize> {
+        self.out_files.binary_search_by(|(name, _)| name.as_slice().cmp(path))
+    }
+
+    fn with_file_capacity<T>(&mut self, mut open: impl FnMut(&mut dyn Sys) -> Result<T, i32>) -> Result<T, i32> {
+        let mut files = self.out_files.iter_mut();
+        loop {
+            let result = open(self.sys);
+            if !matches!(result, Err(23 | 24)) {
+                return result;
+            }
+            loop {
+                let Some((path, file)) = files.next() else { return result };
+                match file.park(self.sys) {
+                    Ok(true) => break,
+                    Ok(false) => continue,
+                    Err(errno) => {
+                        self.fatal = Some(output_error(path, errno));
+                        self.out_pipes.clear();
+                        return Err(errno);
+                    }
+                }
+            }
+        }
+    }
+
+    fn buffer_file(&mut self, path: Vec<u8>, append: bool, bytes: &[u8]) -> Result<(), Flow> {
+        let slot = self.file_index(&path);
+        let index = match slot { Ok(i) | Err(i) => i };
+        let existing = slot.ok().map(|i| &self.out_files[i].1);
+        if !existing.is_some_and(|f| matches!(f.handle, OutputHandle::Open(_))) {
+            let (append, position) = match existing {
+                Some(OutputFile { handle: OutputHandle::Parked(pos), append, .. }) => (*append, Some(*pos)),
+                _ => (append, None),
+            };
+            let fd = self.with_file_capacity(|sys| Self::open_output(sys, &path, append, position))
+                .map_err(|errno| {
+                    self.fatal.get_or_insert_with(|| format!(
+                        "cannot open file `{}' for output (errno {errno})", String::from_utf8_lossy(&path)
+                    ));
+                    Flow::Exit(2)
+                })?;
+            let handle = OutputHandle::Open(fd);
+            if slot.is_ok() {
+                self.out_files[index].1.handle = handle;
+            } else {
+                self.out_files.insert(index, (path, OutputFile { handle, append, pending: Vec::new() }));
+            }
+        }
+        let pending = &mut self.out_files[index].1.pending;
+        if pending.len().saturating_add(bytes.len()) > self.max_item_bytes {
+            self.fatal = Some("redirected output exceeds resource budget".to_string());
+            return Err(Flow::Exit(2));
+        }
+        pending.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn open_output(sys: &mut dyn Sys, path: &[u8], append: bool, position: Option<FilePosition>) -> Result<i32, i32> {
         let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(path)?;
         if leaf.is_empty() || leaf == b"." || leaf == b".." {
             return Err(21);
         }
-        let dir_fd = crate::net_fetch::open_explicit_parent_dir(self.sys, parent, false)?;
-        if let Ok(st) = self.sys.fstat_at(dir_fd, leaf, false) {
-            let kind = st.mode & 0o170000;
-            if kind == 0o040000 {
-                let _ = self.sys.close_fd(dir_fd);
-                return Err(21);
-            }
-            if kind == 0o120000 {
-                let _ = self.sys.close_fd(dir_fd);
-                return Err(40);
-            }
-            if kind == 0o060000 || kind == 0o140000 {
-                let _ = self.sys.close_fd(dir_fd);
-                return Err(22);
-            }
-            if matches!(kind, 0o020000 | 0o010000) {
-                let fd = match self.sys.openat_flags(
-                    dir_fd,
-                    leaf,
-                    1,
-                    rustbox_sys::DD_O_NOFOLLOW,
-                    0,
-                    true,
-                    false,
-                ) {
-                    Ok(f) => f,
-                    Err(e) => {
-                        let _ = self.sys.close_fd(dir_fd);
-                        return Err(e);
-                    }
-                };
-                let _ = self.sys.close_fd(dir_fd);
-                let res = self.sys.write_fd(fd, data);
-                let _ = self.sys.close_fd(fd);
-                return res;
-            }
-        }
-        let flags = rustbox_sys::DD_O_CREAT
-            | rustbox_sys::DD_O_NOFOLLOW
-            | if append {
-                rustbox_sys::DD_O_APPEND
-            } else {
-                rustbox_sys::DD_O_TRUNC
+        let dir_fd = crate::net_fetch::open_explicit_parent_dir(sys, parent, false)?;
+        let opened = (|| {
+            let kind = match sys.fstat_at(dir_fd, leaf, false) {
+                Ok(st) => st.mode & 0o170000,
+                Err(2) => 0,
+                Err(errno) => return Err(errno),
             };
-        let fd = match self.sys.openat_flags(dir_fd, leaf, 1, flags, 0o666, true, false) {
-            Ok(f) => f,
-            Err(e) => {
-                let _ = self.sys.close_fd(dir_fd);
-                return Err(e);
+            let flags = match kind {
+                0o100000 if position.is_some() => 0,
+                _ if position.is_some() => return Err(116),
+                0 | 0o100000 => rustbox_sys::DD_O_CREAT,
+                0o020000 | 0o010000 => 0,
+                0o040000 => return Err(21),
+                0o120000 => return Err(40),
+                _ => return Err(22),
+            } | rustbox_sys::DD_O_NOFOLLOW | if append { rustbox_sys::DD_O_APPEND } else { 0 };
+            let fd = sys.openat_flags(dir_fd, leaf, 1, flags, 0o666, true, true)?;
+            let checked = sys.fstat_fd(fd).and_then(|st| match st.mode & 0o170000 {
+                0o100000 if kind == 0 || kind == 0o100000 => match position {
+                    Some(pos) if (pos.dev, pos.ino) != (st.dev, st.ino) => Err(116),
+                    Some(pos) => sys.lseek_set(fd, pos.offset).map(|_| ()),
+                    None if append => Ok(()),
+                    None => sys.ftruncate_fd(fd, 0),
+                },
+                k if k == kind && matches!(k, 0o020000 | 0o010000) => Ok(()),
+                _ => Err(22),
+            });
+            if let Err(errno) = checked {
+                let _ = sys.close_fd(fd);
+                return Err(errno);
             }
-        };
-        let _ = self.sys.close_fd(dir_fd);
-        let res = self.sys.write_fd(fd, data);
-        let _ = self.sys.close_fd(fd);
-        res
+            Ok(fd)
+        })();
+        let _ = sys.close_fd(dir_fd);
+        opened
     }
 
-    fn run_out_pipe(&mut self, cmd: &[u8], stdin_bytes: &[u8]) {
+    fn run_out_pipe(&mut self, cmd: &[u8], stdin_bytes: &[u8]) -> Result<(), Flow> {
         if self.sandbox_mode {
             self.fatal = Some("pipe redirection is not allowed in sandbox mode".to_string());
-            return;
+            return Err(Flow::Exit(2));
         }
-        let _ = self.run_shell(cmd, Some(stdin_bytes), false);
+        self.run_shell(cmd, Some(stdin_bytes), false).map(|_| ()).map_err(|errno| {
+            self.fatal.get_or_insert_with(|| format!("cannot run output pipe (errno {errno})"));
+            Flow::Exit(2)
+        })
     }
 
     fn flush_buffered_stdout(&mut self) -> Result<(), Flow> {
@@ -4090,22 +4173,20 @@ impl<'a> AwkVm<'a> {
         Ok(())
     }
 
-    fn flush_all_outputs(&mut self) -> Result<(), &str> {
+    fn flush_all_outputs(&mut self, close_files: bool) -> Result<(), &str> {
         let _ = self.flush_buffered_stdout();
-        let files = core::mem::take(&mut self.out_files);
-        for (path, (append, bytes)) in files {
-            if let Err(e) = self.write_target_file(&path, append, &bytes)
-                && self.fatal.is_none()
-            {
-                self.fatal = Some(format!(
-                    "cannot open file `{}' for output (errno {e})",
-                    String::from_utf8_lossy(&path)
-                ));
+        for (path, file) in &mut self.out_files {
+            if let Err(errno) = file.flush(self.sys, close_files) {
+                self.out_pipes.clear();
+                self.fatal.get_or_insert_with(|| output_error(path, errno));
             }
+        }
+        if close_files {
+            self.out_files.clear();
         }
         let pipes = core::mem::take(&mut self.out_pipes);
         for (cmd, bytes) in pipes {
-            self.run_out_pipe(&cmd, &bytes);
+            if self.run_out_pipe(&cmd, &bytes).is_err() { break; }
         }
         match self.fatal.as_deref() {
             Some(msg) => Err(msg),
@@ -4663,7 +4744,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         rng_state: 1 ^ 0xd1b5_4a32_d192_ed03,
         last_seed: 1,
         stdout_buf: Vec::new(),
-        out_files: BTreeMap::new(),
+        out_files: Vec::new(),
         out_pipes: BTreeMap::new(),
         in_files: BTreeMap::new(),
         in_pipes: BTreeMap::new(),
@@ -4816,7 +4897,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         }
     }
 
-    if let Err(msg) = vm.flush_all_outputs() {
+    if let Err(msg) = vm.flush_all_outputs(true) {
         let diagnostic = format!("awk: fatal: {msg}\n");
         emit_stderr(sys, diagnostic.as_bytes());
         return 2;

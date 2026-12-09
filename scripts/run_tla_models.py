@@ -20,6 +20,8 @@ DEFAULT_JAR = Path("/tmp/tla2tools.jar")
 JAR_URL = "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
 
 MODELS = [
+    ("AwkFileReopen.tla", "AwkFileReopen_Buggy.cfg", False),
+    ("AwkFileReopen.tla", "AwkFileReopen_Fixed.cfg", True),
     ("FlockAlarmRace.tla", "FlockAlarmRace_Buggy.cfg", False),
     ("FlockAlarmRace.tla", "FlockAlarmRace_Fixed.cfg", True),
     ("TimeoutChildRace.tla", "TimeoutChildRace_Buggy.cfg", False),
