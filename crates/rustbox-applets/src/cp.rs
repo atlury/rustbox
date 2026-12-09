@@ -88,7 +88,7 @@ const STRIP_SLASHES_VAL: i32 = 267;
 const UPDATE_VAL: i32 = 268;
 const CONTEXT_VAL: i32 = 269;
 
-const SPECS: [OptSpec<'static>; 31] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::flag("archive", b'a'),
     OptSpec::long_flag("attributes-only", ATTRIBUTES_ONLY_VAL),
     OptSpec::long_opt("backup", BACKUP_VAL),
@@ -120,9 +120,7 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec::flag("no-target-directory", b'T'),
     OptSpec::new("update", Some(b'u'), OptArgKind::Optional, UPDATE_VAL),
     OptSpec::flag("verbose", b'v'),
-];
 
-const EXTRA_SPECS: [OptSpec<'static>; 4] = [
     OptSpec::flag("one-file-system", b'x'),
     OptSpec::long_opt("context", CONTEXT_VAL),
     OptSpec::short_flag(b'Z'),
@@ -1348,11 +1346,8 @@ fn emit_verbose_line(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let mut specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
-    specs.extend_from_slice(&SPECS);
-    specs.extend_from_slice(&EXTRA_SPECS);
     let parsed = parse_cli_or_ret!(
-        program_name, args, &specs, GetoptMode::Permute, locale, 1, sys
+        program_name, args, SPECS, GetoptMode::Permute, locale, 1, sys
     );
 
     let mut make_backups = false;
