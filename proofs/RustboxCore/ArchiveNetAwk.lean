@@ -125,4 +125,23 @@ theorem awk_resume_offset_iff (savedDev savedIno dev ino : UInt64) (saved result
   by_cases hd : savedDev = dev <;> by_cases hi : savedIno = ino <;>
     simp [awkResumeOffset, hd, hi]
 
+/-- Count GCC-style first-use guards for one array key. An absent AWK element
+    compares equal to numeric zero. The successful branch stores one. -/
+def countFirstUse (key : Nat) : Option Nat → List Nat → Nat
+  | _, [] => 0
+  | value, x :: xs =>
+    if x = key ∧ value.getD 0 = 0 then 1 + countFirstUse key (some 1) xs
+    else countFirstUse key value xs
+
+theorem countFirstUse_once (key : Nat) (value : Option Nat) (xs : List Nat) :
+    countFirstUse key value xs = (if value.getD 0 = 0 ∧ key ∈ xs then 1 else 0) := by
+  induction xs generalizing value with
+  | nil => simp [countFirstUse]
+  | cons x xs ih =>
+    rw [countFirstUse]
+    by_cases hit : x = key
+    · subst x
+      by_cases zero : value.getD 0 = 0 <;> simp [zero, ih]
+    · simp [hit, Ne.symm hit, ih]
+
 end RustboxCore.ArchiveNetAwk
