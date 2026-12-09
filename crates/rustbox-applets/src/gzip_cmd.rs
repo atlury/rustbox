@@ -1618,12 +1618,25 @@ impl<'a> ByteCursor<'a> {
         Ok(Some(b))
     }
 
-    fn read_exact_into(&mut self, dst: &mut [u8]) -> Result<bool, &'static str> {
-        for slot in dst.iter_mut() {
-            let Some(b) = self.read_byte()? else {
-                return Ok(false);
-            };
-            *slot = b;
+    fn read_exact_into(&mut self, mut dst: &mut [u8]) -> Result<bool, &'static str> {
+        while !dst.is_empty() {
+            if let Some(b) = self.unread.pop() {
+                dst[0] = b;
+                dst = &mut dst[1..];
+                self.total_read += 1;
+                continue;
+            }
+            if self.pos == self.len {
+                self.refill()?;
+                if self.len == 0 {
+                    return Ok(false);
+                }
+            }
+            let n = dst.len().min(self.len - self.pos);
+            dst[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
+            dst = &mut dst[n..];
+            self.pos += n;
+            self.total_read += n as u64;
         }
         Ok(true)
     }
@@ -3083,6 +3096,26 @@ mod tests {
     use super::*;
     use rustbox_sys::FileStat;
     use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn exact_reads_count_pushback_and_partial_input_once() {
+        let mut chunks = [Ok(&b"ab"[..]), Ok(&b"c"[..]), Err(5)].into_iter();
+        let mut reader = |dst: &mut [u8]| {
+            let chunk = chunks.next().unwrap_or(Ok(&[]))?;
+            dst[..chunk.len()].copy_from_slice(chunk);
+            Ok(chunk.len())
+        };
+        let mut cursor = ByteCursor::new(&mut reader);
+        assert_eq!(cursor.read_byte(), Ok(Some(b'a')));
+        cursor.unread_bytes(b"a");
+        assert_eq!(cursor.read_exact_into(&mut []), Ok(true));
+        let mut dst = [0; 4];
+        assert_eq!(cursor.read_exact_into(&mut dst), Err("read error"));
+        assert_eq!(dst, *b"abc\0");
+        assert_eq!((cursor.total_read, cursor.io_err), (3, Some(5)));
+        assert_eq!(cursor.read_exact_into(&mut dst), Ok(false));
+        assert_eq!(cursor.total_read, 3);
+    }
 
     #[test]
     fn gzip_roundtrip_trailing_nul_and_file_replacement() {
