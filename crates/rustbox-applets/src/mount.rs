@@ -17,7 +17,7 @@ use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 const MNT_EX_USAGE: i32 = 1;
 const MNT_EX_FAIL: i32 = 32;
 
-const SPECS_PART1: [OptSpec<'static>; 24] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::flag("all", b'a'),
     OptSpec::flag("no-canonicalize", b'c'),
     OptSpec::long_flag("beneath", 256),
@@ -42,9 +42,6 @@ const SPECS_PART1: [OptSpec<'static>; 24] = [
     OptSpec::req("types", b't'),
     OptSpec::long_req("source", 264),
     OptSpec::long_req("target", 265),
-];
-
-const SPECS_PART2: [OptSpec<'static>; 19] = [
     OptSpec::long_req("target-prefix", 266),
     OptSpec::flag("verbose", b'v'),
     OptSpec::long_flag("rw", b'w' as i32),
@@ -64,9 +61,8 @@ const SPECS_PART2: [OptSpec<'static>; 19] = [
     OptSpec::long_flag("make-rprivate", 273),
     OptSpec::long_flag("make-runbindable", 274),
     OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
-
-const VER_SPEC: [OptSpec<'static>; 1] = [OptSpec::flag("version", b'V')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("mount");
@@ -443,14 +439,10 @@ fn execute_mount_call(
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut specs = Vec::with_capacity(SPECS_PART1.len() + SPECS_PART2.len() + VER_SPEC.len());
-    specs.extend_from_slice(&SPECS_PART1);
-    specs.extend_from_slice(&SPECS_PART2);
-    specs.extend_from_slice(&VER_SPEC);
 
     let locale = current_locale(sys);
     let parsed = parse_cli_or_ret!(
-        program_name, args, &specs, GetoptMode::Permute, locale, MNT_EX_USAGE, sys
+        program_name, args, SPECS, GetoptMode::Permute, locale, MNT_EX_USAGE, sys
     );
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("mount");
