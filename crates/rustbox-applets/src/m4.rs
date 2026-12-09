@@ -465,7 +465,7 @@ impl M4State {
     fn warn_at(&mut self, sys: &mut dyn Sys, file: &[u8], line_no: usize, msg: &[u8]) {
         let _ = self.suppress_warnings;
         let mut line = Vec::new();
-        push_bytes!(line, b"m4:", file, format!(":{line_no}: ").as_bytes(), msg);
+        push_bytes!(line, &self.program_name, b":", file, format!(":{line_no}: ").as_bytes(), msg);
         line.push(b'\n');
         emit_stderr(sys, &line);
         if self.fatal_warnings && self.warning_exit.is_none() {
@@ -1795,16 +1795,17 @@ fn open_with_search(
     Err(first_err)
 }
 
-fn errno_msg(err: i32) -> &'static [u8] {
-    match err {
-        2 => b"No such file or directory",
-        13 => b"Permission denied",
-        17 => b"File exists",
-        20 => b"Not a directory",
-        21 => b"Is a directory",
-        22 => b"Invalid argument",
-        _ => b"Input/output error",
-    }
+fn operand_error(verb: &[u8], operand: &[u8], err: i32) -> Vec<u8> {
+    let mut msg = verb.to_vec();
+    push_bytes!(msg, b" `", operand, b"': ");
+    rustbox_core::diag::append_strerror(&mut msg, err);
+    msg
+}
+
+fn report_error(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) {
+    let mut line = prog.to_vec();
+    push_bytes!(line, b": ", msg, b"\n");
+    emit_stderr(sys, &line);
 }
 
 fn pow2_f64(exp: i32) -> f64 {
@@ -2430,13 +2431,9 @@ fn mkstemp_m4(
             }
             Err(17) => continue,
             Err(e) => {
-                let msg = format!(
-                    "{}: cannot create tempfile `{}': {}",
-                    String::from_utf8_lossy(me),
-                    String::from_utf8_lossy(pattern),
-                    String::from_utf8_lossy(errno_msg(e))
-                );
-                state.warn(sys, msg.as_bytes());
+                let mut msg = me.to_vec();
+                push_bytes!(msg, b": ", &operand_error(b"cannot create tempfile", pattern, e));
+                state.warn(sys, &msg);
                 return Vec::new();
             }
         }
@@ -2871,12 +2868,7 @@ fn eval_builtin(
                 Ok((chosen, d)) => (Vec::new(), Some((chosen, d))),
                 Err(e) => {
                     if id == B_INCLUDE {
-                        let msg = format!(
-                            "cannot open `{}': {}",
-                            String::from_utf8_lossy(a0),
-                            String::from_utf8_lossy(errno_msg(e))
-                        );
-                        state.warn(sys, msg.as_bytes());
+                        state.warn(sys, &operand_error(b"cannot open", a0, e));
                         if state.warning_exit.is_none() {
                             state.warning_exit = Some(1);
                         }
@@ -3019,12 +3011,7 @@ fn eval_builtin(
                                 state.emit_bytes_at(out, &d, &cur_f, cur_l);
                             }
                             Err(e) => {
-                                let msg = format!(
-                                    "cannot undivert `{}': {}",
-                                    String::from_utf8_lossy(&a.text),
-                                    String::from_utf8_lossy(errno_msg(e))
-                                );
-                                state.warn(sys, msg.as_bytes());
+                                state.warn(sys, &operand_error(b"cannot undivert", &a.text, e));
                             }
                         }
                     }
@@ -3326,12 +3313,7 @@ fn eval_builtin(
                 }
                 Err(e) => {
                     state.sysval = 127;
-                    let msg = format!(
-                        "cannot run command `{}': {}",
-                        String::from_utf8_lossy(a0),
-                        String::from_utf8_lossy(errno_msg(e))
-                    );
-                    state.warn(sys, msg.as_bytes());
+                    state.warn(sys, &operand_error(b"cannot run command", a0, e));
                 }
             }
             (Vec::new(), None)
@@ -3359,12 +3341,7 @@ fn eval_builtin(
                 }
                 Err(e) => {
                     state.sysval = 127;
-                    let msg = format!(
-                        "cannot run command `{}': {}",
-                        String::from_utf8_lossy(a0),
-                        String::from_utf8_lossy(errno_msg(e))
-                    );
-                    state.warn(sys, msg.as_bytes());
+                    state.warn(sys, &operand_error(b"cannot run command", a0, e));
                     (Vec::new(), None)
                 }
             }
@@ -3826,8 +3803,11 @@ fn produce_frozen_state(state: &M4State, sys: &mut dyn Sys, path: &[u8]) -> Resu
 fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
     let bytes = match open_with_search(sys, state, path) {
         Ok((_, bytes)) => bytes,
-        Err(_) => {
-            emit_stderr(sys, format!("m4: cannot open {}\n", String::from_utf8_lossy(path)).as_bytes());
+        Err(e) => {
+            let mut msg = b"cannot open ".to_vec();
+            push_bytes!(msg, path, b": ");
+            rustbox_core::diag::append_strerror(&mut msg, e);
+            report_error(sys, &state.program_name, &msg);
             return Err(1);
         }
     };
@@ -4309,17 +4289,8 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             process_stream(&mut state, sys, &mut out);
                         }
                         Err(e) => {
-                            state.fallback_file = Rc::from(f.as_slice());
-                            state.fallback_line = 1;
-                            let msg = format!(
-                                "cannot open `{}': {}",
-                                String::from_utf8_lossy(&f),
-                                String::from_utf8_lossy(errno_msg(e))
-                            );
-                            state.warn(sys, msg.as_bytes());
-                            if state.warning_exit.is_none() {
-                                state.warning_exit = Some(1);
-                            }
+                            report_error(sys, prog, &operand_error(b"cannot open", &f, e));
+                            state.warning_exit = Some(1);
                         }
                     }
                 }
@@ -4380,6 +4351,22 @@ mod tests {
         let out = sys.stdout.clone();
         let err = sys.stderr.clone();
         (rc, out, err, sys)
+    }
+
+    #[test]
+    fn missing_input_preserves_bytes_and_continues_after_fatal_warnings() {
+        let mut sys = MockSys::default();
+        sys.stdin = b"followed\n".to_vec();
+        assert_eq!(run(b"/bin/m4", &[b"-EE", b"missing_\xff", b"-"], &mut sys), 1);
+        assert_eq!(sys.stdout, b"followed\n");
+        assert_eq!(sys.stderr, b"/bin/m4: cannot open `missing_\xff': No such file or directory\n");
+
+        let (rc, _, err, _) = run_mock(&[], b"include(no\xff)undivert(no\xfe)", &[]);
+        assert_eq!(rc, 1);
+        assert_eq!(err, b"m4:stdin:1: cannot open `no\xff': No such file or directory\nm4:stdin:1: cannot undivert `no\xfe': No such file or directory\n");
+        let (rc, _, err, _) = run_mock(&[b"-R", b"no\xff"], b"", &[]);
+        assert_eq!(rc, 1);
+        assert_eq!(err, b"m4: cannot open no\xff: No such file or directory\n");
     }
 
     #[test]
