@@ -35,6 +35,11 @@ theorem bitsApplyXor_involution (acc mask : BitVec 64) :
   unfold bitsApplyXor
   bv_decide
 
+theorem cpuWord_eraseLowest (word : BitVec 64) (h : word ≠ 0) :
+    word &&& (word - 1) = word ^^^ (1#64 <<< word.ctz) ∧
+    word &&& (word - 1) < word := by
+  bv_decide
+
 theorem nibbleAt_bounds (word nib : BitVec 64) :
     nibbleAt word nib ≤ 0xF#64 := by
   unfold nibbleAt

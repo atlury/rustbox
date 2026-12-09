@@ -250,24 +250,9 @@ fn parse_size_suffix(s: &str) -> u64 {
     t.parse::<u64>().unwrap_or(0)
 }
 
-fn mask_to_ids(words: &[u64], nbits: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    for idx in 0..nbits {
-        if bitset_get(words, idx) {
-            out.push(idx);
-        }
-    }
-    out
-}
-
-fn ids_to_words(ids: &[usize], nbits: usize) -> Vec<u64> {
-    let mut words = alloc::vec![0u64; nbits.div_ceil(64).max(1)];
-    for &id in ids {
-        if id < nbits {
-            words[id / 64] |= 1u64 << (id % 64);
-        }
-    }
-    words
+fn cpu_list_mask(text: &str, maxcpus: usize) -> Option<Vec<u64>> {
+    let (mask, status) = cpulist_parse(text.as_bytes(), maxcpus, true);
+    (status == 0).then_some(mask)
 }
 
 fn cpuset_count(words: &[u64]) -> usize {
@@ -851,53 +836,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .unwrap_or(2048)
         .max(256);
 
-    let possible_ids = if let Some(s) = read_sys_str(sys, &sysroot, "/sys/devices/system/cpu/possible") {
-        let (w, rc) = cpulist_parse(s.as_bytes(), maxcpus, true);
-        if rc == 0 {
-            mask_to_ids(&w, maxcpus)
-        } else {
-            Vec::new()
+    let read_mask = |path| {
+        read_sys_str(sys, &sysroot, path).and_then(|s| cpu_list_mask(&s, maxcpus))
+    };
+    let possible = read_mask("/sys/devices/system/cpu/possible");
+    let possible = possible.as_deref().unwrap_or(&[1]);
+    let mut cpus = Vec::with_capacity(cpuset_count(possible));
+    for (index, &word) in possible.iter().enumerate() {
+        let mut bits = word;
+        while bits != 0 {
+            cpus.push(CpuInfo::new(index * 64 + bits.trailing_zeros() as usize));
+            bits &= bits - 1;
         }
-    } else {
-        Vec::new()
-    };
+    }
 
-    let mut cpus: Vec<CpuInfo> = if !possible_ids.is_empty() {
-        possible_ids.iter().map(|&id| CpuInfo::new(id)).collect()
-    } else {
-        alloc::vec![CpuInfo::new(0)]
-    };
-
-    let present_ids = if let Some(s) = read_sys_str(sys, &sysroot, "/sys/devices/system/cpu/present") {
-        let (w, rc) = cpulist_parse(s.as_bytes(), maxcpus, true);
-        if rc == 0 {
-            mask_to_ids(&w, maxcpus)
-        } else {
-            cpus.iter().map(|c| c.logical_id).collect()
-        }
-    } else {
-        cpus.iter().map(|c| c.logical_id).collect()
-    };
-    let present_set: BTreeSet<usize> = present_ids.iter().copied().collect();
-
+    let present = read_mask("/sys/devices/system/cpu/present");
+    let present = present.as_deref().unwrap_or(possible);
+    let present_count = cpuset_count(present);
     let online_str = read_sys_str(sys, &sysroot, "/sys/devices/system/cpu/online");
     let has_online_file = online_str.is_some();
-    let online_ids = if let Some(s) = online_str {
-        let (w, rc) = cpulist_parse(s.as_bytes(), maxcpus, true);
-        if rc == 0 {
-            mask_to_ids(&w, maxcpus)
-        } else {
-            present_ids.clone()
-        }
-    } else {
-        present_ids.clone()
-    };
-    let online_set: BTreeSet<usize> = online_ids.iter().copied().collect();
-    let offline_ids: Vec<usize> = present_ids
-        .iter()
-        .copied()
-        .filter(|id| !online_set.contains(id))
-        .collect();
+    let online = online_str.as_deref().and_then(|s| cpu_list_mask(s, maxcpus));
+    let online = online.as_deref().unwrap_or(present);
 
     let (mut cputypes, ecaches) = parse_cpuinfo(sys, &sysroot, &mut cpus);
     if cputypes.is_empty() {
@@ -909,7 +868,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let default_ti = cpus
         .iter()
-        .find(|c| present_set.contains(&c.logical_id) && c.type_idx.is_some())
+        .find(|c| bitset_get(present, c.logical_id) && c.type_idx.is_some())
         .and_then(|c| c.type_idx)
         .unwrap_or(0);
 
@@ -1433,10 +1392,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             out.push('\n');
 
             for cpu in &cpus {
-                if !present_set.is_empty() && !present_set.contains(&cpu.logical_id) {
+                if present_count != 0 && !bitset_get(present, cpu.logical_id) {
                     continue;
                 }
-                let is_on = !has_online_file || online_set.contains(&cpu.logical_id);
+                let is_on = !has_online_file || bitset_get(online, cpu.logical_id);
                 if (is_on && !inc_on) || (!is_on && !inc_off) {
                     continue;
                 }
@@ -1536,10 +1495,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             };
             let mut rows: Vec<Vec<String>> = Vec::new();
             for cpu in &cpus {
-                if !present_set.is_empty() && !present_set.contains(&cpu.logical_id) {
+                if present_count != 0 && !bitset_get(present, cpu.logical_id) {
                     continue;
                 }
-                let is_on = !has_online_file || online_set.contains(&cpu.logical_id);
+                let is_on = !has_online_file || bitset_get(online, cpu.logical_id);
                 if (is_on && !inc_on) || (!is_on && !inc_off) {
                     continue;
                 }
@@ -1612,16 +1571,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             rows.push(("Byte Order:".into(), byte_order.into()));
-            rows.push(("CPU(s):".into(), format!("{}", present_ids.len())));
+            rows.push(("CPU(s):".into(), format!("{}", present_count)));
             if has_online_file {
-                let on_words = ids_to_words(&online_ids, maxcpus);
                 let on_str = if hex_mask {
                     format!(
                         "0x{}",
-                        String::from_utf8_lossy(&cpumask_create(&on_words, maxcpus))
+                        String::from_utf8_lossy(&cpumask_create(online, maxcpus))
                     )
                 } else {
-                    String::from_utf8_lossy(&cpulist_create(&on_words, maxcpus)).into_owned()
+                    String::from_utf8_lossy(&cpulist_create(online, maxcpus)).into_owned()
                 };
                 rows.push((
                     if hex_mask {
@@ -1631,8 +1589,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     },
                     on_str,
                 ));
-                if online_ids.len() != present_ids.len() {
-                    let off_words = ids_to_words(&offline_ids, maxcpus);
+                if cpuset_count(online) != present_count {
+                    let off_words: Vec<u64> = present.iter().enumerate()
+                        .map(|(i, &word)| word & !online.get(i).copied().unwrap_or(0))
+                        .collect();
                     let off_str = if hex_mask {
                         format!(
                             "0x{}",
@@ -1732,7 +1692,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let mut max_mhz = 0.0f64;
                     let mut min_mhz = -1.0f64;
                     for cpu in &cpus {
-                        if cpu.type_idx != Some(ti) || !present_set.contains(&cpu.logical_id) {
+                        if cpu.type_idx != Some(ti) || !bitset_get(present, cpu.logical_id) {
                             continue;
                         }
                         if cpu.mhz_max > max_mhz {
