@@ -6,7 +6,16 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
+use rustbox_core::byte_io::{
+    Endian as ElfEndian, cstr_at as cstr_from_table, get_u16 as read_u16, get_u32 as read_u32,
+    get_u64 as read_u64, put_u16 as write_u16, put_u32 as write_u32, put_u64 as write_u64,
+};
 use rustbox_core::diag::format_error;
+use rustbox_core::elf::{
+    ElfClass, ElfHeader, ElfPhdr as ElfProgHeader, ElfShdr as ElfSection, SHT_NOBITS,
+    elf_section_bytes as section_bytes, is_elf_magic, parse_elf_header, parse_elf_phdrs,
+    parse_elf_shdrs,
+};
 use rustbox_core::limits::{
     MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_ITEM_BYTES, MAX_NESTING_DEPTH, MAX_PATH_BYTES,
     ResourceBudget,
@@ -26,17 +35,21 @@ const MAX_AR_NAME_EXPANSION_RATIO: u32 = 4;
 const MAX_AR_DECODED_NAME_BYTES: usize = 16 * 1024 * 1024;
 const AR_SMALL_NAME_SLACK_BYTES: usize = 64 * 1024;
 
-const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
+#[cfg(test)]
+use rustbox_core::elf::ELF_MAGIC;
+#[cfg(test)]
 const ELFCLASS32: u8 = 1;
+#[cfg(test)]
 const ELFCLASS64: u8 = 2;
+#[cfg(test)]
 const ELFDATA2LSB: u8 = 1;
+#[cfg(test)]
 const ELFDATA2MSB: u8 = 2;
 
 const SHT_NULL: u32 = 0;
 const SHT_SYMTAB: u32 = 2;
 const SHT_STRTAB: u32 = 3;
 const SHT_RELA: u32 = 4;
-const SHT_NOBITS: u32 = 8;
 const SHT_REL: u32 = 9;
 const SHT_DYNSYM: u32 = 11;
 const SHT_SYMTAB_SHNDX: u32 = 18;
@@ -245,62 +258,6 @@ enum NumRadix {
     Dec,
 }
 
-fn cstr_from_table(table: &[u8], offset: usize) -> &[u8] {
-    let Some(tail) = table.get(offset..) else {
-        return b"";
-    };
-    let end = tail.iter().position(|&b| b == 0).unwrap_or(tail.len());
-    &tail[..end]
-}
-
-// ============================================================================
-// Safe ELF32 / ELF64 parser & writer primitives
-// ============================================================================
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ElfClass {
-    Elf32,
-    Elf64,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ElfEndian {
-    Little,
-    Big,
-}
-
-#[derive(Clone, Debug)]
-struct ElfHeader {
-    class: ElfClass,
-    endian: ElfEndian,
-    e_phoff: u64,
-    e_ehsize: u16,
-    e_phentsize: u16,
-    e_phnum: u16,
-    e_shstrndx: usize,
-}
-
-#[derive(Clone, Debug)]
-struct ElfSection {
-    sh_name: u32,
-    sh_type: u32,
-    sh_flags: u64,
-    sh_addr: u64,
-    sh_offset: u64,
-    sh_size: u64,
-    sh_link: u32,
-    sh_info: u32,
-    sh_addralign: u64,
-    sh_entsize: u64,
-    name: Vec<u8>,
-}
-
-#[derive(Clone, Debug)]
-struct ElfProgHeader {
-    p_offset: u64,
-    p_filesz: u64,
-}
-
 #[derive(Clone, Debug)]
 struct ElfSymbol {
     name: Vec<u8>,
@@ -313,279 +270,21 @@ struct ElfSymbol {
 #[derive(Clone, Debug)]
 struct ElfObject {
     header: ElfHeader,
+    shstrndx: usize,
     prog_headers: Vec<ElfProgHeader>,
     sections: Vec<ElfSection>,
 }
 
-fn read_u16(data: &[u8], off: usize, endian: ElfEndian) -> Option<u16> {
-    let b = data.get(off..off.checked_add(2)?)?;
-    let arr = [b[0], b[1]];
-    Some(match endian {
-        ElfEndian::Little => u16::from_le_bytes(arr),
-        ElfEndian::Big => u16::from_be_bytes(arr),
-    })
-}
-
-fn read_u32(data: &[u8], off: usize, endian: ElfEndian) -> Option<u32> {
-    let b = data.get(off..off.checked_add(4)?)?;
-    let arr = [b[0], b[1], b[2], b[3]];
-    Some(match endian {
-        ElfEndian::Little => u32::from_le_bytes(arr),
-        ElfEndian::Big => u32::from_be_bytes(arr),
-    })
-}
-
-fn read_u64(data: &[u8], off: usize, endian: ElfEndian) -> Option<u64> {
-    let b = data.get(off..off.checked_add(8)?)?;
-    let arr = [b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]];
-    Some(match endian {
-        ElfEndian::Little => u64::from_le_bytes(arr),
-        ElfEndian::Big => u64::from_be_bytes(arr),
-    })
-}
-
-fn write_u16(buf: &mut [u8], off: usize, val: u16, endian: ElfEndian) -> Option<()> {
-    let dst = buf.get_mut(off..off.checked_add(2)?)?;
-    let bytes = match endian {
-        ElfEndian::Little => val.to_le_bytes(),
-        ElfEndian::Big => val.to_be_bytes(),
-    };
-    dst.copy_from_slice(&bytes);
-    Some(())
-}
-
-fn write_u32(buf: &mut [u8], off: usize, val: u32, endian: ElfEndian) -> Option<()> {
-    let dst = buf.get_mut(off..off.checked_add(4)?)?;
-    let bytes = match endian {
-        ElfEndian::Little => val.to_le_bytes(),
-        ElfEndian::Big => val.to_be_bytes(),
-    };
-    dst.copy_from_slice(&bytes);
-    Some(())
-}
-
-fn write_u64(buf: &mut [u8], off: usize, val: u64, endian: ElfEndian) -> Option<()> {
-    let dst = buf.get_mut(off..off.checked_add(8)?)?;
-    let bytes = match endian {
-        ElfEndian::Little => val.to_le_bytes(),
-        ElfEndian::Big => val.to_be_bytes(),
-    };
-    dst.copy_from_slice(&bytes);
-    Some(())
-}
-
-fn is_elf_magic(data: &[u8]) -> bool {
-    data.get(0..4) == Some(ELF_MAGIC.as_slice())
-}
-
-fn parse_elf_section_raw(
-    data: &[u8],
-    off: usize,
-    class: ElfClass,
-    endian: ElfEndian,
-) -> Option<ElfSection> {
-    match class {
-        ElfClass::Elf32 => {
-            if off.checked_add(40)? > data.len() {
-                return None;
-            }
-            Some(ElfSection {
-                sh_name: read_u32(data, off, endian)?,
-                sh_type: read_u32(data, off + 4, endian)?,
-                sh_flags: u64::from(read_u32(data, off + 8, endian)?),
-                sh_addr: u64::from(read_u32(data, off + 12, endian)?),
-                sh_offset: u64::from(read_u32(data, off + 16, endian)?),
-                sh_size: u64::from(read_u32(data, off + 20, endian)?),
-                sh_link: read_u32(data, off + 24, endian)?,
-                sh_info: read_u32(data, off + 28, endian)?,
-                sh_addralign: u64::from(read_u32(data, off + 32, endian)?),
-                sh_entsize: u64::from(read_u32(data, off + 36, endian)?),
-                name: Vec::new(),
-            })
-        }
-        ElfClass::Elf64 => {
-            if off.checked_add(64)? > data.len() {
-                return None;
-            }
-            Some(ElfSection {
-                sh_name: read_u32(data, off, endian)?,
-                sh_type: read_u32(data, off + 4, endian)?,
-                sh_flags: read_u64(data, off + 8, endian)?,
-                sh_addr: read_u64(data, off + 16, endian)?,
-                sh_offset: read_u64(data, off + 24, endian)?,
-                sh_size: read_u64(data, off + 32, endian)?,
-                sh_link: read_u32(data, off + 40, endian)?,
-                sh_info: read_u32(data, off + 44, endian)?,
-                sh_addralign: read_u64(data, off + 48, endian)?,
-                sh_entsize: read_u64(data, off + 56, endian)?,
-                name: Vec::new(),
-            })
-        }
-    }
-}
-
 fn parse_elf(data: &[u8]) -> Option<ElfObject> {
-    if data.len() < 16 || data.get(0..4) != Some(ELF_MAGIC.as_slice()) {
-        return None;
-    }
-    let class = match *data.get(4)? {
-        ELFCLASS32 => ElfClass::Elf32,
-        ELFCLASS64 => ElfClass::Elf64,
-        _ => return None,
-    };
-    let endian = match *data.get(5)? {
-        ELFDATA2LSB => ElfEndian::Little,
-        ELFDATA2MSB => ElfEndian::Big,
-        _ => return None,
-    };
-
-    let (
-        e_phoff,
-        e_shoff,
-        e_ehsize,
-        e_phentsize,
-        e_phnum,
-        e_shentsize,
-        e_shnum_raw,
-        e_shstrndx_raw,
-    ) = match class {
-        ElfClass::Elf32 => {
-            if data.len() < 52 {
-                return None;
-            }
-            (
-                u64::from(read_u32(data, 28, endian)?),
-                u64::from(read_u32(data, 32, endian)?),
-                read_u16(data, 40, endian)?,
-                read_u16(data, 42, endian)?,
-                read_u16(data, 44, endian)?,
-                read_u16(data, 46, endian)?,
-                read_u16(data, 48, endian)?,
-                read_u16(data, 50, endian)?,
-            )
-        }
-        ElfClass::Elf64 => {
-            if data.len() < 64 {
-                return None;
-            }
-            (
-                read_u64(data, 32, endian)?,
-                read_u64(data, 40, endian)?,
-                read_u16(data, 52, endian)?,
-                read_u16(data, 54, endian)?,
-                read_u16(data, 56, endian)?,
-                read_u16(data, 58, endian)?,
-                read_u16(data, 60, endian)?,
-                read_u16(data, 62, endian)?,
-            )
-        }
-    };
-
-    let mut prog_headers = Vec::new();
-    if e_phnum > 0 && e_phoff > 0 {
-        let phoff = usize::try_from(e_phoff).ok()?;
-        let phentsize = usize::from(e_phentsize);
-        let min_ph = match class {
-            ElfClass::Elf32 => 32,
-            ElfClass::Elf64 => 56,
-        };
-        if phentsize < min_ph {
-            return None;
-        }
-        let ph_total = phentsize.checked_mul(usize::from(e_phnum))?;
-        if phoff.checked_add(ph_total)? > data.len() {
-            return None;
-        }
-        prog_headers.reserve(usize::from(e_phnum));
-        for i in 0..usize::from(e_phnum) {
-            let off = phoff.checked_add(i.checked_mul(phentsize)?)?;
-            let (p_offset, p_filesz) = match class {
-                ElfClass::Elf32 => (
-                    u64::from(read_u32(data, off + 4, endian)?),
-                    u64::from(read_u32(data, off + 16, endian)?),
-                ),
-                ElfClass::Elf64 => (
-                    read_u64(data, off + 8, endian)?,
-                    read_u64(data, off + 32, endian)?,
-                ),
-            };
-            prog_headers.push(ElfProgHeader { p_offset, p_filesz });
-        }
-    }
-
-    let mut sections = Vec::new();
-    let mut e_shnum = usize::from(e_shnum_raw);
-    let mut e_shstrndx = usize::from(e_shstrndx_raw);
-
-    if e_shoff > 0 {
-        let shoff = usize::try_from(e_shoff).ok()?;
-        let shentsize = usize::from(e_shentsize);
-        let min_sh = match class {
-            ElfClass::Elf32 => 40,
-            ElfClass::Elf64 => 64,
-        };
-        if shentsize < min_sh {
-            return None;
-        }
-        if e_shnum == 0 {
-            let sec0 = parse_elf_section_raw(data, shoff, class, endian)?;
-            e_shnum = usize::try_from(sec0.sh_size).ok()?;
-            if e_shstrndx == usize::from(SHN_XINDEX as u16) {
-                e_shstrndx = usize::try_from(sec0.sh_link).ok()?;
-            }
-        } else if e_shstrndx == usize::from(SHN_XINDEX as u16) {
-            let sec0 = parse_elf_section_raw(data, shoff, class, endian)?;
-            e_shstrndx = usize::try_from(sec0.sh_link).ok()?;
-        }
-
-        let sh_total = shentsize.checked_mul(e_shnum)?;
-        if shoff.checked_add(sh_total)? > data.len() {
-            return None;
-        }
-        sections.reserve(e_shnum);
-        for i in 0..e_shnum {
-            let off = shoff.checked_add(i.checked_mul(shentsize)?)?;
-            sections.push(parse_elf_section_raw(data, off, class, endian)?);
-        }
-
-        if e_shstrndx < sections.len() && sections[e_shstrndx].sh_type != SHT_NOBITS {
-            let str_off = usize::try_from(sections[e_shstrndx].sh_offset).ok()?;
-            let str_size = usize::try_from(sections[e_shstrndx].sh_size).ok()?;
-            if let Some(shstrtab) = str_off
-                .checked_add(str_size)
-                .and_then(|end| data.get(str_off..end))
-            {
-                for sec in &mut sections {
-                    let name_off = usize::try_from(sec.sh_name).ok().unwrap_or(usize::MAX);
-                    sec.name = cstr_from_table(shstrtab, name_off).to_vec();
-                }
-            }
-        }
-    }
-
+    let header = parse_elf_header(data).ok()?;
+    let prog_headers = parse_elf_phdrs(data, &header, true)?;
+    let (sections, shstrndx) = parse_elf_shdrs(data, &header, true)?;
     Some(ElfObject {
-        header: ElfHeader {
-            class,
-            endian,
-            e_phoff,
-            e_ehsize,
-            e_phentsize,
-            e_phnum,
-            e_shstrndx,
-        },
+        header,
+        shstrndx,
         prog_headers,
         sections,
     })
-}
-
-fn section_bytes<'a>(data: &'a [u8], sec: &ElfSection) -> Option<&'a [u8]> {
-    if sec.sh_type == SHT_NOBITS {
-        return Some(&[]);
-    }
-    let off = usize::try_from(sec.sh_offset).ok()?;
-    let size = usize::try_from(sec.sh_size).ok()?;
-    let end = off.checked_add(size)?;
-    data.get(off..end)
 }
 
 fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<Vec<ElfSymbol>> {
@@ -2653,7 +2352,7 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
     }
 
     for (idx, sec) in obj.sections.iter().enumerate() {
-        if idx == 0 || sec.sh_type == SHT_NULL || idx == obj.header.e_shstrndx {
+        if idx == 0 || sec.sh_type == SHT_NULL || idx == obj.shstrndx {
             continue;
         }
         if (sec.sh_flags & SHF_ALLOC) != 0 {
@@ -2852,8 +2551,8 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
 
     let new_shnum_u16 = u16::try_from(new_sections.len())
         .map_err(|_| b"too many sections for ELF header".as_slice())?;
-    let new_shstrndx_u16 = if obj.header.e_shstrndx < old_to_new.len() {
-        old_to_new[obj.header.e_shstrndx]
+    let new_shstrndx_u16 = if obj.shstrndx < old_to_new.len() {
+        old_to_new[obj.shstrndx]
             .and_then(|v| u16::try_from(v).ok())
             .unwrap_or(0)
     } else {

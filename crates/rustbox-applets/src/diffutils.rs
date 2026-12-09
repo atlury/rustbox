@@ -15,6 +15,7 @@ use rustbox_core::text_diff::{
     DiffHunk, DiffOp, ascii_fold_lower, cmp_octal_hi, cmp_octal_lo, cmp_octal_mid, diff_by,
     diff_change_hunks, diff_merge_status, split_lines_no_eol,
 };
+use rustbox_core::tz_datetime::{TzRule, load_tz_rule};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_core::wc_core::unicode_char_width;
 use rustbox_sys::{FileStat, Sys};
@@ -1049,25 +1050,13 @@ struct ExcludePattern {
     casefold: bool,
 }
 
-#[derive(Clone, Default)]
-struct TzSpec {
-    std_offset_secs: i64,
-    dst_offset_secs: Option<i64>,
-    dst_rules: Option<(TzRule, TzRule)>,
-    transitions: Vec<(i64, i64)>,
-}
+#[derive(Clone)]
+struct TzSpec(TzRule);
 
-#[derive(Clone, Copy)]
-enum TzRuleKind {
-    MonthWeekDay { month: u8, week: u8, dow: u8 },
-    Julian1(u16),
-    Julian0(u16),
-}
-
-#[derive(Clone, Copy)]
-struct TzRule {
-    kind: TzRuleKind,
-    secs_of_day: i64,
+impl Default for TzSpec {
+    fn default() -> Self {
+        Self(TzRule::utc())
+    }
 }
 
 impl TzSpec {
@@ -1078,355 +1067,20 @@ impl TzSpec {
                 return Self::default();
             }
             if trimmed.starts_with(b"/") {
-                if let Ok(bytes) = sys.read_file(trimmed) {
-                    if let Some(tz) = Self::parse_tzif(&bytes) {
-                        return tz;
-                    }
-                }
+                let tzif = sys.read_file(trimmed).ok();
+                return Self(TzRule::from_env_or_zoneinfo(trimmed, tzif.as_deref()));
             }
-            if let Some(tz) = Self::parse_posix(trimmed) {
-                return tz;
-            }
-            let mut zi_path = b"/usr/share/zoneinfo/".to_vec();
-            zi_path.extend_from_slice(trimmed);
-            if let Ok(bytes) = sys.read_file(&zi_path) {
-                if let Some(tz) = Self::parse_tzif(&bytes) {
-                    return tz;
-                }
-            }
-            return Self::default();
+            let mut loader = |path: &[u8]| sys.read_file(path).ok();
+            return Self(load_tz_rule(&raw, &mut loader));
         }
         if let Ok(bytes) = sys.read_file(b"/etc/localtime") {
-            if let Some(tz) = Self::parse_tzif(&bytes) {
-                return tz;
-            }
+            return Self(TzRule::from_env_or_zoneinfo(b"/etc/localtime", Some(&bytes)));
         }
         Self::default()
     }
 
-    fn parse_tz_name(s: &[u8], pos: &mut usize) -> bool {
-        if *pos >= s.len() {
-            return false;
-        }
-        if s[*pos] == b'<' {
-            let mut i = *pos + 1;
-            while i < s.len() && s[i] != b'>' {
-                i += 1;
-            }
-            if i >= s.len() || i == *pos + 1 {
-                return false;
-            }
-            *pos = i + 1;
-            true
-        } else {
-            let start = *pos;
-            while *pos < s.len() && s[*pos].is_ascii_alphabetic() {
-                *pos += 1;
-            }
-            *pos - start >= 3
-        }
-    }
-
-    fn parse_hms_offset(s: &[u8], pos: &mut usize, allow_sign: bool) -> Option<i64> {
-        if *pos >= s.len() {
-            return None;
-        }
-        let mut sign = 1i64;
-        if allow_sign && (s[*pos] == b'+' || s[*pos] == b'-') {
-            if s[*pos] == b'-' {
-                sign = -1;
-            }
-            *pos += 1;
-        }
-        let parse_u = |s: &[u8], pos: &mut usize| -> Option<i64> {
-            let start = *pos;
-            while *pos < s.len() && s[*pos].is_ascii_digit() {
-                *pos += 1;
-            }
-            if *pos == start {
-                return None;
-            }
-            core::str::from_utf8(&s[start..*pos]).ok()?.parse::<i64>().ok()
-        };
-        let hh = parse_u(s, pos)?;
-        let mut mm = 0i64;
-        let mut ss = 0i64;
-        if *pos < s.len() && s[*pos] == b':' {
-            *pos += 1;
-            mm = parse_u(s, pos)?;
-            if *pos < s.len() && s[*pos] == b':' {
-                *pos += 1;
-                ss = parse_u(s, pos)?;
-            }
-        }
-        Some(sign * (hh * 3600 + mm * 60 + ss))
-    }
-
-    fn parse_rule(s: &[u8], pos: &mut usize) -> Option<TzRule> {
-        let kind = if *pos < s.len() && s[*pos] == b'M' {
-            *pos += 1;
-            let parse_u = |s: &[u8], pos: &mut usize| -> Option<u8> {
-                let start = *pos;
-                while *pos < s.len() && s[*pos].is_ascii_digit() {
-                    *pos += 1;
-                }
-                if *pos == start {
-                    return None;
-                }
-                core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u8>().ok()
-            };
-            let month = parse_u(s, pos)?;
-            if *pos >= s.len() || s[*pos] != b'.' {
-                return None;
-            }
-            *pos += 1;
-            let week = parse_u(s, pos)?;
-            if *pos >= s.len() || s[*pos] != b'.' {
-                return None;
-            }
-            *pos += 1;
-            let dow = parse_u(s, pos)?;
-            TzRuleKind::MonthWeekDay { month, week, dow }
-        } else if *pos < s.len() && s[*pos] == b'J' {
-            *pos += 1;
-            let start = *pos;
-            while *pos < s.len() && s[*pos].is_ascii_digit() {
-                *pos += 1;
-            }
-            let d = core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u16>().ok()?;
-            TzRuleKind::Julian1(d)
-        } else {
-            let start = *pos;
-            while *pos < s.len() && s[*pos].is_ascii_digit() {
-                *pos += 1;
-            }
-            if *pos == start {
-                return None;
-            }
-            let d = core::str::from_utf8(&s[start..*pos]).ok()?.parse::<u16>().ok()?;
-            TzRuleKind::Julian0(d)
-        };
-        let secs_of_day = if *pos < s.len() && s[*pos] == b'/' {
-            *pos += 1;
-            Self::parse_hms_offset(s, pos, true)?
-        } else {
-            2 * 3600
-        };
-        Some(TzRule { kind, secs_of_day })
-    }
-
-    fn parse_posix(s: &[u8]) -> Option<Self> {
-        let mut pos = 0usize;
-        if !Self::parse_tz_name(s, &mut pos) {
-            return None;
-        }
-        let west_std = Self::parse_hms_offset(s, &mut pos, true)?;
-        let std_offset_secs = -west_std;
-        if pos == s.len() {
-            return Some(Self {
-                std_offset_secs,
-                dst_offset_secs: None,
-                dst_rules: None,
-                transitions: Vec::new(),
-            });
-        }
-        if !Self::parse_tz_name(s, &mut pos) {
-            return None;
-        }
-        let dst_offset_secs = if pos < s.len() && s[pos] != b',' {
-            -Self::parse_hms_offset(s, &mut pos, true)?
-        } else {
-            std_offset_secs + 3600
-        };
-        let dst_rules = if pos < s.len() && s[pos] == b',' {
-            pos += 1;
-            let start = Self::parse_rule(s, &mut pos)?;
-            if pos >= s.len() || s[pos] != b',' {
-                return None;
-            }
-            pos += 1;
-            let end = Self::parse_rule(s, &mut pos)?;
-            Some((start, end))
-        } else {
-            None
-        };
-        if pos != s.len() {
-            return None;
-        }
-        Some(Self {
-            std_offset_secs,
-            dst_offset_secs: Some(dst_offset_secs),
-            dst_rules,
-            transitions: Vec::new(),
-        })
-    }
-
-    fn parse_tzif(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() < 44 || &bytes[0..4] != b"TZif" {
-            return None;
-        }
-        let ver = bytes[4];
-        let be32 = |off: usize| -> Option<usize> {
-            let b: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
-            Some(u32::from_be_bytes(b) as usize)
-        };
-        let be_i32 = |off: usize| -> Option<i32> {
-            let b: [u8; 4] = bytes.get(off..off + 4)?.try_into().ok()?;
-            Some(i32::from_be_bytes(b))
-        };
-        let be_i64 = |off: usize| -> Option<i64> {
-            let b: [u8; 8] = bytes.get(off..off + 8)?.try_into().ok()?;
-            Some(i64::from_be_bytes(b))
-        };
-
-        let mut hdr_off = 0usize;
-        let mut is_64 = false;
-        if ver == b'2' || ver == b'3' {
-            let tzh_ttisutcnt = be32(20)?;
-            let tzh_ttisstdcnt = be32(24)?;
-            let tzh_leapcnt = be32(28)?;
-            let tzh_timecnt = be32(32)?;
-            let tzh_typecnt = be32(36)?;
-            let tzh_charcnt = be32(40)?;
-            let v1_data = tzh_timecnt * 5
-                + tzh_typecnt * 6
-                + tzh_charcnt
-                + tzh_leapcnt * 8
-                + tzh_ttisstdcnt
-                + tzh_ttisutcnt;
-            let off2 = 44 + v1_data;
-            if bytes.get(off2..off2 + 4) == Some(b"TZif") {
-                hdr_off = off2;
-                is_64 = true;
-            }
-        }
-
-        let tzh_ttisutcnt = be32(hdr_off + 20)?;
-        let tzh_ttisstdcnt = be32(hdr_off + 24)?;
-        let tzh_leapcnt = be32(hdr_off + 28)?;
-        let tzh_timecnt = be32(hdr_off + 32)?;
-        let tzh_typecnt = be32(hdr_off + 36)?;
-        let tzh_charcnt = be32(hdr_off + 40)?;
-        if tzh_typecnt == 0 {
-            return None;
-        }
-        let data_off = hdr_off + 44;
-        let time_sz = if is_64 { 8 } else { 4 };
-        let trans_times_off = data_off;
-        let trans_idx_off = trans_times_off + tzh_timecnt * time_sz;
-        let ttinfo_off = trans_idx_off + tzh_timecnt;
-
-        let mut tt_utoffs = Vec::with_capacity(tzh_typecnt);
-        for k in 0..tzh_typecnt {
-            tt_utoffs.push(be_i32(ttinfo_off + k * 6)? as i64);
-        }
-        let mut transitions = Vec::with_capacity(tzh_timecnt);
-        for k in 0..tzh_timecnt {
-            let t = if is_64 {
-                be_i64(trans_times_off + k * 8)?
-            } else {
-                be_i32(trans_times_off + k * 4)? as i64
-            };
-            let idx = *bytes.get(trans_idx_off + k)? as usize;
-            let off = *tt_utoffs.get(idx)?;
-            transitions.push((t, off));
-        }
-
-        let mut footer_tz: Option<Self> = None;
-        if is_64 {
-            let leap_sz = 12;
-            let footer_start = ttinfo_off
-                + tzh_typecnt * 6
-                + tzh_charcnt
-                + tzh_leapcnt * leap_sz
-                + tzh_ttisstdcnt
-                + tzh_ttisutcnt;
-            if let Some(rest) = bytes.get(footer_start..) {
-                if let Some(after_nl) = rest.strip_prefix(b"\n") {
-                    let end = after_nl.iter().position(|&b| b == b'\n').unwrap_or(after_nl.len());
-                    if end > 0 {
-                        footer_tz = Self::parse_posix(&after_nl[..end]);
-                    }
-                }
-            }
-        }
-
-        let default_off = tt_utoffs.first().copied().unwrap_or(0);
-        if let Some(mut ft) = footer_tz {
-            ft.transitions = transitions;
-            Some(ft)
-        } else {
-            Some(Self {
-                std_offset_secs: default_off,
-                dst_offset_secs: None,
-                dst_rules: None,
-                transitions,
-            })
-        }
-    }
-
-    fn rule_to_utc(year: i64, rule: TzRule, offset_secs: i64) -> i64 {
-        let is_leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-        let mdays: [u8; 12] = [
-            31,
-            if is_leap { 29 } else { 28 },
-            31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
-        ];
-        let day_in_year = match rule.kind {
-            TzRuleKind::Julian1(d) => {
-                let mut dd = d as i64;
-                if is_leap && dd > 59 {
-                    dd -= 1;
-                }
-                dd.saturating_sub(1)
-            }
-            TzRuleKind::Julian0(d) => d as i64,
-            TzRuleKind::MonthWeekDay { month, week, dow } => {
-                let m = month.clamp(1, 12) as usize;
-                let mut doy = 0i64;
-                for &dm in &mdays[..m - 1] {
-                    doy += dm as i64;
-                }
-                let jan1_days = rustbox_core::posixtm::days_from_civil(year, 1, 1);
-                let month1_days = jan1_days + doy;
-                let month1_dow = (month1_days + 4).rem_euclid(7) as u8;
-                let first_match = (dow as i64 - month1_dow as i64).rem_euclid(7);
-                let mut target = doy + first_match + (week.saturating_sub(1) as i64) * 7;
-                let max_day = doy + (mdays[m - 1] as i64) - 1;
-                while target > max_day {
-                    target -= 7;
-                }
-                target
-            }
-        };
-        let jan1_days = rustbox_core::posixtm::days_from_civil(year, 1, 1);
-        (jan1_days + day_in_year) * 86400 + rule.secs_of_day - offset_secs
-    }
-
     fn offset_at(&self, secs: i64) -> i64 {
-        if !self.transitions.is_empty() {
-            let last = self.transitions.last().unwrap();
-            if secs < last.0 {
-                let idx = self.transitions.partition_point(|&(t, _)| t <= secs);
-                return if idx == 0 {
-                    self.std_offset_secs
-                } else {
-                    self.transitions[idx - 1].1
-                };
-            }
-        }
-        if let (Some(dst_off), Some((start_r, end_r))) = (self.dst_offset_secs, self.dst_rules) {
-            let (y, _, _, _, _, _) = unix_to_ymd_hms_utc(secs + self.std_offset_secs);
-            let t_start = Self::rule_to_utc(y, start_r, self.std_offset_secs);
-            let t_end = Self::rule_to_utc(y, end_r, dst_off);
-            let in_dst = if t_start <= t_end {
-                secs >= t_start && secs < t_end
-            } else {
-                secs >= t_start || secs < t_end
-            };
-            return if in_dst { dst_off } else { self.std_offset_secs };
-        }
-        self.std_offset_secs
+        i64::from(self.0.resolve_utc(secs).0)
     }
 }
 

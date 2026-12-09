@@ -222,92 +222,26 @@ const K_INV_PROB_LOG256: [u32; 256] = [
 
 // ---- XXH64 ----
 
-const XXH_PRIME64_1: u64 = 0x9E37_79B1_85EB_CA87;
-const XXH_PRIME64_2: u64 = 0xC2B2_AE3D_27D4_EB4F;
-const XXH_PRIME64_3: u64 = 0x1656_67B1_9E37_79F9;
-const XXH_PRIME64_4: u64 = 0x85EB_CA77_C2B2_AE63;
-const XXH_PRIME64_5: u64 = 0x27D4_EB2F_1656_67C5;
+pub use rustbox_core::digest::xxh64;
 
+#[inline]
 fn read_le64(b: &[u8]) -> u64 {
-    u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+    rustbox_core::byte_io::read_u64_le(b, 0)
 }
 
+#[inline]
 fn read_le32(b: &[u8]) -> u32 {
-    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    rustbox_core::byte_io::read_u32_le(b, 0)
 }
 
+#[inline]
 fn read_le24(b: &[u8]) -> u32 {
-    (b[0] as u32) | ((b[1] as u32) << 8) | ((b[2] as u32) << 16)
+    rustbox_core::byte_io::read_u24_le(b, 0)
 }
 
+#[inline]
 fn read_le16(b: &[u8]) -> u16 {
-    u16::from_le_bytes([b[0], b[1]])
-}
-
-fn xxh64_round(acc: u64, input: u64) -> u64 {
-    acc.wrapping_add(input.wrapping_mul(XXH_PRIME64_2))
-        .rotate_left(31)
-        .wrapping_mul(XXH_PRIME64_1)
-}
-
-fn xxh64_merge_round(mut acc: u64, val: u64) -> u64 {
-    let val = xxh64_round(0, val);
-    acc ^= val;
-    acc = acc.wrapping_mul(XXH_PRIME64_1).wrapping_add(XXH_PRIME64_4);
-    acc
-}
-
-pub fn xxh64(input: &[u8], seed: u64) -> u64 {
-    let len = input.len() as u64;
-    let mut idx = 0usize;
-    let mut h64 = if input.len() >= 32 {
-        let mut v1 = seed.wrapping_add(XXH_PRIME64_1).wrapping_add(XXH_PRIME64_2);
-        let mut v2 = seed.wrapping_add(XXH_PRIME64_2);
-        let mut v3 = seed;
-        let mut v4 = seed.wrapping_sub(XXH_PRIME64_1);
-        while idx + 32 <= input.len() {
-            v1 = xxh64_round(v1, read_le64(&input[idx..]));
-            v2 = xxh64_round(v2, read_le64(&input[idx + 8..]));
-            v3 = xxh64_round(v3, read_le64(&input[idx + 16..]));
-            v4 = xxh64_round(v4, read_le64(&input[idx + 24..]));
-            idx += 32;
-        }
-        let mut h = v1
-            .rotate_left(1)
-            .wrapping_add(v2.rotate_left(7))
-            .wrapping_add(v3.rotate_left(12))
-            .wrapping_add(v4.rotate_left(18));
-        h = xxh64_merge_round(h, v1);
-        h = xxh64_merge_round(h, v2);
-        h = xxh64_merge_round(h, v3);
-        xxh64_merge_round(h, v4)
-    } else {
-        seed.wrapping_add(XXH_PRIME64_5)
-    };
-
-    h64 = h64.wrapping_add(len);
-    while idx + 8 <= input.len() {
-        let k1 = xxh64_round(0, read_le64(&input[idx..]));
-        h64 ^= k1;
-        h64 = h64.rotate_left(27).wrapping_mul(XXH_PRIME64_1).wrapping_add(XXH_PRIME64_4);
-        idx += 8;
-    }
-    if idx + 4 <= input.len() {
-        h64 ^= (read_le32(&input[idx..]) as u64).wrapping_mul(XXH_PRIME64_1);
-        h64 = h64.rotate_left(23).wrapping_mul(XXH_PRIME64_2).wrapping_add(XXH_PRIME64_3);
-        idx += 4;
-    }
-    while idx < input.len() {
-        h64 ^= (input[idx] as u64).wrapping_mul(XXH_PRIME64_5);
-        h64 = h64.rotate_left(11).wrapping_mul(XXH_PRIME64_1);
-        idx += 1;
-    }
-
-    h64 ^= h64 >> 33;
-    h64 = h64.wrapping_mul(XXH_PRIME64_2);
-    h64 ^= h64 >> 29;
-    h64 = h64.wrapping_mul(XXH_PRIME64_3);
-    h64 ^ (h64 >> 32)
+    rustbox_core::byte_io::read_u16_le(b, 0)
 }
 
 #[inline]

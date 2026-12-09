@@ -7,7 +7,13 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::digest::{crc32_ieee_byte_step, md5, sha256};
+use crate::byte_io::{
+    read_u16_be as u16_be, read_u16_le as u16_le, read_u32_be as u32_be, read_u32_le as u32_le,
+    read_u64_be as u64_be, read_u64_le as u64_le,
+};
+use crate::digest::{
+    crc32_exclude, crc32_raw, crc32c_exclude, crc32c_raw, crc64_we, md5, sha256, xxh64,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UlEncoding {
@@ -30,54 +36,6 @@ pub struct ProbedSuperblock {
     pub tolerant: bool,
     /// `(name, value, cacheable)` in exact probe emission order.
     pub tags: Vec<(&'static [u8], Vec<u8>, bool)>,
-}
-
-#[inline]
-fn u16_le(b: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([b[off], b[off + 1]])
-}
-
-#[inline]
-fn u16_be(b: &[u8], off: usize) -> u16 {
-    u16::from_be_bytes([b[off], b[off + 1]])
-}
-
-#[inline]
-fn u32_le(b: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-#[inline]
-fn u32_be(b: &[u8], off: usize) -> u32 {
-    u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-#[inline]
-fn u64_le(b: &[u8], off: usize) -> u64 {
-    u64::from_le_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
-}
-
-#[inline]
-fn u64_be(b: &[u8], off: usize) -> u64 {
-    u64::from_be_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
 }
 
 fn c_str_prefix(raw: &[u8]) -> &[u8] {
@@ -379,148 +337,6 @@ pub fn blkid_safe_print(src: &[u8], raw_chars: bool, esc: &[u8]) -> Vec<u8> {
         out.push(ch);
     }
     out
-}
-
-fn crc32_raw(seed: u32, data: &[u8]) -> u32 {
-    let mut crc = seed;
-    for &b in data {
-        crc = crc32_ieee_byte_step(crc, b);
-    }
-    crc
-}
-
-fn crc32_exclude(
-    seed: u32,
-    data: &[u8],
-    excl_off: usize,
-    excl_len: usize,
-    excl_fill: u8,
-) -> u32 {
-    let mut crc = seed;
-    for (i, &b) in data.iter().enumerate() {
-        let x = if i >= excl_off && i < excl_off + excl_len {
-            excl_fill
-        } else {
-            b
-        };
-        crc = crc32_ieee_byte_step(crc, x);
-    }
-    crc
-}
-
-#[inline]
-fn crc32c_byte_step(mut crc: u32, byte: u8) -> u32 {
-    crc ^= u32::from(byte);
-    for _ in 0..8 {
-        if (crc & 1) != 0 {
-            crc = (crc >> 1) ^ 0x82F6_3B78;
-        } else {
-            crc >>= 1;
-        }
-    }
-    crc
-}
-
-fn crc32c_raw(mut crc: u32, data: &[u8]) -> u32 {
-    for &b in data {
-        crc = crc32c_byte_step(crc, b);
-    }
-    crc
-}
-
-fn crc32c_exclude(mut crc: u32, data: &[u8], excl_off: usize, excl_len: usize) -> u32 {
-    for (i, &b) in data.iter().enumerate() {
-        let x = if i >= excl_off && i < excl_off + excl_len {
-            0
-        } else {
-            b
-        };
-        crc = crc32c_byte_step(crc, x);
-    }
-    crc
-}
-
-fn crc64_we(data: &[u8]) -> u64 {
-    let mut crc: u64 = u64::MAX;
-    for &b in data {
-        crc ^= u64::from(b) << 56;
-        for _ in 0..8 {
-            if (crc & (1u64 << 63)) != 0 {
-                crc = (crc << 1) ^ 0x42F0_E1EB_A9EA_3693;
-            } else {
-                crc <<= 1;
-            }
-        }
-    }
-    crc ^ u64::MAX
-}
-
-fn xxh64(data: &[u8], seed: u64) -> u64 {
-    const P1: u64 = 0x9E37_79B1_85EB_CA87;
-    const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
-    const P3: u64 = 0x1656_67B1_9E37_79F9;
-    const P4: u64 = 0x85EB_CA77_C2B2_AE63;
-    const P5: u64 = 0x27D4_EB2F_1656_67C5;
-    let round = |acc: u64, input: u64| -> u64 {
-        acc.wrapping_add(input.wrapping_mul(P2))
-            .rotate_left(31)
-            .wrapping_mul(P1)
-    };
-    let merge_round = |mut acc: u64, val: u64| -> u64 {
-        acc ^= round(0, val);
-        acc.wrapping_mul(P1).wrapping_add(P4)
-    };
-
-    let len = data.len();
-    let mut idx = 0usize;
-    let mut h: u64;
-    if len >= 32 {
-        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
-        let mut v2 = seed.wrapping_add(P2);
-        let mut v3 = seed;
-        let mut v4 = seed.wrapping_sub(P1);
-        while idx + 32 <= len {
-            v1 = round(v1, u64_le(data, idx));
-            v2 = round(v2, u64_le(data, idx + 8));
-            v3 = round(v3, u64_le(data, idx + 16));
-            v4 = round(v4, u64_le(data, idx + 24));
-            idx += 32;
-        }
-        h = v1
-            .rotate_left(1)
-            .wrapping_add(v2.rotate_left(7))
-            .wrapping_add(v3.rotate_left(12))
-            .wrapping_add(v4.rotate_left(18));
-        h = merge_round(h, v1);
-        h = merge_round(h, v2);
-        h = merge_round(h, v3);
-        h = merge_round(h, v4);
-    } else {
-        h = seed.wrapping_add(P5);
-    }
-    h = h.wrapping_add(len as u64);
-    while idx + 8 <= len {
-        let k1 = round(0, u64_le(data, idx));
-        h ^= k1;
-        h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
-        idx += 8;
-    }
-    if idx + 4 <= len {
-        h ^= u64::from(u32_le(data, idx)).wrapping_mul(P1);
-        h = h.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
-        idx += 4;
-    }
-    while idx < len {
-        h ^= u64::from(data[idx]).wrapping_mul(P5);
-        h = h.rotate_left(11).wrapping_mul(P1);
-        idx += 1;
-    }
-    h ^= h >> 33;
-    h = h.wrapping_mul(P2);
-    h ^= h >> 29;
-    h = h.wrapping_mul(P3);
-    h ^= h >> 32;
-    h
 }
 
 fn apfs_fletcher64(data: &[u8]) -> u64 {

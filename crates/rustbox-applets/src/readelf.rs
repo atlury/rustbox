@@ -5,7 +5,12 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use rustbox_core::byte_io::{cstr_at, get_u16, get_u32, get_u64};
 use rustbox_core::diag::format_error;
+use rustbox_core::elf::{
+    ElfPhdr as Phdr, ElfShdr as Shdr, elf_section_bytes, parse_elf_header, parse_elf_phdrs,
+    parse_elf_shdrs,
+};
 use rustbox_sys::Sys;
 
 use crate::common::{emit_stderr, write_stdout_checked};
@@ -36,263 +41,9 @@ Display information about the contents of ELF format files.\n\
 
 const READELF_VERSION: &[u8] = b"GNU readelf (rustbox) 2.43\n";
 
-#[derive(Clone, Copy)]
-struct ElfHeader {
-    class64: bool,
-    little: bool,
-    osabi: u8,
-    abiver: u8,
-    e_type: u16,
-    e_machine: u16,
-    e_version: u32,
-    e_entry: u64,
-    e_phoff: u64,
-    e_shoff: u64,
-    e_flags: u32,
-    e_ehsize: u16,
-    e_phentsize: u16,
-    e_phnum: u16,
-    e_shentsize: u16,
-    e_shnum: u16,
-    e_shstrndx: u16,
-}
-
-#[derive(Clone, Copy)]
-struct Phdr {
-    p_type: u32,
-    p_flags: u32,
-    p_offset: u64,
-    p_vaddr: u64,
-    p_paddr: u64,
-    p_filesz: u64,
-    p_memsz: u64,
-    p_align: u64,
-}
-
-#[derive(Clone, Copy)]
-struct Shdr {
-    sh_name: u32,
-    sh_type: u32,
-    sh_flags: u64,
-    sh_addr: u64,
-    sh_offset: u64,
-    sh_size: u64,
-    sh_link: u32,
-    sh_info: u32,
-    sh_addralign: u64,
-    sh_entsize: u64,
-}
-
 #[inline]
-fn r16(b: &[u8], off: usize, little: bool) -> Option<u16> {
-    let s = b.get(off..off + 2)?;
-    Some(if little {
-        u16::from_le_bytes([s[0], s[1]])
-    } else {
-        u16::from_be_bytes([s[0], s[1]])
-    })
-}
-
-#[inline]
-fn r32(b: &[u8], off: usize, little: bool) -> Option<u32> {
-    let s = b.get(off..off + 4)?;
-    Some(if little {
-        u32::from_le_bytes([s[0], s[1], s[2], s[3]])
-    } else {
-        u32::from_be_bytes([s[0], s[1], s[2], s[3]])
-    })
-}
-
-#[inline]
-fn r64(b: &[u8], off: usize, little: bool) -> Option<u64> {
-    let s = b.get(off..off + 8)?;
-    Some(if little {
-        u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-    } else {
-        u64::from_be_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-    })
-}
-
-fn cstr_at(tab: &[u8], off: u32) -> &[u8] {
-    let start = off as usize;
-    if start >= tab.len() {
-        return b"";
-    }
-    let rel_end = tab[start..].iter().position(|&b| b == 0).unwrap_or(tab.len() - start);
-    &tab[start..start + rel_end]
-}
-
-fn parse_elf_header(b: &[u8]) -> Result<ElfHeader, &'static str> {
-    if b.len() < 52 || &b[..4] != b"\x7fELF" {
-        return Err("Not an ELF file - it has the wrong magic bytes at the start");
-    }
-    let class64 = match b[4] {
-        1 => false,
-        2 => true,
-        _ => return Err("Invalid ELF class"),
-    };
-    let little = match b[5] {
-        1 => true,
-        2 => false,
-        _ => return Err("Invalid ELF data encoding"),
-    };
-    if class64 && b.len() < 64 {
-        return Err("Truncated ELF64 header");
-    }
-    let e_type = r16(b, 16, little).ok_or("bad header")?;
-    let e_machine = r16(b, 18, little).ok_or("bad header")?;
-    let e_version = r32(b, 20, little).ok_or("bad header")?;
-    if class64 {
-        Ok(ElfHeader {
-            class64: true,
-            little,
-            osabi: b[7],
-            abiver: b[8],
-            e_type,
-            e_machine,
-            e_version,
-            e_entry: r64(b, 24, little).ok_or("bad header")?,
-            e_phoff: r64(b, 32, little).ok_or("bad header")?,
-            e_shoff: r64(b, 40, little).ok_or("bad header")?,
-            e_flags: r32(b, 48, little).ok_or("bad header")?,
-            e_ehsize: r16(b, 52, little).ok_or("bad header")?,
-            e_phentsize: r16(b, 54, little).ok_or("bad header")?,
-            e_phnum: r16(b, 56, little).ok_or("bad header")?,
-            e_shentsize: r16(b, 58, little).ok_or("bad header")?,
-            e_shnum: r16(b, 60, little).ok_or("bad header")?,
-            e_shstrndx: r16(b, 62, little).ok_or("bad header")?,
-        })
-    } else {
-        Ok(ElfHeader {
-            class64: false,
-            little,
-            osabi: b[7],
-            abiver: b[8],
-            e_type,
-            e_machine,
-            e_version,
-            e_entry: r32(b, 24, little).ok_or("bad header")? as u64,
-            e_phoff: r32(b, 28, little).ok_or("bad header")? as u64,
-            e_shoff: r32(b, 32, little).ok_or("bad header")? as u64,
-            e_flags: r32(b, 36, little).ok_or("bad header")?,
-            e_ehsize: r16(b, 40, little).ok_or("bad header")?,
-            e_phentsize: r16(b, 42, little).ok_or("bad header")?,
-            e_phnum: r16(b, 44, little).ok_or("bad header")?,
-            e_shentsize: r16(b, 46, little).ok_or("bad header")?,
-            e_shnum: r16(b, 48, little).ok_or("bad header")?,
-            e_shstrndx: r16(b, 50, little).ok_or("bad header")?,
-        })
-    }
-}
-
-fn parse_phdrs(b: &[u8], eh: &ElfHeader) -> Vec<Phdr> {
-    let mut out = Vec::new();
-    let entsz = eh.e_phentsize as usize;
-    let need = if eh.class64 { 56 } else { 32 };
-    if eh.e_phoff == 0 || entsz < need {
-        return out;
-    }
-    for i in 0..eh.e_phnum as usize {
-        let Some(off) = usize::try_from(eh.e_phoff)
-            .ok()
-            .and_then(|base| base.checked_add(i.checked_mul(entsz)?))
-        else {
-            break;
-        };
-        if off + need > b.len() {
-            break;
-        }
-        let le = eh.little;
-        if eh.class64 {
-            out.push(Phdr {
-                p_type: r32(b, off, le).unwrap_or(0),
-                p_flags: r32(b, off + 4, le).unwrap_or(0),
-                p_offset: r64(b, off + 8, le).unwrap_or(0),
-                p_vaddr: r64(b, off + 16, le).unwrap_or(0),
-                p_paddr: r64(b, off + 24, le).unwrap_or(0),
-                p_filesz: r64(b, off + 32, le).unwrap_or(0),
-                p_memsz: r64(b, off + 40, le).unwrap_or(0),
-                p_align: r64(b, off + 48, le).unwrap_or(0),
-            });
-        } else {
-            out.push(Phdr {
-                p_type: r32(b, off, le).unwrap_or(0),
-                p_offset: r32(b, off + 4, le).unwrap_or(0) as u64,
-                p_vaddr: r32(b, off + 8, le).unwrap_or(0) as u64,
-                p_paddr: r32(b, off + 12, le).unwrap_or(0) as u64,
-                p_filesz: r32(b, off + 16, le).unwrap_or(0) as u64,
-                p_memsz: r32(b, off + 20, le).unwrap_or(0) as u64,
-                p_flags: r32(b, off + 24, le).unwrap_or(0),
-                p_align: r32(b, off + 28, le).unwrap_or(0) as u64,
-            });
-        }
-    }
-    out
-}
-
-fn parse_shdrs(b: &[u8], eh: &ElfHeader) -> Vec<Shdr> {
-    let mut out = Vec::new();
-    let entsz = eh.e_shentsize as usize;
-    let need = if eh.class64 { 64 } else { 40 };
-    if eh.e_shoff == 0 || entsz < need {
-        return out;
-    }
-    for i in 0..eh.e_shnum as usize {
-        let Some(off) = usize::try_from(eh.e_shoff)
-            .ok()
-            .and_then(|base| base.checked_add(i.checked_mul(entsz)?))
-        else {
-            break;
-        };
-        if off + need > b.len() {
-            break;
-        }
-        let le = eh.little;
-        if eh.class64 {
-            out.push(Shdr {
-                sh_name: r32(b, off, le).unwrap_or(0),
-                sh_type: r32(b, off + 4, le).unwrap_or(0),
-                sh_flags: r64(b, off + 8, le).unwrap_or(0),
-                sh_addr: r64(b, off + 16, le).unwrap_or(0),
-                sh_offset: r64(b, off + 24, le).unwrap_or(0),
-                sh_size: r64(b, off + 32, le).unwrap_or(0),
-                sh_link: r32(b, off + 40, le).unwrap_or(0),
-                sh_info: r32(b, off + 44, le).unwrap_or(0),
-                sh_addralign: r64(b, off + 48, le).unwrap_or(0),
-                sh_entsize: r64(b, off + 56, le).unwrap_or(0),
-            });
-        } else {
-            out.push(Shdr {
-                sh_name: r32(b, off, le).unwrap_or(0),
-                sh_type: r32(b, off + 4, le).unwrap_or(0),
-                sh_flags: r32(b, off + 8, le).unwrap_or(0) as u64,
-                sh_addr: r32(b, off + 12, le).unwrap_or(0) as u64,
-                sh_offset: r32(b, off + 16, le).unwrap_or(0) as u64,
-                sh_size: r32(b, off + 20, le).unwrap_or(0) as u64,
-                sh_link: r32(b, off + 24, le).unwrap_or(0),
-                sh_info: r32(b, off + 28, le).unwrap_or(0),
-                sh_addralign: r32(b, off + 32, le).unwrap_or(0) as u64,
-                sh_entsize: r32(b, off + 36, le).unwrap_or(0) as u64,
-            });
-        }
-    }
-    out
-}
-
 fn section_slice<'a>(b: &'a [u8], sh: &Shdr) -> &'a [u8] {
-    if sh.sh_type == 8 {
-        return &[];
-    }
-    let Ok(off) = usize::try_from(sh.sh_offset) else {
-        return &[];
-    };
-    let Ok(sz) = usize::try_from(sh.sh_size) else {
-        return &[];
-    };
-    let Some(end) = off.checked_add(sz) else {
-        return &[];
-    };
-    b.get(off..end).unwrap_or(&[])
+    elf_section_bytes(b, sh).unwrap_or(&[])
 }
 
 fn elf_type_name(t: u16) -> &'static str {
@@ -412,7 +163,7 @@ fn find_section_idx(b: &[u8], shdrs: &[Shdr], shstr: &[u8], spec: &[u8]) -> Opti
     }
     let _ = b;
     for (idx, sh) in shdrs.iter().enumerate() {
-        if cstr_at(shstr, sh.sh_name) == spec {
+        if cstr_at(shstr, sh.sh_name as usize) == spec {
             return Some(idx);
         }
     }
@@ -605,12 +356,14 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                 continue;
             }
         };
-        let phdrs = parse_phdrs(&bytes, &eh);
-        let shdrs = parse_shdrs(&bytes, &eh);
+        let phdrs = parse_elf_phdrs(&bytes, &eh, false).unwrap_or_default();
+        let (shdrs, shstrndx) = parse_elf_shdrs(&bytes, &eh, false).unwrap_or_default();
         let shstr = shdrs
-            .get(eh.e_shstrndx as usize)
+            .get(shstrndx)
             .map(|sh| section_slice(&bytes, sh))
             .unwrap_or(&[]);
+        let class64 = eh.class.is_64();
+        let endian = eh.endian;
 
         let mut out = String::new();
         if multi {
@@ -625,11 +378,11 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             out.push('\n');
             out.push_str(&format!(
                 "  Class:                             {}\n",
-                if eh.class64 { "ELF64" } else { "ELF32" }
+                if class64 { "ELF64" } else { "ELF32" }
             ));
             out.push_str(&format!(
                 "  Data:                              {}\n",
-                if eh.little {
+                if endian.is_little() {
                     "2's complement, little endian"
                 } else {
                     "2's complement, big endian"
@@ -648,8 +401,8 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             out.push_str(&format!("  Size of program headers:           {} (bytes)\n", eh.e_phentsize));
             out.push_str(&format!("  Number of program headers:         {}\n", eh.e_phnum));
             out.push_str(&format!("  Size of section headers:           {} (bytes)\n", eh.e_shentsize));
-            out.push_str(&format!("  Number of section headers:         {}\n", eh.e_shnum));
-            out.push_str(&format!("  Section header string table index: {}\n", eh.e_shstrndx));
+            out.push_str(&format!("  Number of section headers:         {}\n", eh.e_shnum_raw));
+            out.push_str(&format!("  Section header string table index: {}\n", eh.e_shstrndx_raw));
         }
 
         if show_ph {
@@ -699,7 +452,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                     eh.e_shoff
                 ));
                 for (idx, sh) in shdrs.iter().enumerate() {
-                    let name = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name));
+                    let name = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name as usize));
                     out.push_str(&format!(
                         "  [{idx:2}] {name:<17} {:<15} {:016x} {:06x} {:06x} {:02x} {:3x} {:2} {:3} {:2}\n",
                         shdr_type_name(sh.sh_type),
@@ -725,18 +478,18 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                     .get(dyn_sh.sh_link as usize)
                     .map(|s| section_slice(&bytes, s))
                     .unwrap_or(&[]);
-                let esz = if eh.class64 { 16 } else { 8 };
+                let esz = if class64 { 16 } else { 8 };
                 let mut off = 0usize;
                 while off + esz <= dbytes.len() {
-                    let (tag, val) = if eh.class64 {
+                    let (tag, val) = if class64 {
                         (
-                            r64(dbytes, off, eh.little).unwrap_or(0) as i64,
-                            r64(dbytes, off + 8, eh.little).unwrap_or(0),
+                            get_u64(dbytes, off, endian).unwrap_or(0) as i64,
+                            get_u64(dbytes, off + 8, endian).unwrap_or(0),
                         )
                     } else {
                         (
-                            r32(dbytes, off, eh.little).unwrap_or(0) as i32 as i64,
-                            r32(dbytes, off + 4, eh.little).unwrap_or(0) as u64,
+                            get_u32(dbytes, off, endian).unwrap_or(0) as i32 as i64,
+                            get_u32(dbytes, off + 4, endian).unwrap_or(0) as u64,
                         )
                     };
                     dyn_entries.push((tag, val));
@@ -748,19 +501,19 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             } else if let Some(dyn_ph) = phdrs.iter().find(|p| p.p_type == 2) {
                 if let (Ok(off), Ok(sz)) = (usize::try_from(dyn_ph.p_offset), usize::try_from(dyn_ph.p_filesz)) {
                     if let Some(dbytes) = bytes.get(off..off.saturating_add(sz)) {
-                        let esz = if eh.class64 { 16 } else { 8 };
+                        let esz = if class64 { 16 } else { 8 };
                         let mut p = 0usize;
                         let mut str_va = None;
                         while p + esz <= dbytes.len() {
-                            let (tag, val) = if eh.class64 {
+                            let (tag, val) = if class64 {
                                 (
-                                    r64(dbytes, p, eh.little).unwrap_or(0) as i64,
-                                    r64(dbytes, p + 8, eh.little).unwrap_or(0),
+                                    get_u64(dbytes, p, endian).unwrap_or(0) as i64,
+                                    get_u64(dbytes, p + 8, endian).unwrap_or(0),
                                 )
                             } else {
                                 (
-                                    r32(dbytes, p, eh.little).unwrap_or(0) as i32 as i64,
-                                    r32(dbytes, p + 4, eh.little).unwrap_or(0) as u64,
+                                    get_u32(dbytes, p, endian).unwrap_or(0) as i32 as i64,
+                                    get_u32(dbytes, p + 4, endian).unwrap_or(0) as u64,
                                 )
                             };
                             if tag == 5 {
@@ -788,7 +541,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                 for (tag, val) in dyn_entries {
                     let tname = dyn_tag_name(tag);
                     if matches!(tag, 1 | 14 | 15 | 29) && !strtab_slice.is_empty() {
-                        let s = String::from_utf8_lossy(cstr_at(strtab_slice, val as u32));
+                        let s = String::from_utf8_lossy(cstr_at(strtab_slice, val as u32 as usize));
                         let label = if tag == 1 {
                             "Shared library"
                         } else if tag == 14 {
@@ -818,29 +571,29 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                     .get(sh.sh_link as usize)
                     .map(|s| section_slice(&bytes, s))
                     .unwrap_or(&[]);
-                let esz = if eh.class64 { 24 } else { 16 };
+                let esz = if class64 { 24 } else { 16 };
                 let cnt = sbytes.len() / esz;
-                let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name));
+                let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name as usize));
                 out.push_str(&format!("\nSymbol table '{sname}' contains {cnt} entries:\n   Num:    Value          Size Type    Bind   Vis      Ndx Name\n"));
                 for idx in 0..cnt {
                     let base = idx * esz;
-                    let (st_name, st_info, st_other, st_shndx, st_val, st_size) = if eh.class64 {
+                    let (st_name, st_info, st_other, st_shndx, st_val, st_size) = if class64 {
                         (
-                            r32(sbytes, base, eh.little).unwrap_or(0),
+                            get_u32(sbytes, base, endian).unwrap_or(0),
                             sbytes[base + 4],
                             sbytes[base + 5],
-                            r16(sbytes, base + 6, eh.little).unwrap_or(0),
-                            r64(sbytes, base + 8, eh.little).unwrap_or(0),
-                            r64(sbytes, base + 16, eh.little).unwrap_or(0),
+                            get_u16(sbytes, base + 6, endian).unwrap_or(0),
+                            get_u64(sbytes, base + 8, endian).unwrap_or(0),
+                            get_u64(sbytes, base + 16, endian).unwrap_or(0),
                         )
                     } else {
                         (
-                            r32(sbytes, base, eh.little).unwrap_or(0),
+                            get_u32(sbytes, base, endian).unwrap_or(0),
                             sbytes[base + 12],
                             sbytes[base + 13],
-                            r16(sbytes, base + 14, eh.little).unwrap_or(0),
-                            r32(sbytes, base + 4, eh.little).unwrap_or(0) as u64,
-                            r32(sbytes, base + 8, eh.little).unwrap_or(0) as u64,
+                            get_u16(sbytes, base + 14, endian).unwrap_or(0),
+                            get_u32(sbytes, base + 4, endian).unwrap_or(0) as u64,
+                            get_u32(sbytes, base + 8, endian).unwrap_or(0) as u64,
                         )
                     };
                     let _ = st_other;
@@ -858,7 +611,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                         4 => "FILE",
                         _ => "OTHER",
                     };
-                    let sym_name = String::from_utf8_lossy(cstr_at(strtab, st_name));
+                    let sym_name = String::from_utf8_lossy(cstr_at(strtab, st_name as usize));
                     out.push_str(&format!(
                         "  {idx:4}: {st_val:016x} {st_size:5} {stype:<7} {bind:<6} DEFAULT {st_shndx:3} {sym_name}\n"
                     ));
@@ -875,9 +628,9 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                 let nbytes = section_slice(&bytes, sh);
                 let mut np = 0usize;
                 while np + 12 <= nbytes.len() {
-                    let nsz = r32(nbytes, np, eh.little).unwrap_or(0) as usize;
-                    let dsz = r32(nbytes, np + 4, eh.little).unwrap_or(0) as usize;
-                    let ntype = r32(nbytes, np + 8, eh.little).unwrap_or(0);
+                    let nsz = get_u32(nbytes, np, endian).unwrap_or(0) as usize;
+                    let dsz = get_u32(nbytes, np + 4, endian).unwrap_or(0) as usize;
+                    let ntype = get_u32(nbytes, np + 8, endian).unwrap_or(0);
                     let name_start = np + 12;
                     let name_end = name_start + nsz.div_ceil(4) * 4;
                     let desc_end = name_end + dsz.div_ceil(4) * 4;
@@ -885,7 +638,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                         break;
                     }
                     let owner = cstr_at(&nbytes[name_start..name_start + nsz], 0);
-                    let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name));
+                    let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name as usize));
                     out.push_str(&format!(
                         "\nDisplaying notes found in: {sname}\n  Owner                Data size \tDescription\n  {:<20} 0x{dsz:08x}\t0x{ntype:x}\n",
                         String::from_utf8_lossy(owner)
@@ -908,9 +661,9 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                         if let Some(nbytes) = bytes.get(off..off.saturating_add(sz)) {
                             let mut np = 0usize;
                             while np + 12 <= nbytes.len() {
-                                let nsz = r32(nbytes, np, eh.little).unwrap_or(0) as usize;
-                                let dsz = r32(nbytes, np + 4, eh.little).unwrap_or(0) as usize;
-                                let ntype = r32(nbytes, np + 8, eh.little).unwrap_or(0);
+                                let nsz = get_u32(nbytes, np, endian).unwrap_or(0) as usize;
+                                let dsz = get_u32(nbytes, np + 4, endian).unwrap_or(0) as usize;
+                                let ntype = get_u32(nbytes, np + 8, endian).unwrap_or(0);
                                 let name_start = np + 12;
                                 let name_end = name_start + nsz.div_ceil(4) * 4;
                                 let desc_end = name_end + dsz.div_ceil(4) * 4;
@@ -938,26 +691,26 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                 rel_any = true;
                 let rbytes = section_slice(&bytes, sh);
                 let esz = if sh.sh_type == 4 {
-                    if eh.class64 { 24 } else { 12 }
-                } else if eh.class64 {
+                    if class64 { 24 } else { 12 }
+                } else if class64 {
                     16
                 } else {
                     8
                 };
                 let cnt = rbytes.len() / esz;
-                let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name));
+                let sname = String::from_utf8_lossy(cstr_at(shstr, sh.sh_name as usize));
                 out.push_str(&format!("\nRelocation section '{sname}' at offset 0x{:x} contains {cnt} entries:\n", sh.sh_offset));
                 for idx in 0..cnt {
                     let base = idx * esz;
-                    let (roff, rinfo) = if eh.class64 {
+                    let (roff, rinfo) = if class64 {
                         (
-                            r64(rbytes, base, eh.little).unwrap_or(0),
-                            r64(rbytes, base + 8, eh.little).unwrap_or(0),
+                            get_u64(rbytes, base, endian).unwrap_or(0),
+                            get_u64(rbytes, base + 8, endian).unwrap_or(0),
                         )
                     } else {
                         (
-                            r32(rbytes, base, eh.little).unwrap_or(0) as u64,
-                            r32(rbytes, base + 4, eh.little).unwrap_or(0) as u64,
+                            get_u32(rbytes, base, endian).unwrap_or(0) as u64,
+                            get_u32(rbytes, base + 4, endian).unwrap_or(0) as u64,
                         )
                     };
                     out.push_str(&format!("  {roff:012x}  {rinfo:012x}\n"));
@@ -981,7 +734,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             let sbytes = section_slice(&bytes, &shdrs[idx]);
             out.push_str(&format!(
                 "\nHex dump of section '{}':\n",
-                String::from_utf8_lossy(cstr_at(shstr, shdrs[idx].sh_name))
+                String::from_utf8_lossy(cstr_at(shstr, shdrs[idx].sh_name as usize))
             ));
             for (row, chunk) in sbytes.chunks(16).enumerate() {
                 out.push_str(&format!("  0x{:08x} ", row * 16));
@@ -1013,7 +766,7 @@ pub fn run_readelf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             let sbytes = section_slice(&bytes, &shdrs[idx]);
             out.push_str(&format!(
                 "\nString dump of section '{}':\n",
-                String::from_utf8_lossy(cstr_at(shstr, shdrs[idx].sh_name))
+                String::from_utf8_lossy(cstr_at(shstr, shdrs[idx].sh_name as usize))
             ));
             let mut p = 0usize;
             while p < sbytes.len() {

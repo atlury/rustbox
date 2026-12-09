@@ -77,6 +77,283 @@ pub fn crc32b_ieee(data: &[u8]) -> u32 {
     crc32_ieee_update(0, data)
 }
 
+/// Raw un-inverted IEEE CRC-32 update starting from `seed`.
+pub fn crc32_raw(seed: u32, data: &[u8]) -> u32 {
+    let mut crc = seed;
+    for &b in data {
+        crc = crc32_ieee_byte_step(crc, b);
+    }
+    crc
+}
+
+/// Raw un-inverted IEEE CRC-32 over `data` replacing `[excl_off..excl_off + excl_len]` with `excl_fill`.
+pub fn crc32_exclude(
+    seed: u32,
+    data: &[u8],
+    excl_off: usize,
+    excl_len: usize,
+    excl_fill: u8,
+) -> u32 {
+    let mut crc = seed;
+    for (i, &b) in data.iter().enumerate() {
+        let x = if i >= excl_off && i < excl_off + excl_len {
+            excl_fill
+        } else {
+            b
+        };
+        crc = crc32_ieee_byte_step(crc, x);
+    }
+    crc
+}
+
+pub const CRC32C_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut j = 0;
+        while j < 8 {
+            if (c & 1) != 0 {
+                c = (c >> 1) ^ 0x82F6_3B78;
+            } else {
+                c >>= 1;
+            }
+            j += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
+#[inline]
+pub fn crc32c_byte_step(crc: u32, byte: u8) -> u32 {
+    CRC32C_TABLE[((crc ^ u32::from(byte)) & 0xFF) as usize] ^ (crc >> 8)
+}
+
+pub fn crc32c_raw(mut crc: u32, data: &[u8]) -> u32 {
+    for &b in data {
+        crc = crc32c_byte_step(crc, b);
+    }
+    crc
+}
+
+pub fn crc32c_exclude(mut crc: u32, data: &[u8], excl_off: usize, excl_len: usize) -> u32 {
+    for (i, &b) in data.iter().enumerate() {
+        let x = if i >= excl_off && i < excl_off + excl_len { 0 } else { b };
+        crc = crc32c_byte_step(crc, x);
+    }
+    crc
+}
+
+/// Compute XZ / ECMA-182 reflected CRC-64 (`0xC96C5795D7870F42`).
+pub fn crc64_xz(data: &[u8]) -> u64 {
+    const POLY: u64 = 0xC96C_5795_D787_0F42;
+    let mut c = u64::MAX;
+    for &b in data {
+        c ^= u64::from(b);
+        for _ in 0..8 {
+            c = if (c & 1) != 0 { (c >> 1) ^ POLY } else { c >> 1 };
+        }
+    }
+    !c
+}
+
+/// Compute CRC-64/WE (`0x42F0E1EBA9EA3693`, MSB-first).
+pub fn crc64_we(data: &[u8]) -> u64 {
+    let mut crc: u64 = u64::MAX;
+    for &b in data {
+        crc ^= u64::from(b) << 56;
+        for _ in 0..8 {
+            crc = if (crc & (1u64 << 63)) != 0 {
+                (crc << 1) ^ 0x42F0_E1EB_A9EA_3693
+            } else {
+                crc << 1
+            };
+        }
+    }
+    crc ^ u64::MAX
+}
+
+/// Streaming xxHash32 state (used by LZ4 frame/content checksums).
+#[derive(Clone, Copy, Debug)]
+pub struct Xxh32 {
+    total_len: u64,
+    v1: u32,
+    v2: u32,
+    v3: u32,
+    v4: u32,
+    mem: [u8; 16],
+    memsize: usize,
+}
+
+impl Xxh32 {
+    const P1: u32 = 0x9E37_79B1;
+    const P2: u32 = 0x85EB_CA77;
+    const P3: u32 = 0xC2B2_AE3D;
+    const P4: u32 = 0x27D4_EB2F;
+    const P5: u32 = 0x1656_67B1;
+
+    pub const fn new(seed: u32) -> Self {
+        Self {
+            total_len: 0,
+            v1: seed.wrapping_add(Self::P1).wrapping_add(Self::P2),
+            v2: seed.wrapping_add(Self::P2),
+            v3: seed,
+            v4: seed.wrapping_sub(Self::P1),
+            mem: [0u8; 16],
+            memsize: 0,
+        }
+    }
+
+    #[inline]
+    fn round(acc: u32, input: u32) -> u32 {
+        acc.wrapping_add(input.wrapping_mul(Self::P2))
+            .rotate_left(13)
+            .wrapping_mul(Self::P1)
+    }
+
+    pub fn update(&mut self, data: &[u8]) {
+        use crate::byte_io::read_u32_le;
+        self.total_len += data.len() as u64;
+        let mut p = 0usize;
+        if self.memsize + data.len() < 16 {
+            self.mem[self.memsize..self.memsize + data.len()].copy_from_slice(data);
+            self.memsize += data.len();
+            return;
+        }
+        if self.memsize > 0 {
+            let need = 16 - self.memsize;
+            self.mem[self.memsize..16].copy_from_slice(&data[..need]);
+            self.v1 = Self::round(self.v1, read_u32_le(&self.mem, 0));
+            self.v2 = Self::round(self.v2, read_u32_le(&self.mem, 4));
+            self.v3 = Self::round(self.v3, read_u32_le(&self.mem, 8));
+            self.v4 = Self::round(self.v4, read_u32_le(&self.mem, 12));
+            p = need;
+            self.memsize = 0;
+        }
+        while p + 16 <= data.len() {
+            self.v1 = Self::round(self.v1, read_u32_le(data, p));
+            self.v2 = Self::round(self.v2, read_u32_le(data, p + 4));
+            self.v3 = Self::round(self.v3, read_u32_le(data, p + 8));
+            self.v4 = Self::round(self.v4, read_u32_le(data, p + 12));
+            p += 16;
+        }
+        if p < data.len() {
+            let rem = data.len() - p;
+            self.mem[..rem].copy_from_slice(&data[p..]);
+            self.memsize = rem;
+        }
+    }
+
+    pub fn digest(&self) -> u32 {
+        use crate::byte_io::read_u32_le;
+        let mut h32 = if self.total_len >= 16 {
+            self.v1
+                .rotate_left(1)
+                .wrapping_add(self.v2.rotate_left(7))
+                .wrapping_add(self.v3.rotate_left(12))
+                .wrapping_add(self.v4.rotate_left(18))
+        } else {
+            self.v3.wrapping_add(Self::P5)
+        };
+        h32 = h32.wrapping_add(self.total_len as u32);
+        let mut p = 0usize;
+        while p + 4 <= self.memsize {
+            h32 = h32
+                .wrapping_add(read_u32_le(&self.mem, p).wrapping_mul(Self::P3))
+                .rotate_left(17)
+                .wrapping_mul(Self::P4);
+            p += 4;
+        }
+        while p < self.memsize {
+            h32 = h32
+                .wrapping_add(u32::from(self.mem[p]).wrapping_mul(Self::P5))
+                .rotate_left(11)
+                .wrapping_mul(Self::P1);
+            p += 1;
+        }
+        h32 ^= h32 >> 15;
+        h32 = h32.wrapping_mul(Self::P2);
+        h32 ^= h32 >> 13;
+        h32 = h32.wrapping_mul(Self::P3);
+        h32 ^= h32 >> 16;
+        h32
+    }
+}
+
+pub fn xxh32(data: &[u8], seed: u32) -> u32 {
+    let mut h = Xxh32::new(seed);
+    h.update(data);
+    h.digest()
+}
+
+/// Compute xxHash64 over `data` with `seed` (shared by Zstandard frames and blkid superblocks).
+pub fn xxh64(data: &[u8], seed: u64) -> u64 {
+    use crate::byte_io::{read_u32_le, read_u64_le};
+    const P1: u64 = 0x9E37_79B1_85EB_CA87;
+    const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+    const P3: u64 = 0x1656_67B1_9E37_79F9;
+    const P4: u64 = 0x85EB_CA77_C2B2_AE63;
+    const P5: u64 = 0x27D4_EB2F_1656_67C5;
+    let round = |acc: u64, input: u64| -> u64 {
+        acc.wrapping_add(input.wrapping_mul(P2))
+            .rotate_left(31)
+            .wrapping_mul(P1)
+    };
+    let merge_round = |mut acc: u64, val: u64| -> u64 {
+        acc ^= round(0, val);
+        acc.wrapping_mul(P1).wrapping_add(P4)
+    };
+    let len = data.len();
+    let mut idx = 0usize;
+    let mut h = if len >= 32 {
+        let mut v1 = seed.wrapping_add(P1).wrapping_add(P2);
+        let mut v2 = seed.wrapping_add(P2);
+        let mut v3 = seed;
+        let mut v4 = seed.wrapping_sub(P1);
+        while idx + 32 <= len {
+            v1 = round(v1, read_u64_le(data, idx));
+            v2 = round(v2, read_u64_le(data, idx + 8));
+            v3 = round(v3, read_u64_le(data, idx + 16));
+            v4 = round(v4, read_u64_le(data, idx + 24));
+            idx += 32;
+        }
+        let mut acc = v1
+            .rotate_left(1)
+            .wrapping_add(v2.rotate_left(7))
+            .wrapping_add(v3.rotate_left(12))
+            .wrapping_add(v4.rotate_left(18));
+        acc = merge_round(acc, v1);
+        acc = merge_round(acc, v2);
+        acc = merge_round(acc, v3);
+        merge_round(acc, v4)
+    } else {
+        seed.wrapping_add(P5)
+    };
+    h = h.wrapping_add(len as u64);
+    while idx + 8 <= len {
+        h ^= round(0, read_u64_le(data, idx));
+        h = h.rotate_left(27).wrapping_mul(P1).wrapping_add(P4);
+        idx += 8;
+    }
+    if idx + 4 <= len {
+        h ^= u64::from(read_u32_le(data, idx)).wrapping_mul(P1);
+        h = h.rotate_left(23).wrapping_mul(P2).wrapping_add(P3);
+        idx += 4;
+    }
+    while idx < len {
+        h ^= u64::from(data[idx]).wrapping_mul(P5);
+        h = h.rotate_left(11).wrapping_mul(P1);
+        idx += 1;
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(P2);
+    h ^= h >> 29;
+    h = h.wrapping_mul(P3);
+    h ^ (h >> 32)
+}
+
 /// Compute RFC 1321 MD5 digest.
 pub fn md5(data: &[u8]) -> [u8; 16] {
     const SHIFTS: [u32; 64] = [

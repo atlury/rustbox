@@ -96,19 +96,7 @@ enum FormatMode {
 
 // ---- CRC32 / CRC64 / SHA-256 ----
 
-use rustbox_core::digest::crc32b_ieee as crc32;
-
-fn crc64(data: &[u8]) -> u64 {
-    const POLY: u64 = 0xC96C_5795_D787_0F42;
-    let mut c = 0xFFFF_FFFF_FFFF_FFFFu64;
-    for &b in data {
-        c ^= b as u64;
-        for _ in 0..8 {
-            c = if (c & 1) != 0 { (c >> 1) ^ POLY } else { c >> 1 };
-        }
-    }
-    !c
-}
+use rustbox_core::digest::{crc32b_ieee as crc32, crc64_xz as crc64};
 
 fn compute_check(ck: CheckType, data: &[u8]) -> Vec<u8> {
     match ck {

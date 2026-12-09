@@ -1,0 +1,339 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Shared `#![no_std]` ELF32/ELF64 (little- and big-endian) zero-copy header,
+//! program-header, section-header, and string-table inspector.
+
+use alloc::vec::Vec;
+
+use crate::byte_io::{Endian, cstr_at, get_u16, get_u32, get_u64};
+
+pub const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
+pub const SHT_NOBITS: u32 = 8;
+pub const SHN_XINDEX_U16: u16 = 0xffff;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ElfClass {
+    Elf32,
+    Elf64,
+}
+
+impl ElfClass {
+    #[inline]
+    pub const fn is_64(self) -> bool {
+        matches!(self, Self::Elf64)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElfHeader {
+    pub class: ElfClass,
+    pub endian: Endian,
+    pub osabi: u8,
+    pub abiver: u8,
+    pub e_type: u16,
+    pub e_machine: u16,
+    pub e_version: u32,
+    pub e_entry: u64,
+    pub e_phoff: u64,
+    pub e_shoff: u64,
+    pub e_flags: u32,
+    pub e_ehsize: u16,
+    pub e_phentsize: u16,
+    pub e_phnum: u16,
+    pub e_shentsize: u16,
+    pub e_shnum_raw: u16,
+    pub e_shstrndx_raw: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ElfPhdr {
+    pub p_type: u32,
+    pub p_flags: u32,
+    pub p_offset: u64,
+    pub p_vaddr: u64,
+    pub p_paddr: u64,
+    pub p_filesz: u64,
+    pub p_memsz: u64,
+    pub p_align: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElfShdr {
+    pub sh_name: u32,
+    pub sh_type: u32,
+    pub sh_flags: u64,
+    pub sh_addr: u64,
+    pub sh_offset: u64,
+    pub sh_size: u64,
+    pub sh_link: u32,
+    pub sh_info: u32,
+    pub sh_addralign: u64,
+    pub sh_entsize: u64,
+    pub name: Vec<u8>,
+}
+
+#[inline]
+pub fn is_elf_magic(data: &[u8]) -> bool {
+    data.get(0..4) == Some(ELF_MAGIC.as_slice())
+}
+
+pub fn parse_elf_header(b: &[u8]) -> Result<ElfHeader, &'static str> {
+    if b.len() < 52 || !is_elf_magic(b) {
+        return Err("Not an ELF file - it has the wrong magic bytes at the start");
+    }
+    let class = match b[4] {
+        1 => ElfClass::Elf32,
+        2 => ElfClass::Elf64,
+        _ => return Err("Invalid ELF class"),
+    };
+    let endian = match b[5] {
+        1 => Endian::Little,
+        2 => Endian::Big,
+        _ => return Err("Invalid ELF data encoding"),
+    };
+    if class.is_64() && b.len() < 64 {
+        return Err("Truncated ELF64 header");
+    }
+    let e_type = get_u16(b, 16, endian).ok_or("bad header")?;
+    let e_machine = get_u16(b, 18, endian).ok_or("bad header")?;
+    let e_version = get_u32(b, 20, endian).ok_or("bad header")?;
+    if class.is_64() {
+        Ok(ElfHeader {
+            class,
+            endian,
+            osabi: b[7],
+            abiver: b[8],
+            e_type,
+            e_machine,
+            e_version,
+            e_entry: get_u64(b, 24, endian).ok_or("bad header")?,
+            e_phoff: get_u64(b, 32, endian).ok_or("bad header")?,
+            e_shoff: get_u64(b, 40, endian).ok_or("bad header")?,
+            e_flags: get_u32(b, 48, endian).ok_or("bad header")?,
+            e_ehsize: get_u16(b, 52, endian).ok_or("bad header")?,
+            e_phentsize: get_u16(b, 54, endian).ok_or("bad header")?,
+            e_phnum: get_u16(b, 56, endian).ok_or("bad header")?,
+            e_shentsize: get_u16(b, 58, endian).ok_or("bad header")?,
+            e_shnum_raw: get_u16(b, 60, endian).ok_or("bad header")?,
+            e_shstrndx_raw: get_u16(b, 62, endian).ok_or("bad header")?,
+        })
+    } else {
+        Ok(ElfHeader {
+            class,
+            endian,
+            osabi: b[7],
+            abiver: b[8],
+            e_type,
+            e_machine,
+            e_version,
+            e_entry: u64::from(get_u32(b, 24, endian).ok_or("bad header")?),
+            e_phoff: u64::from(get_u32(b, 28, endian).ok_or("bad header")?),
+            e_shoff: u64::from(get_u32(b, 32, endian).ok_or("bad header")?),
+            e_flags: get_u32(b, 36, endian).ok_or("bad header")?,
+            e_ehsize: get_u16(b, 40, endian).ok_or("bad header")?,
+            e_phentsize: get_u16(b, 42, endian).ok_or("bad header")?,
+            e_phnum: get_u16(b, 44, endian).ok_or("bad header")?,
+            e_shentsize: get_u16(b, 46, endian).ok_or("bad header")?,
+            e_shnum_raw: get_u16(b, 48, endian).ok_or("bad header")?,
+            e_shstrndx_raw: get_u16(b, 50, endian).ok_or("bad header")?,
+        })
+    }
+}
+
+pub fn parse_elf_phdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) -> Option<ElfPhdr> {
+    if class.is_64() {
+        if off.checked_add(56)? > b.len() {
+            return None;
+        }
+        Some(ElfPhdr {
+            p_type: get_u32(b, off, endian)?,
+            p_flags: get_u32(b, off + 4, endian)?,
+            p_offset: get_u64(b, off + 8, endian)?,
+            p_vaddr: get_u64(b, off + 16, endian)?,
+            p_paddr: get_u64(b, off + 24, endian)?,
+            p_filesz: get_u64(b, off + 32, endian)?,
+            p_memsz: get_u64(b, off + 40, endian)?,
+            p_align: get_u64(b, off + 48, endian)?,
+        })
+    } else {
+        if off.checked_add(32)? > b.len() {
+            return None;
+        }
+        Some(ElfPhdr {
+            p_type: get_u32(b, off, endian)?,
+            p_offset: u64::from(get_u32(b, off + 4, endian)?),
+            p_vaddr: u64::from(get_u32(b, off + 8, endian)?),
+            p_paddr: u64::from(get_u32(b, off + 12, endian)?),
+            p_filesz: u64::from(get_u32(b, off + 16, endian)?),
+            p_memsz: u64::from(get_u32(b, off + 20, endian)?),
+            p_flags: get_u32(b, off + 24, endian)?,
+            p_align: u64::from(get_u32(b, off + 28, endian)?),
+        })
+    }
+}
+
+pub fn parse_elf_shdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) -> Option<ElfShdr> {
+    if class.is_64() {
+        if off.checked_add(64)? > b.len() {
+            return None;
+        }
+        Some(ElfShdr {
+            sh_name: get_u32(b, off, endian)?,
+            sh_type: get_u32(b, off + 4, endian)?,
+            sh_flags: get_u64(b, off + 8, endian)?,
+            sh_addr: get_u64(b, off + 16, endian)?,
+            sh_offset: get_u64(b, off + 24, endian)?,
+            sh_size: get_u64(b, off + 32, endian)?,
+            sh_link: get_u32(b, off + 40, endian)?,
+            sh_info: get_u32(b, off + 44, endian)?,
+            sh_addralign: get_u64(b, off + 48, endian)?,
+            sh_entsize: get_u64(b, off + 56, endian)?,
+            name: Vec::new(),
+        })
+    } else {
+        if off.checked_add(40)? > b.len() {
+            return None;
+        }
+        Some(ElfShdr {
+            sh_name: get_u32(b, off, endian)?,
+            sh_type: get_u32(b, off + 4, endian)?,
+            sh_flags: u64::from(get_u32(b, off + 8, endian)?),
+            sh_addr: u64::from(get_u32(b, off + 12, endian)?),
+            sh_offset: u64::from(get_u32(b, off + 16, endian)?),
+            sh_size: u64::from(get_u32(b, off + 20, endian)?),
+            sh_link: get_u32(b, off + 24, endian)?,
+            sh_info: get_u32(b, off + 28, endian)?,
+            sh_addralign: u64::from(get_u32(b, off + 32, endian)?),
+            sh_entsize: u64::from(get_u32(b, off + 36, endian)?),
+            name: Vec::new(),
+        })
+    }
+}
+
+/// Parse program headers. When `strict == true`, rejects truncated tables with `None`;
+/// when `strict == false` (`readelf` diagnostic mode), returns all in-bounds entries.
+pub fn parse_elf_phdrs(b: &[u8], eh: &ElfHeader, strict: bool) -> Option<Vec<ElfPhdr>> {
+    if eh.e_phnum == 0 || eh.e_phoff == 0 {
+        return Some(Vec::new());
+    }
+    let entsz = usize::from(eh.e_phentsize);
+    let need = if eh.class.is_64() { 56 } else { 32 };
+    if entsz < need {
+        return if strict { None } else { Some(Vec::new()) };
+    }
+    let phoff = match usize::try_from(eh.e_phoff) {
+        Ok(v) => v,
+        Err(_) => return if strict { None } else { Some(Vec::new()) },
+    };
+    let count = usize::from(eh.e_phnum);
+    if strict {
+        let total = entsz.checked_mul(count)?;
+        if phoff.checked_add(total)? > b.len() {
+            return None;
+        }
+    }
+    let mut out = Vec::new();
+    let _ = out.try_reserve(count.min(b.len() / need.max(1)));
+    for i in 0..count {
+        let Some(off) = i.checked_mul(entsz).and_then(|d| phoff.checked_add(d)) else {
+            return if strict { None } else { Some(out) };
+        };
+        match parse_elf_sh_or_ph(b, off, need) {
+            true => {
+                if let Some(ph) = parse_elf_phdr_at(b, off, eh.class, eh.endian) {
+                    out.push(ph);
+                } else if strict {
+                    return None;
+                } else {
+                    break;
+                }
+            }
+            false => {
+                if strict {
+                    return None;
+                }
+                break;
+            }
+        }
+    }
+    Some(out)
+}
+
+#[inline]
+fn parse_elf_sh_or_ph(b: &[u8], off: usize, need: usize) -> bool {
+    off.checked_add(need).is_some_and(|end| end <= b.len())
+}
+
+/// Parse section headers (supporting ELF extended section numbering in `shdr[0]`) and
+/// optionally populate `sh.name` from `.shstrtab`. Returns `(sections, resolved_shstrndx)`.
+pub fn parse_elf_shdrs(b: &[u8], eh: &ElfHeader, strict: bool) -> Option<(Vec<ElfShdr>, usize)> {
+    let mut shnum = usize::from(eh.e_shnum_raw);
+    let mut shstrndx = usize::from(eh.e_shstrndx_raw);
+    if eh.e_shoff == 0 {
+        return Some((Vec::new(), shstrndx));
+    }
+    let entsz = usize::from(eh.e_shentsize);
+    let need = if eh.class.is_64() { 64 } else { 40 };
+    if entsz < need {
+        return if strict { None } else { Some((Vec::new(), shstrndx)) };
+    }
+    let shoff = match usize::try_from(eh.e_shoff) {
+        Ok(v) => v,
+        Err(_) => return if strict { None } else { Some((Vec::new(), shstrndx)) },
+    };
+    if shnum == 0 || eh.e_shstrndx_raw == SHN_XINDEX_U16 {
+        if let Some(sec0) = parse_elf_shdr_at(b, shoff, eh.class, eh.endian) {
+            if shnum == 0 {
+                shnum = usize::try_from(sec0.sh_size).ok()?;
+            }
+            if eh.e_shstrndx_raw == SHN_XINDEX_U16 {
+                shstrndx = usize::try_from(sec0.sh_link).ok()?;
+            }
+        } else if strict {
+            return None;
+        } else {
+            return Some((Vec::new(), shstrndx));
+        }
+    }
+    if strict {
+        let total = entsz.checked_mul(shnum)?;
+        if shoff.checked_add(total)? > b.len() {
+            return None;
+        }
+    }
+    let mut sections = Vec::new();
+    let _ = sections.try_reserve(shnum.min(b.len() / need.max(1)));
+    for i in 0..shnum {
+        let Some(off) = i.checked_mul(entsz).and_then(|d| shoff.checked_add(d)) else {
+            return if strict { None } else { Some((sections, shstrndx)) };
+        };
+        if let Some(sh) = parse_elf_shdr_at(b, off, eh.class, eh.endian) {
+            sections.push(sh);
+        } else if strict {
+            return None;
+        } else {
+            break;
+        }
+    }
+    if let Some(strsec) = sections.get(shstrndx) {
+        if strsec.sh_type != SHT_NOBITS {
+            if let Some(shstrtab) = elf_section_bytes(b, strsec) {
+                let tab = shstrtab.to_vec();
+                for sec in &mut sections {
+                    sec.name = cstr_at(&tab, sec.sh_name as usize).to_vec();
+                }
+            }
+        }
+    }
+    Some((sections, shstrndx))
+}
+
+#[inline]
+pub fn elf_section_bytes<'a>(data: &'a [u8], sec: &ElfShdr) -> Option<&'a [u8]> {
+    if sec.sh_type == SHT_NOBITS {
+        return Some(&[]);
+    }
+    let off = usize::try_from(sec.sh_offset).ok()?;
+    let sz = usize::try_from(sec.sh_size).ok()?;
+    data.get(off..off.checked_add(sz)?)
+}

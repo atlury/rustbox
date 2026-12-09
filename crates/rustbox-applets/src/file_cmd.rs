@@ -2,6 +2,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use rustbox_core::byte_io;
 use rustbox_core::e2fs_magic::magic_prefix_len;
 use rustbox_core::zlib_cramfs::zlib_decompress;
 use rustbox_sys::Sys;
@@ -251,37 +252,44 @@ impl MagicState {
     }
 }
 
+#[inline]
 fn cstr(buf: &[u8]) -> &[u8] {
-    let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-    &buf[..end]
+    byte_io::cstr_at(buf, 0)
 }
 
+#[inline]
 fn read_u16_le(b: &[u8]) -> u16 {
-    u16::from_le_bytes([b[0], b[1]])
+    byte_io::read_u16_le(b, 0)
 }
 
+#[inline]
 fn read_u32_le(b: &[u8]) -> u32 {
-    u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    byte_io::read_u32_le(b, 0)
 }
 
+#[inline]
 fn read_i32_le(b: &[u8]) -> i32 {
-    i32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    byte_io::read_i32_le(b, 0)
 }
 
+#[inline]
 fn read_u64_le(b: &[u8]) -> u64 {
-    u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+    byte_io::read_u64_le(b, 0)
 }
 
+#[inline]
 fn read_u16_be(b: &[u8]) -> u16 {
-    u16::from_be_bytes([b[0], b[1]])
+    byte_io::read_u16_be(b, 0)
 }
 
+#[inline]
 fn read_u32_be(b: &[u8]) -> u32 {
-    u32::from_be_bytes([b[0], b[1], b[2], b[3]])
+    byte_io::read_u32_be(b, 0)
 }
 
+#[inline]
 fn read_u64_be(b: &[u8]) -> u64 {
-    u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
+    byte_io::read_u64_be(b, 0)
 }
 
 fn read_u32_me(b: &[u8]) -> u32 {
