@@ -7202,9 +7202,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         lr1_kernels[0] = states[0].items.iter().map(|&it| (it, eof_la.clone())).collect();
         lr1_by_lr0[0].push(0);
 
-        // Clear transitions on LR(0) templates before BFS reconstruction; store split target mapping
-        let orig_lr0_trans: Vec<Vec<Transition>> =
-            states.iter().map(|s| s.transitions.clone()).collect();
         let mut q = 0usize;
         while q < states.len() {
             let closed = lr1_closure(&lr1_kernels[q]);
@@ -7224,31 +7221,14 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                         .push((it + 1, la));
                 }
             }
-            // Match transition order of original LR(0) state where q < n_lr0, else sorted by sym
-            let lr0_equiv = if q < n_lr0 { q } else { 0 };
-            let mut trans = Vec::new();
-            let mut order_syms: Vec<usize> = if q < n_lr0 {
-                orig_lr0_trans[lr0_equiv].iter().map(|t| t.sym).collect()
-            } else {
-                shift_buckets.keys().copied().collect()
-            };
-            if q >= n_lr0 {
-                order_syms.sort_unstable();
-            }
-            let lr0_map_by_sym: BTreeMap<usize, usize> = if q < n_lr0 {
-                orig_lr0_trans[lr0_equiv]
-                    .iter()
-                    .map(|t| (t.sym, t.target))
-                    .collect()
-            } else {
-                BTreeMap::new()
-            };
-            for sym in order_syms {
-                let Some(next_kern) = shift_buckets.remove(&sym) else {
-                    continue;
-                };
-                let next_lr0 = if let Some(&lt) = lr0_map_by_sym.get(&sym) {
-                    lt
+            let mut trans = Vec::with_capacity(shift_buckets.len());
+            // Both automata enumerate shifts by symbol. The LR(0) row remains
+            // intact until this state's canonical transitions have been built.
+            for (sym, next_kern) in shift_buckets {
+                let next_lr0 = if q < n_lr0 {
+                    let row = &states[q].transitions;
+                    let Ok(i) = row.binary_search_by_key(&sym, |t| t.sym) else { continue };
+                    row[i].target
                 } else {
                     let bare: Vec<usize> = next_kern.iter().map(|&(it, _)| it).collect();
                     *state_map.get(&bare).unwrap_or(&0)
