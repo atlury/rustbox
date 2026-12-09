@@ -2427,14 +2427,12 @@ impl LocalSymbols {
         self.indices.get(index as usize).copied().filter(|&x| x != Self::REMOVED)
     }
 
-    fn rewrite(&self, data: &[u8], obj: &ElfObject, i: usize, sections: &[Option<u32>], sec: &mut ElfSection) -> Option<Option<Vec<u8>>> {
-        let orig = &obj.sections[i];
-        let header = &obj.header;
+    fn rewrite(&self, data: &[u8], header: &ElfHeader, i: usize, sections: &[Option<u32>], sec: &mut ElfSection) -> Option<Option<Vec<u8>>> {
         let endian = header.endian;
         let mut out = Vec::new();
         if i == self.table {
             let (size, shndx) = if header.class.is_64() { (24, 6) } else { (16, 14) };
-            for (entry, &index) in elf_records(data, orig, size)?.zip(&self.indices) {
+            for (entry, &index) in elf_records(data, sec, size)?.zip(&self.indices) {
                 if index == Self::REMOVED { continue; }
                 let off = out.len();
                 out.extend_from_slice(entry);
@@ -2445,11 +2443,11 @@ impl LocalSymbols {
                 }
             }
             sec.sh_info = self.first_global;
-        } else if orig.sh_link as usize == self.table {
-            match orig.sh_type {
+        } else if sec.sh_link as usize == self.table {
+            match sec.sh_type {
                 SHT_REL | SHT_RELA => {
-                    let (offset, shift, size) = relocation_layout(header, orig.sh_type);
-                    for entry in elf_records(data, orig, size)? {
+                    let (offset, shift, size) = relocation_layout(header, sec.sh_type);
+                    for entry in elf_records(data, sec, size)? {
                         let word = read_u32(entry, offset, endian)?;
                         let index = self.lookup(word >> shift)?;
                         let off = out.len();
@@ -2458,8 +2456,8 @@ impl LocalSymbols {
                     }
                 }
                 SHT_GROUP => {
-                    sec.sh_info = self.lookup(orig.sh_info)?;
-                    let mut words = elf_records(data, orig, 4)?;
+                    sec.sh_info = self.lookup(sec.sh_info)?;
+                    let mut words = elf_records(data, sec, 4)?;
                     out.extend_from_slice(words.next()?);
                     for word in words {
                         if let Some(index) = sections.get(read_u32(word, 0, endian)? as usize)? {
@@ -2470,7 +2468,7 @@ impl LocalSymbols {
                     }
                 }
                 SHT_SYMTAB_SHNDX => {
-                    let words = elf_records(data, orig, 4)?;
+                    let words = elf_records(data, sec, 4)?;
                     if words.len() != self.indices.len() { return None; }
                     for (entry, &symbol) in words.zip(&self.indices) {
                         if symbol == Self::REMOVED { continue; }
@@ -2481,7 +2479,7 @@ impl LocalSymbols {
                     }
                 }
                 SHT_LLVM_ADDRSIG => {
-                    let mut bytes = section_bytes(data, orig)?;
+                    let mut bytes = section_bytes(data, sec)?;
                     while !bytes.is_empty() {
                         let mut symbol = self.lookup(addrsig_index(&mut bytes)?)?;
                         while symbol >= 128 {
@@ -2501,7 +2499,7 @@ impl LocalSymbols {
 }
 
 fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8]> {
-    let obj = parse_elf(data).ok_or(b"file format not recognized".as_slice())?;
+    let mut obj = parse_elf(data).ok_or(b"file format not recognized".as_slice())?;
     let class = obj.header.class;
     let endian = obj.header.endian;
 
@@ -2509,76 +2507,44 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
         return Ok(data.to_vec());
     }
 
-    // Identify which sections to remove.
-    let mut strip_flags = vec![false; obj.sections.len()];
-    let mut symtab_strtabs = vec![false; obj.sections.len()];
-    for sec in &obj.sections {
-        if sec.sh_type == SHT_SYMTAB {
-            if let Ok(link_idx) = usize::try_from(sec.sh_link) {
-                if link_idx < symtab_strtabs.len() {
-                    symtab_strtabs[link_idx] = true;
-                }
+    let mut old_to_new = vec![Some(0u32); obj.sections.len()];
+    for (i, sec) in obj.sections.iter().enumerate() {
+        if mode == StripMode::All && sec.sh_type == SHT_SYMTAB {
+            let j = sec.sh_link as usize;
+            if j != obj.shstrndx && let Some(strings) = obj.sections.get(j)
+                && j != 0 && strings.sh_type == SHT_STRTAB && strings.sh_flags & SHF_ALLOC == 0
+            {
+                old_to_new[j] = None;
             }
         }
-    }
-
-    for (idx, sec) in obj.sections.iter().enumerate() {
-        if idx == 0 || sec.sh_type == SHT_NULL || idx == obj.shstrndx {
+        if i == 0 || i == obj.shstrndx || sec.sh_type == SHT_NULL || sec.sh_flags & SHF_ALLOC != 0 {
             continue;
         }
-        if (sec.sh_flags & SHF_ALLOC) != 0 {
-            continue;
-        }
-        let is_dbg = is_debug_section_name(&sec.name);
-        match mode {
-            StripMode::Debug | StripMode::DiscardLocals => {
-                if is_dbg {
-                    strip_flags[idx] = true;
-                }
-            }
-            StripMode::All => {
-                if is_dbg
-                    || sec.sh_type == SHT_SYMTAB
-                    || sec.sh_type == SHT_SYMTAB_SHNDX
-                    || (sec.sh_type == SHT_STRTAB && (symtab_strtabs[idx] || sec.name == b".strtab"))
-                {
-                    strip_flags[idx] = true;
-                }
-            }
+        if is_debug_section_name(&sec.name) || (mode == StripMode::All
+            && (matches!(sec.sh_type, SHT_SYMTAB | SHT_SYMTAB_SHNDX)
+                || (sec.sh_type == SHT_STRTAB && sec.name == b".strtab")))
+        {
+            old_to_new[i] = None;
         }
     }
-
-    // Also strip relocation sections targeting stripped sections (e.g. `.rela.debug_info`).
-    for (idx, sec) in obj.sections.iter().enumerate() {
-        if strip_flags[idx] || (sec.sh_flags & SHF_ALLOC) != 0 {
-            continue;
-        }
-        if sec.sh_type == SHT_REL || sec.sh_type == SHT_RELA {
-            if let Ok(target_idx) = usize::try_from(sec.sh_info) {
-                if target_idx < strip_flags.len() && strip_flags[target_idx] {
-                    strip_flags[idx] = true;
-                }
-            }
+    for (i, sec) in obj.sections.iter().enumerate() {
+        if matches!(sec.sh_type, SHT_REL | SHT_RELA) && sec.sh_flags & SHF_ALLOC == 0
+            && old_to_new.get(sec.sh_info as usize) == Some(&None)
+        {
+            old_to_new[i] = None;
         }
     }
-
-    // Build old->new section index mapping.
-    let mut old_to_new: Vec<Option<u32>> = vec![None; obj.sections.len()];
-    let mut kept_indices: Vec<usize> = Vec::new();
-    for (idx, &stripped) in strip_flags.iter().enumerate() {
-        if !stripped {
-            let new_idx = u32::try_from(kept_indices.len())
-                .map_err(|_| b"too many sections".as_slice())?;
-            old_to_new[idx] = Some(new_idx);
-            kept_indices.push(idx);
-        }
+    let mut kept = 0u32;
+    for index in old_to_new.iter_mut().flatten() {
+        *index = kept;
+        kept = kept.checked_add(1).ok_or(b"too many sections".as_slice())?;
     }
 
     let invalid_symbols = b"invalid ELF symbol references".as_slice();
     let mut local_symbols = None;
     if mode == StripMode::DiscardLocals {
-        for &i in &kept_indices {
-            if obj.sections[i].sh_type == SHT_SYMTAB {
+        for (i, sec) in obj.sections.iter().enumerate() {
+            if sec.sh_type == SHT_SYMTAB && old_to_new[i].is_some() {
                 if local_symbols.is_some() { return Err(b"multiple static symbol tables"); }
                 local_symbols = Some(LocalSymbols::collect(data, &obj, i, &old_to_new).ok_or(invalid_symbols)?);
             }
@@ -2614,8 +2580,7 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
         }
     }
 
-    for &idx in &kept_indices {
-        let sec = &obj.sections[idx];
+    for sec in &obj.sections {
         if (sec.sh_flags & SHF_ALLOC) != 0 && sec.sh_type != SHT_NOBITS {
             let end = usize::try_from(sec.sh_offset)
                 .ok()
@@ -2633,11 +2598,12 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
     }
 
     let mut out = data[..preserved_end].to_vec();
-    let mut new_sections: Vec<ElfSection> = Vec::with_capacity(kept_indices.len());
-
-    for &old_idx in &kept_indices {
-        let orig = &obj.sections[old_idx];
-        let mut sec = orig.clone();
+    for (old_idx, sec) in obj.sections.iter_mut().enumerate() {
+        if old_to_new[old_idx].is_none() { continue; }
+        let rewritten = match &local_symbols {
+            Some(symbols) => symbols.rewrite(data, &obj.header, old_idx, &old_to_new, sec).ok_or(invalid_symbols)?,
+            None => None,
+        };
 
         // Remap sh_link and (for REL/RELA) sh_info.
         if sec.sh_link != 0 {
@@ -2656,7 +2622,6 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
         }
 
         if old_idx == 0 || sec.sh_type == SHT_NULL {
-            new_sections.push(sec);
             continue;
         }
 
@@ -2664,7 +2629,6 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             if (sec.sh_flags & SHF_ALLOC) == 0 {
                 sec.sh_offset = out.len() as u64;
             }
-            new_sections.push(sec);
             continue;
         }
 
@@ -2674,17 +2638,12 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             .checked_add(orig_size)
             .ok_or(b"section range overflow".as_slice())?;
 
-        let rewritten = match &local_symbols {
-            Some(symbols) => symbols.rewrite(data, &obj, old_idx, &old_to_new, &mut sec).ok_or(invalid_symbols)?,
-            None => None,
-        };
         if (sec.sh_flags & SHF_ALLOC) != 0 || (orig_end <= preserved_end && rewritten.is_none()) {
             if let Some(bytes) = rewritten {
                 out.get_mut(orig_off..orig_end).and_then(|dst| dst.get_mut(..bytes.len()))
                     .ok_or(invalid_symbols)?.copy_from_slice(&bytes);
                 sec.sh_size = bytes.len() as u64;
             }
-            new_sections.push(sec);
         } else {
             let max_out_bytes = data.len().saturating_mul(4).clamp(256 * 1024, 64 * 1024 * 1024);
             let bytes = match &rewritten {
@@ -2703,7 +2662,6 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             out.resize(aligned, 0);
             sec.sh_offset = out.len() as u64;
             out.extend_from_slice(bytes);
-            new_sections.push(sec);
         }
     }
 
@@ -2714,11 +2672,11 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
     let shoff_usize = align_up(out.len(), sh_align).ok_or(b"ELF offset overflow".as_slice())?;
     out.resize(shoff_usize, 0);
 
-    for sec in &new_sections {
-        write_elf_section_header(&mut out, sec, class, endian);
+    for (sec, index) in obj.sections.iter().zip(&old_to_new) {
+        if index.is_some() { write_elf_section_header(&mut out, sec, class, endian); }
     }
 
-    let new_shnum_u16 = u16::try_from(new_sections.len())
+    let new_shnum_u16 = u16::try_from(kept)
         .map_err(|_| b"too many sections for ELF header".as_slice())?;
     let new_shstrndx_u16 = if obj.shstrndx < old_to_new.len() {
         old_to_new[obj.shstrndx]
