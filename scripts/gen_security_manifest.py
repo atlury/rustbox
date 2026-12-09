@@ -63,11 +63,8 @@ SHARED_HELPER_MODULES: dict[str, list[str]] = {
     "common": ["fam-coreutils", "fam-pagers", "fam-archives", "fam-kernel-build", "fam-file-magic", "fam-storage", "fam-acl-attr", "fam-sys-util", "fam-namespaces-admin"],
     "chown_common": ["fam-coreutils"],
     "copy_common": ["fam-coreutils"],
-    "tar_inc": ["fam-archives"],
     "bison_diag": ["fam-kernel-build"],
     "wave27_catalog": ["fam-kernel-build"],
-    "wave28_catalog": ["fam-archives", "fam-kernel-build"],
-    "wave31_catalog": ["fam-archives"],
     "wave32_catalog": ["fam-kernel-build"],
     "wave32_data": ["fam-kernel-build"],
 }
@@ -567,11 +564,7 @@ def build_applet_record(
     elif name in ARCHIVE_APPLETS:
         syscall_profile = "archive-tool"
         effects = ["filesystem-read", "filesystem-write"]
-        if name in {"tar", "gzexe"}:
-            effects.append("execute-children")
-            child_policy = "fixed-child-list"
-        else:
-            child_policy = "no-child"
+        child_policy = "no-child"
         landlock_profile = "archive-extract"
         landlock_rationale = "Bounded extraction root + safe_fs symlink escape protection + seccomp archive-tool"
         env_policy = "sanitized"
@@ -1064,7 +1057,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
     for hm, hfams in shared.items():
         mod_fams.setdefault(hm, set()).update(hfams)
 
-    private_mods = {"bison_diag", "tar_inc"}
+    private_mods = {"bison_diag"}
 
     lines = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",

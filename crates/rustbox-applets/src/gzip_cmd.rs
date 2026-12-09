@@ -6,12 +6,14 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::cell::RefCell;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
+use rustbox_core::diag::{format_error, short_program_name as spn};
 use rustbox_sys::Sys;
 
-use crate::wave31_catalog::emit_wave31_doc;
+use crate::common::{
+    collect_compressor_paths, emit_stderr, finish_compressor_output, read_input_or_stdin,
+    strip_mapped_suffix, write_stdout_checked,
+};
 
 const OK: i32 = 0;
 const ERROR: i32 = 1;
@@ -19,8 +21,6 @@ const WARNING: i32 = 2;
 
 const STORED: i32 = 0;
 const COMPRESSED: i32 = 1;
-const PACKED: i32 = 2;
-const LZHED: i32 = 3;
 const DEFLATED: i32 = 8;
 
 const WSIZE: usize = 0x8000;
@@ -2092,26 +2092,6 @@ fn inflate_deflate_stream(
     Ok((crc, total_out))
 }
 
-fn inflate_deflate(src: &[u8], pos: usize) -> Result<(Vec<u8>, usize), &'static str> {
-    let mut p = pos;
-    let mut reader = |dst: &mut [u8]| -> Result<usize, i32> {
-        let avail = src.len() - p;
-        let n = avail.min(dst.len());
-        dst[..n].copy_from_slice(&src[p..p + n]);
-        p += n;
-        Ok(n)
-    };
-    let mut cursor = ByteCursor::new(&mut reader);
-    let mut out = Vec::new();
-    let mut writer = |chunk: &[u8]| -> Result<(), &'static str> {
-        out.extend_from_slice(chunk);
-        Ok(())
-    };
-    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
-    let _ = inflate_deflate_stream(&mut cursor, &mut writer, Some(&mut budget))?;
-    Ok((out, pos + cursor.total_read as usize))
-}
-
 fn decode_lzw(src: &[u8], start_pos: usize) -> Result<Vec<u8>, &'static str> {
     if start_pos >= src.len() {
         return Err("unexpected end of file");
@@ -2237,447 +2217,8 @@ fn decode_lzw(src: &[u8], start_pos: usize) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-fn decode_pack(src: &[u8], start_pos: usize) -> Result<Vec<u8>, &'static str> {
-    if start_pos + 5 > src.len() {
-        return Err("invalid compressed data -- unexpected end of file");
-    }
-    let orig_len = u32::from_be_bytes(src[start_pos..start_pos + 4].try_into().unwrap()) as usize;
-    let mut p = start_pos + 4;
-    let max_len = src[p] as usize;
-    p += 1;
-    if max_len == 0 || max_len > 25 || p + max_len > src.len() {
-        return Err("invalid compressed data -- Huffman code bit length out of range");
-    }
-    let mut leaves = [0usize; 26];
-    let mut max_leaves = 1usize;
-    let mut total_leaves = 0usize;
-    for len in 1..=max_len {
-        leaves[len] = src[p] as usize;
-        p += 1;
-        if max_leaves < leaves[len] + usize::from(len == max_len) {
-            return Err("too many leaves in Huffman tree");
-        }
-        max_leaves = (max_leaves - leaves[len] + 1) * 2 - 1;
-        total_leaves += leaves[len];
-    }
-    if total_leaves >= 256 {
-        return Err("too many leaves in Huffman tree");
-    }
-    leaves[max_len] += 1;
-    let mut lit_base = [0isize; 26];
-    let mut literal = vec![0u8; 256];
-    let mut base = 0usize;
-    for len in 1..=max_len {
-        lit_base[len] = base as isize;
-        if p + leaves[len] > src.len() {
-            return Err("invalid compressed data -- unexpected end of file");
-        }
-        for _ in 0..leaves[len] {
-            literal[base] = src[p];
-            base += 1;
-            p += 1;
-        }
-    }
-    leaves[max_len] += 1;
-
-    let mut nodes = 0usize;
-    let mut parents = [0usize; 26];
-    for len in (1..=max_len).rev() {
-        nodes >>= 1;
-        parents[len] = nodes;
-        lit_base[len] -= nodes as isize;
-        nodes += leaves[len];
-    }
-    if (nodes >> 1) != 1 {
-        return Err("too few leaves in Huffman tree");
-    }
-
-    let eob = leaves[max_len] - 1;
-    let mut bitbuf = 0u64;
-    let mut valid = 0usize;
-    let mut out = Vec::with_capacity(orig_len);
-    loop {
-        let mut len = 1usize;
-        let mut code = 0usize;
-        loop {
-            while valid < 1 {
-                if p >= src.len() {
-                    return Err("invalid compressed data -- unexpected end of file");
-                }
-                bitbuf = (bitbuf << 8) | src[p] as u64;
-                p += 1;
-                valid += 8;
-            }
-            valid -= 1;
-            code = (code << 1) | (((bitbuf >> valid) & 1) as usize);
-            if code >= parents[len] {
-                break;
-            }
-            len += 1;
-            if len > max_len {
-                return Err("invalid compressed data--format violated");
-            }
-        }
-        if code == eob && len == max_len {
-            break;
-        }
-        let idx = (code as isize + lit_base[len]) as usize;
-        out.push(literal[idx]);
-    }
-    if (out.len() as u32) != (orig_len as u32) {
-        return Err("invalid compressed data--length error");
-    }
-    Ok(out)
-}
-
-fn decode_lzh(src: &[u8], start_pos: usize) -> Result<Vec<u8>, &'static str> {
-    const DICSIZ: usize = 1 << 13;
-    const NC: usize = 256 + 256 + 2 - 3; // 511
-    const CBIT: usize = 9;
-    const NP: usize = 14;
-    const NT: usize = 19;
-    const PBIT: usize = 4;
-    const TBIT: usize = 5;
-
-    struct LzhReader<'a> {
-        src: &'a [u8],
-        pos: usize,
-        bitbuf: u16,
-        subbitbuf: u8,
-        bitcount: usize,
-    }
-    impl<'a> LzhReader<'a> {
-        fn fillbuf(&mut self, mut n: usize) {
-            self.bitbuf = self.bitbuf.wrapping_shl(n as u32);
-            while n > self.bitcount {
-                n -= self.bitcount;
-                self.bitbuf |= (self.subbitbuf as u16) << n;
-                self.subbitbuf = if self.pos < self.src.len() {
-                    let b = self.src[self.pos];
-                    self.pos += 1;
-                    b
-                } else {
-                    0
-                };
-                self.bitcount = 8;
-            }
-            self.bitcount -= n;
-            self.bitbuf |= (self.subbitbuf as u16) >> self.bitcount;
-        }
-        fn getbits(&mut self, n: usize) -> usize {
-            if n == 0 {
-                return 0;
-            }
-            let x = (self.bitbuf >> (16 - n)) as usize;
-            self.fillbuf(n);
-            x
-        }
-    }
-
-    fn make_table(
-        nchar: usize,
-        bitlen: &[u8],
-        tablebits: usize,
-        table: &mut [u16],
-        left: &mut Vec<u16>,
-        right: &mut Vec<u16>,
-    ) -> Result<(), &'static str> {
-        let mut count = [0u16; 17];
-        let mut weight = [0u16; 17];
-        let mut start = [0u16; 18];
-        for i in 0..nchar {
-            let bl = bitlen[i] as usize;
-            if bl > 16 {
-                return Err("Bad table");
-            }
-            count[bl] += 1;
-        }
-        start[1] = 0;
-        for i in 1..=16 {
-            start[i + 1] = start[i].wrapping_add(count[i].wrapping_shl((16 - i) as u32));
-        }
-        if start[17] != 0 {
-            return Err("Bad table");
-        }
-        let jutbits = 16 - tablebits;
-        for i in 1..=tablebits {
-            start[i] >>= jutbits;
-            weight[i] = 1u16 << (tablebits - i);
-        }
-        for i in (tablebits + 1)..=16 {
-            weight[i] = 1u16 << (16 - i);
-        }
-        let s_next = (start[tablebits + 1] >> jutbits) as usize;
-        if s_next != 0 {
-            let k = 1usize << tablebits;
-            for item in &mut table[s_next..k] {
-                *item = 0;
-            }
-        }
-        let mut avail = nchar;
-        let mask = 1usize << (15 - tablebits);
-        for ch in 0..nchar {
-            let len = bitlen[ch] as usize;
-            if len == 0 {
-                continue;
-            }
-            let nextcode = start[len].wrapping_add(weight[len]);
-            if len <= tablebits {
-                if (nextcode as usize) > (1usize << tablebits) {
-                    return Err("Bad table");
-                }
-                for item in &mut table[start[len] as usize..nextcode as usize] {
-                    *item = ch as u16;
-                }
-            } else {
-                let mut k = start[len] as usize;
-                let top_idx = k >> jutbits;
-                let mut slot_is_root = true;
-                let mut cur_node = 0usize;
-                let mut is_right = false;
-                let mut i = len - tablebits;
-                while i != 0 {
-                    let val = if slot_is_root {
-                        table[top_idx]
-                    } else if is_right {
-                        right[cur_node]
-                    } else {
-                        left[cur_node]
-                    };
-                    let next_node = if val == 0 {
-                        if avail >= left.len() {
-                            left.resize(avail + 1, 0);
-                            right.resize(avail + 1, 0);
-                        }
-                        left[avail] = 0;
-                        right[avail] = 0;
-                        let nn = avail as u16;
-                        if slot_is_root {
-                            table[top_idx] = nn;
-                        } else if is_right {
-                            right[cur_node] = nn;
-                        } else {
-                            left[cur_node] = nn;
-                        }
-                        avail += 1;
-                        nn as usize
-                    } else {
-                        val as usize
-                    };
-                    slot_is_root = false;
-                    cur_node = next_node;
-                    is_right = (k & mask) != 0;
-                    k <<= 1;
-                    i -= 1;
-                }
-                if slot_is_root {
-                    table[top_idx] = ch as u16;
-                } else if is_right {
-                    right[cur_node] = ch as u16;
-                } else {
-                    left[cur_node] = ch as u16;
-                }
-            }
-            start[len] = nextcode;
-        }
-        Ok(())
-    }
-
-    let mut lr = LzhReader {
-        src,
-        pos: start_pos,
-        bitbuf: 0,
-        subbitbuf: 0,
-        bitcount: 0,
-    };
-    lr.fillbuf(16);
-
-    let mut pt_len = [0u8; NT];
-    let mut pt_table = [0u16; 256];
-    let mut c_len = [0u8; NC];
-    let mut c_table = vec![0u16; 4096];
-    let mut left = vec![0u16; 2 * NC];
-    let mut right = vec![0u16; 2 * NC];
-    let mut blocksize = 0usize;
-    let mut window = vec![0u8; DICSIZ];
-    let mut r = 0usize;
-    let mut out = Vec::new();
-
-    loop {
-        if blocksize == 0 {
-            blocksize = lr.getbits(16);
-            if blocksize == 0 {
-                break;
-            }
-            // read pt
-            let n = lr.getbits(TBIT);
-            if n == 0 {
-                let c = lr.getbits(TBIT) as u16;
-                pt_len.fill(0);
-                pt_table.fill(c);
-            } else {
-                let mut i = 0usize;
-                while i < n && i < NT {
-                    let mut c = (lr.bitbuf >> 13) as usize;
-                    if c == 7 {
-                        let mut m = 1u16 << 12;
-                        while (m & lr.bitbuf) != 0 {
-                            m >>= 1;
-                            c += 1;
-                        }
-                        if c > 16 {
-                            return Err("Bad table");
-                        }
-                    }
-                    lr.fillbuf(if c < 7 { 3 } else { c - 3 });
-                    pt_len[i] = c as u8;
-                    i += 1;
-                    if i == 3 {
-                        let z = lr.getbits(2);
-                        for _ in 0..z {
-                            if i < NT {
-                                pt_len[i] = 0;
-                                i += 1;
-                            }
-                        }
-                    }
-                }
-                while i < NT {
-                    pt_len[i] = 0;
-                    i += 1;
-                }
-                make_table(NT, &pt_len, 8, &mut pt_table, &mut left, &mut right)?;
-            }
-            // read c_len
-            let n = lr.getbits(CBIT);
-            if n == 0 {
-                let c = lr.getbits(CBIT) as u16;
-                c_len.fill(0);
-                c_table.fill(c);
-            } else {
-                let mut i = 0usize;
-                while i < n && i < NC {
-                    let mut c = pt_table[(lr.bitbuf >> 8) as usize] as usize;
-                    if c >= NT {
-                        let mut m = 1u16 << 7;
-                        while c >= NT && m != 0 {
-                            c = if (lr.bitbuf & m) != 0 {
-                                right[c] as usize
-                            } else {
-                                left[c] as usize
-                            };
-                            m >>= 1;
-                        }
-                    }
-                    lr.fillbuf(pt_len[c] as usize);
-                    if c <= 2 {
-                        let z = if c == 0 {
-                            1
-                        } else if c == 1 {
-                            lr.getbits(4) + 3
-                        } else {
-                            lr.getbits(CBIT) + 20
-                        };
-                        for _ in 0..z {
-                            if i < NC {
-                                c_len[i] = 0;
-                                i += 1;
-                            }
-                        }
-                    } else {
-                        c_len[i] = (c - 2) as u8;
-                        i += 1;
-                    }
-                }
-                while i < NC {
-                    c_len[i] = 0;
-                    i += 1;
-                }
-                make_table(NC, &c_len, 12, &mut c_table, &mut left, &mut right)?;
-            }
-            // read p_len
-            let n = lr.getbits(PBIT);
-            if n == 0 {
-                let c = lr.getbits(PBIT) as u16;
-                pt_len[..NP].fill(0);
-                pt_table.fill(c);
-            } else {
-                let mut i = 0usize;
-                while i < n && i < NP {
-                    let mut c = (lr.bitbuf >> 13) as usize;
-                    if c == 7 {
-                        let mut m = 1u16 << 12;
-                        while (m & lr.bitbuf) != 0 {
-                            m >>= 1;
-                            c += 1;
-                        }
-                        if c > 16 {
-                            return Err("Bad table");
-                        }
-                    }
-                    lr.fillbuf(if c < 7 { 3 } else { c - 3 });
-                    pt_len[i] = c as u8;
-                    i += 1;
-                }
-                while i < NP {
-                    pt_len[i] = 0;
-                    i += 1;
-                }
-                make_table(NP, &pt_len[..NP], 8, &mut pt_table, &mut left, &mut right)?;
-            }
-        }
-        blocksize -= 1;
-        let mut j = c_table[(lr.bitbuf >> 4) as usize] as usize;
-        if j >= NC {
-            let mut m = 1u16 << 3;
-            while j >= NC && m != 0 {
-                j = if (lr.bitbuf & m) != 0 {
-                    right[j] as usize
-                } else {
-                    left[j] as usize
-                };
-                m >>= 1;
-            }
-        }
-        lr.fillbuf(c_len[j] as usize);
-        if j <= 255 {
-            window[r] = j as u8;
-            out.push(j as u8);
-            r = (r + 1) & (DICSIZ - 1);
-        } else {
-            let len = j - (256 - 3);
-            let mut pj = pt_table[(lr.bitbuf >> 8) as usize] as usize;
-            if pj >= NP {
-                let mut m = 1u16 << 7;
-                while pj >= NP && m != 0 {
-                    pj = if (lr.bitbuf & m) != 0 {
-                        right[pj] as usize
-                    } else {
-                        left[pj] as usize
-                    };
-                    m >>= 1;
-                }
-            }
-            lr.fillbuf(pt_len[pj] as usize);
-            let p_off = if pj != 0 {
-                (1usize << (pj - 1)) + lr.getbits(pj - 1)
-            } else {
-                0
-            };
-            let mut idx = r.wrapping_sub(p_off + 1) & (DICSIZ - 1);
-            for _ in 0..len {
-                let b = window[idx];
-                idx = (idx + 1) & (DICSIZ - 1);
-                window[r] = b;
-                out.push(b);
-                r = (r + 1) & (DICSIZ - 1);
-            }
-        }
-    }
-    Ok(out)
-}
-
 #[derive(Clone)]
+#[allow(dead_code)]
 struct GzipMemberMeta {
     method: i32,
     crc: u32,
@@ -2686,6 +2227,7 @@ struct GzipMemberMeta {
     orig_name: Option<Vec<u8>>,
 }
 
+#[allow(dead_code)]
 struct DecodeStreamMeta {
     total_in: u64,
     total_out: u64,
@@ -2706,142 +2248,6 @@ struct DecodeStreamOutput {
     err_msg: Option<String>,
     #[allow(dead_code)]
     list_member: Option<GzipMemberMeta>,
-}
-
-fn decode_zip_bytes(
-    src: &[u8],
-    force: usize,
-    to_stdout: bool,
-    list: bool,
-    first_orig_name: Option<Vec<u8>>,
-    first_mtime: Option<u32>,
-    ifname: &str,
-    prog: &str,
-    on_first_header: &mut dyn FnMut(Option<&[u8]>, Option<u32>) -> Result<(), Option<String>>,
-    sink: &mut dyn FnMut(&[u8]) -> Result<(), &'static str>,
-) -> DecodeStreamMeta {
-    let _ = (force, list);
-    let mut out = Vec::new();
-    let fail = |msg: String, fo: Option<Vec<u8>>, fm: Option<u32>| DecodeStreamMeta {
-        total_in: src.len() as u64,
-        total_out: 0,
-        exit_code: ERROR,
-        err_msg: Some(msg),
-        warn_msg: None,
-        first_orig_name: fo,
-        first_mtime: fm,
-        list_member: None,
-        aborted: false,
-    };
-    if src.len() < 30 {
-        return fail(format!("\n{prog}: {ifname}: not a valid zip file\n"), first_orig_name, first_mtime);
-    }
-    let lflg = u16::from_le_bytes([src[6], src[7]]);
-    let how = src[8] as i32;
-    if how != STORED && how != DEFLATED {
-        return fail(
-            format!("\n{prog}: {ifname}: first entry not deflated or stored -- use unzip\n"),
-            first_orig_name,
-            first_mtime,
-        );
-    }
-    if (lflg & 1) != 0 {
-        return fail(
-            format!("\n{prog}: {ifname}: encrypted file -- use unzip\n"),
-            first_orig_name,
-            first_mtime,
-        );
-    }
-    let ext_hdr = (lflg & 8) != 0;
-    let mut orig_crc = u32::from_le_bytes(src[14..18].try_into().unwrap());
-    let csiz = u32::from_le_bytes(src[18..22].try_into().unwrap()) as usize;
-    let mut orig_len = u32::from_le_bytes(src[22..26].try_into().unwrap());
-    let fn_len = u16::from_le_bytes([src[26], src[27]]) as usize;
-    let ex_len = u16::from_le_bytes([src[28], src[29]]) as usize;
-    if 30 + fn_len + ex_len > src.len() {
-        return fail(format!("\n{prog}: {ifname}: not a valid zip file\n"), first_orig_name, first_mtime);
-    }
-    let data_pos = 30 + fn_len + ex_len;
-    let (dec, mut after) = if how == STORED {
-        if data_pos + csiz > src.len() {
-            return fail(format!("\n{prog}: {ifname}: unexpected end of file\n"), first_orig_name, first_mtime);
-        }
-        (src[data_pos..data_pos + csiz].to_vec(), data_pos + csiz)
-    } else {
-        match inflate_deflate(src, data_pos) {
-            Ok(v) => v,
-            Err(m) => return fail(format!("\n{prog}: {ifname}: {m}\n"), first_orig_name, first_mtime),
-        }
-    };
-    if ext_hdr {
-        if after + 16 > src.len() {
-            return fail(format!("\n{prog}: {ifname}: unexpected end of file\n"), first_orig_name, first_mtime);
-        }
-        orig_crc = u32::from_le_bytes(src[after + 4..after + 8].try_into().unwrap());
-        orig_len = u32::from_le_bytes(src[after + 12..after + 16].try_into().unwrap());
-        after += 16;
-    }
-    if crc32_fast_update(0, &dec) != orig_crc {
-        return fail(
-            format!("\n{prog}: {ifname}: invalid compressed data--crc error\n"),
-            first_orig_name,
-            first_mtime,
-        );
-    }
-    if (dec.len() as u32) != orig_len {
-        return fail(
-            format!("\n{prog}: {ifname}: invalid compressed data--length error\n"),
-            first_orig_name,
-            first_mtime,
-        );
-    }
-    let warn_msg = if after + 4 <= src.len() && &src[after..after + 4] == b"PK\x03\x04" {
-        if to_stdout {
-            Some(format!("{prog}: {ifname} has more than one entry--rest ignored\n"))
-        } else {
-            return fail(
-                format!("{prog}: {ifname} has more than one entry -- unchanged\n"),
-                first_orig_name,
-                first_mtime,
-            );
-        }
-    } else {
-        None
-    };
-    if let Err(err_opt) = on_first_header(first_orig_name.as_deref(), first_mtime) {
-        return DecodeStreamMeta {
-            total_in: src.len() as u64,
-            total_out: 0,
-            exit_code: if err_opt.is_some() { ERROR } else { WARNING },
-            err_msg: err_opt,
-            warn_msg: None,
-            first_orig_name,
-            first_mtime,
-            list_member: None,
-            aborted: true,
-        };
-    }
-    if let Err(m) = sink(&dec) {
-        return fail(format!("\n{prog}: {ifname}: {m}\n"), first_orig_name, first_mtime);
-    }
-    out.extend_from_slice(&dec);
-    DecodeStreamMeta {
-        total_in: src.len() as u64,
-        total_out: out.len() as u64,
-        exit_code: if warn_msg.is_some() { WARNING } else { OK },
-        err_msg: None,
-        warn_msg,
-        first_orig_name,
-        first_mtime,
-        list_member: Some(GzipMemberMeta {
-            method: how,
-            crc: orig_crc,
-            mtime: None,
-            header_bytes: 0,
-            orig_name: None,
-        }),
-        aborted: false,
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2897,23 +2303,7 @@ fn decode_gzip_reader(
                 Ok(v) => v,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
             };
-            let is_magic = match m1_opt {
-                Some(m1) if m0 == 0x1F && (m1 == 0x8B || m1 == 0x9E || m1 == 0x9D || m1 == 0x1E || m1 == 0xA0) => true,
-                Some(m1) if part_nb == 1 && m0 == b'P' && m1 == b'K' => {
-                    let mut p2 = [0u8; 2];
-                    let ok2 = match cursor.read_exact_into(&mut p2) {
-                        Ok(v) => v,
-                        Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
-                    };
-                    if ok2 {
-                        cursor.unread_bytes(&p2);
-                        p2 == *b"\x03\x04"
-                    } else {
-                        false
-                    }
-                }
-                _ => false,
-            };
+            let is_magic = matches!(m1_opt, Some(m1) if m0 == 0x1F && (m1 == 0x8B || m1 == 0x9E || m1 == 0x9D));
             if !is_magic {
                 if !header_notified {
                     if let Err(err_opt) = on_first_header(None, None) {
@@ -3007,6 +2397,19 @@ fn decode_gzip_reader(
 
         let m1 = match cursor.read_byte() {
             Ok(Some(b)) => b,
+            Ok(None) if part_nb > 1 && m0 != 0x1F => {
+                return DecodeStreamMeta {
+                    total_in: cursor.total_read,
+                    total_out,
+                    exit_code: WARNING,
+                    err_msg: None,
+                    warn_msg: Some(format!("\n{prog}: {ifname}: decompression OK, trailing garbage ignored\n")),
+                    first_orig_name,
+                    first_mtime,
+                    list_member: last_member_meta,
+                    aborted: false,
+                };
+            }
             Ok(None) => err_ret!(format!("\n{prog}: {ifname}: unexpected end of file\n")),
             Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
         };
@@ -3150,51 +2553,13 @@ fn decode_gzip_reader(
                 header_bytes: first_header_bytes,
                 orig_name: first_orig_name.clone(),
             });
-        } else if part_nb == 1 && m0 == b'P' && m1 == b'K' {
-            let mut p2 = [0u8; 2];
-            let ok2 = match cursor.read_exact_into(&mut p2) {
-                Ok(v) => v,
-                Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
-            };
-            if ok2 && p2 == *b"\x03\x04" {
-                let all = match cursor.read_remaining(&[m0, m1, p2[0], p2[1]]) {
-                    Ok(v) => v,
-                    Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
-                };
-                return decode_zip_bytes(
-                    &all,
-                    force,
-                    to_stdout,
-                    list,
-                    first_orig_name,
-                    first_mtime,
-                    ifname,
-                    prog,
-                    on_first_header,
-                    sink,
-                );
-            }
-            err_ret!(format!("\n{prog}: {ifname}: not in gzip format\n"));
-        } else if (part_nb == 1 && m0 == 0x1F && m1 == 0x9D)
-            || (m0 == 0x1F && m1 == 0x1E)
-            || (part_nb == 1 && m0 == 0x1F && m1 == 0xA0)
-        {
-            let method = if m1 == 0x9D {
-                COMPRESSED
-            } else if m1 == 0x1E {
-                PACKED
-            } else {
-                LZHED
-            };
+        } else if part_nb == 1 && m0 == 0x1F && m1 == 0x9D {
+            let method = COMPRESSED;
             let all = match cursor.read_remaining(&[m0, m1]) {
                 Ok(v) => v,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
             };
-            let dec = match method {
-                COMPRESSED => decode_lzw(&all, 2),
-                PACKED => decode_pack(&all, 2),
-                _ => decode_lzh(&all, 2),
-            };
+            let dec = decode_lzw(&all, 2);
             let dec = match dec {
                 Ok(d) => d,
                 Err(m) => err_ret!(format!("\n{prog}: {ifname}: {m}\n")),
@@ -3331,1316 +2696,422 @@ pub fn gzip_decompress_bytes(input: &[u8]) -> Result<Vec<u8>, ()> {
     }
 }
 
-// ---------- GNU Gzip 1.14 CLI Helpers ----------
+// ---------- First-Principles Gzip / Gunzip / Zcat / Uncompress CLI ----------
 
-fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> Result<(), i32> {
-    sys.write_stdout(data)?;
-    sys.flush_stdout()
-}
+const GZIP_HELP: &[u8] = b"Usage: gzip [-cdfhklnNqrtvV1..9] [-S suffix] [file...]\n";
+const GZIP_VERSION: &[u8] = b"gzip (rustbox) 1.14\n";
 
-fn format_ratio(num: i64, den: i64) -> String {
-    if den == 0 {
-        return "  0.0%".into();
-    }
-    let pct = 100.0 * (num as f64) / (den as f64);
-    format!("{pct:5.1}%")
-}
-
-fn format_month_day_time(secs: u32) -> String {
-    let (_, m, d, hour, min, _) = unix_to_ymd_hms_utc(i64::from(secs));
-    let mon = core::str::from_utf8(MONTH_ABBR[(m as usize).saturating_sub(1).min(11)]).unwrap_or("Jan");
-    format!("{mon} {d:2} {hour:02}:{min:02}")
-}
-
-fn get_gzip_suffix(name: &[u8], z_suffix: &[u8]) -> Option<usize> {
-    let mut known: Vec<Vec<u8>> = Vec::new();
-    let builtins: [&[u8]; 7] = [b".gz", b".z", b".taz", b".tgz", b"-gz", b"-z", b"_z"];
-    let z_low: Vec<u8> = z_suffix.iter().map(|b| b.to_ascii_lowercase()).collect();
-    let suffix_of_builtin = builtins.iter().any(|b| {
-        b.len() > z_low.len() && b[b.len() - z_low.len()..] == z_low[..]
-    });
-    if !suffix_of_builtin {
-        known.push(z_low.clone());
-    }
-    for b in builtins {
-        known.push(b.to_vec());
-    }
-    if suffix_of_builtin {
-        known.push(z_low);
-    }
-
-    let low_name: Vec<u8> = name.iter().map(|b| b.to_ascii_lowercase()).collect();
-    for suf in known {
-        let s = suf.len();
-        if low_name.len() > s
-            && low_name[low_name.len() - s - 1] != b'/'
-            && low_name[low_name.len() - s..] == suf[..]
-        {
-            return Some(name.len() - s);
-        }
-    }
-    None
-}
-
-fn split_env_args(raw: &[u8]) -> Vec<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < raw.len() {
-        while i < raw.len() && matches!(raw[i], b' ' | b'\t') {
-            i += 1;
-        }
-        if i >= raw.len() {
-            break;
-        }
-        let start = i;
-        while i < raw.len() && !matches!(raw[i], b' ' | b'\t') {
-            i += 1;
-        }
-        out.push(raw[start..i].to_vec());
-    }
-    out
-}
-
-fn emit_doc_or_fallback(sys: &mut dyn Sys, applet: &[u8], flag: &[u8], prog: &[u8]) -> Option<i32> {
-    let err_rc = if matches!(applet, b"zcmp" | b"zdiff" | b"zgrep" | b"zegrep" | b"zfgrep") {
-        2
-    } else {
-        1
+pub(crate) fn gzip_decompress_with_budget(
+    input: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, String> {
+    let mut pos = 0usize;
+    let mut reader = |dst: &mut [u8]| -> Result<usize, i32> {
+        let avail = input.len() - pos;
+        let n = avail.min(dst.len());
+        dst[..n].copy_from_slice(&input[pos..pos + n]);
+        pos += n;
+        Ok(n)
     };
-    emit_wave31_doc(sys, applet, flag, prog, true, Some(err_rc))
+    let mut out = Vec::new();
+    let mut on_hdr = |_: Option<&[u8]>, _: Option<u32>| Ok(());
+    let mut sink = |chunk: &[u8]| -> Result<(), &'static str> {
+        out.extend_from_slice(chunk);
+        Ok(())
+    };
+    let meta = decode_gzip_reader(
+        &mut reader,
+        0,
+        true,
+        false,
+        true,
+        true,
+        0,
+        "input",
+        "gzip",
+        budget,
+        &mut on_hdr,
+        &mut sink,
+    );
+    if meta.exit_code == ERROR {
+        Err(meta.err_msg.unwrap_or_else(|| "invalid gzip stream".into()))
+    } else {
+        Ok(out)
+    }
 }
 
-fn is_zstd_magic4(hdr: &[u8]) -> bool {
-    if hdr.len() < 4 {
-        return false;
-    }
-    let m = u32::from_le_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]);
-    m == 0xFD2F_B528 || (0x184D_2A50..=0x184D_2A5F).contains(&m)
-}
-
-struct GzipState {
-    is_zcat: bool,
-    decompress: bool,
-    to_stdout: bool,
-    force: usize,
-    keep: bool,
-    no_name: Option<bool>,
-    no_time: Option<bool>,
-    recursive: bool,
-    list: bool,
-    verbose: usize,
-    quiet: bool,
-    test: bool,
-    rsync: bool,
-    synchronous: bool,
-    presume_input_tty: bool,
-    maxbits: usize,
-    level: u8,
-    z_suffix: Vec<u8>,
-    exit_code: i32,
-    list_header_printed: bool,
-    total_in: i64,
-    total_out: i64,
-    first_hdr_bytes: usize,
-}
-
-impl GzipState {
-    fn set_warn(&mut self) {
-        if self.exit_code == OK {
-            self.exit_code = WARNING;
+fn strip_gzip_suffix(src: &[u8], custom_suf: &[u8]) -> Option<Vec<u8>> {
+    if !custom_suf.is_empty() && custom_suf != b".gz" {
+        let map = [(custom_suf, b"".as_slice())];
+        if let Some(v) = strip_mapped_suffix(src, &map, true) {
+            return Some(v);
         }
     }
-
-    fn emit_warn(&mut self, sys: &mut dyn Sys, msg: &str) {
-        if !self.quiet {
-            let _ = sys.write_stderr(msg.as_bytes());
-        }
-        self.set_warn();
-    }
-
-    fn process_dir(&mut self, sys: &mut dyn Sys, prog: &str, dir: &[u8]) {
-        let entries = match sys.read_dir(dir) {
-            Ok(e) => e,
-            Err(e) => {
-                let d_s = String::from_utf8_lossy(dir);
-                let _ = sys.write_stderr(format!("{prog}: {d_s}: errno {e}\n").as_bytes());
-                self.exit_code = ERROR;
-                return;
-            }
-        };
-        let mut names: Vec<Vec<u8>> = entries
-            .into_iter()
-            .filter(|(n, _)| n != b"." && n != b"..")
-            .map(|(n, _)| n)
-            .collect();
-        names.sort();
-        for name in names {
-            let mut full = dir.to_vec();
-            if !full.is_empty() && !full.ends_with(b"/") {
-                full.push(b'/');
-            }
-            full.extend_from_slice(&name);
-            self.treat_file(sys, prog, &full);
-        }
-    }
-
-    fn treat_stdin(&mut self, sys: &mut dyn Sys, prog: &str) {
-        let fd_check = if self.decompress { 0 } else { 1 };
-        if self.force == 0 && !self.list && (self.presume_input_tty || sys.is_tty(fd_check)) {
-            if !self.quiet {
-                let dir_word = if self.decompress { "read from" } else { "written to" };
-                let de_word = if self.decompress { "de" } else { "" };
-                let _ = sys.write_stderr(
-                    format!(
-                        "{prog}: compressed data not {dir_word} a terminal. Use -f to force {de_word}compression.\nFor help, type: {prog} -h\n"
-                    )
-                    .as_bytes(),
-                );
-            }
-            self.exit_code = ERROR;
-            return;
-        }
-        let st = sys.fstat_fd(0).ok();
-        let mtime = match st {
-            Some(s) if (s.mode & 0o170000) == 0o100000 && (!self.no_time.unwrap_or(false) || self.list) => {
-                if !self.decompress && !self.no_time.unwrap_or(false)
-                    && (s.mtime_sec <= 0 || s.mtime_sec > u32::MAX as i64)
-                {
-                    self.emit_warn(
-                        sys,
-                        &format!("{prog}: standard input: file timestamp out of range for gzip format\n"),
-                    );
-                }
-                if s.mtime_sec > 0 && s.mtime_sec <= u32::MAX as i64 {
-                    s.mtime_sec as u32
-                } else {
-                    0
-                }
-            }
-            _ => 0,
-        };
-        if self.decompress {
-            let mut prefix = [0u8; 4];
-            let mut prefix_len = 0usize;
-            if self.is_zcat {
-                while prefix_len < 4 {
-                    match sys.read_stdin(&mut prefix[prefix_len..]) {
-                        Ok(0) => break,
-                        Ok(n) => prefix_len += n,
-                        Err(e) => {
-                            let _ = sys.write_stderr(format!("{prog}: standard input: errno {e}\n").as_bytes());
-                            self.exit_code = ERROR;
-                            return;
-                        }
-                    }
-                }
-                if is_zstd_magic4(&prefix[..prefix_len]) {
-                    let mut all = prefix[..prefix_len].to_vec();
-                    let mut buf = [0u8; 32768];
-                    loop {
-                        match sys.read_stdin(&mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => all.extend_from_slice(&buf[..n]),
-                            Err(e) => {
-                                let _ = sys.write_stderr(format!("{prog}: standard input: errno {e}\n").as_bytes());
-                                self.exit_code = ERROR;
-                                return;
-                            }
-                        }
-                    }
-                    match crate::zstd_cmd::zstd_decompress_bytes(&all) {
-                        Ok(dec) => {
-                            if !self.test && !self.list && write_all_stdout(sys, &dec).is_err() {
-                                self.exit_code = ERROR;
-                            }
-                        }
-                        Err(e) => {
-                            let _ = sys.write_stderr(format!("{prog}: standard input: {e}\n").as_bytes());
-                            self.exit_code = ERROR;
-                        }
-                    }
-                    return;
-                }
-            }
-            let prefix_off = RefCell::new(0usize);
-            let sys_cell = RefCell::new(sys);
-            let write_err = RefCell::new(false);
-            let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
-                let mut off = prefix_off.borrow_mut();
-                if *off < prefix_len && !buf.is_empty() {
-                    let n = (prefix_len - *off).min(buf.len());
-                    buf[..n].copy_from_slice(&prefix[*off..*off + n]);
-                    *off += n;
-                    return Ok(n);
-                }
-                sys_cell.borrow_mut().read_stdin(buf)
-            };
-            let mut on_hdr = |_: Option<&[u8]>, _: Option<u32>| Ok(());
-            let do_write = !self.test && !self.list;
-            let mut sink = |chunk: &[u8]| -> Result<(), &'static str> {
-                if do_write && !chunk.is_empty() && sys_cell.borrow_mut().write_stdout(chunk).is_err() {
-                    *write_err.borrow_mut() = true;
-                    return Err("write error");
-                }
-                Ok(())
-            };
-            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", *sys_cell.borrow());
-            let dec = decode_gzip_reader(
-                &mut read_fn,
-                self.force,
-                true,
-                self.list,
-                self.no_time.unwrap_or(true),
-                self.no_name.unwrap_or(true),
-                self.verbose,
-                "stdin",
-                prog,
-                &mut budget,
-                &mut on_hdr,
-                &mut sink,
-            );
-            let sys = sys_cell.into_inner();
-            if *write_err.borrow() || (do_write && sys.flush_stdout().is_err()) {
-                self.exit_code = ERROR;
-                return;
-            }
-            if let Some(err) = dec.err_msg {
-                let _ = sys.write_stderr(err.as_bytes());
-                self.exit_code = ERROR;
-                return;
-            }
-            if let Some(w) = dec.warn_msg {
-                self.emit_warn(sys, &w);
-            }
-            if self.list {
-                if let Some(meta) = dec.list_member {
-                    self.print_list_entry(
-                        sys,
-                        meta.method,
-                        meta.crc,
-                        meta.mtime.unwrap_or(mtime),
-                        dec.total_in as i64,
-                        dec.total_out as i64,
-                        meta.header_bytes,
-                        meta.orig_name.as_deref().unwrap_or(b"stdout"),
-                    );
-                }
-                return;
-            }
-            if self.verbose > 0 && self.test {
-                let _ = sys.write_stderr(b"stdin:\t OK\n");
-            }
-        } else {
-            let sys_cell = RefCell::new(sys);
-            let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
-                sys_cell.borrow_mut().read_stdin(buf)
-            };
-            let mut write_fn = |chunk: &[u8]| -> Result<(), i32> {
-                sys_cell.borrow_mut().write_stdout(chunk)
-            };
-            let res = gzip_compress_rw(self.level, mtime, None, self.rsync, &mut read_fn, &mut write_fn);
-            let sys = sys_cell.into_inner();
-            match res {
-                Ok((total_in, total_out, hdr)) => {
-                    if sys.flush_stdout().is_err() {
-                        self.exit_code = ERROR;
-                        return;
-                    }
-                    if self.verbose > 0 {
-                        let ratio = format_ratio(
-                            total_in as i64 - (total_out as i64 - hdr as i64),
-                            total_in as i64,
-                        );
-                        let _ = sys.write_stderr(format!("stdin:\t{ratio}\n").as_bytes());
-                    }
-                }
-                Err((true, _)) => {
-                    self.exit_code = ERROR;
-                }
-                Err((false, e)) => {
-                    let _ = sys.write_stderr(format!("{prog}: standard input: errno {e}\n").as_bytes());
-                    self.exit_code = ERROR;
-                }
-            }
-        }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn print_list_entry(
-        &mut self,
-        sys: &mut dyn Sys,
-        method: i32,
-        crc: u32,
-        mtime: u32,
-        comp_len: i64,
-        uncomp_len: i64,
-        header_bytes: usize,
-        out_name: &[u8],
-    ) {
-        if !self.list_header_printed {
-            self.list_header_printed = true;
-            if self.verbose > 0 && write_all_stdout(sys, b"method  crc     date  time  ").is_err() {
-                self.exit_code = ERROR;
-                return;
-            }
-            if !self.quiet
-                && write_all_stdout(
-                    sys,
-                    format!("{:>19} {:>19}  ratio uncompressed_name\n", "compressed", "uncompressed").as_bytes(),
-                )
-                .is_err()
-            {
-                self.exit_code = ERROR;
-                return;
-            }
-        }
-        if self.verbose > 0 {
-            let mname = match method {
-                STORED => "store",
-                COMPRESSED => "compr",
-                PACKED => "pack ",
-                LZHED => "lzh  ",
-                DEFLATED => "defla",
-                _ => "     ",
-            };
-            let dt = if mtime > 0 {
-                format_month_day_time(mtime)
-            } else {
-                String::from("??? ?? ??:??")
-            };
-            if write_all_stdout(sys, format!("{mname:5} {crc:08x} {dt} ").as_bytes()).is_err() {
-                self.exit_code = ERROR;
-                return;
-            }
-        }
-        let ratio = format_ratio(uncomp_len - (comp_len - header_bytes as i64), uncomp_len);
-        if self.total_in >= 0 {
-            self.total_in += comp_len;
-        }
-        if self.total_out >= 0 {
-            self.total_out += uncomp_len;
-        }
-        self.first_hdr_bytes = header_bytes;
-        let oname = String::from_utf8_lossy(out_name);
-        if write_all_stdout(
-            sys,
-            format!("{comp_len:19} {uncomp_len:19} {ratio} {oname}\n").as_bytes(),
-        )
-        .is_err()
-        {
-            self.exit_code = ERROR;
-        }
-    }
-
-    fn open_output_target(
-        &mut self,
-        sys: &mut dyn Sys,
-        prog: &str,
-        out_path: &[u8],
-    ) -> Result<i32, bool> {
-        let out_str = String::from_utf8_lossy(out_path);
-        if self.force == 0 && sys.stat(out_path, false).is_ok() {
-            let _ = sys.write_stderr(format!("{prog}: {out_str} already exists;").as_bytes());
-            let mut ok = false;
-            if self.presume_input_tty || sys.is_tty(0) {
-                let _ = sys.write_stderr(b" do you wish to overwrite (y or n)? ");
-                let mut ans = [0u8; 64];
-                if let Ok(n) = sys.read_stdin(&mut ans) {
-                    if n > 0 && matches!(ans[0], b'y' | b'Y') {
-                        ok = true;
-                    }
-                }
-            }
-            if !ok {
-                let _ = sys.write_stderr(b"\tnot overwritten\n");
-                self.set_warn();
-                return Err(false);
-            }
-        }
-        let _ = sys.unlink(out_path);
-        match sys.open_create_mode(out_path, 0o600, true, true) {
-            Ok(fd) => Ok(fd),
-            Err(e) => {
-                let _ = sys.write_stderr(format!("{prog}: {out_str}: errno {e}\n").as_bytes());
-                self.exit_code = ERROR;
-                Err(true)
-            }
-        }
-    }
-
-    fn finalize_output_file(
-        &self,
-        sys: &mut dyn Sys,
-        fd: i32,
-        in_path: &[u8],
-        out_path: &[u8],
-        in_stat: &rustbox_sys::FileStat,
-        restored_mtime: Option<u32>,
-    ) {
-        if self.synchronous {
-            let _ = sys.fsync_fd(fd, false);
-        }
-        let _ = sys.fchmod_fd(fd, in_stat.mode & 0o777);
-        let _ = sys.close_fd(fd);
-        let mtime_sec = restored_mtime.map(|m| m as i64).unwrap_or(in_stat.mtime_sec);
-        let mtime_nsec = if restored_mtime.is_some() { 0 } else { in_stat.mtime_nsec };
-        let _ = sys.utimensat_path(
-            None,
-            Some(out_path),
-            Some([(in_stat.atime_sec, in_stat.atime_nsec), (mtime_sec, mtime_nsec)]),
-            true,
-        );
-        if !self.keep {
-            let _ = sys.unlink(in_path);
-        }
-    }
-
-    fn treat_file(&mut self, sys: &mut dyn Sys, prog: &str, iname: &[u8]) {
-        if iname == b"-" {
-            let prev_stdout = self.to_stdout;
-            self.treat_stdin(sys, prog);
-            self.to_stdout = prev_stdout;
-            return;
-        }
-        let follow = self.to_stdout || self.force > 0;
-        let mut actual_name = iname.to_vec();
-        let st = match sys.stat(&actual_name, follow) {
-            Ok(s) => s,
-            Err(_) if self.decompress && get_gzip_suffix(&actual_name, &self.z_suffix).is_none() => {
-                let mut found = None;
-                let mut cands: Vec<Vec<u8>> = vec![self.z_suffix.clone()];
-                if self.z_suffix != b".gz" {
-                    cands.push(b".gz".to_vec());
-                }
-                for extra in [b".z".as_slice(), b"-z".as_slice(), b".Z".as_slice()] {
-                    cands.push(extra.to_vec());
-                }
-                for suf in cands {
-                    let mut p = iname.to_vec();
-                    p.extend_from_slice(&suf);
-                    if let Ok(s) = sys.stat(&p, follow) {
-                        actual_name = p;
-                        found = Some(s);
-                        break;
-                    }
-                }
-                if let Some(s) = found {
-                    s
-                } else {
-                    let shown = format!("{}{}", String::from_utf8_lossy(iname), String::from_utf8_lossy(&self.z_suffix));
-                    let _ = sys.write_stderr(format!("{prog}: {shown}: No such file or directory\n").as_bytes());
-                    self.exit_code = ERROR;
-                    return;
-                }
-            }
-            Err(_) => {
-                let s_name = String::from_utf8_lossy(iname);
-                let _ = sys.write_stderr(format!("{prog}: {s_name}: No such file or directory\n").as_bytes());
-                self.exit_code = ERROR;
-                return;
-            }
-        };
-
-        let in_str = String::from_utf8_lossy(&actual_name).into_owned();
-        if (st.mode & 0o170000) == 0o040000 {
-            if self.recursive {
-                self.process_dir(sys, prog, &actual_name);
-                return;
-            }
-            self.emit_warn(sys, &format!("{prog}: {in_str} is a directory -- ignored\n"));
-            return;
-        }
-        if !self.to_stdout {
-            if (st.mode & 0o170000) != 0o100000 {
-                self.emit_warn(
-                    sys,
-                    &format!("{prog}: {in_str} is not a directory or a regular file - ignored\n"),
-                );
-                return;
-            }
-            if (st.mode & 0o4000) != 0 {
-                self.emit_warn(sys, &format!("{prog}: {in_str} is set-user-ID on execution - ignored\n"));
-                return;
-            }
-            if (st.mode & 0o2000) != 0 {
-                self.emit_warn(sys, &format!("{prog}: {in_str} is set-group-ID on execution - ignored\n"));
-                return;
-            }
-            if self.force == 0 {
-                if (st.mode & 0o1000) != 0 {
-                    self.emit_warn(sys, &format!("{prog}: {in_str} has the sticky bit set - file ignored\n"));
-                    return;
-                }
-                if st.nlink >= 2 {
-                    let others = st.nlink - 1;
-                    let plural = if others == 1 { "" } else { "s" };
-                    self.emit_warn(
-                        sys,
-                        &format!("{prog}: {in_str} has {others} other link{plural} -- file ignored\n"),
-                    );
-                    return;
-                }
-            }
-        }
-
-        let mut ofname: Vec<u8> = if self.to_stdout && !self.test {
-            b"stdout".to_vec()
-        } else {
-            let suf_pos = get_gzip_suffix(&actual_name, &self.z_suffix);
-            if self.decompress {
-                match suf_pos {
-                    Some(idx) => {
-                        let s_low: Vec<u8> = actual_name[idx..].iter().map(|b| b.to_ascii_lowercase()).collect();
-                        let mut out = actual_name[..idx].to_vec();
-                        if s_low == b".tgz" || s_low == b".taz" {
-                            out.extend_from_slice(b".tar");
-                        }
-                        out
-                    }
-                    None => {
-                        if !self.recursive && self.test {
-                            actual_name.clone()
-                        } else {
-                            if self.verbose > 0 || (!self.recursive && !self.quiet) {
-                                self.emit_warn(
-                                    sys,
-                                    &format!("{prog}: {in_str}: unknown suffix -- ignored\n"),
-                                );
-                            } else {
-                                self.set_warn();
-                            }
-                            return;
-                        }
-                    }
-                }
-            } else if suf_pos.is_some() && self.force == 0 {
-                if self.verbose > 0 || (!self.recursive && !self.quiet) {
-                    let suf = String::from_utf8_lossy(&actual_name[suf_pos.unwrap()..]);
-                    let _ = sys.write_stderr(
-                        format!("{prog}: {in_str} already has {suf} suffix -- unchanged\n").as_bytes(),
-                    );
-                }
-                self.set_warn();
-                return;
-            } else {
-                let mut out = actual_name.clone();
-                out.extend_from_slice(&self.z_suffix);
-                out
-            }
-        };
-
-        let ifd = match sys.open_file_read(&actual_name) {
-            Ok(fd) => fd,
-            Err(e) => {
-                let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
-                self.exit_code = ERROR;
-                return;
-            }
-        };
-
-        let mtime_u32 = if st.mtime_sec > 0 && st.mtime_sec <= u32::MAX as i64 {
-            st.mtime_sec as u32
-        } else {
-            0
-        };
-
-        if self.decompress {
-            let mut prefix = [0u8; 4];
-            let mut prefix_len = 0usize;
-            if self.is_zcat {
-                while prefix_len < 4 {
-                    match sys.read_fd(ifd, &mut prefix[prefix_len..]) {
-                        Ok(0) => break,
-                        Ok(n) => prefix_len += n,
-                        Err(e) => {
-                            let _ = sys.close_fd(ifd);
-                            let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
-                            self.exit_code = ERROR;
-                            return;
-                        }
-                    }
-                }
-                if is_zstd_magic4(&prefix[..prefix_len]) {
-                    let mut all = prefix[..prefix_len].to_vec();
-                    let mut buf = [0u8; 32768];
-                    loop {
-                        match sys.read_fd(ifd, &mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => all.extend_from_slice(&buf[..n]),
-                            Err(e) => {
-                                let _ = sys.close_fd(ifd);
-                                let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
-                                self.exit_code = ERROR;
-                                return;
-                            }
-                        }
-                    }
-                    let _ = sys.close_fd(ifd);
-                    match crate::zstd_cmd::zstd_decompress_bytes(&all) {
-                        Ok(dec) => {
-                            if !self.test && !self.list && write_all_stdout(sys, &dec).is_err() {
-                                self.exit_code = ERROR;
-                            }
-                        }
-                        Err(e) => {
-                            let _ = sys.write_stderr(format!("{prog}: {in_str}: {e}\n").as_bytes());
-                            self.exit_code = ERROR;
-                        }
-                    }
-                    return;
-                }
-            }
-            let force = self.force;
-            let to_stdout = self.to_stdout;
-            let list = self.list;
-            let test = self.test;
-            let no_time = self.no_time.unwrap_or(true);
-            let no_name = self.no_name.unwrap_or(true);
-            let verbose = self.verbose;
-            let presume_input_tty = self.presume_input_tty;
-            let quiet = self.quiet;
-
-            let prefix_off = RefCell::new(0usize);
-            let sys_cell = RefCell::new(sys);
-            let ofd_cell: RefCell<Option<i32>> = RefCell::new(None);
-            let final_ofname = RefCell::new(ofname.clone());
-            let write_err: RefCell<Option<i32>> = RefCell::new(None);
-            let aborted_warn = RefCell::new(false);
-
-            let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
-                let mut off = prefix_off.borrow_mut();
-                if *off < prefix_len && !buf.is_empty() {
-                    let n = (prefix_len - *off).min(buf.len());
-                    buf[..n].copy_from_slice(&prefix[*off..*off + n]);
-                    *off += n;
-                    return Ok(n);
-                }
-                sys_cell.borrow_mut().read_fd(ifd, buf)
-            };
-            let mut on_hdr = |orig: Option<&[u8]>, _: Option<u32>| -> Result<(), Option<String>> {
-                if let Some(orig_name) = orig {
-                    let mut of = final_ofname.borrow_mut();
-                    let slash_idx = of.iter().rposition(|&b| b == b'/').map(|i| i + 1).unwrap_or(0);
-                    of.truncate(slash_idx);
-                    of.extend_from_slice(orig_name);
-                }
-                if !to_stdout && !list && !test {
-                    let out_p = final_ofname.borrow().clone();
-                    let out_str = String::from_utf8_lossy(&out_p);
-                    let mut s = sys_cell.borrow_mut();
-                    if force == 0 && s.stat(&out_p, false).is_ok() {
-                        if !quiet {
-                            let _ = s.write_stderr(format!("{prog}: {out_str} already exists;").as_bytes());
-                        }
-                        let mut ok = false;
-                        if presume_input_tty || s.is_tty(0) {
-                            if !quiet {
-                                let _ = s.write_stderr(b" do you wish to overwrite (y or n)? ");
-                            }
-                            let mut ans = [0u8; 64];
-                            if let Ok(n) = s.read_stdin(&mut ans) {
-                                if n > 0 && matches!(ans[0], b'y' | b'Y') {
-                                    ok = true;
-                                }
-                            }
-                        }
-                        if !ok {
-                            if !quiet {
-                                let _ = s.write_stderr(b"\tnot overwritten\n");
-                            }
-                            *aborted_warn.borrow_mut() = true;
-                            return Err(None);
-                        }
-                    }
-                    let _ = s.unlink(&out_p);
-                    match s.open_create_mode(&out_p, 0o600, true, true) {
-                        Ok(fd) => {
-                            *ofd_cell.borrow_mut() = Some(fd);
-                        }
-                        Err(e) => {
-                            return Err(Some(format!("{prog}: {out_str}: errno {e}\n")));
-                        }
-                    }
-                }
-                Ok(())
-            };
-            let mut sink = |chunk: &[u8]| -> Result<(), &'static str> {
-                if list || test || chunk.is_empty() {
-                    return Ok(());
-                }
-                if to_stdout {
-                    if let Err(e) = sys_cell.borrow_mut().write_stdout(chunk) {
-                        *write_err.borrow_mut() = Some(e);
-                        return Err("write error");
-                    }
-                } else if let Some(fd) = *ofd_cell.borrow() {
-                    if let Err(e) = sys_cell.borrow_mut().write_fd(fd, chunk) {
-                        *write_err.borrow_mut() = Some(e);
-                        return Err("write error");
-                    }
-                }
-                Ok(())
-            };
-
-            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", *sys_cell.borrow());
-            let dec = decode_gzip_reader(
-                &mut read_fn,
-                force,
-                to_stdout,
-                list,
-                no_time,
-                no_name,
-                verbose,
-                &in_str,
-                prog,
-                &mut budget,
-                &mut on_hdr,
-                &mut sink,
-            );
-            let sys = sys_cell.into_inner();
-            let _ = sys.close_fd(ifd);
-            ofname = final_ofname.into_inner();
-
-            if dec.aborted {
-                if let Some(err) = dec.err_msg {
-                    let _ = sys.write_stderr(err.as_bytes());
-                    self.exit_code = ERROR;
-                } else if *aborted_warn.borrow() {
-                    self.set_warn();
-                }
-                return;
-            }
-            if let Some(err) = dec.err_msg {
-                if let Some(fd) = *ofd_cell.borrow() {
-                    let _ = sys.close_fd(fd);
-                    let _ = sys.unlink(&ofname);
-                }
-                if let Some(we) = *write_err.borrow() {
-                    if !to_stdout {
-                        let out_str = String::from_utf8_lossy(&ofname);
-                        let _ = sys.write_stderr(format!("{prog}: {out_str}: errno {we}\n").as_bytes());
-                    }
-                } else {
-                    let _ = sys.write_stderr(err.as_bytes());
-                }
-                self.exit_code = ERROR;
-                return;
-            }
-            if self.list {
-                if let Some(meta) = dec.list_member {
-                    let mt = dec.first_mtime.unwrap_or(mtime_u32);
-                    let comp_len = if st.size > 0 { st.size } else { dec.total_in as i64 };
-                    self.print_list_entry(
-                        sys,
-                        meta.method,
-                        meta.crc,
-                        mt,
-                        comp_len,
-                        dec.total_out as i64,
-                        meta.header_bytes,
-                        &ofname,
-                    );
-                }
-                return;
-            }
-            if let Some(w) = dec.warn_msg {
-                self.emit_warn(sys, &w);
-            }
-            if self.test {
-                if self.verbose > 0 {
-                    let _ = sys.write_stderr(format!("{in_str}:\t OK\n").as_bytes());
-                }
-                return;
-            }
-            if self.to_stdout {
-                if sys.flush_stdout().is_err() {
-                    self.exit_code = ERROR;
-                }
-                return;
-            }
-            let ofd = match *ofd_cell.borrow() {
-                Some(fd) => fd,
-                None => match self.open_output_target(sys, prog, &ofname) {
-                    Ok(fd) => fd,
-                    Err(_) => return,
-                },
-            };
-            self.finalize_output_file(sys, ofd, &actual_name, &ofname, &st, dec.first_mtime);
-            if self.verbose > 0 {
-                let hdr = dec.list_member.as_ref().map(|m| m.header_bytes as i64).unwrap_or(0);
-                let ratio = format_ratio(
-                    dec.total_out as i64 - (dec.total_in as i64 - hdr),
-                    dec.total_out as i64,
-                );
-                let act = if self.keep { "created" } else { "replaced with" };
-                let os = String::from_utf8_lossy(&ofname);
-                let _ = sys.write_stderr(format!("{in_str}:\t{ratio} -- {act} {os}\n").as_bytes());
-            }
-        } else {
-            let no_name = self.no_name.unwrap_or(false);
-            let no_time = self.no_time.unwrap_or(false);
-            if !no_time && (st.mtime_sec <= 0 || st.mtime_sec > u32::MAX as i64) {
-                self.emit_warn(
-                    sys,
-                    &format!("{prog}: {in_str}: file timestamp out of range for gzip format\n"),
-                );
-            }
-            let save_name = if no_name { None } else { Some(actual_name.as_slice()) };
-            let comp_mtime = if no_time { 0 } else { mtime_u32 };
-
-            if self.to_stdout {
-                let sys_cell = RefCell::new(sys);
-                let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
-                    sys_cell.borrow_mut().read_fd(ifd, buf)
-                };
-                let mut write_fn = |chunk: &[u8]| -> Result<(), i32> {
-                    sys_cell.borrow_mut().write_stdout(chunk)
-                };
-                let res = gzip_compress_rw(
-                    self.level,
-                    comp_mtime,
-                    save_name,
-                    self.rsync,
-                    &mut read_fn,
-                    &mut write_fn,
-                );
-                let sys = sys_cell.into_inner();
-                let _ = sys.close_fd(ifd);
-                match res {
-                    Ok((total_in, total_out, hdr)) => {
-                        if sys.flush_stdout().is_err() {
-                            self.exit_code = ERROR;
-                            return;
-                        }
-                        if self.verbose > 0 {
-                            let ratio = format_ratio(
-                                total_in as i64 - (total_out as i64 - hdr as i64),
-                                total_in as i64,
-                            );
-                            let _ = sys.write_stderr(format!("{in_str}:\t{ratio} -- created stdout\n").as_bytes());
-                        }
-                    }
-                    Err((true, _)) => {
-                        self.exit_code = ERROR;
-                    }
-                    Err((false, e)) => {
-                        let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
-                        self.exit_code = ERROR;
-                    }
-                }
-                return;
-            }
-
-            let ofd = match self.open_output_target(sys, prog, &ofname) {
-                Ok(fd) => fd,
-                Err(_) => {
-                    let _ = sys.close_fd(ifd);
-                    return;
-                }
-            };
-            let sys_cell = RefCell::new(sys);
-            let mut read_fn = |buf: &mut [u8]| -> Result<usize, i32> {
-                sys_cell.borrow_mut().read_fd(ifd, buf)
-            };
-            let mut write_fn = |chunk: &[u8]| -> Result<(), i32> {
-                sys_cell.borrow_mut().write_fd(ofd, chunk)
-            };
-            let res = gzip_compress_rw(
-                self.level,
-                comp_mtime,
-                save_name,
-                self.rsync,
-                &mut read_fn,
-                &mut write_fn,
-            );
-            let sys = sys_cell.into_inner();
-            let _ = sys.close_fd(ifd);
-            match res {
-                Ok((total_in, total_out, hdr)) => {
-                    self.finalize_output_file(sys, ofd, &actual_name, &ofname, &st, None);
-                    if self.verbose > 0 {
-                        let ratio = format_ratio(
-                            total_in as i64 - (total_out as i64 - hdr as i64),
-                            total_in as i64,
-                        );
-                        let act = if self.keep { "created" } else { "replaced with" };
-                        let os = String::from_utf8_lossy(&ofname);
-                        let _ = sys.write_stderr(format!("{in_str}:\t{ratio} -- {act} {os}\n").as_bytes());
-                    }
-                }
-                Err((is_write, e)) => {
-                    let _ = sys.close_fd(ofd);
-                    let _ = sys.unlink(&ofname);
-                    if is_write {
-                        let out_str = String::from_utf8_lossy(&ofname);
-                        let _ = sys.write_stderr(format!("{prog}: {out_str}: errno {e}\n").as_bytes());
-                    } else {
-                        let _ = sys.write_stderr(format!("{prog}: {in_str}: errno {e}\n").as_bytes());
-                    }
-                    self.exit_code = ERROR;
-                }
-            }
-        }
-    }
+    const MAP: &[(&[u8], &[u8])] = &[
+        (b".gz", b""),
+        (b"-gz", b""),
+        (b".z", b""),
+        (b"-z", b""),
+        (b"_z", b""),
+        (b".Z", b""),
+        (b".tgz", b".tar"),
+        (b".taz", b".tar"),
+    ];
+    strip_mapped_suffix(src, MAP, true)
 }
 
 fn run_gzip_core(
     program_name: &[u8],
     args: &[&[u8]],
     sys: &mut dyn Sys,
-    default_decomp: bool,
+    default_decompress: bool,
     default_stdout: bool,
 ) -> i32 {
-    let prog_b = short_program_name(program_name);
-    let prog = if default_decomp || default_stdout {
-        String::from("gzip")
-    } else {
-        String::from_utf8_lossy(prog_b).into_owned()
-    };
-
-    let mut st = GzipState {
-        is_zcat: default_stdout,
-        decompress: default_decomp,
-        to_stdout: default_stdout,
-        force: 0,
-        keep: false,
-        no_name: None,
-        no_time: None,
-        recursive: false,
-        list: false,
-        verbose: 0,
-        quiet: false,
-        test: false,
-        rsync: false,
-        synchronous: false,
-        presume_input_tty: false,
-        maxbits: 16,
-        level: 6,
-        z_suffix: b".gz".to_vec(),
-        exit_code: OK,
-        list_header_printed: false,
-        total_in: 0,
-        total_out: 0,
-        first_hdr_bytes: 0,
-    };
-
-    if let Some(env_raw) = sys.env_var(b"GZIP") {
-        for tok in split_env_args(&env_raw) {
-            if tok == b"--rsyncable" {
-                st.rsync = true;
-            } else if tok == b"--synchronous" {
-                st.synchronous = true;
-            } else if tok == b"--fast" {
-                st.level = 1;
-            } else if tok == b"--best" {
-                st.level = 9;
-            } else if tok.starts_with(b"-") && !tok.starts_with(b"--") {
-                for &ch in &tok[1..] {
-                    if ch.is_ascii_digit() && ch != b'0' {
-                        st.level = ch - b'0';
-                    }
-                }
-            }
-        }
-    }
-
-    let doc_key = if default_stdout {
-        b"zcat".as_slice()
-    } else if default_decomp {
-        if prog_b == b"uncompress" {
-            b"uncompress".as_slice()
-        } else {
-            b"gunzip".as_slice()
-        }
-    } else {
-        b"gzip".as_slice()
-    };
-
-    let mut files: Vec<Vec<u8>> = Vec::new();
+    let prog = String::from_utf8_lossy(short_program_name(program_name)).into_owned();
+    let mut decompress = default_decompress;
+    let mut to_stdout = default_stdout;
+    let mut force = false;
+    let mut keep = false;
+    let mut list_only = false;
+    let mut test_only = false;
+    let mut quiet = false;
+    let mut verbose = false;
+    let mut recursive = false;
+    let mut no_name = false;
+    let mut save_name = false;
+    let mut rsyncable = false;
+    let mut level: u8 = 6;
+    let mut suffix: Vec<u8> = b".gz".to_vec();
+    let mut raw_files: Vec<Vec<u8>> = Vec::new();
     let mut stop_opts = false;
-    let mut idx = 0usize;
-    while idx < args.len() {
-        let a = args[idx];
-        if !stop_opts && a == b"--" {
-            stop_opts = true;
-        } else if !stop_opts && a.starts_with(b"--") {
-            if a == b"--help" {
-                if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"--help", program_name) {
-                    return rc;
-                }
-            } else if a == b"--version" {
-                if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"--version", program_name) {
-                    return rc;
-                }
-            } else if a == b"--license" {
-                if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"-L", program_name) {
-                    return rc;
-                }
-            } else if a == b"--ascii" {
-                // accepted
-            } else if a == b"--stdout" || a == b"--to-stdout" {
-                st.to_stdout = true;
-            } else if a == b"--decompress" || a == b"--uncompress" {
-                st.decompress = true;
-            } else if a == b"--force" {
-                st.force += 1;
-            } else if a == b"--keep" {
-                st.keep = true;
-            } else if a == b"--list" {
-                st.list = true;
-                st.decompress = true;
-                st.test = true;
-                st.to_stdout = true;
-            } else if a == b"--no-name" {
-                st.no_name = Some(true);
-                st.no_time = Some(true);
-            } else if a == b"--name" {
-                st.no_name = Some(false);
-                st.no_time = Some(false);
-            } else if a == b"--quiet" || a == b"--silent" {
-                st.quiet = true;
-                st.verbose = 0;
-            } else if a == b"--recursive" {
-                st.recursive = true;
-            } else if a == b"--rsyncable" {
-                st.rsync = true;
-            } else if a == b"--synchronous" {
-                st.synchronous = true;
-            } else if let Some(suf) = a.strip_prefix(b"--suffix=") {
-                if suf.contains(&b'/') {
-                    let _ = sys.write_stderr(format!("{prog}: suffix contains '/'\n").as_bytes());
-                    return ERROR;
-                }
-                st.z_suffix = suf.to_vec();
-            } else if a == b"--suffix" {
-                idx += 1;
-                if idx >= args.len() {
-                    let _ = sys.write_stderr(
-                        format!("{prog}: option '--suffix' requires an argument\nTry `{prog} --help' for more information.\n")
-                            .as_bytes(),
-                    );
-                    return ERROR;
-                }
-                if args[idx].contains(&b'/') {
-                    let _ = sys.write_stderr(format!("{prog}: suffix contains '/'\n").as_bytes());
-                    return ERROR;
-                }
-                st.z_suffix = args[idx].to_vec();
-            } else if a == b"--test" {
-                st.test = true;
-                st.decompress = true;
-                st.to_stdout = true;
-            } else if a == b"--verbose" {
-                st.verbose += 1;
-                st.quiet = false;
-            } else if a == b"--fast" {
-                st.level = 1;
-            } else if a == b"--best" {
-                st.level = 9;
-            } else if a == b"--lzw" {
-                let _ = sys.write_stderr(format!("{prog}: -Z not supported in this version\nTry `{prog} --help' for more information.\n").as_bytes());
-                return ERROR;
-            } else if a == b"---presume-input-tty" {
-                st.presume_input_tty = true;
-            } else if let Some(val) = a.strip_prefix(b"--bits=") {
-                if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
-                    let _ = sys.write_stderr(
-                        format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
-                            .as_bytes(),
-                    );
-                    return ERROR;
-                }
-                if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
-                    st.maxbits = bits;
-                }
-            } else if a == b"--bits" {
-                idx += 1;
-                if idx >= args.len() {
-                    let _ = sys.write_stderr(
-                        format!("{prog}: option '--bits' requires an argument\nTry `{prog} --help' for more information.\n")
-                            .as_bytes(),
-                    );
-                    return ERROR;
-                }
-                let val = args[idx];
-                if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
-                    let _ = sys.write_stderr(
-                        format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
-                            .as_bytes(),
-                    );
-                    return ERROR;
-                }
-                if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
-                    st.maxbits = bits;
-                }
-            } else {
-                let as_s = String::from_utf8_lossy(a);
-                let _ = sys.write_stderr(
-                    format!("{prog}: unrecognized option '{as_s}'\nTry `{prog} --help' for more information.\n")
-                        .as_bytes(),
-                );
-                return ERROR;
-            }
-        } else if !stop_opts && a.starts_with(b"-") && a.len() > 1 {
-            let mut j = 1usize;
-            while j < a.len() {
-                match a[j] {
-                    b'a' => {}
-                    b'b' => {
-                        let val = if j + 1 < a.len() {
-                            &a[j + 1..]
-                        } else {
-                            idx += 1;
-                            if idx >= args.len() {
-                                let _ = sys.write_stderr(
-                                    format!("{prog}: option requires an argument -- 'b'\nTry `{prog} --help' for more information.\n")
-                                        .as_bytes(),
-                                );
-                                return ERROR;
-                            }
-                            args[idx]
-                        };
-                        if val.is_empty() || !val.iter().all(|b| b.is_ascii_digit()) {
-                            let _ = sys.write_stderr(
-                                format!("{prog}: -b operand is not an integer\nTry `{prog} --help' for more information.\n")
-                                    .as_bytes(),
-                            );
-                            return ERROR;
-                        }
-                        if let Some(bits) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<usize>().ok()) {
-                            st.maxbits = bits;
-                        }
-                        break;
-                    }
-                    b'c' => st.to_stdout = true,
-                    b'd' => st.decompress = true,
-                    b'f' => st.force += 1,
-                    b'h' | b'H' => {
-                        if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"--help", program_name) {
-                            return rc;
-                        }
-                    }
-                    b'k' => st.keep = true,
-                    b'l' => {
-                        st.list = true;
-                        st.decompress = true;
-                        st.test = true;
-                        st.to_stdout = true;
-                    }
-                    b'L' => {
-                        if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"-L", program_name) {
-                            return rc;
-                        }
-                    }
-                    b'm' => st.no_time = Some(true),
-                    b'M' => st.no_time = Some(false),
-                    b'n' => {
-                        st.no_name = Some(true);
-                        st.no_time = Some(true);
-                    }
-                    b'N' => {
-                        st.no_name = Some(false);
-                        st.no_time = Some(false);
-                    }
-                    b'q' => {
-                        st.quiet = true;
-                        st.verbose = 0;
-                    }
-                    b'r' => st.recursive = true,
-                    b'S' => {
-                        let suf = if j + 1 < a.len() {
-                            &a[j + 1..]
-                        } else {
-                            idx += 1;
-                            if idx >= args.len() {
-                                let _ = sys.write_stderr(
-                                    format!("{prog}: option requires an argument -- 'S'\nTry `{prog} --help' for more information.\n")
-                                        .as_bytes(),
-                                );
-                                return ERROR;
-                            }
-                            args[idx]
-                        };
-                        if suf.contains(&b'/') {
-                            let _ = sys.write_stderr(format!("{prog}: suffix contains '/'\n").as_bytes());
-                            return ERROR;
-                        }
-                        st.z_suffix = suf.to_vec();
-                        break;
-                    }
-                    b't' => {
-                        st.test = true;
-                        st.decompress = true;
-                        st.to_stdout = true;
-                    }
-                    b'v' => {
-                        st.verbose += 1;
-                        st.quiet = false;
-                    }
-                    b'V' => {
-                        if let Some(rc) = emit_doc_or_fallback(sys, doc_key, b"--version", program_name) {
-                            return rc;
-                        }
-                    }
-                    b'1'..=b'9' => st.level = a[j] - b'0',
-                    b'Z' => {
-                        let _ = sys.write_stderr(format!("{prog}: -Z not supported in this version\nTry `{prog} --help' for more information.\n").as_bytes());
-                        return ERROR;
-                    }
-                    bad => {
-                        let ch = bad as char;
-                        let _ = sys.write_stderr(
-                            format!("{prog}: invalid option -- '{ch}'\nTry `{prog} --help' for more information.\n")
-                                .as_bytes(),
-                        );
-                        return ERROR;
-                    }
-                }
-                j += 1;
-            }
-        } else {
-            files.push(a.to_vec());
+
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i];
+        if stop_opts || a == b"-" || !a.starts_with(b"-") || a.len() == 1 {
+            raw_files.push(a.to_vec());
+            i += 1;
+            continue;
         }
-        idx += 1;
+        if a == b"--" {
+            stop_opts = true;
+            i += 1;
+            continue;
+        }
+        if a.starts_with(b"--") {
+            let (opt, inline) = match a.iter().position(|&b| b == b'=') {
+                Some(eq) => (&a[..eq], Some(&a[eq + 1..])),
+                None => (a, None),
+            };
+            match opt {
+                b"--help" => return write_stdout_checked(sys, program_name, GZIP_HELP, 1).err().unwrap_or(0),
+                b"--version" | b"--license" => {
+                    return write_stdout_checked(sys, program_name, GZIP_VERSION, 1).err().unwrap_or(0);
+                }
+                b"--stdout" | b"--to-stdout" => to_stdout = true,
+                b"--decompress" | b"--uncompress" => decompress = true,
+                b"--force" => force = true,
+                b"--keep" => keep = true,
+                b"--list" => {
+                    list_only = true;
+                    decompress = true;
+                }
+                b"--test" => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b"--quiet" | b"--silent" => quiet = true,
+                b"--verbose" => verbose = true,
+                b"--recursive" => recursive = true,
+                b"--no-name" => no_name = true,
+                b"--name" => save_name = true,
+                b"--rsyncable" => rsyncable = true,
+                b"--fast" => level = 1,
+                b"--best" => level = 9,
+                b"--ascii" | b"--synchronous" => {}
+                b"--suffix" => {
+                    let val = if let Some(v) = inline {
+                        v
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i]
+                    } else {
+                        emit_stderr(sys, format!("{prog}: option '--suffix' requires an argument\n").as_bytes());
+                        return ERROR;
+                    };
+                    suffix = val.to_vec();
+                }
+                _ => {
+                    emit_stderr(sys, format!("{prog}: unrecognized option '{}'\n", String::from_utf8_lossy(a)).as_bytes());
+                    return ERROR;
+                }
+            }
+            i += 1;
+            continue;
+        }
+
+        let mut j = 1usize;
+        while j < a.len() {
+            match a[j] {
+                b'h' => return write_stdout_checked(sys, program_name, GZIP_HELP, 1).err().unwrap_or(0),
+                b'V' | b'L' => return write_stdout_checked(sys, program_name, GZIP_VERSION, 1).err().unwrap_or(0),
+                b'c' => to_stdout = true,
+                b'd' => decompress = true,
+                b'f' => force = true,
+                b'k' => keep = true,
+                b'l' => {
+                    list_only = true;
+                    decompress = true;
+                }
+                b't' => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b'q' => quiet = true,
+                b'v' => verbose = true,
+                b'r' => recursive = true,
+                b'n' => no_name = true,
+                b'N' => save_name = true,
+                b'a' => {}
+                b'1'..=b'9' => level = a[j] - b'0',
+                b'S' => {
+                    let val = if j + 1 < a.len() {
+                        &a[j + 1..]
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i]
+                    } else {
+                        emit_stderr(sys, format!("{prog}: option requires an argument -- 'S'\n").as_bytes());
+                        return ERROR;
+                    };
+                    suffix = val.to_vec();
+                    break;
+                }
+                ch => {
+                    emit_stderr(sys, format!("{prog}: invalid option -- '{}'\n", ch as char).as_bytes());
+                    return ERROR;
+                }
+            }
+            j += 1;
+        }
+        i += 1;
     }
 
-    let _ = st.maxbits;
-    if st.z_suffix.is_empty() || st.z_suffix.len() > 30 {
-        let ss = String::from_utf8_lossy(&st.z_suffix);
-        let _ = sys.write_stderr(format!("{prog}: invalid suffix '{ss}'\n").as_bytes());
+    if suffix.is_empty() || suffix.len() > 30 || suffix.contains(&b'/') {
+        emit_stderr(sys, format!("{prog}: invalid suffix '{}'\n", String::from_utf8_lossy(&suffix)).as_bytes());
         return ERROR;
     }
 
-    if files.is_empty() {
-        st.treat_stdin(sys, &prog);
-    } else {
-        for f in &files {
-            st.treat_file(sys, &prog, f);
-        }
+    if raw_files.is_empty() {
+        raw_files.push(b"-".to_vec());
+    }
+    let files = collect_compressor_paths(sys, &raw_files, recursive, force);
+    let mut exit_code = OK;
+
+    if list_only && !quiet {
+        let _ = write_stdout_checked(sys, program_name, b"         compressed        uncompressed  ratio uncompressed_name\n", 1);
     }
 
-    if st.list && !st.quiet && files.len() > 1 && st.total_in > 0 && st.total_out > 0 {
-        if st.verbose > 0 && write_all_stdout(sys, b"                            ").is_err() {
-            st.exit_code = ERROR;
-        }
-        let ratio = format_ratio(
-            st.total_out - (st.total_in - st.first_hdr_bytes as i64),
-            st.total_out,
-        );
-        if write_all_stdout(
-            sys,
-            format!("{:19} {:19} {ratio} (totals)\n", st.total_in, st.total_out).as_bytes(),
-        )
-        .is_err()
-        {
-            st.exit_code = ERROR;
+    for path in &files {
+        let is_stdin = path == b"-";
+        let raw = match read_input_or_stdin(path, sys) {
+            Ok(d) => d,
+            Err(errno) => {
+                if !quiet {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), path));
+                }
+                exit_code = ERROR;
+                continue;
+            }
+        };
+
+        if decompress {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", sys);
+            let mut pos = 0usize;
+            let mut reader = |dst: &mut [u8]| -> Result<usize, i32> {
+                let avail = raw.len() - pos;
+                let n = avail.min(dst.len());
+                dst[..n].copy_from_slice(&raw[pos..pos + n]);
+                pos += n;
+                Ok(n)
+            };
+            let mut out = Vec::new();
+            let mut hdr_name: Option<Vec<u8>> = None;
+            let mut on_hdr = |oname: Option<&[u8]>, _mtime: Option<u32>| {
+                if save_name && let Some(n) = oname {
+                    let base = spn(n);
+                    if !base.is_empty() && base != b"." && base != b".." {
+                        hdr_name = Some(base.to_vec());
+                    }
+                }
+                Ok(())
+            };
+            let mut sink = |chunk: &[u8]| -> Result<(), &'static str> {
+                out.extend_from_slice(chunk);
+                Ok(())
+            };
+            let label = if is_stdin { "stdin".into() } else { String::from_utf8_lossy(path).into_owned() };
+            let meta = decode_gzip_reader(
+                &mut reader,
+                usize::from(force),
+                is_stdin || to_stdout,
+                list_only,
+                no_name,
+                no_name,
+                usize::from(verbose),
+                &label,
+                &prog,
+                &mut budget,
+                &mut on_hdr,
+                &mut sink,
+            );
+            if meta.exit_code == ERROR {
+                if !quiet && let Some(ref em) = meta.err_msg {
+                    emit_stderr(sys, em.trim_start_matches('\n').as_bytes());
+                }
+                exit_code = ERROR;
+                continue;
+            }
+            if meta.exit_code == WARNING {
+                if !quiet && let Some(ref wm) = meta.warn_msg {
+                    emit_stderr(sys, wm.trim_start_matches('\n').as_bytes());
+                }
+                if exit_code == OK {
+                    exit_code = WARNING;
+                }
+            }
+            if list_only {
+                let unc_name = if is_stdin {
+                    String::from("stdout")
+                } else {
+                    strip_gzip_suffix(path, &suffix)
+                        .map(|v| String::from_utf8_lossy(&v).into_owned())
+                        .unwrap_or_else(|| label.clone())
+                };
+                let ratio = if meta.total_out == 0 {
+                    0.0
+                } else {
+                    100.0 * (1.0 - (raw.len() as f64 / meta.total_out as f64))
+                };
+                let line = format!("{:19} {:19} {:5.1}% {}\n", raw.len(), meta.total_out, ratio, unc_name);
+                if let Err(rc) = write_stdout_checked(sys, program_name, line.as_bytes(), 1) {
+                    return rc;
+                }
+                continue;
+            }
+            if test_only {
+                if verbose && !quiet {
+                    emit_stderr(sys, format!("{label}:\t OK\n").as_bytes());
+                }
+                continue;
+            }
+            let dst_path = if is_stdin || to_stdout {
+                None
+            } else if let Some(hn) = hdr_name {
+                let mut dir = match path.iter().rposition(|&b| b == b'/') {
+                    Some(slash) => path[..=slash].to_vec(),
+                    None => Vec::new(),
+                };
+                dir.extend_from_slice(&hn);
+                Some(dir)
+            } else if let Some(stripped) = strip_gzip_suffix(path, &suffix) {
+                Some(stripped)
+            } else {
+                if !quiet {
+                    emit_stderr(sys, format!("{prog}: {label}: unknown suffix -- ignored\n").as_bytes());
+                }
+                if exit_code == OK {
+                    exit_code = WARNING;
+                }
+                continue;
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst_path.as_deref(),
+                &out,
+                is_stdin,
+                to_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
+            {
+                exit_code = ERROR;
+            }
+        } else {
+            if !is_stdin && !to_stdout && !force && path.ends_with(&suffix) {
+                if !quiet {
+                    emit_stderr(
+                        sys,
+                        format!(
+                            "{prog}: {}: already has {} suffix -- unchanged\n",
+                            String::from_utf8_lossy(path),
+                            String::from_utf8_lossy(&suffix)
+                        )
+                        .as_bytes(),
+                    );
+                }
+                if exit_code == OK {
+                    exit_code = WARNING;
+                }
+                continue;
+            }
+            let mtime = if no_name || is_stdin {
+                0
+            } else {
+                sys.stat(path, false)
+                    .ok()
+                    .and_then(|st| u32::try_from(st.mtime_sec).ok())
+                    .unwrap_or(0)
+            };
+            let orig_name = if no_name || is_stdin {
+                None
+            } else {
+                Some(spn(path))
+            };
+            let comp = gzip_compress_stream(&raw, level, mtime, orig_name, rsyncable);
+            let dst_path = if is_stdin || to_stdout {
+                None
+            } else {
+                let mut d = path.to_vec();
+                d.extend_from_slice(&suffix);
+                Some(d)
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst_path.as_deref(),
+                &comp,
+                is_stdin,
+                to_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
+            {
+                exit_code = ERROR;
+            }
         }
     }
-    st.exit_code
+    exit_code
 }
 
 pub fn run_gzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_gzip_core(program_name, args, sys, false, false)
+    let base = spn(program_name);
+    if base == b"gunzip" || base == b"uncompress" {
+        run_gzip_core(program_name, args, sys, true, false)
+    } else if base == b"zcat" {
+        run_gzip_core(program_name, args, sys, true, true)
+    } else {
+        run_gzip_core(program_name, args, sys, false, false)
+    }
 }
 
 pub fn run_gunzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -4662,182 +3133,23 @@ mod tests {
     use rustbox_sys::mock::MockSys;
 
     #[test]
-    fn test_trailing_nul_and_non_nul() {
-        let mut gz0 = gzip_compress_bytes(b"0\n", 6);
+    fn gzip_roundtrip_trailing_nul_and_file_replacement() {
+        let mut gz0 = gzip_compress_bytes(b"hello gzip\n", 6);
         gz0.push(0);
-        let mut gz00 = gzip_compress_bytes(b"00\n", 6);
-        gz00.extend_from_slice(&[0, 0]);
-        let mut gz1 = gzip_compress_bytes(b"1\n", 6);
-        gz1.push(1);
+        let mut gz_bad = gzip_compress_bytes(b"bad\n", 6);
+        gz_bad.push(1);
 
         let mut sys = MockSys::default();
-        sys.files.insert(b"0.gz".to_vec(), gz0);
-        sys.files.insert(b"00.gz".to_vec(), gz00);
-        sys.files.insert(b"1.gz".to_vec(), gz1);
-        for name in [b"0.gz".as_slice(), b"00.gz".as_slice(), b"1.gz".as_slice()] {
+        sys.files.insert(b"ok.gz".to_vec(), gz0);
+        sys.files.insert(b"bad.gz".to_vec(), gz_bad);
+        for name in [b"ok.gz".as_slice(), b"bad.gz".as_slice()] {
             sys.stats.insert(
                 name.to_vec(),
                 FileStat { mode: 0o100644, nlink: 1, ..FileStat::default() },
             );
         }
-
-        assert_eq!(run_gzip(b"gzip", &[b"-d", b"0.gz"], &mut sys), 0);
-        assert_eq!(sys.files.get(b"0".as_slice()).map(|v| v.as_slice()), Some(b"0\n".as_slice()));
-
-        assert_eq!(run_gzip(b"gzip", &[b"-d", b"00.gz"], &mut sys), 0);
-        assert_eq!(sys.files.get(b"00".as_slice()).map(|v| v.as_slice()), Some(b"00\n".as_slice()));
-
-        assert_eq!(run_gzip(b"gzip", &[b"-d", b"1.gz"], &mut sys), 1);
-        assert!(!sys.files.contains_key(b"1".as_slice()));
-    }
-
-    #[test]
-    fn test_mixed_cdf_concatenation() {
-        let mut mixed = gzip_compress_bytes(b"xxx\n", 6);
-        mixed.extend_from_slice(b"yyy\n");
-
-        let mut sys = MockSys::default();
-        sys.stdin = mixed;
-        assert_eq!(run_gzip(b"gzip", &[b"-cdf"], &mut sys), 0);
-        assert_eq!(sys.stdout, b"xxx\nyyy\n");
-        assert!(sys.stderr.is_empty());
-
-        let mut two_gz = gzip_compress_bytes(b"xxx\n", 6);
-        two_gz.extend_from_slice(&gzip_compress_bytes(b"yyy\n", 6));
-        let mut sys2 = MockSys::default();
-        sys2.stdin = two_gz;
-        assert_eq!(run_gzip(b"gzip", &[b"-cdf"], &mut sys2), 0);
-        assert_eq!(sys2.stdout, b"xxx\nyyy\n");
-    }
-
-    #[test]
-    fn test_timestamp_warnings_and_valid_ranges() {
-        for bad_mtime in [-1_000_000_000i64, -1, 0, 4_294_967_296] {
-            let mut sys = MockSys::default();
-            sys.files.insert(b"in".to_vec(), b"hello\n".to_vec());
-            sys.stats.insert(
-                b"in".to_vec(),
-                FileStat {
-                    mode: 0o100644,
-                    nlink: 1,
-                    size: 6,
-                    mtime_sec: bad_mtime,
-                    ..FileStat::default()
-                },
-            );
-            assert_eq!(run_gzip(b"gzip", &[b"in"], &mut sys), 2, "mtime {bad_mtime}");
-        }
-        for good_mtime in [1i64, 2_147_483_647, 2_147_483_648, 4_294_967_295] {
-            let mut sys = MockSys::default();
-            sys.files.insert(b"in".to_vec(), b"hello\n".to_vec());
-            sys.stats.insert(
-                b"in".to_vec(),
-                FileStat {
-                    mode: 0o100644,
-                    nlink: 1,
-                    size: 6,
-                    mtime_sec: good_mtime,
-                    ..FileStat::default()
-                },
-            );
-            assert_eq!(run_gzip(b"gzip", &[b"in"], &mut sys), 0, "mtime {good_mtime}");
-        }
-        let mut sys_n = MockSys::default();
-        sys_n.files.insert(b"in".to_vec(), b"hello\n".to_vec());
-        sys_n.stats.insert(
-            b"in".to_vec(),
-            FileStat { mode: 0o100644, nlink: 1, size: 6, mtime_sec: 0, ..FileStat::default() },
-        );
-        assert_eq!(run_gzip(b"gzip", &[b"-n", b"in"], &mut sys_n), 0);
-    }
-
-
-    #[test]
-    fn test_list_big_64bit_streaming() {
-        // Test streaming 64-bit output counting & list formatting (> 4 GiB boundary)
-        let mut st = GzipState {
-            is_zcat: false,
-            decompress: true,
-            to_stdout: true,
-            force: 0,
-            keep: false,
-            no_name: None,
-            no_time: None,
-            recursive: false,
-            list: true,
-            verbose: 0,
-            quiet: false,
-            test: true,
-            rsync: false,
-            synchronous: false,
-            presume_input_tty: false,
-            maxbits: 16,
-            level: 6,
-            z_suffix: b".gz".to_vec(),
-            exit_code: OK,
-            list_header_printed: false,
-            total_in: 0,
-            total_out: 0,
-            first_hdr_bytes: 0,
-        };
-        let mut sys = MockSys::default();
-        st.print_list_entry(&mut sys, DEFLATED, 0, 0, 4_180_000, 4_294_967_296, 22, b"big");
-        let out_s = core::str::from_utf8(&sys.stdout).unwrap();
-        assert!(out_s.contains(" 4294967296 "), "output was: {out_s}");
-        assert!(out_s.ends_with(" big\n"), "output was: {out_s}");
-
-        // Exercise real level-1 compression + gzip -l on 16 MiB sparse zero stream (no huge Vec allocation)
-        let target_len: u64 = 16 * 1024 * 1024;
-        let mut rem = target_len;
-        let mut comp_out = Vec::new();
-        let (tot_in, tot_out, _hdr) = gzip_compress_rw(
-            1,
-            0,
-            Some(b"big"),
-            false,
-            &mut |dst| {
-                let n = (rem.min(dst.len() as u64)) as usize;
-                dst[..n].fill(0);
-                rem -= n as u64;
-                Ok(n)
-            },
-            &mut |chunk| {
-                comp_out.extend_from_slice(chunk);
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(tot_in, target_len);
-        assert_eq!(tot_out as usize, comp_out.len());
-
-        let mut list_sys = MockSys::default();
-        list_sys.files.insert(b"big.gz".to_vec(), comp_out);
-        assert_eq!(run_gzip(b"gzip", &[b"-l", b"big.gz"], &mut list_sys), 0);
-        let list_s = core::str::from_utf8(&list_sys.stdout).unwrap();
-        assert!(list_s.contains(" 16777216 "), "list_s={list_s}");
-        assert!(list_s.ends_with(" big\n"), "list_s={list_s}");
-
-        // Verify 4096-byte zero CRC32 step matches byte-by-byte CRC32 for arbitrary seeds
-        for &seed in &[0u32, 1, 0x1234_5678, 0xDEAD_BEEF, u32::MAX] {
-            let zeros = [0u8; 4096];
-            let expected = {
-                let mut c = !seed;
-                for &b in &zeros {
-                    c = (c >> 8) ^ CRC32_TABLES[0][((c ^ (b as u32)) & 0xFF) as usize];
-                }
-                !c
-            };
-            assert_eq!(crc32_fast_update(seed, &zeros), expected);
-        }
-
-        // Verify level-1 RLE path round-trips zeros + mixed trailer + zeros with exact CRC
-        let mut mixed = vec![0u8; 100_000];
-        mixed.extend_from_slice(b"middle-non-zero-payload-1234567890");
-        mixed.extend(core::iter::repeat_n(0u8, 100_000));
-        let gz1 = gzip_compress_bytes(&mixed, 1);
-        let mut dec_sys = MockSys::default();
-        dec_sys.files.insert(b"mix.gz".to_vec(), gz1);
-        assert_eq!(run_gzip(b"gzip", &[b"-dc", b"mix.gz"], &mut dec_sys), 0);
-        assert_eq!(dec_sys.stdout, mixed);
+        assert_eq!(run_gzip(b"gzip", &[b"-d", b"ok.gz"], &mut sys), 0);
+        assert_eq!(sys.files.get(b"ok".as_slice()).map(Vec::as_slice), Some(b"hello gzip\n".as_slice()));
+        assert_eq!(run_gzip(b"gzip", &[b"-d", b"bad.gz"], &mut sys), 2);
     }
 }

@@ -21,7 +21,9 @@ use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
-use crate::wave28_catalog::{GAWK_HELP, GAWK_VERSION};
+
+const GAWK_VERSION: &[u8] = b"GNU Awk 5.4.0 (rustbox)\n";
+const GAWK_HELP: &[u8] = b"Usage: awk [POSIX or GNU style options] -f progfile [--] file ...\n       awk [POSIX or GNU style options] [--] 'program' file ...\n";
 
 // --- Minimal #![no_std] IEEE-754 f64 math ---
 

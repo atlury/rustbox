@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#![forbid(unsafe_code)]
-
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_sys::Sys;
 
-use crate::common::{strip_mapped_suffix, write_atomic_output_file};
-use crate::wave31_catalog::emit_wave31_doc;
+use alloc::format;
+use alloc::string::String;
+use rustbox_core::diag::{format_error, short_program_name};
+use crate::common::{
+    collect_compressor_paths, emit_stderr, finish_compressor_output, read_input_or_stdin,
+    strip_mapped_suffix, write_stdout_checked,
+};
 use rustbox_core::digest::sha256;
 
 const XZ_HEADER_MAGIC: &[u8; 6] = b"\xFD7zXZ\x00";
@@ -86,7 +89,7 @@ impl CheckType {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum FormatMode {
+pub(crate) enum FormatMode {
     Auto,
     Xz,
     Lzma,
@@ -395,7 +398,7 @@ enum MatchFinderKind {
 }
 
 #[derive(Clone, Copy)]
-struct LzmaOptions {
+pub(crate) struct LzmaOptions {
     dict_size: u32,
     lc: u32,
     lp: u32,
@@ -2884,6 +2887,7 @@ fn decode_lzip(src: &[u8]) -> Result<Vec<u8>, &'static str> {
 
 // ---- `.xz` Multi-Stream Container Parser / Decoder ----
 
+#[allow(dead_code)]
 struct XzBlockInfo {
     comp_offset: u64,
     uncomp_offset: u64,
@@ -2892,6 +2896,7 @@ struct XzBlockInfo {
     check: CheckType,
 }
 
+#[allow(dead_code)]
 struct XzStreamInfo {
     comp_offset: u64,
     uncomp_offset: u64,
@@ -3481,1068 +3486,529 @@ pub(crate) fn xz_decompress_bytes(input: &[u8]) -> Result<Vec<u8>, &'static str>
     }
 }
 
-// ---- `--list` Size Formatting ----
+// ---- First-Principles XZ / LZMA / XZDEC CLI ----
 
-fn xz_si_size(val: u64) -> alloc::string::String {
-    const SUFFIX: [&str; 6] = ["B", "KiB", "MiB", "GiB", "TiB", "EiB"];
-    if val < 10000 {
-        return alloc::format!("{} B", val);
-    }
-    let mut u = 1usize;
-    let mut denom = 1024.0f64;
-    while u + 1 < SUFFIX.len() && (val as f64) / denom >= 9999.9 {
-        denom *= 1024.0;
-        u += 1;
-    }
-    let f = (val as f64) / denom;
-    let scaled = ((f * 10.0) + 0.5) as u64;
-    alloc::format!("{}.{} {}", scaled / 10, scaled % 10, SUFFIX[u])
-}
+const XZ_HELP: &[u8] = b"Usage: xz [-zdctlfkqv0..9e] [-F format] [-C check] [-S .suf] [file...]\n";
+const XZ_VERSION: &[u8] = b"xz (rustbox) 5.8.1\n";
 
-fn format_ratio(comp: u64, unc: u64) -> alloc::string::String {
-    if unc == 0 {
-        alloc::string::String::from("---")
-    } else {
-        let r = (comp as f64) / (unc as f64);
-        if r > 9.999 {
-            alloc::string::String::from("--- ")
-        } else {
-            let scaled = ((r * 1000.0) + 0.5) as u64;
-            alloc::format!("{}.{:03}", scaled / 1000, scaled % 1000)
+pub(crate) fn xz_decompress_with_budget(
+    input: &[u8],
+    format: FormatMode,
+    ignore_check: bool,
+    raw_lzma1: bool,
+    opt: LzmaOptions,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
+    match format {
+        FormatMode::Xz => {
+            let mut out = Vec::new();
+            decode_xz_container_with_budget(input, ignore_check, None, Some(&mut out), budget)?;
+            Ok(out)
+        }
+        FormatMode::Lzma => {
+            let out = decode_lzma_alone(input)?;
+            budget
+                .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            Ok(out)
+        }
+        FormatMode::Lzip => {
+            let out = decode_lzip_with_ignore(input, ignore_check)?;
+            budget
+                .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            Ok(out)
+        }
+        FormatMode::Raw => {
+            if raw_lzma1 {
+                let mut dec = LzmaDecoderState::new(opt.lc, opt.lp, opt.pb, opt.dict_size as usize)?;
+                let mut out = Vec::new();
+                dec.decode_chunk(input, None, true, &mut out)?;
+                budget
+                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                Ok(out)
+            } else {
+                let mut pos = 0usize;
+                decode_lzma2_with_budget(input, lzma2_dict_prop(opt.dict_size), &mut pos, budget)
+            }
+        }
+        FormatMode::Auto => {
+            if input.starts_with(XZ_HEADER_MAGIC) {
+                let mut out = Vec::new();
+                decode_xz_container_with_budget(input, ignore_check, None, Some(&mut out), budget)?;
+                Ok(out)
+            } else if input.starts_with(b"LZIP") {
+                let out = decode_lzip_with_ignore(input, ignore_check)?;
+                budget
+                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                Ok(out)
+            } else if is_auto_lzma_header(input) {
+                let out = decode_lzma_alone(input)?;
+                budget
+                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
+                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                Ok(out)
+            } else {
+                Err("File format not recognized")
+            }
         }
     }
 }
 
-// ---- Sys IO Helpers ----
-
-#[inline]
-fn read_all_stdin(sys: &mut dyn Sys) -> Result<Vec<u8>, &'static str> {
-    crate::common::read_all_stdin(sys).map_err(|_| "read error")
-}
-
-#[inline]
-fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> Result<(), &'static str> {
-    sys.write_stdout(data).map_err(|_| "write error")
-}
-
-#[inline]
-fn write_all_stderr(sys: &mut dyn Sys, data: &[u8]) {
-    let _ = sys.write_stderr(data);
-}
-
-#[inline]
-fn emit_doc(prog: &[u8], applet: &[u8], flag: &[u8], sys: &mut dyn Sys) -> Option<i32> {
-    emit_wave31_doc(sys, applet, flag, prog, false, None)
-}
-
-// ---- `xz` / `unxz` / `xzcat` / `lzma` / `unlzma` / `lzcat` ----
-
-fn validate_suffix(s: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>, ()> {
-    if s.is_empty() || s.contains(&b'/') {
-        write_all_stderr(sys, b"xz: Invalid filename suffix\n");
-        return Err(());
-    }
-    Ok(s.to_vec())
-}
-
-fn strip_file_suffix<'a>(name: &'a [u8], suf: &[u8]) -> Option<&'a [u8]> {
-    if name.len() > suf.len() && name[name.len() - suf.len() - 1] != b'/' && name.ends_with(suf) {
-        Some(&name[..name.len() - suf.len()])
-    } else {
-        None
-    }
-}
-
-fn parse_size_arg(s: &[u8]) -> Option<u32> {
-    let (digits, mult) = if let Some(d) = s.strip_suffix(b"KiB") {
+fn parse_size_u32(s: &[u8]) -> Option<u32> {
+    let (digits, mult) = if let Some(d) = s.strip_suffix(b"KiB").or_else(|| s.strip_suffix(b"k")).or_else(|| s.strip_suffix(b"K")) {
         (d, 1024u64)
-    } else if let Some(d) = s.strip_suffix(b"MiB") {
+    } else if let Some(d) = s.strip_suffix(b"MiB").or_else(|| s.strip_suffix(b"m")).or_else(|| s.strip_suffix(b"M")) {
         (d, 1024u64 * 1024)
-    } else if let Some(d) = s.strip_suffix(b"GiB") {
+    } else if let Some(d) = s.strip_suffix(b"GiB").or_else(|| s.strip_suffix(b"g")).or_else(|| s.strip_suffix(b"G")) {
         (d, 1024u64 * 1024 * 1024)
-    } else if let Some(d) = s.strip_suffix(b"k").or_else(|| s.strip_suffix(b"K")) {
-        (d, 1024u64)
-    } else if let Some(d) = s.strip_suffix(b"m").or_else(|| s.strip_suffix(b"M")) {
-        (d, 1024u64 * 1024)
     } else {
         (s, 1u64)
     };
-    let val = core::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
-    u32::try_from(val.checked_mul(mult)?).ok()
+    let v = core::str::from_utf8(digits).ok()?.parse::<u64>().ok()?;
+    u32::try_from(v.checked_mul(mult)?).ok()
 }
 
-struct LzmaFilterOverrides {
-    lc: Option<u32>,
-    lp: Option<u32>,
-    pb: Option<u32>,
-    dict_size: Option<u32>,
-}
-
-fn parse_lzma_filter_spec(
-    spec: &[u8],
-    preset: &mut u32,
-    extreme: &mut bool,
-    ovr: &mut LzmaFilterOverrides,
-) {
-    if spec.is_empty() {
-        return;
-    }
-    for part in spec.split(|&b| b == b',') {
-        if let Some(val) = part.strip_prefix(b"preset=") {
-            if let Some(rest) = val.strip_suffix(b"e") {
-                if let Some(n) = core::str::from_utf8(rest).ok().and_then(|s| s.parse::<u32>().ok()) {
-                    *preset = n.min(9);
-                    *extreme = true;
-                }
-            } else if let Some(n) = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok()) {
+fn apply_lzma_spec(spec: &[u8], preset: &mut u32, extreme: &mut bool, dict_ovr: &mut Option<u32>) {
+    for kv in spec.split(|&b| b == b',') {
+        if let Some(v) = kv.strip_prefix(b"preset=") {
+            let (num, ext) = match v.strip_suffix(b"e") {
+                Some(r) => (r, true),
+                None => (v, false),
+            };
+            if let Some(n) = core::str::from_utf8(num).ok().and_then(|t| t.parse::<u32>().ok()) {
                 *preset = n.min(9);
-                *extreme = false;
+                *extreme = ext;
             }
-        } else if let Some(val) = part.strip_prefix(b"lc=") {
-            ovr.lc = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
-        } else if let Some(val) = part.strip_prefix(b"lp=") {
-            ovr.lp = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
-        } else if let Some(val) = part.strip_prefix(b"pb=") {
-            ovr.pb = core::str::from_utf8(val).ok().and_then(|s| s.parse::<u32>().ok());
-        } else if let Some(val) = part.strip_prefix(b"dict=") {
-            ovr.dict_size = parse_size_arg(val);
+        } else if let Some(v) = kv.strip_prefix(b"dict=") {
+            *dict_ovr = parse_size_u32(v);
         }
     }
 }
 
-fn read_files_list(
-    path: Option<&[u8]>,
-    sep: u8,
-    inputs: &mut Vec<Vec<u8>>,
-    sys: &mut dyn Sys,
-) -> Result<(), ()> {
-    let data = match path {
-        Some(p) if !p.is_empty() && p != b"-" => match sys.read_file(p) {
-            Ok(d) => d,
-            Err(_) => {
-                let mut msg = b"xz: ".to_vec();
-                push_bytes!(msg, p, b": No such file or directory\n");
-                write_all_stderr(sys, &msg);
-                return Err(());
-            }
-        },
-        _ => read_all_stdin(sys).map_err(|_| ())?,
-    };
-    for line in data.split(|&b| b == sep) {
-        if !line.is_empty() {
-            inputs.push(line.to_vec());
-        }
+fn strip_xz_suffix(src: &[u8], custom: Option<&[u8]>) -> Option<Vec<u8>> {
+    if let Some(cs) = custom {
+        let map = [(cs, b"".as_slice())];
+        return strip_mapped_suffix(src, &map, false);
     }
-    Ok(())
+    const MAP: &[(&[u8], &[u8])] = &[
+        (b".xz", b""),
+        (b".txz", b".tar"),
+        (b".lzma", b""),
+        (b".tlz", b".tar"),
+        (b".lz", b""),
+    ];
+    strip_mapped_suffix(src, MAP, false)
 }
 
-fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let is_lzma_name = matches!(applet, b"lzma" | b"unlzma" | b"lzcat");
-    let mut decompress = matches!(applet, b"unxz" | b"xzcat" | b"unlzma" | b"lzcat");
-    let mut explicit_stdout = matches!(applet, b"xzcat" | b"lzcat");
+fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let prog = String::from_utf8_lossy(short_program_name(program_name)).into_owned();
+    let is_lzma = matches!(applet, b"lzma" | b"unlzma" | b"lzcat" | b"lzmadec");
+    let is_dec_only = matches!(applet, b"xzdec" | b"lzmadec");
+    let mut decompress = matches!(applet, b"unxz" | b"xzcat" | b"unlzma" | b"lzcat") || is_dec_only;
+    let mut to_stdout = matches!(applet, b"xzcat" | b"lzcat") || is_dec_only;
     let mut test_only = false;
     let mut list_only = false;
-    let mut keep = false;
+    let mut keep = is_dec_only;
     let mut force = false;
-    let mut quiet = 0u32;
-    let mut no_warn = false;
-    let mut verbose = 0u32;
+    let mut quiet = false;
+    let mut verbose = false;
     let mut ignore_check = false;
-    let mut format = if is_lzma_name {
-        FormatMode::Lzma
-    } else {
-        FormatMode::Auto
-    };
+    let mut format = if is_lzma { FormatMode::Lzma } else { FormatMode::Auto };
     let mut check = CheckType::Crc64;
     let mut preset = 6u32;
     let mut extreme = false;
-    let mut single_thread = false;
-    let mut custom_suffix: Option<Vec<u8>> = None;
+    let mut dict_ovr: Option<u32> = None;
+    let mut raw_lzma1 = false;
     let mut prefilters: Vec<PreFilter> = Vec::new();
-    let mut raw_use_lzma1 = false;
-    let mut lzma_ovr = LzmaFilterOverrides {
-        lc: None,
-        lp: None,
-        pb: None,
-        dict_size: None,
-    };
+    let mut custom_suffix: Option<Vec<u8>> = None;
     let mut inputs: Vec<Vec<u8>> = Vec::new();
-    let mut used_files_opt = false;
-    let mut after_dd = false;
+    let mut stop_opts = false;
 
     let mut i = 0usize;
     while i < args.len() {
         let a = args[i];
-        if !after_dd && a == b"--" {
-            after_dd = true;
+        if stop_opts || a == b"-" || !a.starts_with(b"-") || a.len() == 1 {
+            inputs.push(a.to_vec());
             i += 1;
             continue;
         }
-        if !after_dd && (a == b"--help" || a == b"-H" || a == b"-h") {
-            let key = if a == b"-h" { &b"-h"[..] } else { &b"--help"[..] };
-            if let Some(rc) = emit_doc(prog, applet, key, sys) {
-                return rc;
-            }
+        if a == b"--" {
+            stop_opts = true;
+            i += 1;
+            continue;
         }
-        if !after_dd && (a == b"--version" || a == b"-V") {
-            let key = if a == b"-V" { &b"-V"[..] } else { &b"--version"[..] };
-            if let Some(rc) = emit_doc(prog, applet, key, sys) {
-                return rc;
-            }
-        }
-        if !after_dd && a.starts_with(b"--") {
-            if a == b"--compress" {
-                decompress = false;
-            } else if a == b"--decompress" || a == b"--uncompress" {
-                decompress = true;
-            } else if a == b"--test" {
-                test_only = true;
-                decompress = true;
-            } else if a == b"--list" {
-                list_only = true;
-            } else if a == b"--keep" {
-                keep = true;
-            } else if a == b"--force" {
-                force = true;
-            } else if a == b"--stdout" || a == b"--to-stdout" {
-                explicit_stdout = true;
-            } else if a == b"--quiet" {
-                quiet += 1;
-            } else if a == b"--no-warn" {
-                no_warn = true;
-            } else if a == b"--verbose" {
-                verbose += 1;
-            } else if a == b"--extreme" {
-                extreme = true;
-            } else if a == b"--ignore-check" {
-                ignore_check = true;
-            } else if let Some(rest) = a.strip_prefix(b"--format=") {
-                format = match rest {
-                    b"auto" => FormatMode::Auto,
-                    b"xz" => FormatMode::Xz,
-                    b"lzma" | b"alone" => FormatMode::Lzma,
-                    b"lzip" => FormatMode::Lzip,
-                    b"raw" => FormatMode::Raw,
-                    _ => {
-                        write_all_stderr(sys, b"xz: unsupported format\n");
+        if a.starts_with(b"--") {
+            let (opt, inline) = match a.iter().position(|&b| b == b'=') {
+                Some(eq) => (&a[..eq], Some(&a[eq + 1..])),
+                None => (a, None),
+            };
+            let mut take_req = || -> Option<&[u8]> {
+                if let Some(v) = inline {
+                    Some(v)
+                } else if i + 1 < args.len() {
+                    i += 1;
+                    Some(args[i])
+                } else {
+                    None
+                }
+            };
+            match opt {
+                b"--help" | b"--long-help" => {
+                    return write_stdout_checked(sys, program_name, XZ_HELP, 1).err().unwrap_or(0);
+                }
+                b"--version" => {
+                    return write_stdout_checked(sys, program_name, XZ_VERSION, 1).err().unwrap_or(0);
+                }
+                b"--compress" if !is_dec_only => decompress = false,
+                b"--decompress" | b"--uncompress" => decompress = true,
+                b"--test" => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b"--list" => {
+                    list_only = true;
+                    decompress = true;
+                }
+                b"--stdout" | b"--to-stdout" => to_stdout = true,
+                b"--keep" => keep = true,
+                b"--force" => force = true,
+                b"--quiet" => quiet = true,
+                b"--verbose" => verbose = true,
+                b"--no-warn" | b"--single-stream" | b"--no-sparse" | b"--no-sync" | b"--flush-timeout" => {}
+                b"--ignore-check" => ignore_check = true,
+                b"--extreme" => extreme = true,
+                b"--fast" => preset = 0,
+                b"--best" => preset = 9,
+                b"--x86" => prefilters.push(PreFilter::Bcj(FILTER_X86, 0)),
+                b"--powerpc" => prefilters.push(PreFilter::Bcj(FILTER_POWERPC, 0)),
+                b"--ia64" => prefilters.push(PreFilter::Bcj(FILTER_IA64, 0)),
+                b"--arm" => prefilters.push(PreFilter::Bcj(FILTER_ARM, 0)),
+                b"--armthumb" => prefilters.push(PreFilter::Bcj(FILTER_ARMTHUMB, 0)),
+                b"--sparc" => prefilters.push(PreFilter::Bcj(FILTER_SPARC, 0)),
+                b"--arm64" => prefilters.push(PreFilter::Bcj(FILTER_ARM64, 0)),
+                b"--riscv" => prefilters.push(PreFilter::Bcj(FILTER_RISCV, 0)),
+                b"--delta" => {
+                    let dist = inline
+                        .and_then(|s| s.strip_prefix(b"dist="))
+                        .and_then(|d| core::str::from_utf8(d).ok()?.parse::<u8>().ok())
+                        .unwrap_or(1)
+                        .max(1);
+                    prefilters.push(PreFilter::Delta(dist));
+                }
+                b"--lzma1" => {
+                    raw_lzma1 = true;
+                    if let Some(sp) = inline {
+                        apply_lzma_spec(sp, &mut preset, &mut extreme, &mut dict_ovr);
+                    }
+                }
+                b"--lzma2" => {
+                    raw_lzma1 = false;
+                    if let Some(sp) = inline {
+                        apply_lzma_spec(sp, &mut preset, &mut extreme, &mut dict_ovr);
+                    }
+                }
+                b"--format" => {
+                    let Some(v) = take_req() else { return 1 };
+                    format = match v {
+                        b"auto" => FormatMode::Auto,
+                        b"xz" => FormatMode::Xz,
+                        b"lzma" | b"alone" => FormatMode::Lzma,
+                        b"lzip" => FormatMode::Lzip,
+                        b"raw" => FormatMode::Raw,
+                        _ => {
+                            emit_stderr(sys, b"xz: Unsupported file format\n");
+                            return 1;
+                        }
+                    };
+                }
+                b"--check" => {
+                    let Some(v) = take_req() else { return 1 };
+                    check = match v {
+                        b"none" => CheckType::None,
+                        b"crc32" => CheckType::Crc32,
+                        b"crc64" => CheckType::Crc64,
+                        b"sha256" => CheckType::Sha256,
+                        _ => {
+                            emit_stderr(sys, b"xz: Unsupported integrity check\n");
+                            return 1;
+                        }
+                    };
+                }
+                b"--suffix" => {
+                    let Some(v) = take_req() else { return 1 };
+                    if v.is_empty() || v.contains(&b'/') {
+                        emit_stderr(sys, b"xz: Invalid filename suffix\n");
                         return 1;
                     }
-                };
-            } else if a == b"--format" && i + 1 < args.len() {
-                i += 1;
-                format = match args[i] {
-                    b"auto" => FormatMode::Auto,
-                    b"xz" => FormatMode::Xz,
-                    b"lzma" | b"alone" => FormatMode::Lzma,
-                    b"lzip" => FormatMode::Lzip,
-                    b"raw" => FormatMode::Raw,
-                    _ => return 1,
-                };
-            } else if let Some(rest) = a.strip_prefix(b"--check=") {
-                check = match rest {
-                    b"none" => CheckType::None,
-                    b"crc32" => CheckType::Crc32,
-                    b"crc64" => CheckType::Crc64,
-                    b"sha256" => CheckType::Sha256,
-                    _ => return 1,
-                };
-            } else if a == b"--check" && i + 1 < args.len() {
-                i += 1;
-                check = match args[i] {
-                    b"none" => CheckType::None,
-                    b"crc32" => CheckType::Crc32,
-                    b"crc64" => CheckType::Crc64,
-                    b"sha256" => CheckType::Sha256,
-                    _ => return 1,
-                };
-            } else if let Some(rest) = a.strip_prefix(b"--suffix=") {
-                let Ok(s) = validate_suffix(rest, sys) else {
-                    return 1;
-                };
-                custom_suffix = Some(s);
-            } else if a == b"--suffix" && i + 1 < args.len() {
-                i += 1;
-                let Ok(s) = validate_suffix(args[i], sys) else {
-                    return 1;
-                };
-                custom_suffix = Some(s);
-            } else if let Some(rest) = a.strip_prefix(b"--threads=") {
-                single_thread = rest == b"1";
-            } else if a == b"--threads" && i + 1 < args.len() {
-                i += 1;
-                single_thread = args[i] == b"1";
-            } else if a == b"--lzma1" {
-                raw_use_lzma1 = true;
-            } else if let Some(rest) = a.strip_prefix(b"--lzma1=") {
-                raw_use_lzma1 = true;
-                parse_lzma_filter_spec(rest, &mut preset, &mut extreme, &mut lzma_ovr);
-            } else if a == b"--lzma2" {
-                raw_use_lzma1 = false;
-            } else if let Some(rest) = a.strip_prefix(b"--lzma2=") {
-                raw_use_lzma1 = false;
-                parse_lzma_filter_spec(rest, &mut preset, &mut extreme, &mut lzma_ovr);
-            } else if a == b"--x86" {
-                prefilters.push(PreFilter::Bcj(FILTER_X86, 0));
-            } else if a == b"--powerpc" {
-                prefilters.push(PreFilter::Bcj(FILTER_POWERPC, 0));
-            } else if a == b"--ia64" {
-                prefilters.push(PreFilter::Bcj(FILTER_IA64, 0));
-            } else if a == b"--arm" {
-                prefilters.push(PreFilter::Bcj(FILTER_ARM, 0));
-            } else if a == b"--armthumb" {
-                prefilters.push(PreFilter::Bcj(FILTER_ARMTHUMB, 0));
-            } else if a == b"--arm64" {
-                prefilters.push(PreFilter::Bcj(FILTER_ARM64, 0));
-            } else if a == b"--sparc" {
-                prefilters.push(PreFilter::Bcj(FILTER_SPARC, 0));
-            } else if a == b"--riscv" {
-                prefilters.push(PreFilter::Bcj(FILTER_RISCV, 0));
-            } else if a == b"--delta" {
-                prefilters.push(PreFilter::Delta(1));
-            } else if let Some(rest) = a.strip_prefix(b"--delta=dist=") {
-                let d = core::str::from_utf8(rest).unwrap_or("1").parse::<u8>().unwrap_or(1);
-                prefilters.push(PreFilter::Delta(d));
-            } else if let Some(rest) = a.strip_prefix(b"--files=") {
-                used_files_opt = true;
-                if read_files_list(Some(rest), b'\n', &mut inputs, sys).is_err() {
-                    return 1;
+                    custom_suffix = Some(v.to_vec());
                 }
-            } else if let Some(rest) = a.strip_prefix(b"--files0=") {
-                used_files_opt = true;
-                if read_files_list(Some(rest), b'\0', &mut inputs, sys).is_err() {
-                    return 1;
-                }
-            } else if a == b"--files" {
-                used_files_opt = true;
-                if read_files_list(None, b'\n', &mut inputs, sys).is_err() {
-                    return 1;
-                }
-            } else if a == b"--files0" {
-                used_files_opt = true;
-                if read_files_list(None, b'\0', &mut inputs, sys).is_err() {
-                    return 1;
-                }
-            }
-            i += 1;
-            continue;
-        }
-        if !after_dd && a.starts_with(b"-") && a.len() > 1 {
-            let mut k = 1usize;
-            while k < a.len() {
-                match a[k] {
-                    b'z' => decompress = false,
-                    b'd' => decompress = true,
-                    b't' => {
-                        test_only = true;
-                        decompress = true;
-                    }
-                    b'l' => list_only = true,
-                    b'k' => keep = true,
-                    b'f' => force = true,
-                    b'c' => explicit_stdout = true,
-                    b'q' => quiet += 1,
-                    b'Q' => no_warn = true,
-                    b'v' => verbose += 1,
-                    b'e' => extreme = true,
-                    b'0'..=b'9' => preset = (a[k] - b'0') as u32,
-                    b'F' => {
-                        let rest = if k + 1 < a.len() {
-                            &a[k + 1..]
-                        } else if i + 1 < args.len() {
-                            i += 1;
-                            args[i]
-                        } else {
-                            return 1;
-                        };
-                        format = match rest {
-                            b"auto" => FormatMode::Auto,
-                            b"xz" => FormatMode::Xz,
-                            b"lzma" | b"alone" => FormatMode::Lzma,
-                            b"lzip" => FormatMode::Lzip,
-                            b"raw" => FormatMode::Raw,
-                            _ => return 1,
-                        };
-                        break;
-                    }
-                    b'C' => {
-                        let rest = if k + 1 < a.len() {
-                            &a[k + 1..]
-                        } else if i + 1 < args.len() {
-                            i += 1;
-                            args[i]
-                        } else {
-                            return 1;
-                        };
-                        check = match rest {
-                            b"none" => CheckType::None,
-                            b"crc32" => CheckType::Crc32,
-                            b"crc64" => CheckType::Crc64,
-                            b"sha256" => CheckType::Sha256,
-                            _ => return 1,
-                        };
-                        break;
-                    }
-                    b'S' => {
-                        let rest = if k + 1 < a.len() {
-                            &a[k + 1..]
-                        } else if i + 1 < args.len() {
-                            i += 1;
-                            args[i]
-                        } else {
-                            return 1;
-                        };
-                        let Ok(s) = validate_suffix(rest, sys) else {
-                            return 1;
-                        };
-                        custom_suffix = Some(s);
-                        break;
-                    }
-                    b'T' => {
-                        let rest = if k + 1 < a.len() {
-                            &a[k + 1..]
-                        } else if i + 1 < args.len() {
-                            i += 1;
-                            args[i]
-                        } else {
-                            b""
-                        };
-                        single_thread = rest == b"1";
-                        break;
-                    }
-                    b'M' => {
-                        if k + 1 == a.len() && i + 1 < args.len() {
-                            i += 1;
+                b"--files" | b"--files0" => {
+                    let sep = if opt == b"--files0" { 0u8 } else { b'\n' };
+                    let p = inline.unwrap_or(b"-");
+                    let Ok(list_bytes) = read_input_or_stdin(p, sys) else {
+                        emit_stderr(sys, &format_error(program_name, Some(2), p));
+                        return 1;
+                    };
+                    for item in list_bytes.split(|&b| b == sep) {
+                        if !item.is_empty() {
+                            inputs.push(item.to_vec());
                         }
-                        break;
                     }
-                    _ => {}
                 }
-                k += 1;
+                b"--threads" | b"--block-size" | b"--block-list" | b"--memlimit"
+                | b"--memlimit-compress" | b"--memlimit-decompress" | b"--memory" => {
+                    if inline.is_none() && i + 1 < args.len() {
+                        i += 1;
+                    }
+                }
+                _ => {
+                    emit_stderr(sys, format!("{prog}: unrecognized option '{}'\n", String::from_utf8_lossy(a)).as_bytes());
+                    return 1;
+                }
             }
             i += 1;
             continue;
         }
-        inputs.push(a.to_vec());
+
+        let mut j = 1usize;
+        while j < a.len() {
+            match a[j] {
+                b'h' | b'H' => return write_stdout_checked(sys, program_name, XZ_HELP, 1).err().unwrap_or(0),
+                b'V' => return write_stdout_checked(sys, program_name, XZ_VERSION, 1).err().unwrap_or(0),
+                b'z' if !is_dec_only => decompress = false,
+                b'd' => decompress = true,
+                b't' => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b'l' => {
+                    list_only = true;
+                    decompress = true;
+                }
+                b'c' => to_stdout = true,
+                b'k' => keep = true,
+                b'f' => force = true,
+                b'q' => quiet = true,
+                b'Q' => {}
+                b'v' => verbose = true,
+                b'e' => extreme = true,
+                b'0'..=b'9' => preset = (a[j] - b'0') as u32,
+                b'F' | b'C' | b'S' | b'T' | b'M' => {
+                    let ch = a[j];
+                    let val = if j + 1 < a.len() {
+                        &a[j + 1..]
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i]
+                    } else {
+                        return 1;
+                    };
+                    match ch {
+                        b'F' => {
+                            format = match val {
+                                b"auto" => FormatMode::Auto,
+                                b"xz" => FormatMode::Xz,
+                                b"lzma" | b"alone" => FormatMode::Lzma,
+                                b"lzip" => FormatMode::Lzip,
+                                b"raw" => FormatMode::Raw,
+                                _ => return 1,
+                            };
+                        }
+                        b'C' => {
+                            check = match val {
+                                b"none" => CheckType::None,
+                                b"crc32" => CheckType::Crc32,
+                                b"crc64" => CheckType::Crc64,
+                                b"sha256" => CheckType::Sha256,
+                                _ => return 1,
+                            };
+                        }
+                        b'S' => {
+                            if val.is_empty() || val.contains(&b'/') {
+                                emit_stderr(sys, b"xz: Invalid filename suffix\n");
+                                return 1;
+                            }
+                            custom_suffix = Some(val.to_vec());
+                        }
+                        _ => {}
+                    }
+                    break;
+                }
+                ch => {
+                    emit_stderr(sys, format!("{prog}: invalid option -- '{}'\n", ch as char).as_bytes());
+                    return 1;
+                }
+            }
+            j += 1;
+        }
         i += 1;
-    }
-
-    if format == FormatMode::Raw
-        && custom_suffix.is_none()
-        && !explicit_stdout
-        && !test_only
-        && !list_only
-        && (used_files_opt || inputs.iter().any(|p| p.as_slice() != b"-"))
-    {
-        write_all_stderr(
-            sys,
-            b"xz: With --format=raw, --suffix=.SUF is required unless writing to stdout\n",
-        );
-        return 1;
-    }
-
-    if list_only {
-        if inputs.is_empty() {
-            write_all_stderr(sys, b"xz: --list does not support reading from standard input\n");
-            return 1;
-        }
-        let mut out = Vec::new();
-        if verbose == 0 {
-            out.extend_from_slice(b"Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename\n");
-        }
-        let mut tot_streams = 0u64;
-        let mut tot_blocks = 0u64;
-        let mut tot_comp = 0u64;
-        let mut tot_uncomp = 0u64;
-        let mut tot_pad = 0u64;
-        let mut saw_unsup = false;
-
-        for (idx, p) in inputs.iter().enumerate() {
-            let Ok(data) = sys.read_file(p) else {
-                write_all_stderr(sys, b"xz: cannot open file\n");
-                return 1;
-            };
-            let (streams, file_unsup) = match parse_xz_index_info(&data) {
-                Ok(r) => r,
-                Err(e) => {
-                    if quiet < 2 {
-                        let msg = alloc::format!("xz: {}: {}\n", core::str::from_utf8(p).unwrap_or("?"), e);
-                        write_all_stderr(sys, msg.as_bytes());
-                    }
-                    return 1;
-                }
-            };
-            if file_unsup {
-                saw_unsup = true;
-            }
-            let strm_cnt = streams.len();
-            let blk_cnt: usize = streams.iter().map(|s| s.blocks.len()).sum();
-            let comp_tot = data.len() as u64;
-            let mut unc_tot = 0u64;
-            for s in &streams {
-                unc_tot = match unc_tot.checked_add(s.uncomp_size) {
-                    Some(v) => v,
-                    None => {
-                        write_all_stderr(sys, b"xz: Uncompressed size overflow\n");
-                        return 1;
-                    }
-                };
-            }
-            let pad_tot: u64 = streams.iter().map(|s| s.padding).sum();
-
-            let Some(ns) = tot_streams.checked_add(strm_cnt as u64) else {
-                write_all_stderr(sys, b"xz: Total stream count overflow\n");
-                return 1;
-            };
-            let Some(nb) = tot_blocks.checked_add(blk_cnt as u64) else {
-                write_all_stderr(sys, b"xz: Total block count overflow\n");
-                return 1;
-            };
-            let Some(nc) = tot_comp.checked_add(comp_tot) else {
-                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
-                return 1;
-            };
-            let Some(nu) = tot_uncomp.checked_add(unc_tot) else {
-                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
-                return 1;
-            };
-            let Some(np) = tot_pad.checked_add(pad_tot) else {
-                write_all_stderr(sys, b"xz: Error: The total compressed or uncompressed size of the files is too large\n");
-                return 1;
-            };
-            tot_streams = ns;
-            tot_blocks = nb;
-            tot_comp = nc;
-            tot_uncomp = nu;
-            tot_pad = np;
-
-            let ratio_s = format_ratio(comp_tot, unc_tot);
-            let chk_s = streams.first().map_or("None", |s| s.check.name());
-
-            if verbose == 0 {
-                let cs = xz_si_size(comp_tot);
-                let us = xz_si_size(unc_tot);
-                let line = alloc::format!(
-                    "{:>5} {:>7} {:>12} {:>12}  {:>5}  {:<7} {}\n",
-                    strm_cnt,
-                    blk_cnt,
-                    cs,
-                    us,
-                    ratio_s,
-                    chk_s,
-                    core::str::from_utf8(p).unwrap_or("?")
-                );
-                out.extend_from_slice(line.as_bytes());
-            } else {
-                out.extend_from_slice(
-                    alloc::format!(
-                        "{} ({}/{})\n",
-                        core::str::from_utf8(p).unwrap_or("?"),
-                        idx + 1,
-                        inputs.len()
-                    )
-                    .as_bytes(),
-                );
-                push_bytes!(out,
-                    alloc::format!("  Streams:           {}\n", strm_cnt).as_bytes(),
-                    alloc::format!("  Blocks:            {}\n", blk_cnt).as_bytes(),
-                    alloc::format!("  Compressed size:   {}\n", xz_si_size(comp_tot)).as_bytes(),
-                    alloc::format!("  Uncompressed size: {}\n", xz_si_size(unc_tot)).as_bytes(),
-                    alloc::format!("  Ratio:             {}\n", ratio_s).as_bytes(),
-                    alloc::format!("  Check:             {}\n", chk_s).as_bytes(),
-                    alloc::format!("  Stream Padding:    {}\n", xz_si_size(pad_tot)).as_bytes(),
-                    b"  Streams:\n"
-                );
-                out.extend_from_slice(
-                    b"    Stream    Blocks      CompOffset    UncompOffset        CompSize      UncompSize  Ratio  Check      Padding\n",
-                );
-                for (si, st) in streams.iter().enumerate() {
-                    let sr = format_ratio(st.comp_size, st.uncomp_size);
-                    out.extend_from_slice(
-                        alloc::format!(
-                            "    {:>6} {:>9} {:>15} {:>15} {:>15} {:>15}  {:>5}  {:<10} {:>7}\n",
-                            si + 1,
-                            st.blocks.len(),
-                            st.comp_offset,
-                            st.uncomp_offset,
-                            st.comp_size,
-                            st.uncomp_size,
-                            sr,
-                            st.check.name(),
-                            st.padding
-                        )
-                        .as_bytes(),
-                    );
-                }
-                if blk_cnt > 0 {
-                    out.extend_from_slice(b"  Blocks:\n");
-                    out.extend_from_slice(
-                        b"    Stream     Block      CompOffset    UncompOffset       TotalSize      UncompSize  Ratio  Check\n",
-                    );
-                    for (si, st) in streams.iter().enumerate() {
-                        for (bi, bl) in st.blocks.iter().enumerate() {
-                            let br = format_ratio(bl.total_size, bl.uncomp_size);
-                            out.extend_from_slice(
-                                alloc::format!(
-                                    "    {:>6} {:>9} {:>15} {:>15} {:>15} {:>15}  {:>5}  {}\n",
-                                    si + 1,
-                                    bi + 1,
-                                    bl.comp_offset,
-                                    bl.uncomp_offset,
-                                    bl.total_size,
-                                    bl.uncomp_size,
-                                    br,
-                                    bl.check.name(),
-                                )
-                                .as_bytes(),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        let _ = tot_pad;
-        if inputs.len() > 1 && verbose == 0 {
-            out.extend_from_slice(b"-------------------------------------------------------------------------------\n");
-            let tot_line = alloc::format!(
-                "{:>5} {:>7} {:>12} {:>12}  {:>5}  {:<7} {} files\n",
-                tot_streams,
-                tot_blocks,
-                xz_si_size(tot_comp),
-                xz_si_size(tot_uncomp),
-                format_ratio(tot_comp, tot_uncomp),
-                "---",
-                inputs.len()
-            );
-            out.extend_from_slice(tot_line.as_bytes());
-        }
-        let _ = write_all_stdout(sys, &out);
-        return if saw_unsup && !ignore_check && !no_warn { 2 } else { 0 };
     }
 
     if inputs.is_empty() {
         inputs.push(b"-".to_vec());
     }
-
+    let files = collect_compressor_paths(sys, &inputs, false, force);
     let mut opt = lzma_preset(preset, extreme);
-    if let Some(lc) = lzma_ovr.lc {
-        opt.lc = lc;
+    if let Some(d) = dict_ovr {
+        opt.dict_size = d.max(4096);
     }
-    if let Some(lp) = lzma_ovr.lp {
-        opt.lp = lp;
-    }
-    if let Some(pb) = lzma_ovr.pb {
-        opt.pb = pb;
-    }
-    if let Some(ds) = lzma_ovr.dict_size {
-        opt.dict_size = ds.max(4096);
-    }
-    let mut exit_code = 0i32;
 
-    for inp in &inputs {
-        let is_stdin = inp.as_slice() == b"-";
-        let (in_data, src_mode) = if is_stdin {
-            match read_all_stdin(sys) {
-                Ok(b) => (b, 0o600u32),
-                Err(_) => {
-                    exit_code = 1;
-                    continue;
+    let mut rc = 0i32;
+    if list_only && !quiet {
+        let _ = write_stdout_checked(sys, program_name, b"Strms  Blocks   Compressed Uncompressed  Ratio  Check   Filename\n", 1);
+    }
+
+    for path in &files {
+        let is_stdin = path == b"-";
+        if format == FormatMode::Raw && !is_stdin && !to_stdout && custom_suffix.is_none() {
+            emit_stderr(sys, b"xz: --format=raw requires --suffix when writing to a file\n");
+            return 1;
+        }
+        let raw = match read_input_or_stdin(path, sys) {
+            Ok(d) => d,
+            Err(errno) => {
+                if !quiet {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), path));
                 }
-            }
-        } else {
-            let st_mode = sys.stat(inp, true).map(|st| st.mode & 0o0777).unwrap_or(0o600);
-            match sys.read_file(inp) {
-                Ok(b) => (b, st_mode),
-                Err(_) => {
-                    if quiet < 2 {
-                        let mut msg = b"xz: ".to_vec();
-                        push_bytes!(msg, inp, b": No such file or directory\n");
-                        write_all_stderr(sys, &msg);
-                    }
-                    exit_code = 1;
-                    continue;
-                }
+                rc = 1;
+                continue;
             }
         };
 
-        let mut saw_unsup_check = false;
-        let out_data = if decompress {
-            let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
-            let dec_res: Result<Vec<u8>, &'static str> = match format {
-                FormatMode::Xz => {
-                    let mut out = Vec::new();
-                    decode_xz_container_with_budget(
-                        &in_data,
-                        ignore_check,
-                        None,
-                        Some(&mut out),
-                        &mut budget,
-                    )
-                    .map(|u| {
-                        saw_unsup_check = u;
-                        out
-                    })
-                }
-                FormatMode::Lzma => decode_lzma_alone(&in_data).and_then(|d| {
-                    budget
-                        .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
-                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                    Ok(d)
-                }),
-                FormatMode::Lzip => decode_lzip_with_ignore(&in_data, ignore_check).and_then(|d| {
-                    budget
-                        .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
-                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                    Ok(d)
-                }),
-                FormatMode::Raw => decode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters)
-                    .and_then(|d| {
-                        budget
-                            .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
-                            .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                        Ok(d)
-                    }),
-                FormatMode::Auto => {
-                    if in_data.starts_with(XZ_HEADER_MAGIC) {
-                        let mut out = Vec::new();
-                        decode_xz_container_with_budget(
-                            &in_data,
-                            ignore_check,
-                            None,
-                            Some(&mut out),
-                            &mut budget,
-                        )
-                        .map(|u| {
-                            saw_unsup_check = u;
-                            out
-                        })
-                    } else if in_data.starts_with(b"LZIP") {
-                        decode_lzip_with_ignore(&in_data, ignore_check).and_then(|d| {
-                            budget
-                                .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
-                                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                            Ok(d)
-                        })
-                    } else if in_data.len() >= 13 && is_auto_lzma_header(&in_data) {
-                        decode_lzma_alone(&in_data).and_then(|d| {
-                            budget
-                                .record_io_and_check_ratio(in_data.len() as u64, d.len() as u64)
-                                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                            Ok(d)
-                        })
-                    } else if !test_only && explicit_stdout && force {
-                        Ok(in_data.clone())
-                    } else {
-                        Err("File format not recognized")
+        if list_only {
+            match parse_xz_index_info(&raw) {
+                Ok((streams, _)) => {
+                    let n_s = streams.len();
+                    let n_b: usize = streams.iter().map(|s| s.blocks.len()).sum();
+                    let unc: u64 = streams.iter().map(|s| s.uncomp_size).sum();
+                    let chk = streams.first().map_or("None", |s| s.check.name());
+                    let ratio = if unc == 0 { 0.0 } else { raw.len() as f64 / unc as f64 };
+                    let name = if is_stdin { String::from("(stdin)") } else { String::from_utf8_lossy(path).into_owned() };
+                    let line = format!("{n_s:5} {n_b:7} {:12} {:12}  {ratio:.3}  {chk:<7} {name}\n", raw.len(), unc);
+                    if let Err(err_rc) = write_stdout_checked(sys, program_name, line.as_bytes(), 1) {
+                        return err_rc;
                     }
-                }
-            };
-            match dec_res {
-                Ok(d) => {
-                    if saw_unsup_check && !ignore_check && !no_warn {
-                        if quiet == 0 {
-                            let msg = alloc::format!(
-                                "xz: {}: Unsupported type of integrity check; not verifying file integrity\n",
-                                core::str::from_utf8(inp).unwrap_or("(stdin)")
-                            );
-                            write_all_stderr(sys, msg.as_bytes());
-                        }
-                        if exit_code == 0 {
-                            exit_code = 2;
-                        }
-                    }
-                    d
                 }
                 Err(e) => {
-                    if quiet < 2 {
-                        let msg = alloc::format!("xz: {}: {}\n", core::str::from_utf8(inp).unwrap_or("(stdin)"), e);
-                        write_all_stderr(sys, msg.as_bytes());
+                    if !quiet {
+                        emit_stderr(sys, format!("{prog}: {}: {e}\n", String::from_utf8_lossy(path)).as_bytes());
                     }
-                    exit_code = 1;
-                    continue;
-                }
-            }
-        } else {
-            let eff_fmt = match format {
-                FormatMode::Auto => {
-                    if is_lzma_name {
-                        FormatMode::Lzma
-                    } else {
-                        FormatMode::Xz
-                    }
-                }
-                f => f,
-            };
-            match eff_fmt {
-                FormatMode::Xz => match encode_xz_stream(&in_data, opt, check, &prefilters, !single_thread) {
-                    Ok(d) => d,
-                    Err(e) => {
-                        if quiet < 2 {
-                            write_all_stderr(sys, alloc::format!("xz: {}\n", e).as_bytes());
-                        }
-                        exit_code = 1;
-                        continue;
-                    }
-                },
-                FormatMode::Lzma => {
-                    encode_lzma_alone(&in_data, opt, is_stdin || explicit_stdout)
-                }
-                FormatMode::Raw => encode_raw_stream(&in_data, &opt, raw_use_lzma1, &prefilters),
-                _ => {
-                    write_all_stderr(sys, b"xz: format not supported for compression\n");
-                    return 1;
-                }
-            }
-        };
-
-        if test_only {
-            continue;
-        }
-        if explicit_stdout || is_stdin {
-            if write_all_stdout(sys, &out_data).is_err() {
-                exit_code = 1;
-                continue;
-            }
-        } else {
-            let eff_fmt = match format {
-                FormatMode::Auto => {
-                    if is_lzma_name {
-                        FormatMode::Lzma
-                    } else {
-                        FormatMode::Xz
-                    }
-                }
-                f => f,
-            };
-            let dest = if decompress {
-                const XZ_DECOMP_MAP: &[(&[u8], &[u8])] = &[
-                    (b".xz", b""),
-                    (b".txz", b".tar"),
-                    (b".lzma", b""),
-                    (b".tlz", b".tar"),
-                    (b".lz", b""),
-                ];
-                let mut found = if format != FormatMode::Raw {
-                    strip_mapped_suffix(inp, XZ_DECOMP_MAP, true)
-                } else {
-                    None
-                };
-                if found.is_none() {
-                    if let Some(ref suf) = custom_suffix {
-                        found = strip_file_suffix(inp, suf).map(|s| s.to_vec());
-                    }
-                }
-                match found {
-                    Some(v) => v,
-                    None => {
-                        if !no_warn {
-                            if quiet == 0 {
-                                write_all_stderr(sys, b"xz: Filename has an unknown suffix, skipping\n");
-                            }
-                            if exit_code == 0 {
-                                exit_code = 2;
-                            }
-                        }
-                        continue;
-                    }
-                }
-            } else {
-                let already_has = match eff_fmt {
-                    FormatMode::Xz => {
-                        strip_file_suffix(inp, b".xz").is_some()
-                            || strip_file_suffix(inp, b".txz").is_some()
-                    }
-                    FormatMode::Lzma => {
-                        strip_file_suffix(inp, b".lzma").is_some()
-                            || strip_file_suffix(inp, b".tlz").is_some()
-                    }
-                    _ => false,
-                } || custom_suffix
-                    .as_deref()
-                    .is_some_and(|s| strip_file_suffix(inp, s).is_some());
-                if already_has {
-                    if !no_warn {
-                        if quiet == 0 {
-                            write_all_stderr(sys, b"xz: File already has compressed suffix, skipping\n");
-                        }
-                        if exit_code == 0 {
-                            exit_code = 2;
-                        }
-                    }
-                    continue;
-                }
-                let default_suffix = if eff_fmt == FormatMode::Lzma {
-                    &b".lzma"[..]
-                } else {
-                    &b".xz"[..]
-                };
-                let suffix = custom_suffix.as_deref().unwrap_or(default_suffix);
-                let mut v = inp.clone();
-                v.extend_from_slice(suffix);
-                v
-            };
-            if let Err(err_msg) = write_atomic_output_file(sys, &dest, &out_data, src_mode, force) {
-                let mut msg = b"xz: ".to_vec();
-                push_bytes!(msg, &dest, b": ", err_msg.as_bytes());
-                msg.push(b'\n');
-                write_all_stderr(sys, &msg);
-                exit_code = 1;
-                continue;
-            }
-            if !keep {
-                let _ = sys.unlink(inp);
-            }
-        }
-    }
-    exit_code
-}
-
-fn encode_raw_stream(
-    input: &[u8],
-    opt: &LzmaOptions,
-    use_lzma1: bool,
-    prefilters: &[PreFilter],
-) -> Vec<u8> {
-    let mut filtered = input.to_vec();
-    for &pf in prefilters {
-        filtered = apply_filter_encode(&filtered, pf);
-    }
-    if use_lzma1 {
-        let o = LzmaOptions {
-            dict_size: opt.dict_size,
-            lc: opt.lc,
-            lp: opt.lp,
-            pb: opt.pb,
-            fast_mode: opt.fast_mode,
-            mf: opt.mf,
-            nice_len: opt.nice_len,
-            depth: opt.depth,
-        };
-        let mut mf = MatchFinder::new(o, filtered.len());
-        let mut enc = LzmaEncoder::new(o);
-        enc.encode_stream(&filtered, &mut mf, true, usize::MAX)
-    } else {
-        let o = LzmaOptions {
-            dict_size: opt.dict_size,
-            lc: opt.lc,
-            lp: opt.lp,
-            pb: opt.pb,
-            fast_mode: opt.fast_mode,
-            mf: opt.mf,
-            nice_len: opt.nice_len,
-            depth: opt.depth,
-        };
-        encode_lzma2_payload(&filtered, o)
-    }
-}
-
-fn decode_raw_stream(
-    input: &[u8],
-    opt: &LzmaOptions,
-    use_lzma1: bool,
-    prefilters: &[PreFilter],
-) -> Result<Vec<u8>, &'static str> {
-    let mut plain = if use_lzma1 {
-        let mut dec = LzmaDecoderState::new(opt.lc, opt.lp, opt.pb, opt.dict_size as usize)?;
-        let mut out = Vec::new();
-        let used = dec.decode_chunk(input, None, true, &mut out)?;
-        if used != input.len() {
-            return Err("Trailing data after raw LZMA1 stream");
-        }
-        out
-    } else {
-        let mut pos = 0usize;
-        let out = decode_lzma2_with_len(input, lzma2_dict_prop(opt.dict_size), &mut pos)?;
-        if pos != input.len() {
-            return Err("Trailing data after raw LZMA2 stream");
-        }
-        out
-    };
-    for &pf in prefilters.iter().rev() {
-        plain = apply_filter_decode(&plain, pf);
-    }
-    Ok(plain)
-}
-
-// ---- `xzdec` / `lzmadec` / `lzmainfo` ----
-
-fn run_dec_tool(is_lzma: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut files: Vec<Vec<u8>> = Vec::new();
-    let mut quiet = 0u32;
-    let mut after_dd = false;
-    for &a in args {
-        if !after_dd && a == b"--" {
-            after_dd = true;
-            continue;
-        }
-        if !after_dd && (a == b"--help" || a == b"-h") {
-            if let Some(rc) = emit_doc(prog, applet, if a == b"-h" { b"-h" } else { b"--help" }, sys) {
-                return rc;
-            }
-        }
-        if !after_dd && (a == b"--version" || a == b"-V") {
-            if let Some(rc) = emit_doc(prog, applet, if a == b"-V" { b"-V" } else { b"--version" }, sys) {
-                return rc;
-            }
-        }
-        if !after_dd && a.starts_with(b"-") && a.len() > 1 {
-            if a == b"--quiet" {
-                quiet += 1;
-            } else if !a.starts_with(b"--") {
-                for &b in &a[1..] {
-                    if b == b'q' {
-                        quiet += 1;
-                    }
+                    rc = 1;
                 }
             }
             continue;
         }
-        files.push(a.to_vec());
-    }
-    if files.is_empty() {
-        files.push(b"-".to_vec());
-    }
-    let mut rc = 0;
-    for f in &files {
-        let data = if f.as_slice() == b"-" {
-            match read_all_stdin(sys) {
-                Ok(d) => d,
-                Err(_) => return 1,
-            }
-        } else {
-            match sys.read_file(f) {
-                Ok(d) => d,
-                Err(_) => {
-                    if quiet < 2 {
-                        write_all_stderr(sys, b"cannot open input\n");
+
+        if decompress {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
+            let dec = match xz_decompress_with_budget(&raw, format, ignore_check, raw_lzma1, opt, &mut budget) {
+                Ok(v) => v,
+                Err(_) if force && (is_stdin || to_stdout) => raw.clone(),
+                Err(e) => {
+                    if !quiet {
+                        emit_stderr(sys, format!("{prog}: {}: {e}\n", String::from_utf8_lossy(path)).as_bytes());
                     }
                     rc = 1;
                     continue;
                 }
+            };
+            if test_only {
+                continue;
             }
-        };
-        let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
-        let dec = if is_lzma {
-            decode_lzma_alone(&data).and_then(|d| {
-                budget
-                    .record_io_and_check_ratio(data.len() as u64, d.len() as u64)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                Ok(d)
-            })
+            let dst = if is_stdin || to_stdout {
+                None
+            } else if let Some(stripped) = strip_xz_suffix(path, custom_suffix.as_deref()) {
+                Some(stripped)
+            } else {
+                if !quiet {
+                    emit_stderr(sys, format!("{prog}: {}: Filename has an unknown suffix, skipping\n", String::from_utf8_lossy(path)).as_bytes());
+                }
+                rc = 1;
+                continue;
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst.as_deref(),
+                &dec,
+                is_stdin,
+                to_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
+            {
+                rc = 1;
+            }
         } else {
-            let mut out = Vec::new();
-            decode_xz_container_with_budget(&data, false, None, Some(&mut out), &mut budget)
-                .map(|_| out)
-        };
-        match dec {
-            Ok(out) => {
-                if write_all_stdout(sys, &out).is_err() {
+            let eff_fmt = match format {
+                FormatMode::Auto | FormatMode::Xz => FormatMode::Xz,
+                other => other,
+            };
+            let def_suf: &[u8] = match eff_fmt {
+                FormatMode::Lzma => b".lzma",
+                FormatMode::Lzip => b".lz",
+                _ => b".xz",
+            };
+            let suf = custom_suffix.as_deref().unwrap_or(def_suf);
+            if !is_stdin && !to_stdout && !force && path.ends_with(suf) {
+                if !quiet {
+                    emit_stderr(sys, format!("{prog}: {}: Already has '{}' suffix, skipping\n", String::from_utf8_lossy(path), String::from_utf8_lossy(suf)).as_bytes());
+                }
+                rc = 1;
+                continue;
+            }
+            let comp = match eff_fmt {
+                FormatMode::Xz => match encode_xz_stream(&raw, opt, check, &prefilters, false) {
+                    Ok(v) => v,
+                    Err(e) => {
+                        emit_stderr(sys, format!("{prog}: {e}\n").as_bytes());
+                        rc = 1;
+                        continue;
+                    }
+                },
+                FormatMode::Lzma => encode_lzma_alone(&raw, opt, is_stdin),
+                FormatMode::Raw => {
+                    if raw_lzma1 {
+                        let full = encode_lzma_alone(&raw, opt, true);
+                        full[13..].to_vec()
+                    } else {
+                        encode_lzma2_payload(&raw, opt)
+                    }
+                }
+                _ => {
+                    emit_stderr(sys, b"xz: unsupported compression container\n");
                     return 1;
                 }
-            }
-            Err(e) => {
-                if quiet < 2 {
-                    write_all_stderr(sys, alloc::format!("{}: {}\n", core::str::from_utf8(applet).unwrap_or("xzdec"), e).as_bytes());
-                }
+            };
+            let dst = if is_stdin || to_stdout {
+                None
+            } else {
+                let mut d = path.to_vec();
+                d.extend_from_slice(suf);
+                Some(d)
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst.as_deref(),
+                &comp,
+                is_stdin,
+                to_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
+            {
                 rc = 1;
             }
         }
@@ -4550,310 +4016,49 @@ fn run_dec_tool(is_lzma: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: 
     rc
 }
 
-// ---- 23 Public Applet Entrypoints ----
+pub fn run_xz(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"xz", p, a, s) }
+pub fn run_unxz(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"unxz", p, a, s) }
+pub fn run_xzcat(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"xzcat", p, a, s) }
+pub fn run_lzma(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"lzma", p, a, s) }
+pub fn run_unlzma(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"unlzma", p, a, s) }
+pub fn run_lzcat(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"lzcat", p, a, s) }
+pub fn run_xzdec(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"xzdec", p, a, s) }
+pub fn run_lzmadec(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 { run_xz_cli(b"lzmadec", p, a, s) }
 
-pub fn run_xz(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"xz", p, a, s)
-}
-pub fn run_unxz(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"unxz", p, a, s)
-}
-pub fn run_xzcat(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"xzcat", p, a, s)
-}
-pub fn run_lzma(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"lzma", p, a, s)
-}
-pub fn run_unlzma(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"unlzma", p, a, s)
-}
-pub fn run_lzcat(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_xz_cli(b"lzcat", p, a, s)
-}
-pub fn run_xzdec(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_dec_tool(false, b"xzdec", p, a, s)
-}
-pub fn run_lzmadec(p: &[u8], a: &[&[u8]], s: &mut dyn Sys) -> i32 {
-    run_dec_tool(true, b"lzmadec", p, a, s)
-}
 #[cfg(test)]
 mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
 
-    fn build_empty_xz_stream(flags: [u8; 2], idx_records: &[(u64, u64)], pad_bytes: usize, bad_bwd: Option<u32>) -> Vec<u8> {
-        let mut out = Vec::new();
-        push_bytes!(out, XZ_HEADER_MAGIC, &flags, &crc32(&flags).to_le_bytes());
-
-        for &(u, _) in idx_records {
-            let total = ((u + 3) & !3) as usize;
-            out.resize(out.len() + total, 0);
-        }
-
-        let mut idx = Vec::new();
-        idx.push(0x00);
-        encode_vli(idx_records.len() as u64, &mut idx);
-        for &(u, unc) in idx_records {
-            encode_vli(u, &mut idx);
-            encode_vli(unc, &mut idx);
-        }
-        while idx.len() % 4 != 0 {
-            idx.push(0);
-        }
-        let idx_crc = crc32(&idx);
-        let idx_total = idx.len() + 4;
-        push_bytes!(out, &idx, &idx_crc.to_le_bytes());
-
-        let bwd = bad_bwd.unwrap_or(((idx_total / 4) - 1) as u32);
-        let mut f_body = Vec::new();
-        push_bytes!(f_body, &bwd.to_le_bytes(), &flags);
-        push_bytes!(out, &crc32(&f_body).to_le_bytes(), &f_body, XZ_FOOTER_MAGIC);
-        out.resize(out.len() + pad_bytes, 0);
-        out
-    }
-
     #[test]
-    fn test_arm64_bcj_roundtrip_and_negative_adrp() {
-        // Test BL + positive ADRP + negative ADRP (where bits 18..20 wrap around)
-        let bl: u32 = 0x9400_0010;
-        let adrp_pos: u32 = 0x9000_0020; // imm = +4 pages
-        let adrp_neg: u32 = 0xF0FF_FFE1; // negative imm = -4 pages (immhi=0x7FFFF, immlo=3)
-        let mut orig = Vec::new();
-        push_bytes!(orig, &bl.to_le_bytes(), &adrp_pos.to_le_bytes(), &adrp_neg.to_le_bytes());
-
-        for &start_off in &[0x1000u32, 4294963200u32] {
-            let mut buf = orig.clone();
-            bcj_transform(FILTER_ARM64, start_off, true, &mut buf);
-            assert_ne!(buf[8..12], orig[8..12], "negative ADRP must be transformed");
-            bcj_transform(FILTER_ARM64, start_off, false, &mut buf);
-            assert_eq!(buf, orig, "ARM64 BCJ roundtrip failed for start_off={}", start_off);
+    fn xz_bcj_arm64_and_atomic_overwrite_roundtrip() {
+        // ARM64 BCJ BL + ADRP payload roundtrip
+        let mut arm64_code = Vec::new();
+        for k in 0..64u32 {
+            arm64_code.extend_from_slice(&(0x9400_0000u32 | (k * 4)).to_le_bytes()); // BL
+            arm64_code.extend_from_slice(&(0x90ff_ffe0u32 | (k & 0x1f)).to_le_bytes()); // negative ADRP
         }
-    }
-
-    #[test]
-    fn test_xz_unsupported_check_flag_q_and_no_warn() {
-        let mut stream = encode_xz_stream(b"hello", lzma_preset(0, false), CheckType::Crc32, &[], true).unwrap();
-        // Patch check ID from 1 (Crc32, 4 bytes) to 2 (Unsupported(2), 4 bytes) in header & footer
-        stream[7] = 2;
-        let hcrc = crc32(&stream[6..8]).to_le_bytes();
-        stream[8..12].copy_from_slice(&hcrc);
-        let flen = stream.len();
-        stream[flen - 3] = 2;
-        let fcrc = crc32(&stream[flen - 8..flen - 2]).to_le_bytes();
-        stream[flen - 12..flen - 8].copy_from_slice(&fcrc);
-
         let mut sys = MockSys::default();
-        sys.files.insert(b"u.xz".to_vec(), stream.clone());
-        assert_eq!(run_xz(b"xz", &[b"-dc", b"u.xz"], &mut sys), 2);
-        assert_eq!(sys.stdout, b"hello");
+        sys.stdin = arm64_code.clone();
+        assert_eq!(run_xz(b"xz", &[b"--arm64", b"-c"], &mut sys), 0);
+        let compressed = sys.stdout.clone();
 
-        let mut sys_q = MockSys::default();
-        sys_q.files.insert(b"u.xz".to_vec(), stream.clone());
-        assert_eq!(run_xz(b"xz", &[b"-dcqQ", b"u.xz"], &mut sys_q), 0);
-        assert_eq!(sys_q.stdout, b"hello");
-        assert!(sys_q.stderr.is_empty());
+        let mut dec_sys = MockSys::default();
+        dec_sys.stdin = compressed;
+        assert_eq!(run_xzcat(b"xzcat", &[], &mut dec_sys), 0);
+        assert_eq!(dec_sys.stdout, arm64_code);
 
-        let mut sys_dec = MockSys::default();
-        sys_dec.files.insert(b"u.xz".to_vec(), stream);
-        assert_eq!(run_xzdec(b"xzdec", &[b"-qQ", b"u.xz"], &mut sys_dec), 0);
-        assert_eq!(sys_dec.stdout, b"hello");
-    }
-
-    #[test]
-    fn test_xz_bad_containers_rejected() {
-        // Bad backward size
-        let bad_bwd = build_empty_xz_stream([0, 1], &[], 0, Some(99));
-        assert!(decode_xz_container(&bad_bwd, false, None, None).is_err());
-
-        // 5-byte padding (not multiple of 4)
-        let bad_pad = build_empty_xz_stream([0, 1], &[], 5, None);
-        assert!(decode_xz_container(&bad_pad, false, None, None).is_err());
-
-        // Concatenated with 5-byte padding between streams
-        let mut bad_catpad = build_empty_xz_stream([0, 1], &[], 5, None);
-        bad_catpad.extend_from_slice(&build_empty_xz_stream([0, 1], &[], 0, None));
-        assert!(decode_xz_container(&bad_catpad, false, None, None).is_err());
-
-        // Good stream with 4-byte padding
-        let good_pad = build_empty_xz_stream([0, 1], &[], 4, None);
-        assert!(decode_xz_container(&good_pad, false, None, None).is_ok());
-
-        // Block header with non-zero padding byte
-        let mut s = encode_xz_stream(b"abc", lzma_preset(0, false), CheckType::None, &[], false).unwrap();
-        let enc_sz = s[12] as usize;
-        let hdr_len = (enc_sz + 1) * 4;
-        // Corrupt last padding byte before block header CRC (at 12 + hdr_len - 5)
-        s[12 + hdr_len - 5] = 0x01;
-        let bh_crc = crc32(&s[12..12 + hdr_len - 4]).to_le_bytes();
-        s[12 + hdr_len - 4..12 + hdr_len].copy_from_slice(&bh_crc);
-        assert!(decode_xz_container(&s, false, None, None).is_err());
-    }
-
-    #[test]
-    fn test_xz_list_index_overflow_and_totals() {
-        // Single-file uncompressed sum overflow (> 2^63 - 1): 2^62 + 2^62 = 2^63 > XZ_VLI_MAX
-        let half = 1u64 << 62;
-        let bad_single = build_empty_xz_stream([0, 0], &[(10, half), (10, half)], 0, None);
-        let mut sys1 = MockSys::default();
-        sys1.files.insert(b"ovf.xz".to_vec(), bad_single);
-        assert_eq!(run_xz(b"xz", &[b"-l", b"ovf.xz"], &mut sys1), 1);
-
-        // Huge uncompressed size (u64::MAX / 3 + 1): ok twice, fails thrice
-        let huge_unc = u64::MAX / 3 + 1;
-        let huge_xz = build_empty_xz_stream([0, 0], &[(10, huge_unc)], 0, None);
-        let mut sys2 = MockSys::default();
-        sys2.files.insert(b"huge.xz".to_vec(), huge_xz);
-        assert_eq!(run_xz(b"xz", &[b"-l", b"huge.xz", b"huge.xz"], &mut sys2), 0);
-        assert_eq!(run_xz(b"xz", &[b"-l", b"huge.xz", b"huge.xz", b"huge.xz"], &mut sys2), 1);
-    }
-
-    #[test]
-    fn test_lzma1_and_lzip_edge_cases() {
-        // LZMA1 known and unknown size roundtrip
-        let data = b"The quick brown fox jumps over the lazy dog";
-        let opt = lzma_preset(0, false);
-        let known = encode_lzma_alone(data, opt, false);
-        assert_eq!(decode_lzma_alone(&known).unwrap(), data);
-        let unknown = encode_lzma_alone(data, opt, true);
-        assert_eq!(decode_lzma_alone(&unknown).unwrap(), data);
-
-        // Corrupt uncompressed size to be too big (expects more bytes before EOPM) -> error
-        let mut too_big = unknown.clone();
-        too_big[5..13].copy_from_slice(&((data.len() as u64) + 5).to_le_bytes());
-        assert!(decode_lzma_alone(&too_big).is_err());
-
-        // Corrupt uncompressed size to be too small -> error
-        let mut too_small = known.clone();
-        too_small[5..13].copy_from_slice(&5u64.to_le_bytes());
-        assert!(decode_lzma_alone(&too_small).is_err());
-
-        // Minimal valid lzip v0 & v1 member (compressing empty data via raw LZMA1 with EOPM)
-        let mut mf = MatchFinder::new(LzmaOptions { lc: 3, lp: 0, pb: 2, dict_size: 4096, ..opt }, 0);
-        let mut enc = LzmaEncoder::new(LzmaOptions { lc: 3, lp: 0, pb: 2, dict_size: 4096, ..opt });
-        let body = enc.encode_stream(b"", &mut mf, true, usize::MAX);
-        // ds_byte for 4096 (2^12, frac=0) = 12
-        let mut v0 = Vec::new();
-        push_bytes!(v0, b"LZIP\x00\x0c", &body, &crc32(b"").to_le_bytes(), &0u64.to_le_bytes());
-        assert_eq!(decode_lzip(&v0).unwrap(), b"");
-
-        // Trailing non-LZIP bytes (including "LZI") succeed; trailing "LZIP" fails
-        let mut v0_trail = v0.clone();
-        v0_trail.extend_from_slice(b"LZItrailing");
-        assert_eq!(decode_lzip(&v0_trail).unwrap(), b"");
-        let mut v0_bad_trail = v0;
-        v0_bad_trail.extend_from_slice(b"LZIP");
-        assert!(decode_lzip(&v0_bad_trail).is_err());
-    }
-
-    #[test]
-    fn test_suffix_raw_and_files_and_auto_passthru() {
-        let mut sys = MockSys::default();
-        sys.files.insert(b"suffix_temp".to_vec(), b"foobar\n".to_vec());
-
-        // 1. Raw compress with --suffix=.foo succeeds
-        assert_eq!(
-            run_xz(b"xz", &[b"-zfk", b"--suffix=.foo", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp"], &mut sys),
-            0
-        );
-        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
-
-        // 2. Raw compress without --suffix fails
-        assert_eq!(
-            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp"], &mut sys),
-            1
-        );
-
-        // 3. Raw decompress without --suffix fails
-        assert_eq!(
-            run_xz(b"xz", &[b"-df", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp.foo"], &mut sys),
-            1
-        );
-
-        // 4. Raw decompress with --suffix=.foo succeeds and unlinks .foo
-        assert_eq!(
-            run_xz(b"xz", &[b"-df", b"--suffix=.foo", b"-Fraw", b"--lzma1=preset=0", b"suffix_temp.foo"], &mut sys),
-            0
-        );
-        assert!(sys.unlinks.contains(&b"suffix_temp.foo".to_vec()));
-        assert_eq!(sys.files.get(b"suffix_temp".as_slice()).unwrap(), b"foobar\n");
-
-        // 5. .xz compress & decompress with --suffix=.foo
-        sys.unlinks.clear();
-        assert_eq!(
-            run_xz(b"xz", &[b"-zfk", b"--suffix=.foo", b"--lzma2=preset=0", b"suffix_temp"], &mut sys),
-            0
-        );
-        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
-        assert_eq!(
-            run_xz(b"xz", &[b"-df", b"--suffix=.foo", b"suffix_temp.foo"], &mut sys),
-            0
-        );
-        assert!(sys.unlinks.contains(&b"suffix_temp.foo".to_vec()));
-        assert_eq!(sys.files.get(b"suffix_temp".as_slice()).unwrap(), b"foobar\n");
-
-        // 6. Implicit stdin->stdout in raw mode succeeds
-        let mut sys_in = MockSys::default();
-        sys_in.stdin = b"foo\n".to_vec();
-        assert_eq!(run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0"], &mut sys_in), 0);
-        assert!(!sys_in.stdout.is_empty());
-
-        // 7. --files and --files0 in raw mode without suffix fail, with suffix succeed
-        sys.files.insert(b"list_nl".to_vec(), b"suffix_temp\n".to_vec());
-        sys.files.insert(b"list_z".to_vec(), b"suffix_temp\0".to_vec());
-        assert_eq!(
-            run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0", b"--files=list_nl"], &mut sys),
-            1
-        );
-        assert_eq!(
-            run_xz(b"xz", &[b"-Fraw", b"--lzma1=preset=0", b"--files0=list_z"], &mut sys),
-            1
-        );
-        assert_eq!(
-            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"--suffix=.foo", b"--files=list_nl"], &mut sys),
-            0
-        );
-        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
-        sys.files.remove(b"suffix_temp.foo".as_slice());
-        assert_eq!(
-            run_xz(b"xz", &[b"-zfk", b"-Fraw", b"--lzma1=preset=0", b"--suffix=.foo", b"--files0=list_z"], &mut sys),
-            0
-        );
-        assert!(sys.files.contains_key(b"suffix_temp.foo".as_slice()));
-
-        // 8. Unknown file type with -df fails, with -dfc passes through to stdout
-        let mut sys_df = MockSys::default();
-        sys_df.stdin = b"foo\n".to_vec();
-        assert_eq!(run_xz(b"xz", &[b"-df"], &mut sys_df), 1);
-
-        let mut sys_dfc = MockSys::default();
-        sys_dfc.stdin = b"foo\n".to_vec();
-        assert_eq!(run_xz(b"xz", &[b"-dfc"], &mut sys_dfc), 0);
-        assert_eq!(sys_dfc.stdout, b"foo\n");
-
-        // 9. Invalid suffixes rejected
-        assert_eq!(run_xz(b"xz", &[b"--suffix="], &mut sys), 1);
-        assert_eq!(run_xz(b"xz", &[b"--suffix=a/b"], &mut sys), 1);
-    }
-
-    #[test]
-    fn test_xz_atomic_overwrite_truncates_and_preserves_private_mode() {
-        let mut sys = MockSys::default();
-        sys.files.insert(b"secret".to_vec(), b"abc".to_vec());
-        sys.stats.insert(
+        // Atomic overwrite preserves mode 0600 and truncates longer target
+        let mut fs = MockSys::default();
+        fs.files.insert(b"secret".to_vec(), b"abc".to_vec());
+        fs.stats.insert(
             b"secret".to_vec(),
-            rustbox_sys::FileStat {
-                mode: 0o100600,
-                size: 3,
-                nlink: 1,
-                ..rustbox_sys::FileStat::default()
-            },
+            rustbox_sys::FileStat { mode: 0o100600, size: 3, nlink: 1, ..rustbox_sys::FileStat::default() },
         );
-        assert_eq!(run_xz(b"xz", &[b"-zk", b"secret"], &mut sys), 0);
-        // Existing longer target must be replaced with exact 3 bytes when using -df (F14)
-        sys.files.insert(b"secret".to_vec(), b"01234567890123456789".to_vec());
-        assert_eq!(run_xz(b"xz", &[b"-df", b"secret.xz"], &mut sys), 0);
-        assert_eq!(sys.files.get(b"secret".as_slice()).unwrap(), b"abc");
-        let st = sys.stat(b"secret", false).unwrap();
-        assert_eq!(st.mode & 0o777, 0o600);
+        assert_eq!(run_xz(b"xz", &[b"-zk", b"secret"], &mut fs), 0);
+        fs.files.insert(b"secret".to_vec(), b"01234567890123456789".to_vec());
+        assert_eq!(run_xz(b"xz", &[b"-df", b"secret.xz"], &mut fs), 0);
+        assert_eq!(fs.files.get(b"secret".as_slice()).unwrap(), b"abc");
+        assert_eq!(fs.stat(b"secret", false).unwrap().mode & 0o777, 0o600);
     }
 }

@@ -1435,6 +1435,123 @@ where
     Ok(ok)
 }
 
+/// Expand directory operands recursively (sorted lexicographically) when `-r` is active.
+#[cfg(feature = "fam-archives")]
+pub fn collect_compressor_paths(
+    sys: &mut dyn Sys,
+    raw_inputs: &[Vec<u8>],
+    recursive: bool,
+    force: bool,
+) -> Vec<Vec<u8>> {
+    fn walk(sys: &mut dyn Sys, path: &[u8], force: bool, out: &mut Vec<Vec<u8>>, depth: usize) {
+        if depth > 128 {
+            return;
+        }
+        if !force && sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Symlink) {
+            return;
+        }
+        let is_dir = sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Dir)
+            || sys.stat(path, true).is_ok_and(|st| (st.mode & 0o170000) == 0o040000);
+        if is_dir {
+            if let Ok(mut entries) = sys.read_dir(path) {
+                entries.sort_by(|a, b| a.0.cmp(&b.0));
+                for (name, _) in entries {
+                    if name == b"." || name == b".." {
+                        continue;
+                    }
+                    let mut child = path.to_vec();
+                    if !child.ends_with(b"/") {
+                        child.push(b'/');
+                    }
+                    child.extend_from_slice(&name);
+                    walk(sys, &child, force, out, depth + 1);
+                }
+            }
+        } else {
+            out.push(path.to_vec());
+        }
+    }
+
+    if !recursive {
+        return raw_inputs.to_vec();
+    }
+    let mut out = Vec::new();
+    for p in raw_inputs {
+        if p == b"-" {
+            out.push(p.clone());
+        } else {
+            walk(sys, p, force, &mut out, 0);
+        }
+    }
+    out
+}
+
+/// Shared output writer for `gzip`, `bzip2`, `xz`, `zstd`, and `lz4`:
+/// writes to stdout when `is_stdin || to_stdout`, or atomically writes `dst_path`,
+/// preserves regular-file permissions and timestamps, and removes `src_path` unless `keep`.
+#[cfg(feature = "fam-archives")]
+pub fn finish_compressor_output(
+    sys: &mut dyn Sys,
+    program_name: &[u8],
+    src_path: &[u8],
+    dst_path: Option<&[u8]>,
+    payload: &[u8],
+    is_stdin: bool,
+    to_stdout: bool,
+    keep: bool,
+    force: bool,
+    quiet: bool,
+    verbose: bool,
+) -> Result<(), i32> {
+    if is_stdin || to_stdout {
+        return write_stdout_checked(sys, program_name, payload, 1);
+    }
+    let Some(dst) = dst_path else {
+        return Ok(());
+    };
+    if same_file_path(sys, src_path, dst) {
+        if !quiet {
+            emit_stderr(
+                sys,
+                &format_error(program_name, None, b"input and output refer to the same file"),
+            );
+        }
+        return Err(1);
+    }
+    let src_stat = sys.stat(src_path, false).ok();
+    let src_mode = src_stat
+        .as_ref()
+        .filter(|st| (st.mode & 0o170000) != 0o120000)
+        .map_or(0o644, |st| st.mode & 0o777);
+    if let Err(err_msg) = write_atomic_output_file(sys, dst, payload, src_mode, force) {
+        let errno = if err_msg == "destination file exists" { 17 } else { 5 };
+        if !quiet {
+            emit_stderr(sys, &format_error(program_name, Some(errno), dst));
+        }
+        return Err(1);
+    }
+    if let Some(st) = src_stat {
+        let _ = sys.utimensat_path(
+            None,
+            Some(dst),
+            Some([(st.atime_sec, st.atime_nsec), (st.mtime_sec, st.mtime_nsec)]),
+            true,
+        );
+    }
+    if verbose && !quiet {
+        let mut msg = Vec::from(b"  ".as_slice());
+        msg.extend_from_slice(src_path);
+        msg.extend_from_slice(b" -> ");
+        msg.extend_from_slice(dst);
+        msg.push(b'\n');
+        emit_stderr(sys, &msg);
+    }
+    if !keep && !is_stdin {
+        let _ = sys.unlink(src_path);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

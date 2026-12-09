@@ -185,21 +185,11 @@
     "copy_common": [
       "fam-coreutils"
     ],
-    "tar_inc": [
-      "fam-archives"
-    ],
     "bison_diag": [
       "fam-kernel-build"
     ],
     "wave27_catalog": [
       "fam-kernel-build"
-    ],
-    "wave28_catalog": [
-      "fam-archives",
-      "fam-kernel-build"
-    ],
-    "wave31_catalog": [
-      "fam-archives"
     ],
     "wave32_catalog": [
       "fam-kernel-build"
@@ -7456,7 +7446,6 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
@@ -7464,7 +7453,7 @@
       "syscall_profile": "archive-tool",
       "landlock_profile": "archive-extract",
       "landlock_rationale": "Bounded extraction root + safe_fs symlink escape protection + seccomp archive-tool",
-      "child_policy": "fixed-child-list",
+      "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
         "allowed_inherited": [

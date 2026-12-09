@@ -225,7 +225,7 @@
 | `sync` | `sync` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `tac` | `tac` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `tail` | `tail` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `tar` | `tar` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `fixed-child-list` | `sanitized` | `tar 1.35` |
+| `tar` | `tar` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `tar 1.35` |
 | `taskset` | `taskset` | `fam-namespaces-admin` | `releasable` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `unrestricted-reviewed` | `sanitized` | `util-linux 2.42.4` |
 | `tee` | `tee` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `test` | `test` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-safe` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |

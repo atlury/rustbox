@@ -355,8 +355,6 @@ pub mod tac;
 pub mod tail;
 #[cfg(feature = "fam-archives")]
 pub mod tar;
-#[cfg(feature = "fam-archives")]
-pub(crate) mod tar_inc;
 #[cfg(feature = "fam-namespaces-admin")]
 pub mod taskset;
 #[cfg(feature = "fam-coreutils")]
@@ -399,10 +397,6 @@ pub mod uuidgen;
 pub mod uuidparse;
 #[cfg(feature = "fam-kernel-build")]
 pub mod wave27_catalog;
-#[cfg(any(feature = "fam-archives", feature = "fam-kernel-build"))]
-pub mod wave28_catalog;
-#[cfg(feature = "fam-archives")]
-pub mod wave31_catalog;
 #[cfg(feature = "fam-kernel-build")]
 pub mod wave32_catalog;
 #[cfg(feature = "fam-kernel-build")]
@@ -723,7 +717,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "tail", run: tail::run, policy: AppletPolicy { canonical: "tail", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "tar", run: tar::run_tar_applet, policy: AppletPolicy { canonical: "tar", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
+    NativeApplet { name: "tar", run: tar::run_tar_applet, policy: AppletPolicy { canonical: "tar", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-namespaces-admin")]
     NativeApplet { name: "taskset", run: taskset::run, policy: AppletPolicy { canonical: "taskset", family: "fam-namespaces-admin", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::NoneProcessControl, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 1048576, max_nesting: 32, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Clean-room `#![no_std]` `cpio` archive utility (`newc`, `crc`, `odc`, `bin`, `ustar`).
+//! First-principles `#![no_std]` `cpio` archive engine (`newc`, `crc`, `odc`, `bin`).
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -8,7 +8,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::fnmatch_glob::fnmatch_opts;
-use rustbox_core::passwd::{lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_uid_in_passwd};
+use rustbox_core::passwd::{
+    lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_uid_in_passwd,
+};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::{AT_FDCWD, FileKind, FileStat, Sys};
 
@@ -27,7 +29,6 @@ enum CpioFormat {
     Odc,
     Newc,
     Crc,
-    Ustar,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +44,7 @@ Copy files to and from a cpio archive.\n\
   -i, --extract               Extract files from an archive (copy-in)\n\
   -p, --pass-through          Copy-pass mode\n\
   -t, --list                  Print a table of contents of the input\n\
-  -H, --format=FORMAT         Archive format: newc, crc, odc, bin, ustar\n\
+  -H, --format=FORMAT         Archive format: newc, crc, odc, bin\n\
   -F, --file=FILE             Use archive FILE instead of stdin/stdout\n\
   -I FILE                     Read archive from FILE\n\
   -O FILE                     Write archive to FILE\n\
@@ -84,9 +85,10 @@ struct CpioEntry {
     mtime: u64,
     name: Vec<u8>,
     data: Vec<u8>,
-    linkname: Option<Vec<u8>>, // Used by ustar hardlinks ('1')
     from_format: CpioFormat,
 }
+
+type OwnerPair = Option<(Option<u32>, Option<u32>)>;
 
 fn trim_trailing_nuls_spaces(b: &[u8]) -> &[u8] {
     let mut end = b.len();
@@ -165,144 +167,80 @@ fn push_oct(out: &mut Vec<u8>, mut v: u64, width: usize) {
     out.extend_from_slice(&tmp[..width]);
 }
 
-fn encode_newc_or_crc_record(out: &mut Vec<u8>, ent: &CpioEntry, crc_mode: bool) {
-    out.extend_from_slice(if crc_mode { b"070702" } else { b"070701" });
-    push_hex8(out, ent.ino as u32);
-    push_hex8(out, ent.mode);
-    push_hex8(out, ent.uid);
-    push_hex8(out, ent.gid);
-    push_hex8(out, ent.nlink);
-    push_hex8(out, ent.mtime as u32);
-    push_hex8(out, ent.data.len() as u32);
-    push_hex8(out, major_num(ent.dev));
-    push_hex8(out, minor_num(ent.dev));
-    push_hex8(out, ent.rdev_maj);
-    push_hex8(out, ent.rdev_min);
-    let namesize = ent.name.len() + 1;
-    push_hex8(out, namesize as u32);
-    let chk = if crc_mode && (ent.mode & 0o170000) == 0o100000 {
-        ent.data.iter().fold(0u32, |acc, &b| acc.wrapping_add(b as u32))
-    } else {
-        0
-    };
-    push_hex8(out, chk);
-
-    out.extend_from_slice(&ent.name);
-    out.push(0);
-    let hdr_pad = pad4(110 + namesize);
-    out.resize(out.len() + hdr_pad, 0);
-
-    out.extend_from_slice(&ent.data);
-    let data_pad = pad4(ent.data.len());
-    out.resize(out.len() + data_pad, 0);
-}
-
-fn encode_odc_record(out: &mut Vec<u8>, ent: &CpioEntry) {
-    out.extend_from_slice(b"070707");
-    push_oct(out, ent.dev, 6);
-    push_oct(out, ent.ino, 6);
-    push_oct(out, ent.mode as u64, 6);
-    push_oct(out, ent.uid as u64, 6);
-    push_oct(out, ent.gid as u64, 6);
-    push_oct(out, ent.nlink as u64, 6);
-    push_oct(out, make_dev(ent.rdev_maj, ent.rdev_min), 6);
-    push_oct(out, ent.mtime, 11);
-    let namesize = ent.name.len() + 1;
-    push_oct(out, namesize as u64, 6);
-    push_oct(out, ent.data.len() as u64, 11);
-    out.extend_from_slice(&ent.name);
-    out.push(0);
-    out.extend_from_slice(&ent.data);
-}
-
-fn encode_bin_record(out: &mut Vec<u8>, ent: &CpioEntry) {
-    let push_u16 = |buf: &mut Vec<u8>, v: u16| buf.extend_from_slice(&v.to_le_bytes());
-    let push_long = |buf: &mut Vec<u8>, v: u32| {
-        push_u16(buf, (v >> 16) as u16);
-        push_u16(buf, (v & 0xffff) as u16);
-    };
-    push_u16(out, 0o070707);
-    push_u16(out, ent.dev as u16);
-    push_u16(out, ent.ino as u16);
-    push_u16(out, ent.mode as u16);
-    push_u16(out, ent.uid as u16);
-    push_u16(out, ent.gid as u16);
-    push_u16(out, ent.nlink as u16);
-    push_u16(out, make_dev(ent.rdev_maj, ent.rdev_min) as u16);
-    push_long(out, ent.mtime as u32);
-    let namesize = ent.name.len() + 1;
-    push_u16(out, namesize as u16);
-    push_long(out, ent.data.len() as u32);
-    out.extend_from_slice(&ent.name);
-    out.push(0);
-    if !namesize.is_multiple_of(2) {
-        out.push(0);
-    }
-    out.extend_from_slice(&ent.data);
-    if !ent.data.len().is_multiple_of(2) {
-        out.push(0);
-    }
-}
-
-fn write_tar_octal(dst: &mut [u8], val: u64) {
-    let w = dst.len();
-    dst.fill(b'0');
-    if w > 0 {
-        dst[w - 1] = 0;
-        let mut v = val;
-        for i in (0..w - 1).rev() {
-            dst[i] = b'0' + ((v & 7) as u8);
-            v >>= 3;
+fn encode_cpio_record(out: &mut Vec<u8>, ent: &CpioEntry, fmt: CpioFormat) {
+    match fmt {
+        CpioFormat::Newc | CpioFormat::Crc => {
+            let crc_mode = fmt == CpioFormat::Crc;
+            out.extend_from_slice(if crc_mode { b"070702" } else { b"070701" });
+            push_hex8(out, ent.ino as u32);
+            push_hex8(out, ent.mode);
+            push_hex8(out, ent.uid);
+            push_hex8(out, ent.gid);
+            push_hex8(out, ent.nlink);
+            push_hex8(out, ent.mtime as u32);
+            push_hex8(out, ent.data.len() as u32);
+            push_hex8(out, major_num(ent.dev));
+            push_hex8(out, minor_num(ent.dev));
+            push_hex8(out, ent.rdev_maj);
+            push_hex8(out, ent.rdev_min);
+            let namesize = ent.name.len() + 1;
+            push_hex8(out, namesize as u32);
+            let chk = if crc_mode && (ent.mode & 0o170000) == 0o100000 {
+                ent.data.iter().fold(0u32, |acc, &b| acc.wrapping_add(b as u32))
+            } else {
+                0
+            };
+            push_hex8(out, chk);
+            out.extend_from_slice(&ent.name);
+            out.push(0);
+            out.resize(out.len() + pad4(110 + namesize), 0);
+            out.extend_from_slice(&ent.data);
+            out.resize(out.len() + pad4(ent.data.len()), 0);
         }
-    }
-}
-
-fn encode_ustar_record(out: &mut Vec<u8>, ent: &CpioEntry) {
-    let mut hdr = [0u8; 512];
-    let n = ent.name.len().min(100);
-    hdr[..n].copy_from_slice(&ent.name[..n]);
-    write_tar_octal(&mut hdr[100..108], (ent.mode & 0o7777) as u64);
-    write_tar_octal(&mut hdr[108..116], ent.uid as u64);
-    write_tar_octal(&mut hdr[116..124], ent.gid as u64);
-    let ftype = ent.mode & 0o170000;
-    let is_hardlink = ent.linkname.is_some();
-    let is_reg = ftype == 0o100000 && !is_hardlink;
-    write_tar_octal(&mut hdr[124..136], if is_reg { ent.data.len() as u64 } else { 0 });
-    write_tar_octal(&mut hdr[136..148], ent.mtime);
-    hdr[148..156].fill(b' ');
-    if let Some(ref target) = ent.linkname {
-        hdr[156] = b'1';
-        let ln = target.len().min(100);
-        hdr[157..157 + ln].copy_from_slice(&target[..ln]);
-    } else {
-        hdr[156] = match ftype {
-            0o040000 => b'5',
-            0o120000 => b'2',
-            0o020000 => b'3',
-            0o060000 => b'4',
-            0o010000 => b'6',
-            _ => b'0',
-        };
-        if ftype == 0o120000 {
-            let ln = ent.data.len().min(100);
-            hdr[157..157 + ln].copy_from_slice(&ent.data[..ln]);
+        CpioFormat::Odc => {
+            out.extend_from_slice(b"070707");
+            push_oct(out, ent.dev, 6);
+            push_oct(out, ent.ino, 6);
+            push_oct(out, ent.mode as u64, 6);
+            push_oct(out, ent.uid as u64, 6);
+            push_oct(out, ent.gid as u64, 6);
+            push_oct(out, ent.nlink as u64, 6);
+            push_oct(out, make_dev(ent.rdev_maj, ent.rdev_min), 6);
+            push_oct(out, ent.mtime, 11);
+            let namesize = ent.name.len() + 1;
+            push_oct(out, namesize as u64, 6);
+            push_oct(out, ent.data.len() as u64, 11);
+            out.extend_from_slice(&ent.name);
+            out.push(0);
+            out.extend_from_slice(&ent.data);
         }
-    }
-    hdr[257..263].copy_from_slice(b"ustar\0");
-    hdr[263..265].copy_from_slice(b"00");
-    write_tar_octal(&mut hdr[329..337], ent.rdev_maj as u64);
-    write_tar_octal(&mut hdr[337..345], ent.rdev_min as u64);
-
-    let csum: u32 = hdr.iter().map(|&b| b as u32).sum();
-    write_tar_octal(&mut hdr[148..155], csum as u64);
-    hdr[155] = b' ';
-
-    out.extend_from_slice(&hdr);
-    if is_reg && !ent.data.is_empty() {
-        out.extend_from_slice(&ent.data);
-        let rem = ent.data.len() % 512;
-        if rem != 0 {
-            out.resize(out.len() + (512 - rem), 0);
+        CpioFormat::Bin => {
+            let push_u16 = |buf: &mut Vec<u8>, v: u16| buf.extend_from_slice(&v.to_le_bytes());
+            let push_long = |buf: &mut Vec<u8>, v: u32| {
+                push_u16(buf, (v >> 16) as u16);
+                push_u16(buf, (v & 0xffff) as u16);
+            };
+            push_u16(out, 0o070707);
+            push_u16(out, ent.dev as u16);
+            push_u16(out, ent.ino as u16);
+            push_u16(out, ent.mode as u16);
+            push_u16(out, ent.uid as u16);
+            push_u16(out, ent.gid as u16);
+            push_u16(out, ent.nlink as u16);
+            push_u16(out, make_dev(ent.rdev_maj, ent.rdev_min) as u16);
+            push_long(out, ent.mtime as u32);
+            let namesize = ent.name.len() + 1;
+            push_u16(out, namesize as u16);
+            push_long(out, ent.data.len() as u32);
+            out.extend_from_slice(&ent.name);
+            out.push(0);
+            if !namesize.is_multiple_of(2) {
+                out.push(0);
+            }
+            out.extend_from_slice(&ent.data);
+            if !ent.data.len().is_multiple_of(2) {
+                out.push(0);
+            }
         }
     }
 }
@@ -315,7 +253,6 @@ fn decode_cpio_stream(
     let mut pos = 0usize;
 
     while pos < input.len() {
-        // Skip padding NULs between concatenated archives or trailer padding
         while pos < input.len() && input[pos] == 0 {
             pos += 1;
         }
@@ -391,7 +328,6 @@ fn decode_cpio_stream(
                 mtime,
                 name: raw_name,
                 data,
-                linkname: None,
                 from_format: if crc_mode { CpioFormat::Crc } else { CpioFormat::Newc },
             });
         } else if rem.starts_with(b"070707") {
@@ -445,24 +381,19 @@ fn decode_cpio_stream(
                 mtime,
                 name: raw_name,
                 data: rem[name_end..data_end].to_vec(),
-                linkname: None,
                 from_format: CpioFormat::Odc,
             });
-        } else if rem.len() >= 26 && ((rem[0] == 0xc7 && rem[1] == 0x71) || (rem[0] == 0x71 && rem[1] == 0xc7)) {
-            let endian = if rem[0] == 0xc7 {
-                Endian::Little
-            } else {
-                Endian::Big
-            };
+        } else if rem.len() >= 26
+            && ((rem[0] == 0xc7 && rem[1] == 0x71) || (rem[0] == 0x71 && rem[1] == 0xc7))
+        {
+            let endian = if rem[0] == 0xc7 { Endian::Little } else { Endian::Big };
             let rd16 = |off: usize| -> u16 {
                 match endian {
                     Endian::Little => u16::from_le_bytes([rem[off], rem[off + 1]]),
                     Endian::Big => u16::from_be_bytes([rem[off], rem[off + 1]]),
                 }
             };
-            let rd_long = |off: usize| -> u32 {
-                ((rd16(off) as u32) << 16) | (rd16(off + 2) as u32)
-            };
+            let rd_long = |off: usize| -> u32 { ((rd16(off) as u32) << 16) | (rd16(off + 2) as u32) };
             let dev = rd16(2) as u64;
             let ino = rd16(4) as u64;
             let mode = rd16(6) as u32;
@@ -511,81 +442,7 @@ fn decode_cpio_stream(
                 mtime,
                 name: raw_name,
                 data: rem[name_pad..data_end].to_vec(),
-                linkname: None,
                 from_format: CpioFormat::Bin,
-            });
-        } else if rem.len() >= 512 && (&rem[257..262] == b"ustar") {
-            let hdr = &rem[..512];
-            let stored_csum = parse_oct_u64(&hdr[148..156]).ok_or("invalid tar checksum")? as u32;
-            let mut calc_csum = 0u32;
-            for (i, &b) in hdr.iter().enumerate() {
-                calc_csum += if (148..156).contains(&i) { b' ' as u32 } else { b as u32 };
-            }
-            if stored_csum != calc_csum {
-                return Err("invalid tar header checksum");
-            }
-            let name_part = trim_trailing_nuls_spaces(&hdr[..100]);
-            let prefix_part = trim_trailing_nuls_spaces(&hdr[345..500]);
-            let mut full_name = Vec::new();
-            if !prefix_part.is_empty() {
-                push_bytes!(full_name, prefix_part, b'/');
-            }
-            full_name.extend_from_slice(name_part);
-            let perm = parse_oct_u64(&hdr[100..108]).unwrap_or(0o644) as u32;
-            let uid = parse_oct_u64(&hdr[108..116]).unwrap_or(0) as u32;
-            let gid = parse_oct_u64(&hdr[116..124]).unwrap_or(0) as u32;
-            let size = parse_oct_u64(&hdr[124..136]).unwrap_or(0) as usize;
-            let mtime = parse_oct_u64(&hdr[136..148]).unwrap_or(0);
-            let tflag = hdr[156];
-            let linkname_bytes = trim_trailing_nuls_spaces(&hdr[157..257]);
-            let dev_maj = parse_oct_u64(&hdr[329..337]).unwrap_or(0) as u32;
-            let dev_min = parse_oct_u64(&hdr[337..345]).unwrap_or(0) as u32;
-            let ftype = match tflag {
-                b'5' => 0o040000,
-                b'2' => 0o120000,
-                b'3' => 0o020000,
-                b'4' => 0o060000,
-                b'6' => 0o010000,
-                _ => 0o100000,
-            };
-            let padded_size = size.div_ceil(512) * 512;
-            let total = 512usize.checked_add(padded_size).ok_or("overflow")?;
-            if total > rem.len() {
-                return Err("premature end of tar archive");
-            }
-            budget
-                .record_entry()
-                .map_err(|_| "input exceeds maximum entry count limit")?;
-            budget
-                .check_item_size(size as u64)
-                .map_err(|_| "input item exceeds maximum size limit")?;
-            rustbox_core::limits::check_path_bounds(&full_name)
-                .map_err(|_| "path exceeds maximum length")?;
-            let data = if tflag == b'2' {
-                linkname_bytes.to_vec()
-            } else {
-                rem[512..512 + size].to_vec()
-            };
-            let hardlink = if tflag == b'1' && !linkname_bytes.is_empty() {
-                Some(linkname_bytes.to_vec())
-            } else {
-                None
-            };
-            pos += total;
-            out.push(CpioEntry {
-                dev: 0,
-                ino: out.len() as u64 + 1,
-                mode: ftype | (perm & 0o7777),
-                uid,
-                gid,
-                nlink: if ftype == 0o040000 { 2 } else { 1 },
-                rdev_maj: dev_maj,
-                rdev_min: dev_min,
-                mtime,
-                name: full_name,
-                data,
-                linkname: hardlink,
-                from_format: CpioFormat::Ustar,
             });
         } else {
             return Err("unrecognized cpio archive format");
@@ -594,13 +451,9 @@ fn decode_cpio_stream(
     Ok(out)
 }
 
-fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
+fn ensure_dir_all(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
     let mut cur = Vec::with_capacity(path.len());
-    let parts: Vec<&[u8]> = path.split(|&b| b == b'/').collect();
-    if parts.len() <= 1 {
-        return Ok(());
-    }
-    for (idx, part) in parts[..parts.len() - 1].iter().enumerate() {
+    for (idx, part) in path.split(|&b| b == b'/').enumerate() {
         if part.is_empty() {
             if idx == 0 {
                 cur.push(b'/');
@@ -613,8 +466,7 @@ fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
         cur.extend_from_slice(part);
         if sys.lstat_kind(&cur).is_err() {
             match sys.mkdir(&cur, 0o755) {
-                Ok(()) => {}
-                Err(17) => {} // EEXIST
+                Ok(()) | Err(17) => {}
                 Err(e) => return Err(e),
             }
         }
@@ -622,29 +474,21 @@ fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
     Ok(())
 }
 
-fn write_all_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], mode: u32) -> Result<(), i32> {
-    let fd = sys.open_create_mode(path, mode & 0o7777, true, false)?;
-    let mut off = 0usize;
-    while off < data.len() {
-        match sys.write_fd_partial(fd, &data[off..]) {
-            Ok(0) => {
-                let _ = sys.close_fd(fd);
-                return Err(5);
-            }
-            Ok(n) => off += n,
-            Err(e) => {
-                let _ = sys.close_fd(fd);
-                return Err(e);
-            }
-        }
+fn write_archive_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
+    let fd = match sys.open_create_at_nofollow(AT_FDCWD, path, 0o644, true, false) {
+        Ok(fd) => fd,
+        Err(38) => sys.open_create_mode(path, 0o644, true, false)?,
+        Err(e) => return Err(e),
+    };
+    let res = sys.write_fd(fd, data);
+    let close_res = sys.close_fd(fd);
+    res.and(close_res)
+}
+
+fn close_cpio_parent(sys: &mut dyn Sys, dfd: i32, owns: bool) {
+    if owns {
+        let _ = sys.close_fd(dfd);
     }
-    if let Err(e) = sys.fchmod_fd(fd, mode & 0o7777) {
-        if e != 38 {
-            let _ = sys.close_fd(fd);
-            return Err(e);
-        }
-    }
-    sys.close_fd(fd)
 }
 
 fn open_cpio_parent_nofollow(
@@ -660,9 +504,7 @@ fn open_cpio_parent_nofollow(
             continue;
         }
         if part == b".." {
-            if owns_fd {
-                let _ = sys.close_fd(cur_dfd);
-            }
+            close_cpio_parent(sys, cur_dfd, owns_fd);
             return Err(1);
         }
         let next_fd = match sys.open_dir_at(cur_dfd, part, true) {
@@ -671,38 +513,73 @@ fn open_cpio_parent_nofollow(
                 match sys.mkdir_at(cur_dfd, part, 0o755) {
                     Ok(()) | Err(17) => {}
                     Err(e) => {
-                        if owns_fd {
-                            let _ = sys.close_fd(cur_dfd);
-                        }
+                        close_cpio_parent(sys, cur_dfd, owns_fd);
                         return Err(e);
                     }
                 }
                 match sys.open_dir_at(cur_dfd, part, true) {
                     Ok(fd) => fd,
                     Err(e) => {
-                        if owns_fd {
-                            let _ = sys.close_fd(cur_dfd);
-                        }
+                        close_cpio_parent(sys, cur_dfd, owns_fd);
                         return Err(e);
                     }
                 }
             }
             Err(e) => {
-                if owns_fd {
-                    let _ = sys.close_fd(cur_dfd);
-                }
+                close_cpio_parent(sys, cur_dfd, owns_fd);
                 return Err(e);
             }
         };
-        if owns_fd {
-            let _ = sys.close_fd(cur_dfd);
-        }
+        close_cpio_parent(sys, cur_dfd, owns_fd);
         cur_dfd = next_fd;
         owns_fd = true;
     }
     Ok((cur_dfd, owns_fd))
 }
 
+fn open_cpio_dst_parent(
+    sys: &mut dyn Sys,
+    dst_path: &[u8],
+    make_dirs: bool,
+) -> Result<(i32, bool, Vec<u8>), i32> {
+    let is_abs = dst_path.starts_with(b"/");
+    let (root_dfd, root_owns, rel) = if is_abs {
+        (sys.open_dir_at(AT_FDCWD, b"/", true)?, true, &dst_path[1..])
+    } else {
+        (AT_FDCWD, false, dst_path)
+    };
+    let comps: Vec<&[u8]> = rel
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty() && *c != b".")
+        .collect();
+    if comps.is_empty() || comps.contains(&&b".."[..]) {
+        close_cpio_parent(sys, root_dfd, root_owns);
+        return Err(if comps.is_empty() { 21 } else { 1 });
+    }
+    let leaf = comps[comps.len() - 1].to_vec();
+    let dir_parts = &comps[..comps.len() - 1];
+    if dir_parts.is_empty() {
+        return Ok((root_dfd, root_owns, leaf));
+    }
+    match open_cpio_parent_nofollow(sys, root_dfd, dir_parts, make_dirs) {
+        Ok((dfd, owns)) => {
+            if owns && root_owns {
+                close_cpio_parent(sys, root_dfd, true);
+                Ok((dfd, true, leaf))
+            } else if root_owns {
+                Ok((root_dfd, true, leaf))
+            } else {
+                Ok((dfd, owns, leaf))
+            }
+        }
+        Err(e) => {
+            close_cpio_parent(sys, root_dfd, root_owns);
+            Err(e)
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn write_all_file_at(
     sys: &mut dyn Sys,
     dirfd: i32,
@@ -710,7 +587,7 @@ fn write_all_file_at(
     data: &[u8],
     mode: u32,
     unlink_existing: bool,
-    owner: Option<(Option<u32>, Option<u32>)>,
+    owner: OwnerPair,
     allow_special_bits: bool,
     mtime: Option<(i64, i64)>,
 ) -> Result<(), i32> {
@@ -770,54 +647,6 @@ fn write_all_file_at(
     Ok(())
 }
 
-fn close_cpio_parent(sys: &mut dyn Sys, dfd: i32, owns: bool) {
-    if owns {
-        let _ = sys.close_fd(dfd);
-    }
-}
-
-fn open_cpio_dst_parent(
-    sys: &mut dyn Sys,
-    dst_path: &[u8],
-    make_dirs: bool,
-) -> Result<(i32, bool, Vec<u8>), i32> {
-    let is_abs = dst_path.starts_with(b"/");
-    let (root_dfd, root_owns, rel) = if is_abs {
-        (sys.open_dir_at(AT_FDCWD, b"/", true)?, true, &dst_path[1..])
-    } else {
-        (AT_FDCWD, false, dst_path)
-    };
-    let comps: Vec<&[u8]> = rel
-        .split(|&b| b == b'/')
-        .filter(|c| !c.is_empty() && *c != b".")
-        .collect();
-    if comps.is_empty() || comps.contains(&&b".."[..]) {
-        close_cpio_parent(sys, root_dfd, root_owns);
-        return Err(if comps.is_empty() { 21 } else { 1 });
-    }
-    let leaf = comps[comps.len() - 1].to_vec();
-    let dir_parts = &comps[..comps.len() - 1];
-    if dir_parts.is_empty() {
-        return Ok((root_dfd, root_owns, leaf));
-    }
-    match open_cpio_parent_nofollow(sys, root_dfd, dir_parts, make_dirs) {
-        Ok((dfd, owns)) => {
-            if owns && root_owns {
-                close_cpio_parent(sys, root_dfd, true);
-                Ok((dfd, true, leaf))
-            } else if root_owns {
-                Ok((root_dfd, true, leaf))
-            } else {
-                Ok((dfd, owns, leaf))
-            }
-        }
-        Err(e) => {
-            close_cpio_parent(sys, root_dfd, root_owns);
-            Err(e)
-        }
-    }
-}
-
 fn link_cpio_paths_at(
     sys: &mut dyn Sys,
     src_path: &[u8],
@@ -839,6 +668,128 @@ fn link_cpio_paths_at(
     res
 }
 
+#[allow(clippy::too_many_arguments)]
+fn materialize_special_or_dir_at(
+    sys: &mut dyn Sys,
+    parent_dfd: i32,
+    leaf: &[u8],
+    dst_path: &[u8],
+    ftype: u32,
+    perm: u32,
+    rdev: u64,
+    unlink_before: bool,
+    desired_owner: OwnerPair,
+    allow_special_bits: bool,
+    mtime_opt: Option<(i64, i64)>,
+) -> Result<(), i32> {
+    match ftype {
+        0o040000 => {
+            match sys.mkdir_at(parent_dfd, leaf, perm & 0o0777) {
+                Ok(()) | Err(17) => {}
+                Err(e) => return Err(e),
+            }
+            let dfd = sys.open_dir_at(parent_dfd, leaf, true).map_err(|_| 20)?;
+            let mut chown_ok = true;
+            if let Some((u, g)) = desired_owner {
+                if let Err(e) = sys.fchown_fd(dfd, u, g) {
+                    if e != 38 {
+                        chown_ok = false;
+                    }
+                }
+            }
+            let dmode = if allow_special_bits && chown_ok { perm } else { perm & 0o0777 };
+            let _ = sys.fchmod_fd(dfd, dmode);
+            if let Some((sec, nsec)) = mtime_opt {
+                let _ = sys.utimensat_path(Some(dfd), None, Some([(sec, nsec), (sec, nsec)]), false);
+            }
+            let _ = sys.close_fd(dfd);
+            Ok(())
+        }
+        0o010000 => {
+            if unlink_before {
+                let _ = sys.unlink_at(parent_dfd, leaf, false);
+            }
+            match sys.mkfifo_at(parent_dfd, leaf, perm & 0o0777) {
+                Err(38) => sys.mkfifo(dst_path, perm & 0o0777)?,
+                other => other?,
+            }
+            apply_nonreg_meta(sys, parent_dfd, leaf, dst_path, desired_owner, mtime_opt);
+            Ok(())
+        }
+        0o020000 | 0o060000 => {
+            if unlink_before {
+                let _ = sys.unlink_at(parent_dfd, leaf, false);
+            }
+            match sys.mknod_at(parent_dfd, leaf, ftype | (perm & 0o0777), rdev) {
+                Err(38) => sys.mknod(dst_path, ftype | (perm & 0o0777), rdev)?,
+                other => other?,
+            }
+            apply_nonreg_meta(sys, parent_dfd, leaf, dst_path, desired_owner, mtime_opt);
+            Ok(())
+        }
+        _ => Err(22),
+    }
+}
+
+fn apply_nonreg_meta(
+    sys: &mut dyn Sys,
+    parent_dfd: i32,
+    leaf: &[u8],
+    dst_path: &[u8],
+    desired_owner: OwnerPair,
+    mtime_opt: Option<(i64, i64)>,
+) {
+    if let Some((u, g)) = desired_owner {
+        let _ = cpio_chown_nofollow_at(sys, parent_dfd, leaf, dst_path, u, g);
+    }
+    if let Some((sec, nsec)) = mtime_opt {
+        if sys.utimensat_at(parent_dfd, leaf, Some([(sec, nsec), (sec, nsec)]), true) == Err(38) {
+            let _ = sys.utimensat_path(None, Some(dst_path), Some([(sec, nsec), (sec, nsec)]), true);
+        }
+    }
+}
+
+fn materialize_deferred_symlinks(
+    sys: &mut dyn Sys,
+    program_name: &[u8],
+    symlinks: Vec<(Vec<u8>, Vec<u8>, OwnerPair)>,
+    make_dirs: bool,
+    unconditional: bool,
+    verbose_paths: bool,
+    err_rc: &mut i32,
+) {
+    for (dst_path, target, owner) in symlinks {
+        match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
+            Ok((parent_dfd, parent_owns, leaf)) => {
+                let skip = if !unconditional {
+                    sys.fstat_at(parent_dfd, &leaf, false).is_ok()
+                } else {
+                    let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                    false
+                };
+                if !skip {
+                    if let Err(e) = sys.symlink_at(&target, parent_dfd, &leaf) {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                        *err_rc = 2;
+                    } else if let Some((u, g)) = owner {
+                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
+                    }
+                }
+                close_cpio_parent(sys, parent_dfd, parent_owns);
+                if verbose_paths {
+                    let mut l = dst_path;
+                    l.push(b'\n');
+                    emit_stderr(sys, &l);
+                }
+            }
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                *err_rc = 2;
+            }
+        }
+    }
+}
+
 fn format_cpio_mode(mode: u32) -> [u8; 10] {
     let mut buf = [b'-'; 10];
     buf[0] = match mode & 0o170000 {
@@ -850,7 +801,7 @@ fn format_cpio_mode(mode: u32) -> [u8; 10] {
         0o140000 => b's',
         _ => b'-',
     };
-    let bits = [
+    for &(mask, ch, idx) in &[
         (0o400, b'r', 1),
         (0o200, b'w', 2),
         (0o100, b'x', 3),
@@ -860,8 +811,7 @@ fn format_cpio_mode(mode: u32) -> [u8; 10] {
         (0o004, b'r', 7),
         (0o002, b'w', 8),
         (0o001, b'x', 9),
-    ];
-    for &(mask, ch, idx) in &bits {
+    ] {
         if (mode & mask) != 0 {
             buf[idx] = ch;
         }
@@ -899,7 +849,7 @@ fn format_long_line(
     } else {
         format!("{}", ent.gid)
     };
-    let (yr, mo, day, hr, min, _) = unix_to_ymd_hms_utc(ent.mtime as i64);
+    let (_yr, mo, day, hr, min, _) = unix_to_ymd_hms_utc(ent.mtime as i64);
     let mon_str = MONTH_ABBR[(mo.saturating_sub(1) as usize).min(11)];
     let mut line = format!(
         "{} {:3} {:8} {:8} {:8} {} {:2} {:02}:{:02} {}",
@@ -914,7 +864,6 @@ fn format_long_line(
         min,
         String::from_utf8_lossy(&ent.name)
     );
-    let _ = yr;
     if (ent.mode & 0o170000) == 0o120000 {
         line.push_str(" -> ");
         line.push_str(&String::from_utf8_lossy(&ent.data));
@@ -963,27 +912,29 @@ fn parse_owner_spec(spec: &[u8], sys: &dyn Sys) -> Result<(Option<u32>, Option<u
     Ok((uid, gid))
 }
 
-fn sanitize_extract_path(raw: &[u8], no_abs: bool) -> Vec<u8> {
+fn sanitize_extract_path(raw: &[u8], no_abs: bool) -> Result<Vec<u8>, i32> {
+    if raw.contains(&0) {
+        return Err(22);
+    }
     let mut p = raw;
     if no_abs {
         while let Some(rest) = p.strip_prefix(b"/") {
             p = rest;
         }
     }
-    let mut parts: Vec<&[u8]> = Vec::new();
     let abs = p.starts_with(b"/");
+    let mut parts: Vec<&[u8]> = Vec::new();
     for comp in p.split(|&b| b == b'/') {
         if comp.is_empty() || comp == b"." {
             continue;
         }
         if comp == b".." {
-            let _ = parts.pop();
-            continue;
+            return Err(1);
         }
         parts.push(comp);
     }
     if parts.is_empty() {
-        return if abs { b"/".to_vec() } else { b".".to_vec() };
+        return Ok(if abs { b"/".to_vec() } else { b".".to_vec() });
     }
     let mut out = Vec::new();
     if abs {
@@ -995,7 +946,7 @@ fn sanitize_extract_path(raw: &[u8], no_abs: bool) -> Vec<u8> {
         }
         out.extend_from_slice(c);
     }
-    out
+    Ok(out)
 }
 
 fn join_dir_file_safe(dir: &[u8], file: &[u8]) -> Result<Vec<u8>, i32> {
@@ -1059,7 +1010,7 @@ fn cpio_effective_owner(
     preserve_owner: bool,
     ent_uid: u32,
     ent_gid: u32,
-) -> Option<(Option<u32>, Option<u32>)> {
+) -> OwnerPair {
     if let (Some(u), g) = forced_owner {
         Some((Some(u), g))
     } else if let Some(g) = forced_owner.1 {
@@ -1074,7 +1025,18 @@ fn cpio_effective_owner(
     }
 }
 
+fn parse_cpio_format(v: &[u8]) -> Option<CpioFormat> {
+    match v {
+        b"newc" => Some(CpioFormat::Newc),
+        b"crc" => Some(CpioFormat::Crc),
+        b"odc" => Some(CpioFormat::Odc),
+        b"bin" => Some(CpioFormat::Bin),
+        _ => None,
+    }
+}
+
 pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let _ = short_program_name;
     let mut mode: Option<CpioMode> = None;
     let mut list_only = false;
     let mut format = CpioFormat::Bin;
@@ -1156,18 +1118,12 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             return 2;
                         }
                     };
-                    format_explicit = true;
-                    format = match v {
-                        b"newc" => CpioFormat::Newc,
-                        b"crc" => CpioFormat::Crc,
-                        b"odc" => CpioFormat::Odc,
-                        b"bin" => CpioFormat::Bin,
-                        b"ustar" | b"tar" => CpioFormat::Ustar,
-                        _ => {
-                            emit_stderr(sys, &format_error(program_name, None, b"invalid archive format"));
-                            return 2;
-                        }
+                    let Some(fmt) = parse_cpio_format(v) else {
+                        emit_stderr(sys, &format_error(program_name, None, b"invalid archive format"));
+                        return 2;
                     };
+                    format_explicit = true;
+                    format = fmt;
                 }
                 b"--file" => {
                     let v = match val {
@@ -1280,18 +1236,12 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     };
                     match opt {
                         b'H' => {
-                            format_explicit = true;
-                            format = match arg_val {
-                                b"newc" => CpioFormat::Newc,
-                                b"crc" => CpioFormat::Crc,
-                                b"odc" => CpioFormat::Odc,
-                                b"bin" => CpioFormat::Bin,
-                                b"ustar" | b"tar" => CpioFormat::Ustar,
-                                _ => {
-                                    emit_stderr(sys, &format_error(program_name, None, b"invalid archive format"));
-                                    return 2;
-                                }
+                            let Some(fmt) = parse_cpio_format(arg_val) else {
+                                emit_stderr(sys, &format_error(program_name, None, b"invalid archive format"));
+                                return 2;
                             };
+                            format_explicit = true;
+                            format = fmt;
                         }
                         b'F' | b'I' | b'O' => archive_file = Some(arg_val),
                         b'E' => pattern_file = Some(arg_val),
@@ -1372,7 +1322,6 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .map(|s| s.to_vec())
                 .collect();
 
-            // Count how many paths map to each (dev, ino) so newc/crc emits payload on final link.
             let mut stats: Vec<(Vec<u8>, FileStat)> = Vec::new();
             let mut ino_counts: BTreeMap<(u64, u64), usize> = BTreeMap::new();
             let mut err_rc = 0i32;
@@ -1418,13 +1367,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 }
                             }
                             for oe in &old_ents {
-                                match format {
-                                    CpioFormat::Newc => encode_newc_or_crc_record(&mut out, oe, false),
-                                    CpioFormat::Crc => encode_newc_or_crc_record(&mut out, oe, true),
-                                    CpioFormat::Odc => encode_odc_record(&mut out, oe),
-                                    CpioFormat::Bin => encode_bin_record(&mut out, oe),
-                                    CpioFormat::Ustar => encode_ustar_record(&mut out, oe),
-                                }
+                                encode_cpio_record(&mut out, oe, format);
                             }
                         }
                     }
@@ -1432,13 +1375,11 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
 
             let mut seen_counts: BTreeMap<(u64, u64), usize> = BTreeMap::new();
-            let mut ustar_first_link: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
             let mut repro_ino = 1u64;
 
             for (p, st) in &stats {
                 let ftype = st.mode & 0o170000;
                 let mut data = Vec::new();
-                let mut linkname = None;
 
                 if ftype == 0o120000 {
                     match sys.readlink(p) {
@@ -1456,17 +1397,6 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     *seen += 1;
                     let emit_data = match format {
                         CpioFormat::Newc | CpioFormat::Crc => *seen == total_group,
-                        CpioFormat::Ustar => {
-                            if let Some(target) = ustar_first_link.get(&key) {
-                                linkname = Some(target.clone());
-                                false
-                            } else {
-                                if total_group > 1 {
-                                    ustar_first_link.insert(key, p.clone());
-                                }
-                                true
-                            }
-                        }
                         CpioFormat::Odc | CpioFormat::Bin => true,
                     };
                     if emit_data {
@@ -1499,7 +1429,6 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     mtime: if reproducible { 0 } else { st.mtime_sec.max(0) as u64 },
                     name: p.clone(),
                     data,
-                    linkname,
                     from_format: format,
                 };
 
@@ -1508,49 +1437,31 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     line.push(b'\n');
                     emit_stderr(sys, &line);
                 }
-
-                match format {
-                    CpioFormat::Newc => encode_newc_or_crc_record(&mut out, &ent, false),
-                    CpioFormat::Crc => encode_newc_or_crc_record(&mut out, &ent, true),
-                    CpioFormat::Odc => encode_odc_record(&mut out, &ent),
-                    CpioFormat::Bin => encode_bin_record(&mut out, &ent),
-                    CpioFormat::Ustar => encode_ustar_record(&mut out, &ent),
-                }
+                encode_cpio_record(&mut out, &ent, format);
             }
 
-            if format == CpioFormat::Ustar {
-                out.resize(out.len() + 1024, 0);
-            } else {
-                let trailer = CpioEntry {
-                    dev: 0,
-                    ino: 0,
-                    mode: 0,
-                    uid: 0,
-                    gid: 0,
-                    nlink: 1,
-                    rdev_maj: 0,
-                    rdev_min: 0,
-                    mtime: 0,
-                    name: b"TRAILER!!!".to_vec(),
-                    data: Vec::new(),
-                    linkname: None,
-                    from_format: format,
-                };
-                match format {
-                    CpioFormat::Newc => encode_newc_or_crc_record(&mut out, &trailer, false),
-                    CpioFormat::Crc => encode_newc_or_crc_record(&mut out, &trailer, true),
-                    CpioFormat::Odc => encode_odc_record(&mut out, &trailer),
-                    CpioFormat::Bin => encode_bin_record(&mut out, &trailer),
-                    CpioFormat::Ustar => {}
-                }
-                let rem = out.len() % block_size;
-                if rem != 0 {
-                    out.resize(out.len() + (block_size - rem), 0);
-                }
+            let trailer = CpioEntry {
+                dev: 0,
+                ino: 0,
+                mode: 0,
+                uid: 0,
+                gid: 0,
+                nlink: 1,
+                rdev_maj: 0,
+                rdev_min: 0,
+                mtime: 0,
+                name: b"TRAILER!!!".to_vec(),
+                data: Vec::new(),
+                from_format: format,
+            };
+            encode_cpio_record(&mut out, &trailer, format);
+            let rem = out.len() % block_size;
+            if rem != 0 {
+                out.resize(out.len() + (block_size - rem), 0);
             }
 
             if let Some(af) = archive_file {
-                if let Err(e) = write_all_file(sys, af, &out, 0o644) {
+                if let Err(e) = write_archive_file(sys, af, &out) {
                     emit_stderr(sys, &format_error(program_name, Some(e), af));
                     return 2;
                 }
@@ -1560,7 +1471,10 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             if !quiet {
                 let blocks = out.len().div_ceil(512);
-                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
+                emit_stderr(
+                    sys,
+                    format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes(),
+                );
             }
             err_rc
         }
@@ -1592,15 +1506,13 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             };
 
-            let passwd_bytes = if list_only && verbose && !numeric_ids {
-                sys.read_file(b"/etc/passwd").unwrap_or_default()
+            let (passwd_bytes, group_bytes) = if list_only && verbose && !numeric_ids {
+                (
+                    sys.read_file(b"/etc/passwd").unwrap_or_default(),
+                    sys.read_file(b"/etc/group").unwrap_or_default(),
+                )
             } else {
-                Vec::new()
-            };
-            let group_bytes = if list_only && verbose && !numeric_ids {
-                sys.read_file(b"/etc/group").unwrap_or_default()
-            } else {
-                Vec::new()
+                (Vec::new(), Vec::new())
             };
 
             let matches_filter = |name: &[u8]| -> bool {
@@ -1613,14 +1525,11 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             let mut deferred_links: BTreeMap<(u64, u64), Vec<Vec<u8>>> = BTreeMap::new();
             let mut extracted_by_ino: BTreeMap<(u64, u64), Vec<u8>> = BTreeMap::new();
-            let mut deferred_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(Option<u32>, Option<u32>)>)> = Vec::new();
+            let mut deferred_symlinks: Vec<(Vec<u8>, Vec<u8>, OwnerPair)> = Vec::new();
             let mut err_rc = 0i32;
 
             for ent in &entries {
-                if !matches_filter(&ent.name) {
-                    continue;
-                }
-                if only_verify_crc {
+                if !matches_filter(&ent.name) || only_verify_crc {
                     continue;
                 }
                 if list_only {
@@ -1637,7 +1546,6 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
 
-                let dst_path = sanitize_extract_path(&ent.name, no_abs);
                 if to_stdout {
                     if (ent.mode & 0o170000) == 0o100000 {
                         if let Err(rc) = write_stdout_checked(sys, program_name, &ent.data, 2) {
@@ -1647,24 +1555,26 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
 
-                if dst_path == b"." || dst_path == b"/" {
-                    continue;
-                }
-
-                if let Some(ref target) = ent.linkname {
-                    let t_clean = sanitize_extract_path(target, no_abs);
-                    if let Err(e) = link_cpio_paths_at(sys, &t_clean, &dst_path, make_dirs) {
-                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                let dst_path = match sanitize_extract_path(&ent.name, no_abs) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        emit_stderr(sys, &format_error(program_name, Some(e), &ent.name));
                         err_rc = 2;
+                        continue;
                     }
+                };
+                if dst_path == b"." || dst_path == b"/" {
                     continue;
                 }
 
                 let ftype = ent.mode & 0o170000;
                 let desired_owner =
                     cpio_effective_owner(sys, forced_owner, preserve_owner, ent.uid, ent.gid);
-                let allow_special_bits =
-                    sys.geteuid() != 0 || preserve_owner || forced_owner.0.is_some() || forced_owner.1.is_some();
+                let allow_special_bits = sys.geteuid() != 0
+                    || preserve_owner
+                    || forced_owner.0.is_some()
+                    || forced_owner.1.is_some();
+
                 if ftype == 0o120000 {
                     deferred_symlinks.push((dst_path, ent.data.clone(), desired_owner));
                     if verbose {
@@ -1675,16 +1585,16 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
 
-                let (parent_dfd, parent_owns, leaf) = match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                        err_rc = 2;
-                        continue;
-                    }
-                };
+                let (parent_dfd, parent_owns, leaf) =
+                    match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                            err_rc = 2;
+                            continue;
+                        }
+                    };
 
-                // Skip existing newer or same-age files unless `-u`
                 let mut existing_older = false;
                 if ftype != 0o040000 {
                     if let Ok(existing_st) = sys.fstat_at(parent_dfd, &leaf, false) {
@@ -1697,147 +1607,77 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
 
                 let perm = ent.mode & 0o7777;
-                let mut meta_applied = false;
-                match ftype {
-                    0o040000 => {
-                        match sys.mkdir_at(parent_dfd, &leaf, perm & 0o0777) {
-                            Ok(()) | Err(17) => {
-                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
-                                    let mut chown_ok = true;
-                                    if let Some((u, g)) = desired_owner {
-                                        if let Err(e) = sys.fchown_fd(dfd, u, g) {
-                                            if e != 38 {
-                                                chown_ok = false;
-                                            }
-                                        }
-                                    }
-                                    let dmode = if allow_special_bits && chown_ok {
-                                        perm
-                                    } else {
-                                        perm & 0o0777
-                                    };
-                                    let _ = sys.fchmod_fd(dfd, dmode);
-                                    if preserve_mtime {
-                                        let t = ent.mtime as i64;
-                                        let _ = sys.utimensat_path(
-                                            Some(dfd),
-                                            None,
-                                            Some([(t, 0), (t, 0)]),
-                                            false,
-                                        );
-                                    }
-                                    let _ = sys.close_fd(dfd);
-                                    meta_applied = true;
-                                } else {
-                                    close_cpio_parent(sys, parent_dfd, parent_owns);
-                                    emit_stderr(sys, &format_error(program_name, Some(20), &dst_path));
-                                    err_rc = 2;
-                                    continue;
-                                }
-                            }
-                            Err(e) => {
-                                close_cpio_parent(sys, parent_dfd, parent_owns);
+                let mtime_opt = preserve_mtime.then_some((ent.mtime as i64, 0i64));
+
+                if matches!(ftype, 0o040000 | 0o010000 | 0o020000 | 0o060000) {
+                    let rdev = make_dev(ent.rdev_maj, ent.rdev_min);
+                    if let Err(e) = materialize_special_or_dir_at(
+                        sys,
+                        parent_dfd,
+                        &leaf,
+                        &dst_path,
+                        ftype,
+                        perm,
+                        rdev,
+                        true,
+                        desired_owner,
+                        allow_special_bits,
+                        mtime_opt,
+                    ) {
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                        err_rc = 2;
+                        continue;
+                    }
+                } else {
+                    let key = (ent.dev, ent.ino);
+                    if ent.nlink > 1 && ent.data.is_empty() {
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        if let Some(first_path) = extracted_by_ino.get(&key) {
+                            if let Err(e) = link_cpio_paths_at(sys, first_path, &dst_path, make_dirs) {
                                 emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                                 err_rc = 2;
-                                continue;
                             }
+                        } else {
+                            deferred_links.entry(key).or_default().push(dst_path.clone());
                         }
-                    }
-                    0o010000 => {
-                        let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                        let res = match sys.mkfifo_at(parent_dfd, &leaf, perm & 0o0777) {
-                            Err(38) => sys.mkfifo(&dst_path, perm & 0o0777),
-                            other => other,
-                        };
-                        if let Err(e) = res {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                            err_rc = 2;
-                            continue;
+                        if verbose {
+                            let mut l = ent.name.clone();
+                            l.push(b'\n');
+                            emit_stderr(sys, &l);
                         }
+                        continue;
                     }
-                    0o020000 | 0o060000 => {
-                        let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                        let rdev = make_dev(ent.rdev_maj, ent.rdev_min);
-                        let res = match sys.mknod_at(parent_dfd, &leaf, ftype | (perm & 0o0777), rdev) {
-                            Err(38) => sys.mknod(&dst_path, ftype | (perm & 0o0777), rdev),
-                            other => other,
-                        };
-                        if let Err(e) = res {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                            err_rc = 2;
-                            continue;
-                        }
+
+                    if let Err(e) = write_all_file_at(
+                        sys,
+                        parent_dfd,
+                        &leaf,
+                        &ent.data,
+                        perm,
+                        unconditional || existing_older,
+                        desired_owner,
+                        allow_special_bits,
+                        mtime_opt,
+                    ) {
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                        err_rc = 2;
+                        continue;
                     }
-                    _ => {
-                        let key = (ent.dev, ent.ino);
-                        if ent.nlink > 1 && ent.data.is_empty() && ent.from_format != CpioFormat::Ustar {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            if let Some(first_path) = extracted_by_ino.get(&key) {
-                                if let Err(e) = link_cpio_paths_at(sys, first_path, &dst_path, make_dirs) {
-                                    emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
+                    if ent.nlink > 1 {
+                        extracted_by_ino.insert(key, dst_path.clone());
+                        if let Some(links) = deferred_links.remove(&key) {
+                            for lp in links {
+                                if let Err(e) = link_cpio_paths_at(sys, &dst_path, &lp, make_dirs) {
+                                    emit_stderr(sys, &format_error(program_name, Some(e), &lp));
                                     err_rc = 2;
                                 }
-                                if verbose {
-                                    let mut l = ent.name.clone();
-                                    l.push(b'\n');
-                                    emit_stderr(sys, &l);
-                                }
-                                continue;
-                            }
-                            deferred_links.entry(key).or_default().push(dst_path.clone());
-                            if verbose {
-                                let mut l = ent.name.clone();
-                                l.push(b'\n');
-                                emit_stderr(sys, &l);
-                            }
-                            continue;
-                        }
-
-                        let mtime_opt = preserve_mtime.then_some((ent.mtime as i64, 0i64));
-                        if let Err(e) = write_all_file_at(
-                            sys,
-                            parent_dfd,
-                            &leaf,
-                            &ent.data,
-                            perm,
-                            unconditional || existing_older,
-                            desired_owner,
-                            allow_special_bits,
-                            mtime_opt,
-                        ) {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                            err_rc = 2;
-                            continue;
-                        }
-                        meta_applied = true;
-                        if ent.nlink > 1 {
-                            extracted_by_ino.insert(key, dst_path.clone());
-                            if let Some(links) = deferred_links.remove(&key) {
-                                for lp in links {
-                                    if let Err(e) = link_cpio_paths_at(sys, &dst_path, &lp, make_dirs) {
-                                        emit_stderr(sys, &format_error(program_name, Some(e), &lp));
-                                        err_rc = 2;
-                                    }
-                                }
                             }
                         }
                     }
                 }
 
-                if !meta_applied {
-                    if let Some((u, g)) = desired_owner {
-                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
-                    }
-                    if preserve_mtime {
-                        let t = ent.mtime as i64;
-                        if sys.utimensat_at(parent_dfd, &leaf, Some([(t, 0), (t, 0)]), true) == Err(38) {
-                            let _ = sys.utimensat_path(None, Some(&dst_path), Some([(t, 0), (t, 0)]), true);
-                        }
-                    }
-                }
                 close_cpio_parent(sys, parent_dfd, parent_owns);
                 if verbose {
                     let mut l = ent.name.clone();
@@ -1846,7 +1686,6 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
 
-            // Any deferred empty hardlinks (all members genuinely 0 bytes)
             for (_key, paths) in deferred_links {
                 if let Some(first) = paths.first() {
                     let first_res = open_cpio_dst_parent(sys, first, make_dirs).and_then(|(dfd, owns, leaf)| {
@@ -1868,36 +1707,22 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
 
-            // Create symlinks only after all regular files/dirs/links have been extracted
-            for (dst_path, target, owner) in deferred_symlinks {
-                match open_cpio_dst_parent(sys, &dst_path, make_dirs) {
-                    Ok((parent_dfd, parent_owns, leaf)) => {
-                        let skip = if !unconditional {
-                            sys.fstat_at(parent_dfd, &leaf, false).is_ok()
-                        } else {
-                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                            false
-                        };
-                        if !skip {
-                            if let Err(e) = sys.symlink_at(&target, parent_dfd, &leaf) {
-                                emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                                err_rc = 2;
-                            } else if let Some((u, g)) = owner {
-                                let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
-                            }
-                        }
-                        close_cpio_parent(sys, parent_dfd, parent_owns);
-                    }
-                    Err(e) => {
-                        emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
-                        err_rc = 2;
-                    }
-                }
-            }
+            materialize_deferred_symlinks(
+                sys,
+                program_name,
+                deferred_symlinks,
+                make_dirs,
+                unconditional,
+                false,
+                &mut err_rc,
+            );
 
             if !quiet && !list_only && !to_stdout {
                 let blocks = archive_bytes.len().div_ceil(512);
-                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
+                emit_stderr(
+                    sys,
+                    format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes(),
+                );
             }
             err_rc
         }
@@ -1913,8 +1738,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 2;
                 }
             } else if make_dirs {
-                let _ = ensure_parent_dirs(sys, dst_dir);
-                let _ = sys.mkdir(dst_dir, 0o755);
+                let _ = ensure_dir_all(sys, dst_dir);
             } else {
                 emit_stderr(sys, &format_error(program_name, Some(2), dst_dir));
                 return 2;
@@ -1930,7 +1754,8 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let sep = if null_term { b'\0' } else { b'\n' };
             let mut copied_bytes = 0usize;
             let mut err_rc = 0i32;
-            let mut deferred_pass_symlinks: Vec<(Vec<u8>, Vec<u8>, Option<(Option<u32>, Option<u32>)>)> = Vec::new();
+            let mut deferred_pass_symlinks: Vec<(Vec<u8>, Vec<u8>, OwnerPair)> = Vec::new();
+
             for raw in input_list.split(|&b| b == sep) {
                 let src = if null_term { raw } else { raw.strip_suffix(b"\r").unwrap_or(raw) };
                 if src.is_empty() {
@@ -1956,8 +1781,10 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let perm = st.mode & 0o7777;
                 let desired_owner =
                     cpio_effective_owner(sys, forced_owner, preserve_owner, st.uid, st.gid);
-                let allow_special_bits =
-                    sys.geteuid() != 0 || preserve_owner || forced_owner.0.is_some() || forced_owner.1.is_some();
+                let allow_special_bits = sys.geteuid() != 0
+                    || preserve_owner
+                    || forced_owner.0.is_some()
+                    || forced_owner.1.is_some();
 
                 if ftype == 0o120000 {
                     if let Ok(target) = sys.readlink(src) {
@@ -1965,15 +1792,20 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     continue;
                 }
+                if ftype == 0o140000 {
+                    emit_stderr(sys, &format_error(program_name, None, b"socket ignored"));
+                    continue;
+                }
 
-                let (parent_dfd, parent_owns, leaf) = match open_cpio_dst_parent(sys, &dst, make_dirs) {
-                    Ok(v) => v,
-                    Err(e) => {
-                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                        err_rc = 2;
-                        continue;
-                    }
-                };
+                let (parent_dfd, parent_owns, leaf) =
+                    match open_cpio_dst_parent(sys, &dst, make_dirs) {
+                        Ok(v) => v,
+                        Err(e) => {
+                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                            err_rc = 2;
+                            continue;
+                        }
+                    };
 
                 let mut existing_older = false;
                 if ftype != 0o040000 {
@@ -1987,139 +1819,65 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
 
                 let mtime_opt = preserve_mtime.then_some((st.mtime_sec, st.mtime_nsec));
-                let mut meta_applied = false;
-                match ftype {
-                    0o040000 => {
-                        match sys.mkdir_at(parent_dfd, &leaf, perm & 0o0777) {
-                            Ok(()) | Err(17) => {
-                                if let Ok(dfd) = sys.open_dir_at(parent_dfd, &leaf, true) {
-                                    let mut chown_ok = true;
-                                    if let Some((u, g)) = desired_owner {
-                                        if let Err(e) = sys.fchown_fd(dfd, u, g) {
-                                            if e != 38 {
-                                                chown_ok = false;
-                                            }
-                                        }
-                                    }
-                                    let dmode = if allow_special_bits && chown_ok {
-                                        perm
-                                    } else {
-                                        perm & 0o0777
-                                    };
-                                    let _ = sys.fchmod_fd(dfd, dmode);
-                                    if let Some((sec, nsec)) = mtime_opt {
-                                        let _ = sys.utimensat_path(
-                                            Some(dfd),
-                                            None,
-                                            Some([(sec, nsec), (sec, nsec)]),
-                                            false,
-                                        );
-                                    }
-                                    let _ = sys.close_fd(dfd);
-                                    meta_applied = true;
-                                } else {
+                if matches!(ftype, 0o040000 | 0o010000 | 0o020000 | 0o060000) {
+                    if let Err(e) = materialize_special_or_dir_at(
+                        sys,
+                        parent_dfd,
+                        &leaf,
+                        &dst,
+                        ftype,
+                        perm,
+                        st.rdev,
+                        unconditional || existing_older,
+                        desired_owner,
+                        allow_special_bits,
+                        mtime_opt,
+                    ) {
+                        close_cpio_parent(sys, parent_dfd, parent_owns);
+                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                        err_rc = 2;
+                        continue;
+                    }
+                } else {
+                    let linked = if hardlink_pass {
+                        if unconditional || existing_older {
+                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
+                        }
+                        link_cpio_paths_at(sys, src, &dst, make_dirs).is_ok()
+                    } else {
+                        false
+                    };
+                    if !linked {
+                        match sys.read_file(src) {
+                            Ok(bytes) => {
+                                copied_bytes += bytes.len();
+                                if let Err(e) = write_all_file_at(
+                                    sys,
+                                    parent_dfd,
+                                    &leaf,
+                                    &bytes,
+                                    perm,
+                                    unconditional || existing_older,
+                                    desired_owner,
+                                    allow_special_bits,
+                                    mtime_opt,
+                                ) {
                                     close_cpio_parent(sys, parent_dfd, parent_owns);
-                                    emit_stderr(sys, &format_error(program_name, Some(20), &dst));
+                                    emit_stderr(sys, &format_error(program_name, Some(e), &dst));
                                     err_rc = 2;
                                     continue;
                                 }
                             }
                             Err(e) => {
                                 close_cpio_parent(sys, parent_dfd, parent_owns);
-                                emit_stderr(sys, &format_error(program_name, Some(e), &dst));
+                                emit_stderr(sys, &format_error(program_name, Some(e), src));
                                 err_rc = 2;
                                 continue;
                             }
                         }
                     }
-                    0o010000 => {
-                        if unconditional || existing_older {
-                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                        }
-                        let res = match sys.mkfifo_at(parent_dfd, &leaf, perm & 0o0777) {
-                            Err(38) => sys.mkfifo(&dst, perm & 0o0777),
-                            other => other,
-                        };
-                        if let Err(e) = res {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                            err_rc = 2;
-                            continue;
-                        }
-                    }
-                    0o020000 | 0o060000 => {
-                        if unconditional || existing_older {
-                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                        }
-                        let res = match sys.mknod_at(parent_dfd, &leaf, ftype | (perm & 0o0777), st.rdev) {
-                            Err(38) => sys.mknod(&dst, ftype | (perm & 0o0777), st.rdev),
-                            other => other,
-                        };
-                        if let Err(e) = res {
-                            close_cpio_parent(sys, parent_dfd, parent_owns);
-                            emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                            err_rc = 2;
-                            continue;
-                        }
-                    }
-                    0o140000 => {
-                        close_cpio_parent(sys, parent_dfd, parent_owns);
-                        emit_stderr(sys, &format_error(program_name, None, b"socket ignored"));
-                        continue;
-                    }
-                    _ => {
-                        let linked = if hardlink_pass {
-                            if unconditional || existing_older {
-                                let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                            }
-                            link_cpio_paths_at(sys, src, &dst, make_dirs).is_ok()
-                        } else {
-                            false
-                        };
-                        if !linked {
-                            match sys.read_file(src) {
-                                Ok(bytes) => {
-                                    copied_bytes += bytes.len();
-                                    if let Err(e) = write_all_file_at(
-                                        sys,
-                                        parent_dfd,
-                                        &leaf,
-                                        &bytes,
-                                        perm,
-                                        unconditional || existing_older,
-                                        desired_owner,
-                                        allow_special_bits,
-                                        mtime_opt,
-                                    ) {
-                                        close_cpio_parent(sys, parent_dfd, parent_owns);
-                                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                                        err_rc = 2;
-                                        continue;
-                                    }
-                                    meta_applied = true;
-                                }
-                                Err(e) => {
-                                    close_cpio_parent(sys, parent_dfd, parent_owns);
-                                    emit_stderr(sys, &format_error(program_name, Some(e), src));
-                                    err_rc = 2;
-                                    continue;
-                                }
-                            }
-                        } else {
-                            meta_applied = true;
-                        }
-                    }
                 }
-                if !meta_applied {
-                    if let Some((u, g)) = desired_owner {
-                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst, u, g);
-                    }
-                    if let Some((sec, nsec)) = mtime_opt {
-                        if sys.utimensat_at(parent_dfd, &leaf, Some([(sec, nsec), (sec, nsec)]), true) == Err(38) {
-                            let _ = sys.utimensat_path(None, Some(&dst), Some([(sec, nsec), (sec, nsec)]), true);
-                        }
-                    }
-                }
+
                 close_cpio_parent(sys, parent_dfd, parent_owns);
                 if verbose {
                     let mut l = dst;
@@ -2127,41 +1885,24 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     emit_stderr(sys, &l);
                 }
             }
-            for (dst, target, owner) in deferred_pass_symlinks {
-                match open_cpio_dst_parent(sys, &dst, make_dirs) {
-                    Ok((parent_dfd, parent_owns, leaf)) => {
-                        let skip = if !unconditional {
-                            sys.fstat_at(parent_dfd, &leaf, false).is_ok()
-                        } else {
-                            let _ = sys.unlink_at(parent_dfd, &leaf, false);
-                            false
-                        };
-                        if !skip {
-                            if let Err(e) = sys.symlink_at(&target, parent_dfd, &leaf) {
-                                emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                                err_rc = 2;
-                            } else if let Some((u, g)) = owner {
-                                let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst, u, g);
-                            }
-                        }
-                        close_cpio_parent(sys, parent_dfd, parent_owns);
-                        if verbose {
-                            let mut l = dst;
-                            l.push(b'\n');
-                            emit_stderr(sys, &l);
-                        }
-                    }
-                    Err(e) => {
-                        emit_stderr(sys, &format_error(program_name, Some(e), &dst));
-                        err_rc = 2;
-                    }
-                }
-            }
+
+            materialize_deferred_symlinks(
+                sys,
+                program_name,
+                deferred_pass_symlinks,
+                make_dirs,
+                unconditional,
+                verbose,
+                &mut err_rc,
+            );
+
             if !quiet {
                 let blocks = copied_bytes.div_ceil(512);
-                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
+                emit_stderr(
+                    sys,
+                    format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes(),
+                );
             }
-            let _ = short_program_name;
             err_rc
         }
     }
@@ -2174,7 +1915,7 @@ mod tests {
 
     #[test]
     fn cpio_newc_crc_odc_bin_and_passthrough_roundtrip() {
-        for fmt in [b"newc".as_slice(), b"crc", b"odc", b"bin", b"ustar"] {
+        for fmt in [b"newc".as_slice(), b"crc", b"odc", b"bin"] {
             let mut src_sys = MockSys::default();
             src_sys.files.insert(b"dir/alpha.txt".to_vec(), b"initramfs payload\n".to_vec());
             src_sys.dirs.push(b"dir".to_vec());
@@ -2185,13 +1926,11 @@ mod tests {
             let archive = src_sys.stdout.clone();
             assert!(!archive.is_empty());
 
-            // List contents
             let mut list_sys = MockSys::default();
             list_sys.stdin = archive.clone();
             assert_eq!(run_cpio(b"cpio", &[b"-t", b"--quiet"], &mut list_sys), 0);
             assert!(String::from_utf8_lossy(&list_sys.stdout).contains("dir/alpha.txt"));
 
-            // Extract archive
             let mut dst_sys = MockSys::default();
             dst_sys.stdin = archive;
             assert_eq!(run_cpio(b"cpio", &[b"-i", b"-d", b"--quiet"], &mut dst_sys), 0);
@@ -2199,7 +1938,6 @@ mod tests {
             assert_eq!(dst_sys.symlinks.get(b"dir/link.txt".as_slice()).unwrap(), b"alpha.txt");
         }
 
-        // Pass-through mode
         let mut pass_sys = MockSys::default();
         pass_sys.files.insert(b"a/hello.txt".to_vec(), b"world".to_vec());
         pass_sys.dirs.push(b"out".to_vec());
@@ -2209,7 +1947,7 @@ mod tests {
     }
 
     #[test]
-    fn cpio_blocks_symlink_parent_traversal_and_defers_symlinks() {
+    fn cpio_blocks_symlink_and_dotdot_traversal_and_defers_symlinks() {
         let mut src_sys = MockSys::default();
         src_sys.dirs.push(b"sub".to_vec());
         src_sys.files.insert(b"sub/pwn.txt".to_vec(), b"evil".to_vec());

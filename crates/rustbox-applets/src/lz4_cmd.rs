@@ -6,8 +6,12 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_sys::Sys;
 
-use crate::common::{read_all_stdin, same_file_path};
-use crate::wave31_catalog::{apply_prog_subst, emit_wave31_doc, lookup_wave31_doc};
+use alloc::string::String;
+use rustbox_core::diag::format_error;
+use crate::common::{
+    collect_compressor_paths, emit_stderr, finish_compressor_output, read_input_or_stdin,
+    strip_mapped_suffix, write_stdout_checked,
+};
 
 #[inline]
 fn lz4_block_max_bytes(bsid: u8) -> u32 {
@@ -56,9 +60,6 @@ const LZ4HC_SEQ_SEARCH_DIST: usize = 4;
 const LZ4MID_HASHSIZE: usize = 8;
 const LZ4MID_HASHLOG: u32 = LZ4HC_HASH_LOG - 1; // 14
 const LZ4MID_HASHTABLESIZE: usize = 1 << LZ4MID_HASHLOG; // 16384
-
-const LZ4IO_MEMORY_BUDGET_DEFAULT: u64 = 1024 * 1024 * 1024; // 1 GB
-const LZ4_NBWORKERS_DEFAULT: u32 = 0;
 
 // ---------- XXH32 / XXH64 ----------
 
@@ -2587,2376 +2588,417 @@ fn decode_all_streams(
     DecodeResult::Ok(out)
 }
 
-enum StreamSink<'a> {
-    Null,
-    Stdout { sys_sparse: bool, stored_skips: i64 },
-    Fd { fd: i32, sparse: bool, stored_skips: i64, _marker: core::marker::PhantomData<&'a ()> },
-}
+// ---------- First-Principles LZ4 / LZ4C / LZ4CAT / UNLZ4 CLI ----------
 
-impl<'a> StreamSink<'a> {
-    fn write_all(&mut self, sys: &mut dyn Sys, data: &[u8]) -> Result<(), i32> {
-        if data.is_empty() {
-            return Ok(());
-        }
-        match self {
-            StreamSink::Null => Ok(()),
-            StreamSink::Stdout { sys_sparse, stored_skips } => {
-                if !*sys_sparse {
-                    if write_all_stdout(sys, data) { Ok(()) } else { Err(5) }
-                } else {
-                    write_sparse_chunk_fd(sys, 1, data, stored_skips, true)
-                }
-            }
-            StreamSink::Fd { fd, sparse, stored_skips, .. } => {
-                if !*sparse {
-                    write_all_fd(sys, *fd, data)
-                } else {
-                    write_sparse_chunk_fd(sys, *fd, data, stored_skips, false)
-                }
-            }
-        }
-    }
+const LZ4_HELP: &[u8] = b"Usage: lz4 [-zdcfkmrtqvV] [-1..12] [-B4..7] [-D dict] [input] [output]\n";
+const LZ4_VERSION: &[u8] = b"lz4 (rustbox) 1.10.0\n";
 
-    fn finish(self, sys: &mut dyn Sys) -> Result<(), i32> {
-        match self {
-            StreamSink::Null => Ok(()),
-            StreamSink::Stdout { sys_sparse, stored_skips } => {
-                if sys_sparse && stored_skips > 0 {
-                    if stored_skips > 1 {
-                        sys.lseek_whence(1, stored_skips - 1, 1)?;
-                    }
-                    sys.write_fd(1, &[0u8])?;
-                }
-                sys.flush_stdout()
-            }
-            StreamSink::Fd { fd, sparse, stored_skips, .. } => {
-                if sparse && stored_skips > 0 {
-                    if stored_skips > 1 {
-                        sys.lseek_whence(fd, stored_skips - 1, 1)?;
-                    }
-                    sys.write_fd(fd, &[0u8])?;
-                }
-                Ok(())
-            }
-        }
-    }
-}
-
-fn write_sparse_chunk_fd(
-    sys: &mut dyn Sys,
-    fd: i32,
-    data: &[u8],
-    stored_skips: &mut i64,
-    fallback_stdout: bool,
-) -> Result<(), i32> {
-    let mut p = 0usize;
-    while p + 8 <= data.len() {
-        let seg_end = (p + 32 * 1024).min(data.len() & !7);
-        let mut z = p;
-        while z + 8 <= seg_end && read_le64(data, z) == 0 {
-            z += 8;
-        }
-        *stored_skips += (z - p) as i64;
-        if z < seg_end {
-            if *stored_skips > 0 {
-                if sys.lseek_whence(fd, *stored_skips, 1).is_err() {
-                    if fallback_stdout {
-                        if *stored_skips > 0 {
-                            let zeros = vec![0u8; (*stored_skips as usize).min(65536)];
-                            let mut rem = *stored_skips as usize;
-                            while rem > 0 {
-                                let n = rem.min(zeros.len());
-                                if !write_all_stdout(sys, &zeros[..n]) {
-                                    return Err(5);
-                                }
-                                rem -= n;
-                            }
-                            *stored_skips = 0;
-                        }
-                        if write_all_stdout(sys, &data[z..]) {
-                            return Ok(());
-                        }
-                        return Err(5);
-                    }
-                    return Err(5);
-                }
-                *stored_skips = 0;
-            }
-            write_all_fd(sys, fd, &data[z..seg_end])?;
-        }
-        p = seg_end;
-    }
-    if p < data.len() {
-        let mut z = p;
-        while z < data.len() && data[z] == 0 {
-            z += 1;
-        }
-        *stored_skips += (z - p) as i64;
-        if z < data.len() {
-            if *stored_skips > 0 {
-                sys.lseek_whence(fd, *stored_skips, 1)?;
-                *stored_skips = 0;
-            }
-            write_all_fd(sys, fd, &data[z..])?;
-        }
-    }
-    Ok(())
-}
-
-struct BufStream {
-    buf: Vec<u8>,
-    pos: usize,
-    eof: bool,
-    total_read: u64,
-}
-
-impl BufStream {
-    fn from_initial(buf: Vec<u8>, eof: bool) -> Self {
-        let total_read = buf.len() as u64;
-        Self { buf, pos: 0, eof, total_read }
-    }
-
-    fn avail(&self) -> usize {
-        self.buf.len().saturating_sub(self.pos)
-    }
-
-    fn compact(&mut self) {
-        if self.pos >= 256 * 1024 || (self.pos > 0 && self.pos == self.buf.len()) {
-            self.buf.drain(0..self.pos);
-            self.pos = 0;
-        }
-    }
-
-    fn ensure(&mut self, sys: &mut dyn Sys, src_fd: Option<i32>, need: usize) -> Result<bool, ()> {
-        self.compact();
-        while self.avail() < need && !self.eof {
-            let mut tmp = [0u8; 65536];
-            let r = match src_fd {
-                Some(fd) => sys.read_fd(fd, &mut tmp),
-                None => sys.read_stdin(&mut tmp),
-            };
-            match r {
-                Ok(0) => {
-                    self.eof = true;
-                    break;
-                }
-                Ok(n) => {
-                    self.buf.extend_from_slice(&tmp[..n]);
-                    self.total_read += n as u64;
-                }
-                Err(_) => return Err(()),
-            }
-        }
-        Ok(self.avail() >= need)
-    }
-}
-
-fn fd_prefix_matches_xxh32(sys: &mut dyn Sys, fd: i32, map_len: u64, expected_xxh: u32) -> bool {
-    let Ok(st) = sys.fstat_fd(fd) else {
-        return false;
+pub(crate) fn lz4_compress_bytes(input: &[u8], level: i32) -> Vec<u8> {
+    let prefs = FramePrefs {
+        block_size_id: 7,
+        block_size: 4 * 1024 * 1024,
+        custom_block_size: false,
+        block_independent: true,
+        block_checksum: false,
+        content_checksum: true,
+        content_size_flag: false,
+        compression_level: level,
+        favor_dec_speed: false,
+        single_thread: true,
     };
-    if (st.mode & 0o170000) != 0o100000 || (st.size.max(0) as u64) < map_len {
-        return false;
-    }
-    let mut hasher = Xxh32::new(0);
-    let mut buf = [0u8; 65536];
-    let mut off = 0u64;
-    while off < map_len {
-        let want = ((map_len - off).min(buf.len() as u64)) as usize;
-        let Ok(n) = sys.pread_fd(fd, &mut buf[..want], off as i64) else {
-            return false;
-        };
-        if n == 0 {
-            return false;
-        }
-        hasher.update(&buf[..n]);
-        off += n as u64;
-    }
-    hasher.digest() == expected_xxh
+    compress_lz4_frame(input, &prefs, None, None)
 }
 
-fn stream_compress(
-    sys: &mut dyn Sys,
-    src_fd: Option<i32>,
-    initial: Vec<u8>,
-    initial_eof: bool,
-    sink: &mut StreamSink<'_>,
-    prefs: &FramePrefs,
-    known_file_size: Option<u64>,
-    mapped_len: Option<u64>,
-    dict: Option<&[u8]>,
-    legacy_format: bool,
-) -> Result<(u64, u64, Option<(u64, u32)>), i32> {
-    let mut reader = BufStream::from_initial(initial, initial_eof);
-    let mut total_in = 0u64;
-    let mut total_out = 0u64;
-
-    if legacy_format {
-        let hdr = LEGACY_MAGIC.to_le_bytes();
-        sink.write_all(sys, &hdr).map_err(|_| 49)?;
-        total_out += hdr.len() as u64;
-        let mut blk_buf = Vec::new();
-        loop {
-            let _ = reader.ensure(sys, src_fd, LEGACY_BLOCKSIZE).map_err(|_| 40)?;
-            let take = LEGACY_BLOCKSIZE.min(reader.avail());
-            if take == 0 {
-                break;
-            }
-            blk_buf.clear();
-            blk_buf.extend_from_slice(&reader.buf[reader.pos..reader.pos + take]);
-            reader.pos += take;
-            reader.compact();
-            total_in += take as u64;
-            let cbytes = if prefs.compression_level < LZ4HC_CLEVEL_MIN {
-                let accel = accel_from_level(prefs.compression_level);
-                let mut ctx = Lz4FastCtx::new();
-                ctx.compress_block(&blk_buf, None, accel, false, None).unwrap()
+pub(crate) fn lz4_decompress_with_budget(
+    input: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
+    match decode_all_streams(input, None, true, true, false, b"input", budget) {
+        DecodeResult::Ok(v) | DecodeResult::PassThrough(v) => Ok(v),
+        DecodeResult::Error(_, msg) => {
+            if msg.windows(b"expansion ratio exceeds safety limit".len()).any(|w| w == b"expansion ratio exceeds safety limit") {
+                Err("decompression expansion ratio exceeds safety limit")
             } else {
-                let mut ctx = Lz4HcCtx::new(prefs.compression_level, false);
-                ctx.compress_block(&blk_buf, None, false, None).unwrap()
-            };
-            let mut pkt = Vec::with_capacity(4 + cbytes.len());
-            push_bytes!(pkt, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
-            sink.write_all(sys, &pkt).map_err(|_| 49)?;
-            total_out += pkt.len() as u64;
-        }
-        return Ok((total_in, total_out, None));
-    }
-
-    let bsid = if prefs.custom_block_size {
-        block_size_id_for_custom(prefs.block_size)
-    } else {
-        prefs.block_size_id
-    };
-    let blk_max = if prefs.custom_block_size {
-        prefs.block_size
-    } else {
-        lz4_block_max_bytes(bsid as u8) as usize
-    };
-    let eff_block_indep = prefs.block_independent;
-    let content_size = if prefs.content_size_flag { known_file_size } else { None };
-    let mut hdr = Vec::with_capacity(16);
-    write_frame_header(
-        &mut hdr,
-        bsid,
-        eff_block_indep,
-        prefs.block_checksum,
-        prefs.content_checksum,
-        content_size,
-        None,
-    );
-    sink.write_all(sys, &hdr).map_err(|_| 49)?;
-    total_out += hdr.len() as u64;
-
-    let mut content_xxh = Xxh32::new(0);
-    let linked = !eff_block_indep;
-    let mut fast_dctx = None;
-    let mut fast_work = Lz4FastCtx::new();
-    let mut hc_dctx = None;
-    let mut hc_work = Lz4HcCtx::new(prefs.compression_level, prefs.favor_dec_speed);
-    if prefs.compression_level < LZ4HC_CLEVEL_MIN {
-        if let Some(d) = dict {
-            let mut dc = Lz4FastCtx::new();
-            dc.load_dict(d);
-            if linked && prefs.single_thread {
-                let keep = d.len().min(64 * 1024);
-                fast_work.load_dict(&d[d.len() - keep..]);
-            } else {
-                fast_dctx = Some(dc);
+                Err("invalid lz4 stream")
             }
         }
-    } else if let Some(d) = dict {
-        let mut dc = Lz4HcCtx::new(prefs.compression_level, prefs.favor_dec_speed);
-        dc.load_dict(d);
-        hc_dctx = Some(dc);
-    }
-
-    let mut pkt = Vec::with_capacity(blk_max + 16);
-    loop {
-        if let Some(mlen) = mapped_len {
-            if total_in >= mlen {
-                break;
-            }
-        }
-        let rem = mapped_len
-            .map(|mlen| (mlen - total_in).min(usize::MAX as u64) as usize)
-            .unwrap_or(blk_max);
-        let want = blk_max.min(rem);
-        let _ = reader.ensure(sys, src_fd, want).map_err(|_| 40)?;
-        let take = want.min(reader.avail());
-        if take == 0 {
-            break;
-        }
-        let blk = &reader.buf[reader.pos..reader.pos + take];
-        total_in += take as u64;
-        if prefs.content_checksum {
-            content_xxh.update(blk);
-        }
-        let cap = if take > 1 { take - 1 } else { 1 };
-        let comp = if prefs.compression_level < LZ4HC_CLEVEL_MIN {
-            let accel = accel_from_level(prefs.compression_level);
-            let r = fast_work.compress_block(blk, Some(cap), accel, linked, fast_dctx.as_ref());
-            if r.is_none() && linked {
-                fast_work.dict.extend_from_slice(blk);
-                if fast_work.dict.len() > 64 * 1024 {
-                    let drop_n = fast_work.dict.len() - 64 * 1024;
-                    fast_work.dict.drain(0..drop_n);
-                }
-            }
-            if linked {
-                fast_dctx = None;
-            }
-            r
-        } else {
-            let r = hc_work.compress_block(blk, Some(cap), linked, hc_dctx.as_ref());
-            if linked {
-                hc_dctx = None;
-            }
-            r
-        };
-        pkt.clear();
-        match comp {
-            Some(cbytes) if cbytes.len() < take => {
-                push_bytes!(pkt, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
-                if prefs.block_checksum {
-                    pkt.extend_from_slice(&xxh32(&cbytes, 0).to_le_bytes());
-                }
-            }
-            _ => {
-                push_bytes!(pkt, &((take as u32) | 0x8000_0000).to_le_bytes(), blk);
-                if prefs.block_checksum {
-                    pkt.extend_from_slice(&xxh32(blk, 0).to_le_bytes());
-                }
-            }
-        }
-        reader.pos += take;
-        reader.compact();
-        sink.write_all(sys, &pkt).map_err(|_| 49)?;
-        total_out += pkt.len() as u64;
-    }
-
-    let mut trailer = Vec::with_capacity(8);
-    trailer.extend_from_slice(&0u32.to_le_bytes());
-    let frame_xxh = if prefs.content_checksum {
-        let digest = content_xxh.digest();
-        trailer.extend_from_slice(&digest.to_le_bytes());
-        Some((total_in, digest))
-    } else {
-        None
-    };
-    sink.write_all(sys, &trailer).map_err(|_| 49)?;
-    total_out += trailer.len() as u64;
-    Ok((total_in, total_out, frame_xxh))
-}
-
-enum StreamDecRes {
-    Ok { out_bytes: u64, pass_through: bool },
-    Error(i32, Vec<u8>),
-}
-
-fn stream_decompress(
-    sys: &mut dyn Sys,
-    src_fd: Option<i32>,
-    initial: Vec<u8>,
-    initial_eof: bool,
-    sink: &mut StreamSink<'_>,
-    dict: Option<&[u8]>,
-    check_block_crc: bool,
-    check_stream_crc: bool,
-    pass_through: bool,
-) -> StreamDecRes {
-    let mut reader = BufStream::from_initial(initial, initial_eof);
-    let mut first_frame = true;
-    let mut total_consumed = 0u64;
-    let mut total_out = 0u64;
-    let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
-    let mut last_budget_in = 0u64;
-
-    loop {
-        if reader.ensure(sys, src_fd, 1).is_err() {
-            return StreamDecRes::Error(40, b"Read error\n".to_vec());
-        }
-        if reader.avail() == 0 {
-            break;
-        }
-        if !reader.ensure(sys, src_fd, 4).unwrap_or(false) {
-            if first_frame && pass_through {
-                let rest = reader.buf[reader.pos..].to_vec();
-                if sink.write_all(sys, &rest).is_err() {
-                    return StreamDecRes::Error(49, b"Write error\n".to_vec());
-                }
-                return StreamDecRes::Ok { out_bytes: rest.len() as u64, pass_through: true };
-            }
-            return StreamDecRes::Error(40, b"Error 40 : Unrecognized header : Magic Number unreadable \n".to_vec());
-        }
-        let magic = read_le32(&reader.buf, reader.pos);
-        reader.pos += 4;
-        total_consumed += 4;
-
-        if magic == LZ4_MAGIC {
-            if !reader.ensure(sys, src_fd, 3).unwrap_or(false) {
-                return StreamDecRes::Error(62, b"Error 62 : Header error : frameHeader_incomplete\n".to_vec());
-            }
-            let hdr_start = reader.pos;
-            let flg = reader.buf[reader.pos];
-            let bd = reader.buf[reader.pos + 1];
-            let version = (flg >> 6) & 3;
-            let block_indep = ((flg >> 5) & 1) != 0;
-            let block_cksum = ((flg >> 4) & 1) != 0;
-            let has_csize = ((flg >> 3) & 1) != 0;
-            let content_cksum = ((flg >> 2) & 1) != 0;
-            let has_dict_id = (flg & 1) != 0;
-            if version != 1 || ((flg >> 1) & 1) != 0 || (bd & 0x8F) != 0 {
-                return StreamDecRes::Error(62, b"Error 62 : Header error : frameType_unknown\n".to_vec());
-            }
-            let bsid = (bd >> 4) & 7;
-            if bsid < 4 {
-                return StreamDecRes::Error(62, b"Error 62 : Header error : maxBlockSize_invalid\n".to_vec());
-            }
-            let max_blk = lz4_block_max_bytes(bsid) as usize;
-            let need = 3 + if has_csize { 8 } else { 0 } + if has_dict_id { 4 } else { 0 };
-            if !reader.ensure(sys, src_fd, need).unwrap_or(false) {
-                return StreamDecRes::Error(62, b"Error 62 : Header error : frameHeader_incomplete\n".to_vec());
-            }
-            let mut hpos = hdr_start + 2;
-            let expected_csize = if has_csize {
-                let v = u64::from_le_bytes(reader.buf[hpos..hpos + 8].try_into().unwrap());
-                hpos += 8;
-                Some(v)
-            } else {
-                None
-            };
-            let frame_dict_id = if has_dict_id {
-                let v = read_le32(&reader.buf, hpos);
-                hpos += 4;
-                Some(v)
-            } else {
-                None
-            };
-            let hc = reader.buf[hpos];
-            let calc_hc = ((xxh32(&reader.buf[hdr_start..hpos], 0) >> 8) & 0xFF) as u8;
-            reader.pos = hpos + 1;
-            total_consumed += need as u64;
-            if hc != calc_hc {
-                return StreamDecRes::Error(62, b"Error 62 : Header error : frameHeader_checksumInvalid\n".to_vec());
-            }
-            if let Some(did) = frame_dict_id {
-                let d = dict.unwrap_or(&[]);
-                let tail = &d[d.len().saturating_sub(64 * 1024)..];
-                if dict_id_from_bytes(d) != did && dict_id_from_bytes(tail) != did {
-                    return StreamDecRes::Error(62, b"Error 62 : Header error : wrong dictionary\n".to_vec());
-                }
-            }
-            let mut dict_win: Vec<u8> = match dict {
-                Some(d) => d[d.len().saturating_sub(64 * 1024)..].to_vec(),
-                None => Vec::new(),
-            };
-            let mut stream_xxh = Xxh32::new(0);
-            let mut frame_out_len = 0u64;
-            let mut saw_endmark = false;
-            while reader.ensure(sys, src_fd, 4).unwrap_or(false) {
-                let bh = read_le32(&reader.buf, reader.pos);
-                reader.pos += 4;
-                total_consumed += 4;
-                if bh == 0 {
-                    saw_endmark = true;
-                    break;
-                }
-                let uncomp = (bh & 0x8000_0000) != 0;
-                let bsize = (bh & 0x7FFF_FFFF) as usize;
-                let extra_ck = if block_cksum { 4 } else { 0 };
-                if bsize > max_blk || !reader.ensure(sys, src_fd, bsize + extra_ck).unwrap_or(false) {
-                    return StreamDecRes::Error(66, b"Decompression error : ERROR_maxBlockSize_invalid\n".to_vec());
-                }
-                let decoded = {
-                    let raw_blk = &reader.buf[reader.pos..reader.pos + bsize];
-                    if block_cksum {
-                        let exp_bc = read_le32(&reader.buf, reader.pos + bsize);
-                        if check_block_crc && xxh32(raw_blk, 0) != exp_bc {
-                            return StreamDecRes::Error(66, b"Decompression error : blockChecksum_invalid\n".to_vec());
-                        }
-                    }
-                    if uncomp {
-                        raw_blk.to_vec()
-                    } else {
-                        let prev_dict = if block_indep && total_out == 0 && frame_out_len == 0 {
-                            &dict_win[..]
-                        } else if block_indep {
-                            dict.map(|d| &d[d.len().saturating_sub(64 * 1024)..]).unwrap_or(&[])
-                        } else {
-                            &dict_win[..]
-                        };
-                        match lz4_decompress_block(raw_blk, max_blk, prev_dict) {
-                            Ok(d) => d,
-                            Err(()) => return StreamDecRes::Error(66, b"Decompression error : ERROR_decompressionFailed\n".to_vec()),
-                        }
-                    }
-                };
-                reader.pos += bsize + extra_ck;
-                total_consumed += (bsize + extra_ck) as u64;
-                let in_delta = total_consumed.saturating_sub(last_budget_in);
-                last_budget_in = total_consumed;
-                if budget
-                    .record_io_and_check_ratio(in_delta, decoded.len() as u64)
-                    .is_err()
-                {
-                    return StreamDecRes::Error(
-                        66,
-                        b"Decompression error : expansion ratio exceeds safety limit\n".to_vec(),
-                    );
-                }
-                if check_stream_crc && content_cksum {
-                    stream_xxh.update(&decoded);
-                }
-                frame_out_len += decoded.len() as u64;
-                total_out += decoded.len() as u64;
-                if !block_indep {
-                    dict_win.extend_from_slice(&decoded);
-                    if dict_win.len() > 64 * 1024 {
-                        let d = dict_win.len() - 64 * 1024;
-                        dict_win.drain(0..d);
-                    }
-                }
-                if sink.write_all(sys, &decoded).is_err() {
-                    return StreamDecRes::Error(49, b"Write error\n".to_vec());
-                }
-                reader.compact();
-            }
-            if !saw_endmark {
-                return StreamDecRes::Error(68, b"Unfinished stream\n".to_vec());
-            }
-            if content_cksum {
-                if !reader.ensure(sys, src_fd, 4).unwrap_or(false) {
-                    return StreamDecRes::Error(68, b"Unfinished stream\n".to_vec());
-                }
-                let exp_sc = read_le32(&reader.buf, reader.pos);
-                reader.pos += 4;
-                total_consumed += 4;
-                if check_stream_crc && stream_xxh.digest() != exp_sc {
-                    return StreamDecRes::Error(66, b"Decompression error : contentChecksum_invalid\n".to_vec());
-                }
-            }
-            if let Some(ecs) = expected_csize {
-                if frame_out_len != ecs {
-                    return StreamDecRes::Error(66, b"Decompression error : contentSize_invalid\n".to_vec());
-                }
-            }
-            first_frame = false;
-        } else if magic == LEGACY_MAGIC {
-            let max_legacy_cblock = lz4_compress_bound(LEGACY_BLOCKSIZE);
-            while reader.ensure(sys, src_fd, 1).unwrap_or(false) {
-                if !reader.ensure(sys, src_fd, 4).unwrap_or(false) {
-                    return StreamDecRes::Error(62, b"Error: cannot read block size in Legacy format\n".to_vec());
-                }
-                let bsize = read_le32(&reader.buf, reader.pos) as usize;
-                if bsize as u32 == LEGACY_MAGIC
-                    || bsize as u32 == LZ4_MAGIC
-                    || ((bsize as u32) & 0xFFFF_FFF0) == SKIPPABLE_BASE
-                {
-                    break;
-                }
-                reader.pos += 4;
-                total_consumed += 4;
-                if bsize == 0 {
-                    break;
-                }
-                if bsize > max_legacy_cblock || !reader.ensure(sys, src_fd, bsize).unwrap_or(false) {
-                    return StreamDecRes::Error(63, b"Read error : cannot access compressed block !\n".to_vec());
-                }
-                let dec = match lz4_decompress_block(&reader.buf[reader.pos..reader.pos + bsize], LEGACY_BLOCKSIZE, &[]) {
-                    Ok(d) => d,
-                    Err(()) => return StreamDecRes::Error(64, b"Decoding Failed ! Corrupted input detected !\n".to_vec()),
-                };
-                reader.pos += bsize;
-                total_consumed += bsize as u64;
-                let in_delta = total_consumed.saturating_sub(last_budget_in);
-                last_budget_in = total_consumed;
-                if budget
-                    .record_io_and_check_ratio(in_delta, dec.len() as u64)
-                    .is_err()
-                {
-                    return StreamDecRes::Error(
-                        64,
-                        b"Decoding Failed ! expansion ratio exceeds safety limit\n".to_vec(),
-                    );
-                }
-                total_out += dec.len() as u64;
-                if sink.write_all(sys, &dec).is_err() {
-                    return StreamDecRes::Error(49, b"Write error\n".to_vec());
-                }
-                reader.compact();
-            }
-            first_frame = false;
-        } else if (magic & 0xFFFF_FFF0) == SKIPPABLE_BASE {
-            if !reader.ensure(sys, src_fd, 4).unwrap_or(false) {
-                return StreamDecRes::Error(42, b"Stream error : skippable size unreadable\n".to_vec());
-            }
-            let skip = read_le32(&reader.buf, reader.pos) as usize;
-            reader.pos += 4;
-            total_consumed += 4;
-            let mut rem = skip;
-            while rem > 0 {
-                let step = rem.min(256 * 1024);
-                if !reader.ensure(sys, src_fd, step).unwrap_or(false) {
-                    return StreamDecRes::Error(43, b"Stream error : cannot skip skippable area\n".to_vec());
-                }
-                reader.pos += step;
-                reader.compact();
-                total_consumed += step as u64;
-                rem -= step;
-            }
-            first_frame = false;
-        } else {
-            if first_frame {
-                if pass_through {
-                    let mut prefix = magic.to_le_bytes().to_vec();
-                    prefix.extend_from_slice(&reader.buf[reader.pos..]);
-                    let mut pt_bytes = prefix.len() as u64;
-                    if sink.write_all(sys, &prefix).is_err() {
-                        return StreamDecRes::Error(49, b"Write error\n".to_vec());
-                    }
-                    let mut tmp = [0u8; 65536];
-                    while !reader.eof {
-                        let r = match src_fd {
-                            Some(fd) => sys.read_fd(fd, &mut tmp),
-                            None => sys.read_stdin(&mut tmp),
-                        };
-                        match r {
-                            Ok(0) => break,
-                            Ok(n) => {
-                                pt_bytes += n as u64;
-                                if sink.write_all(sys, &tmp[..n]).is_err() {
-                                    return StreamDecRes::Error(49, b"Write error\n".to_vec());
-                                }
-                            }
-                            Err(_) => return StreamDecRes::Error(40, b"Read error\n".to_vec()),
-                        }
-                    }
-                    return StreamDecRes::Ok { out_bytes: pt_bytes, pass_through: true };
-                }
-                return StreamDecRes::Error(44, b"Error 44 : Unrecognized header : file cannot be decoded \n".to_vec());
-            }
-            return StreamDecRes::Error(
-                1,
-                format!("Stream followed by undecodable data at position {}\n", total_consumed).into_bytes(),
-            );
-        }
-        reader.compact();
-    }
-    StreamDecRes::Ok { out_bytes: total_out, pass_through: false }
-}
-
-// ---------- --list Formatter ----------
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FrameKind {
-    Lz4Frame,
-    LegacyFrame,
-    SkippableFrame,
-}
-
-struct ParsedFrameInfo {
-    kind: FrameKind,
-    bsid: u32,
-    block_indep: bool,
-    content_cksum: bool,
-    compressed_size: u64,
-    uncompressed_size: Option<u64>,
-}
-
-fn to_human(mut sz: f64) -> alloc::string::String {
-    const UNITS: &[u8] = b"\0KMGTPEZY";
-    let mut i = 0usize;
-    while sz >= 1024.0 && i + 1 < UNITS.len() {
-        sz /= 1024.0;
-        i += 1;
-    }
-    if UNITS[i] == 0 {
-        format!("{sz:.2}")
-    } else {
-        format!("{sz:.2}{}", UNITS[i] as char)
     }
 }
 
-fn inspect_frames(input: &[u8], display_level: u32) -> Result<Vec<ParsedFrameInfo>, (bool, alloc::string::String)> {
-    let mut frames = Vec::new();
-    let mut pos = 0usize;
-    while pos < input.len() {
-        if input.len() - pos < 4 {
-            return Err((true, "Unrecognized header : Magic Number unreadable".into()));
-        }
-        let fstart = pos;
-        let magic = read_le32(input, pos);
-        pos += 4;
-        if magic == LZ4_MAGIC {
-            if input.len() - pos < 3 {
-                return Err((false, "File format not recognized".into()));
-            }
-            let hstart = pos;
-            let flg = input[pos];
-            let bd = input[pos + 1];
-            pos += 2;
-            let version = (flg >> 6) & 3;
-            let block_indep = ((flg >> 5) & 1) != 0;
-            let block_cksum = ((flg >> 4) & 1) != 0;
-            let has_csize = ((flg >> 3) & 1) != 0;
-            let content_cksum = ((flg >> 2) & 1) != 0;
-            let has_dict_id = (flg & 1) != 0;
-            let bsid = ((bd >> 4) & 7) as u32;
-            if version != 1 || ((flg >> 1) & 1) != 0 || (bd & 0x8F) != 0 || bsid < 4 {
-                return Err((false, "File format not recognized".into()));
-            }
-            let need = 1 + if has_csize { 8 } else { 0 } + if has_dict_id { 4 } else { 0 };
-            if input.len() - pos < need {
-                return Err((false, "File format not recognized".into()));
-            }
-            let mut csize = None;
-            if has_csize {
-                csize = Some(u64::from_le_bytes(input[pos..pos + 8].try_into().unwrap()));
-                pos += 8;
-            }
-            if has_dict_id {
-                pos += 4;
-            }
-            let hc = input[pos];
-            if hc != ((xxh32(&input[hstart..pos], 0) >> 8) & 0xFF) as u8 {
-                return Err((false, "File format not recognized".into()));
-            }
-            pos += 1;
-            let max_blk = lz4_block_max_bytes(bsid as u8) as usize;
-            let mut ended = false;
-            while pos + 4 <= input.len() {
-                let bh = read_le32(input, pos);
-                pos += 4;
-                if bh == 0 {
-                    if content_cksum {
-                        if input.len() - pos < 4 {
-                            return Err((false, "File format not recognized".into()));
-                        }
-                        pos += 4;
-                    }
-                    ended = true;
-                    break;
-                }
-                let next_blk = (bh & 0x7FFF_FFFF) as usize;
-                if next_blk > max_blk {
-                    return Err((false, "File format not recognized".into()));
-                }
-                let total_skip = next_blk + if block_cksum { 4 } else { 0 };
-                if input.len() - pos < total_skip {
-                    return Err((false, "File format not recognized".into()));
-                }
-                pos += total_skip;
-            }
-            if !ended {
-                return Err((false, "File format not recognized".into()));
-            }
-            frames.push(ParsedFrameInfo {
-                kind: FrameKind::Lz4Frame,
-                bsid,
-                block_indep,
-                content_cksum,
-                compressed_size: (pos - fstart) as u64,
-                uncompressed_size: csize,
-            });
-        } else if magic == LEGACY_MAGIC {
-            let max_cb = lz4_compress_bound(LEGACY_BLOCKSIZE);
-            while pos < input.len() {
-                if input.len() - pos < 4 {
-                    return Err((false, "Corrupted legacy frame".into()));
-                }
-                let nb = read_le32(input, pos);
-                if nb == LEGACY_MAGIC || nb == LZ4_MAGIC || (nb & 0xFFFF_FFF0) == SKIPPABLE_BASE {
-                    break;
-                }
-                pos += 4;
-                if nb == 0 {
-                    break;
-                }
-                if (nb as usize) > max_cb {
-                    return Err((false, "Corrupted legacy frame\nError : block in legacy frame is too large".into()));
-                }
-                if input.len() - pos < nb as usize {
-                    return Err((false, "Corrupted legacy frame".into()));
-                }
-                pos += nb as usize;
-            }
-            frames.push(ParsedFrameInfo {
-                kind: FrameKind::LegacyFrame,
-                bsid: 0,
-                block_indep: true,
-                content_cksum: false,
-                compressed_size: (pos - fstart) as u64,
-                uncompressed_size: None,
-            });
-        } else if (magic & 0xFFFF_FFF0) == SKIPPABLE_BASE {
-            if input.len() - pos < 4 {
-                return Err((true, "Stream error : skippable size unreadable".into()));
-            }
-            let skip = read_le32(input, pos) as usize;
-            pos += 4;
-            if input.len() - pos < skip {
-                return Err((true, "Stream error : cannot skip skippable area".into()));
-            }
-            pos += skip;
-            frames.push(ParsedFrameInfo {
-                kind: FrameKind::SkippableFrame,
-                bsid: 0,
-                block_indep: true,
-                content_cksum: false,
-                compressed_size: (pos - fstart) as u64,
-                uncompressed_size: None,
-            });
-        } else {
-            return Err((
-                false,
-                if display_level >= 3 {
-                    format!("File format not recognized\nError : undecodable data at position {}", fstart)
-                } else {
-                    "File format not recognized".into()
-                },
-            ));
-        }
-    }
-    if frames.is_empty() {
-        return Err((false, "File format not recognized".into()));
-    }
-    Ok(frames)
+fn strip_lz4_suffix(src: &[u8]) -> Option<Vec<u8>> {
+    const MAP: &[(&[u8], &[u8])] = &[
+        (b".lz4", b""),
+        (b".tlz4", b".tar"),
+    ];
+    strip_mapped_suffix(src, MAP, false)
 }
 
-// ---------- CLI Driver ----------
-
-fn parse_u32_prefix(s: &[u8]) -> (u32, usize) {
-    let mut val = 0u64;
-    let mut i = 0usize;
-    while i < s.len() && s[i].is_ascii_digit() {
-        val = val.saturating_mul(10).saturating_add((s[i] - b'0') as u64);
-        if val > u32::MAX as u64 {
-            return (u32::MAX, s.len());
-        }
-        i += 1;
-    }
-    (val as u32, i)
-}
-
-fn parse_u32_checked(s: &[u8]) -> Option<(u32, usize)> {
-    if s.is_empty() || !s[0].is_ascii_digit() {
-        return None;
-    }
-    let mut val = 0u64;
-    let mut i = 0usize;
-    while i < s.len() && s[i].is_ascii_digit() {
-        val = val * 10 + (s[i] - b'0') as u64;
-        if val > u32::MAX as u64 {
-            return None;
-        }
-        i += 1;
-    }
-    Some((val as u32, i))
-}
-
-fn parse_size_u64(s: &[u8]) -> Result<u64, &'static [u8]> {
-    if s.is_empty() || !s[0].is_ascii_digit() {
-        return Err(b"bad");
-    }
-    let mut val = 0u64;
-    let mut i = 0usize;
-    while i < s.len() && s[i].is_ascii_digit() {
-        let d = (s[i] - b'0') as u64;
-        val = val.checked_mul(10).and_then(|v| v.checked_add(d)).ok_or(b"overflow".as_slice())?;
-        i += 1;
-    }
-    let rest = &s[i..];
-    if rest.is_empty() {
-        return Ok(val);
-    }
-    let mult: u64 = match rest {
-        b"K" | b"KB" | b"KiB" => 1024,
-        b"M" | b"MB" | b"MiB" => 1024 * 1024,
-        b"G" | b"GB" | b"GiB" => 1024 * 1024 * 1024,
-        _ => return Err(b"bad"),
-    };
-    val.checked_mul(mult).ok_or(b"overflow".as_slice())
-}
-
-fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> bool {
-    sys.write_stdout(data).is_ok() && sys.flush_stdout().is_ok()
-}
-
-fn write_all_fd(sys: &mut dyn Sys, fd: i32, data: &[u8]) -> Result<(), i32> {
-    let mut off = 0usize;
-    while off < data.len() {
-        let take = 65536.min(data.len() - off);
-        sys.write_fd(fd, &data[off..off + take])?;
-        off += take;
-    }
-    Ok(())
-}
-
-fn write_sparse_fd(sys: &mut dyn Sys, fd: i32, data: &[u8], sparse: bool) -> Result<(), i32> {
-    if !sparse || data.is_empty() {
-        return write_all_fd(sys, fd, data);
-    }
-    let mut stored_skips: i64 = 0;
-    let mut p = 0usize;
-    while p + 8 <= data.len() {
-        let seg_end = (p + 32 * 1024).min(data.len() & !7);
-        let mut z = p;
-        while z + 8 <= seg_end && read_le64(data, z) == 0 {
-            z += 8;
-        }
-        stored_skips += (z - p) as i64;
-        if z < seg_end {
-            if stored_skips > 0 {
-                if sys.lseek_whence(fd, stored_skips, 1).is_err() {
-                    return write_all_fd(sys, fd, &data[z..]);
-                }
-                stored_skips = 0;
-            }
-            write_all_fd(sys, fd, &data[z..seg_end])?;
-        }
-        p = seg_end;
-    }
-    if p < data.len() {
-        let mut z = p;
-        while z < data.len() && data[z] == 0 {
-            z += 1;
-        }
-        stored_skips += (z - p) as i64;
-        if z < data.len() {
-            if stored_skips > 0 {
-                sys.lseek_whence(fd, stored_skips, 1)?;
-                stored_skips = 0;
-            }
-            write_all_fd(sys, fd, &data[z..])?;
-        }
-    }
-    if stored_skips > 0 {
-        if stored_skips > 1 {
-            sys.lseek_whence(fd, stored_skips - 1, 1)?;
-        }
-        sys.write_fd(fd, &[0u8])?;
-    }
-    Ok(())
-}
-
-fn emit_doc_or_usage(
-    sys: &mut dyn Sys,
-    applet_key: &[u8],
-    prog: &[u8],
-    flag: &[u8],
-) -> i32 {
-    emit_wave31_doc(sys, applet_key, flag, prog, true, None).unwrap_or(0)
-}
-
-fn emit_badusage(sys: &mut dyn Sys, applet_key: &[u8], prog: &[u8], display_level: u32) -> i32 {
-    if display_level >= 1 {
-        let _ = sys.write_stderr(b"Incorrect parameters\n");
-        let name = short_program_name(prog);
-        if let Some((_, full_prog, out, _)) = lookup_wave31_doc(applet_key, b"-h") {
-            let sub = apply_prog_subst(&out, prog, full_prog);
-            let start = sub.windows(7).position(|w| w == b"Usage :").unwrap_or(0);
-            let tail = &sub[start..];
-            let end = tail
-                .windows(20)
-                .position(|w| w == b"Advanced arguments :")
-                .unwrap_or(tail.len());
-            let slice = if end < tail.len() && end > 0 && tail[end - 1] == b'\n' {
-                &tail[..end - 1]
-            } else {
-                &tail[..end]
-            };
-            let _ = sys.write_stderr(slice);
-        } else {
-            let _ = sys.write_stderr(b"Usage : ");
-            let _ = sys.write_stderr(name);
-            let _ = sys.write_stderr(b"\n");
-        }
-    }
-    1
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OpMode {
-    Auto,
-    Compress,
-    Decompress,
-    Test,
-    List,
-    Bench,
-}
-
-fn collect_recursive_files(sys: &mut dyn Sys, inputs: &[&[u8]]) -> Vec<Vec<u8>> {
-    fn walk(sys: &mut dyn Sys, path: &[u8], out: &mut Vec<Vec<u8>>) {
-        match sys.stat(path, false) {
-            Ok(st) if (st.mode & 0o170000) == 0o120000 => {
-                // Skip symlinks to directories on -r
-                if sys.stat(path, true).map(|t| (t.mode & 0o170000) == 0o040000).unwrap_or(false) {
-                    let _ = sys.write_stderr(
-                        format!(
-                            "Warning : {} : skipping symbolic link to directory \n",
-                            alloc::string::String::from_utf8_lossy(path)
-                        )
-                        .as_bytes(),
-                    );
-                    return;
-                }
-                out.push(path.to_vec());
-            }
-            Ok(st) if (st.mode & 0o170000) == 0o040000 => {
-                if let Ok(mut entries) = sys.read_dir(path) {
-                    entries.sort_by(|a, b| a.0.cmp(&b.0));
-                    for (name, _) in entries {
-                        let mut child = path.to_vec();
-                        if !child.ends_with(b"/") {
-                            child.push(b'/');
-                        }
-                        child.extend_from_slice(&name);
-                        walk(sys, &child, out);
-                    }
-                }
-            }
-            _ => out.push(path.to_vec()),
-        }
-    }
-    let mut res = Vec::new();
-    for &p in inputs {
-        walk(sys, p, &mut res);
-    }
-    res
-}
-
-pub fn run_lz4(
-    applet_key: &[u8],
-    program_name: &[u8],
-    args: &[&[u8]],
-    sys: &mut dyn Sys,
-) -> i32 {
-    let exe_name = short_program_name(program_name);
-    let is_lz4c = exe_name == b"lz4c" || applet_key == b"lz4c";
-    let is_lz4cat = exe_name == b"lz4cat" || applet_key == b"lz4cat";
-    let is_unlz4 = exe_name == b"unlz4" || applet_key == b"unlz4";
-
-    let mut c_level: i32 = 1;
-    let mut c_level_last: Option<i32> = None;
-    let mut display_level: u32 = 2;
-    let mut legacy_format = false;
-    let mut force_stdout = false;
-    let mut force_overwrite = false;
-    let mut multiple_inputs = false;
+fn run_lz4_core(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let prog = String::from_utf8_lossy(short_program_name(program_name)).into_owned();
+    let mut decompress = matches!(applet, b"unlz4" | b"lz4cat");
+    let mut to_stdout = applet == b"lz4cat";
+    let mut force = applet == b"lz4cat";
+    let mut keep = true;
+    let mut multi = matches!(applet, b"unlz4" | b"lz4cat");
     let mut recursive = false;
-    let mut all_files = false;
-    let mut remove_src = false;
-    let mut pass_through = false;
-    let mut sparse_support: u8 = 1; // 1 = auto (file only), 2 = forced (--sparse), 0 = disabled (--no-sparse)
-    let mut use_mmap = true;
-    let mut check_block_crc = true;
-    let mut check_stream_crc = true;
-    let mut content_size_flag = false;
-    let mut favor_dec_speed = false;
-    let mut single_thread = false;
-    let mut frame_crc_requested = false;
-    let mut decode_only_bench = false;
-    let mut bench_separately = false;
-    let mut bench_secs: u32 = 3;
-    let mut memory_budget: u64 = 0;
-    let mut nb_workers: u32 = LZ4_NBWORKERS_DEFAULT;
-    let mut nb_workers_requested = false;
-    let mut block_size_id: u32 = 7;
-    let mut block_size: usize = lz4_block_max_bytes(7) as usize;
-    let mut custom_block_size = false;
-    let mut block_independent = true;
-    let mut block_checksum = false;
-    let mut dict_file: Option<&[u8]> = None;
-
-    if is_lz4cat {
-        force_stdout = true;
-        force_overwrite = true;
-        pass_through = true;
-        remove_src = false;
-        display_level = 1;
-        multiple_inputs = true;
-    }
-    let mut mode = if is_lz4cat || is_unlz4 {
-        OpMode::Decompress
-    } else {
-        OpMode::Auto
+    let mut test_only = false;
+    let mut list_only = false;
+    let mut legacy_mode = false;
+    let mut quiet = false;
+    let mut verbose = false;
+    let mut prefs = FramePrefs {
+        block_size_id: 7,
+        block_size: 4 * 1024 * 1024,
+        custom_block_size: false,
+        block_independent: true,
+        block_checksum: false,
+        content_checksum: true,
+        content_size_flag: false,
+        compression_level: 1,
+        favor_dec_speed: false,
+        single_thread: true,
     };
+    let mut dict_path: Option<Vec<u8>> = None;
+    let mut operands: Vec<Vec<u8>> = Vec::new();
+    let mut stop_opts = false;
 
-    // Environment variables (check even with display_level == 2)
-    if let Some(v) = sys.env_var(b"LZ4_CLEVEL") {
-        if let Some((lvl, used)) = parse_u32_checked(&v) {
-            if used == v.len() && lvl <= i32::MAX as u32 {
-                c_level = lvl as i32;
-            } else {
-                let _ = sys.write_stderr(
-                    format!("Ignore environment variable setting LZ4_CLEVEL={}: not a valid unsigned value \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-                );
-            }
-        } else {
-            let _ = sys.write_stderr(
-                format!("Ignore environment variable setting LZ4_CLEVEL={}: not a valid unsigned value \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-            );
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i];
+        if stop_opts || a == b"-" || !a.starts_with(b"-") || a.len() == 1 {
+            operands.push(a.to_vec());
+            i += 1;
+            continue;
         }
-    }
-    if let Some(v) = sys.env_var(b"LZ4_NBWORKERS") {
-        if let Some((w, used)) = parse_u32_checked(&v) {
-            if used == v.len() {
-                nb_workers = w;
-                nb_workers_requested = true;
-            } else {
-                let _ = sys.write_stderr(
-                    format!("Ignore environment variable setting LZ4_NBWORKERS={}: not a valid unsigned value \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-                );
-            }
-        } else {
-            let _ = sys.write_stderr(
-                format!("Ignore environment variable setting LZ4_NBWORKERS={}: not a valid unsigned value \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-            );
+        if a == b"--" {
+            stop_opts = true;
+            i += 1;
+            continue;
         }
-    }
-    if let Some(v) = sys.env_var(b"LZ4_MEMORY") {
-        if let Ok(b) = parse_size_u64(&v) {
-            if b > 0 {
-                memory_budget = b;
-            } else {
-                let _ = sys.write_stderr(
-                    format!("Ignore environment variable setting LZ4_MEMORY={}: not a valid size \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-                );
+        if a.starts_with(b"--") {
+            let (opt, inline) = match a.iter().position(|&b| b == b'=') {
+                Some(eq) => (&a[..eq], Some(&a[eq + 1..])),
+                None => (a, None),
+            };
+            match opt {
+                b"--help" => return write_stdout_checked(sys, program_name, LZ4_HELP, 1).err().unwrap_or(0),
+                b"--version" => return write_stdout_checked(sys, program_name, LZ4_VERSION, 1).err().unwrap_or(0),
+                b"--decompress" | b"--uncompress" => decompress = true,
+                b"--compress" => decompress = false,
+                b"--stdout" | b"--to-stdout" => to_stdout = true,
+                b"--force" => force = true,
+                b"--keep" => keep = true,
+                b"--rm" => keep = false,
+                b"--multiple" => multi = true,
+                b"--recursive" => {
+                    recursive = true;
+                    multi = true;
+                }
+                b"--test" => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b"--list" => list_only = true,
+                b"--legacy" => legacy_mode = true,
+                b"--quiet" => quiet = true,
+                b"--verbose" => verbose = true,
+                b"--best" => prefs.compression_level = LZ4HC_CLEVEL_MAX,
+                b"--fast" => {
+                    let v = inline
+                        .and_then(|s| core::str::from_utf8(s).ok()?.parse::<i32>().ok())
+                        .unwrap_or(1)
+                        .max(1);
+                    prefs.compression_level = -v;
+                }
+                b"--content-size" => prefs.content_size_flag = true,
+                b"--no-frame-crc" => prefs.content_checksum = false,
+                b"--frame-crc" => prefs.content_checksum = true,
+                b"--block-checksum" => prefs.block_checksum = true,
+                b"--no-crc" => {
+                    prefs.content_checksum = false;
+                    prefs.block_checksum = false;
+                }
+                b"--favor-decSpeed" => prefs.favor_dec_speed = true,
+                b"--sparse" | b"--no-sparse" => {}
+                b"--threads" => {
+                    if inline.is_none() && i + 1 < args.len() {
+                        i += 1;
+                    }
+                }
+                _ => {
+                    emit_stderr(sys, format!("{prog}: unrecognized option '{}'\n", String::from_utf8_lossy(a)).as_bytes());
+                    return 1;
+                }
             }
-        } else {
-            let _ = sys.write_stderr(
-                format!("Ignore environment variable setting LZ4_MEMORY={}: not a valid size \n", alloc::string::String::from_utf8_lossy(&v)).as_bytes(),
-            );
-        }
-    }
-
-    let mut pos_args: Vec<&[u8]> = Vec::new();
-    let mut input_filename: Option<&[u8]> = None;
-    let mut output_filename: Option<&[u8]> = if is_lz4cat { Some(b"-") } else { None };
-    let mut idx = 0usize;
-
-    while idx < args.len() {
-        let arg = args[idx];
-        if !all_files && arg.starts_with(b"-") {
-            if arg == b"-" {
-                if input_filename.is_none() {
-                    input_filename = Some(b"-");
-                } else {
-                    output_filename = Some(b"-");
-                }
-                idx += 1;
-                continue;
-            }
-            if arg == b"--" {
-                all_files = true;
-                idx += 1;
-                continue;
-            }
-            if arg.starts_with(b"--") {
-                if arg == b"--compress" { mode = OpMode::Compress; }
-                else if arg == b"--decompress" || arg == b"--uncompress" {
-                    if mode != OpMode::Bench { mode = OpMode::Decompress; }
-                    decode_only_bench = true;
-                }
-                else if arg == b"--multiple" { multiple_inputs = true; }
-                else if arg == b"--test" { mode = OpMode::Test; }
-                else if arg == b"--force" { force_overwrite = true; }
-                else if arg == b"--no-force" { force_overwrite = false; }
-                else if arg == b"--stdout" || arg == b"--to-stdout" {
-                    force_stdout = true;
-                    output_filename = Some(b"-");
-                    pass_through = true;
-                }
-                else if arg == b"--frame-crc" { check_stream_crc = true; frame_crc_requested = true; }
-                else if arg == b"--no-frame-crc" { check_stream_crc = false; }
-                else if arg == b"--no-crc" { check_stream_crc = false; check_block_crc = false; block_checksum = false; }
-                else if arg == b"--content-size" { content_size_flag = true; }
-                else if arg == b"--no-content-size" { content_size_flag = false; }
-                else if arg == b"--list" { mode = OpMode::List; multiple_inputs = true; }
-                else if arg == b"--sparse" { sparse_support = 2; }
-                else if arg == b"--no-sparse" { sparse_support = 0; }
-                else if arg == b"--mmap" { use_mmap = true; }
-                else if arg == b"--no-mmap" { use_mmap = false; }
-                else if arg == b"--favor-decSpeed" { favor_dec_speed = true; }
-                else if arg == b"--verbose" { display_level += 1; }
-                else if arg == b"--quiet" { display_level = display_level.saturating_sub(1); }
-                else if arg == b"--version" { return emit_doc_or_usage(sys, applet_key, program_name, b"--version"); }
-                else if arg == b"--help" { return emit_doc_or_usage(sys, applet_key, program_name, b"--help"); }
-                else if arg == b"--keep" { remove_src = false; }
-                else if arg == b"--rm" { remove_src = true; }
-                else if arg == b"--single-thread" { single_thread = true; }
-                else if arg == b"--best" { c_level = LZ4HC_CLEVEL_MAX; }
-                else if let Some(rest) = arg.strip_prefix(b"--threads") {
-                    let vbytes = if let Some(eq) = rest.strip_prefix(b"=") {
-                        eq
-                    } else if rest.is_empty() {
-                        idx += 1;
-                        if idx >= args.len() { return emit_badusage(sys, applet_key, program_name, display_level); }
-                        args[idx]
-                    } else {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    };
-                    if let Ok(val) = parse_size_u64(vbytes) {
-                        if val > u32::MAX as u64 {
-                            let _ = sys.write_stderr(b"error: numeric value overflows 32-bit unsigned int\n");
-                            return 1;
-                        }
-                        nb_workers = val as u32;
-                        nb_workers_requested = true;
-                        single_thread = false;
-                    } else {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    }
-                } else if let Some(rest) = arg.strip_prefix(b"--memory") {
-                    let vbytes = if let Some(eq) = rest.strip_prefix(b"=") {
-                        eq
-                    } else if rest.is_empty() {
-                        idx += 1;
-                        if idx >= args.len() {
-                            let _ = sys.write_stderr(b"error: missing value for --memory\n");
-                            return 1;
-                        }
-                        args[idx]
-                    } else {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    };
-                    match parse_size_u64(vbytes) {
-                        Ok(0) | Err(b"bad") => {
-                            let _ = sys.write_stderr(b"error: --memory requires a size, with optional suffixes K, KB, KiB, M, MB, MiB, G, GB, GiB\n");
-                            return 1;
-                        }
-                        Err(_) => {
-                            let _ = sys.write_stderr(b"error: --memory value overflows 64-bit unsigned int\n");
-                            return 1;
-                        }
-                        Ok(b) => memory_budget = b,
-                    }
-                } else if let Some(rest) = arg.strip_prefix(b"--fast") {
-                    if let Some(eq) = rest.strip_prefix(b"=") {
-                        let (fl, used) = parse_u32_checked(eq).unwrap_or((0, 0));
-                        if fl == 0 || used != eq.len() || fl > i32::MAX as u32 {
-                            return emit_badusage(sys, applet_key, program_name, display_level);
-                        }
-                        c_level = -(fl as i32);
-                    } else if rest.is_empty() {
-                        c_level = -1;
-                    } else {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    }
-                } else {
-                    return emit_badusage(sys, applet_key, program_name, display_level);
-                }
-                idx += 1;
-                continue;
-            }
-
-            // Short bundled flags
-            let mut j = 1usize;
-            while j < arg.len() {
-                if is_lz4c {
-                    let rem = &arg[j..];
-                    if rem == b"c0" { c_level = 0; break; }
-                    if rem == b"c1" { c_level = 9; break; }
-                    if rem == b"c2" || rem == b"hc" { c_level = 12; break; }
-                    if rem == b"y" { force_overwrite = true; j += 1; continue; }
-                }
-                if arg[j].is_ascii_digit() {
-                    let Some((lvl, used)) = parse_u32_checked(&arg[j..]) else {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    };
-                    if lvl > i32::MAX as u32 {
-                        return emit_badusage(sys, applet_key, program_name, display_level);
-                    }
-                    c_level = lvl as i32;
-                    j += used;
-                    continue;
-                }
-                match arg[j] {
-                    b'V' => return emit_doc_or_usage(sys, applet_key, program_name, b"--version"),
-                    b'h' => return emit_doc_or_usage(sys, applet_key, program_name, b"-h"),
-                    b'H' => return emit_doc_or_usage(sys, applet_key, program_name, b"-H"),
-                    b'e' => {
-                        j += 1;
-                        let (lvl, used) = parse_u32_prefix(&arg[j..]);
-                        c_level_last = Some((lvl as i32).max(1));
-                        j += used;
-                        continue;
-                    }
-                    b'z' => mode = OpMode::Compress,
-                    b'T' => {
-                        j += 1;
-                        if j < arg.len() && arg[j].is_ascii_digit() {
-                            let Ok(val) = parse_size_u64(&arg[j..]) else {
-                                if arg[j..].iter().all(|b| b.is_ascii_digit()) {
-                                    let _ = sys.write_stderr(b"error: numeric value overflows 32-bit unsigned int\n");
-                                    return 1;
-                                }
-                                return emit_badusage(sys, applet_key, program_name, display_level);
-                            };
-                            if val > u32::MAX as u64 {
-                                let _ = sys.write_stderr(b"error: numeric value overflows 32-bit unsigned int\n");
-                                return 1;
-                            }
-                            nb_workers = val as u32;
-                            nb_workers_requested = true;
-                            single_thread = false;
-                            break;
-                        }
-                        nb_workers = 0;
-                        nb_workers_requested = true;
-                        single_thread = false;
-                    }
-                    b'D' => {
-                        if j + 1 < arg.len() {
-                            dict_file = Some(&arg[j + 1..]);
-                        } else {
-                            idx += 1;
-                            if idx >= args.len() {
-                                return emit_badusage(sys, applet_key, program_name, display_level);
-                            }
-                            dict_file = Some(args[idx]);
-                        }
-                        break;
-                    }
-                    b'l' => {
-                        legacy_format = true;
-                        block_size = LEGACY_BLOCKSIZE;
-                    }
-                    b'd' => {
-                        if mode != OpMode::Bench { mode = OpMode::Decompress; }
-                        decode_only_bench = true;
-                    }
-                    b'c' => {
-                        force_stdout = true;
-                        output_filename = Some(b"-");
-                        pass_through = true;
-                    }
-                    b't' => mode = OpMode::Test,
-                    b'f' => force_overwrite = true,
-                    b'v' => display_level += 1,
-                    b'q' => display_level = display_level.saturating_sub(1),
-                    b'k' => remove_src = false,
-                    b'B' => {
-                        j += 1;
-                        while j < arg.len() {
-                            match arg[j] {
-                                b'D' => { block_independent = false; j += 1; }
-                                b'I' => { block_independent = true; j += 1; }
-                                b'X' => { block_checksum = true; j += 1; }
-                                b'0'..=b'9' => {
-                                    let mut end = j;
-                                    while end < arg.len() && arg[end].is_ascii_digit() {
-                                        end += 1;
-                                    }
-                                    let mut k = end;
-                                    while k < arg.len() && matches!(arg[k], b'K' | b'M' | b'G' | b'B' | b'i') {
-                                        k += 1;
-                                    }
-                                    let Ok(b) = parse_size_u64(&arg[j..k]) else {
-                                        return emit_badusage(sys, applet_key, program_name, display_level);
-                                    };
-                                    if b < 4 || b > u32::MAX as u64 {
-                                        return emit_badusage(sys, applet_key, program_name, display_level);
-                                    }
-                                    if b <= 7 {
-                                        block_size_id = b as u32;
-                                        block_size = lz4_block_max_bytes(b as u8) as usize;
-                                        custom_block_size = false;
-                                    } else {
-                                        if b < 32 {
-                                            return emit_badusage(sys, applet_key, program_name, display_level);
-                                        }
-                                        let clamped = (b as usize).min(4 * 1024 * 1024);
-                                        block_size = clamped;
-                                        block_size_id = block_size_id_for_custom(clamped);
-                                        custom_block_size = true;
-                                    }
-                                    if display_level >= 2 {
-                                        if block_size >= 1024 {
-                                            let _ = sys.write_stderr(format!("using blocks of size {} KB \n", block_size >> 10).as_bytes());
-                                        } else {
-                                            let _ = sys.write_stderr(format!("using blocks of size {block_size} bytes \n").as_bytes());
-                                        }
-                                    }
-                                    j = k;
-                                }
-                                _ => break,
-                            }
-                        }
-                        continue;
-                    }
-                    b'b' => { mode = OpMode::Bench; multiple_inputs = true; }
-                    b'S' => bench_separately = true,
-                    b'r' => { recursive = true; multiple_inputs = true; }
-                    b'm' => multiple_inputs = true,
-                    b'i' => {
-                        j += 1;
-                        let (iters, used) = parse_u32_prefix(&arg[j..]);
-                        bench_secs = iters;
-                        j += used;
-                        continue;
-                    }
-                    b'p' => {}
-                    _ => return emit_badusage(sys, applet_key, program_name, display_level),
-                }
-                j += 1;
-            }
-            idx += 1;
+            i += 1;
             continue;
         }
 
-        pos_args.push(arg);
-        if !multiple_inputs {
-            if input_filename.is_none() {
-                input_filename = Some(arg);
-            } else if output_filename.is_none() {
-                output_filename = Some(arg);
-            } else {
-                if display_level >= 1 {
-                    let _ = sys.write_stderr(
-                        format!(
-                            "{} : {} won't be used ! Do you want multiple input files (-m) ? \n",
-                            if force_overwrite { "Warning" } else { "Error" },
-                            alloc::string::String::from_utf8_lossy(arg)
-                        )
-                        .as_bytes(),
-                    );
+        let mut j = 1usize;
+        while j < a.len() {
+            if a[j].is_ascii_digit() {
+                let mut val = 0i32;
+                while j < a.len() && a[j].is_ascii_digit() {
+                    val = val.saturating_mul(10).saturating_add((a[j] - b'0') as i32);
+                    j += 1;
                 }
-                if !force_overwrite {
+                prefs.compression_level = val.clamp(1, LZ4HC_CLEVEL_MAX);
+                continue;
+            }
+            match a[j] {
+                b'h' | b'H' => return write_stdout_checked(sys, program_name, LZ4_HELP, 1).err().unwrap_or(0),
+                b'V' => return write_stdout_checked(sys, program_name, LZ4_VERSION, 1).err().unwrap_or(0),
+                b'd' => decompress = true,
+                b'z' => decompress = false,
+                b'c' => to_stdout = true,
+                b'f' => force = true,
+                b'k' => keep = true,
+                b'm' => multi = true,
+                b'r' => {
+                    recursive = true;
+                    multi = true;
+                }
+                b't' => {
+                    test_only = true;
+                    decompress = true;
+                }
+                b'l' => legacy_mode = true,
+                b'q' => quiet = true,
+                b'v' => verbose = true,
+                b'B' => {
+                    j += 1;
+                    while j < a.len() {
+                        match a[j] {
+                            b'4'..=b'7' => prefs.block_size_id = (a[j] - b'0') as u32,
+                            b'D' => prefs.block_independent = false,
+                            b'I' => prefs.block_independent = true,
+                            b'X' => prefs.block_checksum = true,
+                            _ => break,
+                        }
+                        j += 1;
+                    }
+                    continue;
+                }
+                b'D' | b'T' => {
+                    let ch = a[j];
+                    let val = if j + 1 < a.len() {
+                        &a[j + 1..]
+                    } else if i + 1 < args.len() {
+                        i += 1;
+                        args[i]
+                    } else {
+                        return 1;
+                    };
+                    if ch == b'D' {
+                        dict_path = Some(val.to_vec());
+                    }
+                    break;
+                }
+                ch => {
+                    emit_stderr(sys, format!("{prog}: invalid option -- '{}'\n", ch as char).as_bytes());
                     return 1;
                 }
             }
+            j += 1;
         }
-        idx += 1;
+        i += 1;
     }
 
-    // Load dictionary if requested
-    let dict_bytes = if let Some(df) = dict_file {
-        if df == b"-" || df == b"stdin" {
-            if sys.is_tty(0) {
-                let _ = sys.write_stderr(b"refusing to read from a console\n");
+    let dict_bytes = if let Some(ref dp) = dict_path {
+        match sys.read_file(dp) {
+            Ok(d) => Some(d),
+            Err(errno) => {
+                emit_stderr(sys, &format_error(program_name, Some(errno), dp));
                 return 1;
-            }
-            match read_all_stdin(sys) {
-                Ok(d) => Some(d),
-                Err(_) => return 27,
-            }
-        } else {
-            match sys.read_file(df) {
-                Ok(d) => Some(d),
-                Err(_) => {
-                    let _ = sys.write_stderr(b"Dictionary error : could not open dictionary file\n");
-                    return 27;
-                }
             }
         }
     } else {
         None
     };
 
-    let prefs = FramePrefs {
-        block_size_id,
-        block_size,
-        custom_block_size,
-        block_independent,
-        block_checksum,
-        content_checksum: check_stream_crc,
-        content_size_flag,
-        compression_level: c_level,
-        favor_dec_speed,
-        single_thread,
-    };
-
-    // Check thread/memory budget warnings (matches lz4io.c for test-lz4-options.sh & test-lz4-multithread.sh)
-    if nb_workers > 256 && mode != OpMode::Decompress && mode != OpMode::Test && mode != OpMode::List {
-        if display_level >= 2 {
-            let _ = sys.write_stderr(
-                format!("Warning : requested {nb_workers} threads too large => automatically reduced to 256 \n").as_bytes(),
-            );
-        }
-        nb_workers = 256;
-    }
-
-    // Benchmark mode (-b)
-    if mode == OpMode::Bench {
-        let inputs = pos_args.clone();
-        if inputs.is_empty() {
-            // Synthetic internal buffer (~64 KB) when no files passed
-            let dummy = vec![0x41u8; 64 * 1024];
-            let mut bprefs = prefs;
-            if !frame_crc_requested {
-                bprefs.content_checksum = false;
-            }
-            let c1 = c_level.clamp(1, LZ4HC_CLEVEL_MAX);
-            let c2 = c_level_last.unwrap_or(c1).clamp(c1, LZ4HC_CLEVEL_MAX);
-            for l in c1..=c2 {
-                bprefs.compression_level = l;
-                let comp = compress_lz4_frame(&dummy, &bprefs, Some(dummy.len() as u64), dict_bytes.as_deref());
-                if display_level >= 2 {
-                    let _ = sys.write_stderr(format!("{l:2}#\n").as_bytes());
-                } else if display_level == 1 {
-                    let _ = sys.write_stdout(format!("-{l:<3}{:11} (1.000)   0.00 MB/s    0.0 MB/s  lorem \n", comp.len()).as_bytes());
-                }
-            }
-            return 0;
-        }
-        let mut buffers: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        for p in &inputs {
-            let Ok(data) = sys.read_file(p) else {
-                let _ = sys.write_stderr(b"impossible to open file\n");
-                return 10;
-            };
-            buffers.push((short_program_name(p).to_vec(), data));
-        }
-        let _ = bench_secs;
-        let mut bprefs = prefs;
-        if !frame_crc_requested {
-            bprefs.content_checksum = false;
-        }
-        if decode_only_bench {
-            for (name, data) in &buffers {
-                let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
-                let rsize = match decode_all_streams(data, dict_bytes.as_deref(), check_block_crc, check_stream_crc, false, name, &mut budget) {
-                    DecodeResult::Ok(d) => d.len(),
-                    DecodeResult::PassThrough(_) | DecodeResult::Error(_, _) => return 1,
-                };
-                if display_level >= 2 {
-                    let _ = sys.write_stderr(b"Decompression:\n");
-                    let _ = sys.write_stderr(format!("{c_level:2}#\n").as_bytes());
-                } else if display_level == 1 {
-                    let _ = sys.write_stdout(format!("-{c_level:<3}{:11} ({:.3})   0.00 MB/s    0.0 MB/s  {} \n", data.len(), rsize as f64 / data.len().max(1) as f64, alloc::string::String::from_utf8_lossy(name)).as_bytes());
-                }
-            }
-            return 0;
-        }
-        let groups: Vec<(Vec<u8>, Vec<u8>)> = if bench_separately {
-            buffers
+    // Standard `lz4 input output` 2-operand form when not `-m`/`-r`/`-c`/`-t`/`--list`
+    let (raw_inputs, explicit_out): (Vec<Vec<u8>>, Option<Vec<u8>>) =
+        if !multi && !to_stdout && !test_only && !list_only && operands.len() == 2 {
+            (vec![operands[0].clone()], Some(operands[1].clone()))
+        } else if operands.is_empty() {
+            (vec![b"-".to_vec()], None)
         } else {
-            let mut merged = Vec::new();
-            let first_name = buffers[0].0.clone();
-            for (_, b) in &buffers {
-                merged.extend_from_slice(b);
-            }
-            vec![(first_name, merged)]
+            (operands, None)
         };
-        for (name, data) in &groups {
-            let c1 = c_level;
-            let c2 = c_level_last.unwrap_or(c1);
-            for l in c1..=c2 {
-                bprefs.compression_level = l;
-                let comp = compress_lz4_frame(data, &bprefs, Some(data.len() as u64), dict_bytes.as_deref());
-                let ratio = data.len() as f64 / comp.len().max(1) as f64;
-                if display_level >= 2 {
-                    let _ = sys.write_stderr(format!("{l:2}#\n").as_bytes());
-                } else if display_level == 1 {
-                    let _ = sys.write_stdout(
-                        format!(
-                            "-{l:<3}{:11} ({ratio:5.3})   0.00 MB/s    0.0 MB/s  {} \n",
-                            comp.len(),
-                            alloc::string::String::from_utf8_lossy(name)
-                        )
-                        .as_bytes(),
-                    );
-                }
-            }
-        }
-        return 0;
+
+    let files = collect_compressor_paths(sys, &raw_inputs, recursive, force);
+    let mut rc = 0i32;
+
+    if list_only && !quiet {
+        let _ = write_stdout_checked(sys, program_name, b"    Frames           Type     Compressed  Filename\n", 1);
     }
 
-    let effective_budget = if memory_budget > 0 { memory_budget } else { LZ4IO_MEMORY_BUDGET_DEFAULT };
-    if (nb_workers_requested || memory_budget > 0)
-        && !custom_block_size
-        && !single_thread
-        && matches!(mode, OpMode::Auto | OpMode::Compress)
-    {
-        let job_size = 4 * 1024 * 1024u64;
-        let mem_for = |w: u32| -> u64 {
-            let w64 = w.max(1) as u64;
-            (2 * w64 + 1) * (job_size + 65536) + (w64 + 1) * (65536 + job_size + 262208) + job_size * 2
+    for path in &files {
+        let is_stdin = path == b"-";
+        let raw = match read_input_or_stdin(path, sys) {
+            Ok(d) => d,
+            Err(errno) => {
+                if !quiet {
+                    emit_stderr(sys, &format_error(program_name, Some(errno), path));
+                }
+                rc = 1;
+                continue;
+            }
         };
-        let requested = nb_workers.max(1);
-        let mut allowed = requested;
-        while allowed > 1 && mem_for(allowed) > effective_budget {
-            allowed -= 1;
-        }
-        if allowed < requested && display_level >= 2 {
-            let _ = sys.write_stderr(
-                format!(
-                    "Warning : memory budget ({} MB) : {} threads instead of {} (see --memory) \n",
-                    effective_budget >> 20,
-                    allowed,
-                    requested
-                )
-                .as_bytes(),
-            );
-        }
-        if mem_for(allowed) > effective_budget && display_level >= 2 {
-            let _ = sys.write_stderr(
-                format!(
-                    "Warning : memory budget ({} MB) too small : compression requires ~{} MB \n",
-                    effective_budget >> 20,
-                    mem_for(allowed) >> 20
-                )
-                .as_bytes(),
-            );
-        }
-    }
 
-    // --list mode
-    if mode == OpMode::List {
-        let mut files: Vec<Vec<u8>> = pos_args.iter().map(|p| p.to_vec()).collect();
-        if files.is_empty() {
-            files.push(b"-".to_vec());
+        if list_only {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+            match decode_all_streams(&raw, dict_bytes.as_deref(), true, true, false, path, &mut budget) {
+                DecodeResult::Ok(_) | DecodeResult::PassThrough(_) => {
+                    let line = format!("         1       LZ4Frame {:14}  {}\n", raw.len(), String::from_utf8_lossy(path));
+                    if let Err(err_rc) = write_stdout_checked(sys, program_name, line.as_bytes(), 1) {
+                        return err_rc;
+                    }
+                }
+                DecodeResult::Error(_, msg) => {
+                    if !quiet {
+                        emit_stderr(sys, &msg);
+                    }
+                    rc = 1;
+                }
+            }
+            continue;
         }
-        let mut ret = 0i32;
-        if display_level < 3 {
-            let _ = write_all_stdout(sys, b"    Frames           Type Block  Compressed  Uncompressed    Ratio   Filename\n");
-        }
-        let total = files.len();
-        for (fi, path) in files.iter().enumerate() {
-            let raw = if path.as_slice() == b"-" {
-                if sys.is_tty(0) {
-                    if display_level >= 1 {
-                        let _ = sys.write_stderr(b"stdin is not a regular file\n");
+
+        let out_is_stdout = to_stdout || explicit_out.as_deref() == Some(b"stdout") || explicit_out.as_deref() == Some(b"-") || (is_stdin && explicit_out.is_none());
+
+        if decompress {
+            let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+            let dec = match decode_all_streams(
+                &raw,
+                dict_bytes.as_deref(),
+                true,
+                prefs.content_checksum,
+                force && out_is_stdout,
+                path,
+                &mut budget,
+            ) {
+                DecodeResult::Ok(v) | DecodeResult::PassThrough(v) => v,
+                DecodeResult::Error(err_rc, msg) => {
+                    if !quiet {
+                        emit_stderr(sys, &msg);
                     }
-                    return 1;
-                }
-                // Check if stdin is a regular file vs pipe (matches test-lz4-basic.sh)
-                if let Ok(st) = sys.fstat_fd(0) {
-                    if (st.mode & 0o170000) != 0o100000 {
-                        if display_level >= 1 {
-                            let _ = sys.write_stderr(b"lz4: stdin is not a regular file\n");
-                        }
-                        return 1;
-                    }
-                }
-                match read_all_stdin(sys) {
-                    Ok(d) => d,
-                    Err(_) => return 1,
-                }
-            } else {
-                let Ok(st) = sys.stat(path, true) else {
-                    if display_level >= 1 {
-                        let _ = sys.write_stderr(format!("lz4: {} not found\n", alloc::string::String::from_utf8_lossy(path)).as_bytes());
-                    }
-                    return 1;
-                };
-                if (st.mode & 0o170000) != 0o100000 {
-                    if display_level >= 1 {
-                        let _ = sys.write_stderr(format!("lz4: {} is not a regular file\n", alloc::string::String::from_utf8_lossy(path)).as_bytes());
-                    }
-                    return 1;
-                }
-                match sys.read_file(path) {
-                    Ok(d) => d,
-                    Err(_) => return 1,
-                }
-            };
-            let bname = short_program_name(path);
-            let parsed = match inspect_frames(&raw, display_level) {
-                Ok(f) => f,
-                Err((fatal, msg)) => {
-                    if fatal || display_level >= 1 {
-                        let _ = sys.write_stderr(
-                            format!("lz4: {}: {}\n", alloc::string::String::from_utf8_lossy(path), msg).as_bytes(),
-                        );
-                    }
-                    ret = 1;
+                    rc = err_rc.max(1);
                     continue;
                 }
             };
-            if display_level >= 3 {
-                let mut out = format!("{}({}/{})\n", alloc::string::String::from_utf8_lossy(bname), fi + 1, total);
-                out.push_str("     Frame           Type Block Checksum           Compressed         Uncompressed     Ratio\n");
-                for (i, fr) in parsed.iter().enumerate() {
-                    let tname = match fr.kind {
-                        FrameKind::Lz4Frame => "LZ4Frame",
-                        FrameKind::LegacyFrame => "LegacyFrame",
-                        FrameKind::SkippableFrame => "SkippableFrame",
-                    };
-                    let btype = if fr.kind == FrameKind::Lz4Frame {
-                        format!("B{}{}", fr.bsid, if fr.block_indep { 'I' } else { 'D' })
-                    } else {
-                        "-".into()
-                    };
-                    let ck = if fr.kind == FrameKind::Lz4Frame && fr.content_cksum { "XXH32" } else { "-" };
-                    if let Some(uc) = fr.uncompressed_size {
-                        let ratio = fr.compressed_size as f64 / uc.max(1) as f64 * 100.0;
-                        out.push_str(&format!(
-                            "    {:6} {:14} {:5} {:8} {:20} {:20} {:8.2}%\n",
-                            i + 1, tname, btype, ck, fr.compressed_size, uc, ratio
-                        ));
-                    } else {
-                        out.push_str(&format!(
-                            "    {:6} {:14} {:5} {:8} {:20} {:>20} {:>9}\n",
-                            i + 1, tname, btype, ck, fr.compressed_size, "-", "-"
-                        ));
-                    }
-                }
-                out.push('\n');
-                let _ = write_all_stdout(sys, out.as_bytes());
-            } else {
-                let first = &parsed[0];
-                let eq_type = parsed.iter().all(|f| f.kind == first.kind);
-                let eq_block = eq_type
-                    && first.kind == FrameKind::Lz4Frame
-                    && parsed.iter().all(|f| f.bsid == first.bsid && f.block_indep == first.block_indep);
-                let all_csize = parsed.iter().all(|f| f.uncompressed_size.is_some());
-                let tname = if !eq_type { "-" } else {
-                    match first.kind {
-                        FrameKind::Lz4Frame => "LZ4Frame",
-                        FrameKind::LegacyFrame => "LegacyFrame",
-                        FrameKind::SkippableFrame => "SkippableFrame",
-                    }
-                };
-                let btype = if !eq_block { "-".into() } else {
-                    format!("B{}{}", first.bsid, if first.block_indep { 'I' } else { 'D' })
-                };
-                let total_comp: u64 = raw.len() as u64;
-                let comp_h = to_human(total_comp as f64);
-                let line = if all_csize {
-                    let total_uncomp: u64 = parsed.iter().map(|f| f.uncompressed_size.unwrap()).sum();
-                    let unc_h = to_human(total_uncomp as f64);
-                    let ratio = total_comp as f64 / total_uncomp.max(1) as f64 * 100.0;
-                    format!(
-                        "{:>10} {:>14} {:>5} {:>11} {:>13} {:>8.2}%  {} \n",
-                        parsed.len(),
-                        tname,
-                        btype,
-                        comp_h,
-                        unc_h,
-                        ratio,
-                        alloc::string::String::from_utf8_lossy(bname)
-                    )
-                } else {
-                    format!(
-                        "{:>10} {:>14} {:>5} {:>11} {:>13} {:>8}   {}\n",
-                        parsed.len(),
-                        tname,
-                        btype,
-                        comp_h,
-                        "-",
-                        "-",
-                        alloc::string::String::from_utf8_lossy(bname)
-                    )
-                };
-                let _ = write_all_stdout(sys, line.as_bytes());
+            if test_only {
+                continue;
             }
-        }
-        return ret;
-    }
-
-    if mode == OpMode::Test {
-        mode = OpMode::Decompress;
-        output_filename = Some(b"null");
-    }
-
-    // Expand -r directories if recursive
-    let multi_file_list: Vec<Vec<u8>> = if multiple_inputs {
-        if recursive {
-            collect_recursive_files(sys, &pos_args)
-        } else {
-            pos_args.iter().map(|p| p.to_vec()).collect()
-        }
-    } else {
-        Vec::new()
-    };
-
-    if multiple_inputs {
-        if multi_file_list.is_empty() {
-            // Multiple with no filenames -> fall through to stdin
-        } else {
-            let to_stdout = output_filename == Some(b"-");
-            let to_null = output_filename == Some(b"null");
-            if to_stdout && sys.is_tty(1) && !force_stdout {
-                let _ = sys.write_stderr(b"refusing to write to console without -c \n");
-                return 1;
+            if explicit_out.as_deref() == Some(b"null") || explicit_out.as_deref() == Some(b"/dev/null") {
+                continue;
             }
-            if display_level == 2 {
-                display_level = 1;
-            }
-            let mut misses = 0i32;
-            for src_path in &multi_file_list {
-                let eff_mode = if mode == OpMode::Auto {
-                    if src_path.ends_with(b".lz4") { OpMode::Decompress } else { OpMode::Compress }
-                } else {
-                    mode
-                };
-                let dst_path_owned: Option<Vec<u8>> = if to_stdout {
-                    Some(b"-".to_vec())
-                } else if to_null {
-                    Some(b"null".to_vec())
-                } else if eff_mode == OpMode::Compress {
-                    let mut d = src_path.clone();
-                    d.extend_from_slice(b".lz4");
-                    Some(d)
-                } else {
-                    if src_path.len() <= 4 || !src_path.ends_with(b".lz4") {
-                        if display_level >= 1 {
-                            let _ = sys.write_stderr(
-                                format!(
-                                    "File extension doesn't match expected .lz4; will not process file: {}\n",
-                                    alloc::string::String::from_utf8_lossy(src_path)
-                                )
-                                .as_bytes(),
-                            );
-                        }
-                        misses += 1;
-                        continue;
-                    }
-                    Some(src_path[..src_path.len() - 4].to_vec())
-                };
-                let rc = process_one_file(
-                    sys,
-                    src_path,
-                    dst_path_owned.as_deref().unwrap(),
-                    eff_mode,
-                    legacy_format,
-                    &prefs,
-                    dict_bytes.as_deref(),
-                    force_overwrite,
-                    remove_src,
-                    pass_through,
-                    sparse_support,
-                    use_mmap,
-                    check_block_crc,
-                    check_stream_crc,
-                    display_level,
-                    to_stdout || to_null,
-                );
-                if rc != 0 {
-                    if rc > 1 {
-                        return rc;
-                    }
-                    misses += 1;
-                }
-            }
-            return misses;
-        }
-    }
-
-    let in_path = input_filename.unwrap_or(b"-");
-    if in_path == b"-" && sys.is_tty(0) {
-        let _ = sys.write_stderr(b"refusing to read from a console\n");
-        let _ = sys.write_stderr(format!("For help, type: {} -h\n", alloc::string::String::from_utf8_lossy(exe_name)).as_bytes());
-        return 1;
-    }
-    if in_path == b"-" && content_size_flag && display_level >= 2 {
-        let _ = sys.write_stderr(b"warning : --content-size cannot determine size when used with stdin\n");
-    }
-
-    let eff_mode = if mode == OpMode::Auto {
-        if in_path != b"-" && in_path.ends_with(b".lz4") {
-            OpMode::Decompress
-        } else {
-            OpMode::Compress
-        }
-    } else {
-        mode
-    };
-
-    let auto_out: Vec<u8>;
-    let out_path = if let Some(o) = output_filename {
-        o
-    } else if force_stdout || in_path == b"-" {
-        b"-".as_slice()
-    } else if eff_mode == OpMode::Compress {
-        auto_out = [in_path, b".lz4"].concat();
-        &auto_out
-    } else {
-        if in_path.len() <= 4 || !in_path.ends_with(b".lz4") {
-            if display_level >= 1 {
-                let _ = sys.write_stderr(b"Cannot determine an output filename \n");
-            }
-            return emit_badusage(sys, applet_key, program_name, display_level);
-        }
-        auto_out = in_path[..in_path.len() - 4].to_vec();
-        &auto_out
-    };
-
-    if out_path == b"-" && sys.is_tty(1) && !force_stdout {
-        let _ = sys.write_stderr(b"refusing to write to console without -c \n");
-        return 1;
-    }
-    if out_path == b"-" && display_level == 2 {
-        display_level = 1;
-    }
-
-    process_one_file(
-        sys,
-        in_path,
-        out_path,
-        eff_mode,
-        legacy_format,
-        &prefs,
-        dict_bytes.as_deref(),
-        force_overwrite,
-        remove_src,
-        pass_through,
-        sparse_support,
-        use_mmap,
-        check_block_crc,
-        check_stream_crc,
-        display_level,
-        false,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn process_one_file(
-    sys: &mut dyn Sys,
-    in_path: &[u8],
-    out_path: &[u8],
-    mode: OpMode,
-    legacy_format: bool,
-    prefs: &FramePrefs,
-    dict: Option<&[u8]>,
-    force_overwrite: bool,
-    remove_src: bool,
-    pass_through: bool,
-    sparse_support: u8,
-    use_mmap: bool,
-    check_block_crc: bool,
-    check_stream_crc: bool,
-    display_level: u32,
-    shared_out: bool,
-) -> i32 {
-    let to_stdout = out_path == b"-";
-    let to_null = out_path == b"null" || out_path == b"/dev/null";
-
-    // Refuse overwriting the input file itself (even through hard/symlinks)
-    let st_before = if in_path != b"-" {
-        let Ok(st) = sys.stat(in_path, true) else {
-            if display_level >= 1 {
-                let err_msg = match sys.open_file_read(in_path) {
-                    Ok(fd) => {
-                        let _ = sys.close_fd(fd);
-                        "No such file or directory"
-                    }
-                    Err(13) => "Permission denied",
-                    Err(20) => "Not a directory",
-                    Err(_) => "No such file or directory",
-                };
-                let _ = sys.write_stderr(
-                    format!("{}: {err_msg} \n", alloc::string::String::from_utf8_lossy(in_path)).as_bytes(),
-                );
-            }
-            return 1;
-        };
-        if (st.mode & 0o170000) == 0o040000 {
-            if display_level >= 1 {
-                let _ = sys.write_stderr(format!("lz4: {} is a directory -- ignored \n", alloc::string::String::from_utf8_lossy(in_path)).as_bytes());
-            }
-            return 1;
-        }
-        Some(st)
-    } else {
-        None
-    };
-
-    if !to_stdout && !to_null {
-        if st_before.is_some() && same_file_path(sys, in_path, out_path) {
-            let _ = sys.write_stderr(b"Refusing to overwrite input file\n");
-            return 1;
-        }
-        let exists = sys.stat(out_path, false).is_ok();
-        if exists && !force_overwrite {
-            if display_level <= 1 {
-                let _ = sys.write_stderr(
-                    format!("{} already exists; not overwritten  \n", alloc::string::String::from_utf8_lossy(out_path)).as_bytes(),
-                );
-                return 1;
-            }
-            let _ = sys.write_stderr(
-                format!("{} already exists; do you want to overwrite (y/N) ? ", alloc::string::String::from_utf8_lossy(out_path)).as_bytes(),
-            );
-            let mut ans = [0u8; 64];
-            let n = sys.read_stdin(&mut ans).unwrap_or(0);
-            if n == 0 || !matches!(ans[0], b'y' | b'Y') {
-                let _ = sys.write_stderr(b"    not overwritten  \n");
-                return 1;
-            }
-        }
-    }
-
-    // Open source fd first
-    let src_fd = if in_path != b"-" {
-        match sys.open_file_read(in_path) {
-            Ok(fd) => Some(fd),
-            Err(_) => return 1,
-        }
-    } else {
-        None
-    };
-    let fd_stat_before = src_fd.and_then(|fd| sys.fstat_fd(fd).ok());
-    let known_file_size = fd_stat_before
-        .filter(|st| (st.mode & 0o170000) == 0o100000)
-        .map(|st| st.size.max(0) as u64)
-        .or_else(|| {
-            if in_path == b"-" {
-                sys.fstat_fd(0)
-                    .ok()
-                    .filter(|st| (st.mode & 0o170000) == 0o100000)
-                    .map(|st| st.size.max(0) as u64)
-            } else {
+            let dst = if out_is_stdout {
                 None
-            }
-        });
-
-    // Open destination early (preserves FIFO sync & 0600 permissions for truncated output test)
-    let dst_fd = if to_stdout || to_null {
-        None
-    } else {
-        let init_mode = if in_path == b"-" { 0o666 } else { 0o600 };
-        match sys.open_create_mode(out_path, init_mode, true, false) {
-            Ok(fd) => Some(fd),
-            Err(_) => {
-                if let Some(fd) = src_fd {
-                    let _ = sys.close_fd(fd);
-                }
-                return 76;
-            }
-        }
-    };
-
-    let mapped_len = if use_mmap && mode == OpMode::Compress && !legacy_format && !prefs.custom_block_size {
-        known_file_size.filter(|&sz| sz > 0)
-    } else {
-        None
-    };
-
-    const STREAM_THRESHOLD: usize = 4 * 1024 * 1024 + 1;
-    let mut initial = Vec::new();
-    let mut initial_eof = false;
-    {
-        let mut buf = [0u8; 65536];
-        while initial.len() < STREAM_THRESHOLD {
-            if let Some(mlen) = mapped_len {
-                if initial.len() as u64 >= mlen {
-                    initial_eof = true;
-                    break;
-                }
-            }
-            let rem_map = mapped_len
-                .map(|mlen| (mlen - initial.len() as u64).min(usize::MAX as u64) as usize)
-                .unwrap_or(usize::MAX);
-            let max_chunk = (STREAM_THRESHOLD - initial.len()).min(buf.len()).min(rem_map);
-            let r = match src_fd {
-                Some(fd) => sys.read_fd(fd, &mut buf[..max_chunk]),
-                None => sys.read_stdin(&mut buf[..max_chunk]),
-            };
-            match r {
-                Ok(0) => {
-                    initial_eof = true;
-                    break;
-                }
-                Ok(n) => initial.extend_from_slice(&buf[..n]),
-                Err(_) => {
-                    if let Some(fd) = dst_fd {
-                        let _ = sys.close_fd(fd);
-                    }
-                    if let Some(fd) = src_fd {
-                        let _ = sys.close_fd(fd);
-                    }
-                    return 40;
-                }
-            }
-        }
-    }
-
-    let eff_pass_through = !to_null && force_overwrite && pass_through;
-    let (in_total_bytes, out_total_bytes, is_pass_through, frame_xxh, write_ok) = if initial_eof && initial.len() < STREAM_THRESHOLD {
-        let small_xxh = xxh32(&initial, 0);
-        let in_len = initial.len() as u64;
-        let (output, is_pt) = match mode {
-            OpMode::Compress => {
-                let out = if legacy_format {
-                    compress_legacy(&initial, prefs.compression_level)
-                } else {
-                    compress_lz4_frame(&initial, prefs, known_file_size, dict)
-                };
-                (out, false)
-            }
-            OpMode::Decompress => {
-                let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
-                match decode_all_streams(
-                    &initial,
-                    dict,
-                    check_block_crc,
-                    check_stream_crc,
-                    eff_pass_through,
-                    in_path,
-                    &mut budget,
-                ) {
-                    DecodeResult::Ok(d) => (d, false),
-                    DecodeResult::PassThrough(d) => (d, true),
-                    DecodeResult::Error(code, msg) => {
-                        if let Some(fd) = dst_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        if let Some(fd) = src_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        let min_lvl = if msg.starts_with(b"Stream followed by") { 2 } else { 1 };
-                        if display_level >= min_lvl {
-                            let _ = sys.write_stderr(&msg);
-                        }
-                        return code;
-                    }
-                }
-            }
-            _ => unreachable!(),
-        };
-        let out_len = output.len() as u64;
-        let ok = if to_null {
-            true
-        } else if to_stdout {
-            let sparse = mode == OpMode::Decompress
-                && sparse_support >= 2
-                && !is_pt
-                && sys.fstat_fd(1).map(|s| (s.mode & 0o170000) == 0o100000).unwrap_or(false);
-            if sparse {
-                write_sparse_fd(sys, 1, &output, true).is_ok()
+            } else if let Some(ref eo) = explicit_out {
+                Some(eo.clone())
+            } else if let Some(stripped) = strip_lz4_suffix(path) {
+                Some(stripped)
             } else {
-                write_all_stdout(sys, &output)
-            }
-        } else {
-            let fd = dst_fd.unwrap();
-            let is_reg = sys.fstat_fd(fd).map(|s| (s.mode & 0o170000) == 0o100000).unwrap_or(false);
-            let sparse = mode == OpMode::Decompress && sparse_support > 0 && !is_pt && is_reg;
-            let wres = write_sparse_fd(sys, fd, &output, sparse);
-            let cres = sys.close_fd(fd);
-            wres.is_ok() && cres.is_ok()
-        };
-        let frame_xxh = if mode == OpMode::Compress && !legacy_format && prefs.content_checksum {
-            Some((in_len, small_xxh))
-        } else {
-            None
-        };
-        (in_len, out_len, is_pt, frame_xxh, ok)
-    } else {
-        let mut sink = if to_null {
-            StreamSink::Null
-        } else if to_stdout {
-            let sparse = mode == OpMode::Decompress
-                && sparse_support >= 2
-                && sys.fstat_fd(1).map(|s| (s.mode & 0o170000) == 0o100000).unwrap_or(false);
-            StreamSink::Stdout { sys_sparse: sparse, stored_skips: 0 }
-        } else {
-            let fd = dst_fd.unwrap();
-            let is_reg = sys.fstat_fd(fd).map(|s| (s.mode & 0o170000) == 0o100000).unwrap_or(false);
-            let sparse = mode == OpMode::Decompress && sparse_support > 0 && is_reg;
-            StreamSink::Fd { fd, sparse, stored_skips: 0, _marker: core::marker::PhantomData }
-        };
-        match mode {
-            OpMode::Compress => {
-                match stream_compress(sys, src_fd, initial, initial_eof, &mut sink, prefs, known_file_size, mapped_len, dict, legacy_format) {
-                    Ok((in_b, out_b, frame_xxh)) => {
-                        let fin_ok = sink.finish(sys).is_ok();
-                        let close_ok = dst_fd.map(|fd| sys.close_fd(fd).is_ok()).unwrap_or(true);
-                        (in_b, out_b, false, frame_xxh, fin_ok && close_ok)
-                    }
-                    Err(code) => {
-                        if let Some(fd) = dst_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        if let Some(fd) = src_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        return code;
-                    }
+                if !quiet {
+                    emit_stderr(sys, format!("{prog}: {}: cannot determine output filename\n", String::from_utf8_lossy(path)).as_bytes());
                 }
-            }
-            OpMode::Decompress => {
-                match stream_decompress(
-                    sys,
-                    src_fd,
-                    initial,
-                    initial_eof,
-                    &mut sink,
-                    dict,
-                    check_block_crc,
-                    check_stream_crc,
-                    eff_pass_through,
-                ) {
-                    StreamDecRes::Ok { out_bytes, pass_through: is_pt } => {
-                        let fin_ok = sink.finish(sys).is_ok();
-                        let close_ok = dst_fd.map(|fd| sys.close_fd(fd).is_ok()).unwrap_or(true);
-                        (0, out_bytes, is_pt, None, fin_ok && close_ok)
-                    }
-                    StreamDecRes::Error(code, msg) => {
-                        if let Some(fd) = dst_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        if let Some(fd) = src_fd {
-                            let _ = sys.close_fd(fd);
-                        }
-                        let min_lvl = if msg.starts_with(b"Stream followed by") { 2 } else { 1 };
-                        if display_level >= min_lvl {
-                            let _ = sys.write_stderr(&msg);
-                        }
-                        return code;
-                    }
-                }
-            }
-            _ => unreachable!(),
-        }
-    };
-    let _ = is_pass_through;
-
-    // Check source modification/replacement AFTER write completes (covers FIFO writer blocking!)
-    let mut src_modified = false;
-    let mut src_replaced = false;
-    if let (Some(fd), Some(before)) = (src_fd, fd_stat_before) {
-        if let Ok(after) = sys.fstat_fd(fd) {
-            if after.size != before.size
-                || after.mtime_sec != before.mtime_sec
-                || after.mtime_nsec != before.mtime_nsec
-                || after.ctime_sec != before.ctime_sec
-                || after.ctime_nsec != before.ctime_nsec
+                rc = 1;
+                continue;
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst.as_deref(),
+                &dec,
+                out_is_stdout,
+                out_is_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
             {
-                src_modified = true;
-            }
-        }
-        if let Ok(cur_path_st) = sys.stat(in_path, true) {
-            if cur_path_st.dev != before.dev || cur_path_st.ino != before.ino {
-                src_replaced = true;
+                rc = 1;
             }
         } else {
-            src_replaced = true;
-        }
-        if let Some(mlen) = mapped_len {
-            if src_modified && write_ok {
-                let same_content = match frame_xxh {
-                    Some((orig_len, orig_xxh)) if prefs.content_checksum && orig_len == mlen => {
-                        fd_prefix_matches_xxh32(sys, fd, mlen, orig_xxh)
-                    }
-                    _ => false,
-                };
-                if !same_content {
-                    let _ = sys.close_fd(fd);
-                    if !to_stdout && !to_null {
-                        let _ = sys.unlink(out_path);
-                    }
-                    if display_level >= 1 {
-                        let _ = sys.write_stderr(
-                            format!(
-                                "Error 54 : {} : file modified during compression (memory-mapped) : output removed ; see --no-mmap \n",
-                                alloc::string::String::from_utf8_lossy(in_path)
-                            )
-                            .as_bytes(),
-                        );
-                    }
-                    return 54;
-                }
+            let comp = if legacy_mode {
+                compress_legacy(&raw, prefs.compression_level)
+            } else {
+                let known_sz = (!is_stdin).then_some(raw.len() as u64);
+                compress_lz4_frame(&raw, &prefs, known_sz, dict_bytes.as_deref())
+            };
+            if explicit_out.as_deref() == Some(b"null") || explicit_out.as_deref() == Some(b"/dev/null") {
+                continue;
+            }
+            let dst = if out_is_stdout {
+                None
+            } else if let Some(ref eo) = explicit_out {
+                Some(eo.clone())
+            } else {
+                let mut d = path.to_vec();
+                d.extend_from_slice(b".lz4");
+                Some(d)
+            };
+            if finish_compressor_output(
+                sys,
+                program_name,
+                path,
+                dst.as_deref(),
+                &comp,
+                out_is_stdout,
+                out_is_stdout,
+                keep,
+                force,
+                quiet,
+                verbose,
+            )
+            .is_err()
+            {
+                rc = 1;
             }
         }
-        let _ = sys.close_fd(fd);
     }
-
-    if !write_ok {
-        if display_level >= 1 {
-            let _ = sys.write_stderr(
-                format!("Write error : cannot write {}\n", alloc::string::String::from_utf8_lossy(out_path)).as_bytes(),
-            );
-        }
-        return 49;
-    }
-
-    if src_modified || src_replaced {
-        let min_lvl = if remove_src { 1 } else { 2 };
-        if display_level >= min_lvl {
-            let _ = sys.write_stderr(
-                format!(
-                    "\rWarning : {} : file {} during processing : output holds the content read{} \n",
-                    alloc::string::String::from_utf8_lossy(in_path),
-                    if src_replaced { "renamed or replaced" } else { "modified" },
-                    if remove_src { " ; source kept" } else { "" }
-                )
-                .as_bytes(),
-            );
-        }
-    }
-
-    if let Some(before) = fd_stat_before {
-        if !src_replaced && in_path != b"-" && !shared_out && !to_stdout && !to_null {
-            if sys.lstat_kind(out_path) != Ok(rustbox_sys::FileKind::Symlink) {
-                let _ = sys.chmod_path(out_path, before.mode & 0o777);
-            }
-            let _ = sys.utimensat_path(
-                None,
-                Some(out_path),
-                Some([(before.atime_sec, before.atime_nsec), (before.mtime_sec, before.mtime_nsec)]),
-                true,
-            );
-        }
-    }
-
-    if remove_src && !to_null && in_path != b"-" && !src_modified && !src_replaced {
-        if let Err(_) = sys.unlink(in_path) {
-            return 45;
-        }
-    }
-
-    if !to_stdout && !to_null && display_level >= 2 {
-        match mode {
-            OpMode::Compress => {
-                let ratio = out_total_bytes as f64 / in_total_bytes.max(1) as f64 * 100.0;
-                let progress = if legacy_format {
-                    format!(
-                        "\rRead : {} MiB   ==> {:.2}%   \r{:79}\rCompressed {} bytes into {} bytes ==> {ratio:.2}%\n",
-                        in_total_bytes >> 20,
-                        f64::INFINITY,
-                        "",
-                        in_total_bytes,
-                        out_total_bytes,
-                    )
-                } else {
-                    format!(
-                        "\rRead : {} MiB   ==> {ratio:.2}%   \r{:79}\rCompressed {} bytes into {} bytes ==> {ratio:.2}%\n",
-                        in_total_bytes >> 20,
-                        "",
-                        in_total_bytes,
-                        out_total_bytes,
-                    )
-                };
-                let _ = sys.write_stderr(progress.as_bytes());
-            }
-            OpMode::Decompress => {
-                let _ = sys.write_stderr(
-                    format!(
-                        "\rDecompressed : {} MiB  \r{:79}\r{:<30.30} : decoded {} bytes \n",
-                        out_total_bytes >> 20,
-                        "",
-                        alloc::string::String::from_utf8_lossy(in_path),
-                        out_total_bytes,
-                    )
-                    .as_bytes(),
-                );
-                if display_level >= 3 {
-                    let _ = sys.write_stderr(b"Done in 0.00 s\n");
-                }
-            }
-            _ => {}
-        }
-    }
-
-    0
+    rc
 }
 
 pub fn run_lz4_bin(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_lz4(b"lz4", program_name, args, sys)
+    run_lz4_core(b"lz4", program_name, args, sys)
 }
 
 pub fn run_lz4c(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_lz4(b"lz4c", program_name, args, sys)
+    run_lz4_core(b"lz4c", program_name, args, sys)
 }
 
 pub fn run_lz4cat(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_lz4(b"lz4cat", program_name, args, sys)
+    run_lz4_core(b"lz4cat", program_name, args, sys)
 }
 
 pub fn run_unlz4(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_lz4(b"unlz4", program_name, args, sys)
+    run_lz4_core(b"unlz4", program_name, args, sys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn lz4_fast_hc_and_legacy_roundtrip() {
+        let payload = b"initramfs lz4 block test payload ".repeat(150);
+        for flag in [b"-1".as_slice(), b"-9", b"-l"] {
+            let mut sys = MockSys::default();
+            sys.stdin = payload.clone();
+            assert_eq!(run_lz4_bin(b"lz4", &[flag, b"-c"], &mut sys), 0);
+            let comp = sys.stdout.clone();
+            assert!(!comp.is_empty());
+
+            let mut dec = MockSys::default();
+            dec.stdin = comp;
+            assert_eq!(run_lz4cat(b"lz4cat", &[], &mut dec), 0);
+            assert_eq!(dec.stdout, payload);
+        }
+    }
 }
