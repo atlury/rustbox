@@ -2785,27 +2785,33 @@ impl<'a> AwkVm<'a> {
         }
     }
 
-    fn read_addr(&mut self, addr: &LvalAddr) -> Result<Val, Flow> {
+    fn read_value(&mut self, addr: &LvalAddr) -> Result<ArrayElem, Flow> {
         match addr {
-            LvalAddr::Var(name) => {
-                if matches!(self.lookup_slot(name), Some(SymSlot::Array(_))) {
-                    self.fatal = Some(format!("attempt to use array `{name}' in a scalar context"));
-                    return Err(Flow::Exit(2));
-                }
-                Ok(self.get_scalar(name))
-            }
-            LvalAddr::Field(idx) => self.get_field(*idx),
-            LvalAddr::ArrElem(arr_id, key) => match self.arrays[*arr_id].get(key) {
-                Some(ArrayElem::Scalar(v)) => Ok(v.clone()),
-                Some(ArrayElem::SubArray(_)) => {
-                    self.fatal = Some("attempt to use subarray in a scalar context".to_string());
-                    Err(Flow::Exit(2))
-                }
-                None => {
-                    self.arrays[*arr_id].insert(key.clone(), ArrayElem::Scalar(Val::Uninit));
-                    Ok(Val::Uninit)
-                }
+            LvalAddr::Var(name) => match self.lookup_slot(name) {
+                Some(SymSlot::Array(id)) => Ok(ArrayElem::SubArray(*id)),
+                _ => Ok(ArrayElem::Scalar(self.get_scalar(name))),
             },
+            LvalAddr::Field(idx) => self.get_field(*idx).map(ArrayElem::Scalar),
+            LvalAddr::ArrElem(id, key) => {
+                if let Some(value) = self.arrays[*id].get(key) {
+                    return Ok(value.clone());
+                }
+                self.arrays[*id].insert(key.clone(), ArrayElem::Scalar(Val::Uninit));
+                Ok(ArrayElem::Scalar(Val::Uninit))
+            }
+        }
+    }
+
+    fn read_addr(&mut self, addr: &LvalAddr) -> Result<Val, Flow> {
+        match self.read_value(addr)? {
+            ArrayElem::Scalar(v) => Ok(v),
+            ArrayElem::SubArray(_) => {
+                self.fatal = Some(match addr {
+                    LvalAddr::Var(name) => format!("attempt to use array `{name}' in a scalar context"),
+                    _ => "attempt to use subarray in a scalar context".to_string(),
+                });
+                Err(Flow::Exit(2))
+            }
         }
     }
 
@@ -2869,13 +2875,17 @@ impl<'a> AwkVm<'a> {
     }
 
     fn eval_expr(&mut self, expr: &Expr) -> Result<Val, Flow> {
+        self.with_expr_budget(|rt| rt.eval_expr_inner(expr))
+    }
+
+    fn with_expr_budget<T>(&mut self, eval: impl FnOnce(&mut Self) -> Result<T, Flow>) -> Result<T, Flow> {
         self.tick()?;
         if self.eval_depth >= self.max_depth {
             self.fatal = Some("expression nesting limit exceeded".to_string());
             return Err(Flow::Exit(2));
         }
         self.eval_depth += 1;
-        let res = self.eval_expr_inner(expr);
+        let res = eval(self);
         self.eval_depth -= 1;
         res
     }
@@ -3176,17 +3186,18 @@ impl<'a> AwkVm<'a> {
                 Ok(Val::Num(prev as f64))
             }
             "length" => {
-                if args.is_empty() {
-                    let n = utf8_char_count(&self.record, self.byte_mode || self.locale != LocaleKind::Utf8);
-                    return Ok(Val::Num(n as f64));
-                }
-                if let Expr::Lval(ref lv) = args[0]
-                    && let Some(arr_id) = self.peek_existing_array(lv)?
-                {
-                    return Ok(Val::Num(self.arrays[arr_id].len() as f64));
-                }
-                let s = self.eval_expr(&args[0])?.to_bytes(&conv);
-                let n = utf8_char_count(&s, self.byte_mode || self.locale != LocaleKind::Utf8);
+                let bytes = self.byte_mode || self.locale != LocaleKind::Utf8;
+                let n = match args.first() {
+                    None => utf8_char_count(&self.record, bytes),
+                    Some(Expr::Lval(lv)) => self.with_expr_budget(|rt| {
+                        let addr = rt.eval_lval_addr(lv)?;
+                        match rt.read_value(&addr)? {
+                            ArrayElem::SubArray(id) => Ok(rt.arrays[id].len()),
+                            ArrayElem::Scalar(v) => Ok(utf8_char_count(&v.to_bytes(&conv), bytes)),
+                        }
+                    })?,
+                    Some(expr) => utf8_char_count(&self.eval_expr(expr)?.to_bytes(&conv), bytes),
+                };
                 Ok(Val::Num(n as f64))
             }
             "substr" => {
@@ -5012,6 +5023,22 @@ mod tests {
             String::from_utf8_lossy(&out),
             "BAR-123-FOO\na=first m=mid z=last \n144115188075855856 3\n42 240 48 16 6\n6 12 rc4 4 2\nx86\n"
         );
+    }
+
+    #[test]
+    fn length_evaluates_each_subscript_once() {
+        let prog = br#"function key() { return ++i }
+            BEGIN {
+                a[1]="xyz"; a[2][1]=9; a[2][2]=8
+                print length(a[key()]), i
+                print length(a[key()]), i
+                print length(a[key()]), i, (3 in a)
+                print length(a[2][++j]), j
+                $1="abc"; print length($(++k)), k
+            }"#;
+        let (rc, out, err) = run_awk(prog, b"", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()),
+            (0, b"3 1\n2 2\n0 3 1\n1 1\n3 1\n".as_slice(), b"".as_slice()));
     }
 
     #[test]
