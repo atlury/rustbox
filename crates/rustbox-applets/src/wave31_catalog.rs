@@ -112,30 +112,14 @@ impl<'a> OverlaySys<'a> {
     }
 }
 
-impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
-    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
-        self.inner.write_stdout(data)
-    }
-    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
-        self.inner.write_stderr(data)
-    }
-    fn flush_stdout(&mut self) -> Result<(), i32> {
-        self.inner.flush_stdout()
-    }
+impl<'a> rustbox_sys::SysOverride for OverlaySys<'a> {
+    fn inner_sys(&self) -> &dyn rustbox_sys::Sys { &*self.inner }
+    fn inner_sys_mut(&mut self) -> &mut dyn rustbox_sys::Sys { &mut *self.inner }
     fn is_tty(&self, fd: i32) -> bool {
         if fd == 0 && self.stdin_data.is_some() {
             return false;
         }
         self.inner.is_tty(fd)
-    }
-    fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> {
-        self.inner.tty_name(fd)
-    }
-    fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        self.inner.link(oldpath, newpath)
-    }
-    fn unlink(&mut self, path: &[u8]) -> Result<(), i32> {
-        self.inner.unlink(path)
     }
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
         if let Some(idx) = self.find_file(path) {
@@ -143,75 +127,11 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         }
         self.inner.read_file(path)
     }
-    fn geteuid(&self) -> u32 {
-        self.inner.geteuid()
-    }
-    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
-        self.inner.env_vars()
-    }
-    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
-        self.inner.env_var(name)
-    }
-    fn uname(&self) -> Result<rustbox_sys::UtsName, i32> {
-        self.inner.uname()
-    }
-    fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> {
-        self.inner.sethostname(name)
-    }
-    fn get_niceness(&self) -> Result<i32, i32> {
-        self.inner.get_niceness()
-    }
-    fn set_niceness(&mut self, niceval: i32) -> Result<(), i32> {
-        self.inner.set_niceness(niceval)
-    }
-    fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
-        self.inner.execvp(file, argv)
-    }
-    fn nproc(&self, all: bool) -> usize {
-        self.inner.nproc(all)
-    }
-    fn readlink(&self, path: &[u8]) -> Result<Vec<u8>, i32> {
-        self.inner.readlink(path)
-    }
     fn lstat_kind(&self, path: &[u8]) -> Result<rustbox_sys::FileKind, i32> {
         if self.find_file(path).is_some() {
             return Ok(rustbox_sys::FileKind::Other);
         }
         self.inner.lstat_kind(path)
-    }
-    fn getcwd(&self) -> Result<Vec<u8>, i32> {
-        self.inner.getcwd()
-    }
-    fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> {
-        self.inner.nanosleep(secs, nsecs)
-    }
-    fn sync_all(&mut self) {
-        self.inner.sync_all()
-    }
-    fn sync_file(
-        &mut self,
-        path: &[u8],
-        mode: rustbox_sys::SyncMode,
-    ) -> Result<(), (rustbox_sys::SyncStep, i32)> {
-        self.inner.sync_file(path, mode)
-    }
-    fn clock_realtime_sec(&self) -> Result<i64, i32> {
-        self.inner.clock_realtime_sec()
-    }
-    fn process_exists(&self, pid: i32) -> bool {
-        self.inner.process_exists(pid)
-    }
-    fn get_umask(&mut self) -> u32 {
-        self.inner.get_umask()
-    }
-    fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        self.inner.mkfifo(path, mode)
-    }
-    fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> {
-        self.inner.mknod(path, kind_and_mode, dev)
-    }
-    fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        self.inner.lchmod(path, mode)
     }
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> {
         if let Some(ref s) = self.stdin_data {
@@ -231,36 +151,6 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         }
         self.inner.stat(path, follow_symlinks)
     }
-    fn statfs_namelen(&self, path: &[u8]) -> Result<usize, i32> {
-        self.inner.statfs_namelen(path)
-    }
-    fn getuid(&self) -> u32 {
-        self.inner.getuid()
-    }
-    fn getgid(&self) -> u32 {
-        self.inner.getgid()
-    }
-    fn getegid(&self) -> u32 {
-        self.inner.getegid()
-    }
-    fn getgroups(&self) -> Result<Vec<u32>, i32> {
-        self.inner.getgroups()
-    }
-    fn getrandom(&mut self, buf: &mut [u8]) -> Result<(), i32> {
-        self.inner.getrandom(buf)
-    }
-    fn create_file_excl(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        self.inner.create_file_excl(path, mode)
-    }
-    fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        self.inner.mkdir(path, mode)
-    }
-    fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
-        self.inner.rmdir(path)
-    }
-    fn open_truncate_target(&mut self, path: &[u8], no_create: bool) -> Result<i32, i32> {
-        self.inner.open_truncate_target(path, no_create)
-    }
     fn fstat_fd(&self, fd: i32) -> Result<rustbox_sys::FileStat, i32> {
         if fd == 0 {
             if let Some(ref s) = self.stdin_data {
@@ -278,29 +168,12 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         }
         self.inner.lseek_end(fd)
     }
-    fn ftruncate_fd(&mut self, fd: i32, size: i64) -> Result<(), i32> {
-        self.inner.ftruncate_fd(fd, size)
-    }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         if let Some(pos) = self.open_fds.iter().position(|(id, _, _)| *id == fd) {
             self.open_fds.remove(pos);
             return Ok(());
         }
         self.inner.close_fd(fd)
-    }
-    fn execvp_with_env(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_overrides: &[(&[u8], &[u8])],
-    ) -> i32 {
-        self.inner.execvp_with_env(file, argv, env_overrides)
-    }
-    fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32> {
-        self.inner.kill_signal(pid, sig)
-    }
-    fn ignore_signal(&mut self, sig: i32) {
-        self.inner.ignore_signal(sig)
     }
     fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
         if let Some(fi) = self.find_file(path) {
@@ -327,217 +200,17 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         }
         self.inner.read_fd(fd, buf)
     }
-    fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> {
-        self.inner.open_write_target(path, append)
-    }
-    fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
-        self.inner.write_fd(fd, data)
-    }
-    fn utimensat_path(
-        &mut self,
-        fd: Option<i32>,
-        path: Option<&[u8]>,
-        times: Option<[(i64, i64); 2]>,
-        follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        self.inner.utimensat_path(fd, path, times, follow_symlinks)
-    }
-    fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
-        self.inner.clock_realtime_timespec()
-    }
-    fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> {
-        self.inner.clock_boottime_timespec()
-    }
-    fn chroot_dir(&mut self, path: &[u8]) -> Result<(), i32> {
-        self.inner.chroot_dir(path)
-    }
-    fn chdir(&mut self, path: &[u8]) -> Result<(), i32> {
-        self.inner.chdir(path)
-    }
-    fn setuid(&mut self, uid: u32) -> Result<(), i32> {
-        self.inner.setuid(uid)
-    }
-    fn setgid(&mut self, gid: u32) -> Result<(), i32> {
-        self.inner.setgid(gid)
-    }
-    fn setgroups(&mut self, gids: &[u32]) -> Result<(), i32> {
-        self.inner.setgroups(gids)
-    }
     fn lseek_cur(&self, fd: i32) -> Result<i64, i32> {
         if let Some((_, _, pos)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
             return Ok(*pos as i64);
         }
         self.inner.lseek_cur(fd)
     }
-    fn lseek_set(&self, fd: i32, offset: i64) -> Result<i64, i32> {
-        self.inner.lseek_set(fd, offset)
-    }
-    fn stdout_is_append(&self) -> bool {
-        self.inner.stdout_is_append()
-    }
-    fn run_with_timeout(
-        &mut self,
-        command: &[u8],
-        argv: &[&[u8]],
-        timeout: Option<(u64, u32)>,
-        kill_after: Option<(u64, u32)>,
-        term_signal: i32,
-        foreground: bool,
-        verbose_term_msg: Option<&[u8]>,
-        verbose_kill_msg: Option<&[u8]>,
-    ) -> rustbox_sys::TimeoutOutcome {
-        self.inner.run_with_timeout(
-            command,
-            argv,
-            timeout,
-            kill_after,
-            term_signal,
-            foreground,
-            verbose_term_msg,
-            verbose_kill_msg,
-        )
-    }
-    fn linkat_follow(
-        &mut self,
-        oldpath: &[u8],
-        newpath: &[u8],
-        follow: bool,
-    ) -> Result<(), i32> {
-        self.inner.linkat_follow(oldpath, newpath, follow)
-    }
-    fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
-        self.inner.symlink(target, linkpath)
-    }
-    fn rename_noreplace(
-        &mut self,
-        oldpath: &[u8],
-        newpath: &[u8],
-        noreplace: bool,
-    ) -> Result<(), i32> {
-        self.inner.rename_noreplace(oldpath, newpath, noreplace)
-    }
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         if self.find_file(path).is_some() {
             return Ok(());
         }
         self.inner.euidaccess(path, mode)
-    }
-    fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
-        self.inner.read_dir(path)
-    }
-    fn open_shred_write(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
-        self.inner.open_shred_write(path, force)
-    }
-    fn open_dir_readonly(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.inner.open_dir_readonly(path)
-    }
-    fn fsync_fd(&mut self, fd: i32, data_only: bool) -> Result<(), i32> {
-        self.inner.fsync_fd(fd, data_only)
-    }
-    fn statfs_info(&self, path: &[u8]) -> Result<rustbox_sys::StatFsInfo, i32> {
-        self.inner.statfs_info(path)
-    }
-    fn chmod_path(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        self.inner.chmod_path(path, mode)
-    }
-    fn open_dd_output(
-        &mut self,
-        path: &[u8],
-        creat: bool,
-        excl: bool,
-        trunc: bool,
-        append: bool,
-    ) -> Result<i32, i32> {
-        self.inner.open_dd_output(path, creat, excl, trunc, append)
-    }
-    fn run_filter_pipe(
-        &mut self,
-        shell_cmd: &[u8],
-        file_env: &[u8],
-        input: &[u8],
-    ) -> Result<i32, i32> {
-        self.inner.run_filter_pipe(shell_cmd, file_env, input)
-    }
-    fn chown_path(
-        &mut self,
-        path: &[u8],
-        uid: Option<u32>,
-        gid: Option<u32>,
-        deref: bool,
-    ) -> Result<(), i32> {
-        self.inner.chown_path(path, uid, gid, deref)
-    }
-    fn open_nohup_out(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.inner.open_nohup_out(path)
-    }
-    fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32> {
-        self.inner.dup2_fd(oldfd, newfd)
-    }
-    fn cpu_avx_support(&self) -> (bool, bool) {
-        self.inner.cpu_avx_support()
-    }
-    fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        self.inner.rename_exchange(oldpath, newpath)
-    }
-    fn open_create_mode(
-        &mut self,
-        path: &[u8],
-        mode: u32,
-        trunc: bool,
-        excl: bool,
-    ) -> Result<i32, i32> {
-        self.inner.open_create_mode(path, mode, trunc, excl)
-    }
-    fn execvp_env_full(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_exact: &[(&[u8], &[u8])],
-        default_sigs: &[i32],
-        ignore_sigs: &[i32],
-        block_sigs: &[i32],
-    ) -> i32 {
-        self.inner.execvp_env_full(
-            file,
-            argv,
-            env_exact,
-            default_sigs,
-            ignore_sigs,
-            block_sigs,
-        )
-    }
-    fn tcgetattr_fd(&self, fd: i32) -> Result<rustbox_sys::TermiosState, i32> {
-        self.inner.tcgetattr_fd(fd)
-    }
-    fn tcsetattr_fd(
-        &mut self,
-        fd: i32,
-        drain: bool,
-        state: &rustbox_sys::TermiosState,
-    ) -> Result<(), i32> {
-        self.inner.tcsetattr_fd(fd, drain, state)
-    }
-    fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> {
-        self.inner.tiocgwinsz_fd(fd)
-    }
-    fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32> {
-        self.inner.tiocswinsz_fd(fd, rows, cols)
-    }
-    fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32> {
-        self.inner.fadvise_fd(fd, offset, len, advice)
-    }
-    fn setsid_exec(
-        &mut self,
-        force_fork: bool,
-        wait_child: bool,
-        ctty: bool,
-        file: &[u8],
-        argv: &[&[u8]],
-    ) -> Result<i32, (&'static [u8], i32)> {
-        self.inner.setsid_exec(force_fork, wait_child, ctty, file, argv)
-    }
-    fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.inner.open_file_rdwr(path)
     }
     fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> {
         if let Some((_, fi, _)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
@@ -552,82 +225,6 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         }
         self.inner.pread_fd(fd, buf, offset)
     }
-    fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32> {
-        self.inner.fchmod_fd(fd, mode)
-    }
-    fn pivot_root_paths(&mut self, new_root: &[u8], put_old: &[u8]) -> Result<(), i32> {
-        self.inner.pivot_root_paths(new_root, put_old)
-    }
-    fn fsfreeze_fd(&mut self, fd: i32, freeze: bool) -> Result<(), i32> {
-        self.inner.fsfreeze_fd(fd, freeze)
-    }
-    fn getpriority_who(&self, which: i32, who: u32) -> Result<i32, i32> {
-        self.inner.getpriority_who(which, who)
-    }
-    fn ioprio_get(&self, which: i32, who: i32) -> Result<i32, i32> {
-        self.inner.ioprio_get(which, who)
-    }
-    fn ioprio_set(&mut self, which: i32, who: i32, ioprio: i32) -> Result<(), i32> {
-        self.inner.ioprio_set(which, who, ioprio)
-    }
-    fn mount_move(&mut self, src: &[u8], target: &[u8]) -> Result<(), i32> {
-        self.inner.mount_move(src, target)
-    }
-    fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32> {
-        self.inner.umount_flags(target, flags)
-    }
-    fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> {
-        self.inner.cleanup_old_root_if_initramfs(cfd)
-    }
-    fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 {
-        self.inner.execv_direct(file, argv)
-    }
-    fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
-        self.inner.access_exec(path)
-    }
-    fn getpid(&self) -> i32 {
-        self.inner.getpid()
-    }
-    fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32> {
-        self.inner.sched_getaffinity_bytes(pid, mask)
-    }
-    fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32> {
-        self.inner.sched_setaffinity_bytes(pid, mask)
-    }
-    fn sched_getattr_pid(&self, pid: i32) -> Result<rustbox_sys::SchedUclampAttr, i32> {
-        self.inner.sched_getattr_pid(pid)
-    }
-    fn sched_setattr_pid(
-        &mut self,
-        pid: i32,
-        attr: &rustbox_sys::SchedUclampAttr,
-    ) -> Result<(), i32> {
-        self.inner.sched_setattr_pid(pid, attr)
-    }
-    fn pidfd_open_pid(&self, pid: i32) -> Result<i32, i32> {
-        self.inner.pidfd_open_pid(pid)
-    }
-    fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> {
-        self.inner.fstatfs_type(fd)
-    }
-    fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32> {
-        self.inner.swapoff_path(path)
-    }
-    fn open_blkdiscard_fd(&mut self, path: &[u8], force: bool) -> Result<i32, i32> {
-        self.inner.open_blkdiscard_fd(path, force)
-    }
-    fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> {
-        self.inner.blkdev_geometry(fd)
-    }
-    fn blkdev_discard_range(&mut self, fd: i32, act: u8, start: u64, len: u64) -> Result<(), i32> {
-        self.inner.blkdev_discard_range(fd, act, start, len)
-    }
-    fn ioctl_val(&mut self, fd: i32, req: u64, val: i64) -> Result<i32, i32> {
-        self.inner.ioctl_val(fd, req, val)
-    }
-    fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.inner.open_wr_only_existing(path)
-    }
     fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32> {
         if let Some(fi) = self.find_file(path) {
             let fd = self.next_fd;
@@ -636,22 +233,6 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
             return Ok(fd);
         }
         self.inner.open_ro_flags(path, nonblock)
-    }
-    fn blockdev_ioctl_typed(
-        &mut self,
-        fd: i32,
-        ioc: u64,
-        kind: u8,
-        init_val: i64,
-        noptr: bool,
-    ) -> Result<u64, i32> {
-        self.inner.blockdev_ioctl_typed(fd, ioc, kind, init_val, noptr)
-    }
-    fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> {
-        self.inner.blkdev_get_size_bytes(fd)
-    }
-    fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32> {
-        self.inner.open_flock_file(path, mode_kind)
     }
     fn acquire_file_lock(
         &mut self,
@@ -666,31 +247,6 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
         self.inner
             .acquire_file_lock(fd, use_fcntl_ofd, op, nonblock, start, len, timeout)
     }
-    fn fork_exec_wait_flock(
-        &mut self,
-        close_fd: Option<i32>,
-        cmd: &[u8],
-        argv: &[&[u8]],
-        program_name: &[u8],
-    ) -> Result<i32, i32> {
-        self.inner.fork_exec_wait_flock(close_fd, cmd, argv, program_name)
-    }
-    fn page_size(&self) -> usize {
-        self.inner.page_size()
-    }
-    fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> {
-        self.inner.open_fallocate_file(path, create)
-    }
-    fn fallocate_fd(
-        &mut self,
-        fd: i32,
-        mode: i32,
-        offset: i64,
-        len: i64,
-        posix_mode: bool,
-    ) -> Result<(), i32> {
-        self.inner.fallocate_fd(fd, mode, offset, len, posix_mode)
-    }
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
         if let Some((_, fi, pos)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
             let len = self.files[*fi].1.len() as i64;
@@ -703,125 +259,6 @@ impl<'a> rustbox_sys::Sys for OverlaySys<'a> {
             return Ok((base + offset).max(0));
         }
         self.inner.lseek_whence(fd, offset, whence)
-    }
-    fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
-        self.inner.sched_get_prio_range(policy)
-    }
-    fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)> {
-        self.inner.sched_getscheduler_pid(pid)
-    }
-    fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32> {
-        self.inner.sched_setscheduler_pid(pid, policy, prio)
-    }
-    fn open_blkzone_dev(&mut self, path: &[u8], write: bool, excl: bool) -> Result<i32, i32> {
-        self.inner.open_blkzone_dev(path, write, excl)
-    }
-    fn fitrim_ioctl(&mut self, fd: i32, start: u64, len: u64, minlen: u64) -> Result<u64, i32> {
-        self.inner.fitrim_ioctl(fd, start, len, minlen)
-    }
-    fn prlimit64_call(
-        &mut self,
-        pid: i32,
-        resource: i32,
-        new_lim: Option<(u64, u64)>,
-    ) -> Result<(u64, u64), i32> {
-        self.inner.prlimit64_call(pid, resource, new_lim)
-    }
-    fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32> {
-        self.inner.kill_sigqueue(pid, sig, value)
-    }
-    fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32> {
-        self.inner.pidfd_send_sig(pidfd, sig, value)
-    }
-    fn clock_gettime_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
-        self.inner.clock_gettime_id(clock_id)
-    }
-    fn clock_getres_id(&self, clock_id: i32) -> Result<(i64, i64), i32> {
-        self.inner.clock_getres_id(clock_id)
-    }
-    fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32> {
-        self.inner.klogctl_call(syslog_type, level)
-    }
-    fn setns_fd(&mut self, fd: i32, nstype: i32) -> Result<(), i32> {
-        self.inner.setns_fd(fd, nstype)
-    }
-    fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32> {
-        self.inner.fchdir_fd(fd)
-    }
-    fn fork_exec_wait_ns(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_exact: Option<&[(&[u8], &[u8])]>,
-    ) -> Result<i32, (u8, i32)> {
-        self.inner.fork_exec_wait_ns(file, argv, env_exact)
-    }
-    fn prctl_op(&mut self, option: i32, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> Result<i32, i32> {
-        self.inner.prctl_op(option, arg2, arg3, arg4, arg5)
-    }
-    fn prctl_get_pdeathsig(&self) -> Result<i32, i32> {
-        self.inner.prctl_get_pdeathsig()
-    }
-    fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        self.inner.getresuid_ids()
-    }
-    fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> {
-        self.inner.getresgid_ids()
-    }
-    fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
-        self.inner.setresuid_ids(r, e, s)
-    }
-    fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> {
-        self.inner.setresgid_ids(r, e, s)
-    }
-    fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32> {
-        self.inner.capget_v3(pid)
-    }
-    fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32> {
-        self.inner.capset_v3(data)
-    }
-    fn mount_fs(
-        &mut self,
-        source: Option<&[u8]>,
-        target: &[u8],
-        fstype: Option<&[u8]>,
-        flags: u64,
-        data: Option<&[u8]>,
-    ) -> Result<(), i32> {
-        self.inner.mount_fs(source, target, fstype, flags, data)
-    }
-    fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32> {
-        self.inner.klogctl_read_buf(syslog_type, buf)
-    }
-    fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32> {
-        self.inner.swapon_path(path, swapflags)
-    }
-    fn unshare_flags(&mut self, flags: i32) -> Result<(), i32> {
-        self.inner.unshare_flags(flags)
-    }
-    fn xattr_list(&self, path: &[u8], follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
-        self.inner.xattr_list(path, follow_symlinks)
-    }
-    fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32> {
-        self.inner.xattr_get(path, name, follow_symlinks)
-    }
-    fn xattr_set(
-        &mut self,
-        path: &[u8],
-        name: &[u8],
-        value: &[u8],
-        flags: i32,
-        follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        self.inner.xattr_set(path, name, value, flags, follow_symlinks)
-    }
-    fn xattr_remove(
-        &mut self,
-        path: &[u8],
-        name: &[u8],
-        follow_symlinks: bool,
-    ) -> Result<(), i32> {
-        self.inner.xattr_remove(path, name, follow_symlinks)
     }
     fn fork_exec_capture(
         &mut self,

@@ -3058,97 +3058,17 @@ mod tests {
     use super::*;
     const SHT_PROGBITS: u32 = 1;
     use rustbox_sys::mock::MockSys;
-    use rustbox_sys::{
-        FileKind, FileStat, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, TermiosState,
-        TimeoutOutcome, UtsName,
-    };
+    use rustbox_sys::FileStat;
 
+    #[derive(Default)]
     struct BintoolsTestSys {
         mock: MockSys,
-        next_fd: i32,
-        fds: BTreeMap<i32, (Vec<u8>, Vec<u8>)>,
         utimens_calls: Vec<(Vec<u8>, Option<[(i64, i64); 2]>)>,
-        exec_calls: Vec<(Vec<u8>, Vec<Vec<u8>>)>,
-        exec_reply: Result<(i32, Vec<u8>, Vec<u8>), i32>,
     }
 
-    impl Default for BintoolsTestSys {
-        fn default() -> Self {
-            Self {
-                mock: MockSys::default(),
-                next_fd: 100,
-                fds: BTreeMap::new(),
-                utimens_calls: Vec::new(),
-                exec_calls: Vec::new(),
-                exec_reply: Ok((0, Vec::new(), Vec::new())),
-            }
-        }
-    }
-
-    impl Sys for BintoolsTestSys {
-        fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> { self.mock.write_stdout(data) }
-        fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> { self.mock.write_stderr(data) }
-        fn flush_stdout(&mut self) -> Result<(), i32> { self.mock.flush_stdout() }
-        fn is_tty(&self, fd: i32) -> bool { self.mock.is_tty(fd) }
-        fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> { self.mock.tty_name(fd) }
-        fn link(&mut self, o: &[u8], n: &[u8]) -> Result<(), i32> { self.mock.link(o, n) }
-        fn unlink(&mut self, p: &[u8]) -> Result<(), i32> { self.mock.unlink(p) }
-        fn read_file(&self, p: &[u8]) -> Result<Vec<u8>, i32> { self.mock.read_file(p) }
-        fn geteuid(&self) -> u32 { self.mock.geteuid() }
-        fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { self.mock.env_vars() }
-        fn env_var(&self, n: &[u8]) -> Option<Vec<u8>> { self.mock.env_var(n) }
-        fn uname(&self) -> Result<UtsName, i32> { self.mock.uname() }
-        fn sethostname(&mut self, n: &[u8]) -> Result<(), i32> { self.mock.sethostname(n) }
-        fn get_niceness(&self) -> Result<i32, i32> { self.mock.get_niceness() }
-        fn set_niceness(&mut self, v: i32) -> Result<(), i32> { self.mock.set_niceness(v) }
-        fn execvp(&mut self, f: &[u8], a: &[&[u8]]) -> i32 { self.mock.execvp(f, a) }
-        fn nproc(&self, all: bool) -> usize { self.mock.nproc(all) }
-        fn readlink(&self, p: &[u8]) -> Result<Vec<u8>, i32> { self.mock.readlink(p) }
-        fn lstat_kind(&self, p: &[u8]) -> Result<FileKind, i32> { self.mock.lstat_kind(p) }
-        fn getcwd(&self) -> Result<Vec<u8>, i32> { self.mock.getcwd() }
-        fn nanosleep(&self, s: u64, n: u32) -> Result<(), i32> { self.mock.nanosleep(s, n) }
-        fn sync_all(&mut self) { self.mock.sync_all() }
-        fn sync_file(&mut self, p: &[u8], m: SyncMode) -> Result<(), (SyncStep, i32)> { self.mock.sync_file(p, m) }
-        fn clock_realtime_sec(&self) -> Result<i64, i32> { self.mock.clock_realtime_sec() }
-        fn process_exists(&self, pid: i32) -> bool { self.mock.process_exists(pid) }
-        fn get_umask(&mut self) -> u32 { self.mock.get_umask() }
-        fn mkfifo(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.mkfifo(p, m) }
-        fn mknod(&mut self, p: &[u8], k: u32, d: u64) -> Result<(), i32> { self.mock.mknod(p, k, d) }
-        fn lchmod(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.lchmod(p, m) }
-        fn read_stdin(&mut self, b: &mut [u8]) -> Result<usize, i32> { self.mock.read_stdin(b) }
-        fn stat(&self, p: &[u8], f: bool) -> Result<FileStat, i32> { self.mock.stat(p, f) }
-        fn statfs_namelen(&self, p: &[u8]) -> Result<usize, i32> { self.mock.statfs_namelen(p) }
-        fn getuid(&self) -> u32 { self.mock.getuid() }
-        fn getgid(&self) -> u32 { self.mock.getgid() }
-        fn getegid(&self) -> u32 { self.mock.getegid() }
-        fn getgroups(&self) -> Result<Vec<u32>, i32> { self.mock.getgroups() }
-        fn getrandom(&mut self, b: &mut [u8]) -> Result<(), i32> { self.mock.getrandom(b) }
-        fn create_file_excl(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.create_file_excl(p, m) }
-        fn mkdir(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.mkdir(p, m) }
-        fn rmdir(&mut self, p: &[u8]) -> Result<(), i32> { self.mock.rmdir(p) }
-        fn open_truncate_target(&mut self, p: &[u8], n: bool) -> Result<i32, i32> { self.mock.open_truncate_target(p, n) }
-        fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> { self.mock.fstat_fd(fd) }
-        fn lseek_end(&self, fd: i32) -> Result<i64, i32> { self.mock.lseek_end(fd) }
-        fn ftruncate_fd(&mut self, fd: i32, s: i64) -> Result<(), i32> { self.mock.ftruncate_fd(fd, s) }
-        fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
-            if let Some((path, buf)) = self.fds.remove(&fd) {
-                self.mock.files.insert(path, buf);
-            }
-            Ok(())
-        }
-        fn execvp_with_env(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])]) -> i32 { self.mock.execvp_with_env(f, a, e) }
-        fn kill_signal(&mut self, p: i32, s: i32) -> Result<(), i32> { self.mock.kill_signal(p, s) }
-        fn ignore_signal(&mut self, s: i32) { self.mock.ignore_signal(s) }
-        fn open_file_read(&mut self, p: &[u8]) -> Result<i32, i32> { self.mock.open_file_read(p) }
-        fn read_fd(&mut self, fd: i32, b: &mut [u8]) -> Result<usize, i32> { self.mock.read_fd(fd, b) }
-        fn open_write_target(&mut self, p: &[u8], a: bool) -> Result<i32, i32> { self.mock.open_write_target(p, a) }
-        fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
-            let Some((_, buf)) = self.fds.get_mut(&fd) else {
-                return Err(9);
-            };
-            buf.extend_from_slice(data);
-            Ok(())
-        }
+    impl rustbox_sys::SysOverride for BintoolsTestSys {
+        fn inner_sys(&self) -> &dyn Sys { &self.mock }
+        fn inner_sys_mut(&mut self) -> &mut dyn Sys { &mut self.mock }
         fn utimensat_path(
             &mut self,
             _fd: Option<i32>,
@@ -3160,137 +3080,6 @@ mod tests {
                 self.utimens_calls.push((p.to_vec(), times));
             }
             Ok(())
-        }
-        fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> { self.mock.clock_realtime_timespec() }
-        fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> { self.mock.clock_boottime_timespec() }
-        fn chroot_dir(&mut self, p: &[u8]) -> Result<(), i32> { self.mock.chroot_dir(p) }
-        fn chdir(&mut self, p: &[u8]) -> Result<(), i32> { self.mock.chdir(p) }
-        fn setuid(&mut self, u: u32) -> Result<(), i32> { self.mock.setuid(u) }
-        fn setgid(&mut self, g: u32) -> Result<(), i32> { self.mock.setgid(g) }
-        fn setgroups(&mut self, g: &[u32]) -> Result<(), i32> { self.mock.setgroups(g) }
-        fn lseek_cur(&self, fd: i32) -> Result<i64, i32> { self.mock.lseek_cur(fd) }
-        fn lseek_set(&self, fd: i32, o: i64) -> Result<i64, i32> { self.mock.lseek_set(fd, o) }
-        fn stdout_is_append(&self) -> bool { self.mock.stdout_is_append() }
-        fn run_with_timeout(&mut self, c: &[u8], a: &[&[u8]], t: Option<(u64, u32)>, k: Option<(u64, u32)>, ts: i32, fg: bool, vt: Option<&[u8]>, vk: Option<&[u8]>) -> TimeoutOutcome {
-            self.mock.run_with_timeout(c, a, t, k, ts, fg, vt, vk)
-        }
-        fn linkat_follow(&mut self, o: &[u8], n: &[u8], f: bool) -> Result<(), i32> { self.mock.linkat_follow(o, n, f) }
-        fn symlink(&mut self, t: &[u8], l: &[u8]) -> Result<(), i32> { self.mock.symlink(t, l) }
-        fn rename_noreplace(&mut self, o: &[u8], n: &[u8], nr: bool) -> Result<(), i32> { self.mock.rename_noreplace(o, n, nr) }
-        fn euidaccess(&self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.euidaccess(p, m) }
-        fn read_dir(&self, p: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> { self.mock.read_dir(p) }
-        fn open_shred_write(&mut self, p: &[u8], f: bool) -> Result<i32, i32> { self.mock.open_shred_write(p, f) }
-        fn open_dir_readonly(&mut self, p: &[u8]) -> Result<i32, i32> { self.mock.open_dir_readonly(p) }
-        fn fsync_fd(&mut self, fd: i32, d: bool) -> Result<(), i32> { self.mock.fsync_fd(fd, d) }
-        fn statfs_info(&self, p: &[u8]) -> Result<StatFsInfo, i32> { self.mock.statfs_info(p) }
-        fn chmod_path(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.mock.chmod_path(p, m) }
-        fn open_dd_output(&mut self, p: &[u8], c: bool, e: bool, t: bool, a: bool) -> Result<i32, i32> { self.mock.open_dd_output(p, c, e, t, a) }
-        fn run_filter_pipe(&mut self, s: &[u8], f: &[u8], i: &[u8]) -> Result<i32, i32> { self.mock.run_filter_pipe(s, f, i) }
-        fn chown_path(&mut self, p: &[u8], u: Option<u32>, g: Option<u32>, d: bool) -> Result<(), i32> { self.mock.chown_path(p, u, g, d) }
-        fn open_nohup_out(&mut self, p: &[u8]) -> Result<i32, i32> { self.mock.open_nohup_out(p) }
-        fn dup2_fd(&mut self, o: i32, n: i32) -> Result<(), i32> { self.mock.dup2_fd(o, n) }
-        fn cpu_avx_support(&self) -> (bool, bool) { self.mock.cpu_avx_support() }
-        fn rename_exchange(&mut self, o: &[u8], n: &[u8]) -> Result<(), i32> { self.mock.rename_exchange(o, n) }
-        fn open_create_mode(&mut self, path: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> {
-            let _ = self.mock.open_create_mode(path, mode, trunc, excl)?;
-            let fd = self.next_fd;
-            self.next_fd += 1;
-            self.fds.insert(fd, (path.to_vec(), Vec::new()));
-            Ok(fd)
-        }
-        fn execvp_env_full(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])], d: &[i32], i: &[i32], b: &[i32]) -> i32 {
-            self.mock.execvp_env_full(f, a, e, d, i, b)
-        }
-        fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> { self.mock.tcgetattr_fd(fd) }
-        fn tcsetattr_fd(&mut self, fd: i32, d: bool, s: &TermiosState) -> Result<(), i32> { self.mock.tcsetattr_fd(fd, d, s) }
-        fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> { self.mock.tiocgwinsz_fd(fd) }
-        fn tiocswinsz_fd(&mut self, fd: i32, r: u16, c: u16) -> Result<(), i32> { self.mock.tiocswinsz_fd(fd, r, c) }
-        fn fadvise_fd(&mut self, fd: i32, o: i64, l: i64, a: i32) -> Result<(), i32> { self.mock.fadvise_fd(fd, o, l, a) }
-        fn setsid_exec(&mut self, f: bool, w: bool, c: bool, fi: &[u8], a: &[&[u8]]) -> Result<i32, (&'static [u8], i32)> { self.mock.setsid_exec(f, w, c, fi, a) }
-        fn open_file_rdwr(&mut self, p: &[u8]) -> Result<i32, i32> { self.mock.open_file_rdwr(p) }
-        fn pread_fd(&mut self, fd: i32, b: &mut [u8], o: i64) -> Result<usize, i32> { self.mock.pread_fd(fd, b, o) }
-        fn fchmod_fd(&mut self, fd: i32, m: u32) -> Result<(), i32> { self.mock.fchmod_fd(fd, m) }
-        fn pivot_root_paths(&mut self, n: &[u8], p: &[u8]) -> Result<(), i32> { self.mock.pivot_root_paths(n, p) }
-        fn fsfreeze_fd(&mut self, fd: i32, f: bool) -> Result<(), i32> { self.mock.fsfreeze_fd(fd, f) }
-        fn getpriority_who(&self, w: i32, wh: u32) -> Result<i32, i32> { self.mock.getpriority_who(w, wh) }
-        fn ioprio_get(&self, w: i32, wh: i32) -> Result<i32, i32> { self.mock.ioprio_get(w, wh) }
-        fn ioprio_set(&mut self, w: i32, wh: i32, i: i32) -> Result<(), i32> { self.mock.ioprio_set(w, wh, i) }
-        fn mount_move(&mut self, s: &[u8], t: &[u8]) -> Result<(), i32> { self.mock.mount_move(s, t) }
-        fn umount_flags(&mut self, t: &[u8], f: i32) -> Result<(), i32> { self.mock.umount_flags(t, f) }
-        fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> { self.mock.cleanup_old_root_if_initramfs(cfd) }
-        fn execv_direct(&mut self, f: &[u8], a: &[&[u8]]) -> i32 { self.mock.execv_direct(f, a) }
-        fn access_exec(&self, p: &[u8]) -> Result<(), i32> { self.mock.access_exec(p) }
-        fn getpid(&self) -> i32 { self.mock.getpid() }
-        fn sched_getaffinity_bytes(&self, p: i32, m: &mut [u8]) -> Result<usize, i32> { self.mock.sched_getaffinity_bytes(p, m) }
-        fn sched_setaffinity_bytes(&mut self, p: i32, m: &[u8]) -> Result<(), i32> { self.mock.sched_setaffinity_bytes(p, m) }
-        fn sched_getattr_pid(&self, p: i32) -> Result<SchedUclampAttr, i32> { self.mock.sched_getattr_pid(p) }
-        fn sched_setattr_pid(&mut self, p: i32, a: &SchedUclampAttr) -> Result<(), i32> { self.mock.sched_setattr_pid(p, a) }
-        fn pidfd_open_pid(&self, p: i32) -> Result<i32, i32> { self.mock.pidfd_open_pid(p) }
-        fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> { self.mock.fstatfs_type(fd) }
-        fn swapoff_path(&mut self, p: &[u8]) -> Result<(), i32> { self.mock.swapoff_path(p) }
-        fn open_blkdiscard_fd(&mut self, p: &[u8], f: bool) -> Result<i32, i32> { self.mock.open_blkdiscard_fd(p, f) }
-        fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> { self.mock.blkdev_geometry(fd) }
-        fn blkdev_discard_range(&mut self, fd: i32, a: u8, s: u64, l: u64) -> Result<(), i32> { self.mock.blkdev_discard_range(fd, a, s, l) }
-        fn ioctl_val(&mut self, fd: i32, r: u64, v: i64) -> Result<i32, i32> { self.mock.ioctl_val(fd, r, v) }
-        fn open_wr_only_existing(&mut self, p: &[u8]) -> Result<i32, i32> { self.mock.open_wr_only_existing(p) }
-        fn open_ro_flags(&mut self, p: &[u8], n: bool) -> Result<i32, i32> { self.mock.open_ro_flags(p, n) }
-        fn blockdev_ioctl_typed(&mut self, fd: i32, i: u64, k: u8, v: i64, n: bool) -> Result<u64, i32> { self.mock.blockdev_ioctl_typed(fd, i, k, v, n) }
-        fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> { self.mock.blkdev_get_size_bytes(fd) }
-        fn open_flock_file(&mut self, p: &[u8], m: u8) -> Result<(i32, u8), i32> { self.mock.open_flock_file(p, m) }
-        fn acquire_file_lock(&mut self, fd: i32, u: bool, o: i32, n: bool, s: i64, l: i64, t: Option<(i64, i64)>) -> Result<(), i32> { self.mock.acquire_file_lock(fd, u, o, n, s, l, t) }
-        fn fork_exec_wait_flock(&mut self, c: Option<i32>, cm: &[u8], a: &[&[u8]], p: &[u8]) -> Result<i32, i32> { self.mock.fork_exec_wait_flock(c, cm, a, p) }
-        fn page_size(&self) -> usize { self.mock.page_size() }
-        fn open_fallocate_file(&mut self, p: &[u8], c: bool) -> Result<i32, i32> { self.mock.open_fallocate_file(p, c) }
-        fn fallocate_fd(&mut self, fd: i32, m: i32, o: i64, l: i64, p: bool) -> Result<(), i32> { self.mock.fallocate_fd(fd, m, o, l, p) }
-        fn lseek_whence(&self, fd: i32, o: i64, w: i32) -> Result<i64, i32> { self.mock.lseek_whence(fd, o, w) }
-        fn sched_get_prio_range(&self, p: i32) -> Result<(i32, i32), i32> { self.mock.sched_get_prio_range(p) }
-        fn sched_getscheduler_pid(&self, p: i32) -> Result<(i32, i32), (u8, i32)> { self.mock.sched_getscheduler_pid(p) }
-        fn sched_setscheduler_pid(&mut self, p: i32, po: i32, pr: i32) -> Result<(), i32> { self.mock.sched_setscheduler_pid(p, po, pr) }
-        fn open_blkzone_dev(&mut self, p: &[u8], w: bool, e: bool) -> Result<i32, i32> { self.mock.open_blkzone_dev(p, w, e) }
-        fn fitrim_ioctl(&mut self, fd: i32, s: u64, l: u64, m: u64) -> Result<u64, i32> { self.mock.fitrim_ioctl(fd, s, l, m) }
-        fn prlimit64_call(&mut self, p: i32, r: i32, nl: Option<(u64, u64)>) -> Result<(u64, u64), i32> { self.mock.prlimit64_call(p, r, nl) }
-        fn kill_sigqueue(&mut self, p: i32, s: i32, v: i32) -> Result<(), i32> { self.mock.kill_sigqueue(p, s, v) }
-        fn pidfd_send_sig(&mut self, pf: i32, s: i32, v: Option<i32>) -> Result<(), i32> { self.mock.pidfd_send_sig(pf, s, v) }
-        fn clock_gettime_id(&self, c: i32) -> Result<(i64, i64), i32> { self.mock.clock_gettime_id(c) }
-        fn clock_getres_id(&self, c: i32) -> Result<(i64, i64), i32> { self.mock.clock_getres_id(c) }
-        fn klogctl_call(&mut self, s: i32, l: i32) -> Result<i32, i32> { self.mock.klogctl_call(s, l) }
-        fn setns_fd(&mut self, fd: i32, n: i32) -> Result<(), i32> { self.mock.setns_fd(fd, n) }
-        fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32> { self.mock.fchdir_fd(fd) }
-        fn fork_exec_wait_ns(&mut self, f: &[u8], a: &[&[u8]], e: Option<&[(&[u8], &[u8])]>) -> Result<i32, (u8, i32)> { self.mock.fork_exec_wait_ns(f, a, e) }
-        fn prctl_op(&mut self, o: i32, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<i32, i32> { self.mock.prctl_op(o, a2, a3, a4, a5) }
-        fn prctl_get_pdeathsig(&self) -> Result<i32, i32> { self.mock.prctl_get_pdeathsig() }
-        fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> { self.mock.getresuid_ids() }
-        fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> { self.mock.getresgid_ids() }
-        fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> { self.mock.setresuid_ids(r, e, s) }
-        fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> { self.mock.setresgid_ids(r, e, s) }
-        fn capget_v3(&self, p: i32) -> Result<[(u32, u32, u32); 2], i32> { self.mock.capget_v3(p) }
-        fn capset_v3(&mut self, d: [(u32, u32, u32); 2]) -> Result<(), i32> { self.mock.capset_v3(d) }
-        fn mount_fs(&mut self, s: Option<&[u8]>, t: &[u8], f: Option<&[u8]>, fl: u64, d: Option<&[u8]>) -> Result<(), i32> { self.mock.mount_fs(s, t, f, fl, d) }
-        fn klogctl_read_buf(&mut self, s: i32, b: &mut [u8]) -> Result<usize, i32> { self.mock.klogctl_read_buf(s, b) }
-        fn swapon_path(&mut self, p: &[u8], s: i32) -> Result<(), i32> { self.mock.swapon_path(p, s) }
-        fn unshare_flags(&mut self, f: i32) -> Result<(), i32> { self.mock.unshare_flags(f) }
-        fn xattr_list(&self, p: &[u8], f: bool) -> Result<Vec<Vec<u8>>, i32> { self.mock.xattr_list(p, f) }
-        fn xattr_get(&self, p: &[u8], n: &[u8], f: bool) -> Result<Vec<u8>, i32> { self.mock.xattr_get(p, n, f) }
-        fn xattr_set(&mut self, p: &[u8], n: &[u8], v: &[u8], fl: i32, f: bool) -> Result<(), i32> { self.mock.xattr_set(p, n, v, fl, f) }
-        fn xattr_remove(&mut self, p: &[u8], n: &[u8], f: bool) -> Result<(), i32> { self.mock.xattr_remove(p, n, f) }
-        fn fork_exec_capture(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])], cs: bool, ss: bool) -> Result<(i32, Vec<u8>), i32> {
-            self.mock.fork_exec_capture(f, a, e, cs, ss)
-        }
-        fn fork_exec_stdio(
-            &mut self,
-            file: &[u8],
-            argv: &[&[u8]],
-            _env_exact: Option<&[(&[u8], &[u8])]>,
-            _stdin_data: Option<&[u8]>,
-            _capture_stdout: bool,
-            _capture_stderr: bool,
-            _cwd: Option<&[u8]>,
-        ) -> Result<(i32, Vec<u8>, Vec<u8>), i32> {
-            self.exec_calls.push((
-                file.to_vec(),
-                argv.iter().map(|a| a.to_vec()).collect(),
-            ));
-            self.exec_reply.clone()
         }
     }
 

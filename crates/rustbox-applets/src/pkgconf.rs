@@ -3852,185 +3852,20 @@ pub fn run_spdxtool(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
 mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
-    use rustbox_sys::{
-        FileKind, FileStat, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, TermiosState,
-        TimeoutOutcome, UtsName,
-    };
 
     #[derive(Default)]
     struct FailDirSys {
         inner: MockSys,
     }
 
-    impl Sys for FailDirSys {
-        fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> { self.inner.write_stdout(data) }
-        fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> { self.inner.write_stderr(data) }
-        fn flush_stdout(&mut self) -> Result<(), i32> { self.inner.flush_stdout() }
-        fn is_tty(&self, fd: i32) -> bool { self.inner.is_tty(fd) }
-        fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> { self.inner.tty_name(fd) }
-        fn link(&mut self, o: &[u8], n: &[u8]) -> Result<(), i32> { self.inner.link(o, n) }
-        fn unlink(&mut self, p: &[u8]) -> Result<(), i32> { self.inner.unlink(p) }
-        fn read_file(&self, p: &[u8]) -> Result<Vec<u8>, i32> { self.inner.read_file(p) }
-        fn geteuid(&self) -> u32 { self.inner.geteuid() }
-        fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { self.inner.env_vars() }
-        fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> { self.inner.env_var(name) }
-        fn uname(&self) -> Result<UtsName, i32> { self.inner.uname() }
-        fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> { self.inner.sethostname(name) }
-        fn get_niceness(&self) -> Result<i32, i32> { self.inner.get_niceness() }
-        fn set_niceness(&mut self, v: i32) -> Result<(), i32> { self.inner.set_niceness(v) }
-        fn execvp(&mut self, f: &[u8], a: &[&[u8]]) -> i32 { self.inner.execvp(f, a) }
-        fn nproc(&self, all: bool) -> usize { self.inner.nproc(all) }
-        fn readlink(&self, p: &[u8]) -> Result<Vec<u8>, i32> { self.inner.readlink(p) }
-        fn lstat_kind(&self, p: &[u8]) -> Result<FileKind, i32> { self.inner.lstat_kind(p) }
-        fn getcwd(&self) -> Result<Vec<u8>, i32> { self.inner.getcwd() }
-        fn nanosleep(&self, s: u64, n: u32) -> Result<(), i32> { self.inner.nanosleep(s, n) }
-        fn sync_all(&mut self) { self.inner.sync_all() }
-        fn sync_file(&mut self, p: &[u8], m: SyncMode) -> Result<(), (SyncStep, i32)> { self.inner.sync_file(p, m) }
-        fn clock_realtime_sec(&self) -> Result<i64, i32> { self.inner.clock_realtime_sec() }
-        fn process_exists(&self, pid: i32) -> bool { self.inner.process_exists(pid) }
-        fn get_umask(&mut self) -> u32 { self.inner.get_umask() }
-        fn mkfifo(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.mkfifo(p, m) }
-        fn mknod(&mut self, p: &[u8], km: u32, d: u64) -> Result<(), i32> { self.inner.mknod(p, km, d) }
-        fn lchmod(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.lchmod(p, m) }
-        fn read_stdin(&mut self, b: &mut [u8]) -> Result<usize, i32> { self.inner.read_stdin(b) }
-        fn stat(&self, p: &[u8], f: bool) -> Result<FileStat, i32> { self.inner.stat(p, f) }
-        fn statfs_namelen(&self, p: &[u8]) -> Result<usize, i32> { self.inner.statfs_namelen(p) }
-        fn getuid(&self) -> u32 { self.inner.getuid() }
-        fn getgid(&self) -> u32 { self.inner.getgid() }
-        fn getegid(&self) -> u32 { self.inner.getegid() }
-        fn getgroups(&self) -> Result<Vec<u32>, i32> { self.inner.getgroups() }
-        fn getrandom(&mut self, b: &mut [u8]) -> Result<(), i32> { self.inner.getrandom(b) }
-        fn create_file_excl(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.create_file_excl(p, m) }
-        fn mkdir(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.mkdir(p, m) }
-        fn rmdir(&mut self, p: &[u8]) -> Result<(), i32> { self.inner.rmdir(p) }
-        fn open_truncate_target(&mut self, p: &[u8], nc: bool) -> Result<i32, i32> { self.inner.open_truncate_target(p, nc) }
-        fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> { self.inner.fstat_fd(fd) }
-        fn lseek_end(&self, fd: i32) -> Result<i64, i32> { self.inner.lseek_end(fd) }
-        fn ftruncate_fd(&mut self, fd: i32, s: i64) -> Result<(), i32> { self.inner.ftruncate_fd(fd, s) }
-        fn close_fd(&mut self, fd: i32) -> Result<(), i32> { self.inner.close_fd(fd) }
-        fn execvp_with_env(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])]) -> i32 { self.inner.execvp_with_env(f, a, e) }
-        fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32> { self.inner.kill_signal(pid, sig) }
-        fn ignore_signal(&mut self, sig: i32) { self.inner.ignore_signal(sig) }
-        fn open_file_read(&mut self, p: &[u8]) -> Result<i32, i32> { self.inner.open_file_read(p) }
-        fn read_fd(&mut self, fd: i32, b: &mut [u8]) -> Result<usize, i32> { self.inner.read_fd(fd, b) }
+    impl rustbox_sys::SysOverride for FailDirSys {
+        fn inner_sys(&self) -> &dyn Sys { &self.inner }
+        fn inner_sys_mut(&mut self) -> &mut dyn Sys { &mut self.inner }
         fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> {
             if path.starts_with(b"/nonexistent-dir/") {
                 return Err(2);
             }
             self.inner.open_write_target(path, append)
-        }
-        fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> { self.inner.write_fd(fd, data) }
-        fn utimensat_path(&mut self, fd: Option<i32>, p: Option<&[u8]>, t: Option<[(i64, i64); 2]>, nd: bool) -> Result<(), i32> {
-            self.inner.utimensat_path(fd, p, t, nd)
-        }
-        fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> { self.inner.clock_realtime_timespec() }
-        fn clock_boottime_timespec(&self) -> Result<(i64, i64), i32> { self.inner.clock_boottime_timespec() }
-        fn chroot_dir(&mut self, p: &[u8]) -> Result<(), i32> { self.inner.chroot_dir(p) }
-        fn chdir(&mut self, p: &[u8]) -> Result<(), i32> { self.inner.chdir(p) }
-        fn setuid(&mut self, u: u32) -> Result<(), i32> { self.inner.setuid(u) }
-        fn setgid(&mut self, g: u32) -> Result<(), i32> { self.inner.setgid(g) }
-        fn setgroups(&mut self, g: &[u32]) -> Result<(), i32> { self.inner.setgroups(g) }
-        fn lseek_cur(&self, fd: i32) -> Result<i64, i32> { self.inner.lseek_cur(fd) }
-        fn lseek_set(&self, fd: i32, off: i64) -> Result<i64, i32> { self.inner.lseek_set(fd, off) }
-        fn stdout_is_append(&self) -> bool { self.inner.stdout_is_append() }
-        fn run_with_timeout(&mut self, cmd: &[u8], argv: &[&[u8]], timeout: Option<(u64, u32)>, kill_after: Option<(u64, u32)>, term_signal: i32, foreground: bool, v1: Option<&[u8]>, v2: Option<&[u8]>) -> TimeoutOutcome {
-            self.inner.run_with_timeout(cmd, argv, timeout, kill_after, term_signal, foreground, v1, v2)
-        }
-        fn linkat_follow(&mut self, o: &[u8], n: &[u8], f: bool) -> Result<(), i32> { self.inner.linkat_follow(o, n, f) }
-        fn symlink(&mut self, t: &[u8], l: &[u8]) -> Result<(), i32> { self.inner.symlink(t, l) }
-        fn rename_noreplace(&mut self, o: &[u8], n: &[u8], nr: bool) -> Result<(), i32> { self.inner.rename_noreplace(o, n, nr) }
-        fn euidaccess(&self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.euidaccess(p, m) }
-        fn read_dir(&self, p: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> { self.inner.read_dir(p) }
-        fn open_shred_write(&mut self, p: &[u8], f: bool) -> Result<i32, i32> { self.inner.open_shred_write(p, f) }
-        fn open_dir_readonly(&mut self, p: &[u8]) -> Result<i32, i32> { self.inner.open_dir_readonly(p) }
-        fn fsync_fd(&mut self, fd: i32, d: bool) -> Result<(), i32> { self.inner.fsync_fd(fd, d) }
-        fn statfs_info(&self, p: &[u8]) -> Result<StatFsInfo, i32> { self.inner.statfs_info(p) }
-        fn chmod_path(&mut self, p: &[u8], m: u32) -> Result<(), i32> { self.inner.chmod_path(p, m) }
-        fn open_dd_output(&mut self, p: &[u8], c: bool, e: bool, t: bool, a: bool) -> Result<i32, i32> { self.inner.open_dd_output(p, c, e, t, a) }
-        fn run_filter_pipe(&mut self, sc: &[u8], fe: &[u8], i: &[u8]) -> Result<i32, i32> { self.inner.run_filter_pipe(sc, fe, i) }
-        fn chown_path(&mut self, p: &[u8], u: Option<u32>, g: Option<u32>, d: bool) -> Result<(), i32> { self.inner.chown_path(p, u, g, d) }
-        fn open_nohup_out(&mut self, p: &[u8]) -> Result<i32, i32> { self.inner.open_nohup_out(p) }
-        fn dup2_fd(&mut self, o: i32, n: i32) -> Result<(), i32> { self.inner.dup2_fd(o, n) }
-        fn cpu_avx_support(&self) -> (bool, bool) { self.inner.cpu_avx_support() }
-        fn rename_exchange(&mut self, o: &[u8], n: &[u8]) -> Result<(), i32> { self.inner.rename_exchange(o, n) }
-        fn open_create_mode(&mut self, p: &[u8], m: u32, t: bool, e: bool) -> Result<i32, i32> { self.inner.open_create_mode(p, m, t, e) }
-        fn execvp_env_full(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])], d: &[i32], i: &[i32], b: &[i32]) -> i32 { self.inner.execvp_env_full(f, a, e, d, i, b) }
-        fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> { self.inner.tcgetattr_fd(fd) }
-        fn tcsetattr_fd(&mut self, fd: i32, d: bool, s: &TermiosState) -> Result<(), i32> { self.inner.tcsetattr_fd(fd, d, s) }
-        fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> { self.inner.tiocgwinsz_fd(fd) }
-        fn tiocswinsz_fd(&mut self, fd: i32, r: u16, c: u16) -> Result<(), i32> { self.inner.tiocswinsz_fd(fd, r, c) }
-        fn fadvise_fd(&mut self, fd: i32, o: i64, l: i64, a: i32) -> Result<(), i32> { self.inner.fadvise_fd(fd, o, l, a) }
-        fn setsid_exec(&mut self, ff: bool, wc: bool, ct: bool, f: &[u8], a: &[&[u8]]) -> Result<i32, (&'static [u8], i32)> { self.inner.setsid_exec(ff, wc, ct, f, a) }
-        fn open_file_rdwr(&mut self, p: &[u8]) -> Result<i32, i32> { self.inner.open_file_rdwr(p) }
-        fn pread_fd(&mut self, fd: i32, b: &mut [u8], o: i64) -> Result<usize, i32> { self.inner.pread_fd(fd, b, o) }
-        fn fchmod_fd(&mut self, fd: i32, m: u32) -> Result<(), i32> { self.inner.fchmod_fd(fd, m) }
-        fn pivot_root_paths(&mut self, nr: &[u8], po: &[u8]) -> Result<(), i32> { self.inner.pivot_root_paths(nr, po) }
-        fn fsfreeze_fd(&mut self, fd: i32, fr: bool) -> Result<(), i32> { self.inner.fsfreeze_fd(fd, fr) }
-        fn getpriority_who(&self, w: i32, who: u32) -> Result<i32, i32> { self.inner.getpriority_who(w, who) }
-        fn ioprio_get(&self, w: i32, who: i32) -> Result<i32, i32> { self.inner.ioprio_get(w, who) }
-        fn ioprio_set(&mut self, w: i32, who: i32, ip: i32) -> Result<(), i32> { self.inner.ioprio_set(w, who, ip) }
-        fn mount_move(&mut self, s: &[u8], t: &[u8]) -> Result<(), i32> { self.inner.mount_move(s, t) }
-        fn umount_flags(&mut self, t: &[u8], f: i32) -> Result<(), i32> { self.inner.umount_flags(t, f) }
-        fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32> { self.inner.cleanup_old_root_if_initramfs(cfd) }
-        fn execv_direct(&mut self, f: &[u8], a: &[&[u8]]) -> i32 { self.inner.execv_direct(f, a) }
-        fn access_exec(&self, p: &[u8]) -> Result<(), i32> { self.inner.access_exec(p) }
-        fn getpid(&self) -> i32 { self.inner.getpid() }
-        fn sched_getaffinity_bytes(&self, p: i32, m: &mut [u8]) -> Result<usize, i32> { self.inner.sched_getaffinity_bytes(p, m) }
-        fn sched_setaffinity_bytes(&mut self, p: i32, m: &[u8]) -> Result<(), i32> { self.inner.sched_setaffinity_bytes(p, m) }
-        fn sched_getattr_pid(&self, p: i32) -> Result<SchedUclampAttr, i32> { self.inner.sched_getattr_pid(p) }
-        fn sched_setattr_pid(&mut self, p: i32, a: &SchedUclampAttr) -> Result<(), i32> { self.inner.sched_setattr_pid(p, a) }
-        fn pidfd_open_pid(&self, p: i32) -> Result<i32, i32> { self.inner.pidfd_open_pid(p) }
-        fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> { self.inner.fstatfs_type(fd) }
-        fn swapoff_path(&mut self, p: &[u8]) -> Result<(), i32> { self.inner.swapoff_path(p) }
-        fn open_blkdiscard_fd(&mut self, p: &[u8], f: bool) -> Result<i32, i32> { self.inner.open_blkdiscard_fd(p, f) }
-        fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)> { self.inner.blkdev_geometry(fd) }
-        fn blkdev_discard_range(&mut self, fd: i32, a: u8, s: u64, l: u64) -> Result<(), i32> { self.inner.blkdev_discard_range(fd, a, s, l) }
-        fn ioctl_val(&mut self, fd: i32, r: u64, v: i64) -> Result<i32, i32> { self.inner.ioctl_val(fd, r, v) }
-        fn open_wr_only_existing(&mut self, p: &[u8]) -> Result<i32, i32> { self.inner.open_wr_only_existing(p) }
-        fn open_ro_flags(&mut self, p: &[u8], nb: bool) -> Result<i32, i32> { self.inner.open_ro_flags(p, nb) }
-        fn blockdev_ioctl_typed(&mut self, fd: i32, ioc: u64, k: u8, iv: i64, np: bool) -> Result<u64, i32> { self.inner.blockdev_ioctl_typed(fd, ioc, k, iv, np) }
-        fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> { self.inner.blkdev_get_size_bytes(fd) }
-        fn open_flock_file(&mut self, p: &[u8], mk: u8) -> Result<(i32, u8), i32> { self.inner.open_flock_file(p, mk) }
-        fn acquire_file_lock(&mut self, fd: i32, u: bool, op: i32, nb: bool, st: i64, l: i64, t: Option<(i64, i64)>) -> Result<(), i32> {
-            self.inner.acquire_file_lock(fd, u, op, nb, st, l, t)
-        }
-        fn fork_exec_wait_flock(&mut self, cfd: Option<i32>, c: &[u8], a: &[&[u8]], pn: &[u8]) -> Result<i32, i32> { self.inner.fork_exec_wait_flock(cfd, c, a, pn) }
-        fn page_size(&self) -> usize { self.inner.page_size() }
-        fn open_fallocate_file(&mut self, p: &[u8], c: bool) -> Result<i32, i32> { self.inner.open_fallocate_file(p, c) }
-        fn fallocate_fd(&mut self, fd: i32, m: i32, o: i64, l: i64, pm: bool) -> Result<(), i32> { self.inner.fallocate_fd(fd, m, o, l, pm) }
-        fn lseek_whence(&self, fd: i32, o: i64, w: i32) -> Result<i64, i32> { self.inner.lseek_whence(fd, o, w) }
-        fn sched_get_prio_range(&self, p: i32) -> Result<(i32, i32), i32> { self.inner.sched_get_prio_range(p) }
-        fn sched_getscheduler_pid(&self, p: i32) -> Result<(i32, i32), (u8, i32)> { self.inner.sched_getscheduler_pid(p) }
-        fn sched_setscheduler_pid(&mut self, p: i32, pol: i32, pr: i32) -> Result<(), i32> { self.inner.sched_setscheduler_pid(p, pol, pr) }
-        fn open_blkzone_dev(&mut self, p: &[u8], w: bool, e: bool) -> Result<i32, i32> { self.inner.open_blkzone_dev(p, w, e) }
-        fn fitrim_ioctl(&mut self, fd: i32, s: u64, l: u64, m: u64) -> Result<u64, i32> { self.inner.fitrim_ioctl(fd, s, l, m) }
-        fn prlimit64_call(&mut self, p: i32, r: i32, nl: Option<(u64, u64)>) -> Result<(u64, u64), i32> { self.inner.prlimit64_call(p, r, nl) }
-        fn kill_sigqueue(&mut self, p: i32, s: i32, v: i32) -> Result<(), i32> { self.inner.kill_sigqueue(p, s, v) }
-        fn pidfd_send_sig(&mut self, pfd: i32, s: i32, v: Option<i32>) -> Result<(), i32> { self.inner.pidfd_send_sig(pfd, s, v) }
-        fn clock_gettime_id(&self, cid: i32) -> Result<(i64, i64), i32> { self.inner.clock_gettime_id(cid) }
-        fn clock_getres_id(&self, cid: i32) -> Result<(i64, i64), i32> { self.inner.clock_getres_id(cid) }
-        fn klogctl_call(&mut self, st: i32, l: i32) -> Result<i32, i32> { self.inner.klogctl_call(st, l) }
-        fn setns_fd(&mut self, fd: i32, ns: i32) -> Result<(), i32> { self.inner.setns_fd(fd, ns) }
-        fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32> { self.inner.fchdir_fd(fd) }
-        fn fork_exec_wait_ns(&mut self, f: &[u8], a: &[&[u8]], e: Option<&[(&[u8], &[u8])]>) -> Result<i32, (u8, i32)> { self.inner.fork_exec_wait_ns(f, a, e) }
-        fn prctl_op(&mut self, o: i32, a2: u64, a3: u64, a4: u64, a5: u64) -> Result<i32, i32> { self.inner.prctl_op(o, a2, a3, a4, a5) }
-        fn prctl_get_pdeathsig(&self) -> Result<i32, i32> { self.inner.prctl_get_pdeathsig() }
-        fn getresuid_ids(&self) -> Result<(u32, u32, u32), i32> { self.inner.getresuid_ids() }
-        fn getresgid_ids(&self) -> Result<(u32, u32, u32), i32> { self.inner.getresgid_ids() }
-        fn setresuid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> { self.inner.setresuid_ids(r, e, s) }
-        fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32> { self.inner.setresgid_ids(r, e, s) }
-        fn capget_v3(&self, p: i32) -> Result<[(u32, u32, u32); 2], i32> { self.inner.capget_v3(p) }
-        fn capset_v3(&mut self, d: [(u32, u32, u32); 2]) -> Result<(), i32> { self.inner.capset_v3(d) }
-        fn mount_fs(&mut self, s: Option<&[u8]>, t: &[u8], ft: Option<&[u8]>, fl: u64, d: Option<&[u8]>) -> Result<(), i32> { self.inner.mount_fs(s, t, ft, fl, d) }
-        fn klogctl_read_buf(&mut self, st: i32, b: &mut [u8]) -> Result<usize, i32> { self.inner.klogctl_read_buf(st, b) }
-        fn swapon_path(&mut self, p: &[u8], sf: i32) -> Result<(), i32> { self.inner.swapon_path(p, sf) }
-        fn unshare_flags(&mut self, f: i32) -> Result<(), i32> { self.inner.unshare_flags(f) }
-        fn xattr_list(&self, p: &[u8], fs: bool) -> Result<Vec<Vec<u8>>, i32> { self.inner.xattr_list(p, fs) }
-        fn xattr_get(&self, p: &[u8], n: &[u8], fs: bool) -> Result<Vec<u8>, i32> { self.inner.xattr_get(p, n, fs) }
-        fn xattr_set(&mut self, p: &[u8], n: &[u8], v: &[u8], fl: i32, fs: bool) -> Result<(), i32> { self.inner.xattr_set(p, n, v, fl, fs) }
-        fn xattr_remove(&mut self, p: &[u8], n: &[u8], fs: bool) -> Result<(), i32> { self.inner.xattr_remove(p, n, fs) }
-        fn fork_exec_capture(&mut self, f: &[u8], a: &[&[u8]], e: &[(&[u8], &[u8])], cs: bool, ss: bool) -> Result<(i32, Vec<u8>), i32> {
-            self.inner.fork_exec_capture(f, a, e, cs, ss)
         }
     }
 
