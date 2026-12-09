@@ -6,10 +6,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
-use rustbox_core::util_linux::{format_ul_version, parse_ul_pid_or_err, scols_column_width};
+use rustbox_core::util_linux::{format_ul_version, parse_ul_pid_or_err};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 16] = [
     OptSpec::flag("json", b'J'),
@@ -32,12 +32,7 @@ const SPECS: [OptSpec<'static>; 16] = [
 
 const NS_TYPES: [&str; 8] = ["user", "mnt", "uts", "ipc", "pid", "cgroup", "net", "time"];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);
@@ -312,27 +307,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     rows.sort_by_key(|r| r.ino);
 
+    let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
+    let table: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| cols.iter().map(|c| format_ns_cell(r, c)).collect())
+        .collect();
+    let numeric: Vec<bool> = cols.iter().map(|c| is_json_number_col(c)).collect();
+
     if json {
-        let mut out = String::from("{\n   \"namespaces\": [\n");
-        for (ri, r) in rows.iter().enumerate() {
-            if ri == 0 {
-                out.push_str("      {\n");
-            } else {
-                out.push_str(",{\n");
-            }
-            for (ci, col) in cols.iter().enumerate() {
-                let val = format_ns_cell(r, col);
-                let key = col.to_ascii_lowercase();
-                let comma = if ci + 1 < cols.len() { "," } else { "" };
-                if is_json_number_col(col) {
-                    out.push_str(&format!("         \"{key}\": {val}{comma}\n"));
-                } else {
-                    out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
-                }
-            }
-            out.push_str("      }");
-        }
-        out.push_str("\n   ]\n}\n");
+        let out = rustbox_core::util_linux::scols_render_json_table("namespaces", &headers, &numeric, &table);
         return emit_out(sys, prog, out.as_bytes());
     }
 
@@ -340,60 +323,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 0;
     }
 
-    let table: Vec<Vec<String>> = rows
-        .iter()
-        .map(|r| cols.iter().map(|c| format_ns_cell(r, c)).collect())
-        .collect();
-    let mut out = String::new();
-    if raw {
-        if !noheadings {
-            out.push_str(&cols.join(" "));
-            out.push('\n');
-        }
-        for row in &table {
-            out.push_str(&row.join(" "));
-            out.push('\n');
-        }
-        return emit_out(sys, prog, out.as_bytes());
-    }
-
-    let widths: Vec<usize> = (0..cols.len())
-        .map(|ci| {
-            let wmax = table.iter().map(|r| r[ci].len()).max().unwrap_or(0);
-            scols_column_width(wmax, cols[ci].len(), 0, noheadings)
-        })
-        .collect();
-    if !noheadings {
-        for (ci, h) in cols.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_json_number_col(h);
-            if ci + 1 == cols.len() && !right {
-                out.push_str(h);
-            } else if right {
-                out.push_str(&format!("{h:>w$}", w = widths[ci]));
-            } else {
-                out.push_str(&format!("{h:<w$}", w = widths[ci]));
-            }
-        }
-        out.push('\n');
-    }
-    for row in &table {
-        for (ci, cell) in row.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_json_number_col(&cols[ci]);
-            if ci + 1 == cols.len() && !right {
-                out.push_str(cell);
-            } else if right {
-                out.push_str(&format!("{cell:>w$}", w = widths[ci]));
-            } else {
-                out.push_str(&format!("{cell:<w$}", w = widths[ci]));
-            }
-        }
-        out.push('\n');
-    }
+    let out = rustbox_core::util_linux::scols_render_table(&headers, &numeric, &[], &table, noheadings, raw);
     emit_out(sys, prog, out.as_bytes())
 }

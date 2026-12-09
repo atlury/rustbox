@@ -960,6 +960,154 @@ pub fn scols_escape_json(s: &str) -> alloc::string::String {
     out
 }
 
+/// Return a double-quoted RFC 8259 JSON string literal for `s`.
+pub fn scols_quote_json(s: &str) -> alloc::string::String {
+    let mut out = alloc::string::String::with_capacity(s.len() + 2);
+    out.push('"');
+    out.push_str(&scols_escape_json(s));
+    out.push('"');
+    out
+}
+
+/// Append a double-quoted RFC 8259 JSON string for raw bytes, optionally lowercasing ASCII.
+pub fn scols_push_json_bytes(out: &mut alloc::vec::Vec<u8>, bytes: &[u8], lowercase_ascii: bool) {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out.push(b'"');
+    for &b in bytes {
+        match b {
+            b'"' => out.extend_from_slice(b"\\\""),
+            b'\\' => out.extend_from_slice(b"\\\\"),
+            0x08 => out.extend_from_slice(b"\\b"),
+            0x09 => out.extend_from_slice(b"\\t"),
+            0x0a => out.extend_from_slice(b"\\n"),
+            0x0c => out.extend_from_slice(b"\\f"),
+            0x0d => out.extend_from_slice(b"\\r"),
+            0x00..=0x1f => {
+                out.extend_from_slice(b"\\u00");
+                out.push(HEX[usize::from(b >> 4)]);
+                out.push(HEX[usize::from(b & 0x0f)]);
+            }
+            0x20..=0x7f if lowercase_ascii => out.push(b.to_ascii_lowercase()),
+            _ => out.push(b),
+        }
+    }
+    out.push(b'"');
+}
+
+/// Render a libsmartcols-style aligned or `--raw` table.
+pub fn scols_render_table(
+    headers: &[&str],
+    right: &[bool],
+    whints: &[usize],
+    rows: &[alloc::vec::Vec<alloc::string::String>],
+    noheadings: bool,
+    raw: bool,
+) -> alloc::string::String {
+    use core::fmt::Write;
+    let ncols = headers.len();
+    let mut out = alloc::string::String::new();
+    if raw {
+        if !noheadings {
+            out.push_str(&headers.join(" "));
+            out.push('\n');
+        }
+        for row in rows {
+            for (ci, cell) in row.iter().take(ncols).enumerate() {
+                if ci > 0 {
+                    out.push(' ');
+                }
+                out.push_str(cell);
+            }
+            out.push('\n');
+        }
+        return out;
+    }
+
+    let widths: alloc::vec::Vec<usize> = (0..ncols)
+        .map(|ci| {
+            let wmax = rows
+                .iter()
+                .map(|r| r.get(ci).map(|s| s.chars().count()).unwrap_or(0))
+                .max()
+                .unwrap_or(0);
+            let whint = whints.get(ci).copied().unwrap_or(0);
+            scols_column_width(wmax, headers[ci].chars().count(), whint, noheadings)
+        })
+        .collect();
+
+    if !noheadings {
+        for (ci, h) in headers.iter().enumerate() {
+            if ci > 0 {
+                out.push(' ');
+            }
+            let r_align = right.get(ci).copied().unwrap_or(false);
+            if ci + 1 == ncols && !r_align {
+                out.push_str(h);
+            } else if r_align {
+                let _ = write!(out, "{h:>w$}", w = widths[ci]);
+            } else {
+                let _ = write!(out, "{h:<w$}", w = widths[ci]);
+            }
+        }
+        out.push('\n');
+    }
+
+    for row in rows {
+        for ci in 0..ncols {
+            if ci > 0 {
+                out.push(' ');
+            }
+            let cell = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
+            let r_align = right.get(ci).copied().unwrap_or(false);
+            let clen = cell.chars().count();
+            let pad = widths[ci].saturating_sub(clen);
+            if ci + 1 == ncols && (!r_align || cell.is_empty()) {
+                out.push_str(cell);
+            } else if r_align {
+                for _ in 0..pad {
+                    out.push(' ');
+                }
+                out.push_str(cell);
+            } else {
+                out.push_str(cell);
+                for _ in 0..pad {
+                    out.push(' ');
+                }
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// Render a libsmartcols-style JSON array object (`{\n   "<root>": [\n ... ]}`).
+pub fn scols_render_json_table(
+    root_key: &str,
+    headers: &[&str],
+    numeric: &[bool],
+    rows: &[alloc::vec::Vec<alloc::string::String>],
+) -> alloc::string::String {
+    use core::fmt::Write;
+    let mut out = alloc::format!("{{\n   \"{root_key}\": [\n");
+    for (ri, row) in rows.iter().enumerate() {
+        out.push_str(if ri == 0 { "      {\n" } else { ",{\n" });
+        for (ci, col) in headers.iter().enumerate() {
+            let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
+            let key = col.to_ascii_lowercase();
+            let comma = if ci + 1 < headers.len() { "," } else { "" };
+            if numeric.get(ci).copied().unwrap_or(false) {
+                let _ = writeln!(out, "         \"{key}\": {val}{comma}");
+            } else {
+                let esc = scols_escape_json(val);
+                let _ = writeln!(out, "         \"{key}\": \"{esc}\"{comma}");
+            }
+        }
+        out.push_str("      }");
+    }
+    out.push_str("\n   ]\n}\n");
+    out
+}
+
 /// Escape raw bytes for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
 /// Encodes `"`, `\`, `$`, `` ` ``, and ASCII control/DEL bytes as `\xHH`.
 pub fn scols_escape_pairs_bytes(bytes: &[u8]) -> alloc::vec::Vec<u8> {
@@ -1726,5 +1874,23 @@ mod tests {
         assert!(fstab[0].has_option(b"noauto"));
         assert!(fstab[0].has_option(b"user"));
         assert_eq!(fstab[1].option_value(b"pri"), Some(b"5".as_slice()));
+    }
+
+    #[test]
+    fn scols_table_and_json_helpers() {
+        let mut jb = alloc::vec::Vec::new();
+        scols_push_json_bytes(&mut jb, b"A\"\\\n\x01", true);
+        assert_eq!(jb, b"\"a\\\"\\\\\\n\\u0001\"");
+        assert_eq!(scols_quote_json("x\"y\x07"), "\"x\\\"y\\u0007\"");
+
+        let rows = alloc::vec![alloc::vec![alloc::string::String::from("a\"b"), alloc::string::String::from("42")]];
+        let json = scols_render_json_table("items", &["NAME", "NUM"], &[false, true], &rows);
+        assert!(json.contains("\"name\": \"a\\\"b\","));
+        assert!(json.contains("\"num\": 42\n"));
+
+        let tbl = scols_render_table(&["NAME", "NUM"], &[false, true], &[], &rows, false, false);
+        assert_eq!(tbl, "NAME NUM\na\"b   42\n");
+        let raw = scols_render_table(&["NAME", "NUM"], &[false, true], &[], &rows, true, true);
+        assert_eq!(raw, "a\"b 42\n");
     }
 }

@@ -8,18 +8,12 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_pid_or_err,
-    parse_ul_size_or_err, scols_column_width,
-};
+    parse_ul_size_or_err, };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 const RLIM64_INFINITY: u64 = u64::MAX;
 
@@ -340,75 +334,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let mut out = Vec::new();
-    if raw {
-        if !no_headings {
-            for (i, c) in columns.iter().enumerate() {
-                if i > 0 {
-                    out.push(b' ');
-                }
-                out.extend_from_slice(c.header().as_bytes());
-            }
-            out.push(b'\n');
-        }
-        for r in &rows {
-            for (i, c) in columns.iter().enumerate() {
-                if i > 0 {
-                    out.push(b' ');
-                }
-                out.extend_from_slice(r[col_idx(*c)].as_bytes());
-            }
-            out.push(b'\n');
-        }
-    } else {
-        let mut widths = vec![0usize; columns.len()];
-        for (i, c) in columns.iter().enumerate() {
-            let mut wmax = 0usize;
-            for r in &rows {
-                wmax = wmax.max(r[col_idx(*c)].len());
-            }
-            widths[i] = scols_column_width(wmax, c.header().len(), 0, no_headings);
-        }
-        if !no_headings {
-            let mut line = String::new();
-            for (i, c) in columns.iter().enumerate() {
-                if i > 0 {
-                    line.push(' ');
-                }
-                let is_last = i + 1 == columns.len();
-                let right_align = matches!(c, Col::Soft | Col::Hard);
-                if right_align {
-                    line.push_str(&format!("{:>width$}", c.header(), width = widths[i]));
-                } else if is_last {
-                    line.push_str(c.header());
-                } else {
-                    line.push_str(&format!("{:<width$}", c.header(), width = widths[i]));
-                }
-            }
-            out.extend_from_slice(line.as_bytes());
-            out.push(b'\n');
-        }
-        for r in &rows {
-            let mut line = String::new();
-            for (i, c) in columns.iter().enumerate() {
-                let val = &r[col_idx(*c)];
-                if i > 0 {
-                    line.push(' ');
-                }
-                let is_last = i + 1 == columns.len();
-                let right_align = matches!(c, Col::Soft | Col::Hard);
-                if right_align {
-                    line.push_str(&format!("{:>width$}", val, width = widths[i]));
-                } else if is_last {
-                    line.push_str(val);
-                } else {
-                    line.push_str(&format!("{:<width$}", val, width = widths[i]));
-                }
-            }
-            out.extend_from_slice(line.as_bytes());
-            out.push(b'\n');
-        }
-    }
-
-    emit_out(sys, prog, &out)
+    let headers: Vec<&str> = columns.iter().map(|c| c.header()).collect();
+    let right: Vec<bool> = columns
+        .iter()
+        .map(|c| matches!(c, Col::Soft | Col::Hard))
+        .collect();
+    let table: Vec<Vec<String>> = rows
+        .iter()
+        .map(|r| columns.iter().map(|c| r[col_idx(*c)].clone()).collect())
+        .collect();
+    let out = rustbox_core::util_linux::scols_render_table(&headers, &right, &[], &table, no_headings, raw);
+    emit_out(sys, prog, out.as_bytes())
 }

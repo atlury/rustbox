@@ -16,7 +16,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 44] = [
     OptSpec::flag("activate", b'A'),
@@ -175,12 +175,7 @@ const DOS_TYPES_END: [(&str, &str); 3] = [
     ("ff", "BBT"),
 ];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);
@@ -340,51 +335,7 @@ fn parse_gpt_attrs(s: &str) -> Result<u64, String> {
 }
 
 fn render_scols_table(headers: &[&str], right: &[bool], rows: &[Vec<String>]) -> String {
-    let ncols = headers.len();
-    let widths: Vec<usize> = (0..ncols)
-        .map(|ci| {
-            let rmax = rows.iter().map(|r| r[ci].chars().count()).max().unwrap_or(0);
-            headers[ci].len().max(rmax)
-        })
-        .collect();
-    let mut out = String::new();
-    for (ci, h) in headers.iter().enumerate() {
-        if ci > 0 {
-            out.push(' ');
-        }
-        if right[ci] {
-            out.push_str(&format!("{h:>w$}", w = widths[ci]));
-        } else if ci + 1 == ncols {
-            out.push_str(h);
-        } else {
-            out.push_str(&format!("{h:<w$}", w = widths[ci]));
-        }
-    }
-    out.push('\n');
-    for row in rows {
-        for (ci, cell) in row.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let clen = cell.chars().count();
-            let pad = widths[ci].saturating_sub(clen);
-            if ci + 1 == ncols && (!right[ci] || cell.is_empty()) {
-                out.push_str(cell);
-            } else if right[ci] {
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-                out.push_str(cell);
-            } else {
-                out.push_str(cell);
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-            }
-        }
-        out.push('\n');
-    }
-    out
+    rustbox_core::util_linux::scols_render_table(headers, right, &[], rows, false, false)
 }
 
 fn render_disk_header(dev_s: &str, bytes: u64, sector_size: u64) -> String {

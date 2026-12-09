@@ -156,26 +156,7 @@ fn list_contains(list: &[Vec<u8>], item: &[u8]) -> bool {
     list.iter().any(|x| x.as_slice() == item)
 }
 
-fn push_json_str(out: &mut Vec<u8>, s: &[u8], lowercase: bool) {
-    out.push(b'"');
-    for &b in s {
-        match b {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            0x09 => out.extend_from_slice(b"\\t"),
-            0x0a => out.extend_from_slice(b"\\n"),
-            0x0c => out.extend_from_slice(b"\\f"),
-            0x0d => out.extend_from_slice(b"\\r"),
-            0x00..=0x1f => out.extend_from_slice(format!("\\u00{b:02x}").as_bytes()),
-            0x20..=0x7f => {
-                out.push(if lowercase { b.to_ascii_lowercase() } else { b });
-            }
-            _ => out.push(b),
-        }
-    }
-    out.push(b'"');
-}
+use rustbox_core::util_linux::scols_push_json_bytes as push_json_str;
 
 fn append_udev_tag(out: &mut Vec<u8>, name: &[u8], val: &[u8]) {
     if matches!(

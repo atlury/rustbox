@@ -182,26 +182,7 @@ fn eval_cell(col: Col, input: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn push_json_escaped(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.push(b'"');
-    for &b in bytes {
-        match b {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            0x0c => out.extend_from_slice(b"\\f"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            0..=0x1f => {
-                let hex = b"0123456789abcdef";
-                out.extend_from_slice(b"\\u00");
-                out.push(hex[usize::from(b >> 4)]);
-                out.push(hex[usize::from(b & 0x0f)]);
-            }
-            _ => out.push(b),
-        }
-    }
-    out.push(b'"');
+    rustbox_core::util_linux::scols_push_json_bytes(out, bytes, false);
 }
 
 fn format_json(cols: &[Col], rows: &[Vec<Option<Vec<u8>>>]) -> Vec<u8> {

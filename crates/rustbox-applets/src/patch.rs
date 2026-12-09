@@ -639,17 +639,7 @@ struct FilePatch {
     parse_error: Option<Vec<u8>>,
 }
 
-fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    out
-}
+use crate::common::read_stdin_lossy as read_stdin_all;
 
 fn unquote_c_name(raw: &[u8]) -> Option<Vec<u8>> {
     if raw.len() >= 2 && raw[0] == b'"' && raw[raw.len() - 1] == b'"' {

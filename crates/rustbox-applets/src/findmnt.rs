@@ -14,7 +14,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 31] = [
     OptSpec::req("tab-file", b'F'),
@@ -112,12 +112,7 @@ PROPAGATION <string>        VFS propagation flags
 VFS-OPTIONS <string>        VFS specific mount options
 ";
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);

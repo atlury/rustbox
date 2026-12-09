@@ -79,24 +79,9 @@ const SETFATTR_SPECS: [OptSpec<'static>; 7] = [
     OptSpec::long_flag("raw", 257),
 ];
 
-fn read_all_stdin(sys: &mut dyn Sys) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    out
-}
+use crate::common::read_stdin_lossy as read_all_stdin;
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(c) => c,
-    }
-}
+use crate::common::emit_out;
 
 fn emit_errno_msg(sys: &mut dyn Sys, prefix: &[u8], errno: i32) {
     let mut msg = Vec::new();

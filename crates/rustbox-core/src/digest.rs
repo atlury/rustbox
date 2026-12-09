@@ -36,29 +36,45 @@ pub fn crc32_posix(data: &[u8]) -> u32 {
     !crc
 }
 
+pub const CRC32_IEEE_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut i = 0usize;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut j = 0;
+        while j < 8 {
+            if (c & 1) != 0 {
+                c = (c >> 1) ^ 0xEDB8_8320;
+            } else {
+                c >>= 1;
+            }
+            j += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
+
 /// Advance one byte of IEEE 802.3 CRC-32B (`0xEDB88320`, LSB-first).
 #[inline]
 pub fn crc32_ieee_byte_step(crc: u32, byte: u8) -> u32 {
-    let mut c = crc ^ (byte as u32);
-    let mut i = 0;
-    while i < 8 {
-        if (c & 1) != 0 {
-            c = (c >> 1) ^ 0xEDB8_8320;
-        } else {
-            c >>= 1;
-        }
-        i += 1;
+    CRC32_IEEE_TABLE[((crc ^ (byte as u32)) & 0xFF) as usize] ^ (crc >> 8)
+}
+
+/// Incrementally update standard IEEE CRC-32B (`crc` is un-inverted, starting from `0`).
+#[inline]
+pub fn crc32_ieee_update(crc: u32, data: &[u8]) -> u32 {
+    let mut c = !crc;
+    for &b in data {
+        c = CRC32_IEEE_TABLE[((c ^ (b as u32)) & 0xFF) as usize] ^ (c >> 8);
     }
-    c
+    !c
 }
 
 /// Compute standard IEEE CRC-32B over `data`.
 pub fn crc32b_ieee(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc = crc32_ieee_byte_step(crc, b);
-    }
-    !crc
+    crc32_ieee_update(0, data)
 }
 
 /// Compute RFC 1321 MD5 digest.

@@ -96,21 +96,7 @@ enum FormatMode {
 
 // ---- CRC32 / CRC64 / SHA-256 ----
 
-fn crc32_table_entry(idx: u8) -> u32 {
-    let mut c = idx as u32;
-    for _ in 0..8 {
-        c = if (c & 1) != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
-    }
-    c
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut c = 0xFFFF_FFFFu32;
-    for &b in data {
-        c = crc32_table_entry(((c ^ (b as u32)) & 0xFF) as u8) ^ (c >> 8);
-    }
-    !c
-}
+use rustbox_core::digest::crc32b_ieee as crc32;
 
 fn crc64(data: &[u8]) -> u64 {
     const POLY: u64 = 0xC96C_5795_D787_0F42;
@@ -577,10 +563,7 @@ impl MatchFinder {
         } else {
             4 + opt.nice_len / 4
         };
-        let mut crc_tab = [0u32; 256];
-        for i in 0..256 {
-            crc_tab[i] = crc32_table_entry(i as u8);
-        }
+        let crc_tab = rustbox_core::digest::CRC32_IEEE_TABLE;
         Self {
             kind: opt.mf,
             nice_len: opt.nice_len as usize,

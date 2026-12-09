@@ -8,7 +8,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_size_or_err};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 15] = [
     OptSpec::flag("one-byte-octal", b'b'),
@@ -28,12 +28,7 @@ const SPECS: [OptSpec<'static>; 15] = [
     OptSpec::short_flag(b'V'),
 ];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);

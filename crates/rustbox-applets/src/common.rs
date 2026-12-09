@@ -87,6 +87,23 @@ pub fn emit_stdout_exit(sys: &mut dyn Sys, program_name: &[u8], data: &[u8], err
     }
 }
 
+pub fn emit_out(sys: &mut dyn Sys, program_name: &[u8], data: &[u8]) -> i32 {
+    emit_stdout_exit(sys, program_name, data, 1)
+}
+
+/// Read all bytes from standard input until EOF or first read error (returning bytes read so far).
+pub fn read_stdin_lossy(sys: &mut dyn Sys) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = sys.read_stdin(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        out.extend_from_slice(&buf[..n]);
+    }
+    out
+}
+
 pub fn parse_cli<'a>(
     program_name: &[u8],
     args: &[&'a [u8]],

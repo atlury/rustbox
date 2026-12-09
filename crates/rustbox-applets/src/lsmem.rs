@@ -93,19 +93,7 @@ fn read_sys_str(sys: &dyn Sys, path: &[u8]) -> Option<String> {
     Some(core::str::from_utf8(&raw).ok()?.trim().into())
 }
 
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
+use rustbox_core::util_linux::scols_quote_json as json_escape;
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_OUTPUT_ALL: i32 = 256;
@@ -532,63 +520,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 out.push('\n');
             }
-        } else if raw {
-            if !noheadings {
-                for (i, &col) in active_cols.iter().enumerate() {
-                    let meta = COLS.iter().find(|c| c.1 == col).unwrap();
-                    if i > 0 { out.push(' '); }
-                    out.push_str(meta.0);
-                }
-                out.push('\n');
-            }
-            for row in &rows {
-                for (i, (val, _, _)) in row.iter().enumerate() {
-                    if i > 0 { out.push(' '); }
-                    if let Some(v) = val { out.push_str(v); }
-                }
-                out.push('\n');
-            }
         } else {
-            let mut widths: Vec<usize> = active_cols
+            let headers: Vec<&str> = active_cols
                 .iter()
-                .map(|col| COLS.iter().find(|c| c.1 == *col).unwrap().0.len())
+                .map(|col| COLS.iter().find(|c| c.1 == *col).unwrap().0)
                 .collect();
-            for row in &rows {
-                for (i, (val, _, _)) in row.iter().enumerate() {
-                    if let Some(v) = val {
-                        if v.len() > widths[i] { widths[i] = v.len(); }
-                    }
-                }
-            }
-            if !noheadings {
-                let mut line = String::new();
-                for (i, &col) in active_cols.iter().enumerate() {
-                    let meta = COLS.iter().find(|c| c.1 == col).unwrap();
-                    if i > 0 { line.push(' '); }
-                    if meta.2 {
-                        line.push_str(&format!("{:>w$}", meta.0, w = widths[i]));
-                    } else {
-                        line.push_str(&format!("{:<w$}", meta.0, w = widths[i]));
-                    }
-                }
-                out.push_str(line.trim_end_matches(' '));
-                out.push('\n');
-            }
-            for row in &rows {
-                let mut line = String::new();
-                for (i, (val, _, _)) in row.iter().enumerate() {
-                    let meta = COLS.iter().find(|c| c.1 == active_cols[i]).unwrap();
-                    if i > 0 { line.push(' '); }
-                    let s = val.as_deref().unwrap_or("");
-                    if meta.2 {
-                        line.push_str(&format!("{:>w$}", s, w = widths[i]));
-                    } else {
-                        line.push_str(&format!("{:<w$}", s, w = widths[i]));
-                    }
-                }
-                out.push_str(line.trim_end_matches(' '));
-                out.push('\n');
-            }
+            let right: Vec<bool> = active_cols
+                .iter()
+                .map(|col| COLS.iter().find(|c| c.1 == *col).unwrap().2)
+                .collect();
+            let table: Vec<Vec<String>> = rows
+                .iter()
+                .map(|r| r.iter().map(|(v, _, _)| v.clone().unwrap_or_default()).collect())
+                .collect();
+            out.push_str(&rustbox_core::util_linux::scols_render_table(
+                &headers, &right, &[], &table, noheadings, raw,
+            ));
         }
         if want_summary {
             out.push('\n');

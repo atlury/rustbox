@@ -82,21 +82,7 @@ pub fn apply_prog_subst(buf: &[u8], prog: &[u8], full_prog: bool) -> Vec<u8> {
     out
 }
 
-pub fn crc32_ieee_update(mut crc: u32, data: &[u8]) -> u32 {
-    crc = !crc;
-    for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
-
-pub fn crc32_ieee(data: &[u8]) -> u32 {
-    crc32_ieee_update(0, data)
-}
+pub use rustbox_core::digest::{crc32_ieee_update, crc32b_ieee as crc32_ieee};
 
 pub(crate) struct OverlaySys<'a> {
     inner: &'a mut dyn rustbox_sys::Sys,

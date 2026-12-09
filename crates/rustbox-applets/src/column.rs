@@ -441,22 +441,7 @@ fn split_fields(line: &[u8], seps: &[u8], greedy: bool, limit: usize) -> Vec<Vec
 }
 
 fn json_escape_push(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.push(b'"');
-    for &b in bytes {
-        match b {
-            b'"' => out.extend_from_slice(b"\\\""),
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            0..=0x1f => {
-                let s = format!("\\u{:04x}", b);
-                out.extend_from_slice(s.as_bytes());
-            }
-            _ => out.push(b),
-        }
-    }
-    out.push(b'"');
+    rustbox_core::util_linux::scols_push_json_bytes(out, bytes, false);
 }
 
 fn render_columns(

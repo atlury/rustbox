@@ -6,11 +6,11 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    format_ul_version, parse_ul_s32_or_err, scols_column_width, swap_make_flags, ul_size_to_human,
+    format_ul_version, parse_ul_s32_or_err, swap_make_flags, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 19] = [
     OptSpec::flag("all", b'a'),
@@ -38,12 +38,7 @@ const SWAP_FLAG_DISCARD: u32 = 0x10000;
 const SWAP_FLAG_DISCARD_ONCE: u32 = 0x20000;
 const SWAP_FLAG_DISCARD_PAGES: u32 = 0x40000;
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);
@@ -356,56 +351,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .collect()
             })
             .collect();
-        let mut out = String::new();
-        if raw {
-            if !noheadings {
-                out.push_str(&show_cols.join(" "));
-                out.push('\n');
-            }
-            for row in &table {
-                out.push_str(&row.join(" "));
-                out.push('\n');
-            }
-            return emit_out(sys, prog, out.as_bytes());
-        }
-        let widths: Vec<usize> = (0..show_cols.len())
-            .map(|ci| {
-                let wmax = table.iter().map(|r| r[ci].len()).max().unwrap_or(0);
-                scols_column_width(wmax, show_cols[ci].len(), 0, noheadings)
-            })
+        let headers: Vec<&str> = show_cols.iter().map(String::as_str).collect();
+        let right: Vec<bool> = headers
+            .iter()
+            .map(|h| matches!(*h, "SIZE" | "USED" | "PRIO"))
             .collect();
-        if !noheadings {
-            for (ci, h) in show_cols.iter().enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
-                let is_right = matches!(h.as_str(), "SIZE" | "USED" | "PRIO");
-                if ci + 1 == show_cols.len() && !is_right {
-                    out.push_str(h);
-                } else if is_right {
-                    out.push_str(&format!("{h:>width$}", width = widths[ci]));
-                } else {
-                    out.push_str(&format!("{h:<width$}", width = widths[ci]));
-                }
-            }
-            out.push('\n');
-        }
-        for row in &table {
-            for (ci, cell) in row.iter().enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
-                let is_right = matches!(show_cols[ci].as_str(), "SIZE" | "USED" | "PRIO");
-                if ci + 1 == show_cols.len() && !is_right {
-                    out.push_str(cell);
-                } else if is_right {
-                    out.push_str(&format!("{cell:>width$}", width = widths[ci]));
-                } else {
-                    out.push_str(&format!("{cell:<width$}", width = widths[ci]));
-                }
-            }
-            out.push('\n');
-        }
+        let out = rustbox_core::util_linux::scols_render_table(&headers, &right, &[], &table, noheadings, raw);
         return emit_out(sys, prog, out.as_bytes());
     }
 

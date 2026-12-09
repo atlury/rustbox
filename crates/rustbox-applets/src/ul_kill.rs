@@ -7,14 +7,9 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_warn, format_ul_warnx};
 use rustbox_sys::Sys;
 
-use crate::common::{emit_stderr, write_stdout_checked};
+use crate::common::{emit_stderr};
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 const SYS_SIGS: [(i32, &str); 36] = [
     (1, "HUP"),

@@ -10,7 +10,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::utmp::unix_to_ymd_hms_utc;
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const PKGCONF_VERSION: &str = "3.0.11";
 
@@ -293,12 +293,7 @@ const DEFAULT_SEARCH_PATHS: [&str; 4] = [
     "/usr/share/pkgconfig",
 ];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(c) => c,
-    }
-}
+use crate::common::emit_out;
 
 fn open_output_file(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
     match sys.open_write_target(path, false) {
@@ -3271,25 +3266,7 @@ fn spdx_id_string(base: &str, sep: char, part: &str, id: &str) -> String {
     spdx_escape_uri(&joined)
 }
 
-fn json_escape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    out.push('"');
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
+use rustbox_core::util_linux::scols_quote_json as json_escape;
 
 fn json_push_indent(out: &mut String, level: usize) {
     for _ in 0..level {

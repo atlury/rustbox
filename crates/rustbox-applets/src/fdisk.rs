@@ -12,7 +12,7 @@ use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
-    format_ul_version, parse_ul_size_or_err, scols_column_width, ul_size_to_human,
+    format_ul_version, parse_ul_size_or_err, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -101,12 +101,7 @@ const SUN_PARTTYPES: &[(u16, &str)] = &[
     (0xfd, "Linux raid autodetect"),
 ];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(rc) => rc,
-    }
-}
+use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
     let p = String::from_utf8_lossy(prog);
@@ -763,61 +758,13 @@ fn render_table(cols: &[ColumnSpec], rows: &[Vec<String>]) -> String {
     if rows.is_empty() {
         return String::new();
     }
-    let ncols = cols.len();
-    let mut wmax_per_col = vec![0usize; ncols];
-    for r in rows {
-        for (ci, cell) in r.iter().enumerate() {
-            if ci < ncols {
-                wmax_per_col[ci] = wmax_per_col[ci].max(cell.len());
-            }
-        }
-    }
-    let widths: Vec<usize> = cols
-        .iter()
-        .enumerate()
-        .map(|(ci, c)| scols_column_width(wmax_per_col[ci], c.name.len(), c.whint, false))
-        .collect();
-
-    let mut out = String::new();
-    out.push('\n');
-    for (ci, col) in cols.iter().enumerate() {
-        if ci > 0 {
-            out.push(' ');
-        }
-        let w = widths[ci];
-        if ci + 1 == ncols && !col.right {
-            out.push_str(col.name);
-        } else if col.right {
-            out.push_str(&format!("{:>width$}", col.name, width = w));
-        } else {
-            out.push_str(&format!("{:<width$}", col.name, width = w));
-        }
-    }
-    out.push('\n');
-
-    for r in rows {
-        for (ci, col) in cols.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let cell = r.get(ci).map(String::as_str).unwrap_or("");
-            let w = widths[ci];
-            if ci + 1 == ncols {
-                if !cell.is_empty() {
-                    if col.right {
-                        out.push_str(&format!("{cell:>w$}"));
-                    } else {
-                        out.push_str(cell);
-                    }
-                }
-            } else if col.right {
-                out.push_str(&format!("{cell:>w$}"));
-            } else {
-                out.push_str(&format!("{cell:<w$}"));
-            }
-        }
-        out.push('\n');
-    }
+    let headers: Vec<&str> = cols.iter().map(|c| c.name).collect();
+    let right: Vec<bool> = cols.iter().map(|c| c.right).collect();
+    let whints: Vec<usize> = cols.iter().map(|c| c.whint).collect();
+    let mut out = String::from("\n");
+    out.push_str(&rustbox_core::util_linux::scols_render_table(
+        &headers, &right, &whints, rows, false, false,
+    ));
     out
 }
 

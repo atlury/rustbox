@@ -24,17 +24,7 @@ const LESSECHO_USAGE: &[u8] =
 // Verbatim summary output of `less --help` (less 710).
 const LESS_HELP: &[u8] = include_bytes!("less_help.txt");
 
-fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    out
-}
+use crate::common::read_stdin_lossy as read_stdin_all;
 
 pub fn run_less(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut files: Vec<&[u8]> = Vec::new();

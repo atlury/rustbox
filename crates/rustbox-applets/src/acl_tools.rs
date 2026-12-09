@@ -103,12 +103,7 @@ const SETFACL_SPECS: [OptSpec<'static>; 20] = [
     OptSpec::short_flag(b'?'),
 ];
 
-fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
-    match write_stdout_checked(sys, prog, data, 1) {
-        Ok(()) => 0,
-        Err(c) => c,
-    }
-}
+use crate::common::emit_out;
 
 fn emit_path_errno(sys: &mut dyn Sys, prog: &[u8], path: &[u8], errno: i32) {
     let mut msg = Vec::new();
@@ -200,17 +195,7 @@ impl IdTables {
     }
 }
 
-fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    out
-}
+use crate::common::read_stdin_lossy as read_stdin_all;
 
 fn read_acls_for_path(
     sys: &dyn Sys,

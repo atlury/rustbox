@@ -2859,17 +2859,7 @@ fn collect_recursive_files(
     }
 }
 
-fn read_stdin_all(sys: &mut dyn Sys) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
-    while let Ok(n) = sys.read_stdin(&mut buf) {
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    out
-}
+use crate::common::read_stdin_lossy as read_stdin_all;
 
 fn read_one_line_stdin(sys: &mut dyn Sys, delim: u8) -> Option<(Vec<u8>, bool)> {
     let mut line = Vec::new();
