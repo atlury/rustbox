@@ -662,7 +662,17 @@ enum Flow {
     Break,
     Continue,
     Return(BigDec),
+}
+
+enum BcStop {
     Halt,
+    Runtime(&'static [u8]),
+}
+
+impl From<&'static [u8]> for BcStop {
+    fn from(message: &'static [u8]) -> Self {
+        Self::Runtime(message)
+    }
 }
 
 enum EvalArg {
@@ -1235,10 +1245,10 @@ impl<'a> BcVm<'a> {
         Ok(())
     }
 
-    fn eval_expr(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
+    fn eval_expr(&mut self, expr: &BcExpr) -> Result<BigDec, BcStop> {
         self.tick()?;
         if self.eval_depth >= self.max_depth {
-            return Err(b"Expression nesting limit exceeded");
+            return Err(BcStop::Runtime(b"Expression nesting limit exceeded"));
         }
         self.eval_depth += 1;
         let res = self.eval_expr_inner(expr);
@@ -1246,7 +1256,7 @@ impl<'a> BcVm<'a> {
         res
     }
 
-    fn eval_expr_inner(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
+    fn eval_expr_inner(&mut self, expr: &BcExpr) -> Result<BigDec, BcStop> {
         match expr {
             BcExpr::Paren(e) => self.eval_expr(e),
             BcExpr::Num(tok) => Ok(parse_radix_literal(tok, self.ibase)),
@@ -1308,7 +1318,7 @@ impl<'a> BcVm<'a> {
             BcExpr::Bin(op, l, r) => {
                 let lv = self.eval_expr(l)?;
                 let rv = self.eval_expr(r)?;
-                self.eval_bin(*op, lv, rv)
+                self.eval_bin(*op, lv, rv).map_err(BcStop::Runtime)
             }
             BcExpr::Call(name, args) => {
                 let mut eval_args = Vec::with_capacity(args.len());
@@ -1323,7 +1333,7 @@ impl<'a> BcVm<'a> {
         }
     }
 
-    fn read_stdin_expr(&mut self) -> Result<BigDec, &'static [u8]> {
+    fn read_stdin_expr(&mut self) -> Result<BigDec, BcStop> {
         let mut line = Vec::new();
         let mut byte = [0u8; 1];
         loop {
@@ -1334,11 +1344,11 @@ impl<'a> BcVm<'a> {
                         break;
                     }
                     if line.len() >= self.max_input_bytes {
-                        return Err(b"read() input exceeds budget");
+                        return Err(BcStop::Runtime(b"read() input exceeds budget"));
                     }
                     line.push(byte[0]);
                 }
-                Err(_) => return Err(b"read() I/O error"),
+                Err(_) => return Err(BcStop::Runtime(b"read() I/O error")),
             }
         }
         let trimmed: &[u8] = match line.iter().position(|b| !b.is_ascii_whitespace()) {
@@ -1360,31 +1370,31 @@ impl<'a> BcVm<'a> {
             let e = parser.parse_expr().map_err(|_| b"read() syntax error".as_slice())?;
             parser.skip_seps();
             if parser.peek().is_some() {
-                return Err(b"read() trailing tokens");
+                return Err(BcStop::Runtime(b"read() trailing tokens"));
             }
             e
         };
         self.eval_expr(&expr)
     }
 
-    fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, &'static [u8]> {
+    fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, BcStop> {
         if name == b"read" && eval_args.is_empty() {
             return self.read_stdin_expr();
         }
         if eval_args.len() == 1 && let EvalArg::Val(ref v) = eval_args[0] {
             match name {
-                b"sqrt" => return dec_sqrt(v, self.scale).ok_or(b"Square root of a negative number"),
+                b"sqrt" => return dec_sqrt(v, self.scale).ok_or(BcStop::Runtime(b"Square root of a negative number")),
                 b"length" => return Ok(BigDec::from_i64(v.total_digits() as i64)),
                 b"scale" => return Ok(BigDec::from_i64(v.scale as i64)),
                 _ => {}
             }
         }
         if self.call_depth >= self.max_depth {
-            return Err(b"Function call recursion limit exceeded");
+            return Err(BcStop::Runtime(b"Function call recursion limit exceeded"));
         }
         let func = self.funcs.get(name).cloned().ok_or(b"Function not defined".as_slice())?;
         if func.params.len() != eval_args.len() {
-            return Err(b"Parameter number mismatch");
+            return Err(BcStop::Runtime(b"Parameter number mismatch"));
         }
 
         let mut saved_vars = Vec::new();
@@ -1407,7 +1417,7 @@ impl<'a> BcVm<'a> {
                     saved_arrays.push((pn.clone(), self.array_env.get(pn).copied()));
                     new_slots.push((pn.clone(), cs));
                 }
-                _ => return Err(b"Parameter type mismatch"),
+                _ => return Err(BcStop::Runtime(b"Parameter type mismatch")),
             }
         }
         for (pn, slot) in new_slots {
@@ -1442,11 +1452,11 @@ impl<'a> BcVm<'a> {
         }
     }
 
-    fn exec_stmt(&mut self, stmt: &BcStmt) -> Result<Flow, &'static [u8]> {
+    fn exec_stmt(&mut self, stmt: &BcStmt) -> Result<Flow, BcStop> {
         self.tick()?;
         match stmt {
             BcStmt::Empty => Ok(Flow::None),
-            BcStmt::Halt => Ok(Flow::Halt),
+            BcStmt::Halt => Err(BcStop::Halt),
             BcStmt::Break => Ok(Flow::Break),
             BcStmt::Continue => Ok(Flow::Continue),
             BcStmt::Define(name, func) => {
@@ -1627,9 +1637,9 @@ fn run_bc_source_chunk(
     };
     for st in stmts {
         match vm.exec_stmt(&st) {
-            Ok(Flow::Halt) => return true,
+            Err(BcStop::Halt) => return true,
             Ok(_) => {}
-            Err(err) => {
+            Err(BcStop::Runtime(err)) => {
                 let mut msg = b"Runtime error (func=(main), adr=3): ".to_vec();
                 push_bytes!(msg, err, b'\n');
                 emit_stderr(vm.sys, &msg);
@@ -1743,7 +1753,7 @@ pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         steps: 0,
     };
     for st in lib_stmts {
-        if let Ok(Flow::Halt) = vm.exec_stmt(&st) {
+        if let Err(BcStop::Halt) = vm.exec_stmt(&st) {
             break;
         }
     }
@@ -1864,6 +1874,17 @@ quit
         let (rc4, out4, err4) = run_bc_script(&[b"-l"], lib);
         assert_eq!((rc4, err4.as_str()), (0, ""));
         assert_eq!(out4, "2.7182818284\n.7173560909\n3.14159265358979323844\n");
+    }
+
+    #[test]
+    fn halt_in_a_function_ends_the_enclosing_expression_and_program() {
+        let program = br#"
+define stop() { print "done"; halt; }
+define outer(x) { return stop() + (x = 9); }
+print "before ",outer(1),"after"
+1/0
+"#;
+        assert_eq!(run_bc_script(&[], program), (0, "before done".into(), "".into()));
     }
 
     #[test]
