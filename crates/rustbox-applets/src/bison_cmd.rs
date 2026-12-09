@@ -6,6 +6,7 @@ use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::lexer_parser_gen::{bison_conflict_range, bison_pack_slot};
+use rustbox_core::sort_indices_by_key;
 use rustbox_sys::Sys;
 
 use crate::bison_diag::{
@@ -4299,11 +4300,10 @@ fn parse_grammar_file(
         }
     }
     let mut sem_order: Vec<usize> = (0..st.sem_types.len()).collect();
-    sem_order.sort_by(|&a, &b| {
-        let la = &st.sem_types[a].loc;
-        let lb = &st.sem_types[b].loc;
-        (la.start.line, la.start.column, la.start.byte, &st.sem_types[a].tag)
-            .cmp(&(lb.start.line, lb.start.column, lb.start.byte, &st.sem_types[b].tag))
+    sort_indices_by_key(&mut sem_order, |i| {
+        let ty = &st.sem_types[i];
+        let start = &ty.loc.start;
+        (start.line, start.column, start.byte, &ty.tag)
     });
     for ti in sem_order {
         let sem = st.sem_types[ti].clone();
@@ -5963,7 +5963,7 @@ fn edit_distance(a: &[u8], b: &[u8]) -> usize {
 fn symbols_check_defined_and_pack(st: &mut BisonState) {
     // Sort builtins first (`first_seq == 0`), then user symbols by Bison `location_cmp` (`symtab.c:1000`).
     let mut order: Vec<usize> = (0..st.symbols.len()).collect();
-    order.sort_by_key(|&i| {
+    sort_indices_by_key(&mut order, |i| {
         let s = &st.symbols[i];
         (
             if s.first_seq == 0 { 0usize } else { 1usize },

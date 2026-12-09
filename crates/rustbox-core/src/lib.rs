@@ -62,3 +62,9 @@ pub mod utmp;
 pub mod wc_core;
 pub mod yes;
 pub mod zlib_cramfs;
+
+/// Stably order indices into external records, sharing the sort across key types.
+pub fn sort_indices_by_key<K: Ord>(indices: &mut [usize], key: impl Fn(usize) -> K) {
+    let mut compare = |a: &usize, b: &usize| key(*a).cmp(&key(*b));
+    indices.sort_by(&mut compare as &mut dyn FnMut(&usize, &usize) -> core::cmp::Ordering);
+}

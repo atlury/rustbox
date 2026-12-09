@@ -481,15 +481,9 @@ fn parse_cpuinfo(
     // Deduplicate CPU types identically to lscpu-cputype.c
     if !cputypes.is_empty() {
         let mut order: Vec<usize> = (0..cputypes.len()).collect();
-        order.sort_by(|&a, &b| {
-            let ta = &cputypes[a];
-            let tb = &cputypes[b];
-            (&ta.vendor, &ta.model, &ta.modelname, &ta.stepping).cmp(&(
-                &tb.vendor,
-                &tb.model,
-                &tb.modelname,
-                &tb.stepping,
-            ))
+        rustbox_core::sort_indices_by_key(&mut order, |i| {
+            let ty = &cputypes[i];
+            (&ty.vendor, &ty.model, &ty.modelname, &ty.stepping)
         });
 
         let mut new_types: Vec<CpuType> = Vec::new();

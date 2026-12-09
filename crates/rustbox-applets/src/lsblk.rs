@@ -13,6 +13,7 @@ use rustbox_core::util_linux::{
     format_ul_warnx, parse_mountinfo_records, scols_escape_json, scols_render_pairs,
     scols_render_table, ul_size_to_human,
 };
+use rustbox_core::sort_indices_by_key;
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct};
@@ -956,12 +957,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         all_devs.push(dev);
     }
 
-    root_indices.sort_by(|&a, &b| {
-        (all_devs[a].maj, all_devs[a].min, &all_devs[a].kname).cmp(&(
-            all_devs[b].maj,
-            all_devs[b].min,
-            &all_devs[b].kname,
-        ))
+    sort_indices_by_key(&mut root_indices, |i| {
+        let dev = &all_devs[i];
+        (dev.maj, dev.min, &dev.kname)
     });
 
     if json {
@@ -991,7 +989,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .iter()
                     .filter_map(|hn| kname_to_idx.get(hn).copied())
                     .collect();
-                holder_idxs.sort_by_key(|&hi| (all_devs[hi].maj, all_devs[hi].min));
+                sort_indices_by_key(&mut holder_idxs, |hi| (all_devs[hi].maj, all_devs[hi].min));
                 child_idxs.extend(holder_idxs);
             }
             let pad = " ".repeat(indent);
@@ -1110,7 +1108,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .iter()
             .filter_map(|hn| kname_to_idx.get(hn).copied())
             .collect();
-        holder_idxs.sort_by_key(|&hi| (all_devs[hi].maj, all_devs[hi].min));
+        sort_indices_by_key(&mut holder_idxs, |hi| (all_devs[hi].maj, all_devs[hi].min));
         child_idxs.extend(holder_idxs);
 
         let total = child_idxs.len();
