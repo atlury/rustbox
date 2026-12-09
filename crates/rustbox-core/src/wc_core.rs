@@ -171,49 +171,7 @@ pub fn unicode_char_width(ch: u32) -> usize {
 
 #[inline]
 fn decode_utf8_at(data: &[u8], i: usize) -> Option<(u32, usize)> {
-    let b0 = *data.get(i)?;
-    if b0 < 0x80 {
-        return Some((u32::from(b0), 1));
-    }
-    if (0xc2..=0xdf).contains(&b0) {
-        let b1 = *data.get(i + 1)?;
-        if (b1 & 0xc0) != 0x80 {
-            return None;
-        }
-        let cp = ((u32::from(b0 & 0x1f)) << 6) | u32::from(b1 & 0x3f);
-        return Some((cp, 2));
-    }
-    if (0xe0..=0xef).contains(&b0) {
-        let b1 = *data.get(i + 1)?;
-        let b2 = *data.get(i + 2)?;
-        if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 {
-            return None;
-        }
-        if (b0 == 0xe0 && b1 < 0xa0) || (b0 == 0xed && b1 >= 0xa0) {
-            return None;
-        }
-        let cp = ((u32::from(b0 & 0x0f)) << 12)
-            | ((u32::from(b1 & 0x3f)) << 6)
-            | u32::from(b2 & 0x3f);
-        return Some((cp, 3));
-    }
-    if (0xf0..=0xf4).contains(&b0) {
-        let b1 = *data.get(i + 1)?;
-        let b2 = *data.get(i + 2)?;
-        let b3 = *data.get(i + 3)?;
-        if (b1 & 0xc0) != 0x80 || (b2 & 0xc0) != 0x80 || (b3 & 0xc0) != 0x80 {
-            return None;
-        }
-        if (b0 == 0xf0 && b1 < 0x90) || (b0 == 0xf4 && b1 > 0x8f) {
-            return None;
-        }
-        let cp = ((u32::from(b0 & 0x07)) << 18)
-            | ((u32::from(b1 & 0x3f)) << 12)
-            | ((u32::from(b2 & 0x3f)) << 6)
-            | u32::from(b3 & 0x3f);
-        return Some((cp, 4));
-    }
-    None
+    crate::mcel::decode_utf8_char(data.get(i..)?).map(|(ch, len)| (ch as u32, len))
 }
 
 #[inline]

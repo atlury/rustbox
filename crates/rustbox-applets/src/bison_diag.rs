@@ -1130,107 +1130,10 @@ pub fn next_glyph_width(bytes: &[u8], i: usize, cur_col: usize) -> (usize, usize
 }
 
 fn decode_utf8_at(b: &[u8], i: usize) -> Option<(u32, usize)> {
-    let first = *b.get(i)?;
-    if first < 0x80 {
-        return Some((first as u32, 1));
-    }
-    if first & 0xe0 == 0xc0 {
-        let b1 = *b.get(i + 1)?;
-        if b1 & 0xc0 != 0x80 {
-            return None;
-        }
-        let cp = (((first & 0x1f) as u32) << 6) | ((b1 & 0x3f) as u32);
-        return (cp >= 0x80).then_some((cp, 2));
-    }
-    if first & 0xf0 == 0xe0 {
-        let b1 = *b.get(i + 1)?;
-        let b2 = *b.get(i + 2)?;
-        if (b1 & 0xc0 != 0x80) || (b2 & 0xc0 != 0x80) {
-            return None;
-        }
-        let cp = (((first & 0x0f) as u32) << 12)
-            | (((b1 & 0x3f) as u32) << 6)
-            | ((b2 & 0x3f) as u32);
-        return (cp >= 0x800).then_some((cp, 3));
-    }
-    if first & 0xf8 == 0xf0 {
-        let b1 = *b.get(i + 1)?;
-        let b2 = *b.get(i + 2)?;
-        let b3 = *b.get(i + 3)?;
-        if (b1 & 0xc0 != 0x80) || (b2 & 0xc0 != 0x80) || (b3 & 0xc0 != 0x80) {
-            return None;
-        }
-        let cp = (((first & 0x07) as u32) << 18)
-            | (((b1 & 0x3f) as u32) << 12)
-            | (((b2 & 0x3f) as u32) << 6)
-            | ((b3 & 0x3f) as u32);
-        return (cp >= 0x10000 && cp <= 0x10ffff).then_some((cp, 4));
-    }
-    None
+    rustbox_core::mcel::decode_utf8_char(b.get(i..)?).map(|(c, n)| (c as u32, n))
 }
 
-fn unicode_char_width(cp: u32) -> usize {
-    if cp == 0 || (cp < 0x20) || (0x7f..=0x9f).contains(&cp) {
-        return 0;
-    }
-    if matches!(
-        cp,
-        0x0300..=0x036F
-            | 0x0483..=0x0489
-            | 0x0591..=0x05BD
-            | 0x05BF
-            | 0x05C1..=0x05C2
-            | 0x05C4..=0x05C5
-            | 0x05C7
-            | 0x0610..=0x061A
-            | 0x064B..=0x065F
-            | 0x0670
-            | 0x06D6..=0x06DC
-            | 0x06DF..=0x06E4
-            | 0x06E7..=0x06E8
-            | 0x06EA..=0x06ED
-            | 0x0711
-            | 0x0730..=0x074A
-            | 0x07A6..=0x07B0
-            | 0x0900..=0x0902
-            | 0x093C
-            | 0x0941..=0x0948
-            | 0x094D
-            | 0x0951..=0x0957
-            | 0x1160..=0x11FF
-            | 0x1AB0..=0x1AFF
-            | 0x1DC0..=0x1DFF
-            | 0x200B..=0x200F
-            | 0x202A..=0x202E
-            | 0x2060..=0x2064
-            | 0x20D0..=0x20FF
-            | 0xFE00..=0xFE0F
-            | 0xFE20..=0xFE2F
-            | 0xE0100..=0xE01EF
-    ) {
-        return 0;
-    }
-    if matches!(
-        cp,
-        0x1100..=0x115F
-            | 0x2329..=0x232A
-            | 0x2E80..=0x303E
-            | 0x3040..=0xA4CF
-            | 0xAC00..=0xD7A3
-            | 0xF900..=0xFAFF
-            | 0xFE10..=0xFE19
-            | 0xFE30..=0xFE6F
-            | 0xFF00..=0xFF60
-            | 0xFFE0..=0xFFE6
-            | 0x1F300..=0x1F64F
-            | 0x1F900..=0x1F9FF
-            | 0x20000..=0x2FFFD
-            | 0x30000..=0x3FFFD
-    ) {
-        return 2;
-    }
-    1
-}
+use rustbox_core::wc_core::unicode_char_width;
 
 pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     if raw.is_empty() {

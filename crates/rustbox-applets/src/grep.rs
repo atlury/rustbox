@@ -318,31 +318,7 @@ mod grep_regex {
 
     #[inline]
     pub fn decode_utf8(s: &[u8], pos: usize) -> Option<(char, usize)> {
-        let b0 = *s.get(pos)?;
-        if b0 < 0x80 {
-            return Some((b0 as char, 1));
-        }
-        let len = if (b0 & 0xe0) == 0xc0 {
-            if b0 < 0xc2 {
-                return None;
-            }
-            2
-        } else if (b0 & 0xf0) == 0xe0 {
-            3
-        } else if (b0 & 0xf8) == 0xf0 {
-            if b0 > 0xf4 {
-                return None;
-            }
-            4
-        } else {
-            return None;
-        };
-        if pos + len > s.len() {
-            return None;
-        }
-        let sub = &s[pos..pos + len];
-        let ch = core::str::from_utf8(sub).ok()?.chars().next()?;
-        Some((ch, len))
+        rustbox_core::mcel::decode_utf8_char(s.get(pos..)?)
     }
 
     #[inline]
