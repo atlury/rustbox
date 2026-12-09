@@ -3,7 +3,6 @@
 //! POSIX.1-2024 binary utilities: `ar`, `ranlib`, `nm`, `strings`, and `strip`.
 
 use alloc::borrow::Cow;
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -2501,18 +2500,6 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
     let mut out = data[..preserved_end].to_vec();
     let mut new_sections: Vec<ElfSection> = Vec::with_capacity(kept_indices.len());
 
-    // Prepare optional rewritten symtab payloads for `-x` (`DiscardLocals`).
-    let mut rewritten_payloads: BTreeMap<usize, (Vec<u8>, u32)> = BTreeMap::new();
-    if mode == StripMode::DiscardLocals {
-        for &idx in &kept_indices {
-            if obj.sections[idx].sh_type == SHT_SYMTAB {
-                if let Some(filtered) = filter_local_symbols_in_symtab(data, &obj, idx) {
-                    rewritten_payloads.insert(idx, (filtered, 1));
-                }
-            }
-        }
-    }
-
     for &old_idx in &kept_indices {
         let orig = &obj.sections[old_idx];
         let mut sec = orig.clone();
@@ -2538,7 +2525,9 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             continue;
         }
 
-        if let Some((payload, new_info)) = rewritten_payloads.get(&old_idx) {
+        if mode == StripMode::DiscardLocals && sec.sh_type == SHT_SYMTAB
+            && let Some(payload) = filter_local_symbols_in_symtab(data, &obj, old_idx)
+        {
             let align = usize::try_from(sec.sh_addralign)
                 .ok()
                 .unwrap_or(1)
@@ -2547,8 +2536,8 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
             out.resize(aligned, 0);
             sec.sh_offset = out.len() as u64;
             sec.sh_size = payload.len() as u64;
-            sec.sh_info = *new_info;
-            out.extend_from_slice(payload);
+            sec.sh_info = 1;
+            out.extend_from_slice(&payload);
             new_sections.push(sec);
             continue;
         }
