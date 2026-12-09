@@ -13,7 +13,7 @@ use crate::bison_diag::{
     ArgMatchErr, ArgMatchFail, Boundary, DiagKind, DiagState, Loc, OutputRegistry, WarnCat,
     argmatch_resolve, escape_quote_mem, format_invalid_arg_msg, next_glyph_width, parse_loc_strings,
 };
-use crate::common::{emit_stderr, read_all_stdin};
+use crate::common::emit_stderr;
 use crate::m4::{M4Options, eval_m4_files};
 use crate::wave32_catalog::{BISON_VERSION, render_bison_help};
 use crate::wave32_data::BISON_DATADIR_FILES;
@@ -9630,7 +9630,7 @@ fn read_bison_file_bounded(
     max_bytes: usize,
 ) -> Result<Vec<u8>, i32> {
     let fd = open_bison_input(sys, path)?;
-    read_bison_fd_bounded(sys, fd, max_bytes)
+    read_bison_fd_bounded(sys, Some(fd), max_bytes)
 }
 
 fn bison_file_error(sys: &mut dyn Sys, prog: &[u8], action: &[u8], path: &[u8], errno: i32) -> i32 {
@@ -9646,27 +9646,27 @@ fn open_bison_input(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
     )
 }
 
-fn read_bison_fd_bounded(sys: &mut dyn Sys, fd: i32, max_bytes: usize) -> Result<Vec<u8>, i32> {
+// None denotes inherited stdin. Only descriptors opened by Bison are closed.
+fn read_bison_fd_bounded(sys: &mut dyn Sys, fd: Option<i32>, max_bytes: usize) -> Result<Vec<u8>, i32> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 16384];
-    loop {
-        match sys.read_fd(fd, &mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                if out.len().saturating_add(n) > max_bytes {
-                    let _ = sys.close_fd(fd);
-                    return Err(27);
-                }
-                out.extend_from_slice(&chunk[..n]);
-            }
-            Err(e) => {
-                let _ = sys.close_fd(fd);
-                return Err(e);
-            }
+    let result = loop {
+        let remaining = max_bytes - out.len();
+        let request = chunk.len().min(remaining.saturating_add(1));
+        let buf = &mut chunk[..request];
+        match sys.read_fd(fd.unwrap_or(0), buf) {
+            Ok(0) => break Ok(out),
+            Ok(n) if n > request => break Err(5),
+            Ok(n) if n > remaining => break Err(27),
+            Ok(n) => out.extend_from_slice(&buf[..n]),
+            Err(4) => continue,
+            Err(e) => break Err(e),
         }
+    };
+    if let Some(fd) = fd {
+        let _ = sys.close_fd(fd);
     }
-    let _ = sys.close_fd(fd);
-    Ok(out)
+    result
 }
 
 fn emit_cli_try_help(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) -> i32 {
@@ -10270,32 +10270,27 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     let budget = crate::security_gate::resource_budget_for_env(b"bison", sys);
     let max_input_bytes = budget.max_item_bytes.min(usize::MAX as u64) as usize;
     let grammar_file = operands.remove(0);
-    let identity = |sys: &dyn Sys, fd| sys.fstat_fd(fd).map(|s| (s.dev, s.ino));
-    let (src, grammar_identity) = if grammar_file == b"-" {
-        match read_all_stdin(sys) {
-            Ok(d) if d.len() <= max_input_bytes => (d, identity(sys, 0)),
-            Ok(_) => {
-                emit_stderr(sys, b"bison: input exceeds resource budget\n");
-                return 1;
-            }
-            Err(_) => return 1,
-        }
+    let input = if grammar_file == b"-" {
+        Ok(None)
     } else {
-        match open_bison_input(sys, &grammar_file).and_then(|fd| {
-            let id = identity(sys, fd);
-            read_bison_fd_bounded(sys, fd, max_input_bytes).map(|data| (data, id))
-        }) {
-            Ok(d) => d,
-            Err(27) => {
-                emit_stderr(sys, b"bison: input exceeds resource budget\n");
-                return 1;
-            }
-            Err(_) => {
+        open_bison_input(sys, &grammar_file).map(Some)
+    };
+    let (src, grammar_identity) = match input.and_then(|fd| {
+        let id = sys.fstat_fd(fd.unwrap_or(0)).map(|s| (s.dev, s.ino));
+        read_bison_fd_bounded(sys, fd, max_input_bytes).map(|data| (data, id))
+    }) {
+        Ok(grammar) => grammar,
+        Err(27) => {
+            emit_stderr(sys, b"bison: input exceeds resource budget\n");
+            return 1;
+        }
+        Err(_) => {
+            if grammar_file != b"-" {
                 let mut err = Vec::new();
                 push_bytes!(err, eff_prog, b": ", &grammar_file, b": cannot open\n");
                 emit_stderr(sys, &err);
-                return 1;
             }
+            return 1;
         }
     };
 

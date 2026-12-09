@@ -25,6 +25,13 @@ unsafe extern "C" {
     fn getgroups(size: i32, groups: *mut u32) -> i32;
 }
 
+#[cfg(not(target_os = "linux"))]
+fn stdin_file() -> Result<std::fs::File, i32> {
+    use std::os::fd::AsFd;
+    std::io::stdin().as_fd().try_clone_to_owned()
+        .map(std::fs::File::from).map_err(|e| e.raw_os_error().unwrap_or(5))
+}
+
 fn meta_to_filestat(meta: &std::fs::Metadata) -> FileStat {
     use std::os::unix::fs::MetadataExt;
     FileStat {
@@ -227,6 +234,10 @@ impl Sys for UnixStdSys {
         self.files.lock().unwrap().remove(&fd).map(|_| ()).ok_or(9)
     }
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        #[cfg(not(target_os = "linux"))]
+        if fd == 0 {
+            return stdin_file()?.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
         #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
         if (0..=2).contains(&fd) {
             return crate::linux_abi::read_from_fd(fd, buf);
@@ -272,6 +283,11 @@ impl Sys for UnixStdSys {
         file.read_at(buf, offset as u64).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> {
+        #[cfg(not(target_os = "linux"))]
+        if fd == 0 {
+            return stdin_file()?.metadata().map(|m| meta_to_filestat(&m))
+                .map_err(|e| e.raw_os_error().unwrap_or(5));
+        }
         #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
         if (0..=2).contains(&fd) {
             return crate::linux_abi::fstat_fd(fd);

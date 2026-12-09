@@ -180,4 +180,14 @@ theorem bison_lookahead_index {A : Type} (before after : List (List A)) (row : L
   simp only [Nat.add_sub_cancel_left]
   exact List.getElem?_append_left valid
 
+/-- With a bounded buffer and machine-word saturation, an over-limit read
+    consumes precisely the first excess byte. Every accepted read fits. -/
+theorem bison_grammar_read (used limit wordMax chunk n : Nat) (ok : used ≤ limit)
+    (read : n ≤ min chunk (min wordMax (limit - used + 1))) :
+    (n ≤ limit - used → used + n ≤ limit) ∧
+    (limit - used < n → used + n = limit + 1) := by
+  have := Nat.le_trans read (Nat.min_le_right _ _)
+  have := Nat.le_trans this (Nat.min_le_right _ _)
+  omega
+
 end RustboxCore.LexerParserGen
