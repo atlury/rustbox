@@ -1116,6 +1116,11 @@ fn trim_ascii(mut s: &[u8]) -> &[u8] {
     s
 }
 
+fn after_scope_brace(line: &[u8], brace: u8) -> Option<&[u8]> {
+    let (&first, tail) = line.trim_ascii_start().split_first()?;
+    (first == brace && tail.first().is_none_or(u8::is_ascii_whitespace)).then_some(tail)
+}
+
 fn format_line_dir(lineno: usize, filename: &[u8], enabled: bool) -> Vec<u8> {
     if !enabled {
         return Vec::new();
@@ -2277,20 +2282,11 @@ fn readin_and_parse(
 
     // --- Section 2: Rules ---
     let mut sc_scope_stack: Vec<Vec<usize>> = Vec::new();
-    let mut seen_any_rule = false;
+    let mut in_prologue = true;
     let mut previous_continued_action = false;
     let mut last_rule_had_nl = false;
 
     while byte_pos < input.len() {
-        // Rules inside a start-condition block may be indented.
-        if !sc_scope_stack.is_empty() {
-            while matches!(input.get(byte_pos), Some(b' ' | b'\t')) {
-                byte_pos += 1;
-            }
-            if byte_pos == input.len() {
-                break;
-            }
-        }
         if input[byte_pos] == b'\n' {
             byte_pos += 1;
             cur_line += 1;
@@ -2323,25 +2319,38 @@ fn readin_and_parse(
             break;
         }
 
-        if !sc_scope_stack.is_empty() && trim_ascii(line_slice) == b"}" {
+        // Section two starts with indented C prologue lines. Once the rules begin,
+        // indentation is allowed on patterns, including inside start-condition blocks.
+        let line_slice = if !in_prologue {
+            while byte_pos < line_end && matches!(input[byte_pos], b' ' | b'\t') {
+                byte_pos += 1;
+            }
+            if byte_pos == line_end {
+                continue;
+            }
+            &input[byte_pos..line_end]
+        } else {
+            line_slice
+        };
+        if !sc_scope_stack.is_empty() && let Some(tail) = after_scope_brace(line_slice, b'}') {
             sc_scope_stack.pop();
-            byte_pos = if line_end < input.len() {
-                line_end + 1
-            } else {
-                line_end
-            };
-            cur_line += 1;
+            byte_pos = line_end - tail.len();
             continue;
         }
 
-        if !seen_any_rule && line_slice.starts_with(b"%{") {
+        if line_slice.starts_with(b"%{") {
+            let code = if in_prologue {
+                &mut parsed.prolog_action
+            } else {
+                &mut parsed.rules_action
+            };
             byte_pos = if line_end < input.len() {
                 line_end + 1
             } else {
                 line_end
             };
             cur_line += 1;
-            parsed.prolog_action.extend_from_slice(&format_line_dir(
+            code.extend_from_slice(&format_line_dir(
                 cur_line,
                 infilename,
                 opts.gen_line_dirs,
@@ -2355,25 +2364,19 @@ fn readin_and_parse(
                 let ls = &input[byte_pos..le];
                 byte_pos = if le < input.len() { le + 1 } else { le };
                 cur_line += 1;
-                if ls.starts_with(b"%}") {
+                if ls.trim_ascii_start().starts_with(b"%}") {
                     break;
                 }
-                parsed.prolog_action.extend_from_slice(b"[[");
-                parsed
-                    .prolog_action
-                    .extend_from_slice(&escape_m4_brackets(ls));
-                parsed.prolog_action.extend_from_slice(b"]]\n");
+                code.extend_from_slice(b"[[");
+                code.extend_from_slice(&escape_m4_brackets(ls));
+                code.extend_from_slice(b"]]\n");
             }
             continue;
         }
         if matches!(line_slice[0], b' ' | b'\t') {
-            if !seen_any_rule {
-                parsed.prolog_action.extend_from_slice(b"[[");
-                parsed
-                    .prolog_action
-                    .extend_from_slice(&escape_m4_brackets(line_slice));
-                parsed.prolog_action.extend_from_slice(b"]]\n");
-            }
+            parsed.prolog_action.extend_from_slice(b"[[");
+            parsed.prolog_action.extend_from_slice(&escape_m4_brackets(line_slice));
+            parsed.prolog_action.extend_from_slice(b"]]\n");
             byte_pos = if line_end < input.len() {
                 line_end + 1
             } else {
@@ -2408,9 +2411,6 @@ fn readin_and_parse(
             continue;
         }
 
-        while byte_pos < input.len() && matches!(input[byte_pos], b' ' | b'\t') {
-            byte_pos += 1;
-        }
         let rule_line = cur_line;
         let mut sc_list: Option<Vec<usize>> = None;
         if byte_pos < input.len()
@@ -2419,36 +2419,31 @@ fn readin_and_parse(
         {
             if let Some(gt_off) = input[byte_pos..line_end].iter().position(|&b| b == b'>') {
                 let inner = &input[byte_pos + 1..byte_pos + gt_off];
-                let mut list = Vec::new();
-                if inner == b"*" {
-                    for s_i in 1..=fs.lastsc {
-                        list.push(s_i);
-                    }
+                let list = if inner == b"*" {
+                    (1..=fs.lastsc).collect()
                 } else {
+                    let mut list = sc_scope_stack.last().cloned().unwrap_or_default();
                     for tok in inner.split(|&b| b == b',') {
                         let t = trim_ascii(tok);
                         if let Some(idx) = (1..=fs.lastsc).find(|&k| fs.scname[k] == t) {
                             if !list.contains(&idx) {
                                 list.push(idx);
+                            } else if !opts.nowarn {
+                                let mut msg = Vec::new();
+                                push_bytes!(msg, diag.filename, format!(":{rule_line}: warning, <").as_bytes(), t, b"> specified twice\n");
+                                emit_stderr(diag.sys, &msg);
                             }
                         } else {
                             diag.line_err(rule_line, b"undeclared start condition");
                         }
                     }
-                }
+                    list
+                };
                 byte_pos += gt_off + 1;
-                let mut tmp = byte_pos;
-                while tmp < line_end && matches!(input[tmp], b' ' | b'\t') {
-                    tmp += 1;
-                }
-                if tmp < line_end && input[tmp] == b'{' && tmp + 1 == line_end {
+                if let Some(tail) = after_scope_brace(&input[byte_pos..line_end], b'{') {
+                    in_prologue = false;
                     sc_scope_stack.push(list);
-                    byte_pos = if line_end < input.len() {
-                        line_end + 1
-                    } else {
-                        line_end
-                    };
-                    cur_line += 1;
+                    byte_pos = line_end - tail.len();
                     continue;
                 }
                 sc_list = Some(list);
@@ -2679,7 +2674,7 @@ fn readin_and_parse(
         if contains_word(&action, b"yymore") {
             parsed.uses_yymore = true;
         }
-        seen_any_rule = true;
+        in_prologue = false;
 
         if pat_bytes == b"<<EOF>>" {
             let target_scs = if explicit_sc {
