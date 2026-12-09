@@ -33,9 +33,15 @@ sed 's/^<A>{$/&   /' >scope.l <<'LEX'
 LEX
 "$binary" flex -o scanner.c scope.l 2>warnings
 grep -q '^scope.l:[0-9]*: warning, <A> specified twice$' warnings
+printf '\nSTALE_SCANNER_TRAILER\n' >>scanner.c
 "$binary" flex -w -o scanner.c scope.l 2>warnings
 test ! -s warnings
 cc scanner.c -o scanner
 printf 'arch:i386:x86-64\naxyz!bxyz!xyz}\n' | ./scanner >out
 printf 'arch:i386:x86-64\nxyzxy-----\n' >expected
 cmp expected out
+mkdir lex.backup
+if "$binary" flex -bw -o scanner.c scope.l 2>warnings; then
+    exit 1
+fi
+grep -q 'could not create backing-up info file lex.backup' warnings

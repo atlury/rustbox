@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::lexer_parser_gen::{flex_equiv_class_id, flex_tbl_pad8};
-use rustbox_sys::Sys;
+use rustbox_sys::{AT_FDCWD, DD_O_CREAT, DD_O_NONBLOCK, DD_O_TRUNC, Sys};
 
 use crate::common::{emit_stderr, read_all_stdin};
 use crate::m4::{M4Options, eval_m4_files};
@@ -5733,10 +5733,10 @@ fn write_tables_file(
 }
 
 fn write_path_bytes(path: &[u8], data: &[u8], sys: &mut dyn Sys) -> Result<(), i32> {
-    let fd = sys.open_truncate_target(path, false)?;
-    let res = sys.write_fd(fd, data);
-    let _ = sys.close_fd(fd);
-    res
+    let fd = sys.openat_flags(
+        AT_FDCWD, path, 1, DD_O_CREAT | DD_O_TRUNC | DD_O_NONBLOCK, 0o666, true, false,
+    )?;
+    sys.write_fd(fd, data).and(sys.close_fd(fd))
 }
 
 fn run_flex_impl(
@@ -5831,7 +5831,12 @@ fn run_flex_impl(
         } else {
             rep.extend_from_slice(format!("{} backing-up state(s).\n", dfa.num_backing_up).as_bytes());
         }
-        let _ = write_path_bytes(&bname, &rep, sys);
+        if write_path_bytes(&bname, &rep, sys).is_err() {
+            let mut err = Vec::new();
+            push_bytes!(err, &opts.prog_short, b": could not create backing-up info file ", &bname, b"\n");
+            emit_stderr(sys, &err);
+            return 1;
+        }
     }
 
     let skel = match &opts.skelname {
