@@ -1,6 +1,6 @@
 # Rustbox implementation and verification plan
 
-The target is one static Linux multicall that can build the Linux kernel, glibc, GCC and binutils and pass at least 99% of a published modern server and desktop workload corpus. The installed-size target is below 1,000,000 bytes for the complete stripped static executable. The interim release ceiling is 5,300,000 bytes. Bash and Make are external. Identify the seed compiler, assembler, linker, headers and libraries in each bootstrap recipe. Trace every executed program so that an accidental host utility cannot satisfy a Rustbox requirement.
+The target is one static Linux multicall per architecture, x86_64 and AArch64, that can build the Linux kernel, glibc, GCC and binutils and pass at least 99% of a published modern server and desktop workload corpus. The installed-size target is below 1,000,000 bytes for the complete stripped static executable. The interim release ceiling is 5,300,000 bytes. Bash and Make are external. Identify the seed compiler, assembler, linker, headers and libraries in each bootstrap recipe. Trace every executed program so that an accidental host utility cannot satisfy a Rustbox requirement.
 
 | Requirement | Implementation | Acceptance evidence |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ The first regression is a native ELF library containing a compiler-generated obj
 
 ## Applet verification record
 
-The manifest supplies the queue of 190 applets. The separate `ginstall` dispatch alias uses the `install` policy.
+The manifest supplies the queue of 190 applets. The inventory at `1c116837` classifies 20 as Tier 1 by module and 170 as partial engines. All 190 have dispatch entries. Zero have passed every requirement on both release architectures. The separate `ginstall` dispatch alias uses the `install` policy.
 
 | Requirement | `uname` and `arch` |
 | --- | --- |
@@ -56,8 +56,29 @@ The compression regression checks five display aliases against their expansion-r
 | Share in-memory and spill-run sorting in sort | 3,959,416 |
 | Share cache-name sorting in lscpu | 3,956,872 |
 | Sort lsblk partitions directly in their child index list | 3,951,784 |
+| Enforce bzip2 item bounds and pack the 18 generator templates in 100 kB blocks | 3,895,400 |
+| Simplify bzip2 bit reads and pack inverse BWT links with their output bytes | 3,895,256 |
+| Restore Flex start-condition scopes, nested rules and embedded C blocks | 3,895,800 |
+| Propagate bc halt through function calls and enclosing expressions | 3,896,008 |
+| Render lsns directly from its ordered namespace map | 3,892,472 |
+| Use one ordered map for pkgconf package discovery | 3,892,184 |
+| Preserve path components in GNU archive member names | 3,892,232 |
+| Answer the Kbuild XZ machine-version query | 3,893,224 |
+| Correct x86 branch filtering on overlapping instructions | 3,893,240 |
 
-A clean build of commit `e54dc8e1` reproduced the final row byte for byte (SHA-256 `cca79756ef7c9305ce23eaba770449b6c7182900df1906080bd36bec54c2c0e3`). The executable lists all 190 manifest applets and passed all 53 POSIX probes. Removing the unwind tables limits DWARF stack walking in the release. The release has a non-executable stack, separate executable and writable segments, and no ELF interpreter or dynamic dependencies. The size target requires a further 2,951,785-byte reduction.
+A clean build of commit `aa9ea235` reproduced the 3,893,240-byte release byte for byte (SHA-256 `e9fcea190dc2129c0ef58afe6870b9f91d35979bc3e1f08b574651e2bfb45cd1`). The executable lists all 190 manifest applets and passed all 53 POSIX probes. Removing the unwind tables limits DWARF stack walking in the release. The release has a non-executable stack, separate executable and writable segments, and no ELF interpreter or dynamic dependencies. The size target requires a further 2,893,241-byte reduction from that release.
+
+On native AArch64 Linux, 159 hosted applet tests, 72 core tests and both POSIX vector groups passed. The freestanding cross-build stops at the missing AArch64 syscall backend. A production release also needs the architecture-specific process entry, signal ABI and seccomp policy verified on that kernel.
+
+Independent XZ decoding recovered the kernel compressor input byte for byte. A Linux 6.12 32-bit x86 diagnostic image reached `start_kernel` and `kernel_init` under QEMU using the corrected XZ applet and an unmerged GNU thin-archive implementation. This diagnostic used multiple candidate executables.
+
+The embedded Bison and Flex templates occupy 171,552 bytes, down from 227,741. An independent libbz2 reader recovered all 721,889 source bytes from the ELF. Decoding checks each template's exact length and checksums. Standalone bzip2 checks its output limit before each literal or run. For compressed tar archives the ratio applies to the whole archive and the item limit applies to each entry. The Lean model covers the run bound, bit-field extraction and packed inverse BWT row. AFL++ completed 552 executions of the bounded codec harness with no saved crashes or hangs. An independent reader comparison covered all nine compression levels, every end-marker bit position, concatenated members and randomized legacy blocks.
+
+In a 14-run Linux timing comparison on small generator inputs, switching templates and updating the decoder increased median Bison time from 681.8 to 748.2 ms and Flex time from 174.3 to 185.3 ms. On the same host, checking a 2 MiB bzip2 file fell from 1,766.2 to 1,707.6 ms. The timings apply to these inputs.
+
+The Linux 6.8 Kconfig scanner uses indented patterns in exclusive start-condition blocks. Omitting those patterns generated C that compiled and then jammed. After the Flex fix, Kbuild's 1,486-line `allnoconfig` matched the GNU-reference configuration. The test traces successful executions of both generators. On Linux 6.12 all 190 Rustbox applets were first on `PATH`, and the 1,370-line `tinyconfig` matched the host-tool result (SHA-256 `38859042159d4e0993559adf148674ed50ce97dc86558a93ed57d27bccbf009b`). The image build then exposed a trailing zero emitted by bc after `halt` inside a function. The corrected `timeconst.h` matches GNU bc at HZ 100, 250, 300 and 1000. Run `sh tests/kbuild_generators.sh LINUX_SOURCE RUSTBOX` to compare the generated configuration and time headers using a complete kernel source tree.
+
+The namespace map orders lsns rows by inode and then type. Rendering directly from its filtered iterator preserved status and both output streams in 24 controlled Linux comparisons and three live procfs comparisons. Ten cases independently checked the expected rows. Lean proves that the filtered key sequence is unchanged by a subsequent stable inode sort, including ties.
 
 Bison matched the previous executable on 12 grammar inputs, including generated files, and a generated C parser compiled and ran. Recursive directory tests exercised raw-byte filenames, archive member order and symlink handling. GNU sort comparisons covered stable ties, unique keys and multiple spill rounds. Device tests checked 94 partitions across three disks and both cache data sources in lscpu, each with 72 cache entries.
 
