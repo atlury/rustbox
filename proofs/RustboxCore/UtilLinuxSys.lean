@@ -37,6 +37,26 @@ theorem partialWrite_progress (off n len limit : Nat) (cursor : off ≤ len)
     (positive : 0 < n) (returned : n ≤ len - off) (fits : len ≤ limit) :
     off < off + n ∧ off + n ≤ len ∧ off + n ≤ limit := by omega
 
+/-- Successful traces of the Linux entropy fill loop. A retry contributes no
+    bytes. Each positive read consumes only the suffix passed to the kernel. -/
+inductive EntropyFill : Nat → List (Option Nat) → Prop where
+  | done : EntropyFill 0 []
+  | retry {remaining trace} : 0 < remaining → EntropyFill remaining trace →
+      EntropyFill remaining (none :: trace)
+  | read {remaining n trace} : 0 < n → n ≤ remaining → EntropyFill (remaining - n) trace →
+      EntropyFill remaining (some n :: trace)
+
+/-- A successful return accounts for every requested byte, even when a
+    sequence of positive short reads is interspersed with interruptions. -/
+theorem entropyFill_exact {size trace} (filled : EntropyFill size trace) :
+    (trace.filterMap id).sum = size := by
+  induction filled with
+  | done => rfl
+  | retry _ _ ih => exact ih
+  | read _ _ _ ih =>
+    simp only [List.filterMap_cons, id_eq, List.sum_cons]
+    omega
+
 def bswap32 (x : BitVec 32) : BitVec 32 :=
   ((x &&& 0xff#32) <<< 24) |||
   ((x &&& 0xff00#32) <<< 8) |||
