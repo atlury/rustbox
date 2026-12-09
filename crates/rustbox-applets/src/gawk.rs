@@ -3421,24 +3421,21 @@ impl<'a> AwkVm<'a> {
                         _ => acc ^ v,
                     };
                 }
-                Ok(Val::Num(acc as f64))
+                Ok(bitwise_result(acc))
             }
             "lshift" => {
                 let v = to_u64_bit(self.eval_arg_f64(args, 0)?);
                 let sh = (self.eval_arg_f64(args, 1)?.max(0.0) as u32) & 63;
-                Ok(Val::Num((v << sh) as f64))
+                Ok(bitwise_result(v << sh))
             }
             "rshift" => {
                 let v = to_u64_bit(self.eval_arg_f64(args, 0)?);
                 let sh = (self.eval_arg_f64(args, 1)?.max(0.0) as u32) & 63;
-                Ok(Val::Num((v >> sh) as f64))
+                Ok(bitwise_result(v >> sh))
             }
             "compl" => {
-                // Gawk compl() masks to 53-bit IEEE integer mantissa or 64-bit unsigned; standard `(1<<53)-1` safe mask or `!v`?
-                // Note `and(compl(15), 255) == 240` works for both `(!v) & ((1u64 << 53) - 1)` and `!v`!
-                // Using `(!v) & ((1u64 << 53) - 1)` keeps exact representation in IEEE-754 f64 without rounding!
                 let v = to_u64_bit(self.eval_arg_f64(args, 0)?);
-                Ok(Val::Num(((!v) & ((1u64 << 53) - 1)) as f64))
+                Ok(bitwise_result(!v))
             }
             "strtonum" => {
                 let s = self.eval_arg_bytes(args, 0)?;
@@ -4087,6 +4084,13 @@ impl<'a> AwkVm<'a> {
 #[inline]
 fn rhs_ref(e: &Expr) -> &Expr {
     e
+}
+
+fn bitwise_result(bits: u64) -> Val {
+    // GNU awk drops high bits until the remaining integer is exactly representable.
+    let shift = bits.trailing_zeros().min(64 - f64::MANTISSA_DIGITS);
+    let mask = ((1u64 << f64::MANTISSA_DIGITS) - 1) << shift;
+    Val::Num((bits & mask) as f64)
 }
 
 #[inline]
@@ -4992,6 +4996,7 @@ mod tests {
             n = asorti(opts, keys)
             for (i = 1; i <= n; i++) printf "%s=%s ", keys[i], opts[keys[i]]
             print ""
+            printf "%.0f %.0f\n", compl(15), or(lshift(1, 58), 3)
             print strtonum("0x2a"), and(compl(15), 255), lshift(3, 4), rshift(64, 2), xor(5, 3)
             if (match("v6.12-rc4", /^v([0-9]+)\.([0-9]+)-(rc[0-9]+)$/, m))
                 print m[1], m[2], m[3], m[2, "start"], m[2, "length"]
@@ -5005,7 +5010,7 @@ mod tests {
         assert_eq!(rc, 0, "stderr: {}", String::from_utf8_lossy(&err));
         assert_eq!(
             String::from_utf8_lossy(&out),
-            "BAR-123-FOO\na=first m=mid z=last \n42 240 48 16 6\n6 12 rc4 4 2\nx86\n"
+            "BAR-123-FOO\na=first m=mid z=last \n144115188075855856 3\n42 240 48 16 6\n6 12 rc4 4 2\nx86\n"
         );
     }
 
