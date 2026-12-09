@@ -3,6 +3,7 @@
 
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -57,3 +58,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert r.returncode == 0 and r.stdout == payload[10:15] and source.tell() == 15
     r = dd("iflag=directory", input=b"x", stdout=subprocess.PIPE)
     assert r.returncode != 0 and b"Not a directory" in r.stderr, r.stderr
+
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb", buffering=0) as output:
+        r = dd(input=b"broken pipe", stdout=output)
+    assert r.returncode == -signal.SIGPIPE, (r.returncode, r.stderr)
+
+    # Python ignores SIGPIPE. Keep that setting across exec for this invocation.
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb", buffering=0) as output:
+        r = dd(input=b"broken pipe", stdout=output, restore_signals=False)
+    assert r.returncode == 1 and b"Broken pipe" in r.stderr, (r.returncode, r.stderr)

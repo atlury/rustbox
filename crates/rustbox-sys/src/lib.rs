@@ -1346,10 +1346,10 @@ pub fn promote_exit_on_stderr_error(applet: &[u8], code: i32, sys: &mut dyn Sys)
     }
 }
 
-/// Restore default SIGPIPE disposition before executing any applet.
-pub fn reset_sigpipe() {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    linux_x86_64::reset_sigpipe();
+/// Restore the caller's SIGPIPE disposition after hosted Rust startup.
+#[cfg(all(not(feature = "freestanding"), target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
+pub fn reset_sigpipe() -> Result<(), i32> {
+    linux_abi::restore_hosted_sigpipe()
 }
 
 #[cfg(test)]

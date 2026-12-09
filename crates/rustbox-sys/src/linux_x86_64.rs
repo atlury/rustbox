@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::linux_abi::{
-    read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
+    SYS_RT_SIGACTION, read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
     read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
     decode_file_stat, SYS_FSTAT, SYS_FSYNC, SYS_FDATASYNC, F_GETFL, F_SETFL,
     cvt, openat_path, syscall1, syscall4, to_c_path,
@@ -26,7 +26,6 @@ use crate::{
 
 const SYS_CLOSE: usize = 3;
 const SYS_POLL: usize = 7;
-const SYS_RT_SIGACTION: usize = 13;
 const SYS_RT_SIGPROCMASK: usize = 14;
 const SYS_IOCTL: usize = 16;
 const SYS_PREAD64: usize = 17;
@@ -402,24 +401,7 @@ fn stat_at_single(dirfd: isize, c_path_ptr: usize, follow_symlinks: bool) -> Res
 }
 
 fn set_signal_disposition(sig: usize, handler: usize) {
-    #[repr(C)]
-    struct KernelSigaction {
-        sa_handler: usize,
-        sa_flags: usize,
-        sa_restorer: usize,
-        sa_mask: u64,
-    }
-    let act = KernelSigaction {
-        sa_handler: handler,
-        sa_flags: 0,
-        sa_restorer: 0,
-        sa_mask: 0,
-    };
-    let _ = sys_raw!(SYS_RT_SIGACTION, sig, (&act as *const KernelSigaction), 0, 8);
-}
-
-pub fn reset_sigpipe() {
-    set_signal_disposition(SIGPIPE, 0);
+    let _ = crate::linux_abi::set_signal_disposition(sig, handler);
 }
 
 static DD_SIGUSR1_COUNT: core::sync::atomic::AtomicU32 =

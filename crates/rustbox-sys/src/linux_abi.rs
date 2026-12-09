@@ -587,6 +587,64 @@ pub(super) fn dd_clear_direct(fd: i32) -> Result<(), i32> {
     cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_SETFL, flags & !O_DIRECT) }).map(|_| ())
 }
 
+#[cfg(target_arch = "x86_64")]
+pub(super) const SYS_RT_SIGACTION: usize = 13;
+#[cfg(target_arch = "aarch64")]
+const SYS_RT_SIGACTION: usize = 134;
+
+pub(super) fn set_signal_disposition(sig: usize, handler: usize) -> Result<(), i32> {
+    // Kernel sigaction on these two ABIs is handler, flags, restorer, then an 8-byte mask.
+    let action = [handler, 0, 0, 0];
+    cvt(unsafe { syscall4(SYS_RT_SIGACTION, sig, action.as_ptr() as usize, 0, 8) }).map(|_| ())
+}
+
+// The hosted Rust runtime ignores SIGPIPE before main. Read the exec-time policy
+// during libc startup, while the kernel still exposes the caller's disposition.
+#[cfg(not(feature = "freestanding"))]
+mod hosted_sigpipe {
+    use super::{SYS_RT_SIGACTION, cvt, set_signal_disposition, syscall4};
+    use core::sync::atomic::{AtomicI32, Ordering};
+
+    const SIGPIPE: usize = 13;
+    static DISPOSITION: AtomicI32 = AtomicI32::new(-5);
+
+    extern "C" fn capture() {
+        let mut action = [0usize; 4];
+        let result = cvt(unsafe {
+            syscall4(
+                SYS_RT_SIGACTION,
+                SIGPIPE,
+                0,
+                action.as_mut_ptr() as usize,
+                8,
+            )
+        });
+        let disposition = match result {
+            Ok(_) if action[0] <= 1 => action[0] as i32,
+            Ok(_) => -22,
+            Err(errno) => -errno,
+        };
+        DISPOSITION.store(disposition, Ordering::Release);
+    }
+
+    #[used]
+    #[unsafe(link_section = ".init_array")]
+    static CAPTURE: extern "C" fn() = capture;
+
+    pub(super) fn restore() -> Result<(), i32> {
+        match DISPOSITION.load(Ordering::Acquire) {
+            0 => set_signal_disposition(SIGPIPE, 0),
+            1 => set_signal_disposition(SIGPIPE, 1),
+            errno => Err(-errno),
+        }
+    }
+}
+
+#[cfg(not(feature = "freestanding"))]
+pub(super) fn restore_hosted_sigpipe() -> Result<(), i32> {
+    hosted_sigpipe::restore()
+}
+
 #[cfg(test)]
 #[test]
 fn native_open_flags_match_confinement_vectors() {
