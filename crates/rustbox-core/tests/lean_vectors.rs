@@ -773,7 +773,10 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
     }
 
     for mut indices in [vec![], vec![2], vec![4, 1, 3, 2, 0, 1], (0..96).rev().collect()] {
+        let mut records = indices.clone();
+        rustbox_core::sort_records_by(&mut records, |a, b| (a % 3).cmp(&(b % 3)));
         rustbox_core::sort_indices_by_key(&mut indices, |i| i % 3);
+        assert_eq!(records, indices);
         expected.push(format!("indexsort:{indices:?}"));
     }
 

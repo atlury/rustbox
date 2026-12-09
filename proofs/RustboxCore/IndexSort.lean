@@ -27,4 +27,41 @@ theorem stable (key : Nat → Nat) {xs ys : List Nat}
   List.sublist_mergeSort (trans key) (total key)
     (h.imp (fun eq => by simpa [leKey] using Nat.le_of_eq eq)) sub
 
+private def swapAt (read : Nat → α) (i j k : Nat) : α :=
+  if k = i then read j else if k = j then read i else read k
+
+/-- The swaps along one cycle stop at its last vertex, which now holds the start value. -/
+def walkCycle (read : Nat → α) (start : Nat) : List Nat → Nat → α
+  | [] => read
+  | next :: rest => walkCycle (swapAt read start next) next rest
+
+theorem walkCycle_records (read : Nat → α) (start : Nat) (tail : List Nat)
+    (distinct : (start :: tail).Nodup) :
+    (start :: tail).map (walkCycle read start tail) = tail.map read ++ [read start] ∧
+    ∀ k, k ∉ start :: tail → walkCycle read start tail k = read k := by
+  induction tail generalizing start read with
+  | nil => simp [walkCycle]
+  | cons next rest ih =>
+    obtain ⟨fresh, tailDistinct⟩ := List.nodup_cons.mp distinct
+    obtain ⟨nextFresh, _⟩ := List.nodup_cons.mp tailDistinct
+    have ne : start ≠ next := fun eq => fresh (List.mem_cons.mpr (Or.inl eq))
+    have startFresh : start ∉ rest := fun h => fresh (List.mem_cons.mpr (Or.inr h))
+    obtain ⟨rotated, outside⟩ := ih (swapAt read start next) next tailDistinct
+    have restUnchanged : rest.map (swapAt read start next) = rest.map read := by
+      apply List.map_congr_left
+      intro k hk
+      have hs : k ≠ start := fun eq => startFresh (eq ▸ hk)
+      have hn : k ≠ next := fun eq => nextFresh (eq ▸ hk)
+      simp [swapAt, hs, hn]
+    constructor
+    · change walkCycle (swapAt read start next) next rest start ::
+          (next :: rest).map (walkCycle (swapAt read start next) next rest) = _
+      rw [outside start fresh, rotated, restUnchanged]
+      simp [swapAt, ne.symm]
+    · intro k hk
+      have hn : k ∉ next :: rest := fun h => hk (List.mem_cons.mpr (Or.inr h))
+      have ks : k ≠ start := fun eq => hk (List.mem_cons.mpr (Or.inl eq))
+      have kn : k ≠ next := fun eq => hn (List.mem_cons.mpr (Or.inl eq))
+      simp [walkCycle, outside k hn, swapAt, ks, kn]
+
 end RustboxCore.IndexSort

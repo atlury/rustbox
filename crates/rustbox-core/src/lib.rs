@@ -72,3 +72,23 @@ pub fn sort_indices_by_key<K: Ord>(indices: &mut [usize], key: impl Fn(usize) ->
 pub fn sort_indices_by(indices: &mut [usize], compare: &mut dyn FnMut(&usize, &usize) -> core::cmp::Ordering) {
     indices.sort_by(compare);
 }
+
+/// Stable-sort indices, then move each record along its permutation cycle.
+pub fn sort_records_by<T>(records: &mut [T], mut compare: impl FnMut(&T, &T) -> core::cmp::Ordering) {
+    if records.len() < 2 {
+        return;
+    }
+    let mut source: alloc::vec::Vec<usize> = (0..records.len()).collect();
+    sort_indices_by(&mut source, &mut |&a, &b| compare(&records[a], &records[b]));
+    for start in 0..source.len() {
+        let mut slot = start;
+        loop {
+            let next = core::mem::replace(&mut source[slot], slot);
+            if next == start {
+                break;
+            }
+            records.swap(slot, next);
+            slot = next;
+        }
+    }
+}

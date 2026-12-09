@@ -1477,7 +1477,7 @@ fn sort_entries(
         }
         return;
     }
-    entries.sort_by(|a, b| {
+    rustbox_core::sort_records_by(entries, |a, b| {
         if group_dirs_first && a.group_as_dir != b.group_as_dir {
             return b.group_as_dir.cmp(&a.group_as_dir);
         }
@@ -3217,10 +3217,10 @@ pub(crate) fn run_with_personality(
     };
 
     let mut file_entries: Vec<LsEntry> = Vec::new();
-    let mut dir_targets: Vec<&[u8]> = Vec::new();
+    let mut dir_targets = Vec::new();
     let mut exit_status = 0i32;
 
-    for &t in &targets {
+    for (index, &t) in targets.iter().enumerate() {
         let cli_follow = match cfg.deref {
             DerefMode::Always | DerefMode::CliArgs | DerefMode::CliSymlinkToDir => true,
             _ => false,
@@ -3230,7 +3230,7 @@ pub(crate) fn run_with_personality(
             Ok(st) => {
                 let is_dir = (st.mode & 0o170000) == 0o040000;
                 if is_dir && !dir_as_file {
-                    dir_targets.push(t);
+                    dir_targets.push(index);
                 } else if cfg.deref == DerefMode::CliSymlinkToDir && !is_dir {
                     // Command line target wasn't a dir; stat_entry will use lstat.
                     if let Some(ent) = stat_entry_with_type(t, t, DT_UNKNOWN, None, true, &cfg, program_name, &mut exit_status, sys) {
@@ -3283,15 +3283,17 @@ pub(crate) fn run_with_personality(
 
     let show_headers = recursive || !file_entries.is_empty() || targets.len() > 1;
     if cfg.sort_kind == SortKind::Name {
-        dir_targets.sort_by(|a, b| locale_name_cmp(a, b, cfg.locale));
+        rustbox_core::sort_indices_by(&mut dir_targets, &mut |&a, &b| {
+            locale_name_cmp(targets[a], targets[b], cfg.locale)
+        });
         if cfg.reverse {
             dir_targets.reverse();
         }
     }
     let mut active_dirs: BTreeSet<(u64, u64)> = BTreeSet::new();
-    for d in dir_targets {
+    for index in dir_targets {
         list_directory(
-            d,
+            targets[index],
             show_headers,
             recursive,
             &mut cfg,
