@@ -1732,7 +1732,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_NO_DIRECTORY: i32 = 282;
     const OPT_PRESUME_TTY: i32 = 283;
 
-    const SPECS: [OptSpec<'static>; 50] = [
+    const SPECS: &[OptSpec<'static>] = &[
         OptSpec::long_flag("normal", OPT_NORMAL),
         OptSpec::flag("brief", b'q'),
         OptSpec::flag("report-identical-files", b's'),
@@ -1783,8 +1783,6 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec::short_flag(b'1'),
         OptSpec::short_flag(b'2'),
         OptSpec::short_flag(b'3'),
-    ];
-    const EXTRA_DIGITS: [OptSpec<'static>; 6] = [
         OptSpec::short_flag(b'4'),
         OptSpec::short_flag(b'5'),
         OptSpec::short_flag(b'6'),
@@ -1792,9 +1790,6 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OptSpec::short_flag(b'8'),
         OptSpec::short_flag(b'9'),
     ];
-    let mut all = Vec::with_capacity(SPECS.len() + EXTRA_DIGITS.len());
-    all.extend_from_slice(&SPECS);
-    all.extend_from_slice(&EXTRA_DIGITS);
 
     let loc = current_locale(sys);
     let mut fmt_opt: Option<DiffFormat> = None;
@@ -1829,7 +1824,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let parsed = match parse_getopt_long(
         program_name,
         args,
-        &all,
+        SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         loc,
@@ -2141,7 +2136,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let _ = horizon_lines;
 
     let posixly_correct = is_posixly_correct(sys);
-    let switch_string = build_switch_string(args, &all, posixly_correct, loc);
+    let switch_string = build_switch_string(args, SPECS, posixly_correct, loc);
     let tz = TzSpec::from_sys(sys);
 
     let cfg = DiffConfig {
