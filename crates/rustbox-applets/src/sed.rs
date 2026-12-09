@@ -631,62 +631,37 @@ fn normalize_regex_bytes(raw: &[u8], delim: u8, posix: bool) -> Result<Vec<u8>, 
     Ok(out)
 }
 
-fn normalize_y_bytes(raw: &[u8], delim: u8) -> Result<Vec<u8>, (usize, &'static [u8])> {
-    let mut out = Vec::with_capacity(raw.len());
-    let mut i = 0usize;
-    while i < raw.len() {
-        let b = raw[i];
-        if b == b'\\' && i + 1 < raw.len() {
-            let nxt = raw[i + 1];
-            i += 2;
-            match nxt {
-                b'a' => out.push(0x07),
-                b'f' => out.push(0x0c),
-                b'n' => out.push(b'\n'),
-                b'r' => out.push(b'\r'),
-                b't' => out.push(b'\t'),
-                b'v' => out.push(0x0b),
-                b'\n' => out.push(b'\n'),
-                b'd' => {
-                    if let Some(v) = convert_number(raw, &mut i, 10, 3) {
-                        out.push(v);
-                    } else {
-                        out.push(b'd');
-                    }
-                }
-                b'o' => {
-                    if let Some(v) = convert_number(raw, &mut i, 8, 3) {
-                        out.push(v);
-                    } else {
-                        out.push(b'o');
-                    }
-                }
-                b'x' => {
-                    if let Some(v) = convert_number(raw, &mut i, 16, 2) {
-                        out.push(v);
-                    } else {
-                        out.push(b'x');
-                    }
-                }
-                b'c' => {
-                    if i >= raw.len() {
-                        break;
-                    }
-                    if let Some(v) = decode_ctrl_escape(raw, &mut i, true)? {
-                        out.push(v);
-                    } else {
-                        break;
-                    }
-                }
-                other if other == delim => out.push(delim),
-                other => out.push(other),
-            }
-            continue;
+fn normalize_text_bytes(mut text: Vec<u8>, translit: bool) -> Result<Vec<u8>, (usize, &'static [u8])> {
+    let mut read = 0;
+    let mut written = 0;
+    while read < text.len() {
+        let mut byte = text[read];
+        read += 1;
+        if byte == b'\\' && read < text.len() {
+            let escaped = text[read];
+            read += 1;
+            byte = match escaped {
+                b'a' => 0x07,
+                b'f' => 0x0c,
+                b'n' => b'\n',
+                b'r' => b'\r',
+                b't' => b'\t',
+                b'v' => 0x0b,
+                b'd' => convert_number(&text, &mut read, 10, 3).unwrap_or(escaped),
+                b'o' => convert_number(&text, &mut read, 8, 3).unwrap_or(escaped),
+                b'x' => convert_number(&text, &mut read, 16, 2).unwrap_or(escaped),
+                b'c' => match decode_ctrl_escape(&text, &mut read, translit)? {
+                    Some(ctrl) => ctrl,
+                    None => break,
+                },
+                _ => escaped,
+            };
         }
-        out.push(b);
-        i += 1;
+        text[written] = byte;
+        written += 1;
     }
-    Ok(out)
+    text.truncate(written);
+    Ok(text)
 }
 
 fn parse_subst_repl(
@@ -866,7 +841,7 @@ fn parse_addr(
 fn parse_inline_text(
     s: &[u8],
     pos: &mut usize,
-    posix: bool,
+    ctx: &CompileCtx,
 ) -> Result<Option<Vec<u8>>, (usize, &'static [u8])> {
     skip_hspace(s, pos);
     if *pos >= s.len() {
@@ -881,10 +856,10 @@ fn parse_inline_text(
             *pos += 1;
         } else if is_crlf(s, *pos) {
             *pos += 2;
-        } else if posix {
+        } else if ctx.posix {
             return Err((*pos, b"expected \\ after 'a', 'c' or 'i'"));
         }
-    } else if posix {
+    } else if ctx.posix {
         return Err((*pos + 1, b"expected \\ after 'a', 'c' or 'i'"));
     }
 
@@ -900,23 +875,32 @@ fn parse_inline_text(
             break;
         }
         if b == b'\\' {
-            if *pos >= s.len() {
-                break;
-            }
-            if s[*pos] == b'\n' {
-                *pos += 1;
+            if *pos == s.len() || (s[*pos] == b'\n' && ctx.expr_boundaries.binary_search(pos).is_ok()) {
+                if ctx.posix {
+                    return Err((*pos, b"incomplete command"));
+                }
+                // A backslash at the end of a script chunk contributes only a newline.
                 out.push(b'\n');
+                if *pos == s.len() {
+                    return Ok(Some(out));
+                }
+                *pos += 1;
                 continue;
             }
+            out.push(b);
             if is_crlf(s, *pos) {
                 *pos += 2;
                 out.push(b'\n');
-                continue;
+            } else {
+                out.push(s[*pos]);
+                *pos += 1;
             }
+        } else {
+            out.push(b);
         }
-        out.push(b);
     }
-    Ok(Some(out))
+    out.push(b'\n');
+    normalize_text_bytes(out, false).map(Some).map_err(|(_, msg)| (*pos, msg))
 }
 
 fn parse_word_arg(s: &[u8], pos: &mut usize) -> Vec<u8> {
@@ -1293,7 +1277,10 @@ fn parse_script_block(
                         return Err((cmd_pos + 1, b"incomplete command"));
                     }
                 }
-                let txt = parse_inline_text(s, pos, ctx.posix)?;
+                let mut txt = parse_inline_text(s, pos, ctx)?;
+                if cmd_ch != b'a' && let Some(end) = txt.as_mut().and_then(|t| t.last_mut()) {
+                    *end = ctx.delim;
+                }
                 if ctx.posix && txt.is_none() {
                     return Err((cmd_pos + 1, b"incomplete command"));
                 }
@@ -1556,8 +1543,8 @@ fn parse_script_block(
                     ctx.warnings,
                     b"unterminated 'y' command",
                 )?;
-                let from = normalize_y_bytes(&raw_from, y_delim)?;
-                let to = normalize_y_bytes(&raw_to, y_delim)?;
+                let from = normalize_text_bytes(raw_from, true)?;
+                let to = normalize_text_bytes(raw_to, true)?;
                 let cmd_kind = if ctx.is_utf8 {
                     let from_toks = tokenize_utf8_bytes(&from);
                     let to_toks = tokenize_utf8_bytes(&to);
@@ -2429,7 +2416,6 @@ impl<'a> SedVm<'a> {
                     SedCmdKind::AppendText(opt_txt) => {
                         if let Some(txt) = opt_txt {
                             append_queue.extend_from_slice(txt);
-                            append_queue.push(self.delim);
                         }
                         pc += 1;
                     }
@@ -2437,7 +2423,6 @@ impl<'a> SedVm<'a> {
                         if let Some(txt) = opt_txt {
                             self.flush_stdout_missing_nl(out);
                             out.extend_from_slice(txt);
-                            out.push(self.delim);
                         }
                         pc += 1;
                     }
@@ -2452,7 +2437,6 @@ impl<'a> SedVm<'a> {
                             if let Some(txt) = opt_txt {
                                 self.flush_stdout_missing_nl(out);
                                 out.extend_from_slice(txt);
-                                out.push(self.delim);
                             }
                         }
                         suppressed = true;
@@ -3584,6 +3568,21 @@ mod tests {
         let (code4, out4, _) = run_sed_stdin(&[b"--posix", b"s/./\\l&/"], b"A\n");
         assert_eq!(code4, 0);
         assert_eq!(out4, b"lA\n");
+    }
+
+    #[test]
+    fn literal_text_commands_decode_quotes_backslashes_and_continuations() {
+        let script = b"/last/i \\\nsed -e \\\"s/^\\t\\\\\\\\x/\\\\1/\\\"\\\nnext";
+        let (rc, out, err) = run_sed_stdin(&[script], b"last\n");
+        assert_eq!((rc, out.as_slice(), err.as_slice()),
+            (0, b"sed -e \"s/^\t\\\\x/\\1/\"\nnext\nlast\n".as_slice(), b"".as_slice()));
+        let script = [b'1', b'a', b'\\', b'\n', b'\\', b'\\', b'\\'];
+        let (rc, out, _) = run_sed_stdin(&[&script], b"a\nb");
+        assert_eq!((rc, out.as_slice()), (0, b"a\n\\\\\nb".as_slice()));
+        let (rc, out, _) = run_sed_stdin(&[b"-e", b"a\\\nabc\\", b"-e", b"\\"], b"x\n");
+        assert_eq!((rc, out.as_slice()), (0, b"x\nabc\n\n".as_slice()));
+        let (rc, out, _) = run_sed_stdin(&[b"-z", b"a\\\n\\c"], b"x\0");
+        assert_eq!((rc, out.as_slice()), (0, b"x\0J".as_slice()));
     }
 
     #[test]
