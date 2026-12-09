@@ -9,10 +9,14 @@ use std::ffi::OsStr;
 #[cfg(not(feature = "freestanding"))]
 use std::os::unix::ffi::OsStrExt;
 
-use crate::linux_abi::{cvt, syscall1};
+use crate::linux_abi::{
+    read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
+    cvt, dd_flags_to_linux, openat_path, syscall1, syscall4, to_c_path,
+    O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_DIRECT, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
+};
 use crate::{
     cstr_field,
-    DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL, DD_O_NOATIME,
+    DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL,
     DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FileKind, FileStat,
     InotifyEvent, SchedUclampAttr, SockAddrIn4,
     SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
@@ -97,20 +101,17 @@ const SYS_SCHED_SETAFFINITY: usize = 203;
 const SYS_SCHED_GETAFFINITY: usize = 204;
 const SYS_FADVISE64: usize = 221;
 const SYS_CLOCK_GETTIME: usize = 228;
-const SYS_GETDENTS64: usize = 217;
 const SYS_EXIT_GROUP: usize = 231;
 const SYS_IOPRIO_SET: usize = 251;
 const SYS_IOPRIO_GET: usize = 252;
-const SYS_OPENAT: usize = 257;
+use crate::linux_abi::SYS_OPENAT;
 const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
 const SYS_FCHOWNAT: usize = 260;
 const SYS_NEWFSTATAT: usize = 262;
-const SYS_UNLINKAT: usize = 263;
 const SYS_LINKAT: usize = 265;
 const SYS_SYMLINKAT: usize = 266;
 const SYS_READLINKAT: usize = 267;
-const SYS_FCHMODAT: usize = 268;
 const SYS_FACCESSAT: usize = 269;
 const SYS_INOTIFY_ADD_WATCH: usize = 254;
 const SYS_INOTIFY_RM_WATCH: usize = 255;
@@ -133,27 +134,10 @@ const SYS_FACCESSAT2: usize = 439;
 
 const AT_FDCWD: isize = -100;
 const AT_SYMLINK_NOFOLLOW: usize = 0x100;
-const AT_REMOVEDIR: usize = 0x200;
 const AT_EACCESS: usize = 0x200;
 const AT_SYMLINK_FOLLOW: usize = 0x400;
 const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
-const O_RDONLY: usize = 0;
-const O_WRONLY: usize = 1;
-const O_RDWR: usize = 2;
-const O_CREAT: usize = 0o100;
-const O_EXCL: usize = 0o200;
-const O_NOCTTY: usize = 0o400;
-const O_TRUNC: usize = 0o1000;
-const O_APPEND: usize = 0o2000;
-const O_NONBLOCK: usize = 0o4000;
-const O_DSYNC: usize = 0o10000;
-const O_DIRECT: usize = 0o40000;
-const O_DIRECTORY: usize = 0o200000;
-const O_NOFOLLOW: usize = 0o400000;
-const O_NOATIME: usize = 0o1000000;
-const O_CLOEXEC: usize = 0o2000000;
-const O_SYNC: usize = 0o4010000;
 const RENAME_NOREPLACE: usize = 1;
 const F_GETFL: usize = 3;
 const F_SETFL: usize = 4;
@@ -251,43 +235,6 @@ unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
             inlateout("rax") nr as isize => ret,
             in("rdi") a1,
             in("rsi") a2,
-            out("rcx") _,
-            out("r11") _,
-            options(nostack)
-        );
-    }
-    ret
-}
-
-#[inline]
-unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
-    let ret: isize;
-    unsafe {
-        asm!(
-            "syscall",
-            inlateout("rax") nr as isize => ret,
-            in("rdi") a1,
-            in("rsi") a2,
-            in("rdx") a3,
-            out("rcx") _,
-            out("r11") _,
-            options(nostack)
-        );
-    }
-    ret
-}
-
-#[inline]
-unsafe fn syscall4(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize) -> isize {
-    let ret: isize;
-    unsafe {
-        asm!(
-            "syscall",
-            inlateout("rax") nr as isize => ret,
-            in("rdi") a1,
-            in("rsi") a2,
-            in("rdx") a3,
-            in("r10") a4,
             out("rcx") _,
             out("r11") _,
             options(nostack)
@@ -404,22 +351,6 @@ macro_rules! sys_cvt {
 #[inline]
 fn close_raw(fd: i32) {
     let _ = sys_raw!(SYS_CLOSE, fd);
-}
-
-#[inline]
-fn openat_path(dirfd: isize, path: &[u8], flags: usize, mode: usize) -> Result<i32, i32> {
-    let c = to_c_path(path)?;
-    sys_cvt!(SYS_OPENAT, dirfd, c.as_ptr(), flags, mode).map(|fd| fd as i32)
-}
-
-fn to_c_path(path: &[u8]) -> Result<Vec<u8>, i32> {
-    if path.is_empty() || path.contains(&0) {
-        return Err(ENOENT);
-    }
-    let mut c = Vec::with_capacity(path.len() + 1);
-    c.extend_from_slice(path);
-    c.push(0);
-    Ok(c)
 }
 
 fn clock_gettime_ts(clock_id: usize) -> Result<(i64, i64), i32> {
@@ -602,47 +533,6 @@ extern "C" fn dd_on_sigusr1(_sig: i32) {
 #[unsafe(naked)]
 unsafe extern "C" fn dd_sigreturn_trampoline() {
     core::arch::naked_asm!("mov rax, 15", "syscall");
-}
-
-fn dd_flags_to_linux(flags: u32) -> usize {
-    let mut out = 0usize;
-    if (flags & DD_O_APPEND) != 0 {
-        out |= O_APPEND;
-    }
-    if (flags & DD_O_DIRECT) != 0 {
-        out |= O_DIRECT;
-    }
-    if (flags & DD_O_DIRECTORY) != 0 {
-        out |= O_DIRECTORY;
-    }
-    if (flags & DD_O_DSYNC) != 0 {
-        out |= O_DSYNC;
-    }
-    if (flags & DD_O_NOATIME) != 0 {
-        out |= O_NOATIME;
-    }
-    if (flags & DD_O_NOCTTY) != 0 {
-        out |= O_NOCTTY;
-    }
-    if (flags & DD_O_NOFOLLOW) != 0 {
-        out |= O_NOFOLLOW;
-    }
-    if (flags & DD_O_NONBLOCK) != 0 {
-        out |= O_NONBLOCK;
-    }
-    if (flags & DD_O_SYNC) != 0 {
-        out |= O_SYNC;
-    }
-    if (flags & DD_O_CREAT) != 0 {
-        out |= O_CREAT;
-    }
-    if (flags & DD_O_EXCL) != 0 {
-        out |= O_EXCL;
-    }
-    if (flags & DD_O_TRUNC) != 0 {
-        out |= O_TRUNC;
-    }
-    out
 }
 
 static STDERR_WRITE_ERROR: core::sync::atomic::AtomicBool =
@@ -1012,50 +902,6 @@ fn connect_raw(fd: i32, raw: &[u8], timeout_ms: u32) -> Result<(), i32> {
     res
 }
 
-fn read_dir_entries_from_raw_fd(fd: i32, keep_dots: bool) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let res = sys_cvt!(SYS_GETDENTS64, fd as isize, buf.as_mut_ptr(), buf.len());
-        let n = match res {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(ENOENT) => break,
-            Err(e) => return Err(e),
-        };
-        let mut off = 0usize;
-        while off + 19 <= n {
-            let reclen = u16::from_le_bytes([buf[off + 16], buf[off + 17]]) as usize;
-            if reclen < 19 || off + reclen > n {
-                break;
-            }
-            let d_ino = u64::from_le_bytes([
-                buf[off],
-                buf[off + 1],
-                buf[off + 2],
-                buf[off + 3],
-                buf[off + 4],
-                buf[off + 5],
-                buf[off + 6],
-                buf[off + 7],
-            ]);
-            let d_type = buf[off + 18];
-            let name_slice = &buf[off + 19..off + reclen];
-            let name = cstr_field(name_slice);
-            if keep_dots || (name != b"." && name != b"..") {
-                out.push((d_ino, name, d_type));
-            }
-            off += reclen;
-        }
-    }
-    Ok(out)
-}
-
-fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
-    read_dir_entries_from_raw_fd(fd, false)
-        .map(|ents| ents.into_iter().map(|(_, name, dt)| (name, dt)).collect())
-}
-
 impl Sys for LinuxX86_64Sys {
     fn openat_flags(
         &mut self,
@@ -1067,22 +913,7 @@ impl Sys for LinuxX86_64Sys {
         cloexec: bool,
         above_stdio: bool,
     ) -> Result<i32, i32> {
-        let c_path = to_c_path(path)?;
-        let acc = match access {
-            1 => O_WRONLY,
-            2 => O_RDWR,
-            _ => O_RDONLY,
-        };
-        let flags = acc | dd_flags_to_linux(dd_flags) | if cloexec { O_CLOEXEC } else { 0 };
-        let raw_mode = if (dd_flags & DD_O_CREAT) != 0 { (mode & 0o7777) as usize } else { 0 };
-        let fd = loop {
-            match sys_cvt!(SYS_OPENAT, dirfd as isize, c_path.as_ptr(), flags, raw_mode) {
-                Ok(fd) => break fd as i32,
-                Err(EINTR) => continue,
-                Err(e) => return Err(e),
-            }
-        };
-        Ok(if above_stdio { move_fd_above_stdio(fd) } else { fd })
+        crate::linux_abi::openat_flags(dirfd, path, access, dd_flags, mode, cloexec, above_stdio)
     }
     fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
         write_all_fd(1, data)
@@ -2428,24 +2259,13 @@ impl Sys for LinuxX86_64Sys {
         stat_at_single(dirfd as isize, c_name.as_ptr() as usize, follow_symlinks)
     }
     fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        let flags = if remove_dir { AT_REMOVEDIR } else { 0 };
-        sys_cvt!(SYS_UNLINKAT, dirfd as isize, c_name.as_ptr(), flags)?;
-        Ok(())
+        crate::linux_abi::unlink_at(dirfd, name, remove_dir)
     }
     fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        match sys_cvt!(SYS_FACCESSAT2, dirfd as isize, c_name.as_ptr(), mode, AT_EACCESS) {
-            Ok(_) => Ok(()),
-            Err(e) if e == ENOSYS || e == EPERM => sys_cvt!(SYS_FACCESSAT, dirfd as isize, c_name.as_ptr(), mode)
-            .map(|_| ()),
-            Err(e) => Err(e),
-        }
+        crate::linux_abi::effective_access_at(dirfd, name, mode)
     }
     fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        sys_cvt!(SYS_FCHMODAT, dirfd as isize, c_name.as_ptr(), (mode & 0o7777))?;
-        Ok(())
+        crate::linux_abi::fchmod_at(dirfd, name, mode)
     }
     fn ficlone_fd(&mut self, dst_fd: i32, src_fd: i32) -> Result<(), i32> {
         const FICLONE: usize = 0x4004_9409;

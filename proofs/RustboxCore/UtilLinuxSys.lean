@@ -6,6 +6,26 @@ namespace RustboxCore.UtilLinuxSys
 def modeFileType (m : BitVec 32) : BitVec 32 :=
   m &&& 0xF000#32
 
+/-- Translate a single requested dd open flag into its Linux ABI bits. -/
+private def openBit (f request native : BitVec 32) : BitVec 32 :=
+  if (f &&& request) = 0 then 0 else native
+
+def linuxOpenFlags (arm : Bool) (f : BitVec 32) : BitVec 32 :=
+  openBit f 1 1024 ||| openBit f 2 (if arm then 65536 else 16384) |||
+  openBit f 4 (if arm then 16384 else 65536) ||| openBit f 8 4096 |||
+  openBit f 16 262144 ||| openBit f 32 256 |||
+  openBit f 64 (if arm then 32768 else 131072) ||| openBit f 128 2048 |||
+  openBit f 256 1052672 ||| openBit f 512 64 ||| openBit f 1024 128 ||| openBit f 2048 512
+
+/-- No other flag can enable or suppress either directory-confinement flag.
+    Access mode, close-on-exec, and the architecture-specific largefile bit stay clear. -/
+theorem linuxOpenFlags_confinement (arm : Bool) (f : BitVec 32) :
+    let native := linuxOpenFlags arm f
+    (native &&& (if arm then 32768 else 131072) != 0) = (f &&& 64 != 0) ∧
+    (native &&& (if arm then 16384 else 65536) != 0) = (f &&& 4 != 0) ∧
+    native &&& (if arm then 655363 else 557059) = 0 := by
+  cases arm <;> simp only [linuxOpenFlags, openBit] <;> bv_decide
+
 def bswap32 (x : BitVec 32) : BitVec 32 :=
   ((x &&& 0xff#32) <<< 24) |||
   ((x &&& 0xff00#32) <<< 8) |||

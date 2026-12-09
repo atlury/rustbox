@@ -65,6 +65,12 @@ impl UnixStdSys {
         }
     }
 
+    fn register_file(&self, file: std::fs::File) -> i32 {
+        let fd = file.as_raw_fd();
+        self.files.lock().unwrap().insert(fd, file);
+        fd
+    }
+
     fn apply_sanitized_env(&self, cmd: &mut std::process::Command) {
         if let Some(ref env) = self.sanitized_env {
             cmd.env_clear();
@@ -82,6 +88,48 @@ impl Default for UnixStdSys {
 }
 
 impl Sys for UnixStdSys {
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        crate::linux_abi::effective_access_at(dirfd, name, mode)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> {
+        crate::linux_abi::unlink_at(dirfd, name, remove_dir)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+        crate::linux_abi::fchmod_at(dirfd, name, mode)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+        crate::linux_abi::read_dir_from_raw_fd(fd)
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn openat_flags(
+        &mut self, dirfd: i32, path: &[u8], access: u8, dd_flags: u32, mode: u32,
+        cloexec: bool, above_stdio: bool,
+    ) -> Result<i32, i32> {
+        let fd = crate::linux_abi::openat_flags(dirfd, path, access, dd_flags, mode, cloexec, above_stdio)?;
+        // The successful open transferred ownership of this descriptor to us.
+        Ok(self.register_file(unsafe { std::fs::File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
+        use crate::linux_abi::{O_CLOEXEC, O_NOFOLLOW, openat_path};
+        const O_PATH: usize = 0o10000000;
+        let flags = O_PATH | O_CLOEXEC | if follow_symlinks { 0 } else { O_NOFOLLOW };
+        let fd = openat_path(dirfd as isize, name, flags, 0)?;
+        // O_PATH pins the object (the link itself when requested) for fstat.
+        let file = unsafe { std::fs::File::from_raw_fd(fd) };
+        file.metadata().map(|m| meta_to_filestat(&m)).map_err(|e| e.raw_os_error().unwrap_or(5))
+    }
+
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
     fn openat_flags(
         &mut self,
         dirfd: i32,
@@ -140,9 +188,7 @@ impl Sys for UnixStdSys {
             opts.custom_flags(cflags);
         }
         let f = opts.open(p).map_err(|e| e.raw_os_error().unwrap_or(5))?;
-        let fd = f.as_raw_fd();
-        self.files.lock().unwrap().insert(fd, f);
-        Ok(fd)
+        Ok(self.register_file(f))
     }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
         if self.tcp_streams.lock().unwrap().remove(&fd).is_some()

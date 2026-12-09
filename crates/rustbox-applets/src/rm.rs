@@ -394,9 +394,9 @@ fn remove_recursive(
 
     let check_wp = |sys: &mut dyn Sys| -> bool {
         !is_symlink
-            && !opts.ignore_missing_files
+            && opts.interactive != RmInteractive::Never
             && (opts.interactive == RmInteractive::Always || opts.stdin_tty)
-            && sys.euidaccess_at(dirfd, accname, 2).err() == Some(13)
+            && sys.euidaccess_at(dirfd, accname, 2).is_err()
     };
 
     if !is_dir {
