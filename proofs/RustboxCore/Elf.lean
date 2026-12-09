@@ -12,6 +12,12 @@ theorem relocation32 (symbol : BitVec 24) (kind : BitVec 8) :
     (((symbol.zeroExtend 32 <<< 8) ||| kind.zeroExtend 32).truncate 8) = kind := by
   bv_decide
 
+/-- A retained symbol moves to the number of retained entries preceding it. -/
+theorem retained_index {α : Type} (keep : α → Bool) (before suffix : List α)
+    (symbol : α) (retained : keep symbol = true) :
+    ((before ++ symbol :: suffix).filter keep)[(before.filter keep).length]? = some symbol := by
+  simp [List.filter_append, retained]
+
 theorem symbolType (binding kind : BitVec 4) :
     (((binding.zeroExtend 8 <<< 4) ||| kind.zeroExtend 8) &&& 15) = kind.zeroExtend 8 := by
   bv_decide
