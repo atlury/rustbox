@@ -256,7 +256,9 @@ elif MODE == "gawk":
     ]
     built_gawk = "/work/build/gawk-5.4.0-hybrid/gawk"
     gawk_bin = built_gawk if os.access(built_gawk, os.X_OK) else shutil.which("gawk")
-    if not gawk_bin or not run_bin([gawk_bin, "--version"]).stdout.startswith(b"GNU Awk "):
+    version = run_bin([gawk_bin, "--version"]) if gawk_bin else None
+    if (version is None or version.returncode or not version.stdout.startswith(b"GNU Awk ")
+            or b"(rustbox)" in version.stdout or os.path.samefile(gawk_bin, ELF)):
         raise RuntimeError("GNU awk is required for the gawk differential suite")
     for idx in range(150):
         doc = ("\n".join(rng.choice(["10:alpha:foo", "25:beta:bar", "a:b:c", "0:zero", "42:end"]) for _ in range(rng.randint(1, 10))) + "\n").encode()
