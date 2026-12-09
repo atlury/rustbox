@@ -200,6 +200,10 @@ impl Sys for UnixStdSys {
         self.files.lock().unwrap().remove(&fd).map(|_| ()).ok_or(9)
     }
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::read_from_fd(fd, buf);
+        }
         if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
             return s.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5));
         }
@@ -208,6 +212,10 @@ impl Sys for UnixStdSys {
         f.read(buf).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::write_once(fd, data);
+        }
         if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
             return s.write(data).map_err(|e| e.raw_os_error().unwrap_or(5));
         }
@@ -216,6 +224,10 @@ impl Sys for UnixStdSys {
         f.write(data).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        if (0..=2).contains(&fd) {
+            return crate::linux_abi::write_all_fd(fd, data);
+        }
         if let Some(s) = self.tcp_streams.lock().unwrap().get_mut(&fd) {
             return s.write_all(data).map_err(|e| e.raw_os_error().unwrap_or(5));
         }

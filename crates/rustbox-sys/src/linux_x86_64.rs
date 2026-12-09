@@ -10,6 +10,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::linux_abi::{
+    read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
     read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
     cvt, dd_flags_to_linux, openat_path, syscall1, syscall4, to_c_path,
     O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_DIRECT, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
@@ -22,8 +23,6 @@ use crate::{
     SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
-const SYS_READ: usize = 0;
-const SYS_WRITE: usize = 1;
 const SYS_CLOSE: usize = 3;
 const SYS_FSTAT: usize = 5;
 const SYS_POLL: usize = 7;
@@ -115,7 +114,6 @@ const SYS_READLINKAT: usize = 267;
 const SYS_FACCESSAT: usize = 269;
 const SYS_INOTIFY_ADD_WATCH: usize = 254;
 const SYS_INOTIFY_RM_WATCH: usize = 255;
-const SYS_PPOLL: usize = 271;
 const SYS_UNSHARE: usize = 272;
 const SYS_UTIMENSAT: usize = 280;
 const SYS_ACCEPT4: usize = 288;
@@ -244,33 +242,6 @@ unsafe fn syscall2(nr: usize, a1: usize, a2: usize) -> isize {
 }
 
 #[inline]
-unsafe fn syscall5(
-    nr: usize,
-    a1: usize,
-    a2: usize,
-    a3: usize,
-    a4: usize,
-    a5: usize,
-) -> isize {
-    let ret: isize;
-    unsafe {
-        asm!(
-            "syscall",
-            inlateout("rax") nr as isize => ret,
-            in("rdi") a1,
-            in("rsi") a2,
-            in("rdx") a3,
-            in("r10") a4,
-            in("r8") a5,
-            out("rcx") _,
-            out("r11") _,
-            options(nostack)
-        );
-    }
-    ret
-}
-
-#[inline]
 unsafe fn syscall6(
     nr: usize,
     a1: usize,
@@ -362,36 +333,6 @@ fn clock_gettime_ts(clock_id: usize) -> Result<(i64, i64), i32> {
     Ok((ts.tv_sec, ts.tv_nsec))
 }
 
-fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
-    let mut off = 0;
-    while off < data.len() {
-        let slice = &data[off..];
-        let res = sys_cvt!(SYS_WRITE, fd, slice.as_ptr(), slice.len());
-        match res {
-            Ok(0) => return Err(5),
-            Ok(n) => off += n,
-            Err(e) if e == EINTR => continue,
-            Err(11) => {
-                // Retry after POLLOUT when writing to a non-blocking fd returns EAGAIN.
-                let mut pfd = RawPollFd {
-                    fd,
-                    events: 4, // POLLOUT
-                    revents: 0,
-                };
-                loop {
-                    match sys_cvt!(SYS_PPOLL, (&mut pfd as *mut RawPollFd), 1, 0, 0, 8) {
-                        Ok(_) => break,
-                        Err(pe) if pe == EINTR => continue,
-                        Err(pe) => return Err(pe),
-                    }
-                }
-                continue;
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(())
-}
 
 fn decode_file_stat(st: &[u8; 144]) -> FileStat {
     FileStat {
@@ -490,16 +431,6 @@ fn stat_at_single(dirfd: isize, c_path_ptr: usize, follow_symlinks: bool) -> Res
     let mut st = [0u8; 144];
     sys_cvt!(SYS_NEWFSTATAT, dirfd, c_path_ptr, st.as_mut_ptr(), flags)?;
     Ok(decode_file_stat(&st))
-}
-
-fn read_from_fd(fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
-    loop {
-        match sys_cvt!(SYS_READ, fd as isize, buf.as_mut_ptr(), buf.len()) {
-            Ok(n) => return Ok(n),
-            Err(e) if e == EINTR => continue,
-            Err(e) => return Err(e),
-        }
-    }
 }
 
 fn set_signal_disposition(sig: usize, handler: usize) {
@@ -727,14 +658,6 @@ impl LinuxX86_64Sys {
             .count();
         if count > 0 { Some(count) } else { None }
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct RawPollFd {
-    fd: i32,
-    events: i16,
-    revents: i16,
 }
 
 #[repr(C)]
@@ -2005,10 +1928,7 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
     fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> {
-        if data.is_empty() {
-            return Ok(0);
-        }
-        sys_cvt!(SYS_WRITE, fd as isize, data.as_ptr(), data.len())
+        write_once(fd, data)
     }
     fn get_nofile_cur(&self) -> u64 {
         let mut rlim = [1024u64; 2];
