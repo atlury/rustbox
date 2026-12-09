@@ -401,6 +401,11 @@ def main : IO Unit := do
     IO.println s!"terminfomagic:{mn.toNat}:{(terminfoMagic mn).toNat}"
   for (a, b, s) in ([(0, 0, 0), (5, 5, 20), (15, 15, 20), (30, 10, 20)] : List (Nat × Nat × Nat)) do
     IO.println s!"bcmulscale:{a}:{b}:{s}:{bcMulScale a b s}"
+  for (neg, sec, ns, rem) in ([(false, 1, 0, true), (true, 1, 250000000, false),
+      (true, 0, 0, true), (true, 0, 999999999, true), (true, 9223372036854775808, 0, false)]
+      : List (Bool × Nat × Nat × Bool)) do
+    let (s, n) := RustboxCore.Epoch.normalize neg sec ns rem
+    IO.println s!"epoch-normalize:{s}:{n}"
   for n in ([0, 1, 511, 512, 513, 6144] : List Nat) do
     IO.println s!"ustarpad:{n}:{ustarPadBlocks n}"
   for (s, e, l) in ([(0, 10, 34), (5, 18, 34), (20, 100, 34), (5, 10, 0), (40, 50, 34)] : List (Nat × Nat × Nat)) do

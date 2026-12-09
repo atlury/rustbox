@@ -602,6 +602,10 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         let ms = rustbox_core::dev_text_tools::bc_mul_scale(a, b, s);
         expected.push(format!("bcmulscale:{a}:{b}:{s}:{ms}"));
     }
+    for raw in ["+1.0000000001", "-1.25", "-0.0000000001", "-0.9999999999", "-9223372036854775808.0"] {
+        let (sec, ns) = rustbox_core::tz_datetime::parse_epoch_seconds(raw.as_bytes()).unwrap();
+        expected.push(format!("epoch-normalize:{sec}:{ns}"));
+    }
     for n in [0usize, 1, 511, 512, 513, 6144] {
         let p = rustbox_core::archive_net_awk::ustar_pad_blocks(n);
         expected.push(format!("ustarpad:{n}:{p}"));
