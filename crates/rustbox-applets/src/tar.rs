@@ -137,6 +137,15 @@ struct TarEntry {
     data: Vec<u8>,
 }
 
+struct DeferredDirectory<'a> {
+    absolute: bool,
+    parts: Vec<Vec<u8>>,
+    entry: &'a TarEntry,
+    mode: u32,
+    uid: Option<u32>,
+    gid: Option<u32>,
+}
+
 struct TarOpts {
     op: TarOp,
     format: TarFormat,
@@ -913,6 +922,18 @@ fn prepare_extract_segments(
     } else {
         Ok(Some((is_abs, out_segs)))
     }
+}
+
+fn restore_fd_metadata(
+    sys: &mut dyn Sys, fd: i32, mode: u32, uid: Option<u32>, gid: Option<u32>, mtime: Option<i64>,
+) -> Result<(), i32> {
+    let owner = if uid.is_some() || gid.is_some() { sys.fchown_fd(fd, uid, gid) } else { Ok(()) };
+    let mode_result = sys.fchmod_fd(fd, if owner.is_ok() { mode } else { mode & 0o0777 });
+    let time_result = match mtime {
+        Some(sec) => sys.utimensat_path(Some(fd), None, Some([(sec, 0); 2]), false),
+        None => Ok(()),
+    };
+    owner.and(mode_result).and(time_result)
 }
 
 fn close_owned_fd(sys: &mut dyn Sys, dfd: i32, owns: bool) {
@@ -2121,8 +2142,8 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
             };
             let base_dir = opts.cur_chdir.as_deref();
 
-            let mut deferred_symlinks: Vec<(bool, Vec<Vec<u8>>, Vec<u8>, Option<u32>, Option<u32>)> = Vec::new();
-            let mut deferred_dirs: Vec<(bool, Vec<Vec<u8>>, u32, i64, Option<u32>, Option<u32>)> = Vec::new();
+            let mut deferred_symlinks: Vec<(bool, Vec<Vec<u8>>, &TarEntry, Option<u32>, Option<u32>)> = Vec::new();
+            let mut deferred_dirs = Vec::new();
             let mut exit_rc = 0i32;
 
             for ent in &entries {
@@ -2208,7 +2229,10 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
                                 match sys.open_dir_at(p_dfd, &leaf, true) {
                                     Ok(dfd) => {
                                         let _ = sys.close_fd(dfd);
-                                        deferred_dirs.push((is_abs, segs, eff_mode, ent.mtime, eff_uid, eff_gid));
+                                        deferred_dirs.push(DeferredDirectory {
+                                            absolute: is_abs, parts: segs, entry: ent,
+                                            mode: eff_mode, uid: eff_uid, gid: eff_gid,
+                                        });
                                     }
                                     Err(e) => {
                                         emit_stderr(sys, &format_error(program_name, Some(e), &ent.name));
@@ -2225,7 +2249,7 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
                     }
 
                     b'2' => {
-                        deferred_symlinks.push((is_abs, segs, ent.linkname.clone(), eff_uid, eff_gid));
+                        deferred_symlinks.push((is_abs, segs, ent, eff_uid, eff_gid));
                     }
 
                     b'1' => {
@@ -2370,27 +2394,10 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
                             }
                         }
                         if write_err.is_none() {
-                            let mut chown_ok = true;
-                            if eff_uid.is_some() || eff_gid.is_some() {
-                                if let Err(e) = sys.fchown_fd(fd, eff_uid, eff_gid) {
-                                    if e != 38 {
-                                        chown_ok = false;
-                                    }
-                                }
-                            }
-                            let fmode = if preserve_perms && chown_ok {
-                                eff_mode
-                            } else {
-                                eff_mode & 0o0777
-                            };
-                            let _ = sys.fchmod_fd(fd, fmode);
-                            if !opts.touch_mtime {
-                                let _ = sys.utimensat_path(
-                                    Some(fd),
-                                    None,
-                                    Some([(ent.mtime, 0), (ent.mtime, 0)]),
-                                    false,
-                                );
+                            let mtime = (!opts.touch_mtime).then_some(ent.mtime);
+                            if let Err(e) = restore_fd_metadata(sys, fd, eff_mode, eff_uid, eff_gid, mtime) {
+                                emit_stderr(sys, &format_error(program_name, Some(e), &ent.name));
+                                exit_rc = 2;
                             }
                         }
                         let close_res = sys.close_fd(fd);
@@ -2405,12 +2412,12 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
             }
 
             // Materialize symlinks only AFTER all directories and regular files are extracted
-            for (is_abs, segs, target, uid, gid) in deferred_symlinks {
+            for (is_abs, segs, ent, uid, gid) in deferred_symlinks {
                 let (p_dfd, p_owns, leaf) =
                     match open_extract_parent_nofollow(sys, base_dir, is_abs, &segs, true) {
                         Ok(v) => v,
                         Err(e) => {
-                            emit_stderr(sys, &format_error(program_name, Some(e), &target));
+                            emit_stderr(sys, &format_error(program_name, Some(e), &ent.name));
                             exit_rc = 2;
                             continue;
                         }
@@ -2427,43 +2434,43 @@ pub fn run_tar_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) ->
                     }
                     let _ = sys.unlink_at(p_dfd, &leaf, false);
                 }
-                if let Err(e) = sys.symlink_at(&target, p_dfd, &leaf) {
-                    emit_stderr(sys, &format_error(program_name, Some(e), &leaf));
+                let result = sys.symlink_at(&ent.linkname, p_dfd, &leaf).and_then(|()| {
+                    let owner = if uid.is_some() || gid.is_some() {
+                        sys.fchown_at(p_dfd, &leaf, uid, gid, false)
+                    } else { Ok(()) };
+                    let time = if opts.touch_mtime { Ok(()) } else {
+                        sys.utimensat_at(p_dfd, &leaf, Some([(ent.mtime, 0); 2]), true)
+                    };
+                    owner.and(time)
+                });
+                if let Err(e) = result {
+                    emit_stderr(sys, &format_error(program_name, Some(e), &ent.name));
                     exit_rc = 2;
-                } else if uid.is_some() || gid.is_some() {
-                    let _ = sys.fchown_at(p_dfd, &leaf, uid, gid, false);
                 }
                 close_owned_fd(sys, p_dfd, p_owns);
             }
 
-            // Finalize directory modes and timestamps deepest-first
-            rustbox_core::sort_records_by(&mut deferred_dirs, |a, b| b.1.len().cmp(&a.1.len()));
-            for (is_abs, segs, dmode, mtime, uid, gid) in deferred_dirs {
-                if let Ok((p_dfd, p_owns, leaf)) =
-                    open_extract_parent_nofollow(sys, base_dir, is_abs, &segs, false)
-                {
-                    if let Ok(dfd) = sys.open_dir_at(p_dfd, &leaf, true) {
-                        let mut chown_ok = true;
-                        if uid.is_some() || gid.is_some() {
-                            if let Err(e) = sys.fchown_fd(dfd, uid, gid) {
-                                if e != 38 {
-                                    chown_ok = false;
-                                }
-                            }
-                        }
-                        let final_mode = if preserve_perms && chown_ok { dmode } else { dmode & 0o0777 };
-                        let _ = sys.fchmod_fd(dfd, final_mode);
-                        if !opts.touch_mtime {
-                            let _ = sys.utimensat_path(
-                                Some(dfd),
-                                None,
-                                Some([(mtime, 0), (mtime, 0)]),
-                                false,
-                            );
-                        }
-                        let _ = sys.close_fd(dfd);
-                    }
-                    close_owned_fd(sys, p_dfd, p_owns);
+            // Retain the last header for each normalized directory. Applying an earlier
+            // restrictive mode could make that same directory impossible to reopen.
+            let mut order: Vec<usize> = (0..deferred_dirs.len()).rev().collect();
+            let path_key = |i: usize| (deferred_dirs[i].absolute, &deferred_dirs[i].parts);
+            rustbox_core::sort_indices_by_key(&mut order, path_key);
+            order.dedup_by(|a, b| path_key(*a) == path_key(*b));
+            rustbox_core::sort_indices_by_key(&mut order, |i| (core::cmp::Reverse(deferred_dirs[i].parts.len()), i));
+            for i in order {
+                let dir = &deferred_dirs[i];
+                let result = open_extract_parent_nofollow(sys, base_dir, dir.absolute, &dir.parts, false)
+                    .and_then(|(parent, owned, leaf)| {
+                        let opened = sys.open_dir_at(parent, &leaf, true);
+                        close_owned_fd(sys, parent, owned);
+                        let fd = opened?;
+                        let metadata = restore_fd_metadata(sys, fd, dir.mode, dir.uid, dir.gid,
+                            (!opts.touch_mtime).then_some(dir.entry.mtime));
+                        metadata.and(sys.close_fd(fd))
+                    });
+                if let Err(e) = result {
+                    emit_stderr(sys, &format_error(program_name, Some(e), &dir.entry.name));
+                    exit_rc = 2;
                 }
             }
 
