@@ -1,3 +1,4 @@
+import RustboxCore.Ar
 import RustboxCore.Path
 import RustboxCore.Passwd
 import RustboxCore.Hostid

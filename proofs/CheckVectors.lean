@@ -466,3 +466,7 @@ def main : IO Unit := do
   for (lo, hi) in ([(0, none), (3, some 5), (5, some 3), (3, some 256), (255, some 255)] : List (Nat × Option Nat)) do
     let hs := match hi with | none => "none" | some m => toString m
     IO.println s!"breint:{lo}:{hs}:{breIntervalValid lo hi}"
+  let limit := USize.size - 1
+  for (off, size) in ([(8, 4), (8, 5), (0, limit - 61), (0, limit - 60), (limit, 0)] : List (Nat × Nat)) do
+    let result := RustboxCore.Ar.nextMemberOffset limit off size
+    IO.println s!"aroffset:{off}:{size}:{result.elim "none" toString}"

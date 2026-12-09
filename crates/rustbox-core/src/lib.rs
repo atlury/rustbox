@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod acl_xattr;
+pub mod ar;
 pub mod archive_net_awk;
 pub mod argmatch;
 pub mod base32;

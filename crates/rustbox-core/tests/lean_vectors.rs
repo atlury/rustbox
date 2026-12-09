@@ -763,6 +763,11 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         expected.push(format!("breint:{lo}:{hs}:{ok}"));
     }
 
+    for (offset, size) in [(8, 4), (8, 5), (0, usize::MAX - 61), (0, usize::MAX - 60), (usize::MAX, 0)] {
+        let next = rustbox_core::ar::next_member_offset(offset, size);
+        expected.push(format!("aroffset:{offset}:{size}:{}", next.map_or_else(|| "none".into(), |n| n.to_string())));
+    }
+
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()

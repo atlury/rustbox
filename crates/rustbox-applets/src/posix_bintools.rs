@@ -6,6 +6,7 @@ use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
+use rustbox_core::ar::{AR_HEADER_BYTES, next_member_offset};
 use rustbox_core::byte_io::{
     Endian as ElfEndian, cstr_at as cstr_from_table, get_u16 as read_u16, get_u32 as read_u32,
     get_u64 as read_u64, put_u16 as write_u16, put_u32 as write_u32, put_u64 as write_u64,
@@ -30,7 +31,6 @@ const ENOENT: i32 = 2;
 const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 const AR_THIN_MAGIC: &[u8; 8] = b"!<thin>\n";
 const AR_FMAG: &[u8; 2] = b"`\n";
-const AR_HDR_SIZE: usize = 60;
 const MAX_AR_NAME_EXPANSION_RATIO: u32 = 4;
 const MAX_AR_DECODED_NAME_BYTES: usize = 16 * 1024 * 1024;
 const AR_SMALL_NAME_SLACK_BYTES: usize = 64 * 1024;
@@ -276,7 +276,10 @@ struct ElfObject {
 }
 
 fn parse_elf(data: &[u8]) -> Option<ElfObject> {
-    let header = parse_elf_header(data).ok()?;
+    parse_elf_with_header(data, parse_elf_header(data).ok()?)
+}
+
+fn parse_elf_with_header(data: &[u8], header: ElfHeader) -> Option<ElfObject> {
     let prog_headers = parse_elf_phdrs(data, &header, true)?;
     let (sections, shstrndx) = parse_elf_shdrs(data, &header, true)?;
     Some(ElfObject {
@@ -375,33 +378,22 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
     Some(out)
 }
 
-/// Extract exported defined global/weak symbol names for an `ar` `/` symbol directory.
-fn collect_ar_exported_symbols(data: &[u8]) -> Vec<Vec<u8>> {
-    let Some(obj) = parse_elf(data) else {
-        return Vec::new();
-    };
-    let Some((sym_idx, _)) = obj
-        .sections
-        .iter()
-        .enumerate()
-        .find(|(_, s)| s.sh_type == SHT_SYMTAB)
-    else {
-        return Vec::new();
-    };
-    let Some(syms) = parse_elf_symbols(data, &obj, sym_idx) else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-    for sym in syms.into_iter().skip(1) {
-        let bind = sym.st_info >> 4;
-        if (bind == STB_GLOBAL || bind == STB_WEAK || bind == STB_GNU_UNIQUE)
-            && sym.st_shndx != SHN_UNDEF
-            && !sym.name.is_empty()
-        {
-            names.push(sym.name);
-        }
+/// An ELF object requires an archive map even when it exports no symbols.
+fn append_ar_symbols(
+    data: &[u8],
+    obj: &ElfObject,
+    member: usize,
+    entries: &mut Vec<(usize, Vec<u8>)>,
+) -> Result<(), &'static [u8]> {
+    if let Some(idx) = obj.sections.iter().position(|s| s.sh_type == SHT_SYMTAB) {
+        let syms = parse_elf_symbols(data, obj, idx).ok_or(b"invalid ELF symbol table".as_slice())?;
+        entries.extend(syms.into_iter().skip(1).filter(|sym| {
+            matches!(sym.st_info >> 4, STB_GLOBAL | STB_WEAK | STB_GNU_UNIQUE)
+                && sym.st_shndx != SHN_UNDEF
+                && !sym.name.is_empty()
+        }).map(|sym| (member, sym.name)));
     }
-    names
+    Ok(())
 }
 
 // ============================================================================
@@ -424,7 +416,7 @@ struct ArSymtabEntry {
     name: Vec<u8>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct ArArchive {
     symtab: Vec<ArSymtabEntry>,
     members: Vec<ArMember>,
@@ -528,7 +520,7 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
         }
         budget.record_entry().map_err(|e| e.as_bytes())?;
         let hdr = data
-            .get(pos..pos.saturating_add(AR_HDR_SIZE))
+            .get(pos..pos.saturating_add(AR_HEADER_BYTES))
             .ok_or(b"truncated archive header".as_slice())?;
         if &hdr[58..60] != AR_FMAG {
             return Err(b"malformed archive header");
@@ -553,7 +545,7 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
             .map_err(|e| e.as_bytes())?;
 
         let payload_start = pos
-            .checked_add(AR_HDR_SIZE)
+            .checked_add(AR_HEADER_BYTES)
             .ok_or(b"archive offset overflow".as_slice())?;
         let payload_end = payload_start
             .checked_add(size)
@@ -618,7 +610,7 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
         }
         budget
             .record_io_and_check_ratio(
-                (AR_HDR_SIZE.saturating_add(size)) as u64,
+                (AR_HEADER_BYTES.saturating_add(size)) as u64,
                 (name_slice.len().saturating_add(data_slice.len())) as u64,
             )
             .map_err(|e| e.as_bytes())?;
@@ -703,17 +695,21 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     }
 
     // 2. Collect symbols from each ELF member.
-    let mut sym_entries: Vec<(usize, Vec<u8>)> = Vec::new();
+    let mut sym_entries = Vec::new();
+    let mut write_symtab = false;
     if include_symtab {
         for (idx, m) in members.iter().enumerate() {
-            let syms = collect_ar_exported_symbols(&m.data);
-            for sym in syms {
-                sym_entries.push((idx, sym));
+            let Ok(header) = parse_elf_header(&m.data) else { continue };
+            // Relocatable objects, executables and shared objects are indexable.
+            if !matches!(header.e_type, 1..=3) {
+                continue;
             }
+            let obj = parse_elf_with_header(&m.data, header).ok_or(b"malformed ELF member".as_slice())?;
+            append_ar_symbols(&m.data, &obj, idx, &mut sym_entries)?;
+            write_symtab = true;
         }
     }
 
-    let write_symtab = include_symtab && (!sym_entries.is_empty() || members.is_empty());
     let total_member_bytes: usize = members.iter().fold(0usize, |a, m| a.saturating_add(m.data.len()));
     let max_symtab_bytes = total_member_bytes.saturating_mul(8).clamp(1024 * 1024, 32 * 1024 * 1024);
     let symtab_body_size = if write_symtab {
@@ -738,27 +734,18 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     // 3. Calculate exact byte offsets of every regular member.
     let mut cur_off = AR_MAGIC.len();
     if write_symtab {
-        cur_off = cur_off
-            .checked_add(AR_HDR_SIZE)
-            .and_then(|v| v.checked_add(symtab_body_size))
-            .and_then(|v| v.checked_add(symtab_body_size & 1))
+        cur_off = next_member_offset(cur_off, symtab_body_size)
             .ok_or(b"archive offset overflow".as_slice())?;
     }
     if !longnames.is_empty() {
-        cur_off = cur_off
-            .checked_add(AR_HDR_SIZE)
-            .and_then(|v| v.checked_add(longnames.len()))
-            .and_then(|v| v.checked_add(longnames.len() & 1))
+        cur_off = next_member_offset(cur_off, longnames.len())
             .ok_or(b"archive offset overflow".as_slice())?;
     }
 
     let mut member_offsets = Vec::with_capacity(members.len());
     for m in members {
         member_offsets.push(cur_off);
-        cur_off = cur_off
-            .checked_add(AR_HDR_SIZE)
-            .and_then(|v| v.checked_add(m.data.len()))
-            .and_then(|v| v.checked_add(m.data.len() & 1))
+        cur_off = next_member_offset(cur_off, m.data.len())
             .ok_or(b"archive size overflow".as_slice())?;
     }
 
@@ -842,8 +829,7 @@ struct ArOpts {
     create_quiet: bool,
     no_overwrite: bool,
     truncate_names: bool,
-    symtab: bool,
-    no_symtab: bool,
+    symtab: Option<bool>,
     update_newer: bool,
     verbose: bool,
     deterministic: bool,
@@ -881,8 +867,8 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
         b'l' | b'P' => {}
         b'D' => opts.deterministic = true,
         b'U' => opts.deterministic = false,
-        b's' => opts.symtab = true,
-        b'S' => opts.no_symtab = true,
+        b's' => opts.symtab = Some(true),
+        b'S' => opts.symtab = Some(false),
         b'T' => opts.truncate_names = true,
         b'u' => opts.update_newer = true,
         b'v' => opts.verbose = true,
@@ -940,16 +926,6 @@ fn format_ar_verbose_line(m: &ArMember, display_name: &[u8]) -> Vec<u8> {
     .into_bytes();
     push_bytes!(line, display_name, b'\n');
     line
-}
-
-fn should_write_ar_symtab(opts: &ArOpts, members: &[ArMember]) -> bool {
-    if opts.no_symtab {
-        return false;
-    }
-    if opts.symtab {
-        return true;
-    }
-    members.iter().any(|m| is_elf_magic(&m.data))
 }
 
 /// POSIX `ar` utility.
@@ -1033,8 +1009,8 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let op = match opts.op {
+        None | Some(ArOp::Table) if opts.symtab == Some(true) => ArOp::SymtabOnly,
         Some(o) => o,
-        None if opts.symtab => ArOp::SymtabOnly,
         None => {
             emit_diag(sys, program_name, None, b"no operation specified");
             return 1;
@@ -1061,19 +1037,13 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let archive_path = operands[op_idx];
     let file_operands = &operands[op_idx + 1..];
 
-    let (mut archive, archive_existed) = match sys.read_file(archive_path) {
+    let mut archive = match sys.read_file(archive_path) {
         Ok(bytes) => {
             if bytes.is_empty() && matches!(op, ArOp::Replace | ArOp::QuickAppend) {
-                (
-                    ArArchive {
-                        symtab: Vec::new(),
-                        members: Vec::new(),
-                    },
-                    true,
-                )
+                ArArchive::default()
             } else {
                 match parse_ar_archive(&bytes) {
-                    Ok(ar) => (ar, true),
+                    Ok(ar) => ar,
                     Err(msg) => {
                         let full = format!(
                             "{}: {}",
@@ -1092,13 +1062,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 msg.extend_from_slice(archive_path);
                 emit_diag(sys, program_name, None, &msg);
             }
-            (
-                ArArchive {
-                    symtab: Vec::new(),
-                    members: Vec::new(),
-                },
-                false,
-            )
+            ArArchive::default()
         }
         Err(errno) => {
             emit_diag(sys, program_name, Some(errno), archive_path);
@@ -1147,15 +1111,6 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if let Err(rc) = write_stdout_checked(sys, program_name, &out, 1) {
                 return rc;
-            }
-            if opts.symtab && archive_existed {
-                // POSIX `-ts`: regenerate symbol table if requested.
-                if let Ok(encoded) = build_ar_archive(&archive.members, true) {
-                    if let Err(errno) = write_all_file_mode(sys, archive_path, &encoded, 0o666, false) {
-                        emit_diag(sys, program_name, Some(errno), archive_path);
-                        return 1;
-                    }
-                }
             }
             return exit_code;
         }
@@ -1457,20 +1412,10 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         }
-        ArOp::SymtabOnly => {
-            if opts.deterministic {
-                for m in &mut archive.members {
-                    m.mtime = 0;
-                    m.uid = 0;
-                    m.gid = 0;
-                    m.mode = if m.mode & 0o111 != 0 { 0o100755 } else { 0o100644 };
-                }
-            }
-        }
+        ArOp::SymtabOnly => {} // The common writer below rebuilds the index.
     }
 
-    let include_symtab = should_write_ar_symtab(&opts, &archive.members);
-    let encoded = match build_ar_archive(&archive.members, include_symtab) {
+    let encoded = match build_ar_archive(&archive.members, opts.symtab != Some(false)) {
         Ok(bytes) => bytes,
         Err(msg) => {
             emit_diag(sys, program_name, None, msg);
@@ -3668,6 +3613,10 @@ mod tests {
         sys.mock.files.insert(b"symbomb.o".to_vec(), sym_bomb);
         assert_eq!(run_nm(b"nm", &[b"symbomb.o"], &mut sys), 1);
         assert!(sys.mock.stdout.is_empty());
+        assert_eq!(run_ar(b"ar", &[b"rcS", b"raw.a", b"symbomb.o"], &mut sys), 0);
+        let unindexed = sys.mock.files[b"raw.a".as_slice()].clone();
+        assert_eq!(run_ranlib(b"ranlib", &[b"raw.a"], &mut sys), 1);
+        assert_eq!(sys.mock.files[b"raw.a".as_slice()], unindexed);
 
         // 2. ELF32 with 100 overlapping 8 KiB sections pointing at the same payload
         //    (800 KiB > max(256 KiB, 4 * ~12 KiB) = 256 KiB):
@@ -3771,6 +3720,9 @@ mod tests {
 
         let mut sys = BintoolsTestSys::default();
         sys.mock.files.insert(b"fn.o".to_vec(), obj);
+        sys.mock.stats.insert(b"fn.o".to_vec(), FileStat {
+            mtime_sec: 123456789, uid: 42, gid: 43, ..Default::default()
+        });
         // Create archive WITHOUT symbol table (`ar -rcS`)
         assert_eq!(run_ar(b"ar", &[b"-rcS", b"libfn.a", b"fn.o"], &mut sys), 0);
         let before = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
@@ -3783,8 +3735,8 @@ mod tests {
         );
         let after = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
         assert!(after.symtab.iter().any(|e| e.name.as_slice() == b"exported_fn"));
-        assert_eq!(after.members[0].mtime, 0);
-        assert_eq!(after.members[0].uid, 0);
-        assert_eq!(after.members[0].gid, 0);
+        assert_eq!(after.members[0].mtime, before.members[0].mtime);
+        assert_eq!(after.members[0].uid, 42);
+        assert_eq!(after.members[0].gid, 43);
     }
 }
