@@ -2605,9 +2605,8 @@ fn compare_dirs(
                 !is_excluded_name(n, &cfg.excludes)
             })
             .collect();
-        names.sort_by(|a, b| {
-            let o = compare_entry_names(a, b, cfg.ignore_file_name_case);
-            if o == Ordering::Equal { a.cmp(b) } else { o }
+        rustbox_core::sort_records_by(&mut names, |a, b| {
+            compare_entry_names(a, b, cfg.ignore_file_name_case).then_with(|| a.cmp(b))
         });
         names
     };
