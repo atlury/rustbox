@@ -58,15 +58,9 @@ fn decompress_output_name(src: &[u8]) -> (Vec<u8>, bool) {
     (out, true)
 }
 
-fn run_impl(
-    program_name: &[u8],
-    args: &[&[u8]],
-    sys: &mut dyn Sys,
-    default_mode: BzMode,
-    default_stdout: bool,
-) -> i32 {
-    let mut mode = default_mode;
-    let mut to_stdout = default_stdout;
+fn run_impl(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut mode = if applet == b"bzip2" { BzMode::Compress } else { BzMode::Decompress };
+    let mut to_stdout = applet == b"bzcat";
     let mut keep = false;
     let mut force = false;
     let mut quiet = false;
@@ -173,7 +167,7 @@ fn run_impl(
                 (comp, Some(out_path))
             }
             BzMode::Decompress => {
-                let mut budget = crate::security_gate::resource_budget_for_env(b"bzip2", sys);
+                let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
                 let dec = match bzip2_decompress_with_budget(&raw, &mut budget) {
                     Ok(v) => v,
                     Err(err_detail) => {
@@ -208,7 +202,7 @@ fn run_impl(
                 }
             }
             BzMode::Test => {
-                let mut budget = crate::security_gate::resource_budget_for_env(b"bzip2", sys);
+                let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
                 if let Err(err_detail) = bzip2_decompress_with_budget(&raw, &mut budget) {
                     if !quiet {
                         let label = if is_stdin { b"(stdin)".as_slice() } else { path };
@@ -279,22 +273,19 @@ fn run_impl(
 use alloc::string::String;
 
 pub fn run_bzip2(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let base = short_program_name(program_name);
-    if base == b"bunzip2" {
-        run_impl(program_name, args, sys, BzMode::Decompress, false)
-    } else if base == b"bzcat" {
-        run_impl(program_name, args, sys, BzMode::Decompress, true)
-    } else {
-        run_impl(program_name, args, sys, BzMode::Compress, false)
-    }
+    let applet = match short_program_name(program_name) {
+        alias @ (b"bunzip2" | b"bzcat") => alias,
+        _ => b"bzip2",
+    };
+    run_impl(applet, program_name, args, sys)
 }
 
 pub fn run_bunzip2(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_impl(program_name, args, sys, BzMode::Decompress, false)
+    run_impl(b"bunzip2", program_name, args, sys)
 }
 
 pub fn run_bzcat(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_impl(program_name, args, sys, BzMode::Decompress, true)
+    run_impl(b"bzcat", program_name, args, sys)
 }
 
 #[cfg(test)]

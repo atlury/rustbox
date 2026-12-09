@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Linux integration check for a complete engine directory and a reference multicall."""
 import json
+import random
 from pathlib import Path
 import subprocess
 import sys
@@ -43,6 +44,24 @@ def check(directory, reference):
             assert renamed[0] == 127 and not renamed[1], group
     for name, args in [("uname", ["-m"]), ("arch", []), ("sha256sum", []), ("[", ["0", "=", "0", "]"])]:
         assert invoke(directory / name, name, args) == invoke(reference, name, args), name
+    # A small deterministic round trip between the display alias and codec ratio limits.
+    data = random.Random(24).randbytes(2048) * 600
+    for codec, alias in [("gzip", "zcat"), ("bzip2", "bzcat"), ("xz", "xzcat"),
+                         ("lz4", "lz4cat"), ("zstd", "zstdcat")]:
+        encoded = subprocess.check_output([directory / codec, "-c"], input=data, env=ENV)
+        assert 100 * len(encoded) < len(data) < 1000 * len(encoded), codec
+        assert subprocess.check_output([directory / codec, "-dc"], input=encoded, env=ENV) == data
+        limited = subprocess.run([directory / alias, "-dc"], input=encoded, capture_output=True, env=ENV)
+        assert limited.returncode and not limited.stdout and b"ratio" in limited.stderr, alias
+        if alias == "xzcat":
+            for options in (["-fdc"], ["-ft"]):
+                forced = subprocess.run([directory / alias, *options], input=encoded, capture_output=True, env=ENV)
+                assert forced.returncode and not forced.stdout and b"ratio" in forced.stderr
+    plain = b"version=1\n"
+    assert subprocess.check_output([directory / "zstdcat"], input=plain, env=ENV) == plain
+    damaged = subprocess.check_output([directory / "zstd", "-c"], input=plain, env=ENV)[:-1]
+    truncated = subprocess.run([directory / "zstdcat"], input=damaged, capture_output=True, env=ENV)
+    assert truncated.returncode and not truncated.stdout
     print(f"{sum(map(len, groups))} public names, {len(seen)} independent inodes, all entry-point checks passed")
 
 

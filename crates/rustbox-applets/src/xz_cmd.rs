@@ -3906,10 +3906,18 @@ fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn 
         }
 
         if decompress {
-            let mut budget = crate::security_gate::resource_budget_for_env(b"xz", sys);
-            let dec = match xz_decompress_with_budget(&raw, format, ignore_check, raw_lzma1, opt, &mut budget) {
+            let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
+            let plain = format == FormatMode::Auto && !raw.starts_with(XZ_HEADER_MAGIC)
+                && !raw.starts_with(b"LZIP") && !is_auto_lzma_header(&raw);
+            let result = if force && !test_only && (is_stdin || to_stdout) && plain {
+                budget.check_item_size(raw.len() as u64)
+                    .map(|()| raw)
+                    .map_err(|_| "input item exceeds maximum size limit")
+            } else {
+                xz_decompress_with_budget(&raw, format, ignore_check, raw_lzma1, opt, &mut budget)
+            };
+            let dec = match result {
                 Ok(v) => v,
-                Err(_) if force && (is_stdin || to_stdout) => raw.clone(),
                 Err(e) => {
                     if !quiet {
                         emit_stderr(sys, format!("{prog}: {}: {e}\n", String::from_utf8_lossy(path)).as_bytes());

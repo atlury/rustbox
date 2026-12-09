@@ -2760,16 +2760,10 @@ fn strip_gzip_suffix(src: &[u8], custom_suf: &[u8]) -> Option<Vec<u8>> {
     strip_mapped_suffix(src, MAP, true)
 }
 
-fn run_gzip_core(
-    program_name: &[u8],
-    args: &[&[u8]],
-    sys: &mut dyn Sys,
-    default_decompress: bool,
-    default_stdout: bool,
-) -> i32 {
+fn run_gzip_core(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = String::from_utf8_lossy(short_program_name(program_name)).into_owned();
-    let mut decompress = default_decompress;
-    let mut to_stdout = default_stdout;
+    let mut decompress = applet != b"gzip";
+    let mut to_stdout = applet == b"zcat";
     let mut force = false;
     let mut keep = false;
     let mut list_only = false;
@@ -2926,7 +2920,7 @@ fn run_gzip_core(
         };
 
         if decompress {
-            let mut budget = crate::security_gate::resource_budget_for_env(b"gzip", sys);
+            let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
             let mut pos = 0usize;
             let mut reader = |dst: &mut [u8]| -> Result<usize, i32> {
                 let avail = raw.len() - pos;
@@ -3104,26 +3098,23 @@ fn run_gzip_core(
 }
 
 pub fn run_gzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let base = spn(program_name);
-    if base == b"gunzip" || base == b"uncompress" {
-        run_gzip_core(program_name, args, sys, true, false)
-    } else if base == b"zcat" {
-        run_gzip_core(program_name, args, sys, true, true)
-    } else {
-        run_gzip_core(program_name, args, sys, false, false)
-    }
+    let applet = match spn(program_name) {
+        alias @ (b"gunzip" | b"zcat" | b"uncompress") => alias,
+        _ => b"gzip",
+    };
+    run_gzip_core(applet, program_name, args, sys)
 }
 
 pub fn run_gunzip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_gzip_core(program_name, args, sys, true, false)
+    run_gzip_core(b"gunzip", program_name, args, sys)
 }
 
 pub fn run_zcat(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_gzip_core(program_name, args, sys, true, true)
+    run_gzip_core(b"zcat", program_name, args, sys)
 }
 
 pub fn run_uncompress(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_gzip_core(program_name, args, sys, true, false)
+    run_gzip_core(b"uncompress", program_name, args, sys)
 }
 
 #[cfg(test)]

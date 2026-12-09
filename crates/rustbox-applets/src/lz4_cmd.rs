@@ -2847,7 +2847,7 @@ fn run_lz4_core(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dy
         };
 
         if list_only {
-            let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+            let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
             match decode_all_streams(&raw, dict_bytes.as_deref(), true, true, false, path, &mut budget) {
                 DecodeResult::Ok(_) | DecodeResult::PassThrough(_) => {
                     let line = format!("         1       LZ4Frame {:14}  {}\n", raw.len(), String::from_utf8_lossy(path));
@@ -2868,7 +2868,7 @@ fn run_lz4_core(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dy
         let out_is_stdout = to_stdout || explicit_out.as_deref() == Some(b"stdout") || explicit_out.as_deref() == Some(b"-") || (is_stdin && explicit_out.is_none());
 
         if decompress {
-            let mut budget = crate::security_gate::resource_budget_for_env(b"lz4", sys);
+            let mut budget = crate::security_gate::resource_budget_for_env(applet, sys);
             let dec = match decode_all_streams(
                 &raw,
                 dict_bytes.as_deref(),
