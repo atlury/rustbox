@@ -212,6 +212,12 @@ struct Chunk {
     builtin_token: Option<u8>,
 }
 
+impl Chunk {
+    fn token_location(&self) -> (Rc<[u8]>, usize) {
+        (self.orig_file.clone(), self.line + usize::from(self.is_file && self.pending_nl))
+    }
+}
+
 fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) {
     if consumed.is_empty() {
         return;
@@ -989,39 +995,24 @@ fn try_scan_word_regexp(state: &mut M4State) -> Option<(Vec<u8>, Vec<u8>)> {
 
 fn scan_ident_into(state: &mut M4State, ident: &mut Vec<u8>) {
     ident.clear();
-    state.pop_finished();
-    if let Some(top) = state.chunks.last_mut() {
-        if top.pos < top.bytes.len() && is_ident_start(top.bytes[top.pos]) {
-            let mut end = top.pos + 1;
-            while end < top.bytes.len() && is_ident_cont(top.bytes[end]) {
-                end += 1;
-            }
-            if top.is_file {
-                advance_file_slice(
-                    &mut top.line,
-                    &mut top.pending_nl,
-                    &top.bytes[top.pos..end],
-                );
-            }
-            ident.extend_from_slice(&top.bytes[top.pos..end]);
-            top.pos = end;
-            if end < top.bytes.len() {
-                return;
-            }
+    while let Some(top) = state.chunks.last_mut() {
+        let rem = &top.bytes[top.pos..];
+        let len = rem.iter().position(|&b| !is_ident_cont(b)).unwrap_or(rem.len());
+        if top.is_file {
+            advance_file_slice(&mut top.line, &mut top.pending_nl, &rem[..len]);
         }
-    }
-    while let Some(b) = state.peek_byte() {
-        if ident.is_empty() {
-            if is_ident_start(b) {
-                ident.push(state.next_byte().unwrap_or(b));
-            } else {
-                break;
-            }
-        } else if is_ident_cont(b) {
-            ident.push(state.next_byte().unwrap_or(b));
-        } else {
+        ident.extend_from_slice(&rem[..len]);
+        top.pos += len;
+        if len < rem.len() {
             break;
         }
+        // Look ahead without switching files before this token has been emitted.
+        let following = state.chunks.iter().rev().skip(1)
+            .find(|ch| ch.builtin_token.is_some() || ch.pos < ch.bytes.len());
+        if !following.and_then(|ch| ch.bytes.get(ch.pos)).is_some_and(|&b| is_ident_cont(b)) {
+            break;
+        }
+        state.pop_finished();
     }
 }
 
@@ -3572,7 +3563,9 @@ fn expand_macro_invocation(
         state.emit_bytes(out, ident);
         return;
     };
-    let (loc_open_file, loc_open_line) = state.current_file_line();
+    // Identifier lookahead leaves the last contributing input chunk in place.
+    let (loc_open_file, loc_open_line) = state.chunks.last()
+        .map_or_else(|| state.current_file_line(), |ch| (ch.orig_file.clone(), ch.line));
     let has_paren = state.peek_byte() == Some(b'(')
         && !state.starts_at_bcom()
         && !state.starts_at_lquote();
@@ -3724,8 +3717,7 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
         };
         let b = top.bytes[top.pos];
         // The source chunk may be exhausted while scanning the token.
-        let tok_file = top.orig_file.clone();
-        let tok_line = top.line + usize::from(top.is_file && top.pending_nl);
+        let (tok_file, tok_line) = top.token_location();
         if state.starts_at_bcom() {
             if let Some(c) = scan_comment_stream(state, sys) {
                 state.emit_bytes_at(out, &c, &tok_file, tok_line);
@@ -3752,7 +3744,9 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             if state.macros.contains_key(ident_buf.as_slice()) {
                 expand_macro_invocation(state, sys, out, &ident_buf);
             } else {
-                state.emit_bytes_at(out, &ident_buf, &tok_file, tok_line);
+                // GNU synclines keep the starting line and the final input file for a joined word.
+                let file = state.chunks.last().map(|ch| ch.orig_file.clone()).unwrap_or(tok_file);
+                state.emit_bytes_at(out, &ident_buf, &file, tok_line);
             }
             continue;
         }
@@ -4578,6 +4572,14 @@ mod tests {
 
     #[test]
     fn test_m4_location_synclines_and_diversions() {
+        let (rc, out, err, _) = run_mock(&[], b"define(`F',`__line__')F(\n)\n", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"1\n"[..], &b""[..]));
+        let (rc, out, err, _) = run_mock(&[b"-s"], b"\nx", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"#line 1 \"stdin\"\n\nx"[..], &b""[..]));
+
+        let (rc, out, err, _) = run_mock(&[], b"define(`E',`__li')E(\n)ne__\n", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"2\n"[..], &b""[..]));
+
         // 211.location
         let loc_in = b"define(`echo', `$@')\ndefine(`foo', `echo(__line__\n__line__)')\necho(__line__\n__line__)\nm4wrap(`foo\n')\nfoo(errprint(__line__\n__line__\n))\n__line__\nm4wrap(`__line__\n')\n";
         let (rc, out, err, _) = run_mock(&[], loc_in, &[]);
