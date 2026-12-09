@@ -105,4 +105,32 @@ theorem sedTextWrite_preserves_unread (text : Array UInt8) (byte : UInt8)
   · intro j hj
     exact Array.getElem?_set_ne (by omega) (by omega)
 
+/-- The UTF-8 transliteration table keeps standalone invalid bytes distinct from scalars. -/
+def sedTranslitKey : Char ⊕ UInt8 → Nat
+  | .inl c => c.toNat
+  | .inr b => 0x110000 + b.toNat
+
+private theorem scalarKey_lt (c : Char) : c.toNat < 0x110000 := by
+  have hv := c.valid
+  simp [UInt32.isValidChar] at hv
+  omega
+
+theorem sedTranslitKey_inj {a b : Char ⊕ UInt8} (h : sedTranslitKey a = sedTranslitKey b) :
+    a = b := by
+  cases a with
+  | inl c =>
+    cases b with
+    | inl d => exact congrArg Sum.inl (Char.toNat_inj.mp h)
+    | inr d =>
+      have := scalarKey_lt c
+      simp [sedTranslitKey] at h
+      omega
+  | inr c =>
+    cases b with
+    | inl d =>
+      have := scalarKey_lt d
+      simp [sedTranslitKey] at h
+      omega
+    | inr d => exact congrArg Sum.inr (UInt8.toNat_inj.mp (Nat.add_left_cancel h))
+
 end RustboxCore.TextDiffPatch
