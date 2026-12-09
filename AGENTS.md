@@ -46,6 +46,35 @@
 - Record every generated-code repair in the repair ledger.  Zero repair is the
   preferred outcome.
 
+## Adversarial self-audit and falsification
+
+- After every security change or multi-step phase, run an independent
+  red-team falsification pass (using a fresh subagent with zero implementation
+  history whenever practical) whose goal is to break every claimed guarantee
+  rather than confirm the happy path.
+- Never treat symbol/type existence or unit-only tests as proof of runtime
+  enforcement.  Every new security control, resource limit, or policy field
+  must have verified non-test production callers and an integration test that
+  fails if the control is removed.
+- Maintain automated static cross-checks between policy manifests
+  (`specs/applet-security-manifest.json`) and production callsites (child
+  spawns, privilege transitions, filesystem/ioctl/syscall surfaces) so
+  manifest/implementation drift fails CI immediately.
+- Audit every degraded, `ENOSYS`, and `auto` fallback path explicitly.
+  Fallbacks must preserve the claimed security invariant or fail closed; never
+  convert partial enforcement into `Ok(())`.
+- Require negative attacker tests for every security boundary (write-open or
+  destructive ioctl in read-only profiles, ambient capability elevation,
+  over-limit archives/decompression bombs, symlink/TOCTOU swaps, env-scrubbed
+  bypass attempts) and end-to-end lifecycle tests across interacting applets
+  (e.g., `mount` -> `umount`, `install -s`).
+- Never hardcode verification booleans in attestation or evidence scripts.
+  Compute static ELF, reproducibility, manifest-commit match, and evidence
+  artifact bindings dynamically from a clean tracked source tree, report all
+  mandatory and advisory suite results truthfully without omission, and test
+  attestation scripts against a deliberately invalid or stale input to prove
+  they fail closed.
+
 ## Commits
 
 - Keep commits buildable, reviewable, and limited to one mechanical change or
