@@ -61,7 +61,7 @@ fn is_hidden(hidden: &[(u64, u64)], off: u64, len: u64) -> bool {
 
 fn read_exact_at<F>(read_at: &mut F, offset: u64, out: &mut [u8]) -> usize
 where
-    F: FnMut(u64, &mut [u8]) -> usize,
+    F: FnMut(u64, &mut [u8]) -> usize + ?Sized,
 {
     out.fill(0);
     read_at(offset, out)
@@ -154,6 +154,18 @@ pub fn probe_partition_table<F>(
 where
     F: FnMut(u64, &mut [u8]) -> usize,
 {
+    read_partition_table(size, sector_size, hidden, filter_type, &mut read_at)
+}
+
+type ReadAt<'a> = dyn FnMut(u64, &mut [u8]) -> usize + 'a;
+
+fn read_partition_table(
+    size: u64,
+    sector_size: u64,
+    hidden: &[(u64, u64)],
+    filter_type: Option<&[u8]>,
+    read_at: &mut ReadAt<'_>,
+) -> Option<PartTable> {
     let ssz = if sector_size >= 512 && sector_size.is_power_of_two() {
         sector_size
     } else {
@@ -175,7 +187,7 @@ where
         let mut hdr = [0u8; 512];
         let mut gpt_off = None;
         if !is_hidden(hidden, ssz, 8)
-            && read_exact_at(&mut read_at, ssz, &mut hdr) >= 92
+            && read_exact_at(read_at, ssz, &mut hdr) >= 92
             && &hdr[0..8] == b"EFI PART"
         {
             gpt_off = Some(ssz);
@@ -183,7 +195,7 @@ where
             let bak_off = (size / ssz).saturating_sub(1).saturating_mul(ssz);
             if bak_off > ssz
                 && !is_hidden(hidden, bak_off, 8)
-                && read_exact_at(&mut read_at, bak_off, &mut hdr) >= 92
+                && read_exact_at(read_at, bak_off, &mut hdr) >= 92
                 && &hdr[0..8] == b"EFI PART"
             {
                 gpt_off = Some(bak_off);
@@ -215,7 +227,7 @@ where
                     if off + u64::from(ent_sz) > size {
                         break;
                     }
-                    if read_exact_at(&mut read_at, off, &mut ebuf) < 128 {
+                    if read_exact_at(read_at, off, &mut ebuf) < 128 {
                         break;
                     }
                     let mut tguid = [0u8; 16];
@@ -252,7 +264,7 @@ where
         }
     }
 
-    let probe_bsd_at = |read_at: &mut F, base_off: u64, parent_info: Option<(u8, u64, u64)>, next_nr: &mut u32| -> Option<(u64, Vec<PartEntry>)> {
+    let probe_bsd_at = |read_at: &mut ReadAt<'_>, base_off: u64, parent_info: Option<(u8, u64, u64)>, next_nr: &mut u32| -> Option<(u64, Vec<PartEntry>)> {
         for rel_off in [512u64, 64, 128] {
             let label_off = base_off.saturating_add(rel_off);
             if label_off.saturating_add(404) > size {
@@ -320,7 +332,7 @@ where
     // Check MBR/DOS at offset 0 (magic 0x55aa at 510)
     if allow(b"dos") && !is_hidden(hidden, 510, 2) {
         let mut mbr = [0u8; 512];
-        if read_exact_at(&mut read_at, 0, &mut mbr) == 512 && mbr[510] == 0x55 && mbr[511] == 0xaa {
+        if read_exact_at(read_at, 0, &mut mbr) == 512 && mbr[510] == 0x55 && mbr[511] == 0xaa {
             let disk_id = read_u32_le(&mbr, 440);
             let mut parts = Vec::new();
             let mut saw_nonzero = false;
@@ -369,7 +381,7 @@ where
                     }
                     visited.push(cur_ebr);
                     let byte_off = cur_ebr.saturating_mul(ssz);
-                    if byte_off + 512 > size || read_exact_at(&mut read_at, byte_off, &mut ebr) < 512 {
+                    if byte_off + 512 > size || read_exact_at(read_at, byte_off, &mut ebr) < 512 {
                         break;
                     }
                     if ebr[510] != 0x55 || ebr[511] != 0xaa {
@@ -411,7 +423,7 @@ where
             if filter_type.is_none() {
                 for (ptype, pstart, psize) in bsd_parents {
                     if let Some((_, nested)) = probe_bsd_at(
-                        &mut read_at,
+                        read_at,
                         pstart.saturating_mul(ssz),
                         Some((ptype, pstart, psize)),
                         &mut lnr,
@@ -440,7 +452,7 @@ where
     // Standalone BSD disklabel
     if allow(b"bsd") {
         let mut next_nr = 1u32;
-        if let Some((magic_off, parts)) = probe_bsd_at(&mut read_at, 0, None, &mut next_nr) {
+        if let Some((magic_off, parts)) = probe_bsd_at(read_at, 0, None, &mut next_nr) {
             return Some(PartTable {
                 scheme: b"bsd",
                 magic_offset: magic_off,
@@ -454,7 +466,7 @@ where
     // SGI disklabel at 0
     if allow(b"sgi") && !is_hidden(hidden, 0, 4) && size >= 512 {
         let mut sgi = [0u8; 512];
-        if read_exact_at(&mut read_at, 0, &mut sgi) == 512 && sgi[0..4] == [0x0b, 0xe5, 0xa9, 0x41] {
+        if read_exact_at(read_at, 0, &mut sgi) == 512 && sgi[0..4] == [0x0b, 0xe5, 0xa9, 0x41] {
             let sum = sgi.chunks_exact(4).fold(0u32, |acc, ch| acc.wrapping_add(read_u32_be(ch, 0)));
             if sum == 0 {
                 let mut parts = Vec::new();
@@ -490,7 +502,7 @@ where
     // Sun disklabel at 0 (magic 0xDABE at 508)
     if allow(b"sun") && !is_hidden(hidden, 508, 2) && size >= 512 {
         let mut sun = [0u8; 512];
-        if read_exact_at(&mut read_at, 0, &mut sun) == 512 && sun[508] == 0xda && sun[509] == 0xbe {
+        if read_exact_at(read_at, 0, &mut sun) == 512 && sun[508] == 0xda && sun[509] == 0xbe {
             let xsum = sun.chunks_exact(2).fold(0u16, |acc, ch| acc ^ read_u16_be(ch, 0));
             if xsum == 0 {
                 let spc = u64::from(read_u16_be(&sun, 436)).saturating_mul(u64::from(read_u16_be(&sun, 438)));
@@ -538,7 +550,7 @@ where
     // Atari rootsector at 0 (512-byte sectors only)
     if allow(b"atari") && ssz == 512 && size / 512 <= i32::MAX as u64 {
         let mut rs = [0u8; 512];
-        if read_exact_at(&mut read_at, 0, &mut rs) == 512 {
+        if read_exact_at(read_at, 0, &mut rs) == 512 {
             let disk_sectors = size / 512;
             let rssize = read_u32_be(&rs, 0x1c2);
             let is_linux_alnum = |b: u8| -> bool {
@@ -610,7 +622,7 @@ where
                             let mut xrs = [0u8; 512];
                             for _ in 0..100 {
                                 let xoff = u64::from(xstart) * 512;
-                                if xoff + 512 > size || read_exact_at(&mut read_at, xoff, &mut xrs) < 512 {
+                                if xoff + 512 > size || read_exact_at(read_at, xoff, &mut xrs) < 512 {
                                     break;
                                 }
                                 let mut found_j = None;
