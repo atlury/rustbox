@@ -155,6 +155,25 @@ theorem bison_kernel_lookup {K : Type} (kernel : Nat → K) (accept : K → Bool
   | cons i ids ih =>
     cases h : accept (kernel i) <;> simp only [List.map_cons, List.find?, h] <;> first | exact ih | rfl
 
+/-- Prepending accept rules preserves the referenced user rule at the shifted index. -/
+theorem bison_midrule_rebase {α : Type} (accepts rules : List α) (r : Nat) :
+    (accepts ++ rules)[accepts.length + r]? = rules[r]? := by
+  rw [List.getElem?_append_right (by omega)]
+  simp
+
+/-- At a query no greater than the next midrule key, the cursor agrees with lookup. -/
+theorem bison_midrule_head {α : Type} (key : α → Nat) (next : α) (rest : List α)
+    (q : Nat) (pending : q ≤ key next) (ordered : ∀ x ∈ rest, key next < key x) :
+    (next :: rest).find? (fun x => key x == q) =
+      (if key next = q then some next else none) := by
+  by_cases hit : key next = q
+  · simp [List.find?, hit]
+  · have miss : rest.find? (fun x => key x == q) = none := by
+      apply List.find?_eq_none.mpr
+      intro x hx
+      simpa using Nat.ne_of_gt (Nat.lt_of_le_of_lt pending (ordered x hx))
+    simp [List.find?, hit, miss, beq_eq_false_iff_ne.mpr hit]
+
 /-- Fix one nonterminal. Its enabled transition in each source row, if any,
     is placed at the front of its range as the rows are visited backwards. -/
 theorem bison_goto_order {Row Edge : Type} (pick : Row → Option Edge) (rows : List Row) :

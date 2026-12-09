@@ -3475,7 +3475,6 @@ fn translate_rule_action(
     parent_rule_idx: usize,
     midrule_rhs_index: usize,
     eff_len: usize,
-    eff_rhs: &[usize],
     lhs_orig_num: usize,
     act_lhs_sym: usize,
     raw_code: &[u8],
@@ -3609,7 +3608,7 @@ fn translate_rule_action(
                                 }
                             }
                             let pos_sym = if n >= 1 && (n as usize) <= eff_len {
-                                Some(eff_rhs[n as usize - 1])
+                                Some(st.rules[parent_rule_idx].rhs[n as usize - 1])
                             } else {
                                 None
                             };
@@ -3828,6 +3827,14 @@ fn flush_tok_diags_up_to(
     }
 }
 
+// Synthetic rules precede their parent in left-to-right RHS order.
+// Both rule number and (parent, slot) increase through this sequence.
+struct Midrule {
+    rule: usize,
+    parent: usize,
+    slot: usize,
+}
+
 fn parse_grammar_file(
     st: &mut BisonState,
     tokens: &[GramTok],
@@ -3860,7 +3867,7 @@ fn parse_grammar_file(
     // Section 2: Rules & inline declarations until second %% or EOF
     let mut first_user_lhs: Option<usize> = None;
     let mut current_lhs: Option<(usize, Loc, Option<Vec<u8>>, Option<Loc>)> = None;
-    let mut pending_midrules: Vec<(usize, usize, usize, Vec<u8>, Loc, Option<Vec<u8>>)> = Vec::new();
+    let mut midrules = Vec::new();
     while pos < tokens.len() && tokens[pos].kind != TokKind::PercentPercent {
         flush_tok_diags_up_to(st, tok_diags, pos);
         // Inline grammar declaration in rules section?
@@ -3890,7 +3897,7 @@ fn parse_grammar_file(
                     lhs_nr,
                     lhs_nr_loc,
                     sep_end,
-                    &mut pending_midrules,
+                    &mut midrules,
                 );
                 continue;
             }
@@ -3936,7 +3943,7 @@ fn parse_grammar_file(
                     lhs_nr,
                     lhs_nr_loc,
                     sep_end,
-                    &mut pending_midrules,
+                    &mut midrules,
                 );
                 continue;
             } else {
@@ -4181,24 +4188,15 @@ fn parse_grammar_file(
         }
     }
 
-    // Link midrules (`pending_midrules` recorded parent rule's offset (+ n_acc_rules due to accept rules at 0..))
-    let mut midrule_parent_map: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-    let mut slot_midrule_map: BTreeMap<(usize, usize), usize> = BTreeMap::new();
-    for (mid_rule_idx, parent_rule_raw, rhs_pos, _, _, _) in &pending_midrules {
-        midrule_parent_map.insert(
-            *mid_rule_idx + n_acc_rules,
-            (*parent_rule_raw + n_acc_rules, *rhs_pos + 1),
-        );
-        slot_midrule_map.insert(
-            (*parent_rule_raw + n_acc_rules, *rhs_pos),
-            *mid_rule_idx + n_acc_rules,
-        );
+    for m in &mut midrules {
+        m.rule += n_acc_rules;
+        m.parent += n_acc_rules;
     }
 
     // Install default { $$ = $1; } action for typed C++ rules when no explicit action exists
     let is_cxx = is_cxx_skeleton(st);
     for r in n_acc_rules..st.rules.len() {
-        if st.rules[r].action.is_none() && !midrule_parent_map.contains_key(&r) {
+        if st.rules[r].action.is_none() {
             let lcid = st.symbols[st.rules[r].lhs_sym].content_id;
             if let Some(lhs_ty) = st.contents[lcid].type_name.clone() {
                 if let Some(&first_rhs) = st.rules[r].rhs.first() {
@@ -4213,15 +4211,13 @@ fn parse_grammar_file(
     }
 
     // Translate rule actions (`scan-code.l`: checks refs, untyped vars, stray $/ @, automove, marks parent rhs_used)
-    let n_rules_total = st.rules.len();
-    for r in n_acc_rules..n_rules_total {
-        if let Some(raw_act) = st.rules[r].action.clone() {
-            let (pr, mr_idx, eff_rhs) = if let Some(&(pr, mr_1based)) = midrule_parent_map.get(&r) {
-                (pr, mr_1based, st.rules[pr].rhs[..mr_1based - 1].to_vec())
-            } else {
-                (r, 0usize, st.rules[r].rhs.clone())
+    let mut by_rule = midrules.iter().peekable();
+    for r in n_acc_rules..st.rules.len() {
+        if let Some(raw_act) = st.rules[r].action.take() {
+            let (pr, mr_idx, eff_len) = match by_rule.next_if(|m| m.rule == r) {
+                Some(m) => (m.parent, m.slot + 1, m.slot),
+                None => (r, 0, st.rules[r].rhs.len()),
             };
-            let eff_len = eff_rhs.len();
             let act_lhs_sym = st.rules[r].lhs_sym;
             let lhs_orig_num = st.contents[st.symbols[act_lhs_sym].content_id]
                 .number
@@ -4233,7 +4229,6 @@ fn parse_grammar_file(
                 pr,
                 mr_idx,
                 eff_len,
-                &eff_rhs,
                 lhs_orig_num,
                 act_lhs_sym,
                 &raw_act,
@@ -4246,12 +4241,9 @@ fn parse_grammar_file(
     }
 
     // Promote midrules whose $$ or parent $n is used from "$@N" to "@N" (`reader.c:682`)
-    for &(mid_rule_idx, parent_rule_raw, rhs_pos, _, _, _) in &pending_midrules {
-        let mr = mid_rule_idx + 1;
-        let pr = parent_rule_raw + 1;
-        let used_by_parent = st.rules[pr].rhs_used.get(rhs_pos).copied().unwrap_or(false);
-        if st.rules[mr].action_is_value_used || used_by_parent {
-            let ms = st.rules[mr].lhs_sym;
+    for m in &midrules {
+        if st.rules[m.rule].action_is_value_used || st.rules[m.parent].rhs_used[m.slot] {
+            let ms = st.rules[m.rule].lhs_sym;
             if st.symbols[ms].tag.starts_with(b"$@") {
                 let new_tag = st.symbols[ms].tag[1..].to_vec();
                 st.symbols[ms].tag = new_tag.clone();
@@ -4320,6 +4312,8 @@ fn parse_grammar_file(
         }
     }
 
+    let mut by_rule = midrules.iter().peekable();
+    let mut by_slot = midrules.iter().peekable();
     // Rule completion check (`reader.c:311-394`: default action type clashes & unset/unused values)
     for r in 1..st.rules.len() {
         let has_act = st.rules[r].action.is_some();
@@ -4351,18 +4345,10 @@ fn parse_grammar_file(
 
         // Check slot 0 ($$)
         let lhs_destr = st.effective_code_prop(lhs_sym, CodePropKind::Destructor).is_some();
-        let mut lhs_mid_used = false;
-        let parent_used_lhs = if let Some(&(pr, mr_1based)) = midrule_parent_map.get(&r) {
-            let u = st.rules[pr].rhs_used.get(mr_1based - 1).copied().unwrap_or(false);
-            if u {
-                lhs_mid_used = true;
-            }
-            u
-        } else {
-            false
-        };
+        let parent_used_lhs = by_rule.next_if(|m| m.rule == r)
+            .is_some_and(|m| st.rules[m.parent].rhs_used[m.slot]);
         if !st.rules[r].action_is_value_used && (lhs_destr || parent_used_lhs) && has_act {
-            let cat = if !lhs_destr && lhs_mid_used {
+            let cat = if !lhs_destr && parent_used_lhs {
                 WarnCat::MidruleValues
             } else {
                 WarnCat::Other
@@ -4376,9 +4362,8 @@ fn parse_grammar_file(
             let sym_idx = st.rules[r].rhs[idx];
             let used = st.rules[r].rhs_used[idx];
             let has_destr = st.effective_code_prop(sym_idx, CodePropKind::Destructor).is_some();
-            let mr_val_used = slot_midrule_map
-                .get(&(r, idx))
-                .is_some_and(|&mr| st.rules[mr].action_is_value_used);
+            let mr_val_used = by_slot.next_if(|m| m.parent == r && m.slot == idx)
+                .is_some_and(|m| st.rules[m.rule].action_is_value_used);
             if !used && (has_destr || mr_val_used) && (has_act || idx != 0) {
                 let cat = if !has_destr && mr_val_used {
                     WarnCat::MidruleValues
@@ -5569,7 +5554,7 @@ fn parse_rhs(
     lhs_named_ref: Option<Vec<u8>>,
     lhs_named_ref_loc: Option<Loc>,
     sep_end: Boundary,
-    pending_midrules: &mut Vec<(usize, usize, usize, Vec<u8>, Loc, Option<Vec<u8>>)>,
+    midrules: &mut Vec<Midrule>,
 ) -> usize {
     struct RhsItem {
         sym: Option<usize>,
@@ -5820,7 +5805,6 @@ fn parse_rhs(
     for item in items {
         if let Some((mcode, mloc, mtag_pair, is_pred)) = item.action {
             let dummy_sym = st.dummy_symbol_get(mloc.clone());
-            let mut mtag = None;
             if let Some((ty, _sloc)) = mtag_pair {
                 st.warn(
                     &mloc,
@@ -5828,18 +5812,9 @@ fn parse_rhs(
                     b"POSIX Yacc does not support typed midrule actions",
                 );
                 st.set_symbol_type(dummy_sym, &ty, mloc.clone());
-                mtag = Some(ty);
             }
             let mid_idx = st.rules.len();
-            let rhs_pos_len = final_rhs.len();
-            pending_midrules.push((
-                mid_idx,
-                parent_rule_raw,
-                rhs_pos_len,
-                mcode.clone(),
-                mloc.clone(),
-                mtag,
-            ));
+            midrules.push(Midrule { rule: mid_idx, parent: parent_rule_raw, slot: final_rhs.len() });
             st.rules.push(Rule {
                 lhs: st.symbols[dummy_sym].content_id,
                 lhs_sym: dummy_sym,
