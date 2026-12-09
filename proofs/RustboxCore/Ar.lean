@@ -33,6 +33,20 @@ theorem rebase_members (base offset : Nat) (sizes : List Nat) :
       simp [nextHeader, Nat.add_assoc]]
     exact ih _
 
+/-- Rotating the appended batch ahead of the suffix preserves both orders. -/
+theorem place_batch {α : Type} (tail batch : List α) :
+    (tail ++ batch).rotateLeft tail.length = batch ++ tail := by
+  cases tail with
+  | nil => simp
+  | cons x xs =>
+    cases batch with
+    | nil => simp [List.rotateLeft]
+    | cons y ys =>
+      have room : (x :: xs).length < ((x :: xs) ++ y :: ys).length := by simp
+      have two : ¬ ((x :: xs) ++ y :: ys).length ≤ 1 := by simp
+      simp only [List.rotateLeft, ite_eq_right two, Nat.mod_eq_of_lt room]
+      simp
+
 theorem aligned_minimal (offset payload : Nat) (aligned : offset % 2 = 0) :
     (nextHeader offset payload) % 2 = 0 ∧
     offset + 60 + payload ≤ nextHeader offset payload ∧

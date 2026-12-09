@@ -835,34 +835,27 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
     Ok(())
 }
 
-fn format_ar_mode(mode: u32) -> [u8; 9] {
-    let mut s = [b'-'; 9];
-    if mode & 0o400 != 0 { s[0] = b'r'; }
-    if mode & 0o200 != 0 { s[1] = b'w'; }
-    if mode & 0o100 != 0 {
-        s[2] = if mode & 0o4000 != 0 { b's' } else { b'x' };
-    } else if mode & 0o4000 != 0 {
-        s[2] = b'S';
-    }
-    if mode & 0o040 != 0 { s[3] = b'r'; }
-    if mode & 0o020 != 0 { s[4] = b'w'; }
-    if mode & 0o010 != 0 {
-        s[5] = if mode & 0o2000 != 0 { b's' } else { b'x' };
-    } else if mode & 0o2000 != 0 {
-        s[5] = b'S';
-    }
-    if mode & 0o004 != 0 { s[6] = b'r'; }
-    if mode & 0o002 != 0 { s[7] = b'w'; }
-    if mode & 0o001 != 0 {
-        s[8] = if mode & 0o1000 != 0 { b't' } else { b'x' };
-    } else if mode & 0o1000 != 0 {
-        s[8] = b'T';
-    }
-    s
+fn place_ar_members<'a>(
+    members: &mut Vec<ArMember<'a>>,
+    batch: Vec<ArMember<'a>>,
+    position: Option<&[u8]>,
+    mode: ArPosMode,
+) -> Result<(), &'static [u8]> {
+    let tail = members.len();
+    let index = if let Some(name) = position {
+        let needle = basename_bytes(name);
+        members.iter().position(|m| m.name == needle)
+            .ok_or(b"position member not found".as_slice())? + usize::from(mode == ArPosMode::After)
+    } else {
+        tail
+    };
+    members.extend(batch);
+    members[index..].rotate_left(tail - index);
+    Ok(())
 }
 
 fn format_ar_verbose_line(m: &ArMember, display_name: &[u8]) -> Vec<u8> {
-    let perms = format_ar_mode(m.mode);
+    let perms = crate::copy_common::format_mode_rwx(m.mode);
     let (year, month, day, hour, min, _) = unix_to_ymd_hms_utc(m.mtime);
     let mon_idx = usize::try_from(month.saturating_sub(1)).unwrap_or(0).min(11);
     let mon = core::str::from_utf8(MONTH_ABBR[mon_idx]).unwrap_or("Jan");
@@ -1193,42 +1186,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         }
-        ArOp::QuickAppend => {
-            let mut out = Vec::new();
-            for &req in file_operands {
-                let data = match sys.read_file(req) {
-                    Ok(d) => d,
-                    Err(errno) => {
-                        emit_diag(sys, program_name, Some(errno), req);
-                        return 1;
-                    }
-                };
-                let st = sys.stat(req, true).unwrap_or_default();
-                let raw_mode = if st.mode == 0 { 0o100644 } else { st.mode };
-                let (mtime, uid, gid, mode) = if opts.deterministic {
-                    (0, 0, 0, if raw_mode & 0o111 != 0 { 0o100755 } else { 0o100644 })
-                } else {
-                    (st.mtime_sec, st.uid, st.gid, raw_mode)
-                };
-                archive.members.push(ArMember {
-                    name: basename_bytes(req),
-                    mtime,
-                    uid,
-                    gid,
-                    mode,
-                    data: Cow::Owned(data),
-                });
-                if opts.verbose {
-                    push_bytes!(out, b"a - ", req, b'\n');
-                }
-            }
-            if !out.is_empty() {
-                if let Err(rc) = write_stdout_checked(sys, program_name, &out, 1) {
-                    return rc;
-                }
-            }
-        }
-        ArOp::Replace => {
+        ArOp::QuickAppend | ArOp::Replace => {
             let mut out = Vec::new();
             let mut to_insert: Vec<ArMember> = Vec::new();
             for &req in file_operands {
@@ -1254,61 +1212,29 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     mode,
                     data: Cow::Owned(data),
                 };
-                if let Some(existing) = archive
-                    .members
-                    .iter_mut()
-                    .find(|m| m.name == member.name)
-                {
+                let action = if op == ArOp::QuickAppend {
+                    archive.members.push(member);
+                    b"a - "
+                } else if let Some(existing) = archive.members.iter_mut().find(|m| m.name == member.name) {
                     if opts.update_newer && member.mtime < existing.mtime {
                         continue;
                     }
                     *existing = member;
-                    if opts.verbose {
-                        push_bytes!(out, b"r - ", req, b'\n');
-                    }
+                    b"r - "
                 } else {
-                    if opts.verbose {
-                        push_bytes!(out, b"a - ", req, b'\n');
-                    }
                     to_insert.push(member);
+                    b"a - "
+                };
+                if opts.verbose {
+                    push_bytes!(out, action, req, b'\n');
                 }
             }
 
-            if !to_insert.is_empty() {
-                match (opts.pos_mode, posname) {
-                    (ArPosMode::After, Some(pos_name)) => {
-                        let needle = basename_bytes(pos_name);
-                        let Some(idx) = archive
-                            .members
-                            .iter()
-                            .position(|m| m.name == needle)
-                        else {
-                            emit_diag(sys, program_name, None, b"position member not found");
-                            return 1;
-                        };
-                        let insert_at = idx + 1;
-                        for (k, m) in to_insert.into_iter().enumerate() {
-                            archive.members.insert(insert_at + k, m);
-                        }
-                    }
-                    (ArPosMode::Before, Some(pos_name)) => {
-                        let needle = basename_bytes(pos_name);
-                        let Some(idx) = archive
-                            .members
-                            .iter()
-                            .position(|m| m.name == needle)
-                        else {
-                            emit_diag(sys, program_name, None, b"position member not found");
-                            return 1;
-                        };
-                        for (k, m) in to_insert.into_iter().enumerate() {
-                            archive.members.insert(idx + k, m);
-                        }
-                    }
-                    _ => {
-                        archive.members.extend(to_insert);
-                    }
-                }
+            if !to_insert.is_empty()
+                && let Err(msg) = place_ar_members(&mut archive.members, to_insert, posname, opts.pos_mode)
+            {
+                emit_diag(sys, program_name, None, msg);
+                return 1;
             }
             if !out.is_empty() {
                 if let Err(rc) = write_stdout_checked(sys, program_name, &out, 1) {
@@ -1335,38 +1261,9 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             }
-            match (opts.pos_mode, posname) {
-                (ArPosMode::After, Some(pos_name)) => {
-                    let needle = basename_bytes(pos_name);
-                    let Some(idx) = archive
-                        .members
-                        .iter()
-                        .position(|m| m.name == needle)
-                    else {
-                        emit_diag(sys, program_name, None, b"position member not found");
-                        return 1;
-                    };
-                    for (k, m) in moved.into_iter().enumerate() {
-                        archive.members.insert(idx + 1 + k, m);
-                    }
-                }
-                (ArPosMode::Before, Some(pos_name)) => {
-                    let needle = basename_bytes(pos_name);
-                    let Some(idx) = archive
-                        .members
-                        .iter()
-                        .position(|m| m.name == needle)
-                    else {
-                        emit_diag(sys, program_name, None, b"position member not found");
-                        return 1;
-                    };
-                    for (k, m) in moved.into_iter().enumerate() {
-                        archive.members.insert(idx + k, m);
-                    }
-                }
-                _ => {
-                    archive.members.extend(moved);
-                }
+            if let Err(msg) = place_ar_members(&mut archive.members, moved, posname, opts.pos_mode) {
+                emit_diag(sys, program_name, None, msg);
+                return 1;
             }
         }
         ArOp::SymtabOnly => {} // The common writer below rebuilds the index.
