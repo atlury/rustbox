@@ -3360,63 +3360,30 @@ fn decode_frame_header(src: &[u8]) -> Result<FrameInfo, &'static str> {
     if src.len() < hdr_size {
         return Err("frame header truncated");
     }
-    let mut pos = 5;
-    let window_log = if !single_seg {
-        let wb = src[pos];
-        pos += 1;
-        10 + ((wb >> 3) as u32)
-    } else {
-        0
-    };
+    let dict_pos = 5 + wl_size;
     let dict_id = match did_size {
-        1 => {
-            let v = src[pos] as u32;
-            pos += 1;
-            v
-        }
-        2 => {
-            let v = read_le16(&src[pos..]) as u32;
-            pos += 2;
-            v
-        }
-        4 => {
-            let v = read_le32(&src[pos..]);
-            pos += 4;
-            v
-        }
+        1 => u32::from(src[dict_pos]),
+        2 => u32::from(read_le16(&src[dict_pos..])),
+        4 => read_le32(&src[dict_pos..]),
         _ => 0,
     };
-    let fcs = match fcs_id {
-        0 => {
-            if single_seg {
-                let v = src[pos] as u64;
-                pos += 1;
-                Some(v)
-            } else {
-                None
-            }
-        }
-        1 => {
-            let v = (read_le16(&src[pos..]) as u64) + 256;
-            pos += 2;
-            Some(v)
-        }
-        2 => {
-            let v = read_le32(&src[pos..]) as u64;
-            pos += 4;
-            Some(v)
-        }
-        _ => {
-            let v = read_le64(&src[pos..]);
-            pos += 8;
-            Some(v)
-        }
+    let size_field = &src[dict_pos + did_size..hdr_size];
+    let fcs = match fcs_size {
+        0 => None,
+        1 => Some(u64::from(size_field[0])),
+        2 => Some(u64::from(read_le16(size_field)) + 256),
+        4 => Some(u64::from(read_le32(size_field))),
+        _ => Some(read_le64(size_field)),
     };
-    let _ = pos;
     let window_size = if single_seg {
         fcs.unwrap_or(0)
     } else {
-        1u64.checked_shl(window_log).unwrap_or(u64::MAX)
+        let descriptor = src[5];
+        let max_window_log = if usize::BITS == 32 { 30 } else { 31 };
+        if 10 + (descriptor >> 3) > max_window_log {
+            return Err("Frame requires too much memory for decoding");
+        }
+        rustbox_core::compress_streams::zstd_window_size(descriptor)
     };
     Ok(FrameInfo {
         header_size: hdr_size,
@@ -6508,6 +6475,29 @@ mod tests {
                 ..FileStat::default()
             },
         );
+    }
+
+    #[test]
+    fn frame_window_uses_the_complete_descriptor() {
+        let mut frame = [0x28, 0xb5, 0x2f, 0xfd, 0, 0, 1, 0, 0];
+        for desc in 0..=u8::MAX {
+            frame[5] = desc;
+            let base = 1024u64 << (desc >> 3);
+            let expected = base + (base / 8) * u64::from(desc & 7);
+            let parsed = decode_frame_header(&frame);
+            let first_invalid = if usize::BITS == 32 { 168 } else { 176 };
+            if desc < first_invalid {
+                assert_eq!(parsed.unwrap().window_size, expected);
+            } else {
+                assert!(parsed.is_err());
+            }
+        }
+        frame[5] = 67;
+        assert_eq!(inspect_zst_file(b"empty.zst", &frame).unwrap().window_size, 360448);
+        assert!(zstd_decompress_with_opts(&frame, None, false, Some(360447)).is_err());
+        assert!(zstd_decompress_with_opts(&frame, None, false, Some(360448)).unwrap().is_empty());
+        frame[4] = 0x20;
+        assert_eq!(decode_frame_header(&frame).unwrap().window_size, 67);
     }
 
     #[test]
