@@ -1,3 +1,5 @@
+import Std.Tactic.BVDecide
+
 namespace RustboxCore.LexerParserGen
 
 /-- Logical class numbers used by mkeccl. Number size denotes the NUL byte. -/
@@ -107,5 +109,19 @@ theorem bison_conflict_range_in_bounds (head count total lo hi : Nat)
   · cases h
     omega
   · cases h
+
+
+/-- A range inside one ASCII case block and its opposite-case range. -/
+def flexFoldedRange (lo hi b : BitVec 8) : Bool :=
+  (lo ≤ b && b ≤ hi) || ((lo ^^^ 32) ≤ b && b ≤ (hi ^^^ 32))
+
+theorem flexFoldedRange_swap (lo hi b : BitVec 8)
+    (h : lo >>> 5 = hi >>> 5) :
+    flexFoldedRange lo hi (b ^^^ 32) = flexFoldedRange lo hi b := by
+  unfold flexFoldedRange
+  bv_decide
+
+example : flexFoldedRange 97 122 65 = true := by decide
+example : flexFoldedRange 97 122 49 = false := by decide
 
 end RustboxCore.LexerParserGen
