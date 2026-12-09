@@ -27,6 +27,24 @@ theorem stable (key : Nat → Nat) {xs ys : List Nat}
   List.sublist_mergeSort (trans key) (total key)
     (h.imp (fun eq => by simpa [leKey] using Nat.le_of_eq eq)) sub
 
+/-- With archive indices supplied newest first, the first sorted occurrence for a
+    directory is exactly its last occurrence in the original archive. -/
+theorem reverse_sort_first (key : Nat → Nat) (xs : List Nat) (k : Nat) :
+    (sortIndices key xs.reverse).find? (fun i => key i == k) =
+      xs.reverse.find? (fun i => key i == k) := by
+  let hasKey := fun i => key i == k
+  have same : (xs.reverse.filter hasKey).Pairwise (fun a b => key a = key b) := by
+    apply List.pairwise_of_forall_mem_list
+    intro a ha b hb
+    exact (beq_iff_eq.mp (List.mem_filter.mp ha).2).trans
+      (beq_iff_eq.mp (List.mem_filter.mp hb).2).symm
+  have sub := (stable key same List.filter_sublist).filter hasKey
+  have len := ((permutation key xs.reverse).filter hasKey).length_eq
+  have h : xs.reverse.filter hasKey = (sortIndices key xs.reverse).filter hasKey := by
+    apply List.Sublist.eq_of_length _ len.symm
+    simpa using sub
+  simpa [hasKey] using congrArg List.head? h.symm
+
 private def swapAt (read : Nat → α) (i j k : Nat) : α :=
   if k = i then read j else if k = j then read i else read k
 
