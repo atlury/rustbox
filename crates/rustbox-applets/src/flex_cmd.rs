@@ -12,7 +12,7 @@ use rustbox_sys::Sys;
 use crate::common::{emit_stderr, read_all_stdin};
 use crate::m4::{M4Options, eval_m4_files};
 use crate::wave32_catalog::{render_flex_help, render_flex_version};
-use crate::wave32_data::FLEX_SKEL;
+use crate::wave32_data::FLEX_SKEL_BYTES;
 
 const CSIZE: usize = 256;
 const SYM_EPSILON: i32 = (CSIZE + 1) as i32; // 257
@@ -5844,7 +5844,7 @@ fn run_flex_impl(
             }
         }
     } else {
-        FLEX_SKEL.iter().map(|s| s.to_vec()).collect()
+        FLEX_SKEL_BYTES.split(|&b| b == b'\n').map(|s| s.to_vec()).collect()
     };
 
     let (core_stream, serialized_tables) =
