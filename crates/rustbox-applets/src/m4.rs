@@ -466,8 +466,17 @@ impl M4State {
         }
     }
 
+    fn debug_header(&self, location: Option<(&[u8], usize)>) -> Vec<u8> {
+        let mut buf = b"m4debug:".to_vec();
+        if let Some((file, line)) = location {
+            append_debug_location(&mut buf, self.debug_flags, file, line);
+        }
+        buf.push(b' ');
+        buf
+    }
+
     fn debug_msg(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
-        let mut line = b"m4debug: ".to_vec();
+        let mut line = self.debug_header(self.call_file.as_deref().zip(self.call_line));
         push_bytes!(line, bytes, b'\n');
         emit_debug(sys, &self.debug_file, &mut self.debug_buf, &line);
     }
@@ -581,66 +590,43 @@ impl M4State {
 
     fn push_file(&mut self, file: Vec<u8>, bytes: Vec<u8>) {
         if (self.debug_flags & DBG_I) != 0 {
-            let mut m = b"m4debug: input read from ".to_vec();
-            push_bytes!(m, &file, b'\n');
+            let mut m = self.debug_header(self.call_file.as_deref().zip(self.call_line));
+            push_bytes!(m, b"input read from ", &file, b'\n');
             self.pending_debug.push(m);
         }
         self.output_current_line = -1;
         let file: Rc<[u8]> = file.into();
         self.fallback_file = file.clone();
         self.fallback_line = 1;
-        if !bytes.is_empty() {
-            self.chunks.push(Chunk {
-                bytes,
-                pos: 0,
-                is_file: true,
-                orig_file: file,
-                line: 1,
-                pending_nl: false,
-                builtin_token: None,
-            });
-        } else if (self.debug_flags & DBG_I) != 0 {
-            let mut m = b"m4debug: ".to_vec();
-            if let Some(prev) = self.chunks.iter().rev().find(|c| c.pos < c.bytes.len()) {
-                push_bytes!(m,
-                    b"input reverted to ", prev.orig_file.as_ref(),
-                    format!(", line {}", prev.line).as_bytes()
-                );
-            } else {
-                m.extend_from_slice(b"input exhausted");
-            }
-            m.push(b'\n');
-            self.pending_debug.push(m);
-        }
+        self.chunks.push(Chunk {
+            bytes,
+            pos: 0,
+            is_file: true,
+            orig_file: file,
+            line: 1,
+            pending_nl: false,
+            builtin_token: None,
+        });
     }
 
     fn pop_finished(&mut self) {
-        while let Some(top) = self.chunks.last() {
-            if top.builtin_token.is_none() && top.pos >= top.bytes.len() {
-                if let Some(done) = self.chunks.pop() {
-                    if done.is_file {
-                        self.fallback_file = done.orig_file;
-                        self.fallback_line = done.line;
-                        self.output_current_line = -1;
-                        if (self.debug_flags & DBG_I) != 0 {
-                            let mut m = b"m4debug: ".to_vec();
-                            if let Some(prev) =
-                                self.chunks.iter().rev().find(|c| c.pos < c.bytes.len())
-                            {
-                                push_bytes!(m,
-                                    b"input reverted to ", prev.orig_file.as_ref(),
-                                    format!(", line {}", prev.line).as_bytes()
-                                );
-                            } else {
-                                m.extend_from_slice(b"input exhausted");
-                            }
-                            m.push(b'\n');
-                            self.pending_debug.push(m);
-                        }
+        while self.chunks.last().is_some_and(|top| top.builtin_token.is_none() && top.pos >= top.bytes.len()) {
+            let Some(done) = self.chunks.pop() else { break };
+            if done.is_file {
+                let eof_line = done.line + usize::from(done.pending_nl);
+                if self.debug_flags & DBG_I != 0 {
+                    let mut m = self.debug_header(Some((&done.orig_file, eof_line)));
+                    if let Some(prev) = self.chunks.iter().rev().find(|ch| ch.is_file || ch.pos < ch.bytes.len()) {
+                        push_bytes!(m, b"input reverted to ", prev.orig_file.as_ref(), format!(", line {}", prev.line).as_bytes());
+                    } else {
+                        m.extend_from_slice(b"input exhausted");
                     }
+                    m.push(b'\n');
+                    self.pending_debug.push(m);
                 }
-            } else {
-                break;
+                self.fallback_file = done.orig_file;
+                self.fallback_line = done.line;
+                self.output_current_line = -1;
             }
         }
     }
@@ -3262,12 +3248,16 @@ fn push_trace_slice(tr: &mut Vec<u8>, data: &[u8], arglength: usize) {
     }
 }
 
+fn append_debug_location(buf: &mut Vec<u8>, flags: u16, file: &[u8], line: usize) {
+    if flags & DBG_F != 0 { push_bytes!(buf, file, b':'); }
+    if flags & DBG_L != 0 { buf.extend_from_slice(format!("{line}:").as_bytes()); }
+}
+
 impl M4State {
     fn trace_header(&mut self, id: u64, file: &[u8], line: usize, name: &[u8]) {
         let buf = &mut self.trace_buf;
         buf.extend_from_slice(b"m4trace:");
-        if self.debug_flags & DBG_F != 0 { push_bytes!(buf, file, b':'); }
-        if self.debug_flags & DBG_L != 0 { buf.extend_from_slice(format!("{line}:").as_bytes()); }
+        append_debug_location(buf, self.debug_flags, file, line);
         buf.extend_from_slice(format!(" -{}- ", self.depth).as_bytes());
         if self.debug_flags & DBG_X != 0 { buf.extend_from_slice(format!("id {id}: ").as_bytes()); }
         buf.extend_from_slice(name);
@@ -4184,6 +4174,14 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(out, b"111\n");
         assert_eq!(err, b"m4trace: -1- len\nm4trace: -1- len\n");
+    }
+
+    #[test]
+    fn debug_input_reports_include_and_eof_locations() {
+        let (rc, out, err, _) = run_mock(&[b"-dfli"], b"include(`empty')\n", &[(b"empty", b"")]);
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"\n");
+        assert_eq!(err, b"m4debug: input read from stdin\nm4debug:stdin:1: input read from empty\nm4debug:empty:1: input reverted to stdin, line 1\nm4debug:stdin:2: input exhausted\n");
     }
 
     #[test]
