@@ -255,9 +255,19 @@ enum ArrayElem {
     SubArray(usize),
 }
 
-fn parse_awk_number(bytes: &[u8], allow_non_dec: bool) -> Option<(f64, usize)> {
+#[derive(Clone, Copy, Default)]
+struct NumberSyntax {
+    posix: bool,
+    non_decimal: bool,
+}
+
+fn numeric_space(b: &u8) -> bool {
+    matches!(b, b' ' | b'\t'..=b'\r')
+}
+
+fn parse_awk_number(bytes: &[u8], syntax: NumberSyntax) -> Option<(f64, usize)> {
     let mut i = 0usize;
-    while i < bytes.len() && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+    while i < bytes.len() && numeric_space(&bytes[i]) {
         i += 1;
     }
     if i >= bytes.len() {
@@ -270,7 +280,13 @@ fn parse_awk_number(bytes: &[u8], allow_non_dec: bool) -> Option<(f64, usize)> {
         i += 1;
     }
     let rem = &bytes[i..];
-    if allow_non_dec && rem.len() >= 2 && rem[0] == b'0' && matches!(rem[1], b'x' | b'X') {
+    // GNU mode accepts signed inf and nan only as complete three-letter tokens.
+    if !syntax.posix && rem.first().is_some_and(u8::is_ascii_alphabetic)
+        && (i == start_sign || rem.iter().rposition(|b| !numeric_space(b)) != Some(2))
+    {
+        return None;
+    }
+    if syntax.non_decimal && rem.len() >= 2 && rem[0] == b'0' && matches!(rem[1], b'x' | b'X') {
         let mut k = 2usize;
         let mut acc = 0.0f64;
         let mut saw = false;
@@ -288,7 +304,7 @@ fn parse_awk_number(bytes: &[u8], allow_non_dec: bool) -> Option<(f64, usize)> {
             return Some((if neg { -acc } else { acc }, i + k));
         }
     }
-    if allow_non_dec && !rem.is_empty() && rem[0] == b'0' && rem.get(1).is_some_and(|b| (b'0'..=b'7').contains(b))
+    if syntax.non_decimal && !rem.is_empty() && rem[0] == b'0' && rem.get(1).is_some_and(|b| (b'0'..=b'7').contains(b))
         && !rem.iter().take_while(|b| b.is_ascii_digit() || **b == b'.' || matches!(**b, b'e' | b'E')).any(|&b| b == b'.' || b >= b'8')
     {
         let mut k = 0usize;
@@ -300,16 +316,16 @@ fn parse_awk_number(bytes: &[u8], allow_non_dec: bool) -> Option<(f64, usize)> {
         return Some((if neg { -acc } else { acc }, i + k));
     }
     // Disallow hex floats unless non-decimal mode is active
-    if !allow_non_dec && rem.len() >= 2 && rem[0] == b'0' && matches!(rem[1], b'x' | b'X') {
+    if !syntax.non_decimal && rem.len() >= 2 && rem[0] == b'0' && matches!(rem[1], b'x' | b'X') {
         return Some((if neg { -0.0 } else { 0.0 }, i + 1));
     }
     let pf = parse_f80(&bytes[start_sign..], b'.')?;
     Some((pf.value.to_f64(), start_sign + pf.consumed))
 }
 
-fn make_strnum(raw: Vec<u8>, non_dec: bool) -> Val {
-    if let Some((n, consumed)) = parse_awk_number(&raw, non_dec)
-        && raw[consumed..].iter().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c))
+fn make_strnum(raw: Vec<u8>, syntax: NumberSyntax) -> Val {
+    if let Some((n, consumed)) = parse_awk_number(&raw, syntax)
+        && raw[consumed..].iter().all(numeric_space)
     {
         return Val::StrNum(raw, n);
     }
@@ -317,11 +333,11 @@ fn make_strnum(raw: Vec<u8>, non_dec: bool) -> Val {
 }
 
 impl Val {
-    fn to_f64(&self, non_dec: bool) -> f64 {
+    fn to_f64(&self, syntax: NumberSyntax) -> f64 {
         match self {
             Val::Uninit => 0.0,
             Val::Num(n) | Val::StrNum(_, n) => *n,
-            Val::Str(s) | Val::Regex(s) => parse_awk_number(s, non_dec).map_or(0.0, |(n, _)| n),
+            Val::Str(s) | Val::Regex(s) => parse_awk_number(s, syntax).map_or(0.0, |(n, _)| n),
         }
     }
 
@@ -333,8 +349,12 @@ impl Val {
         }
     }
 
-    fn is_numeric(&self) -> bool {
-        matches!(self, Val::Num(_) | Val::StrNum(_, _))
+    fn comparison_number(&self) -> Option<f64> {
+        match self {
+            Val::Uninit => Some(0.0),
+            Val::Num(n) | Val::StrNum(_, n) => Some(*n),
+            _ => None,
+        }
     }
 
     fn to_bytes(&self, convfmt: &[u8]) -> Vec<u8> {
@@ -348,10 +368,10 @@ impl Val {
 
 fn format_num_with_fmt(n: f64, fmt_bytes: &[u8]) -> Vec<u8> {
     if n.is_nan() {
-        return if n.is_sign_negative() { b"-nan".to_vec() } else { b"nan".to_vec() };
+        return if n.is_sign_negative() { b"-nan".to_vec() } else { b"+nan".to_vec() };
     }
     if n.is_infinite() {
-        return if n.is_sign_negative() { b"+inf"[..0].iter().chain(b"-inf").copied().collect() } else { b"+inf".to_vec() };
+        return if n.is_sign_negative() { b"-inf".to_vec() } else { b"+inf".to_vec() };
     }
     if n == 0.0 {
         return b"0".to_vec();
@@ -359,17 +379,19 @@ fn format_num_with_fmt(n: f64, fmt_bytes: &[u8]) -> Vec<u8> {
     if n.abs() < 9_007_199_254_740_992.0 && n == trunc_f64(n) {
         return format!("{}", n as i64).into_bytes();
     }
-    format_awk_printf(fmt_bytes, &[Val::Num(n)], false, false, 65536)
+    format_awk_printf(fmt_bytes, &[Val::Num(n)], NumberSyntax::default(), false, 65536)
         .unwrap_or_else(|_| format!("{n}").into_bytes())
 }
 
-fn cmp_vals(a: &Val, b: &Val, convfmt: &[u8]) -> Ordering {
-    if a.is_numeric() && b.is_numeric() {
-        let na = a.to_f64(false);
-        let nb = b.to_f64(false);
-        na.partial_cmp(&nb).unwrap_or(Ordering::Equal)
+fn cmp_vals(a: &Val, b: &Val, convfmt: &[u8]) -> Option<Ordering> {
+    if let (Some(na), Some(nb)) = (a.comparison_number(), b.comparison_number()) {
+        na.partial_cmp(&nb).or_else(|| match (a, b) {
+            (Val::Uninit, _) => Some(Ordering::Less),
+            (_, Val::Uninit) => Some(Ordering::Greater),
+            _ => None,
+        })
     } else {
-        a.to_bytes(convfmt).cmp(&b.to_bytes(convfmt))
+        Some(a.to_bytes(convfmt).cmp(&b.to_bytes(convfmt)))
     }
 }
 
@@ -380,7 +402,7 @@ fn sort_numbers(a: f64, b: f64) -> Ordering {
 
 enum ValueOrder { Type, Number, String }
 
-fn sort_values(a: &ArrayElem, b: &ArrayElem, order: &ValueOrder, conv: &[u8], non_dec: bool) -> Ordering {
+fn sort_values(a: &ArrayElem, b: &ArrayElem, order: &ValueOrder, conv: &[u8], syntax: NumberSyntax) -> Ordering {
     let (a, b) = match (a, b) {
         (ArrayElem::Scalar(a), ArrayElem::Scalar(b)) => (a, b),
         _ => return matches!(a, ArrayElem::SubArray(_)).cmp(&matches!(b, ArrayElem::SubArray(_))),
@@ -388,14 +410,13 @@ fn sort_values(a: &ArrayElem, b: &ArrayElem, order: &ValueOrder, conv: &[u8], no
     let bytes = || a.to_bytes(conv).cmp(&b.to_bytes(conv));
     match order {
         ValueOrder::String => bytes(),
-        ValueOrder::Number => sort_numbers(a.to_f64(non_dec), b.to_f64(non_dec)).then_with(bytes),
+        ValueOrder::Number => sort_numbers(a.to_f64(syntax), b.to_f64(syntax)).then_with(bytes),
         ValueOrder::Type => {
-            let is_number = |v: &Val| v.is_numeric() || matches!(v, Val::Uninit);
-            match (is_number(a), is_number(b)) {
-                (true, true) => sort_numbers(a.to_f64(false), b.to_f64(false)),
-                (true, false) => Ordering::Less,
-                (false, true) => Ordering::Greater,
-                (false, false) => bytes(),
+            match (a.comparison_number(), b.comparison_number()) {
+                (Some(x), Some(y)) => sort_numbers(x, y),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => bytes(),
             }
         }
     }
@@ -439,7 +460,7 @@ fn utf8_char_byte_span(bytes: &[u8], start_1based: usize, max_chars: usize, byte
 fn format_awk_printf(
     fmt: &[u8],
     args: &[Val],
-    non_dec: bool,
+    syntax: NumberSyntax,
     byte_mode: bool,
     max_bytes: usize,
 ) -> Result<Vec<u8>, &'static str> {
@@ -509,9 +530,9 @@ fn format_awk_printf(
             let w_val = if k > i && fmt.get(k) == Some(&b'$') {
                 let idx = core::str::from_utf8(&fmt[i..k]).ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
                 i = k + 1;
-                get_arg(idx.saturating_sub(1)).to_f64(non_dec) as i64
+                get_arg(idx.saturating_sub(1)).to_f64(syntax) as i64
             } else {
-                let v = get_arg(arg_idx).to_f64(non_dec) as i64;
+                let v = get_arg(arg_idx).to_f64(syntax) as i64;
                 arg_idx += 1;
                 v
             };
@@ -542,9 +563,9 @@ fn format_awk_printf(
                 let p_val = if k > i && fmt.get(k) == Some(&b'$') {
                     let idx = core::str::from_utf8(&fmt[i..k]).ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1);
                     i = k + 1;
-                    get_arg(idx.saturating_sub(1)).to_f64(non_dec) as i64
+                    get_arg(idx.saturating_sub(1)).to_f64(syntax) as i64
                 } else {
-                    let v = get_arg(arg_idx).to_f64(non_dec) as i64;
+                    let v = get_arg(arg_idx).to_f64(syntax) as i64;
                     arg_idx += 1;
                     v
                 };
@@ -611,7 +632,7 @@ fn format_awk_printf(
 
         match spec_ch {
             b'd' | b'i' => {
-                let n = trunc_f64(val.to_f64(non_dec)) as i128;
+                let n = trunc_f64(val.to_f64(syntax)) as i128;
                 let neg = n < 0;
                 let mut digits = if n == 0 && prec == Some(0) {
                     Vec::new()
@@ -637,7 +658,7 @@ fn format_awk_printf(
                 pad_field(&mut out, pfx, &digits, prec.is_none(), digits.len())?;
             }
             b'u' | b'o' | b'x' | b'X' => {
-                let f = trunc_f64(val.to_f64(non_dec));
+                let f = trunc_f64(val.to_f64(syntax));
                 let u = if f < 0.0 { (f as i64) as u64 } else { f as u64 };
                 let mut digits = if u == 0 && prec == Some(0) {
                     if spec_ch == b'o' && alt { b"0".to_vec() } else { Vec::new() }
@@ -685,7 +706,7 @@ fn format_awk_printf(
                     prec,
                     dec_pt: b'.',
                 };
-                let formatted = format_extfloat(ExtFloat80::from_f64(val.to_f64(non_dec)), &fspec);
+                let formatted = format_extfloat(ExtFloat80::from_f64(val.to_f64(syntax)), &fspec);
                 if out.len().saturating_add(formatted.len()) > max_bytes {
                     return Err("printf output exceeds resource budget");
                 }
@@ -2333,8 +2354,7 @@ struct AwkVm<'a> {
     sys: &'a mut dyn Sys,
     locale: LocaleKind,
     byte_mode: bool,
-    posix_mode: bool,
-    non_dec_data: bool,
+    number_syntax: NumberSyntax,
     sandbox_mode: bool,
     allowed_in_files: BTreeSet<Vec<u8>>,
     globals: BTreeMap<String, SymSlot>,
@@ -2396,11 +2416,11 @@ impl<'a> AwkVm<'a> {
 
     fn set_scalar(&mut self, name: &str, val: Val) -> Result<(), String> {
         match name {
-            "NR" => { self.nr = trunc_f64(val.to_f64(self.non_dec_data)) as i64; return Ok(()); }
-            "FNR" => { self.fnr = trunc_f64(val.to_f64(self.non_dec_data)) as i64; return Ok(()); }
+            "NR" => { self.nr = trunc_f64(val.to_f64(self.number_syntax)) as i64; return Ok(()); }
+            "FNR" => { self.fnr = trunc_f64(val.to_f64(self.number_syntax)) as i64; return Ok(()); }
             "NF" => {
                 self.ensure_fields_split();
-                let new_nf = (trunc_f64(val.to_f64(self.non_dec_data)).max(0.0) as usize).min(1_000_000);
+                let new_nf = (trunc_f64(val.to_f64(self.number_syntax)).max(0.0) as usize).min(1_000_000);
                 if new_nf < self.fields.len() {
                     self.fields.truncate(new_nf);
                 } else {
@@ -2476,7 +2496,7 @@ impl<'a> AwkVm<'a> {
     }
 
     fn ignore_case(&self) -> bool {
-        !self.posix_mode && self.get_scalar("IGNORECASE").is_truthy()
+        !self.number_syntax.posix && self.get_scalar("IGNORECASE").is_truthy()
     }
 
     fn compile_re(&mut self, pat: &[u8]) -> Result<CompiledRegex, String> {
@@ -2589,7 +2609,7 @@ impl<'a> AwkVm<'a> {
         let fs = self.get_scalar("FS").to_bytes(b"%.6g");
         let rs = self.get_scalar("RS").to_bytes(b"%.6g");
 
-        let parts = if !self.posix_mode && !fw.is_empty() {
+        let parts = if !self.number_syntax.posix && !fw.is_empty() {
             let widths: Vec<usize> = core::str::from_utf8(&fw)
                 .unwrap_or("")
                 .split_ascii_whitespace()
@@ -2607,7 +2627,7 @@ impl<'a> AwkVm<'a> {
                 off = end;
             }
             p
-        } else if !self.posix_mode && !fpat.is_empty() {
+        } else if !self.number_syntax.posix && !fpat.is_empty() {
             let mut p = Vec::new();
             if let Ok(re) = self.compile_re(&fpat) {
                 let mut pos = 0usize;
@@ -2626,8 +2646,8 @@ impl<'a> AwkVm<'a> {
             self.split_bytes(&rec, &fs, rs.is_empty(), None)
         };
 
-        let non_dec = self.non_dec_data;
-        self.fields = parts.into_iter().map(|b| make_strnum(b, non_dec)).collect();
+        let syntax = self.number_syntax;
+        self.fields = parts.into_iter().map(|b| make_strnum(b, syntax)).collect();
         self.nf = self.fields.len();
     }
 
@@ -2754,7 +2774,7 @@ impl<'a> AwkVm<'a> {
             return Err(Flow::Exit(2));
         }
         if idx == 0 {
-            return Ok(make_strnum(self.record.clone(), self.non_dec_data));
+            return Ok(make_strnum(self.record.clone(), self.number_syntax));
         }
         self.ensure_fields_split();
         let u = (idx as usize) - 1;
@@ -2849,7 +2869,7 @@ impl<'a> AwkVm<'a> {
         match lv {
             Lval::Var(name) => Ok(LvalAddr::Var(name.clone())),
             Lval::Field(fe) => {
-                let idx = trunc_f64(self.eval_expr(fe)?.to_f64(self.non_dec_data)) as i64;
+                let idx = trunc_f64(self.eval_expr(fe)?.to_f64(self.number_syntax)) as i64;
                 Ok(LvalAddr::Field(idx))
             }
             Lval::Arr(name, indices) => {
@@ -2981,8 +3001,8 @@ impl<'a> AwkVm<'a> {
             Expr::Assign(lv, op_opt, rhs) => {
                 let addr = self.eval_lval_addr(lv)?;
                 let nv = if let Some(op) = op_opt {
-                    let cur = self.read_addr(&addr)?.to_f64(self.non_dec_data);
-                    let r = self.eval_expr(rhs)?.to_f64(self.non_dec_data);
+                    let cur = self.read_addr(&addr)?.to_f64(self.number_syntax);
+                    let r = self.eval_expr(rhs)?.to_f64(self.number_syntax);
                     let n = self.eval_bin_num(*op, cur, r).map_err(|m| { self.fatal = Some(m); Flow::Exit(2) })?;
                     Val::Num(n)
                 } else {
@@ -2993,7 +3013,7 @@ impl<'a> AwkVm<'a> {
             }
             Expr::IncDec { lval, inc, post } => {
                 let addr = self.eval_lval_addr(lval)?;
-                let cur_n = self.read_addr(&addr)?.to_f64(self.non_dec_data);
+                let cur_n = self.read_addr(&addr)?.to_f64(self.number_syntax);
                 let next_n = if *inc { cur_n + 1.0 } else { cur_n - 1.0 };
                 self.write_addr(&addr, Val::Num(next_n))?;
                 Ok(Val::Num(if *post { cur_n } else { next_n }))
@@ -3001,8 +3021,8 @@ impl<'a> AwkVm<'a> {
             Expr::Unary(op, inner) => {
                 let v = self.eval_expr(inner)?;
                 match *op {
-                    b'+' => Ok(Val::Num(v.to_f64(self.non_dec_data))),
-                    b'-' => Ok(Val::Num(-v.to_f64(self.non_dec_data))),
+                    b'+' => Ok(Val::Num(v.to_f64(self.number_syntax))),
+                    b'-' => Ok(Val::Num(-v.to_f64(self.number_syntax))),
                     b'!' => Ok(Val::Num(f64::from(u8::from(!v.is_truthy())))),
                     _ => Ok(Val::Num(0.0)),
                 }
@@ -3027,18 +3047,18 @@ impl<'a> AwkVm<'a> {
                 let conv = self.convfmt();
                 let ord = cmp_vals(&lv, &rv, &conv);
                 let ok = match *op {
-                    b'=' => ord == Ordering::Equal,
-                    b'!' => ord != Ordering::Equal,
-                    b'<' => ord == Ordering::Less,
-                    b'[' => ord != Ordering::Greater,
-                    b'>' => ord == Ordering::Greater,
-                    _ => ord != Ordering::Less,
+                    b'=' => ord == Some(Ordering::Equal),
+                    b'!' => ord != Some(Ordering::Equal),
+                    b'<' => ord == Some(Ordering::Less),
+                    b'[' => matches!(ord, Some(Ordering::Less | Ordering::Equal)),
+                    b'>' => ord == Some(Ordering::Greater),
+                    _ => matches!(ord, Some(Ordering::Greater | Ordering::Equal)),
                 };
                 Ok(Val::Num(f64::from(u8::from(ok))))
             }
             Expr::Bin(op, l, r) => {
-                let ln = self.eval_expr(l)?.to_f64(self.non_dec_data);
-                let rn = self.eval_expr(r)?.to_f64(self.non_dec_data);
+                let ln = self.eval_expr(l)?.to_f64(self.number_syntax);
+                let rn = self.eval_expr(r)?.to_f64(self.number_syntax);
                 let n = self.eval_bin_num(*op, ln, rn).map_err(|m| { self.fatal = Some(m); Flow::Exit(2) })?;
                 Ok(Val::Num(n))
             }
@@ -3165,7 +3185,7 @@ impl<'a> AwkVm<'a> {
         let _ = self.set_scalar("RT", Val::Str(rt));
         if let Some(lv) = target {
             let addr = self.eval_lval_addr(lv)?;
-            let v = make_strnum(rec, self.non_dec_data);
+            let v = make_strnum(rec, self.number_syntax);
             self.write_addr(&addr, v)?;
         } else {
             self.set_record(rec);
@@ -3330,7 +3350,7 @@ impl<'a> AwkVm<'a> {
                     vals.push(self.eval_expr(a)?);
                 }
                 let bm = self.byte_mode || self.locale != LocaleKind::Utf8;
-                let s = format_awk_printf(&fmt, &vals, self.non_dec_data, bm, self.max_item_bytes)
+                let s = format_awk_printf(&fmt, &vals, self.number_syntax, bm, self.max_item_bytes)
                     .map_err(|m| {
                         self.fatal = Some(m.to_string());
                         Flow::Exit(2)
@@ -3353,12 +3373,12 @@ impl<'a> AwkVm<'a> {
                 let mut seps = Vec::new();
                 let want_seps = args.len() >= 4;
                 let parts = self.split_bytes(&s, &fs, false, if want_seps { Some(&mut seps) } else { None });
-                let non_dec = self.non_dec_data;
+                let syntax = self.number_syntax;
                 let n = parts.len();
                 for (i, p) in parts.into_iter().enumerate() {
                     self.arrays[arr_id].insert(
                         format!("{}", i + 1).into_bytes(),
-                        ArrayElem::Scalar(make_strnum(p, non_dec)),
+                        ArrayElem::Scalar(make_strnum(p, syntax)),
                     );
                 }
                 if let Some(Expr::Lval(sep_lv)) = args.get(3) {
@@ -3400,7 +3420,7 @@ impl<'a> AwkVm<'a> {
                     idx += 1;
                     self.arrays[arr_id].insert(
                         format!("{idx}").into_bytes(),
-                        ArrayElem::Scalar(make_strnum(s[ms..me].to_vec(), self.non_dec_data)),
+                        ArrayElem::Scalar(make_strnum(s[ms..me].to_vec(), self.number_syntax)),
                     );
                     pos = me;
                 }
@@ -3487,7 +3507,7 @@ impl<'a> AwkVm<'a> {
                 let which = if matches!(how_b.first(), Some(b'g' | b'G')) {
                     None
                 } else {
-                    let n = trunc_f64(how_v.to_f64(self.non_dec_data)) as isize;
+                    let n = trunc_f64(how_v.to_f64(self.number_syntax)) as isize;
                     Some(if n <= 0 { 1usize } else { n as usize })
                 };
                 let target = if let Some(te) = args.get(3) {
@@ -3502,7 +3522,7 @@ impl<'a> AwkVm<'a> {
             "and" | "or" | "xor" => {
                 let mut acc = if name == "and" { u64::MAX } else { 0u64 };
                 for (i, a) in args.iter().enumerate() {
-                    let v = to_u64_bit(self.eval_expr(a)?.to_f64(self.non_dec_data));
+                    let v = to_u64_bit(self.eval_expr(a)?.to_f64(self.number_syntax));
                     acc = match (name, i) {
                         (_, 0) => v,
                         ("and", _) => acc & v,
@@ -3528,7 +3548,7 @@ impl<'a> AwkVm<'a> {
             }
             "strtonum" => {
                 let s = self.eval_arg_bytes(args, 0)?;
-                let n = parse_awk_number(&s, true).map_or(0.0, |(v, _)| v);
+                let n = parse_awk_number(&s, NumberSyntax { non_decimal: true, ..self.number_syntax }).map_or(0.0, |(v, _)| v);
                 Ok(Val::Num(n))
             }
             "mkbool" => {
@@ -3565,13 +3585,13 @@ impl<'a> AwkVm<'a> {
                     let (kb, vb) = items[b];
                     let ord = if by_index {
                         if numeric {
-                            let number = |k: &[u8]| parse_awk_number(k, false).map_or(0.0, |(n, _)| n);
+                            let number = |k: &[u8]| parse_awk_number(k, NumberSyntax { non_decimal: false, ..self.number_syntax }).map_or(0.0, |(n, _)| n);
                             sort_numbers(number(ka), number(kb))
                         } else {
                             Ordering::Equal
                         }
                     } else {
-                        sort_values(va, vb, &value_order, &conv, self.non_dec_data)
+                        sort_values(va, vb, &value_order, &conv, self.number_syntax)
                     }.then_with(|| ka.cmp(kb));
                     if desc { ord.reverse() } else { ord }
                 });
@@ -3711,7 +3731,7 @@ impl<'a> AwkVm<'a> {
 
     fn eval_arg_f64(&mut self, args: &[Expr], idx: usize) -> Result<f64, Flow> {
         match args.get(idx) {
-            Some(e) => Ok(self.eval_expr(e)?.to_f64(self.non_dec_data)),
+            Some(e) => Ok(self.eval_expr(e)?.to_f64(self.number_syntax)),
             None => Ok(0.0),
         }
     }
@@ -3844,7 +3864,7 @@ impl<'a> AwkVm<'a> {
                         vals.push(self.eval_expr(a)?);
                     }
                     let bm = self.byte_mode || self.locale != LocaleKind::Utf8;
-                    format_awk_printf(&fmt, &vals, self.non_dec_data, bm, self.max_item_bytes)
+                    format_awk_printf(&fmt, &vals, self.number_syntax, bm, self.max_item_bytes)
                         .map_err(|m| {
                             self.fatal = Some(m.to_string());
                             Flow::Exit(2)
@@ -3995,7 +4015,7 @@ impl<'a> AwkVm<'a> {
                             }
                             SwitchCase::Val(ce) => {
                                 let cv = self.eval_expr(ce)?;
-                                if cmp_vals(&target, &cv, &conv) == Ordering::Equal {
+                                if cmp_vals(&target, &cv, &conv) == Some(Ordering::Equal) {
                                     start_arm = Some(ai);
                                     break 'search;
                                 }
@@ -4031,7 +4051,7 @@ impl<'a> AwkVm<'a> {
             Stmt::Nextfile => Ok(Flow::Nextfile),
             Stmt::Exit(e) => {
                 let code = match e {
-                    Some(ex) => trunc_f64(self.eval_expr(ex)?.to_f64(self.non_dec_data)) as i32,
+                    Some(ex) => trunc_f64(self.eval_expr(ex)?.to_f64(self.number_syntax)) as i32,
                     None => 0,
                 };
                 Err(Flow::Exit(code))
@@ -4722,12 +4742,12 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
     }
 
     let locale = current_locale(sys);
+    let number_syntax = NumberSyntax { posix: posix_mode, non_decimal: non_dec_data };
     let mut vm = AwkVm {
         sys,
         locale,
         byte_mode,
-        posix_mode,
-        non_dec_data,
+        number_syntax,
         sandbox_mode,
         allowed_in_files,
         globals: BTreeMap::new(),
@@ -4774,7 +4794,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
     // Populate ENVIRON
     let env_id = vm.ensure_var_array("ENVIRON").unwrap();
     for (k, v) in vm.sys.env_vars() {
-        vm.arrays[env_id].insert(k, ArrayElem::Scalar(make_strnum(v, non_dec_data)));
+        vm.arrays[env_id].insert(k, ArrayElem::Scalar(make_strnum(v, number_syntax)));
     }
 
     // Populate ARGC / ARGV
@@ -4783,14 +4803,14 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
     for (idx, &ra) in rem_args.iter().enumerate() {
         vm.arrays[argv_id].insert(
             format!("{}", idx + 1).into_bytes(),
-            ArrayElem::Scalar(make_strnum(ra.to_vec(), non_dec_data)),
+            ArrayElem::Scalar(make_strnum(ra.to_vec(), number_syntax)),
         );
     }
     let _ = vm.set_scalar("ARGC", Val::Num((rem_args.len() + 1) as f64));
 
     // Apply `-v` assignments before BEGIN
     for (k, v) in pre_assigns {
-        if let Err(msg) = vm.set_scalar(&k, make_strnum(v, non_dec_data)) {
+        if let Err(msg) = vm.set_scalar(&k, make_strnum(v, number_syntax)) {
             emit_stderr(vm.sys, format!("awk: fatal: {msg}\n").as_bytes());
             return 2;
         }
@@ -4832,7 +4852,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         let mut range_active = vec![false; main_rules.len()];
 
         loop {
-            let argc = trunc_f64(vm.get_scalar("ARGC").to_f64(false)).max(0.0) as usize;
+            let argc = trunc_f64(vm.get_scalar("ARGC").to_f64(NumberSyntax::default())).max(0.0) as usize;
             if argi >= argc {
                 break;
             }
@@ -4847,7 +4867,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
                 continue;
             }
             if let Some((vname, vval)) = parse_var_assign(&arg_bytes) {
-                let _ = vm.set_scalar(&vname, make_strnum(vval, vm.non_dec_data));
+                let _ = vm.set_scalar(&vname, make_strnum(vval, vm.number_syntax));
                 continue;
             }
             if vm.sandbox_mode && !vm.allowed_in_files.contains(&arg_bytes) {
@@ -5074,6 +5094,22 @@ mod tests {
 
     #[test]
     fn posix_lvalues_fields_strnum_and_printf() {
+        let (rc, out, err) = run_awk(
+            br#"{ print x == 0, 0 == a["missing"], x == "", x == $1, x == "0", "" == 0 }"#,
+            b"00\n", &[],
+        );
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"1 1 1 1 0 0\n"[..], &b""[..]));
+
+        let (rc, out, _) = run_awk(b"{print ($1+0) \"\"}", b"+inf\n-inf\n+nan\n-nan\n", &[]);
+        assert_eq!((rc, out.as_slice()), (0, &b"+inf\n-inf\n+nan\n-nan\n"[..]));
+
+        let program = br#"{ n=$1+0; print (u==$1), (u<$1), (u>$1), (0==n), (0<n), (0>n), (n!=n) }"#;
+        let (rc, out, err) = run_awk(program, b"+nan\n-infinity\n-inf\n", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()),
+            (0, &b"0 1 0 0 0 0 1\n0 1 0 1 0 0 0\n0 0 1 0 0 1 0\n"[..], &b""[..]));
+        let (rc, out, _) = run_awk(program, b"-infinity\n", &[b"--posix"]);
+        assert_eq!((rc, out.as_slice()), (0, &b"0 0 1 0 0 1 0\n"[..]));
+
         let (rc, out, _) = run_awk(b"BEGIN { b = 1; a[b] = 2; a[b++] += 1; print b, a[1] }", b"", &[]);
         assert_eq!((rc, out.as_slice()), (0, b"2 3\n".as_slice()));
 
