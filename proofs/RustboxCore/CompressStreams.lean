@@ -1,3 +1,5 @@
+import Std.Tactic.BVDecide
+
 namespace RustboxCore.CompressStreams
 
 def lz4PackToken (litLen matchBase : Nat) : Nat :=
@@ -8,6 +10,19 @@ def lz4VarintBytes (rem : Nat) : Nat :=
 
 def gzipIsize (n : Nat) : Nat :=
   n % 4294967296
+
+def zstdHuffmanKey (count : BitVec 32) (symbol : BitVec 8) : BitVec 64 :=
+  ((~~~count).zeroExtend 64 <<< 8) ||| symbol.zeroExtend 64
+
+theorem zstdHuffmanKey_order (a b : BitVec 32) (x y : BitVec 8) :
+    zstdHuffmanKey a x < zstdHuffmanKey b y ↔ b < a ∨ (a = b ∧ x < y) := by
+  unfold zstdHuffmanKey
+  bv_decide
+
+theorem zstdHuffmanKey_symbol (count : BitVec 32) (symbol : BitVec 8) :
+    (zstdHuffmanKey count symbol).truncate 8 = symbol := by
+  unfold zstdHuffmanKey
+  bv_decide
 
 def zstdWindowSize (desc : Nat) : Nat :=
   let d := desc % 256

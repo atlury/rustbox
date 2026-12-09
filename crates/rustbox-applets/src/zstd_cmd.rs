@@ -1059,23 +1059,26 @@ struct HufNode {
 }
 
 fn huf_sort(nodes: &mut [HufNode], count: &[u32], max_symbol: usize) -> usize {
-    let mut active: Vec<HufNode> = Vec::with_capacity(max_symbol + 1);
+    // Each key orders by descending frequency, then by increasing byte value.
+    let mut keys = [0u64; 256];
+    let mut used = 0;
     for s in 0..=max_symbol {
-        if count[s] > 0 {
-            active.push(HufNode {
-                count: count[s],
-                parent: 0,
-                byte: s as u8,
-                nb_bits: 0,
-            });
+        if count[s] != 0 {
+            keys[used] = (u64::from(!count[s]) << 8) | s as u64;
+            used += 1;
         }
     }
-    active.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.byte.cmp(&b.byte)));
-    let n = active.len();
-    for (i, node) in active.into_iter().enumerate() {
-        nodes[i] = node;
+    keys[..used].sort_unstable();
+    for (node, &key) in nodes.iter_mut().zip(&keys[..used]) {
+        let byte = key as u8;
+        *node = HufNode {
+            count: count[usize::from(byte)],
+            parent: 0,
+            byte,
+            nb_bits: 0,
+        };
     }
-    n
+    used
 }
 
 fn huf_build_tree(nodes: &mut [HufNode], non_null: usize) -> usize {
@@ -4161,6 +4164,19 @@ pub fn run_zstdmt(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 { run_z
 mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn huffman_leaves_order_by_frequency_then_byte() {
+        let mut count = [1; 256];
+        count[0] = u32::MAX;
+        count[128] = 0;
+        count[255] = u32::MAX;
+        let mut nodes = [HufNode { count: 0, parent: 0, byte: 0, nb_bits: 0 }; 512];
+        let used = huf_sort(&mut nodes, &count, 255);
+        let expected = [0, 255].into_iter().chain((1..255).filter(|&s| s != 128));
+        assert!(nodes[..used].iter().map(|node| (node.byte, node.count))
+            .eq(expected.map(|s| (s, count[usize::from(s)]))));
+    }
 
     #[test]
     fn zstd_roundtrip_levels_rm_and_window_descriptor() {
