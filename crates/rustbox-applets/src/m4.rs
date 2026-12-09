@@ -16,108 +16,47 @@ use crate::wave27_catalog::{M4_HELP, M4_VERSION};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MacroDef {
-    Builtin(u8),
+    Builtin(Builtin),
     User(Vec<u8>),
 }
 
-const B_DEFINE: u8 = 1;
-const B_UNDEFINE: u8 = 2;
-const B_DEFN: u8 = 3;
-const B_PUSHDEF: u8 = 4;
-const B_POPDEF: u8 = 5;
-const B_IFDEF: u8 = 6;
-const B_IFELSE: u8 = 7;
-const B_DNL: u8 = 8;
-const B_EVAL: u8 = 9;
-const B_SUBSTR: u8 = 10;
-const B_TRANSLIT: u8 = 11;
-const B_REGEXP: u8 = 12;
-const B_PATSUBST: u8 = 13;
-const B_FORMAT: u8 = 14;
-const B_INCLUDE: u8 = 15;
-const B_SINCLUDE: u8 = 16;
-const B_LEN: u8 = 17;
-const B_INDEX: u8 = 18;
-const B_INCR: u8 = 19;
-const B_DECR: u8 = 20;
-const B_SHIFT: u8 = 21;
-const B_ERRPRINT: u8 = 22;
-const B_DIVERT: u8 = 23;
-const B_UNDIVERT: u8 = 24;
-const B_DIVNUM: u8 = 25;
-const B_CHANGEQUOTE: u8 = 26;
-const B_CHANGECOM: u8 = 27;
-const B_M4EXIT: u8 = 28;
-const B_DUMPDEF: u8 = 29;
-const B_BUILTIN: u8 = 30;
-const B_INDIR: u8 = 31;
-const B_M4WRAP: u8 = 32;
-const B_FILE: u8 = 33;
-const B_LINE: u8 = 34;
-const B_PROGRAM: u8 = 35;
-const B_DEBUGMODE: u8 = 36;
-const B_DEBUGFILE: u8 = 37;
-const B_TRACEON: u8 = 38;
-const B_TRACEOFF: u8 = 39;
-const B_SYSCMD: u8 = 40;
-const B_ESYSCMD: u8 = 41;
-const B_SYSVAL: u8 = 42;
-const B_MAKETEMP: u8 = 43;
-const B_MKSTEMP: u8 = 44;
+macro_rules! m4_builtins {
+    ($( $variant:ident => $name:literal ),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u8)]
+        enum Builtin { $( $variant ),+ }
 
-const BUILTINS: &[(&[u8], u8)] = &[
-    (b"define", B_DEFINE),
-    (b"undefine", B_UNDEFINE),
-    (b"defn", B_DEFN),
-    (b"pushdef", B_PUSHDEF),
-    (b"popdef", B_POPDEF),
-    (b"ifdef", B_IFDEF),
-    (b"ifelse", B_IFELSE),
-    (b"dnl", B_DNL),
-    (b"eval", B_EVAL),
-    (b"substr", B_SUBSTR),
-    (b"translit", B_TRANSLIT),
-    (b"regexp", B_REGEXP),
-    (b"patsubst", B_PATSUBST),
-    (b"format", B_FORMAT),
-    (b"include", B_INCLUDE),
-    (b"sinclude", B_SINCLUDE),
-    (b"len", B_LEN),
-    (b"index", B_INDEX),
-    (b"incr", B_INCR),
-    (b"decr", B_DECR),
-    (b"shift", B_SHIFT),
-    (b"errprint", B_ERRPRINT),
-    (b"divert", B_DIVERT),
-    (b"undivert", B_UNDIVERT),
-    (b"divnum", B_DIVNUM),
-    (b"changequote", B_CHANGEQUOTE),
-    (b"changecom", B_CHANGECOM),
-    (b"m4exit", B_M4EXIT),
-    (b"dumpdef", B_DUMPDEF),
-    (b"builtin", B_BUILTIN),
-    (b"indir", B_INDIR),
-    (b"m4wrap", B_M4WRAP),
-    (b"__file__", B_FILE),
-    (b"__line__", B_LINE),
-    (b"__program__", B_PROGRAM),
-    (b"debugmode", B_DEBUGMODE),
-    (b"debugfile", B_DEBUGFILE),
-    (b"traceon", B_TRACEON),
-    (b"traceoff", B_TRACEOFF),
-    (b"syscmd", B_SYSCMD),
-    (b"esyscmd", B_ESYSCMD),
-    (b"sysval", B_SYSVAL),
-    (b"maketemp", B_MAKETEMP),
-    (b"mkstemp", B_MKSTEMP),
-];
+        impl Builtin {
+            const ALL: &[Self] = &[$(Self::$variant),+];
 
-fn builtin_id_by_name(name: &[u8]) -> Option<u8> {
-    BUILTINS.iter().find(|&&(n, _)| n == name).map(|&(_, id)| id)
+            fn name(self) -> &'static [u8] {
+                const NAMES: &[&[u8]] = &[$($name),+];
+                NAMES[self as usize]
+            }
+
+            fn from_name(name: &[u8]) -> Option<Self> {
+                Self::ALL.iter().copied().find(|id| id.name() == name)
+            }
+        }
+    };
 }
 
-fn builtin_name_by_id(id: u8) -> Option<&'static [u8]> {
-    BUILTINS.iter().find(|&&(_, bid)| bid == id).map(|&(n, _)| n)
+m4_builtins! {
+    Define => b"define", Undefine => b"undefine", Defn => b"defn",
+    Pushdef => b"pushdef", Popdef => b"popdef", Ifdef => b"ifdef",
+    Ifelse => b"ifelse", Dnl => b"dnl", Eval => b"eval",
+    Substr => b"substr", Translit => b"translit", Regexp => b"regexp",
+    Patsubst => b"patsubst", Format => b"format", Include => b"include",
+    Sinclude => b"sinclude", Len => b"len", Index => b"index",
+    Incr => b"incr", Decr => b"decr", Shift => b"shift",
+    Errprint => b"errprint", Divert => b"divert", Undivert => b"undivert",
+    Divnum => b"divnum", Changequote => b"changequote", Changecom => b"changecom",
+    M4Exit => b"m4exit", Dumpdef => b"dumpdef", Builtin => b"builtin",
+    Indir => b"indir", M4Wrap => b"m4wrap", File => b"__file__",
+    Line => b"__line__", Program => b"__program__", Debugmode => b"debugmode",
+    Debugfile => b"debugfile", Traceon => b"traceon", Traceoff => b"traceoff",
+    Syscmd => b"syscmd", Esyscmd => b"esyscmd", Sysval => b"sysval",
+    Maketemp => b"maketemp", Mkstemp => b"mkstemp",
 }
 
 const DEFAULT_MACRO_SEQUENCE: &[u8] = br"\$\({[^}]*}\|[0-9][0-9]+\)";
@@ -195,7 +134,7 @@ pub struct M4Options {
 #[derive(Clone)]
 struct M4Arg {
     text: Vec<u8>,
-    func: Option<u8>,
+    func: Option<Builtin>,
 }
 
 impl M4Arg {
@@ -211,7 +150,7 @@ struct Chunk {
     orig_file: Rc<[u8]>,
     line: usize,
     pending_nl: bool,
-    builtin_token: Option<u8>,
+    builtin_token: Option<Builtin>,
 }
 
 impl Chunk {
@@ -285,17 +224,17 @@ struct M4State {
     regex_cache: BTreeMap<Vec<u8>, CompiledRegex>,
     disable_shell_builtins: bool,
     disable_file_builtins: bool,
-    pending_builtin_token: Option<u8>,
+    pending_builtin_token: Option<Builtin>,
 }
 
 impl M4State {
-    fn is_builtin_disabled(&self, id: u8) -> bool {
+    fn is_builtin_disabled(&self, id: Builtin) -> bool {
         (self.disable_shell_builtins
             && matches!(
                 id,
-                B_SYSCMD | B_ESYSCMD | B_SYSVAL | B_MAKETEMP | B_MKSTEMP | B_DEBUGFILE
+                Builtin::Syscmd | Builtin::Esyscmd | Builtin::Sysval | Builtin::Maketemp | Builtin::Mkstemp | Builtin::Debugfile
             ))
-            || (self.disable_file_builtins && matches!(id, B_INCLUDE | B_SINCLUDE))
+            || (self.disable_file_builtins && matches!(id, Builtin::Include | Builtin::Sinclude))
     }
 
     fn new(opts: &M4Options) -> Self {
@@ -371,7 +310,8 @@ impl M4State {
             disable_file_builtins: opts.disable_file_builtins,
             pending_builtin_token: None,
         };
-        for &(name, id) in BUILTINS {
+        for &id in Builtin::ALL {
+            let name = id.name();
             if s.is_builtin_disabled(id) {
                 continue;
             }
@@ -384,7 +324,7 @@ impl M4State {
         }
         if opts.prefix_builtins {
             s.macros
-                .insert(b"m4exit".to_vec(), vec![MacroDef::Builtin(B_M4EXIT)]);
+                .insert(b"m4exit".to_vec(), vec![MacroDef::Builtin(Builtin::M4Exit)]);
         }
         if !opts.traditional {
             let mut gnu = Vec::new();
@@ -598,7 +538,7 @@ impl M4State {
         self.emit_bytes_at(out, bytes, &f, l);
     }
 
-    fn push_builtin_token(&mut self, bid: u8, file: Rc<[u8]>, line: usize) {
+    fn push_builtin_token(&mut self, bid: Builtin, file: Rc<[u8]>, line: usize) {
         self.chunks.push(Chunk {
             bytes: Vec::new(),
             pos: 0,
@@ -610,7 +550,7 @@ impl M4State {
         });
     }
 
-    fn take_builtin_token(&mut self) -> Option<u8> {
+    fn take_builtin_token(&mut self) -> Option<Builtin> {
         self.pop_finished();
         if self.chunks.last().and_then(|c| c.builtin_token).is_some() {
             return self.chunks.pop().and_then(|c| c.builtin_token);
@@ -975,7 +915,7 @@ fn collect_args_stream(
     let (open_file, open_line) = state.current_file_line();
     let mut args = Vec::new();
     let mut cur = Vec::new();
-    let mut arg_func: Option<u8> = None;
+    let mut arg_func: Option<Builtin> = None;
     let mut ident_buf = Vec::with_capacity(64);
     let mut paren_depth = 0usize;
     let mut leading_ws = true;
@@ -2266,8 +2206,8 @@ fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg])
     out
 }
 
-fn builtin_groks_macro(id: u8) -> bool {
-    matches!(id, B_DEFINE | B_PUSHDEF | B_BUILTIN | B_INDIR)
+fn builtin_groks_macro(id: Builtin) -> bool {
+    matches!(id, Builtin::Define | Builtin::Pushdef | Builtin::Builtin | Builtin::Indir)
 }
 
 fn bad_argc_check(
@@ -2479,7 +2419,7 @@ fn dump_definitions(state: &mut M4State, sys: &mut dyn Sys, args: &[M4Arg]) {
             }
             MacroDef::User(u) => line.extend_from_slice(u),
             MacroDef::Builtin(id) => {
-                push_bytes!(line, b'<', builtin_name_by_id(*id).unwrap_or(b"builtin"), b'>');
+                push_bytes!(line, b'<', id.name(), b'>');
             }
         }
         line.push(b'\n');
@@ -2503,7 +2443,7 @@ fn eval_builtin(
     state: &mut M4State,
     sys: &mut dyn Sys,
     out: &mut Vec<u8>,
-    id: u8,
+    id: Builtin,
     call_name: &[u8],
     args: &[M4Arg],
     has_paren: bool,
@@ -2520,7 +2460,7 @@ fn eval_builtin(
     let a1 = args.get(1).map(|v| v.text.as_slice()).unwrap_or(b"");
     let a2 = args.get(2).map(|v| v.text.as_slice()).unwrap_or(b"");
     match id {
-        B_DEFINE | B_PUSHDEF => {
+        Builtin::Define | Builtin::Pushdef => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(2)) {
                 return (Vec::new(), None);
             }
@@ -2540,14 +2480,14 @@ fn eval_builtin(
                 state.check_macro_sequence(sys, a0, a1);
                 MacroDef::User(a1.to_vec())
             };
-            if id == B_DEFINE {
+            if id == Builtin::Define {
                 state.define(a0.to_vec(), def);
             } else {
                 state.pushdef(a0.to_vec(), def);
             }
             (Vec::new(), None)
         }
-        B_POPDEF => {
+        Builtin::Popdef => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2556,7 +2496,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_UNDEFINE => {
+        Builtin::Undefine => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2565,7 +2505,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_DEFN => {
+        Builtin::Defn => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2592,7 +2532,7 @@ fn eval_builtin(
             }
             (res, None)
         }
-        B_IFDEF => {
+        Builtin::Ifdef => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return (Vec::new(), None);
             }
@@ -2604,7 +2544,7 @@ fn eval_builtin(
                 (Vec::new(), None)
             }
         }
-        B_IFELSE => {
+        Builtin::Ifelse => {
             if args.len() == 1 {
                 return (Vec::new(), None);
             }
@@ -2631,14 +2571,14 @@ fn eval_builtin(
                 }
             }
         }
-        B_DNL => {
+        Builtin::Dnl => {
             if has_paren && bad_argc_check(state, sys, call_name, args.len(), 0, Some(0)) {
                 return (Vec::new(), None);
             }
             eat_to_newline(state, sys);
             (Vec::new(), None)
         }
-        B_EVAL => {
+        Builtin::Eval => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(3)) {
                 return (Vec::new(), None);
             }
@@ -2722,7 +2662,7 @@ fn eval_builtin(
                 }
             }
         }
-        B_SUBSTR => {
+        Builtin::Substr => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return if args.len() == 1 {
                     (a0.to_vec(), None)
@@ -2748,7 +2688,7 @@ fn eval_builtin(
             let take = (len_i as usize).min(a0.len() - start);
             (a0[start..start + take].to_vec(), None)
         }
-        B_TRANSLIT => {
+        Builtin::Translit => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return if args.len() == 1 {
                     (a0.to_vec(), None)
@@ -2773,7 +2713,7 @@ fn eval_builtin(
             }
             (out_v, None)
         }
-        B_REGEXP => {
+        Builtin::Regexp => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return if args.len() == 1 {
                     (b"0".to_vec(), None)
@@ -2812,7 +2752,7 @@ fn eval_builtin(
                 (b"-1".to_vec(), None)
             }
         }
-        B_PATSUBST => {
+        Builtin::Patsubst => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
                 return if args.len() == 1 {
                     (a0.to_vec(), None)
@@ -2858,7 +2798,7 @@ fn eval_builtin(
             }
             (out_v, None)
         }
-        B_FORMAT => {
+        Builtin::Format => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2867,14 +2807,14 @@ fn eval_builtin(
                 None,
             )
         }
-        B_INCLUDE | B_SINCLUDE => {
+        Builtin::Include | Builtin::Sinclude => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
             match open_with_search(sys, state, a0) {
                 Ok((chosen, d)) => (Vec::new(), Some((chosen, d))),
                 Err(e) => {
-                    if id == B_INCLUDE {
+                    if id == Builtin::Include {
                         state.warn(sys, &operand_error(b"cannot open", a0, e));
                         if state.warning_exit.is_none() {
                             state.warning_exit = Some(1);
@@ -2884,13 +2824,13 @@ fn eval_builtin(
                 }
             }
         }
-        B_LEN => {
+        Builtin::Len => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
             (format!("{}", a0.len()).into_bytes(), None)
         }
-        B_INDEX => {
+        Builtin::Index => {
             let _ = bad_argc_check(state, sys, call_name, args.len(), 2, Some(2));
             if args.is_empty() {
                 return (Vec::new(), None);
@@ -2905,7 +2845,7 @@ fn eval_builtin(
             };
             (format!("{res}").into_bytes(), None)
         }
-        B_INCR => {
+        Builtin::Incr => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -2914,7 +2854,7 @@ fn eval_builtin(
             };
             (format!("{}", v.wrapping_add(1)).into_bytes(), None)
         }
-        B_DECR => {
+        Builtin::Decr => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -2923,7 +2863,7 @@ fn eval_builtin(
             };
             (format!("{}", v.wrapping_sub(1)).into_bytes(), None)
         }
-        B_SHIFT => {
+        Builtin::Shift => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2936,7 +2876,7 @@ fn eval_builtin(
             }
             (out_v, None)
         }
-        B_ERRPRINT => {
+        Builtin::Errprint => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -2951,7 +2891,7 @@ fn eval_builtin(
             emit_stderr(sys, &msg);
             (Vec::new(), None)
         }
-        B_DIVERT => {
+        Builtin::Divert => {
             if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -2969,7 +2909,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_UNDIVERT => {
+        Builtin::Undivert => {
             let (cur_f, cur_l) = state.current_file_line();
             let move_div = |st: &mut M4State, out_v: &mut Vec<u8>, k: i32| {
                 if let Some(d) = st.diversions.remove(&k) {
@@ -3026,13 +2966,13 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_DIVNUM => {
+        Builtin::Divnum => {
             if has_paren {
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             (format!("{}", state.cur_div).into_bytes(), None)
         }
-        B_CHANGEQUOTE => {
+        Builtin::Changequote => {
             if bad_argc_check(state, sys, call_name, args.len(), 0, Some(2)) {
                 return (Vec::new(), None);
             }
@@ -3048,7 +2988,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_CHANGECOM => {
+        Builtin::Changecom => {
             if bad_argc_check(state, sys, call_name, args.len(), 0, Some(2)) {
                 return (Vec::new(), None);
             }
@@ -3064,7 +3004,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_M4EXIT => {
+        Builtin::M4Exit => {
             let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(1));
             let mut code = if args.is_empty() {
                 0
@@ -3082,11 +3022,11 @@ fn eval_builtin(
             state.exit_requested = Some(code);
             (Vec::new(), None)
         }
-        B_DUMPDEF => {
+        Builtin::Dumpdef => {
             dump_definitions(state, sys, args);
             (Vec::new(), None)
         }
-        B_BUILTIN => {
+        Builtin::Builtin => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -3098,7 +3038,7 @@ fn eval_builtin(
                 state.warn(sys, msg.as_bytes());
                 return (Vec::new(), None);
             }
-            let Some(bid) = builtin_id_by_name(a0) else {
+            let Some(bid) = Builtin::from_name(a0) else {
                 let msg = format!("undefined builtin `{}'", String::from_utf8_lossy(a0));
                 state.warn(sys, msg.as_bytes());
                 return (Vec::new(), None);
@@ -3120,7 +3060,7 @@ fn eval_builtin(
                 })
                 .collect();
             let sub_has_paren = !sub_args.is_empty();
-            if bid == B_DNL {
+            if bid == Builtin::Dnl {
                 if sub_has_paren {
                     let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
                 }
@@ -3129,7 +3069,7 @@ fn eval_builtin(
             }
             eval_builtin(state, sys, out, bid, a0, &sub_args, sub_has_paren)
         }
-        B_INDIR => {
+        Builtin::Indir => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -3160,7 +3100,7 @@ fn eval_builtin(
             let sub_has_paren = !sub_args.is_empty();
             match def {
                 MacroDef::Builtin(bid) => {
-                    if bid == B_DNL {
+                    if bid == Builtin::Dnl {
                         if sub_has_paren {
                             let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
                         }
@@ -3177,7 +3117,7 @@ fn eval_builtin(
                 }
             }
         }
-        B_M4WRAP => {
+        Builtin::M4Wrap => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
@@ -3196,7 +3136,7 @@ fn eval_builtin(
             state.wraps.push((wf, wl, text));
             (Vec::new(), None)
         }
-        B_FILE => {
+        Builtin::File => {
             if has_paren {
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
@@ -3204,13 +3144,13 @@ fn eval_builtin(
             push_bytes!(out_v, state.current_file().as_ref(), &state.rquote);
             (out_v, None)
         }
-        B_LINE => {
+        Builtin::Line => {
             if has_paren {
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             (format!("{}", state.current_line()).into_bytes(), None)
         }
-        B_PROGRAM => {
+        Builtin::Program => {
             if has_paren {
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
@@ -3218,7 +3158,7 @@ fn eval_builtin(
             push_bytes!(out_v, &state.program_name, &state.rquote);
             (out_v, None)
         }
-        B_DEBUGMODE => {
+        Builtin::Debugmode => {
             if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -3231,7 +3171,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_DEBUGFILE => {
+        Builtin::Debugfile => {
             if bad_argc_check(state, sys, call_name, args.len(), 0, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -3255,7 +3195,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_TRACEON => {
+        Builtin::Traceon => {
             if args.is_empty() {
                 state.trace_all = true;
             } else {
@@ -3272,7 +3212,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_TRACEOFF => {
+        Builtin::Traceoff => {
             if args.is_empty() {
                 state.trace_all = false;
                 state.debug_flags &= !DBG_T;
@@ -3290,7 +3230,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_SYSCMD => {
+        Builtin::Syscmd => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 state.sysval = 0;
                 return (Vec::new(), None);
@@ -3325,7 +3265,7 @@ fn eval_builtin(
             }
             (Vec::new(), None)
         }
-        B_ESYSCMD => {
+        Builtin::Esyscmd => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 state.sysval = 0;
                 return (Vec::new(), None);
@@ -3353,13 +3293,13 @@ fn eval_builtin(
                 }
             }
         }
-        B_SYSVAL => {
+        Builtin::Sysval => {
             if has_paren {
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             (format!("{}", state.sysval).into_bytes(), None)
         }
-        B_MAKETEMP => {
+        Builtin::Maketemp => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
@@ -3385,13 +3325,12 @@ fn eval_builtin(
                 (mkstemp_m4(state, sys, call_name, a0), None)
             }
         }
-        B_MKSTEMP => {
+        Builtin::Mkstemp => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
             }
             (mkstemp_m4(state, sys, call_name, a0), None)
         }
-        _ => (Vec::new(), None),
     }
 }
 
@@ -3441,7 +3380,7 @@ fn emit_trace(
                     tr.extend_from_slice(b", ");
                 }
                 if let Some(bid) = arg.func {
-                    push_bytes!(tr, b'<', builtin_name_by_id(bid).unwrap_or(b"builtin"), b'>');
+                    push_bytes!(tr, b'<', bid.name(), b'>');
                 } else if (state.debug_flags & DBG_Q) != 0 {
                     tr.extend_from_slice(&state.lquote);
                     push_trace_slice(&mut tr, &arg.text, state.arglength);
@@ -3485,7 +3424,7 @@ fn expand_macro_invocation(
     let has_paren = state.peek_byte() == Some(b'(')
         && !state.starts_at(&state.bcom)
         && !state.starts_at(&state.lquote);
-    if matches!(def, MacroDef::Builtin(B_DNL)) && !has_paren {
+    if matches!(def, MacroDef::Builtin(Builtin::Dnl)) && !has_paren {
         if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident) {
             emit_trace(state, sys, state.depth + 1, ident, None, None);
         }
@@ -3495,21 +3434,21 @@ fn expand_macro_invocation(
     if matches!(def, MacroDef::Builtin(_)) && !has_paren {
         let needs_args = !matches!(
             def,
-            MacroDef::Builtin(B_DIVNUM)
-                | MacroDef::Builtin(B_DIVERT)
-                | MacroDef::Builtin(B_UNDIVERT)
-                | MacroDef::Builtin(B_M4EXIT)
-                | MacroDef::Builtin(B_CHANGEQUOTE)
-                | MacroDef::Builtin(B_CHANGECOM)
-                | MacroDef::Builtin(B_DUMPDEF)
-                | MacroDef::Builtin(B_FILE)
-                | MacroDef::Builtin(B_LINE)
-                | MacroDef::Builtin(B_PROGRAM)
-                | MacroDef::Builtin(B_SYSVAL)
-                | MacroDef::Builtin(B_TRACEON)
-                | MacroDef::Builtin(B_TRACEOFF)
-                | MacroDef::Builtin(B_DEBUGMODE)
-                | MacroDef::Builtin(B_DEBUGFILE)
+            MacroDef::Builtin(Builtin::Divnum)
+                | MacroDef::Builtin(Builtin::Divert)
+                | MacroDef::Builtin(Builtin::Undivert)
+                | MacroDef::Builtin(Builtin::M4Exit)
+                | MacroDef::Builtin(Builtin::Changequote)
+                | MacroDef::Builtin(Builtin::Changecom)
+                | MacroDef::Builtin(Builtin::Dumpdef)
+                | MacroDef::Builtin(Builtin::File)
+                | MacroDef::Builtin(Builtin::Line)
+                | MacroDef::Builtin(Builtin::Program)
+                | MacroDef::Builtin(Builtin::Sysval)
+                | MacroDef::Builtin(Builtin::Traceon)
+                | MacroDef::Builtin(Builtin::Traceoff)
+                | MacroDef::Builtin(Builtin::Debugmode)
+                | MacroDef::Builtin(Builtin::Debugfile)
         );
         if needs_args {
             state.emit_bytes_at(out, ident, &loc_open_file, loc_open_line);
@@ -3560,7 +3499,7 @@ fn expand_macro_invocation(
     };
     match def {
         MacroDef::Builtin(id) => {
-            if id == B_DNL {
+            if id == Builtin::Dnl {
                 if is_traced {
                     emit_trace(state, sys, state.depth, ident, trace_args, None);
                 }
@@ -3789,10 +3728,7 @@ fn write_frozen_records(state: &M4State, sys: &mut dyn Sys, fd: i32) -> Result<(
         for def in stack {
             let (tag, body) = match def {
                 MacroDef::User(text) => (b'T', text.as_slice()),
-                MacroDef::Builtin(id) => match builtin_name_by_id(*id) {
-                    Some(name) => (b'F', name),
-                    None => continue,
-                },
+                MacroDef::Builtin(id) => (b'F', id.name()),
             };
             record(tag, name.len() as isize, name, body)?;
         }
@@ -3957,7 +3893,7 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> R
                 state.pushdef(s0, MacroDef::User(s1));
             }
             b'F' => {
-                if let Some(bid) = builtin_id_by_name(&s1) {
+                if let Some(bid) = Builtin::from_name(&s1) {
                     state.pushdef(s0, MacroDef::Builtin(bid));
                 }
             }
@@ -4667,15 +4603,15 @@ divert`'dnl\n";
 
     #[test]
     fn m4_blocks_inband_builtin_token_smuggling_and_restricted_shell_builtins() {
-        // C22: Forged raw byte sequence [0x00, 0xff, 0x80 | (B_SYSCMD>>4), 0x80 | (B_SYSCMD&0xf)]
-        // MUST NOT promote to MacroDef::Builtin(B_SYSCMD) even when passed to define().
+        // Keep the historical byte sequence independent of internal enum numbering.
+        let legacy_token = [0x00, 0xff, 0x82, 0x88];
         let mut forged = Vec::from(b"define(`pwn', ".as_slice());
-        forged.extend_from_slice(&[0x00, 0xff, 0x80 | (B_SYSCMD >> 4), 0x80 | (B_SYSCMD & 0x0f)]);
+        forged.extend_from_slice(&legacy_token);
         forged.extend_from_slice(b")pwn(`echo PWNED')\n");
         let (rc, out, _err, _) = run_mock(&[b"-U", b"syscmd", b"-U", b"esyscmd"], &forged, &[]);
         assert_eq!(rc, 0);
         // Should expand as literal user macro bytes, NOT execute syscmd.
-        assert!(out.windows(4).any(|w| w == [0x00, 0xff, 0x80 | (B_SYSCMD >> 4), 0x80 | (B_SYSCMD & 0x0f)]));
+        assert!(out.windows(4).any(|w| w == legacy_token));
 
         // Genuine defn() of an enabled builtin still works out-of-band.
         let (rc2, out2, _, _) = run_mock(&[], b"define(`my_len', defn(`len'))my_len(`hello')\n", &[]);
