@@ -12,7 +12,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
-const SPECS: [OptSpec<'static>; 26] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::flag("clear", b'C'),
     OptSpec::flag("read-clear", b'c'),
     OptSpec::flag("console-off", b'D'),
@@ -39,10 +39,6 @@ const SPECS: [OptSpec<'static>; 26] = [
     OptSpec::flag("show-delta", b'd'),
     OptSpec::flag("reltime", b'e'),
     OptSpec::flag("help", b'h'),
-];
-
-// Split additional options cleanly.
-const EXTRA_SPECS: [OptSpec<'static>; 6] = [
     OptSpec::flag("ctime", b'T'),
     OptSpec::flag("notime", b't'),
     OptSpec::long_req("time-format", 257),
@@ -308,13 +304,10 @@ fn parse_kmsg_lines(data: &[u8]) -> Vec<Record<'_>> {
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut all_specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
-    all_specs.extend_from_slice(&SPECS);
-    all_specs.extend_from_slice(&EXTRA_SPECS);
 
     let locale = current_locale(sys);
     let parsed = parse_cli_or_ret!(
-        program_name, args, &all_specs, GetoptMode::Permute, locale, 1, sys
+        program_name, args, SPECS, GetoptMode::Permute, locale, 1, sys
     );
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("dmesg");
