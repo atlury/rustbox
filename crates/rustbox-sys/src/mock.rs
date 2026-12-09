@@ -631,12 +631,15 @@ impl Sys for MockSys {
                 blksize: 4096, ..Default::default()
             });
         }
-        if let Some(data) = self.files.get(path) {
+        let path_ino = || {
             let mut h = 0xcbf2_9ce4_8422_2325u64;
             for &b in path {
                 h ^= u64::from(b);
                 h = h.wrapping_mul(0x0100_0000_01b3);
             }
+            (h & 0x7FFF_FFFF_FFFF_FFFF) | 2
+        };
+        if let Some(data) = self.files.get(path) {
             let mode_perm = self
                 .chmod_calls
                 .iter()
@@ -646,7 +649,7 @@ impl Sys for MockSys {
                 .unwrap_or(0o644);
             return Ok(FileStat {
                 dev: 1,
-                ino: (h & 0x7FFF_FFFF_FFFF_FFFF) | 2,
+                ino: path_ino(),
                 nlink: 1,
                 mode: 0o100000 | mode_perm,
                 size: data.len() as i64,
@@ -664,7 +667,7 @@ impl Sys for MockSys {
                 .unwrap_or(0o755);
             return Ok(FileStat {
                 dev: 1,
-                ino: 1,
+                ino: path_ino(),
                 nlink: 2,
                 mode: 0o040000 | mode_perm,
                 uid: self.uid,

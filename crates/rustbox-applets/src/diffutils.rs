@@ -2437,6 +2437,11 @@ fn compare_top_pair(
     if (d1_is_dir && d2_is_dir)
         || (cfg.recursive && ((d1_is_dir && treat_miss2) || (d2_is_dir && treat_miss1)))
     {
+        if let (Some(left), Some(right)) = (s1_ok, s2_ok) {
+            if same_directory(&left, &right) {
+                return 0;
+            }
+        }
         let mut status = 0u8;
         compare_dirs(
             sys,
@@ -2569,6 +2574,10 @@ fn compare_top_pair(
     st
 }
 
+fn same_directory(left: &FileStat, right: &FileStat) -> bool {
+    left.ino != 0 && crate::copy_common::check_same_file(left, right)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compare_dirs(
     sys: &mut dyn Sys,
@@ -2582,13 +2591,18 @@ fn compare_dirs(
     status: &mut u8,
     out: &mut Vec<u8>,
 ) {
-    let read_filtered = |dir: &[u8], exists: bool| -> Vec<Vec<u8>> {
+    let mut read_filtered = |dir: &[u8], exists: bool| {
         if !exists {
-            return Vec::new();
+            return Some(Vec::new());
         }
-        let mut names: Vec<Vec<u8>> = sys
-            .read_dir(dir)
-            .unwrap_or_default()
+        let entries = match sys.read_dir(dir) {
+            Ok(entries) => entries,
+            Err(errno) => {
+                emit_path_errno(sys, prog, dir, errno);
+                return None;
+            }
+        };
+        let mut names: Vec<Vec<u8>> = entries
             .into_iter()
             .map(|(n, _)| n)
             .filter(|n| {
@@ -2608,11 +2622,13 @@ fn compare_dirs(
         rustbox_core::sort_records_by(&mut names, |a, b| {
             compare_entry_names(a, b, cfg.ignore_file_name_case).then_with(|| a.cmp(b))
         });
-        names
+        Some(names)
     };
 
-    let mut n1 = read_filtered(d1, d1_exists);
-    let mut n2 = read_filtered(d2, d2_exists);
+    let (Some(mut n1), Some(mut n2)) = (read_filtered(d1, d1_exists), read_filtered(d2, d2_exists)) else {
+        *status = 2;
+        return;
+    };
 
     let mut i = 0usize;
     let mut j = 0usize;
@@ -2750,6 +2766,11 @@ fn compare_dirs(
                     let is_l1 = (s1.mode & 0o170000) == 0o120000;
                     let is_l2 = (s2.mode & 0o170000) == 0o120000;
                     if is_d1 && is_d2 {
+                        if same_directory(&s1, &s2) {
+                            i += 1;
+                            j += 1;
+                            continue;
+                        }
                         if cfg.recursive {
                             compare_dirs(sys, prog, &p1, &p2, true, true, false, cfg, status, out);
                         } else {
