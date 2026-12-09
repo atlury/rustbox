@@ -15,9 +15,25 @@ use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_che
 use crate::wave27_catalog::{M4_HELP, M4_VERSION};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum MacroDef {
+enum MacroValue {
     Builtin(Builtin),
-    User(Vec<u8>),
+    Text(Vec<u8>),
+}
+
+impl MacroValue {
+    fn text(&self) -> &[u8] {
+        match self {
+            Self::Text(bytes) => bytes,
+            Self::Builtin(_) => &[],
+        }
+    }
+
+    fn builtin(&self) -> Option<Builtin> {
+        match self {
+            Self::Builtin(id) => Some(*id),
+            Self::Text(_) => None,
+        }
+    }
 }
 
 macro_rules! m4_builtins {
@@ -138,18 +154,6 @@ pub struct M4Options {
     pub disable_file_builtins: bool,
 }
 
-#[derive(Clone)]
-struct M4Arg {
-    text: Vec<u8>,
-    func: Option<Builtin>,
-}
-
-impl M4Arg {
-    fn from_text(text: Vec<u8>) -> Self {
-        Self { text, func: None }
-    }
-}
-
 struct Chunk {
     bytes: Vec<u8>,
     pos: usize,
@@ -185,7 +189,7 @@ fn advance_file_slice(line: &mut usize, pending_nl: &mut bool, consumed: &[u8]) 
 }
 
 struct M4State {
-    macros: BTreeMap<Vec<u8>, Vec<MacroDef>>,
+    macros: BTreeMap<Vec<u8>, Vec<MacroValue>>,
     traced: BTreeSet<Vec<u8>>,
     debug_flags: u16,
     trace_all: bool,
@@ -326,14 +330,14 @@ impl M4State {
                 name.extend_from_slice(b"m4_");
             }
             name.extend_from_slice(id.name());
-            s.define(name, MacroDef::Builtin(id));
+            s.define(name, MacroValue::Builtin(id));
         }
         let predefined: &[&[u8]] = if opts.traditional { &[b"unix"] } else { &[b"__gnu__", b"__unix__"] };
         for &name in predefined {
-            s.define(name.to_vec(), MacroDef::User(Vec::new()));
+            s.define(name.to_vec(), MacroValue::Text(Vec::new()));
         }
         for (k, v) in &opts.defines {
-            s.define(k.clone(), MacroDef::User(v.clone()));
+            s.define(k.clone(), MacroValue::Text(v.clone()));
         }
         for k in &opts.undefines {
             s.macros.remove(k);
@@ -372,7 +376,7 @@ impl M4State {
         (self.current_file().clone(), self.current_line())
     }
 
-    fn define(&mut self, name: Vec<u8>, def: MacroDef) {
+    fn define(&mut self, name: Vec<u8>, def: MacroValue) {
         if let Some(stack) = self.macros.get_mut(&name) {
             if let Some(top) = stack.last_mut() {
                 *top = def;
@@ -382,7 +386,7 @@ impl M4State {
         self.macros.insert(name, vec![def]);
     }
 
-    fn pushdef(&mut self, name: Vec<u8>, def: MacroDef) {
+    fn pushdef(&mut self, name: Vec<u8>, def: MacroValue) {
         self.macros.entry(name).or_default().push(def);
     }
 
@@ -899,7 +903,7 @@ fn collect_args_stream(
     sys: &mut dyn Sys,
     out: &mut Vec<u8>,
     groks_macro: bool,
-) -> Option<Vec<M4Arg>> {
+) -> Option<Vec<MacroValue>> {
     if state.peek_byte() != Some(b'(') {
         return None;
     }
@@ -981,12 +985,9 @@ fn collect_args_stream(
                 arg_func = None;
             }
             if let Some(bid) = arg_func.take() {
-                args.push(M4Arg {
-                    text: Vec::new(),
-                    func: Some(bid),
-                });
+                args.push(MacroValue::Builtin(bid));
             } else {
-                args.push(M4Arg::from_text(cur));
+                args.push(MacroValue::Text(cur));
             }
             cur = Vec::new();
             if closing {
@@ -1022,7 +1023,7 @@ fn collect_args_stream(
 fn subst_user_macro(
     template: &[u8],
     name: &[u8],
-    args: &[M4Arg],
+    args: &[MacroValue],
     lquote: &[u8],
     rquote: &[u8],
 ) -> Vec<u8> {
@@ -1041,7 +1042,7 @@ fn subst_user_macro(
                 if idx == 0 {
                     out.extend_from_slice(name);
                 } else if let Some(a) = args.get(idx - 1) {
-                    out.extend_from_slice(&a.text);
+                    out.extend_from_slice(a.text());
                 }
                 i = j;
                 continue;
@@ -1057,7 +1058,7 @@ fn subst_user_macro(
                         if k > 0 {
                             out.push(b',');
                         }
-                        out.extend_from_slice(&a.text);
+                        out.extend_from_slice(a.text());
                     }
                     i += 2;
                     continue;
@@ -1067,7 +1068,7 @@ fn subst_user_macro(
                         if k > 0 {
                             out.push(b',');
                         }
-                        push_bytes!(out, lquote, &a.text, rquote);
+                        push_bytes!(out, lquote, a.text(), rquote);
                     }
                     i += 2;
                     continue;
@@ -1911,7 +1912,7 @@ fn format_exp_float(ax: f64, prec: usize, alt_form: bool, upper: bool, trim_g: b
     }
 }
 
-fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg]) -> Vec<u8> {
+fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[MacroValue]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut i = 0usize;
     let mut arg_idx = 0usize;
@@ -1948,7 +1949,7 @@ fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg])
             j += 1;
             let wv = args
                 .get(arg_idx)
-                .and_then(|v| parse_m4_i32(&v.text))
+                .and_then(|v| parse_m4_i32(v.text()))
                 .unwrap_or(0);
             arg_idx += 1;
             if wv < 0 {
@@ -1970,7 +1971,7 @@ fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg])
                 j += 1;
                 let pv = args
                     .get(arg_idx)
-                    .and_then(|v| parse_m4_i32(&v.text))
+                    .and_then(|v| parse_m4_i32(v.text()))
                     .unwrap_or(0);
                 arg_idx += 1;
                 if pv >= 0 {
@@ -2026,7 +2027,7 @@ fn format_m4(state: &mut M4State, sys: &mut dyn Sys, fmt: &[u8], args: &[M4Arg])
             i = j + 1;
             continue;
         }
-        let val = args.get(arg_idx).map(|v| v.text.as_slice()).unwrap_or(b"");
+        let val = args.get(arg_idx).map(MacroValue::text).unwrap_or(b"");
         arg_idx += 1;
         let mut non_finite_float = false;
         let rendered: Vec<u8> = match spec {
@@ -2388,29 +2389,29 @@ fn emit_debug(sys: &mut dyn Sys, file: &Option<Option<Vec<u8>>>, buffer: &mut Ve
     }
 }
 
-fn dump_definitions(state: &mut M4State, sys: &mut dyn Sys, args: &[M4Arg]) {
+fn dump_definitions(state: &mut M4State, sys: &mut dyn Sys, args: &[MacroValue]) {
     let mut indices = Vec::new();
     for (i, arg) in args.iter().enumerate() {
-        if state.macros.get(&arg.text).is_some_and(|stack| !stack.is_empty()) {
+        if state.macros.get(arg.text()).is_some_and(|stack| !stack.is_empty()) {
             indices.push(i);
         } else {
-            let msg = format!("undefined macro `{}'", String::from_utf8_lossy(&arg.text));
+            let msg = format!("undefined macro `{}'", String::from_utf8_lossy(arg.text()));
             state.warn(sys, msg.as_bytes());
         }
     }
-    rustbox_core::sort_indices_by_key(&mut indices, |i| &args[i].text);
+    rustbox_core::sort_indices_by_key(&mut indices, |i| args[i].text());
 
     let mut line = Vec::new();
-    let mut dump = |name: &[u8], stack: &[MacroDef]| {
+    let mut dump = |name: &[u8], stack: &[MacroValue]| {
         let Some(def) = stack.last() else { return };
         line.clear();
         push_bytes!(line, name, b":\t");
         match def {
-            MacroDef::User(u) if state.debug_flags & DBG_Q != 0 => {
+            MacroValue::Text(u) if state.debug_flags & DBG_Q != 0 => {
                 push_bytes!(line, &state.lquote, u, &state.rquote);
             }
-            MacroDef::User(u) => line.extend_from_slice(u),
-            MacroDef::Builtin(id) => {
+            MacroValue::Text(u) => line.extend_from_slice(u),
+            MacroValue::Builtin(id) => {
                 push_bytes!(line, b'<', id.name(), b'>');
             }
         }
@@ -2423,7 +2424,7 @@ fn dump_definitions(state: &mut M4State, sys: &mut dyn Sys, args: &[M4Arg]) {
         }
     } else {
         for i in indices {
-            let name = &args[i].text;
+            let name = args[i].text();
             if let Some(stack) = state.macros.get(name) {
                 dump(name, stack);
             }
@@ -2437,7 +2438,7 @@ fn eval_builtin(
     out: &mut Vec<u8>,
     id: Builtin,
     call_name: &[u8],
-    args: &[M4Arg],
+    args: &[MacroValue],
     has_paren: bool,
 ) -> (Vec<u8>, Option<(Vec<u8>, Vec<u8>)>) {
     if state.is_builtin_disabled(id) {
@@ -2448,15 +2449,15 @@ fn eval_builtin(
         state.warn(sys, msg.as_bytes());
         return (Vec::new(), None);
     }
-    let a0 = args.first().map(|v| v.text.as_slice()).unwrap_or(b"");
-    let a1 = args.get(1).map(|v| v.text.as_slice()).unwrap_or(b"");
-    let a2 = args.get(2).map(|v| v.text.as_slice()).unwrap_or(b"");
+    let a0 = args.first().map(MacroValue::text).unwrap_or(b"");
+    let a1 = args.get(1).map(MacroValue::text).unwrap_or(b"");
+    let a2 = args.get(2).map(MacroValue::text).unwrap_or(b"");
     match id {
         Builtin::Define | Builtin::Pushdef => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(2)) {
                 return (Vec::new(), None);
             }
-            if args.first().is_some_and(|a| a.func.is_some()) {
+            if args.first().is_some_and(|a| a.builtin().is_some()) {
                 let msg = format!(
                     "Warning: {}: invalid macro name ignored",
                     String::from_utf8_lossy(call_name)
@@ -2465,12 +2466,12 @@ fn eval_builtin(
                 return (Vec::new(), None);
             }
             let def = if args.len() < 2 {
-                MacroDef::User(Vec::new())
-            } else if let Some(bid) = args[1].func {
-                MacroDef::Builtin(bid)
+                MacroValue::Text(Vec::new())
+            } else if let Some(bid) = args[1].builtin() {
+                MacroValue::Builtin(bid)
             } else {
                 state.check_macro_sequence(sys, a0, a1);
-                MacroDef::User(a1.to_vec())
+                MacroValue::Text(a1.to_vec())
             };
             if id == Builtin::Define {
                 state.define(a0.to_vec(), def);
@@ -2484,7 +2485,7 @@ fn eval_builtin(
                 return (Vec::new(), None);
             }
             for a in args {
-                state.popdef(&a.text);
+                state.popdef(a.text());
             }
             (Vec::new(), None)
         }
@@ -2493,7 +2494,7 @@ fn eval_builtin(
                 return (Vec::new(), None);
             }
             for a in args {
-                state.macros.remove(&a.text);
+                state.macros.remove(a.text());
             }
             (Vec::new(), None)
         }
@@ -2503,16 +2504,16 @@ fn eval_builtin(
             }
             let mut res = Vec::new();
             for a in args {
-                if let Some(top) = state.macros.get(&a.text).and_then(|v| v.last()).cloned() {
+                if let Some(top) = state.macros.get(a.text()).and_then(|v| v.last()).cloned() {
                     match top {
-                        MacroDef::User(u) => {
+                        MacroValue::Text(u) => {
                             push_bytes!(res, &state.lquote, &u, &state.rquote);
                         }
-                        MacroDef::Builtin(bid) => {
+                        MacroValue::Builtin(bid) => {
                             if args.len() != 1 {
                                 let msg = format!(
                                     "Warning: cannot concatenate builtin `{}'",
-                                    String::from_utf8_lossy(&a.text)
+                                    String::from_utf8_lossy(a.text())
                                 );
                                 state.warn(sys, msg.as_bytes());
                             } else if !state.is_builtin_disabled(bid) {
@@ -2552,13 +2553,13 @@ fn eval_builtin(
             }
             let mut idx = 0usize;
             loop {
-                if args[idx].text == args[idx + 1].text {
-                    return (args[idx + 2].text.clone(), None);
+                if args[idx].text() == args[idx + 1].text() {
+                    return (args[idx + 2].text().to_vec(), None);
                 }
                 let rem = args.len() - idx;
                 match rem {
                     3 => return (Vec::new(), None),
-                    4 | 5 => return (args[idx + 3].text.clone(), None),
+                    4 | 5 => return (args[idx + 3].text().to_vec(), None),
                     _ => idx += 3,
                 }
             }
@@ -2864,7 +2865,7 @@ fn eval_builtin(
                 if k > 0 {
                     out_v.push(b',');
                 }
-                push_bytes!(out_v, &state.lquote, &a.text, &state.rquote);
+                push_bytes!(out_v, &state.lquote, a.text(), &state.rquote);
             }
             (out_v, None)
         }
@@ -2877,7 +2878,7 @@ fn eval_builtin(
                 if k > 0 {
                     msg.push(b' ');
                 }
-                msg.extend_from_slice(&a.text);
+                msg.extend_from_slice(a.text());
             }
             state.flush_debug_file(sys);
             emit_stderr(sys, &msg);
@@ -2932,9 +2933,9 @@ fn eval_builtin(
                 }
             } else {
                 for a in args {
-                    if a.text.is_empty() {
+                    if a.text().is_empty() {
                         continue;
-                    } else if let Some(k) = parse_strict_dec_i32(&a.text) {
+                    } else if let Some(k) = parse_strict_dec_i32(a.text()) {
                         if k > 0 && k != state.cur_div {
                             move_div(state, out, k);
                         }
@@ -2945,12 +2946,12 @@ fn eval_builtin(
                         );
                         state.warn(sys, msg.as_bytes());
                     } else {
-                        match open_with_search(sys, state, &a.text) {
+                        match open_with_search(sys, state, a.text()) {
                             Ok((_, d)) => {
                                 state.emit_bytes_at(out, &d, &cur_f, cur_l);
                             }
                             Err(e) => {
-                                state.warn(sys, &operand_error(b"cannot undivert", &a.text, e));
+                                state.warn(sys, &operand_error(b"cannot undivert", a.text(), e));
                             }
                         }
                     }
@@ -3018,96 +3019,40 @@ fn eval_builtin(
             dump_definitions(state, sys, args);
             (Vec::new(), None)
         }
-        Builtin::Builtin => {
+        Builtin::Builtin | Builtin::Indir => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
                 return (Vec::new(), None);
             }
-            if args[0].func.is_some() {
-                let msg = format!(
-                    "Warning: {}: invalid macro name ignored",
-                    String::from_utf8_lossy(call_name)
-                );
-                state.warn(sys, msg.as_bytes());
+            if args[0].builtin().is_some() {
+                let mut msg = b"Warning: ".to_vec();
+                push_bytes!(msg, call_name, b": invalid macro name ignored");
+                state.warn(sys, &msg);
                 return (Vec::new(), None);
             }
-            let Some(bid) = Builtin::from_name(a0) else {
-                let msg = format!("undefined builtin `{}'", String::from_utf8_lossy(a0));
-                state.warn(sys, msg.as_bytes());
+            let rest = &args[1..];
+            let target = if id == Builtin::Builtin {
+                Builtin::from_name(a0)
+            } else {
+                match state.macros.get(a0).and_then(|stack| stack.last()) {
+                    Some(MacroValue::Text(body)) => {
+                        return (subst_user_macro(body, a0, rest, &state.lquote, &state.rquote), None);
+                    }
+                    value => value.and_then(MacroValue::builtin),
+                }
+            };
+            let Some(target) = target else {
+                let mut msg = if id == Builtin::Builtin { b"undefined builtin `".to_vec() } else { b"undefined macro `".to_vec() };
+                push_bytes!(msg, a0, b'\'');
+                state.warn(sys, &msg);
                 return (Vec::new(), None);
             };
-            if state.is_builtin_disabled(bid) {
-                let msg = format!("disabled builtin `{}'", String::from_utf8_lossy(a0));
-                state.warn(sys, msg.as_bytes());
+            if id == Builtin::Builtin && state.is_builtin_disabled(target) {
+                let mut msg = b"disabled builtin `".to_vec();
+                push_bytes!(msg, a0, b'\'');
+                state.warn(sys, &msg);
                 return (Vec::new(), None);
             }
-            let groks = builtin_groks_macro(bid);
-            let sub_args: Vec<M4Arg> = args[1..]
-                .iter()
-                .map(|arg| {
-                    if !groks && arg.func.is_some() {
-                        M4Arg::from_text(Vec::new())
-                    } else {
-                        arg.clone()
-                    }
-                })
-                .collect();
-            let sub_has_paren = !sub_args.is_empty();
-            if bid == Builtin::Dnl {
-                if sub_has_paren {
-                    let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
-                }
-                eat_to_newline(state, sys);
-                return (Vec::new(), None);
-            }
-            eval_builtin(state, sys, out, bid, a0, &sub_args, sub_has_paren)
-        }
-        Builtin::Indir => {
-            if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
-                return (Vec::new(), None);
-            }
-            if args[0].func.is_some() {
-                let msg = format!(
-                    "Warning: {}: invalid macro name ignored",
-                    String::from_utf8_lossy(call_name)
-                );
-                state.warn(sys, msg.as_bytes());
-                return (Vec::new(), None);
-            }
-            let Some(def) = state.macros.get(a0).and_then(|s| s.last()).cloned() else {
-                let msg = format!("undefined macro `{}'", String::from_utf8_lossy(a0));
-                state.warn(sys, msg.as_bytes());
-                return (Vec::new(), None);
-            };
-            let groks = matches!(def, MacroDef::Builtin(bid) if builtin_groks_macro(bid));
-            let sub_args: Vec<M4Arg> = args[1..]
-                .iter()
-                .map(|arg| {
-                    if !groks && arg.func.is_some() {
-                        M4Arg::from_text(Vec::new())
-                    } else {
-                        arg.clone()
-                    }
-                })
-                .collect();
-            let sub_has_paren = !sub_args.is_empty();
-            match def {
-                MacroDef::Builtin(bid) => {
-                    if bid == Builtin::Dnl {
-                        if sub_has_paren {
-                            let _ = bad_argc_check(state, sys, a0, sub_args.len(), 0, Some(0));
-                        }
-                        eat_to_newline(state, sys);
-                        (Vec::new(), None)
-                    } else {
-                        eval_builtin(state, sys, out, bid, a0, &sub_args, sub_has_paren)
-                    }
-                }
-                MacroDef::User(tmpl) => {
-                    let expanded =
-                        subst_user_macro(&tmpl, a0, &sub_args, &state.lquote, &state.rquote);
-                    (expanded, None)
-                }
-            }
+            eval_builtin(state, sys, out, target, a0, rest, !rest.is_empty())
         }
         Builtin::M4Wrap => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, None) {
@@ -3121,7 +3066,7 @@ fn eval_builtin(
                     if k > 0 {
                         text.push(b' ');
                     }
-                    text.extend_from_slice(&a.text);
+                    text.extend_from_slice(a.text());
                 }
             }
             let (wf, wl) = state.current_file_line();
@@ -3193,8 +3138,8 @@ fn eval_builtin(
             } else {
                 let mut had_nonempty = false;
                 for a in args {
-                    if !a.text.is_empty() {
-                        state.traced.insert(a.text.clone());
+                    if !a.text().is_empty() {
+                        state.traced.insert(a.text().to_vec());
                         had_nonempty = true;
                     }
                 }
@@ -3211,12 +3156,12 @@ fn eval_builtin(
                 state.traced.clear();
             } else {
                 for a in args {
-                    if a.text.is_empty() {
+                    if a.text().is_empty() {
                         state.trace_all = false;
                         state.debug_flags &= !DBG_T;
                         state.traced.clear();
                     } else {
-                        state.traced.remove(a.text.as_slice());
+                        state.traced.remove(a.text());
                     }
                 }
             }
@@ -3353,7 +3298,7 @@ fn emit_trace(
     sys: &mut dyn Sys,
     depth: usize,
     ident: &[u8],
-    args: Option<&[M4Arg]>,
+    args: Option<&[MacroValue]>,
     expansion: Option<&[u8]>,
 ) {
     let mut tr = b"m4trace:".to_vec();
@@ -3371,14 +3316,14 @@ fn emit_trace(
                 if idx > 0 {
                     tr.extend_from_slice(b", ");
                 }
-                if let Some(bid) = arg.func {
+                if let Some(bid) = arg.builtin() {
                     push_bytes!(tr, b'<', bid.name(), b'>');
                 } else if (state.debug_flags & DBG_Q) != 0 {
                     tr.extend_from_slice(&state.lquote);
-                    push_trace_slice(&mut tr, &arg.text, state.arglength);
+                    push_trace_slice(&mut tr, arg.text(), state.arglength);
                     tr.extend_from_slice(&state.rquote);
                 } else {
-                    push_trace_slice(&mut tr, &arg.text, state.arglength);
+                    push_trace_slice(&mut tr, arg.text(), state.arglength);
                 }
             }
             tr.push(b')');
@@ -3416,31 +3361,31 @@ fn expand_macro_invocation(
     let has_paren = state.peek_byte() == Some(b'(')
         && !state.starts_at(&state.bcom)
         && !state.starts_at(&state.lquote);
-    if matches!(def, MacroDef::Builtin(Builtin::Dnl)) && !has_paren {
+    if matches!(def, MacroValue::Builtin(Builtin::Dnl)) && !has_paren {
         if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident) {
             emit_trace(state, sys, state.depth + 1, ident, None, None);
         }
         eat_to_newline(state, sys);
         return;
     }
-    if matches!(def, MacroDef::Builtin(_)) && !has_paren {
+    if matches!(def, MacroValue::Builtin(_)) && !has_paren {
         let needs_args = !matches!(
             def,
-            MacroDef::Builtin(Builtin::Divnum)
-                | MacroDef::Builtin(Builtin::Divert)
-                | MacroDef::Builtin(Builtin::Undivert)
-                | MacroDef::Builtin(Builtin::M4Exit)
-                | MacroDef::Builtin(Builtin::Changequote)
-                | MacroDef::Builtin(Builtin::Changecom)
-                | MacroDef::Builtin(Builtin::Dumpdef)
-                | MacroDef::Builtin(Builtin::File)
-                | MacroDef::Builtin(Builtin::Line)
-                | MacroDef::Builtin(Builtin::Program)
-                | MacroDef::Builtin(Builtin::Sysval)
-                | MacroDef::Builtin(Builtin::Traceon)
-                | MacroDef::Builtin(Builtin::Traceoff)
-                | MacroDef::Builtin(Builtin::Debugmode)
-                | MacroDef::Builtin(Builtin::Debugfile)
+            MacroValue::Builtin(Builtin::Divnum)
+                | MacroValue::Builtin(Builtin::Divert)
+                | MacroValue::Builtin(Builtin::Undivert)
+                | MacroValue::Builtin(Builtin::M4Exit)
+                | MacroValue::Builtin(Builtin::Changequote)
+                | MacroValue::Builtin(Builtin::Changecom)
+                | MacroValue::Builtin(Builtin::Dumpdef)
+                | MacroValue::Builtin(Builtin::File)
+                | MacroValue::Builtin(Builtin::Line)
+                | MacroValue::Builtin(Builtin::Program)
+                | MacroValue::Builtin(Builtin::Sysval)
+                | MacroValue::Builtin(Builtin::Traceon)
+                | MacroValue::Builtin(Builtin::Traceoff)
+                | MacroValue::Builtin(Builtin::Debugmode)
+                | MacroValue::Builtin(Builtin::Debugfile)
         );
         if needs_args {
             state.emit_bytes_at(out, ident, &loc_open_file, loc_open_line);
@@ -3463,7 +3408,7 @@ fn expand_macro_invocation(
         state.depth -= 1;
         return;
     }
-    let groks = matches!(def, MacroDef::Builtin(bid) if builtin_groks_macro(bid));
+    let groks = matches!(def, MacroValue::Builtin(bid) if builtin_groks_macro(bid));
     let args = if has_paren {
         match collect_args_stream(state, sys, out, groks) {
             Some(a) => a,
@@ -3490,7 +3435,7 @@ fn expand_macro_invocation(
         None
     };
     match def {
-        MacroDef::Builtin(id) => {
+        MacroValue::Builtin(id) => {
             if id == Builtin::Dnl {
                 if is_traced {
                     emit_trace(state, sys, state.depth, ident, trace_args, None);
@@ -3521,7 +3466,7 @@ fn expand_macro_invocation(
                 }
             }
         }
-        MacroDef::User(tmpl) => {
+        MacroValue::Text(tmpl) => {
             let expanded = subst_user_macro(&tmpl, ident, &args, &state.lquote, &state.rquote);
             if is_traced {
                 emit_trace(
@@ -3719,8 +3664,8 @@ fn write_frozen_records(state: &M4State, sys: &mut dyn Sys, fd: i32) -> Result<(
     for (name, stack) in &state.macros {
         for def in stack {
             let (tag, body) = match def {
-                MacroDef::User(text) => (b'T', text.as_slice()),
-                MacroDef::Builtin(id) => (b'F', id.name()),
+                MacroValue::Text(text) => (b'T', text.as_slice()),
+                MacroValue::Builtin(id) => (b'F', id.name()),
             };
             record(tag, name.len() as isize, name, body)?;
         }
@@ -3882,11 +3827,11 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> R
             }
             b'T' => {
                 state.check_macro_sequence(sys, &s0, &s1);
-                state.pushdef(s0, MacroDef::User(s1));
+                state.pushdef(s0, MacroValue::Text(s1));
             }
             b'F' => {
                 if let Some(bid) = Builtin::from_name(&s1) {
-                    state.pushdef(s0, MacroDef::Builtin(bid));
+                    state.pushdef(s0, MacroValue::Builtin(bid));
                 }
             }
             b'D' => {
@@ -4184,7 +4129,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         match act {
             CliAction::Define(k, v) => {
                 state.check_macro_sequence(sys, &k, &v);
-                state.define(k, MacroDef::User(v));
+                state.define(k, MacroValue::Text(v));
             }
             CliAction::Undefine(k) => {
                 state.macros.remove(&k);
