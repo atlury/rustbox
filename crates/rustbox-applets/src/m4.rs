@@ -717,89 +717,24 @@ impl M4State {
         Some(b)
     }
 
-    fn starts_at(&mut self, tok: &[u8]) -> bool {
-        if tok.is_empty() {
+    fn starts_at(&self, mut delimiter: &[u8]) -> bool {
+        if delimiter.is_empty() {
             return false;
         }
-        self.pop_finished();
-        let Some(top) = self.chunks.last() else {
-            return false;
-        };
-        if top.builtin_token.is_some() {
-            return false;
-        }
-        if top.pos + tok.len() <= top.bytes.len() {
-            return &top.bytes[top.pos..top.pos + tok.len()] == tok;
-        }
-        // Slow path across chunk boundaries.
-        let mut matched = 0usize;
-        for ch in self.chunks.iter().rev() {
-            if ch.builtin_token.is_some() {
-                return false;
+        for chunk in self.chunks.iter().rev() {
+            if chunk.builtin_token.is_some() {
+                break;
             }
-            let rem = &ch.bytes[ch.pos..];
-            let need = tok.len() - matched;
-            let take = rem.len().min(need);
-            if rem[..take] != tok[matched..matched + take] {
-                return false;
+            let input = &chunk.bytes[chunk.pos..];
+            if input.len() >= delimiter.len() {
+                return input.starts_with(delimiter);
             }
-            matched += take;
-            if matched == tok.len() {
-                return true;
-            }
+            let Some(rest) = delimiter.strip_prefix(input) else {
+                break;
+            };
+            delimiter = rest;
         }
         false
-    }
-
-    fn starts_at_lquote(&mut self) -> bool {
-        if self.lquote.is_empty() {
-            return false;
-        }
-        let Some(b) = self.peek_byte() else {
-            return false;
-        };
-        if self.lquote.len() == 1 {
-            return b == self.lquote[0];
-        }
-        if b != self.lquote[0] {
-            return false;
-        }
-        let lq = self.lquote.clone();
-        self.starts_at(&lq)
-    }
-
-    fn starts_at_bcom(&mut self) -> bool {
-        if self.bcom.is_empty() {
-            return false;
-        }
-        let Some(b) = self.peek_byte() else {
-            return false;
-        };
-        if self.bcom.len() == 1 {
-            return b == self.bcom[0];
-        }
-        if b != self.bcom[0] {
-            return false;
-        }
-        let bc = self.bcom.clone();
-        self.starts_at(&bc)
-    }
-
-    fn starts_at_ecom(&mut self) -> bool {
-        if self.ecom.is_empty() {
-            return false;
-        }
-        let Some(b) = self.peek_byte() else {
-            return false;
-        };
-        if self.ecom.len() == 1 {
-            return b == self.ecom[0];
-        }
-        if b != self.ecom[0] {
-            return false;
-        }
-        let ec = self.ecom.clone();
-        self.starts_at(&ec)
     }
 
     fn peek_window(&mut self, max_len: usize) -> Vec<u8> {
@@ -894,22 +829,20 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
         state.exit_requested = Some(1);
         return None;
     }
-    let lq = state.lquote.clone();
-    let rq = state.rquote.clone();
-    state.consume_n(lq.len(), None);
+    state.consume_n(state.lquote.len(), None);
     let (start_file, start_line) = state.current_file_line();
     let mut nest = 1usize;
     while state.peek_byte().is_some() {
-        if state.starts_at(&rq) {
+        if state.starts_at(&state.rquote) {
             nest -= 1;
             if nest == 0 {
-                state.consume_n(rq.len(), None);
+                state.consume_n(state.rquote.len(), None);
                 return Some(out);
             }
-            state.consume_n(rq.len(), Some(&mut out));
-        } else if state.starts_at(&lq) {
+            state.consume_n(state.rquote.len(), Some(&mut out));
+        } else if state.starts_at(&state.lquote) {
             nest += 1;
-            state.consume_n(lq.len(), Some(&mut out));
+            state.consume_n(state.lquote.len(), Some(&mut out));
         } else if let Some(b) = state.next_byte() {
             out.push(b);
         }
@@ -922,9 +855,8 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
 }
 
 fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>> {
-    let bcom = state.bcom.clone();
     let mut buf = Vec::new();
-    state.consume_n(bcom.len(), Some(&mut buf));
+    state.consume_n(state.bcom.len(), Some(&mut buf));
     let (start_file, start_line) = state.current_file_line();
     if state.ecom.len() == 1 {
         let ec0 = state.ecom[0];
@@ -952,7 +884,7 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
         }
     } else {
         while state.peek_byte().is_some() {
-            if state.starts_at_ecom() {
+            if state.starts_at(&state.ecom) {
                 let ecom_len = state.ecom.len();
                 state.consume_n(ecom_len, Some(&mut buf));
                 return Some(buf);
@@ -1057,7 +989,7 @@ fn collect_args_stream(
             continue;
         }
         leading_ws = false;
-        if state.starts_at_bcom() {
+        if state.starts_at(&state.bcom) {
             if let Some(c) = scan_comment_stream(state, sys) {
                 cur.extend_from_slice(&c);
                 continue;
@@ -1088,7 +1020,7 @@ fn collect_args_stream(
             }
             continue;
         }
-        if state.starts_at_lquote() {
+        if state.starts_at(&state.lquote) {
             let Some(q) = scan_quoted_stream(state, sys) else {
                 return None;
             };
@@ -3567,8 +3499,8 @@ fn expand_macro_invocation(
     let (loc_open_file, loc_open_line) = state.chunks.last()
         .map_or_else(|| state.current_file_line(), |ch| (ch.orig_file.clone(), ch.line));
     let has_paren = state.peek_byte() == Some(b'(')
-        && !state.starts_at_bcom()
-        && !state.starts_at_lquote();
+        && !state.starts_at(&state.bcom)
+        && !state.starts_at(&state.lquote);
     if matches!(def, MacroDef::Builtin(B_DNL)) && !has_paren {
         if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident) {
             emit_trace(state, sys, state.depth + 1, ident, None, None);
@@ -3718,7 +3650,7 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
         let b = top.bytes[top.pos];
         // The source chunk may be exhausted while scanning the token.
         let (tok_file, tok_line) = top.token_location();
-        if state.starts_at_bcom() {
+        if state.starts_at(&state.bcom) {
             if let Some(c) = scan_comment_stream(state, sys) {
                 state.emit_bytes_at(out, &c, &tok_file, tok_line);
             }
@@ -3750,7 +3682,7 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             }
             continue;
         }
-        if state.starts_at_lquote() {
+        if state.starts_at(&state.lquote) {
             if let Some(q) = scan_quoted_stream(state, sys) {
                 state.emit_bytes_at(out, &q, &tok_file, tok_line);
             }

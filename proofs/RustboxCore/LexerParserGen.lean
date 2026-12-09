@@ -158,6 +158,27 @@ theorem m4_bulk_line (initial : List Bool) (last : Bool) (pos : Nat × Bool) :
   rw [m4_next_line]
   cases last <;> simp
 
+/-- Matching across an expansion boundary can discard exactly the matched chunk.
+    The remaining visible input ends at the next builtin token or EOF. -/
+theorem m4_delimiter_step (delimiter chunk rest : List UInt8) :
+    delimiter <+: chunk ++ rest ↔
+      if delimiter.length ≤ chunk.length then delimiter <+: chunk
+      else chunk <+: delimiter ∧ delimiter.drop chunk.length <+: rest := by
+  split
+  next shorter =>
+    exact ⟨fun h => List.prefix_of_prefix_length_le h (List.prefix_append ..) shorter,
+      List.prefix_append_of_prefix⟩
+  next longer =>
+    constructor
+    · intro h
+      have first := List.prefix_of_prefix_length_le (List.prefix_append chunk rest) h
+        (Nat.le_of_lt (Nat.lt_of_not_ge longer))
+      exact ⟨first, List.prefix_self_append_iff.mp
+        ((List.prefix_iff_eq_append.mp first).symm ▸ h : chunk ++ delimiter.drop chunk.length <+: chunk ++ rest)⟩
+    · rintro ⟨first, remaining⟩
+      simpa only [List.prefix_iff_eq_append.mp first] using
+        (List.prefix_self_append_iff.mpr remaining : chunk ++ delimiter.drop chunk.length <+: chunk ++ rest)
+
 /-- A complete m4 dump skips empty stacks in an already name-ordered macro table. -/
 theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
     (table : List (Name × List Def))
