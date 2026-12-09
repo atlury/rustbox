@@ -38,3 +38,8 @@ for active in 0 1 45 -3 -2147483648; do
     printf 'one\neight\n' >expected-body
     cmp expected-body out
 done
+status=0
+printf 'visible\n' | "$binary" m4 -F /dev/full >both 2>&1 || status=$?
+test "$status" -eq 1
+printf 'visible\nm4: unable to create frozen state: No space left on device\n' >expected-both
+cmp expected-both both

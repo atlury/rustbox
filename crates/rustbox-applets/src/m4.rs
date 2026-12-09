@@ -547,6 +547,18 @@ impl M4State {
         }
     }
 
+    fn drain_diversions(&mut self, out: &mut Vec<u8>) {
+        for (number, data) in core::mem::take(&mut self.diversions) {
+            if number > 0 {
+                if out.is_empty() {
+                    *out = data;
+                } else {
+                    out.extend_from_slice(&data);
+                }
+            }
+        }
+    }
+
     fn emit_bytes_at(&mut self, out: &mut Vec<u8>, bytes: &[u8], tok_file: &[u8], tok_line: usize) {
         if self.cur_div < 0 || bytes.is_empty() {
             return;
@@ -3731,12 +3743,7 @@ pub fn eval_m4_files(
     process_stream(&mut state, sys, &mut out);
     drain_m4_wraps(&mut state, sys, &mut out);
     if state.exit_requested.is_none() {
-        let keys: Vec<i32> = state.diversions.keys().copied().filter(|&k| k > 0).collect();
-        for k in keys {
-            if let Some(d) = state.diversions.remove(&k) {
-                out.extend_from_slice(&d);
-            }
-        }
+        state.drain_diversions(&mut out);
     }
     state.flush_debug_file(sys);
     let exit_code = state.exit_requested.or(state.warning_exit).unwrap_or(0);
@@ -4309,29 +4316,25 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     drain_m4_wraps(&mut state, sys, &mut out);
     state.flush_debug_file(sys);
 
+    let mut freeze_error = None;
     if state.exit_requested.is_none() {
         if let Some(path) = &opts.freeze_state {
-            if let Err(msg) = produce_frozen_state(&state, sys, path) {
-                emit_stderr(sys, &msg);
-                state.warning_exit = Some(1);
-            }
+            freeze_error = produce_frozen_state(&state, sys, path).err();
         } else {
-            let keys: Vec<i32> = state.diversions.keys().copied().filter(|&k| k > 0).collect();
-            for k in keys {
-                if let Some(d) = state.diversions.remove(&k) {
-                    out.extend_from_slice(&d);
-                }
-            }
+            state.drain_diversions(&mut out);
         }
     }
 
-    if !out.is_empty() {
-        if let Err(c) = write_stdout_checked(sys, prog, &out, 1) {
-            return c;
-        }
+    let written = sys.write_stdout(&out).and_then(|()| sys.flush_stdout());
+    if let Some(msg) = &freeze_error {
+        emit_stderr(sys, msg);
+        state.warning_exit = Some(1);
     }
-    let exit_code = state.exit_requested.or(state.warning_exit).unwrap_or(0);
-    finish_stdout(sys, prog, exit_code, 1)
+    if let Err(e) = written {
+        emit_stderr(sys, &format_error(prog, freeze_error.is_none().then_some(e), b"write error"));
+        return 1;
+    }
+    state.exit_requested.or(state.warning_exit).unwrap_or(0)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
