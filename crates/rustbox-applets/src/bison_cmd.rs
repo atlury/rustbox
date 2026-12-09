@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -7654,12 +7654,11 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
 
     // pack_table
     let mut base = vec![BASE_MINIMUM; nvectors];
-    let mut table = vec![0i32; 32768];
-    let mut conflict_table = vec![0i32; 32768];
-    let mut check = vec![-1i32; 32768];
-    let mut pos_set: BTreeSet<i32> = BTreeSet::new();
+    let mut table = vec![0i32];
+    let mut conflict_table = vec![0i32];
+    let mut check = vec![-1i32];
+    let mut used_bases = Vec::new();
     let mut lowzero = 0usize;
-    let mut high = 0usize;
 
     for idx_in_order in 0..order.len() {
         let vec_id = order[idx_in_order];
@@ -7699,51 +7698,38 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             let from = &froms[vec_id];
             let to = &tos[vec_id];
             let cto = &conflict_tos[vec_id];
-            let mut res = (lowzero as i32) - from[0];
-            loop {
-                let mut ok = !pos_set.contains(&res);
-                if ok {
-                    for &f in from {
-                        let desired = (res + f) as usize;
-                        if desired >= table.len() {
-                            let new_len = (desired + 1).next_power_of_two().max(table.len() * 2);
-                            table.resize(new_len, 0);
-                            conflict_table.resize(new_len, 0);
-                            check.resize(new_len, -1);
-                        }
-                        if bison_pack_slot(res as isize, f as usize, table.len()) != Some(desired)
-                            || table[desired] != 0
-                        {
-                            ok = false;
-                            break;
-                        }
-                    }
-                }
-                if ok {
-                    for k in 0..from.len() {
-                        let loc = (res + from[k]) as usize;
-                        table[loc] = to[k];
-                        if nondet && !cto.is_empty() {
-                            conflict_table[loc] = cto[k];
-                        }
-                        check[loc] = from[k];
-                        if loc > high {
-                            high = loc;
-                        }
-                    }
-                    while lowzero < table.len() && table[lowzero] != 0 {
-                        lowzero += 1;
-                    }
-                    break res;
-                }
-                res += 1;
+            let Some((disp, last)) = find_table_base(&table, &used_bases, lowzero, from) else {
+                st.complain(&Loc::default(), b"parser tables exceed the signed index range");
+                return Err(());
+            };
+            if last >= table.len() {
+                table.resize(last + 1, 0);
+                conflict_table.resize(last + 1, 0);
+                check.resize(last + 1, -1);
             }
+            for (k, &column) in from.iter().enumerate() {
+                let slot = (disp + column) as usize;
+                table[slot] = to[k];
+                if nondet && !cto.is_empty() {
+                    conflict_table[slot] = cto[k];
+                }
+                check[slot] = column;
+            }
+            while lowzero < table.len() && table[lowzero] != 0 {
+                lowzero += 1;
+            }
+            let bit = displacement_bit(disp);
+            if bit / 64 >= used_bases.len() {
+                used_bases.resize(bit / 64 + 1, 0);
+            }
+            bs_set(&mut used_bases, bit);
+            disp
         };
-        pos_set.insert(place);
         base[vec_id] = place;
     }
 
     let pact_ninf = table_ninf_remap(&mut base, nvectors, BASE_MINIMUM);
+    let high = table.len() - 1;
     let table_ninf = table_ninf_remap(&mut table, high + 1, ACTION_NUMBER_MINIMUM);
     let pact = base[..nstates].to_vec();
     let pgoto = base[nstates..nvectors].to_vec();
@@ -7766,15 +7752,37 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         pact,
         pact_ninf,
         pgoto,
-        table: table[..=high].to_vec(),
+        table,
         table_ninf,
-        check: check[..=high].to_vec(),
+        check,
         high,
-        conflict_table: conflict_table[..=high].to_vec(),
+        conflict_table,
         conflict_list,
         unused_tokens,
         rule_useful_in_parser,
     })
+}
+
+// Zigzag numbering interleaves nonnegative and negative table bases in one bitmap.
+fn displacement_bit(disp: i32) -> usize {
+    (((disp as u32) << 1) ^ ((disp >> 31) as u32)) as usize
+}
+
+fn find_table_base(table: &[i32], used: &[u64], lowzero: usize, columns: &[i32]) -> Option<(i32, usize)> {
+    // The caller emits occupied columns in increasing order. At the first
+    // candidate the smallest slot is lowzero, and every subsequent slot is larger.
+    let mut disp = i32::try_from(i64::try_from(lowzero).ok()? - i64::from(*columns.first()?)).ok()?;
+    let max_column = usize::try_from(*columns.last()?).ok()?;
+    loop {
+        let last = bison_pack_slot(disp as isize, max_column, i32::MAX as usize + 1)?;
+        let bit = displacement_bit(disp);
+        if used.get(bit / 64).is_none_or(|word| word & (1 << (bit % 64)) == 0)
+            && columns.iter().all(|&c| table.get((disp + c) as usize).is_none_or(|&v| v == 0))
+        {
+            return Some((disp, last));
+        }
+        disp = disp.checked_add(1)?;
+    }
 }
 
 fn table_ninf_remap(tab: &mut [i32], size: usize, ninf: i32) -> i32 {

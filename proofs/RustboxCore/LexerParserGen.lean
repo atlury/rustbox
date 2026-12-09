@@ -81,6 +81,17 @@ theorem flex_nxt_slot_in_bounds (base ec tblLen idx : Nat)
     exact ⟨‹_›, rfl⟩
   · cases h
 
+/-- Decode a bitmap key back to the signed displacement, including both endpoints. -/
+theorem bison_displacement_key (d : BitVec 32) :
+    let k := (d <<< 1) ^^^ (d.sshiftRight 31)
+    ((k >>> 1) ^^^ -(k &&& 1)) = d := by bv_decide
+
+/-- In an ordered sparse row, checking the first and last slots suffices for
+    every intervening signed addition used by the packer. -/
+theorem bison_row_extent (d first col last limit : Int)
+    (lo : 0 ≤ d + first) (a : first ≤ col) (b : col ≤ last) (hi : d + last < limit) :
+    0 ≤ d + col ∧ d + col < limit := by omega
+
 def bisonPackSlot (disp : Int) (sym tblLen : Nat) : Option Nat :=
   let s : Int := disp + (sym : Int)
   if 0 ≤ s ∧ s < (tblLen : Int) then
