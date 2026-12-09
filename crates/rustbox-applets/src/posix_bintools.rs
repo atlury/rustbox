@@ -190,72 +190,37 @@ fn write_all_file_mode(
     sys.close_fd(fd)
 }
 
-fn push_u64_decimal(out: &mut Vec<u8>, mut val: u64) {
-    if val == 0 {
-        out.push(b'0');
-        return;
-    }
-    let mut buf = [0u8; 20];
-    let mut idx = buf.len();
-    while val > 0 {
-        idx -= 1;
-        buf[idx] = b'0' + (val % 10) as u8;
-        val /= 10;
-    }
-    out.extend_from_slice(&buf[idx..]);
-}
-
-fn push_u64_octal(out: &mut Vec<u8>, mut val: u64) {
-    if val == 0 {
-        out.push(b'0');
-        return;
-    }
-    let mut buf = [0u8; 22];
-    let mut idx = buf.len();
-    while val > 0 {
-        idx -= 1;
-        buf[idx] = b'0' + (val & 7) as u8;
-        val >>= 3;
-    }
-    out.extend_from_slice(&buf[idx..]);
-}
-
-fn push_u64_hex(out: &mut Vec<u8>, mut val: u64) {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    if val == 0 {
-        out.push(b'0');
-        return;
-    }
-    let mut buf = [0u8; 16];
-    let mut idx = buf.len();
-    while val > 0 {
-        idx -= 1;
-        buf[idx] = HEX[(val & 0xf) as usize];
-        val >>= 4;
-    }
-    out.extend_from_slice(&buf[idx..]);
-}
-
-fn push_u64_padded(out: &mut Vec<u8>, val: u64, radix: NumRadix, width: usize, pad: u8) {
-    let mut tmp = Vec::with_capacity(24);
-    match radix {
-        NumRadix::Hex => push_u64_hex(&mut tmp, val),
-        NumRadix::Oct => push_u64_octal(&mut tmp, val),
-        NumRadix::Dec => push_u64_decimal(&mut tmp, val),
-    }
-    if tmp.len() < width {
-        for _ in 0..(width - tmp.len()) {
-            out.push(pad);
-        }
-    }
-    out.extend_from_slice(&tmp);
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NumRadix {
     Hex,
     Oct,
     Dec,
+}
+
+impl NumRadix {
+    fn digits(self, mut value: u64, buf: &mut [u8; 22]) -> &[u8] {
+        let mut i = buf.len();
+        loop {
+            let (quotient, digit) = match self {
+                Self::Oct => (value >> 3, value & 7),
+                Self::Dec => (value / 10, value % 10),
+                Self::Hex => (value >> 4, value & 15),
+            };
+            i -= 1;
+            buf[i] = b"0123456789abcdef"[digit as usize];
+            if quotient == 0 {
+                return &buf[i..];
+            }
+            value = quotient;
+        }
+    }
+}
+
+fn push_nm_value(out: &mut Vec<u8>, value: u64, radix: NumRadix, width: usize) {
+    let mut buf = [0; 22];
+    let digits = radix.digits(value, &mut buf);
+    out.extend(core::iter::repeat_n(b'0', width.saturating_sub(digits.len())));
+    out.extend_from_slice(digits);
 }
 
 #[derive(Clone, Debug)]
@@ -629,24 +594,12 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
     Ok(ArArchive { symtab, members })
 }
 
-fn push_ar_hdr_field_dec(out: &mut Vec<u8>, val: u64, width: usize) {
-    let mut tmp = Vec::with_capacity(width);
-    push_u64_decimal(&mut tmp, val);
-    let len = tmp.len().min(width);
-    out.extend_from_slice(&tmp[..len]);
-    for _ in len..width {
-        out.push(b' ');
-    }
-}
-
-fn push_ar_hdr_field_oct(out: &mut Vec<u8>, val: u32, width: usize) {
-    let mut tmp = Vec::with_capacity(width);
-    push_u64_octal(&mut tmp, u64::from(val));
-    let len = tmp.len().min(width);
-    out.extend_from_slice(&tmp[..len]);
-    for _ in len..width {
-        out.push(b' ');
-    }
+fn push_ar_hdr_field(out: &mut Vec<u8>, value: u64, radix: NumRadix, width: usize) {
+    let mut buf = [0; 22];
+    let digits = radix.digits(value, &mut buf);
+    let len = digits.len().min(width);
+    out.extend_from_slice(&digits[..len]);
+    out.extend(core::iter::repeat_n(b' ', width - len));
 }
 
 fn push_ar_header(
@@ -664,11 +617,11 @@ fn push_ar_header(
         out.push(b' ');
     }
     let mtime_u = u64::try_from(mtime.max(0)).unwrap_or(0);
-    push_ar_hdr_field_dec(out, mtime_u, 12);
-    push_ar_hdr_field_dec(out, u64::from(uid), 6);
-    push_ar_hdr_field_dec(out, u64::from(gid), 6);
-    push_ar_hdr_field_oct(out, mode, 8);
-    push_ar_hdr_field_dec(out, size as u64, 10);
+    push_ar_hdr_field(out, mtime_u, NumRadix::Dec, 12);
+    push_ar_hdr_field(out, u64::from(uid), NumRadix::Dec, 6);
+    push_ar_hdr_field(out, u64::from(gid), NumRadix::Dec, 6);
+    push_ar_hdr_field(out, u64::from(mode), NumRadix::Oct, 8);
+    push_ar_hdr_field(out, size as u64, NumRadix::Dec, 10);
     out.extend_from_slice(AR_FMAG);
 }
 
@@ -686,7 +639,7 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
             push_bytes!(longnames, &m.name, b"/\n");
             let mut tag = Vec::with_capacity(16);
             tag.push(b'/');
-            push_u64_decimal(&mut tag, off as u64);
+            tag.extend_from_slice(NumRadix::Dec.digits(off as u64, &mut [0; 22]));
             hdr_names.push(tag);
         } else {
             let mut tag = Vec::with_capacity(16);
@@ -1807,7 +1760,7 @@ fn format_nm_object(
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, sym.st_value, opts.radix, addr_width, b'0');
+                    push_nm_value(out, sym.st_value, opts.radix, addr_width);
                 }
                 out.push(b' ');
                 out.push(sym_char);
@@ -1818,9 +1771,9 @@ fn format_nm_object(
                 out.push(sym_char);
                 if !is_undefined {
                     out.push(b' ');
-                    push_u64_padded(out, sym.st_value, opts.radix, 0, b'0');
+                    push_nm_value(out, sym.st_value, opts.radix, 0);
                     out.push(b' ');
-                    push_u64_padded(out, sym.st_size, opts.radix, 0, b'0');
+                    push_nm_value(out, sym.st_size, opts.radix, 0);
                 }
                 out.push(b'\n');
             }
@@ -1835,7 +1788,7 @@ fn format_nm_object(
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, sym.st_value, opts.radix, addr_width, b'0');
+                    push_nm_value(out, sym.st_value, opts.radix, addr_width);
                 }
                 push_bytes!(out, b'|', b' ', b' ');
                 out.push(sym_char);
@@ -1857,7 +1810,7 @@ fn format_nm_object(
                         out.push(b' ');
                     }
                 } else {
-                    push_u64_padded(out, sym.st_size, opts.radix, addr_width, b'0');
+                    push_nm_value(out, sym.st_size, opts.radix, addr_width);
                 }
                 push_bytes!(out, b"|     |", section_name, b'\n');
             }
@@ -2026,7 +1979,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 break;
                             }
                             push_bytes!(out, &ent.name, b" at offset ");
-                            push_u64_decimal(&mut out, u64::from(ent.offset));
+                            out.extend_from_slice(NumRadix::Dec.digits(u64::from(ent.offset), &mut [0; 22]));
                             out.push(b'\n');
                         }
                     }
@@ -2111,11 +2064,7 @@ fn scan_strings_range(
             if i - start >= min_len {
                 if let Some(radix) = offset_radix {
                     let off = (base_offset + start) as u64;
-                    match radix {
-                        NumRadix::Dec => push_u64_decimal(out, off),
-                        NumRadix::Oct => push_u64_octal(out, off),
-                        NumRadix::Hex => push_u64_hex(out, off),
-                    }
+                    out.extend_from_slice(radix.digits(off, &mut [0; 22]));
                     out.push(b' ');
                 }
                 push_bytes!(out, &slice[start..i], b'\n');
