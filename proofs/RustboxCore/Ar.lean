@@ -22,6 +22,17 @@ theorem checked_layout (limit offset payload : Nat) :
   · by_cases h₁ : offset + 60 ≤ limit <;> by_cases h₂ : offset + 60 + payload ≤ limit <;>
       simp [nextMemberOffset, checkedAdd, nextHeader, h, h₁, h₂]
 
+/-- Adding the index and name-table prefix preserves every member header offset. -/
+theorem rebase_members (base offset : Nat) (sizes : List Nat) :
+    sizes.foldl nextHeader (base + offset) = base + sizes.foldl nextHeader offset := by
+  induction sizes generalizing offset with
+  | nil => rfl
+  | cons size rest ih =>
+    simp only [List.foldl_cons]
+    rw [show nextHeader (base + offset) size = base + nextHeader offset size by
+      simp [nextHeader, Nat.add_assoc]]
+    exact ih _
+
 theorem aligned_minimal (offset payload : Nat) (aligned : offset % 2 = 0) :
     (nextHeader offset payload) % 2 = 0 ∧
     offset + 60 + payload ≤ nextHeader offset payload ∧

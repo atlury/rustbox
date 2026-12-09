@@ -348,7 +348,7 @@ fn parse_elf_symbols<'a>(data: &'a [u8], obj: &ElfObject, symtab_idx: usize) -> 
 fn append_ar_symbols<'a>(
     data: &'a [u8],
     obj: &ElfObject,
-    member: usize,
+    relative_header: usize,
     entries: &mut Vec<(usize, &'a [u8])>,
 ) -> Result<(), &'static [u8]> {
     if let Some(idx) = obj.sections.iter().position(|s| s.sh_type == SHT_SYMTAB) {
@@ -357,7 +357,7 @@ fn append_ar_symbols<'a>(
             matches!(sym.st_info >> 4, STB_GLOBAL | STB_WEAK | STB_GNU_UNIQUE)
                 && sym.st_shndx != SHN_UNDEF
                 && !sym.name.is_empty()
-        }).map(|sym| (member, sym.name)));
+        }).map(|sym| (relative_header, sym.name)));
     }
     Ok(())
 }
@@ -631,41 +631,32 @@ fn needs_gnu_longname(name: &[u8]) -> bool {
 }
 
 fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8>, &'static [u8]> {
-    // 1. Build GNU `//` longname table and per-member 16-byte header name fields.
-    let mut longnames = Vec::new();
-    let mut hdr_names: Vec<Vec<u8>> = Vec::with_capacity(members.len());
-    for m in members {
-        if needs_gnu_longname(m.name) {
-            let off = longnames.len();
-            push_bytes!(longnames, m.name, b"/\n");
-            let mut tag = Vec::with_capacity(16);
-            tag.push(b'/');
-            tag.extend_from_slice(NumRadix::Dec.digits(off as u64, &mut [0; 22]));
-            hdr_names.push(tag);
-        } else {
-            let mut tag = Vec::with_capacity(16);
-            push_bytes!(tag, m.name, b'/');
-            hdr_names.push(tag);
-        }
-    }
-
-    // 2. Collect symbols from each ELF member.
+    let mut longnames_len = 0usize;
+    let mut member_area_len = 0usize;
+    let mut total_member_bytes = 0usize;
     let mut sym_entries = Vec::new();
     let mut write_symtab = false;
-    if include_symtab {
-        for (idx, m) in members.iter().enumerate() {
+    for m in members {
+        let relative_header = member_area_len;
+        member_area_len = next_member_offset(relative_header, m.data.len())
+            .ok_or(b"archive size overflow".as_slice())?;
+        total_member_bytes += m.data.len();
+        if needs_gnu_longname(m.name) {
+            longnames_len = longnames_len.checked_add(m.name.len() + 2)
+                .ok_or(b"archive name table overflow".as_slice())?;
+        }
+        if include_symtab {
             let Ok(header) = parse_elf_header(&m.data) else { continue };
             // Relocatable objects, executables and shared objects are indexable.
             if !matches!(header.e_type, 1..=3) {
                 continue;
             }
             let obj = parse_elf_with_header(&m.data, header).ok_or(b"malformed ELF member".as_slice())?;
-            append_ar_symbols(&m.data, &obj, idx, &mut sym_entries)?;
+            append_ar_symbols(&m.data, &obj, relative_header, &mut sym_entries)?;
             write_symtab = true;
         }
     }
 
-    let total_member_bytes: usize = members.iter().fold(0usize, |a, m| a.saturating_add(m.data.len()));
     let max_symtab_bytes = total_member_bytes.saturating_mul(8).clamp(1024 * 1024, 32 * 1024 * 1024);
     let symtab_body_size = if write_symtab {
         let mut sz = sym_entries
@@ -686,26 +677,18 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
         0
     };
 
-    // 3. Calculate exact byte offsets of every regular member.
-    let mut cur_off = AR_MAGIC.len();
+    let mut first_member = AR_MAGIC.len();
     if write_symtab {
-        cur_off = next_member_offset(cur_off, symtab_body_size)
+        first_member = next_member_offset(first_member, symtab_body_size)
             .ok_or(b"archive offset overflow".as_slice())?;
     }
-    if !longnames.is_empty() {
-        cur_off = next_member_offset(cur_off, longnames.len())
+    if longnames_len != 0 {
+        first_member = next_member_offset(first_member, longnames_len)
             .ok_or(b"archive offset overflow".as_slice())?;
     }
-
-    let mut member_offsets = Vec::with_capacity(members.len());
-    for m in members {
-        member_offsets.push(cur_off);
-        cur_off = next_member_offset(cur_off, m.data.len())
-            .ok_or(b"archive size overflow".as_slice())?;
-    }
-
-    // 4. Emit archive bytes.
-    let mut out = Vec::with_capacity(cur_off);
+    let archive_len = first_member.checked_add(member_area_len)
+        .ok_or(b"archive size overflow".as_slice())?;
+    let mut out = Vec::with_capacity(archive_len);
     out.extend_from_slice(AR_MAGIC);
 
     if write_symtab {
@@ -713,8 +696,8 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
         let cnt = u32::try_from(sym_entries.len())
             .map_err(|_| b"too many archive symbols".as_slice())?;
         out.extend_from_slice(&cnt.to_be_bytes());
-        for (member_idx, _) in &sym_entries {
-            let off_u32 = u32::try_from(member_offsets[*member_idx])
+        for &(relative_header, _) in &sym_entries {
+            let off_u32 = u32::try_from(first_member + relative_header)
                 .map_err(|_| b"archive exceeds 4GiB symbol offset limit".as_slice())?;
             out.extend_from_slice(&off_u32.to_be_bytes());
         }
@@ -727,18 +710,35 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
         }
     }
 
-    if !longnames.is_empty() {
-        push_ar_header(&mut out, b"//", 0, 0, 0, 0, longnames.len());
-        out.extend_from_slice(&longnames);
-        if longnames.len() % 2 == 1 {
+    if longnames_len != 0 {
+        push_ar_header(&mut out, b"//", 0, 0, 0, 0, longnames_len);
+        for m in members {
+            if needs_gnu_longname(m.name) {
+                push_bytes!(out, m.name, b"/\n");
+            }
+        }
+        if longnames_len % 2 == 1 {
             out.push(b'\n');
         }
     }
 
-    for (idx, m) in members.iter().enumerate() {
+    let mut name_offset = 0usize;
+    for m in members {
+        let mut tag = [b' '; 16];
+        if needs_gnu_longname(m.name) {
+            tag[0] = b'/';
+            let mut buf = [0; 22];
+            let digits = NumRadix::Dec.digits(name_offset as u64, &mut buf);
+            tag[1..].get_mut(..digits.len()).ok_or(b"archive name offset too large".as_slice())?
+                .copy_from_slice(digits);
+            name_offset += m.name.len() + 2;
+        } else {
+            tag[..m.name.len()].copy_from_slice(m.name);
+            tag[m.name.len()] = b'/';
+        }
         push_ar_header(
             &mut out,
-            &hdr_names[idx],
+            &tag,
             m.mtime,
             m.uid,
             m.gid,
