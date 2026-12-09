@@ -129,13 +129,9 @@ const fn build_crc32_tables() -> [[u32; 256]; 8] {
 
 const fn gf2_apply_mat(mat: &[u32; 32], mut vec: u32) -> u32 {
     let mut sum = 0u32;
-    let mut bit = 0usize;
     while vec != 0 {
-        if (vec & 1) != 0 {
-            sum ^= mat[bit];
-        }
-        vec >>= 1;
-        bit += 1;
+        sum ^= mat[vec.trailing_zeros() as usize];
+        vec &= vec - 1;
     }
     sum
 }
@@ -150,7 +146,7 @@ const fn gf2_square_mat(mat: [u32; 32]) -> [u32; 32] {
     out
 }
 
-const fn build_crc32_zero_4096() -> [[u32; 256]; 4] {
+const fn build_crc32_zero_4096() -> [u32; 32] {
     let base_t0 = CRC32_TABLES[0];
     let mut m = [0u32; 32];
     let mut j = 0usize;
@@ -165,22 +161,11 @@ const fn build_crc32_zero_4096() -> [[u32; 256]; 4] {
         m = gf2_square_mat(m);
         p += 1;
     }
-    let mut tbl = [[0u32; 256]; 4];
-    let mut k = 0usize;
-    while k < 4 {
-        let shift = k * 8;
-        let mut b = 0usize;
-        while b < 256 {
-            tbl[k][b] = gf2_apply_mat(&m, (b as u32) << shift);
-            b += 1;
-        }
-        k += 1;
-    }
-    tbl
+    m
 }
 
 const CRC32_TABLES: [[u32; 256]; 8] = build_crc32_tables();
-const CRC32_ZERO_4096: [[u32; 256]; 4] = build_crc32_zero_4096();
+const CRC32_ZERO_4096: [u32; 32] = build_crc32_zero_4096();
 
 #[inline]
 fn is_all_zero_4096(block: &[u8]) -> bool {
@@ -193,47 +178,22 @@ fn is_all_zero_4096(block: &[u8]) -> bool {
 
 fn crc32_fast_update(mut crc: u32, data: &[u8]) -> u32 {
     crc = !crc;
-    let mut i = 0usize;
-    while i + 4096 <= data.len() {
-        if is_all_zero_4096(&data[i..i + 4096]) {
-            crc = CRC32_ZERO_4096[0][(crc & 0xFF) as usize]
-                ^ CRC32_ZERO_4096[1][((crc >> 8) & 0xFF) as usize]
-                ^ CRC32_ZERO_4096[2][((crc >> 16) & 0xFF) as usize]
-                ^ CRC32_ZERO_4096[3][((crc >> 24) & 0xFF) as usize];
-            i += 4096;
+    for block in data.chunks(4096) {
+        if block.len() == 4096 && is_all_zero_4096(block) {
+            crc = gf2_apply_mat(&CRC32_ZERO_4096, crc);
             continue;
         }
-        let blk_end = i + 4096;
-        while i + 8 <= blk_end {
-            let lo = crc ^ u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
-            let hi = u32::from_le_bytes([data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
-            crc = CRC32_TABLES[7][(lo & 0xFF) as usize]
-                ^ CRC32_TABLES[6][((lo >> 8) & 0xFF) as usize]
-                ^ CRC32_TABLES[5][((lo >> 16) & 0xFF) as usize]
-                ^ CRC32_TABLES[4][((lo >> 24) & 0xFF) as usize]
-                ^ CRC32_TABLES[3][(hi & 0xFF) as usize]
-                ^ CRC32_TABLES[2][((hi >> 8) & 0xFF) as usize]
-                ^ CRC32_TABLES[1][((hi >> 16) & 0xFF) as usize]
-                ^ CRC32_TABLES[0][((hi >> 24) & 0xFF) as usize];
-            i += 8;
+        let (words, tail) = block.as_chunks::<8>();
+        for &[a, b, c, d, e, f, g, h] in words {
+            let [a, b, c, d] = (crc ^ u32::from_le_bytes([a, b, c, d])).to_le_bytes();
+            crc = CRC32_TABLES[7][usize::from(a)] ^ CRC32_TABLES[6][usize::from(b)]
+                ^ CRC32_TABLES[5][usize::from(c)] ^ CRC32_TABLES[4][usize::from(d)]
+                ^ CRC32_TABLES[3][usize::from(e)] ^ CRC32_TABLES[2][usize::from(f)]
+                ^ CRC32_TABLES[1][usize::from(g)] ^ CRC32_TABLES[0][usize::from(h)];
         }
-    }
-    while i + 8 <= data.len() {
-        let lo = crc ^ u32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
-        let hi = u32::from_le_bytes([data[i + 4], data[i + 5], data[i + 6], data[i + 7]]);
-        crc = CRC32_TABLES[7][(lo & 0xFF) as usize]
-            ^ CRC32_TABLES[6][((lo >> 8) & 0xFF) as usize]
-            ^ CRC32_TABLES[5][((lo >> 16) & 0xFF) as usize]
-            ^ CRC32_TABLES[4][((lo >> 24) & 0xFF) as usize]
-            ^ CRC32_TABLES[3][(hi & 0xFF) as usize]
-            ^ CRC32_TABLES[2][((hi >> 8) & 0xFF) as usize]
-            ^ CRC32_TABLES[1][((hi >> 16) & 0xFF) as usize]
-            ^ CRC32_TABLES[0][((hi >> 24) & 0xFF) as usize];
-        i += 8;
-    }
-    while i < data.len() {
-        crc = (crc >> 8) ^ CRC32_TABLES[0][((crc ^ (data[i] as u32)) & 0xFF) as usize];
-        i += 1;
+        for &b in tail {
+            crc = (crc >> 8) ^ CRC32_TABLES[0][((crc as u8) ^ b) as usize];
+        }
     }
     !crc
 }
