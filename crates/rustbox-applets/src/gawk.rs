@@ -373,6 +373,34 @@ fn cmp_vals(a: &Val, b: &Val, convfmt: &[u8]) -> Ordering {
     }
 }
 
+// GNU array sorting groups NaNs above other numbers and treats signed zeros as equal.
+fn sort_numbers(a: f64, b: f64) -> Ordering {
+    a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
+enum ValueOrder { Type, Number, String }
+
+fn sort_values(a: &ArrayElem, b: &ArrayElem, order: &ValueOrder, conv: &[u8], non_dec: bool) -> Ordering {
+    let (a, b) = match (a, b) {
+        (ArrayElem::Scalar(a), ArrayElem::Scalar(b)) => (a, b),
+        _ => return matches!(a, ArrayElem::SubArray(_)).cmp(&matches!(b, ArrayElem::SubArray(_))),
+    };
+    let bytes = || a.to_bytes(conv).cmp(&b.to_bytes(conv));
+    match order {
+        ValueOrder::String => bytes(),
+        ValueOrder::Number => sort_numbers(a.to_f64(non_dec), b.to_f64(non_dec)).then_with(bytes),
+        ValueOrder::Type => {
+            let is_number = |v: &Val| v.is_numeric() || matches!(v, Val::Uninit);
+            match (is_number(a), is_number(b)) {
+                (true, true) => sort_numbers(a.to_f64(false), b.to_f64(false)),
+                (true, false) => Ordering::Less,
+                (false, true) => Ordering::Greater,
+                (false, false) => bytes(),
+            }
+        }
+    }
+}
+
 // --- AWK sprintf / printf engine ---
 
 fn utf8_char_count(bytes: &[u8], byte_mode: bool) -> usize {
@@ -3474,33 +3502,27 @@ impl<'a> AwkVm<'a> {
                 } else {
                     Vec::new()
                 };
-                let desc = how.windows(4).any(|w| w == b"desc");
-                let num_cmp = how.windows(3).any(|w| w == b"num");
+                let desc = how.ends_with(b"_desc");
+                let numeric = how.starts_with(b"@ind_num_") || how.starts_with(b"@val_num_");
+                let by_index = if how.starts_with(b"@ind_") { true }
+                    else if how.starts_with(b"@val_") { false } else { sort_indices };
+                let value_order = if numeric { ValueOrder::Number }
+                    else if how.starts_with(b"@val_str_") { ValueOrder::String } else { ValueOrder::Type };
                 let mut items: Vec<(Vec<u8>, ArrayElem)> = self.arrays[src_id]
                     .iter()
                     .map(|(k, v)| (k.clone(), v.clone()))
                     .collect();
                 items.sort_by(|(ka, va), (kb, vb)| {
-                    let ord = if sort_indices {
-                        if num_cmp {
-                            let na = parse_awk_number(ka, false).map_or(0.0, |(n, _)| n);
-                            let nb = parse_awk_number(kb, false).map_or(0.0, |(n, _)| n);
-                            na.partial_cmp(&nb).unwrap_or(Ordering::Equal).then_with(|| ka.cmp(kb))
+                    let ord = if by_index {
+                        if numeric {
+                            let number = |k: &[u8]| parse_awk_number(k, false).map_or(0.0, |(n, _)| n);
+                            sort_numbers(number(ka), number(kb))
                         } else {
-                            ka.cmp(kb)
+                            Ordering::Equal
                         }
                     } else {
-                        match (va, vb) {
-                            (ArrayElem::Scalar(sa), ArrayElem::Scalar(sb)) => {
-                                if num_cmp {
-                                    sa.to_f64(false).partial_cmp(&sb.to_f64(false)).unwrap_or(Ordering::Equal)
-                                } else {
-                                    cmp_vals(sa, sb, &conv)
-                                }
-                            }
-                            _ => ka.cmp(kb),
-                        }
-                    };
+                        sort_values(va, vb, &value_order, &conv, self.non_dec_data)
+                    }.then_with(|| ka.cmp(kb));
                     if desc { ord.reverse() } else { ord }
                 });
                 let n = items.len();
@@ -5023,6 +5045,26 @@ mod tests {
             String::from_utf8_lossy(&out),
             "BAR-123-FOO\na=first m=mid z=last \n144115188075855856 3\n42 240 48 16 6\n6 12 rc4 4 2\nx86\n"
         );
+    }
+
+    #[test]
+    fn array_sort_orders_numbers_strings_and_subarrays() {
+        let prog = br#"BEGIN {
+            for(i=1;i<=21;i++) {
+                c=substr("121111133123233311113",i,1)
+                if(c==1) a[100+i]=2; else if(c==2) a[100+i]=10; else a[100+i]="15"
+            }
+            a[0][1]=1
+            print asort(a,b),b[1],b[12],b[16],b[21],isarray(b[22])
+            split("z x y",v)
+            print asorti(v,k,"@val_str_asc"),k[1],k[2],k[3]
+        }"#;
+        let (rc, out, err) = run_awk(prog, b"", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()),
+            (0, b"22 2 10 15 15 1\n3 2 3 1\n".as_slice(), b"".as_slice()));
+        assert_eq!(sort_numbers(f64::NAN, f64::INFINITY), Ordering::Greater);
+        assert_eq!(sort_numbers(f64::NAN, -f64::NAN), Ordering::Equal);
+        assert_eq!(sort_numbers(-0.0, 0.0), Ordering::Equal);
     }
 
     #[test]
