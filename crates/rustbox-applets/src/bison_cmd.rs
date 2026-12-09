@@ -4315,7 +4315,7 @@ fn parse_grammar_file(
     let mut by_rule = midrules.iter().peekable();
     let mut by_slot = midrules.iter().peekable();
     // Rule completion check (`reader.c:311-394`: default action type clashes & unset/unused values)
-    for r in 1..st.rules.len() {
+    for r in n_acc_rules..st.rules.len() {
         let has_act = st.rules[r].action.is_some();
         let lhs_sym = st.rules[r].lhs_sym;
         let lcid = st.symbols[lhs_sym].content_id;
@@ -9391,7 +9391,7 @@ fn render_verbose_output(
                                 let ttag = sym_tag(tok_num);
                                 if !count {
                                     if Some(r_num) != def_r {
-                                        format_red_line(&mut out, width, &ttag, r_num, &sym_tag(st.rules[r_num].lhs), true);
+                                        format_red_line(&mut out, width, &ttag, r_num, st, true);
                                     } else {
                                         defaulted = true;
                                     }
@@ -9399,18 +9399,18 @@ fn render_verbose_output(
                                 } else {
                                     if defaulted {
                                         if let Some(dr) = def_r {
-                                            format_red_line(&mut out, width, &ttag, dr, &sym_tag(st.rules[dr].lhs), true);
+                                            format_red_line(&mut out, width, &ttag, dr, st, true);
                                         }
                                         defaulted = false;
                                     }
-                                    format_red_line(&mut out, width, &ttag, r_num, &sym_tag(st.rules[r_num].lhs), false);
+                                    format_red_line(&mut out, width, &ttag, r_num, st, false);
                                 }
                             }
                         }
                     }
                 }
                 if let Some(dr) = def_r {
-                    format_red_line(&mut out, width, "$default", dr, &sym_tag(st.rules[dr].lhs), true);
+                    format_red_line(&mut out, width, "$default", dr, st, true);
                 }
             }
         }
@@ -9447,16 +9447,18 @@ fn format_red_line(
     width: usize,
     la: &str,
     rule_num: usize,
-    lhs_tag: &str,
+    st: &BisonState,
     enabled: bool,
 ) {
     out.push_str(&format!("    {la}{}", " ".repeat(width - la.len())));
     if !enabled {
         out.push('[');
     }
-    if rule_num == 0 {
+    let lhs = st.rules[rule_num].lhs_sym;
+    if lhs == st.accept_sym {
         out.push_str("accept");
     } else {
+        let lhs_tag = String::from_utf8_lossy(&st.symbols[lhs].tag);
         out.push_str(&format!("reduce using rule {rule_num} ({lhs_tag})"));
     }
     if !enabled {
