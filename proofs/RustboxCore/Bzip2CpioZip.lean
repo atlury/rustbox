@@ -1,3 +1,5 @@
+import Std.Tactic.BVDecide
+
 namespace RustboxCore.Bzip2CpioZip
 
 def cpioPad4 (n : Nat) : Nat :=
@@ -17,6 +19,17 @@ theorem runFits_iff (limit written count : Nat) (h : written ≤ limit) :
     runFits limit written count = true ↔ written + count ≤ limit := by
   simp [runFits]
   omega
+
+/-- Bits already consumed above the requested field do not affect its value. -/
+theorem readBits_ignores_consumed (buf remaining width : Nat) :
+    buf % 2 ^ (remaining + width) / 2 ^ remaining = buf / 2 ^ remaining % 2 ^ width := by
+  rw [Nat.pow_add, Nat.mod_mul_right_div_self]
+
+/-- The inverse BWT link and its emitted byte fit together for every valid block row. -/
+theorem bwt_entry_roundtrip (row : BitVec 32) (byte : BitVec 8) (h : row < 900000#32) :
+    let entry := (row <<< 8) ||| byte.zeroExtend 32
+    entry >>> 8 = row ∧ entry.setWidth 8 = byte := by
+  bv_decide
 
 theorem bzip2_clamp_bounds (level : Nat) :
     1 ≤ bzip2ClampLevel level ∧ bzip2ClampLevel level ≤ 9 := by
