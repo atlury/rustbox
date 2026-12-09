@@ -26,6 +26,17 @@ theorem linuxOpenFlags_confinement (arm : Bool) (f : BitVec 32) :
     native &&& (if arm then 655363 else 557059) = 0 := by
   cases arm <;> simp only [linuxOpenFlags, openBit] <;> bv_decide
 
+/-- A kernel write of n bytes consumes the next n bytes of the requested suffix. -/
+theorem partialWrite_prefix (data : List UInt8) (off n : Nat) :
+    data.take off ++ (data.drop off).take n = data.take (off + n) :=
+  List.take_add.symm
+
+/-- A positive syscall result bounded by its request advances within the buffer.
+    Consequently the addition also fits a machine word whenever the length does. -/
+theorem partialWrite_progress (off n len limit : Nat) (cursor : off ≤ len)
+    (positive : 0 < n) (returned : n ≤ len - off) (fits : len ≤ limit) :
+    off < off + n ∧ off + n ≤ len ∧ off + n ≤ limit := by omega
+
 def bswap32 (x : BitVec 32) : BitVec 32 :=
   ((x &&& 0xff#32) <<< 24) |||
   ((x &&& 0xff00#32) <<< 8) |||
