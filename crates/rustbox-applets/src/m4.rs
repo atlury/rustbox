@@ -3365,6 +3365,10 @@ fn expand_macro_invocation(
     };
     let token = state.pending_builtin_token.take();
     if state.exit_requested.is_none() {
+        if let Some((path, data)) = include {
+            state.push_file(path, data);
+            state.flush_pending_debug(sys);
+        }
         if traced {
             if state.debug_flags & DBG_C != 0 {
                 state.trace_header(call_id, &loc_open_file, loc_open_line, ident);
@@ -3376,7 +3380,6 @@ fn expand_macro_invocation(
             }
             state.flush_trace(sys);
         }
-        if let Some((path, data)) = include { state.push_file(path, data); }
         if let Some(id) = token { state.push_builtin_token(id, loc_open_file.clone(), loc_open_line); }
         if !expanded.is_empty() { state.push_text_at(expanded, loc_open_file, loc_open_line); }
     }
@@ -4173,10 +4176,10 @@ mod tests {
 
     #[test]
     fn debug_input_reports_include_and_eof_locations() {
-        let (rc, out, err, _) = run_mock(&[b"-dfli"], b"include(`empty')\n", &[(b"empty", b"")]);
+        let (rc, out, err, _) = run_mock(&[b"-dflit"], b"include(`empty')\n", &[(b"empty", b"")]);
         assert_eq!(rc, 0);
         assert_eq!(out, b"\n");
-        assert_eq!(err, b"m4debug: input read from stdin\nm4debug:stdin:1: input read from empty\nm4debug:empty:1: input reverted to stdin, line 1\nm4debug:stdin:2: input exhausted\n");
+        assert_eq!(err, b"m4debug: input read from stdin\nm4debug:stdin:1: input read from empty\nm4trace:stdin:1: -1- include\nm4debug:empty:1: input reverted to stdin, line 1\nm4debug:stdin:2: input exhausted\n");
     }
 
     #[test]
