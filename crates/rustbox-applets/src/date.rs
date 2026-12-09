@@ -668,11 +668,6 @@ pub(crate) fn format_date_with_tz_rule(sec: i64, ns: i64, fmt: &[u8], tz_rule: &
     format_date_full(sec, ns, fmt, off, &abbr, DateLocaleCal::Gregorian, None)
 }
 
-pub(crate) fn format_timestamp_with_tz(sec: i64, ns: i64, fmt: &[u8], sys: &mut dyn Sys) -> Vec<u8> {
-    let env_tz = load_current_tz(sys);
-    format_date_with_tz_rule(sec, ns, fmt, &env_tz)
-}
-
 fn format_date_full(
     sec: i64,
     ns: i64,

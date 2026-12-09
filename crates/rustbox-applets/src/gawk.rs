@@ -3522,7 +3522,8 @@ impl<'a> AwkVm<'a> {
                 let out = if utc {
                     strftime_awk(&fmt, ts)
                 } else {
-                    crate::date::format_timestamp_with_tz(ts, 0, &fmt, self.sys)
+                    let tz = crate::date::load_current_tz(self.sys);
+                    crate::date::format_date_with_tz_rule(ts, 0, &fmt, &tz)
                 };
                 Ok(Val::Str(out))
             }
