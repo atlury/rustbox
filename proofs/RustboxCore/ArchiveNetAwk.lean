@@ -68,4 +68,29 @@ theorem awk_substr_in_bounds (pos reqLen strLen : Nat) :
     simp [hpos] at hle ⊢
     omega
 
+/-- In AWK's default array sort, numbers precede strings and strings precede
+subarrays. Comparisons inside a class can include the original index as a tie-break. -/
+def awkSortLE (rank : α → Nat) (within : α → α → Prop) (a b : α) : Prop :=
+  rank a < rank b ∨ (rank a = rank b ∧ within a b)
+
+theorem awkSortLE_trans (rank : α → Nat) (within : α → α → Prop)
+    (h : ∀ a b c, rank a = rank b → rank b = rank c → within a b → within b c → within a c)
+    {a b c : α} (ab : awkSortLE rank within a b) (bc : awkSortLE rank within b c) :
+    awkSortLE rank within a c := by
+  rcases ab with less | ⟨eq, same⟩ <;> rcases bc with less' | ⟨eq', same'⟩
+  · exact Or.inl (Nat.lt_trans less less')
+  · exact Or.inl (eq' ▸ less)
+  · exact Or.inl (eq ▸ less')
+  · exact Or.inr ⟨eq.trans eq', h _ _ _ eq eq' same same'⟩
+
+theorem awkSortLE_total (rank : α → Nat) (within : α → α → Prop)
+    (h : ∀ a b, rank a = rank b → within a b ∨ within b a) (a b : α) :
+    awkSortLE rank within a b ∨ awkSortLE rank within b a := by
+  rcases Nat.lt_trichotomy (rank a) (rank b) with less | eq | greater
+  · exact Or.inl (Or.inl less)
+  · rcases h a b eq with ab | ba
+    · exact Or.inl (Or.inr ⟨eq, ab⟩)
+    · exact Or.inr (Or.inr ⟨eq.symm, ba⟩)
+  · exact Or.inr (Or.inl greater)
+
 end RustboxCore.ArchiveNetAwk
