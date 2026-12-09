@@ -63,7 +63,6 @@ SHARED_HELPER_MODULES: dict[str, list[str]] = {
     "common": ["fam-coreutils", "fam-pagers", "fam-archives", "fam-kernel-build", "fam-file-magic", "fam-storage", "fam-acl-attr", "fam-sys-util", "fam-namespaces-admin"],
     "chown_common": ["fam-coreutils"],
     "copy_common": ["fam-coreutils"],
-    "dircolors_db": ["fam-coreutils"],
     "tar_inc": ["fam-archives"],
     "bison_cex": ["fam-kernel-build"],
     "bison_diag": ["fam-kernel-build"],
@@ -128,7 +127,6 @@ FAMILIES: dict[str, dict[str, Any]] = {
 MODULE_TO_FAMILY: dict[str, str] = {
     # fam-pagers
     "less": "fam-pagers",
-    "more": "fam-pagers",
     # fam-sys-util
     "flock": "fam-sys-util",
     "hexdump": "fam-sys-util",
@@ -204,7 +202,6 @@ ALIAS_TO_CANONICAL: dict[str, str] = {
     "bunzip2": "bzip2",
     "bzcat": "bzip2",
     "colon": ":",
-    "dir": "ls",
     "dot": ".",
     "egrep": "grep",
     "fgrep": "grep",
@@ -215,15 +212,8 @@ ALIAS_TO_CANONICAL: dict[str, str] = {
     "lz4c": "lz4",
     "lz4cat": "lz4",
     "lzcat": "xz",
-    "lzcmp": "xzdiff",
-    "lzdiff": "xzdiff",
-    "lzegrep": "xzgrep",
-    "lzfgrep": "xzgrep",
-    "lzgrep": "xzgrep",
-    "lzless": "xzless",
     "lzma": "xz",
     "lzmadec": "xzdec",
-    "lzmore": "xzmore",
     "md5sum": "cksum",
     "pkg-config": "pkgconf",
     "sha1sum": "cksum",
@@ -236,17 +226,9 @@ ALIAS_TO_CANONICAL: dict[str, str] = {
     "unlzma": "xz",
     "unxz": "xz",
     "unzstd": "zstd",
-    "util-linux-kill": "kill",
-    "vdir": "ls",
     "xzcat": "xz",
-    "xzcmp": "xzdiff",
-    "xzegrep": "xzgrep",
-    "xzfgrep": "xzgrep",
     "yacc": "bison",
     "zcat": "gzip",
-    "zcmp": "zdiff",
-    "zegrep": "zgrep",
-    "zfgrep": "zgrep",
     "zstdcat": "zstd",
     "zstdmt": "zstd",
 }
@@ -1084,7 +1066,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
     for hm, hfams in shared.items():
         mod_fams.setdefault(hm, set()).update(hfams)
 
-    private_mods = {"bison_cex", "bison_diag", "bison_ielr", "dircolors_db", "tar_inc"}
+    private_mods = {"bison_cex", "bison_diag", "bison_ielr", "tar_inc"}
 
     lines = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",

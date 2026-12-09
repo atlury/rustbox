@@ -11,9 +11,52 @@ use crate::byte_io::{
     read_u16_be as u16_be, read_u16_le as u16_le, read_u32_be as u32_be, read_u32_le as u32_le,
     read_u64_be as u64_be, read_u64_le as u64_le,
 };
-use crate::digest::{
-    crc32_exclude, crc32_raw, crc32c_exclude, crc32c_raw, crc64_we, md5, sha256, xxh64,
-};
+use crate::digest::{crc32_raw, crc32c_exclude, crc32c_raw, sha256, xxh64};
+
+fn format_lvm_uuid(src: &[u8]) -> Vec<u8> {
+    let mut dst = Vec::with_capacity(38);
+    let mut b = 1u32;
+    for (i, &ch) in src.iter().take(32).enumerate() {
+        if i > 0 && (b & 0x444_4440) != 0 {
+            dst.push(b'-');
+        }
+        dst.push(ch);
+        b <<= 1;
+    }
+    dst
+}
+
+fn merge_utf16be_ascii(utf16: &[u8], ascii: &[u8], len: usize) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut a = 0usize;
+    let mut u = 0usize;
+    while u + 1 < len && a < len {
+        if (0xD8..=0xDB).contains(&utf16[u]) && u + 3 < len && (0xDC..=0xDF).contains(&utf16[u + 2]) {
+            out.extend_from_slice(&utf16[u..u + 4]);
+            u += 2;
+        }
+        if ascii[a] == b'_' {
+            out.push(utf16[u]);
+            out.push(utf16[u + 1]);
+        } else if utf16[u] == 0 && utf16[u + 1] == b'_' {
+            out.push(0);
+            out.push(ascii[a]);
+        } else if utf16[u] == 0 && ascii[a].eq_ignore_ascii_case(&utf16[u + 1]) {
+            out.push(0);
+            out.push(if ascii[a].is_ascii_uppercase() { utf16[u + 1] } else { ascii[a] });
+        } else {
+            return None;
+        }
+        a += 1;
+        u += 2;
+    }
+    while a < len {
+        out.push(0);
+        out.push(ascii[a]);
+        a += 1;
+    }
+    Some(out)
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum UlEncoding {
@@ -74,15 +117,6 @@ fn format_uuid_dce(u: &[u8]) -> Vec<u8> {
     format!(
         "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
         u[0], u[1], u[2], u[3], u[4], u[5], u[6], u[7],
-        u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
-    )
-    .into_bytes()
-}
-
-fn format_guid_ms_lower(u: &[u8]) -> Vec<u8> {
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        u[3], u[2], u[1], u[0], u[5], u[4], u[7], u[6],
         u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
     )
     .into_bytes()
@@ -339,19 +373,6 @@ pub fn blkid_safe_print(src: &[u8], raw_chars: bool, esc: &[u8]) -> Vec<u8> {
     out
 }
 
-fn apfs_fletcher64(data: &[u8]) -> u64 {
-    let mut lo32 = 0u64;
-    let mut hi32 = 0u64;
-    for chunk in data.chunks_exact(4) {
-        lo32 = lo32.wrapping_add(u64::from(u32_le(chunk, 0)));
-        hi32 = hi32.wrapping_add(lo32);
-    }
-    let mod_u32 = u64::from(u32::MAX);
-    let csum_low = !(((lo32.wrapping_add(hi32)) % mod_u32) as u32);
-    let csum_hi = !(((lo32.wrapping_add(u64::from(csum_low))) % mod_u32) as u32);
-    (u64::from(csum_hi) << 32) | u64::from(csum_low)
-}
-
 fn lvm2_calc_crc(data: &[u8]) -> u32 {
     const CRCTAB: [u32; 16] = [
         0x0000_0000, 0x1db7_1064, 0x3b6e_20c8, 0x26d9_30ac,
@@ -551,7 +572,6 @@ struct IdInfo {
     name: &'static [u8],
     usage: &'static [u8],
     minsz: u64,
-    tolerant: bool,
 }
 
 fn check_id_filter(
@@ -580,736 +600,93 @@ fn check_id_filter(
     true
 }
 
-fn format_vmfs_uuid(u: &[u8]) -> Vec<u8> {
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-        u[3], u[2], u[1], u[0], u[7], u[6], u[5], u[4],
-        u[9], u[8], u[10], u[11], u[12], u[13], u[14], u[15]
-    )
-    .into_bytes()
-}
-
-#[derive(Clone, Copy)]
-enum SbLoc {
-    At(u64),
-    TailSec(u64),
-    TailSecList(&'static [u64]),
-    KbList(&'static [u64]),
-}
-
-#[derive(Clone, Copy)]
-enum SbExtract {
-    Empty,
-    Isw,
-    Via,
-    SilMedley,
-    Nvidia,
-    Adaptec,
-    Jmicron,
-    Lvm1,
-    Ubi,
-    Vdo,
-    CsFvault2,
-    Reiser4,
-    Jfs,
-    Romfs,
-    ScoutFs(bool),
-    Gfs(bool),
-    Ocfs2,
-    OracleAsm,
-    Nss,
-    Btrfs,
-    Ubifs,
-    VmfsFs,
-    Mpool,
-    Apfs,
-    Zonefs,
-}
-
-#[derive(Clone, Copy)]
-struct FixedSb {
-    loc: SbLoc,
-    buf_len: u16,
-    min_read: u16,
-    mag_rel: u16,
-    mag_out_len: u8,
-    magic: &'static [u8],
-    alt_magic: &'static [u8],
-    extract: SbExtract,
-}
-
-impl FixedSb {
-    const fn new(
-        loc: SbLoc,
-        buf_len: u16,
-        mag_rel: u16,
-        magic: &'static [u8],
-        extract: SbExtract,
-    ) -> Self {
-        Self {
-            loc,
-            buf_len,
-            min_read: buf_len,
-            mag_rel,
-            mag_out_len: 0,
-            magic,
-            alt_magic: b"",
-            extract,
-        }
-    }
-
-    const fn with_alt(mut self, alt_magic: &'static [u8]) -> Self {
-        self.alt_magic = alt_magic;
-        self
-    }
-
-    const fn with_out_len(mut self, mag_out_len: u8) -> Self {
-        self.mag_out_len = mag_out_len;
-        self
-    }
-
-    const fn with_min_read(mut self, min_read: u16) -> Self {
-        self.min_read = min_read;
-        self
-    }
-}
-
 #[derive(Clone, Copy)]
 enum CustomProbe {
     LinuxRaid,
-    Ddf,
-    Bcache,
-    BcacheFs,
-    Drbd,
-    DrbdManage,
     Lvm2,
     Luks,
-    VmfsVolume,
-    BitLocker,
     Vfat,
-    SwSuspend,
     Swap,
     Xfs,
-    XfsLog,
     ExtFamily,
-    ReiserFs,
-    Udf,
     Iso9660,
     Zfs,
-    HfsPlus,
-    Hfs,
-    Ufs,
-    Hpfs,
     Ntfs,
-    Cramfs,
-    Minix,
-    Ocfs,
-    Vxfs,
     SquashFsPair,
-    Befs,
-    Nilfs2,
+    Btrfs,
     Exfat,
     F2fs,
     Erofs,
 }
 
 #[derive(Clone, Copy)]
-enum ProbeKind {
-    Fixed(FixedSb),
-    Custom(CustomProbe),
-}
-
-#[derive(Clone, Copy)]
 struct SuperblockSpec {
     id: IdInfo,
-    kind: ProbeKind,
+    probe: CustomProbe,
 }
 
 impl SuperblockSpec {
-    const fn fixed(name: &'static [u8], usage: &'static [u8], minsz: u64, sb: FixedSb) -> Self {
-        Self {
-            id: IdInfo { name, usage, minsz, tolerant: false },
-            kind: ProbeKind::Fixed(sb),
-        }
-    }
-
-    const fn custom(
-        name: &'static [u8],
-        usage: &'static [u8],
-        minsz: u64,
-        tolerant: bool,
-        p: CustomProbe,
-    ) -> Self {
-        Self {
-            id: IdInfo { name, usage, minsz, tolerant },
-            kind: ProbeKind::Custom(p),
-        }
+    const fn custom(name: &'static [u8], usage: &'static [u8], minsz: u64, _tolerant: bool, probe: CustomProbe) -> Self {
+        Self { id: IdInfo { name, usage, minsz }, probe }
     }
 }
 
-const PROMISE_SECTORS: &[u64] = &[63, 255, 256, 16, 399, 591, 675, 735, 911, 974, 991, 951, 3087];
-const OCFS2_KBOFFS: &[u64] = &[1, 2, 4, 8];
-
-/// Canonical upstream util-linux superblock probe table (ordered 1..=71).
+/// First-principles modern Linux superblock probe table (16 active filesystems & volume containers).
 const SUPERBLOCK_SPECS: &[SuperblockSpec] = &[
     SuperblockSpec::custom(b"linux_raid_member", b"raid", 0, false, CustomProbe::LinuxRaid),
-    SuperblockSpec::custom(b"ddf_raid_member", b"raid", 0x30000, false, CustomProbe::Ddf),
-    SuperblockSpec::fixed(b"isw_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(2), 32, 0, b"Intel Raid ISM Cfg Sig. ", SbExtract::Isw).with_out_len(32)),
-    SuperblockSpec::fixed(b"lsi_mega_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(1), 6, 0, b"$XIDE$", SbExtract::Empty)),
-    SuperblockSpec::fixed(b"via_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(1), 51, 0, b"\x55\xaa", SbExtract::Via)),
-    SuperblockSpec::fixed(b"silicon_medley_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(1), 0x140, 0x60, b"\x00\x00\x00\x2f", SbExtract::SilMedley)),
-    SuperblockSpec::fixed(b"nvidia_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(2), 120, 0, b"NVIDIA  ", SbExtract::Nvidia)),
-    SuperblockSpec::fixed(b"promise_fasttrack_raid_member", b"raid", 0x40000, FixedSb::new(SbLoc::TailSecList(PROMISE_SECTORS), 24, 0, b"Promise Technology, Inc.", SbExtract::Empty)),
-    SuperblockSpec::fixed(b"hpt45x_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(11), 4, 0, b"\xf3\x16\x78\x5a", SbExtract::Empty).with_alt(b"\xfd\x16\x78\x5a")),
-    SuperblockSpec::fixed(b"hpt37x_raid_member", b"raid", 4644, FixedSb::new(SbLoc::At(4 * 1024 + 544), 4, 0, b"\xf0\x16\x78\x5a", SbExtract::Empty).with_alt(b"\xfd\x16\x78\x5a")),
-    SuperblockSpec::fixed(b"adaptec_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(1), 512, 0, b"\x37\xfc\x4d\x1e", SbExtract::Adaptec)),
-    SuperblockSpec::fixed(b"jmicron_raid_member", b"raid", 0x10000, FixedSb::new(SbLoc::TailSec(1), 128, 0, b"JM", SbExtract::Jmicron)),
-    SuperblockSpec::custom(b"bcache", b"other", 8192, false, CustomProbe::Bcache),
-    SuperblockSpec::custom(b"bcachefs", b"filesystem", 256 * 512, false, CustomProbe::BcacheFs),
-    SuperblockSpec::fixed(b"ceph_bluestore", b"other", 0, FixedSb::new(SbLoc::At(0), 22, 0, b"bluestore block device", SbExtract::Empty)),
-    SuperblockSpec::custom(b"drbd", b"raid", 0x10000, false, CustomProbe::Drbd),
-    SuperblockSpec::custom(b"drbdmanage_control_volume", b"other", 65536, false, CustomProbe::DrbdManage),
     SuperblockSpec::custom(b"LVM2_member", b"raid", 0, false, CustomProbe::Lvm2),
-    SuperblockSpec::fixed(b"LVM1_member", b"raid", 0, FixedSb::new(SbLoc::At(0), 172, 0, b"HM", SbExtract::Lvm1)),
     SuperblockSpec::custom(b"crypto_LUKS", b"crypto", 0, false, CustomProbe::Luks),
-    SuperblockSpec::custom(b"VMFS_volume_member", b"raid", 1024 * 1024 + 512, false, CustomProbe::VmfsVolume),
-    SuperblockSpec::fixed(b"ubi", b"raid", 0, FixedSb::new(SbLoc::At(0), 64, 0, b"UBI#", SbExtract::Ubi)),
-    SuperblockSpec::fixed(b"vdo", b"other", 0, FixedSb::new(SbLoc::At(0), 56, 0, b"dmvdo001", SbExtract::Vdo)),
-    SuperblockSpec::custom(b"BitLocker", b"crypto", 0, false, CustomProbe::BitLocker),
-    SuperblockSpec::fixed(b"cs_fvault2", b"crypto", 0, FixedSb::new(SbLoc::At(0), 512, 88, b"CS", SbExtract::CsFvault2)),
     SuperblockSpec::custom(b"vfat", b"filesystem", 0, false, CustomProbe::Vfat),
-    SuperblockSpec::custom(b"swsuspend", b"other", 10 * 4096, false, CustomProbe::SwSuspend),
     SuperblockSpec::custom(b"swap", b"other", 10 * 4096, false, CustomProbe::Swap),
     SuperblockSpec::custom(b"xfs", b"filesystem", 0, false, CustomProbe::Xfs),
-    SuperblockSpec::custom(b"xfs_external_log", b"other", 10 * 1024 * 1024, false, CustomProbe::XfsLog),
     SuperblockSpec::custom(b"", b"", 0, false, CustomProbe::ExtFamily),
-    SuperblockSpec::custom(b"reiserfs", b"filesystem", 128 * 1024, false, CustomProbe::ReiserFs),
-    SuperblockSpec::fixed(b"reiser4", b"filesystem", 128 * 1024, FixedSb::new(SbLoc::At(65536), 56, 0, b"ReIsEr4", SbExtract::Reiser4)),
-    SuperblockSpec::fixed(b"jfs", b"filesystem", 16 * 1024 * 1024, FixedSb::new(SbLoc::At(32768), 200, 0, b"JFS1", SbExtract::Jfs)),
-    SuperblockSpec::custom(b"udf", b"filesystem", 0, true, CustomProbe::Udf),
     SuperblockSpec::custom(b"iso9660", b"filesystem", 0, true, CustomProbe::Iso9660),
     SuperblockSpec::custom(b"zfs_member", b"filesystem", 64 * 1024 * 1024, false, CustomProbe::Zfs),
-    SuperblockSpec::custom(b"hfsplus", b"filesystem", 0, false, CustomProbe::HfsPlus),
-    SuperblockSpec::custom(b"hfs", b"filesystem", 0, true, CustomProbe::Hfs),
-    SuperblockSpec::custom(b"ufs", b"filesystem", 0, false, CustomProbe::Ufs),
-    SuperblockSpec::custom(b"hpfs", b"filesystem", 0x2208, false, CustomProbe::Hpfs),
     SuperblockSpec::custom(b"ntfs", b"filesystem", 0, false, CustomProbe::Ntfs),
-    SuperblockSpec::custom(b"cramfs", b"filesystem", 0, false, CustomProbe::Cramfs),
-    SuperblockSpec::fixed(b"romfs", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 512, 0, b"-rom1fs-", SbExtract::Romfs).with_min_read(32)),
-    SuperblockSpec::fixed(b"scoutfs_meta", b"filesystem", 0x20000, FixedSb::new(SbLoc::At(0x10000), 4096, 4, b"\x8b\x42\x3c\x10", SbExtract::ScoutFs(true))),
-    SuperblockSpec::fixed(b"scoutfs_data", b"filesystem", 0x20000, FixedSb::new(SbLoc::At(0x10000), 4096, 4, b"\x8b\x42\x3c\x10", SbExtract::ScoutFs(false))),
-    SuperblockSpec::custom(b"minix", b"filesystem", 0, false, CustomProbe::Minix),
-    SuperblockSpec::fixed(b"gfs", b"filesystem", 32 * 1024 * 1024, FixedSb::new(SbLoc::At(65536), 272, 0, b"\x01\x16\x19\x70", SbExtract::Gfs(false))),
-    SuperblockSpec::fixed(b"gfs2", b"filesystem", 32 * 1024 * 1024, FixedSb::new(SbLoc::At(65536), 272, 0, b"\x01\x16\x19\x70", SbExtract::Gfs(true))),
-    SuperblockSpec::custom(b"ocfs", b"filesystem", 14000 * 1024, false, CustomProbe::Ocfs),
-    SuperblockSpec::fixed(b"ocfs2", b"filesystem", 14000 * 1024, FixedSb::new(SbLoc::KbList(OCFS2_KBOFFS), 352, 0, b"OCFSV2", SbExtract::Ocfs2)),
-    SuperblockSpec::fixed(b"oracleasm", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 64, 32, b"ORCLDISK", SbExtract::OracleAsm)),
-    SuperblockSpec::custom(b"vxfs", b"filesystem", 0, false, CustomProbe::Vxfs),
     SuperblockSpec::custom(b"", b"", 0, false, CustomProbe::SquashFsPair),
-    SuperblockSpec::fixed(b"nss", b"filesystem", 0, FixedSb::new(SbLoc::At(4096), 364, 0, b"SPB5", SbExtract::Nss)),
-    SuperblockSpec::fixed(b"btrfs", b"filesystem", 1024 * 1024, FixedSb::new(SbLoc::At(0x10000), 4096, 0x40, b"_BHRfS_M", SbExtract::Btrfs)),
-    SuperblockSpec::fixed(b"ubifs", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 4096, 0, b"\x31\x18\x10\x06", SbExtract::Ubifs)),
-    SuperblockSpec::fixed(b"bfs", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 4, 0, b"\xce\xfa\xad\x1b", SbExtract::Empty)),
-    SuperblockSpec::fixed(b"VMFS", b"filesystem", 2048 * 1024 + 160, FixedSb::new(SbLoc::At(2048 * 1024), 160, 0, b"\x5e\xf1\xab\x2f", SbExtract::VmfsFs)),
-    SuperblockSpec::custom(b"befs", b"filesystem", 1024 * 1440, false, CustomProbe::Befs),
-    SuperblockSpec::custom(b"nilfs2", b"filesystem", 1024 * 1024, false, CustomProbe::Nilfs2),
+    SuperblockSpec::custom(b"btrfs", b"filesystem", 1024 * 1024, false, CustomProbe::Btrfs),
     SuperblockSpec::custom(b"exfat", b"filesystem", 0, false, CustomProbe::Exfat),
     SuperblockSpec::custom(b"f2fs", b"filesystem", 0, false, CustomProbe::F2fs),
-    SuperblockSpec::fixed(b"mpool", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 66, 0, b"mpoolDev", SbExtract::Mpool)),
-    SuperblockSpec::fixed(b"apfs", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 4096, 32, b"NXSB", SbExtract::Apfs)),
-    SuperblockSpec::fixed(b"zonefs", b"filesystem", 0, FixedSb::new(SbLoc::At(0), 4096, 0, b"SFOZ", SbExtract::Zonefs)),
     SuperblockSpec::custom(b"erofs", b"filesystem", 0, false, CustomProbe::Erofs),
 ];
 
-fn apply_sb_extract(kind: SbExtract, size: u64, buf: &[u8], tb: &mut TagBuilder) -> bool {
-    let set_both_bs = |tb: &mut TagBuilder, bs: u64| {
-        tb.set_fsblocksize(bs);
-        tb.set_block_size(bs);
+fn probe_btrfs<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
+where
+    F: FnMut(u64, &mut [u8]) -> usize,
+{
+    const OFF: u64 = 0x10000;
+    if is_hidden(hidden, OFF + 0x40, 8) {
+        return None;
+    }
+    let mut buf = [0u8; 4096];
+    if read_buf(read_at, OFF, &mut buf) < 4096 || &buf[0x40..0x48] != b"_BHRfS_M" {
+        return None;
+    }
+    let csum_ok = match u16_le(&buf, 0xc4) {
+        0 => (!crc32c_raw(u32::MAX, &buf[32..4096])) == u32_le(&buf, 0),
+        1 => xxh64(&buf[32..4096], 0) == u64_le(&buf, 0),
+        2 => sha256(&buf[32..4096]) == buf[0..32],
+        _ => true,
     };
-    match kind {
-        SbExtract::Empty => true,
-        SbExtract::Isw => {
-            tb.set_version(trim_cstr_rtrim(&buf[24..30]));
-            true
-        }
-        SbExtract::Via => {
-            if buf[2] > 2 || buf[..50].iter().fold(0u8, |a, &x| a.wrapping_add(x)) != buf[50] {
-                return false;
-            }
-            tb.set_version(format!("{}", buf[2]).into_bytes());
-            true
-        }
-        SbExtract::SilMedley => {
-            if buf[0x116] >= 8 {
-                return false;
-            }
-            let sum = buf[..0x13E]
-                .chunks_exact(2)
-                .fold(0i32, |a, c| a.wrapping_add(i32::from(u16_le(c, 0))));
-            if (((-sum) & 0xFFFF) as u16) != u16_le(buf, 0x13E) {
-                return false;
-            }
-            tb.set_version(format!("{}.{}", u16_le(buf, 0x10a), u16_le(buf, 0x108)).into_bytes());
-            true
-        }
-        SbExtract::Nvidia => {
-            if u32_le(buf, 8) != 30 {
-                return false;
-            }
-            let expected = u32_le(buf, 12);
-            let csum = buf
-                .chunks_exact(4)
-                .fold(expected, |a, c| a.wrapping_add(u32_le(c, 0)));
-            if csum != expected {
-                return false;
-            }
-            tb.set_version(format!("{}", u16_le(buf, 16)).into_bytes());
-            true
-        }
-        SbExtract::Adaptec => {
-            if u32_be(buf, 256) != 0x4450_544D {
-                return false;
-            }
-            tb.set_version(format!("{}", buf[63]).into_bytes());
-            true
-        }
-        SbExtract::Jmicron => {
-            if buf[0x30] > 5 {
-                return false;
-            }
-            let sum = buf
-                .chunks_exact(2)
-                .fold(0u16, |a, c| a.wrapping_add(u16_le(c, 0)));
-            if sum != 0 && sum != 1 {
-                return false;
-            }
-            let ver = u16_le(buf, 2);
-            tb.set_version(format!("{}.{}", ver >> 8, ver & 0xff).into_bytes());
-            true
-        }
-        SbExtract::Lvm1 => {
-            if !matches!(u16_le(buf, 2), 1 | 2) {
-                return false;
-            }
-            let u = format_lvm_uuid(&buf[44..76]);
-            tb.sprintf_uuid(&buf[44..76], u);
-            true
-        }
-        SbExtract::Ubi => {
-            if crc32_raw(u32::MAX, &buf[..60]) != u32_be(buf, 60) {
-                return false;
-            }
-            tb.set_version(format!("{}", buf[4]).into_bytes());
-            tb.sprintf_uuid(&buf[24..28], format!("{}", u32_be(buf, 24)).into_bytes());
-            true
-        }
-        SbExtract::Vdo => {
-            tb.set_uuid(&buf[40..56]);
-            true
-        }
-        SbExtract::CsFvault2 => {
-            if u16_le(buf, 8) != 1
-                || u32_le(buf, 90) != 1
-                || u16_le(buf, 10) != 0x10
-                || u32_le(buf, 168) != 16
-                || u32_le(buf, 172) != 2
-                || crc32c_raw(u32_le(buf, 4), &buf[8..512]) != u32_le(buf, 0)
-            {
-                return false;
-            }
-            tb.set_version(b"1".to_vec());
-            tb.set_uuid(&buf[304..320]);
-            true
-        }
-        SbExtract::Reiser4 => {
-            let bsize = u64::from(buf[19]) * 256;
-            if bsize < 512 {
-                return false;
-            }
-            tb.set_label(&buf[36..52]);
-            tb.set_uuid(&buf[20..36]);
-            tb.set_version(b"4".to_vec());
-            set_both_bs(tb, bsize);
-            true
-        }
-        SbExtract::Jfs => {
-            let bsize = u32_le(buf, 16);
-            let l2bsize = u16_le(buf, 20);
-            let l2bfactor = u16_le(buf, 22);
-            let pbsize = u32_le(buf, 24);
-            let l2pbsize = u16_le(buf, 28);
-            if l2bsize > 31
-                || l2pbsize > 31
-                || bsize != (1u32 << l2bsize)
-                || pbsize != (1u32 << l2pbsize)
-                || l2bsize.saturating_sub(l2pbsize) != l2bfactor
-            {
-                return false;
-            }
-            tb.set_label(&buf[152..168]);
-            tb.set_uuid(&buf[136..152]);
-            set_both_bs(tb, u64::from(bsize));
-            true
-        }
-        SbExtract::Romfs => {
-            let full_sz = u32_be(buf, 8);
-            let csummed_sz = full_sz.min(512) as usize;
-            if csummed_sz < 32 || csummed_sz % 4 != 0 || size < csummed_sz as u64 {
-                return false;
-            }
-            let csum = buf[..csummed_sz]
-                .chunks_exact(4)
-                .fold(0u32, |acc, c| acc.wrapping_add(u32_be(c, 0)));
-            if csum != 0 {
-                return false;
-            }
-            tb.set_label(&buf[16..32]);
-            tb.set_fsblocksize(1024);
-            tb.set_fssize(u64::from(full_sz));
-            tb.set_block_size(1024);
-            true
-        }
-        SbExtract::ScoutFs(is_meta) => {
-            if crc32c_raw(u32::MAX, &buf[4..4096]) != u32_le(buf, 0)
-                || ((u64_le(buf, 48) & 1) != 0) != is_meta
-            {
-                return false;
-            }
-            tb.set_version(format!("{}", u64_le(buf, 40)).into_bytes());
-            tb.set_uuid(&buf[56..72]);
-            tb.set_value(b"FSID", format!("{:016x}", u64_le(buf, 8)).into_bytes());
-            set_both_bs(tb, if is_meta { 65536 } else { 4096 });
-            true
-        }
-        SbExtract::Gfs(is_gfs2) => {
-            let fs_fmt = u32_be(buf, 24);
-            let multi = u32_be(buf, 28);
-            let ok = if !is_gfs2 {
-                fs_fmt == 1309 && multi == 1401
-            } else {
-                (1800..1900).contains(&fs_fmt) && (1900..2000).contains(&multi)
-            };
-            if !ok {
-                return false;
-            }
-            tb.set_label(&buf[160..224]);
-            tb.set_uuid(&buf[256..272]);
-            if is_gfs2 {
-                tb.set_version(b"1".to_vec());
-                set_both_bs(tb, u64::from(u32_be(buf, 36)));
-            }
-            true
-        }
-        SbExtract::Ocfs2 => {
-            tb.set_label(&buf[272..336]);
-            tb.set_uuid(&buf[336..352]);
-            tb.set_version(format!("{}.{}", u16_le(buf, 192), u16_le(buf, 194)).into_bytes());
-            let bbits = u32_le(buf, 248);
-            if bbits < 32 {
-                set_both_bs(tb, 1u64 << bbits);
-            }
-            true
-        }
-        SbExtract::OracleAsm => {
-            tb.set_label(&buf[40..64]);
-            true
-        }
-        SbExtract::Nss => {
-            tb.set_uuid(&buf[348..364]);
-            tb.set_version(format!("{}.{:02}", u16_le(buf, 8), u16_le(buf, 10)).into_bytes());
-            true
-        }
-        SbExtract::Btrfs => {
-            let csum_ok = match u16_le(buf, 0xc4) {
-                0 => (!crc32c_raw(u32::MAX, &buf[32..4096])) == u32_le(buf, 0),
-                1 => xxh64(&buf[32..4096], 0) == u64_le(buf, 0),
-                2 => sha256(&buf[32..4096]) == buf[0..32],
-                _ => true,
-            };
-            let sectorsize = u32_le(buf, 0x90);
-            if !csum_ok || sectorsize == 0 {
-                return false;
-            }
-            tb.set_label(&buf[0x12b..0x22b]);
-            tb.set_uuid(&buf[0x20..0x30]);
-            tb.set_uuid_as(b"UUID_SUB", &buf[0x10b..0x11b]);
-            set_both_bs(tb, u64::from(sectorsize));
-            let total_bytes = u64_le(buf, 0x70);
-            let shift = 31u32.saturating_sub(sectorsize.leading_zeros());
-            tb.set_fslastblock(total_bytes >> shift);
-            tb.set_fssize(total_bytes);
-            true
-        }
-        SbExtract::Ubifs => {
-            if crc32_raw(u32::MAX, &buf[8..4096]) != u32_le(buf, 4) {
-                return false;
-            }
-            tb.set_uuid(&buf[108..124]);
-            tb.set_version(format!("w{}r{}", u32_le(buf, 80), u32_le(buf, 124)).into_bytes());
-            tb.set_fssize(u64::from(u32_le(buf, 36)).saturating_mul(u64::from(u32_le(buf, 40))));
-            true
-        }
-        SbExtract::VmfsFs => {
-            let u = &buf[9..25];
-            tb.sprintf_uuid(u, format_vmfs_uuid(u));
-            tb.set_label(&buf[29..157]);
-            tb.set_version(format!("{}", buf[8]).into_bytes());
-            true
-        }
-        SbExtract::Mpool => {
-            if (crc32c_raw(u32::MAX, &buf[..62]) ^ u32::MAX) != u32_le(buf, 62) {
-                return false;
-            }
-            tb.set_label(&buf[8..40]);
-            tb.set_uuid(&buf[40..56]);
-            true
-        }
-        SbExtract::Apfs => {
-            if apfs_fletcher64(&buf[8..]) != u64_le(buf, 0)
-                || u16_le(buf, 24) != 1
-                || u16_le(buf, 28) != 0
-                || u16_le(buf, 30) != 0
-                || u32_le(buf, 36) != 4096
-            {
-                return false;
-            }
-            tb.set_uuid(&buf[72..88]);
-            set_both_bs(tb, 4096);
-            true
-        }
-        SbExtract::Zonefs => {
-            if crc32_exclude(u32::MAX, buf, 4, 4, 0) != u32_le(buf, 4) {
-                return false;
-            }
-            tb.set_label(&buf[8..40]);
-            tb.set_uuid(&buf[40..56]);
-            set_both_bs(tb, 4096);
-            true
-        }
-    }
-}
-
-fn run_fixed_sb<F>(
-    id: &IdInfo,
-    spec: &FixedSb,
-    size: u64,
-    hidden: &[(u64, u64)],
-    scratch: &mut [u8; 4096],
-    read_at: &mut F,
-) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let try_at = |base_off: u64, scratch: &mut [u8; 4096], read_at: &mut F| -> Option<ProbedSuperblock> {
-        let mag_rel = usize::from(spec.mag_rel);
-        let mag_len = spec.magic.len();
-        let out_len = usize::from(spec.mag_out_len).max(mag_len);
-        let mag_off = base_off + mag_rel as u64;
-        if is_hidden(hidden, mag_off, out_len as u64) {
-            return None;
-        }
-        let blen = usize::from(spec.buf_len);
-        let buf = &mut scratch[..blen];
-        if read_buf(read_at, base_off, buf) < usize::from(spec.min_read) {
-            return None;
-        }
-        let got = &buf[mag_rel..mag_rel + mag_len];
-        let matched = got == spec.magic || (!spec.alt_magic.is_empty() && got == spec.alt_magic);
-        if !matched {
-            return None;
-        }
-        let mut tb = TagBuilder::default();
-        if !apply_sb_extract(spec.extract, size, buf, &mut tb) {
-            return None;
-        }
-        Some(tb.finish(
-            id.usage,
-            id.name,
-            mag_off,
-            buf[mag_rel..mag_rel + out_len].to_vec(),
-            id.tolerant,
-        ))
-    };
-
-    match spec.loc {
-        SbLoc::At(off) => try_at(off, scratch, read_at),
-        SbLoc::TailSec(nsec) => {
-            let off = ((size / 0x200).saturating_sub(nsec)) * 0x200;
-            try_at(off, scratch, read_at)
-        }
-        SbLoc::TailSecList(list) => {
-            let nsectors = size >> 9;
-            for &sec in list {
-                if nsectors < sec {
-                    break;
-                }
-                if let Some(sb) = try_at((nsectors - sec) << 9, scratch, read_at) {
-                    return Some(sb);
-                }
-            }
-            None
-        }
-        SbLoc::KbList(list) => {
-            for &kb in list {
-                if let Some(sb) = try_at(kb * 1024, scratch, read_at) {
-                    return Some(sb);
-                }
-            }
-            None
-        }
-    }
-}
-
-fn probe_drbdmanage<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 0, 10) {
-        return None;
-    }
-    let mut hdr = [0u8; 44];
-    if read_buf(read_at, 0, &mut hdr) != 44
-        || &hdr[0..10] != b"$DRBDmgr=q"
-        || hdr[43] != b'\n'
-        || !hdr[11..43].iter().all(|b| b.is_ascii_hexdigit())
-    {
+    let sectorsize = u32_le(&buf, 0x90);
+    if !csum_ok || sectorsize == 0 {
         return None;
     }
     let mut tb = TagBuilder::default();
-    tb.strncpy_uuid(&hdr[11..43]);
-    let mut prs = [0u8; 8];
-    if read_buf(read_at, 0x1000, &mut prs) == 8 && &prs[0..4] == b"\x1a\xdb\x98\xa2" {
-        tb.set_version(format!("{}", u32_be(&prs, 4) as i32).into_bytes());
-    }
-    Some(tb.finish(b"other", b"drbdmanage_control_volume", 0, hdr[0..10].to_vec(), false))
-}
-
-fn probe_vmfs_volume<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    const OFF: u64 = 1024 * 1024;
-    if is_hidden(hidden, OFF, 4) {
-        return None;
-    }
-    let mut hdr = [0u8; 146];
-    if read_buf(read_at, OFF, &mut hdr) != 146 || &hdr[0..4] != b"\x0d\xd0\x01\xc0" {
-        return None;
-    }
-    let mut tb = TagBuilder::default();
-    let u = &hdr[130..146];
-    if u.iter().any(|&b| b != 0) {
-        tb.set_value(b"UUID_SUB", format_vmfs_uuid(u));
-    }
-    tb.set_version(format!("{}", u32_le(&hdr, 4)).into_bytes());
-    let mut lvm_uuid = [0u8; 35];
-    if read_buf(read_at, OFF + 512 + 20, &mut lvm_uuid) == 35 {
-        tb.strncpy_uuid(&lvm_uuid);
-    }
-    Some(tb.finish(b"raid", b"VMFS_volume_member", OFF, hdr[0..4].to_vec(), false))
-}
-
-fn probe_hpfs<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 0x2000, 4) {
-        return None;
-    }
-    let mut hs = [0u8; 16];
-    let mut hss = [0u8; 8];
-    let mut hbb = [0u8; 512];
-    if read_buf(read_at, 0x2000, &mut hs) < 9
-        || &hs[0..4] != b"\x49\xe8\x95\xf9"
-        || read_buf(read_at, 0x2200, &mut hss) < 4
-        || &hss[0..4] != b"\x49\x18\x91\xf9"
-    {
-        return None;
-    }
-    let mut tb = TagBuilder::default();
-    if read_buf(read_at, 0, &mut hbb) == 512
-        && hbb[510] == 0x55
-        && hbb[511] == 0xaa
-        && &hbb[54..58] == b"HPFS"
-        && hbb[38] == 0x28
-    {
-        tb.set_label(&hbb[43..54]);
-        let ser = &hbb[39..43];
-        tb.sprintf_uuid(
-            ser,
-            format!("{:02X}{:02X}-{:02X}{:02X}", ser[3], ser[2], ser[1], ser[0]).into_bytes(),
-        );
-    }
-    tb.set_version(format!("{}", hs[8]).into_bytes());
-    tb.set_fsblocksize(512);
-    tb.set_block_size(512);
-    Some(tb.finish(b"filesystem", b"hpfs", 0x2000, hs[0..4].to_vec(), false))
-}
-
-fn probe_ocfs<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 8192, 9) {
-        return None;
-    }
-    let mut ovh = [0u8; 266];
-    let mut ovl = [0u8; 132];
-    if read_buf(read_at, 8192, &mut ovh) != 266
-        || &ovh[8..17] != b"OracleCFS"
-        || read_buf(read_at, 8192 + 512, &mut ovl) != 132
-    {
-        return None;
-    }
-    let min_v = u32_le(&ovh, 0);
-    let maj_v = u32_le(&ovh, 4);
-    let mut tb = TagBuilder::default();
-    if maj_v == 1 {
-        tb.set_sec_type(b"ocfs1");
-    } else if maj_v >= 9 {
-        tb.set_sec_type(b"ntocfs");
-    }
-    let lbl_len = usize::from(u16_le(&ovl, 112));
-    if lbl_len < 64 {
-        tb.set_label(&ovl[48..48 + lbl_len]);
-    }
-    let mnt_len = usize::from(u16_le(&ovh, 264));
-    if mnt_len < 128 && mnt_len > 0 {
-        tb.set_value(b"MOUNT", ovh[136..136 + mnt_len].to_vec());
-    }
-    tb.set_uuid(&ovl[114..130]);
-    tb.set_version(format!("{maj_v}.{min_v}").into_bytes());
-    Some(tb.finish(b"filesystem", b"ocfs", 8192, b"OracleCFS".to_vec(), false))
-}
-
-fn probe_vxfs<F>(hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    for (kboff, magic, is_le) in [
-        (1u64, b"\xf5\xfc\x01\xa5".as_slice(), true),
-        (8u64, b"\xa5\x01\xfc\xf5".as_slice(), false),
-    ] {
-        let off = kboff * 1024;
-        if is_hidden(hidden, off, 4) {
-            continue;
-        }
-        let mut sb = [0u8; 44];
-        if read_buf(read_at, off, &mut sb) == 44 && &sb[0..4] == magic {
-            let ver = if is_le { u32_le(&sb, 4) } else { u32_be(&sb, 4) };
-            let bsize = u64::from(if is_le { u32_le(&sb, 32) } else { u32_be(&sb, 32) });
-            let mut tb = TagBuilder::default();
-            tb.set_version(format!("{}", ver as i32).into_bytes());
-            tb.set_fsblocksize(bsize);
-            tb.set_block_size(bsize);
-            tb.set_endianness(is_le);
-            return Some(tb.finish(b"filesystem", b"vxfs", off, magic.to_vec(), false));
-        }
-    }
-    None
+    tb.set_label(&buf[0x12b..0x22b]);
+    tb.set_uuid(&buf[0x20..0x30]);
+    tb.set_uuid_as(b"UUID_SUB", &buf[0x10b..0x11b]);
+    tb.set_fsblocksize(u64::from(sectorsize));
+    tb.set_block_size(u64::from(sectorsize));
+    let total_bytes = u64_le(&buf, 0x70);
+    let shift = 31u32.saturating_sub(sectorsize.leading_zeros());
+    tb.set_fslastblock(total_bytes >> shift);
+    tb.set_fssize(total_bytes);
+    Some(tb.finish(b"filesystem", b"btrfs", OFF + 0x40, b"_BHRfS_M".to_vec(), false))
 }
 
 fn probe_squashfs_pair<F>(
+
     hidden: &[(u64, u64)],
     safeprobe: bool,
     usages_filter: &(bool, Vec<Vec<u8>>),
@@ -1339,7 +716,7 @@ where
     } else {
         return None;
     };
-    let id = IdInfo { name, usage: b"filesystem", minsz: 0, tolerant: false };
+    let id = IdInfo { name, usage: b"filesystem", minsz: 0};
     if !check_id_filter(&id, safeprobe, usages_filter, types_filter) {
         return None;
     }
@@ -1416,92 +793,44 @@ where
         stop_now
     };
 
-    let mut scratch = [0u8; 4096];
     for spec in SUPERBLOCK_SPECS {
-        if matches!(spec.kind, ProbeKind::Custom(CustomProbe::ExtFamily)) {
-            if let Some(sb) = probe_ext_family(
-                size,
-                hidden,
-                safeprobe,
-                usages_filter,
-                types_filter,
-                &mut read_at,
-            ) {
-                if push_res(&mut out, sb) {
-                    return out;
-                }
-            }
-            continue;
-        }
-        if matches!(spec.kind, ProbeKind::Custom(CustomProbe::SquashFsPair)) {
-            if let Some(sb) =
-                probe_squashfs_pair(hidden, safeprobe, usages_filter, types_filter, &mut read_at)
-            {
-                if push_res(&mut out, sb) {
-                    return out;
-                }
-            }
-            continue;
-        }
-        if size < spec.id.minsz || !check_id_filter(&spec.id, safeprobe, usages_filter, types_filter)
-        {
-            continue;
-        }
-        if matches!(spec.kind, ProbeKind::Custom(CustomProbe::BcacheFs)) {
-            for sb in probe_bcachefs(size, hidden, safeprobe, &mut read_at) {
-                if push_res(&mut out, sb) {
-                    return out;
-                }
-            }
-            continue;
-        }
-        let found = match &spec.kind {
-            ProbeKind::Fixed(fb) => {
-                run_fixed_sb(&spec.id, fb, size, hidden, &mut scratch, &mut read_at)
-            }
-            ProbeKind::Custom(cp) => match cp {
-                CustomProbe::LinuxRaid => {
-                    probe_linux_raid(size, hidden, &mut is_covered_by_pt, &mut read_at)
-                }
-                CustomProbe::Ddf => probe_ddf(size, hidden, &mut read_at),
-                CustomProbe::Bcache => probe_bcache(size, hidden, &mut read_at),
-                CustomProbe::Drbd => probe_drbd(size, hidden, &mut read_at),
-                CustomProbe::DrbdManage => probe_drbdmanage(hidden, &mut read_at),
-                CustomProbe::Lvm2 => probe_lvm2(size, hidden, &mut read_at),
-                CustomProbe::Luks => probe_luks(size, hidden, safeprobe, &mut read_at),
-                CustomProbe::VmfsVolume => probe_vmfs_volume(hidden, &mut read_at),
-                CustomProbe::BitLocker => probe_bitlocker(size, hidden, &mut read_at),
-                CustomProbe::Vfat => probe_vfat(size, hidden, &mut read_at),
-                CustomProbe::SwSuspend => probe_swsuspend(size, hidden, &mut read_at),
-                CustomProbe::Swap => probe_swap(size, hidden, &mut read_at),
-                CustomProbe::Xfs => probe_xfs(size, hidden, &mut read_at),
-                CustomProbe::XfsLog => probe_xfs_log(size, hidden, &mut read_at),
-                CustomProbe::ReiserFs => probe_reiserfs(size, hidden, &mut read_at),
-                CustomProbe::Udf => probe_udf(size, hidden, session_offset, &mut read_at),
-                CustomProbe::Iso9660 => probe_iso9660(size, hidden, session_offset, &mut read_at),
-                CustomProbe::Zfs => probe_zfs(size, hidden, &mut is_covered_by_pt, &mut read_at),
-                CustomProbe::HfsPlus => probe_hfsplus(size, hidden, &mut read_at),
-                CustomProbe::Hfs => probe_hfs(size, hidden, &mut read_at),
-                CustomProbe::Ufs => probe_ufs(size, hidden, &mut read_at),
-                CustomProbe::Hpfs => probe_hpfs(hidden, &mut read_at),
-                CustomProbe::Ntfs => probe_ntfs(size, hidden, &mut read_at),
-                CustomProbe::Cramfs => probe_cramfs(size, hidden, &mut read_at),
-                CustomProbe::Minix => probe_minix(size, hidden, &mut read_at),
-                CustomProbe::Ocfs => probe_ocfs(hidden, &mut read_at),
-                CustomProbe::Vxfs => probe_vxfs(hidden, &mut read_at),
-                CustomProbe::Befs => probe_befs(size, hidden, &mut read_at),
-                CustomProbe::Nilfs2 => probe_nilfs2(size, hidden, &mut read_at),
-                CustomProbe::Exfat => probe_exfat(size, hidden, &mut read_at),
-                CustomProbe::F2fs => {
-                    if is_hidden(hidden, 0x400, 4) {
-                        None
-                    } else {
-                        probe_f2fs(&mut read_at)
+        match spec.probe {
+            CustomProbe::ExtFamily => {
+                if let Some(sb) = probe_ext_family(size, hidden, safeprobe, usages_filter, types_filter, &mut read_at) {
+                    if push_res(&mut out, sb) {
+                        return out;
                     }
                 }
-                CustomProbe::Erofs => probe_erofs(hidden, &mut read_at),
-                CustomProbe::BcacheFs | CustomProbe::ExtFamily | CustomProbe::SquashFsPair => None,
-            },
+                continue;
+            }
+            CustomProbe::SquashFsPair => {
+                if let Some(sb) = probe_squashfs_pair(hidden, safeprobe, usages_filter, types_filter, &mut read_at) {
+                    if push_res(&mut out, sb) {
+                        return out;
+                    }
+                }
+                continue;
+            }
+            _ => {}
+        }
+        if size < spec.id.minsz || !check_id_filter(&spec.id, safeprobe, usages_filter, types_filter) {
+            continue;
+        }
+        let found = match spec.probe {
+            CustomProbe::LinuxRaid => probe_linux_raid(size, hidden, &mut is_covered_by_pt, &mut read_at),
+            CustomProbe::Lvm2 => probe_lvm2(size, hidden, &mut read_at),
+            CustomProbe::Luks => probe_luks(size, hidden, safeprobe, &mut read_at),
+            CustomProbe::Vfat => probe_vfat(size, hidden, &mut read_at),
+            CustomProbe::Swap => probe_swap(size, hidden, &mut read_at),
+            CustomProbe::Xfs => probe_xfs(size, hidden, &mut read_at),
+            CustomProbe::Iso9660 => probe_iso9660(size, hidden, session_offset, &mut read_at),
+            CustomProbe::Zfs => probe_zfs(size, hidden, &mut is_covered_by_pt, &mut read_at),
+            CustomProbe::Ntfs => probe_ntfs(size, hidden, &mut read_at),
+            CustomProbe::Btrfs => probe_btrfs(hidden, &mut read_at),
+            CustomProbe::Exfat => probe_exfat(size, hidden, &mut read_at),
+            CustomProbe::F2fs => if is_hidden(hidden, 0x400, 4) { None } else { probe_f2fs(&mut read_at) },
+            CustomProbe::Erofs => probe_erofs(hidden, &mut read_at),
+            CustomProbe::ExtFamily | CustomProbe::SquashFsPair => None,
         };
         if let Some(sb) = found {
             if push_res(&mut out, sb) {
@@ -1511,8 +840,7 @@ where
     }
 
     if safeprobe && out.len() > 1 {
-        let any_intolerant = out.iter().any(|s| !s.tolerant);
-        if !any_intolerant {
+        if !out.iter().any(|s| !s.tolerant) {
             out.truncate(1);
         }
     }
@@ -1629,297 +957,6 @@ where
         return Some(sb);
     }
     probe_raid1(0x1000, b"1.2", read_at)
-}
-
-fn probe_ddf<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let nsec = size / 0x200;
-    for &hdr_off_sec in &[1u64, 257] {
-        if nsec < hdr_off_sec {
-            continue;
-        }
-        let off = (nsec - hdr_off_sec) * 0x200;
-        if is_hidden(hidden, off, 4) {
-            continue;
-        }
-        let mut ddf = [0u8; 512];
-        if read_buf(read_at, off, &mut ddf) < 512 {
-            continue;
-        }
-        if u32_be(&ddf, 0) != 0xDE11_DE11 {
-            continue;
-        }
-        let expected = u32_be(&ddf, 4);
-        let crc = crc32_exclude(0, &ddf, 4, 4, 0xff);
-        if crc != expected {
-            continue;
-        }
-        let primary_lba = u64_be(&ddf, 96);
-        if primary_lba > 0 {
-            let mut psig = [0u8; 4];
-            if read_buf(read_at, primary_lba << 9, &mut psig) < 4 || psig != ddf[0..4] {
-                continue;
-            }
-        }
-        let mut tb = TagBuilder::default();
-        tb.strncpy_uuid(&ddf[8..32]);
-        tb.set_version(ddf[32..40].to_vec());
-        return Some(tb.finish(b"raid", b"ddf_raid_member", off, ddf[0..4].to_vec(), false));
-    }
-    None
-}
-
-fn probe_bcache<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    const MAGIC: [u8; 16] = [
-        0xc6, 0x85, 0x73, 0xf6, 0x4e, 0x1a, 0x45, 0xca,
-        0x82, 0x65, 0xf5, 0x7f, 0x48, 0xba, 0x6d, 0x81,
-    ];
-    let sb_off = 0x1000u64;
-    let mag_off = sb_off + 24;
-    if size < sb_off + 208 || is_hidden(hidden, mag_off, 16) {
-        return None;
-    }
-    let mut bcs = [0u8; 208];
-    if read_buf(read_at, sb_off, &mut bcs) < 208 || bcs[24..40] != MAGIC {
-        return None;
-    }
-    let keys = usize::from(u16_le(&bcs, 206));
-    if keys > 256 || u64_le(&bcs, 8) != sb_off / 512 {
-        return None;
-    }
-    let csum_sz = 208 + keys * 8;
-    let full = read_vec(read_at, sb_off, csum_sz)?;
-    if crc64_we(&full[8..]) != u64_le(&full, 0) {
-        return None;
-    }
-    let mut tb = TagBuilder::default();
-    tb.set_version(format!("{}", u64_le(&bcs, 16)).into_bytes());
-    tb.set_uuid(&bcs[40..56]);
-    tb.set_label(&bcs[72..104]);
-    tb.set_block_size(u64::from(u16_le(&bcs, 192)) * 512);
-    Some(tb.finish(b"other", b"bcache", mag_off, MAGIC.to_vec(), false))
-}
-
-fn probe_bcachefs<F>(
-    size: u64,
-    hidden: &[(u64, u64)],
-    safeprobe: bool,
-    read_at: &mut F,
-) -> Vec<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let mut found = Vec::new();
-    const BCACHE_MAGIC: [u8; 16] = [
-        0xc6, 0x85, 0x73, 0xf6, 0x4e, 0x1a, 0x45, 0xca,
-        0x82, 0x65, 0xf5, 0x7f, 0x48, 0xba, 0x6d, 0x81,
-    ];
-    const BCACHEFS_MAGIC: [u8; 16] = [
-        0xc6, 0x85, 0x73, 0xf6, 0x66, 0xce, 0x90, 0xa9,
-        0xd9, 0x6a, 0x60, 0xcf, 0x80, 0x3d, 0xf7, 0xef,
-    ];
-    let mut offs = vec![0x1000u64];
-    if size >= (1 << 21) + 752 {
-        offs.push(1u64 << 21);
-    }
-    if size > (1 << 20) + 752 {
-        let t = size - (1u64 << 20);
-        if !offs.contains(&t) {
-            offs.push(t);
-        }
-    }
-    for sb_off in offs {
-        let mag_off = sb_off + 24;
-        if size < sb_off + 752 || is_hidden(hidden, mag_off, 16) {
-            continue;
-        }
-        let mut hdr = [0u8; 752];
-        if read_buf(read_at, sb_off, &mut hdr) < 752 {
-            continue;
-        }
-        let magic_ok = hdr[24..40] == BCACHEFS_MAGIC
-            || (sb_off == 0x1000 && hdr[24..40] == BCACHE_MAGIC);
-        if !magic_ok {
-            continue;
-        }
-        let offset_sectors = u64_le(&hdr, 104);
-        if offset_sectors != sb_off / 512 {
-            continue;
-        }
-        let dev_idx = hdr[122];
-        let nr_devices = hdr[123];
-        if nr_devices == 0 || dev_idx >= nr_devices {
-            continue;
-        }
-        let sb_size = 752usize.saturating_add((u64::from(u32_le(&hdr, 124)) * 8) as usize);
-        let max_bits = hdr[257];
-        if max_bits > 0x10 || sb_size > (512usize << max_bits) {
-            continue;
-        }
-        let Some(sb) = read_vec(read_at, sb_off, sb_size) else {
-            continue;
-        };
-        let csum_type = (u64_be(&sb, 144) >> 58) as u8;
-        let csum_ok = match csum_type {
-            0 => true,
-            1 => (crc32c_raw(u32::MAX, &sb[16..]) ^ u32::MAX) == u32_le(&sb, 0),
-            2 => crc64_we(&sb[16..]) == u64_le(&sb, 0),
-            7 => xxh64(&sb[16..], 0) == u64_le(&sb, 0),
-            _ => true,
-        };
-        if !csum_ok {
-            continue;
-        }
-        let mut tb = TagBuilder::default();
-        tb.set_uuid(&sb[56..72]);
-        tb.set_label(&sb[72..104]);
-        let ver = u16_le(&sb, 16);
-        tb.set_version(format!("{}.{}", ver >> 10, ver & 0x3ff).into_bytes());
-        let bsize = u64::from(u16_le(&sb, 120)) * 512;
-        tb.set_block_size(bsize);
-        tb.set_fsblocksize(bsize);
-
-        // Parse bcachefs fields starting at 752
-        let mut pos = 752usize;
-        let mut current_member_group = 0u8;
-        let mut disk_groups_slice: Option<&[u8]> = None;
-        while pos + 8 <= sb.len() {
-            let f_u64s = u32_le(&sb, pos) as usize;
-            let f_type = u32_le(&sb, pos + 4);
-            let f_bytes = f_u64s.saturating_mul(8);
-            if f_bytes < 8 || pos + f_bytes > sb.len() || f_type == 0 {
-                break;
-            }
-            if f_type == 1 || f_type == 11 {
-                let (m_off, m_bytes) = if f_type == 1 {
-                    (8usize, 56usize)
-                } else {
-                    if f_bytes < 16 {
-                        pos += f_bytes;
-                        continue;
-                    }
-                    (16usize, usize::from(u16_le(&sb, pos + 8)))
-                };
-                if f_bytes == m_off + usize::from(nr_devices) * m_bytes && m_bytes >= 16 {
-                    let cur_off = pos + m_off + usize::from(dev_idx) * m_bytes;
-                    tb.set_uuid_as(b"UUID_SUB", &sb[cur_off..cur_off + 16]);
-                    if m_bytes >= 28 {
-                        let mut sectors = 0u64;
-                        for mi in 0..usize::from(nr_devices) {
-                            let mo = pos + m_off + mi * m_bytes;
-                            let nbuckets = u64_le(&sb, mo + 16);
-                            let bucket_sz = u64::from(u16_le(&sb, mo + 26));
-                            sectors = sectors.saturating_add(nbuckets.saturating_mul(bucket_sz));
-                        }
-                        tb.set_fssize(sectors * 512);
-                    }
-                    if m_bytes >= 48 {
-                        current_member_group = ((u64_le(&sb, cur_off + 40) >> 20) & 0xff) as u8;
-                    }
-                }
-            } else if f_type == 5 {
-                disk_groups_slice = Some(&sb[pos + 8..pos + f_bytes]);
-            }
-            pos += f_bytes;
-        }
-        if current_member_group > 0 {
-            if let Some(dgs) = disk_groups_slice {
-                let group_sz = 48usize;
-                let ngroups = dgs.len() / group_sz;
-                let mut idx = usize::from(current_member_group - 1);
-                let mut path = Vec::new();
-                let mut valid = true;
-                while path.len() < 32 {
-                    if idx >= ngroups {
-                        valid = false;
-                        break;
-                    }
-                    let goff = idx * group_sz;
-                    let flags0 = u64_le(dgs, goff + 32);
-                    if (flags0 & 1) != 0 {
-                        valid = false;
-                        break;
-                    }
-                    path.push(idx);
-                    let parent = ((flags0 >> 6) & ((1 << 18) - 1)) as usize;
-                    if parent == 0 {
-                        break;
-                    }
-                    idx = parent - 1;
-                }
-                if valid && !path.is_empty() {
-                    let mut sublabel = Vec::new();
-                    for (step, &gidx) in path.iter().rev().enumerate() {
-                        if step > 0 {
-                            sublabel.push(b'.');
-                        }
-                        let lbl = c_str_prefix(&dgs[gidx * group_sz..gidx * group_sz + 32]);
-                        sublabel.extend_from_slice(lbl);
-                    }
-                    tb.set_id_label(b"LABEL_SUB", &sublabel);
-                }
-            }
-        }
-        let mag = sb[24..40].to_vec();
-        found.push(tb.finish(b"filesystem", b"bcachefs", mag_off, mag, false));
-        if safeprobe {
-            break;
-        }
-    }
-    found
-}
-
-fn probe_drbd<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let sb_off = size.checked_sub(4096)?;
-    let buf = read_vec(read_at, sb_off, 4096)?;
-    if &buf[60..64] == b"\x83\x74\x02\x6b" || &buf[60..64] == b"\x83\x74\x02\x6c" {
-        let abs_off = sb_off + 60;
-        if !is_hidden(hidden, abs_off, 4)
-            && u32_be(&buf, 80) == 4096
-            && buf[100..].iter().all(|&b| b == 0)
-        {
-            let duuid = u64_be(&buf, 40);
-            let mut tb = TagBuilder::default();
-            tb.sprintf_uuid(&buf[40..48], format!("{duuid:x}").into_bytes());
-            tb.set_version(b"v08".to_vec());
-            return Some(tb.finish(b"raid", b"drbd", abs_off, buf[60..64].to_vec(), false));
-        }
-    }
-    if &buf[60..64] == b"\x83\x74\x02\x6d" {
-        let abs_off = sb_off + 60;
-        if !is_hidden(hidden, abs_off, 4)
-            && u32_be(&buf, 80) == 4096
-            && buf[1136..].iter().all(|&b| b == 0)
-        {
-            let duuid = u64_be(&buf, 48);
-            let mut tb = TagBuilder::default();
-            tb.sprintf_uuid(&buf[48..56], format!("{duuid:x}").into_bytes());
-            tb.set_version(b"v09".to_vec());
-            return Some(tb.finish(b"raid", b"drbd", abs_off, buf[60..64].to_vec(), false));
-        }
-    }
-    None
-}
-
-fn format_lvm_uuid(src: &[u8]) -> Vec<u8> {
-    let mut dst = Vec::with_capacity(38);
-    let mut b = 1u32;
-    for (i, &ch) in src.iter().take(32).enumerate() {
-        if i > 0 && (b & 0x444_4440) != 0 {
-            dst.push(b'-');
-        }
-        dst.push(ch);
-        b <<= 1;
-    }
-    dst
 }
 
 fn probe_lvm2<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
@@ -2055,42 +1092,6 @@ where
     F: FnMut(u64, &mut [u8]) -> usize,
 {
     bitlocker_kind_and_fve(read_at).is_some()
-}
-
-fn probe_bitlocker<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 0, 11) {
-        return None;
-    }
-    let (kind, fve_off, total_len) = bitlocker_kind_and_fve(read_at)?;
-    let mut mag = [0u8; 11];
-    read_buf(read_at, 0, &mut mag);
-    let mut tb = TagBuilder::default();
-    if kind != 0 && total_len >= 112 {
-        let fve = read_vec(read_at, fve_off, total_len)?;
-        let fve_ver = u16_le(&fve, 10);
-        tb.set_version(format!("{fve_ver}").into_bytes());
-        let md_size = u32_le(&fve, 64) as usize;
-        let mut off = 48usize;
-        while off + 8 < md_size && 64 + off + 8 <= fve.len() {
-            let esize = usize::from(u16_le(&fve, 64 + off));
-            let etype = u16_le(&fve, 64 + off + 2);
-            let vtype = u16_le(&fve, 64 + off + 4);
-            if (off % 2) != 0 || esize < 8 || off + esize > md_size || 64 + off + esize > fve.len() {
-                return None;
-            }
-            if etype == 7 && vtype == 2 {
-                tb.set_utf8label(&fve[64 + off + 8..64 + off + esize], UlEncoding::Utf16Le);
-                break;
-            }
-            off += esize;
-        }
-        let guid = &fve[64 + 16..64 + 32];
-        tb.sprintf_uuid(guid, format_guid_ms_lower(guid));
-    }
-    Some(tb.finish(b"crypto", b"BitLocker", 0, mag.to_vec(), false))
 }
 
 fn probe_vfat<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
@@ -2324,47 +1325,6 @@ where
     true
 }
 
-fn probe_swsuspend<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    const TOI_MAGIC: &[u8] = b"\xed\xc3\x02\xe9\x98\x56\xe5\x0c";
-    let mut b0 = [0u8; 8];
-    if !is_hidden(hidden, 0, 8) && read_buf(read_at, 0, &mut b0) == 8 && &b0 == TOI_MAGIC {
-        let mut tb = TagBuilder::default();
-        if swap_set_info(&mut tb, 4096, b"tuxonice", read_at) {
-            return Some(tb.finish(b"other", b"swsuspend", 0, TOI_MAGIC.to_vec(), false));
-        }
-    }
-    for sboff in [0xff6u64, 0x1ff6, 0x3ff6, 0x7ff6, 0xfff6] {
-        if size < sboff + 10 || is_hidden(hidden, sboff, 9) {
-            continue;
-        }
-        let mut tail = [0u8; 10];
-        if read_buf(read_at, sboff, &mut tail) < 10 {
-            continue;
-        }
-        let found = if &tail[..9] == b"S1SUSPEND" {
-            Some((9usize, b"s1suspend".as_slice()))
-        } else if &tail[..9] == b"S2SUSPEND" {
-            Some((9usize, b"s2suspend".as_slice()))
-        } else if &tail[..9] == b"ULSUSPEND" {
-            Some((9usize, b"ulsuspend".as_slice()))
-        } else if &tail == b"LINHIB0001" {
-            Some((10usize, b"linhib0001".as_slice()))
-        } else {
-            None
-        };
-        if let Some((mlen, ver)) = found {
-            let mut tb = TagBuilder::default();
-            if swap_set_info(&mut tb, sboff + mlen as u64, ver, read_at) {
-                return Some(tb.finish(b"other", b"swsuspend", sboff, tail[..mlen].to_vec(), false));
-            }
-        }
-    }
-    None
-}
-
 fn probe_swap<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
 where
     F: FnMut(u64, &mut [u8]) -> usize,
@@ -2475,42 +1435,6 @@ where
     Some(tb.finish(b"filesystem", b"xfs", 0, b"XFSB".to_vec(), false))
 }
 
-fn probe_xfs_log<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let buf = read_vec(read_at, 0, 256 * 1024)?;
-    for i in 0..512 {
-        let off = i * 512;
-        if &buf[off..off + 4] == b"XFSB" {
-            return None;
-        }
-        let magic = u32_be(&buf, off);
-        let version = u32_be(&buf, off + 8);
-        let hlen = u32_be(&buf, off + 12);
-        let fmt = u32_be(&buf, off + 300);
-        if magic == 0xFEED_BABE
-            && version != 0
-            && (version & !3) == 0
-            && hlen > 0
-            && hlen <= i32::MAX as u32
-            && (1..=3).contains(&fmt)
-            && !is_hidden(hidden, off as u64, 4)
-        {
-            let mut tb = TagBuilder::default();
-            tb.set_uuid_as(b"LOGUUID", &buf[off + 304..off + 320]);
-            return Some(tb.finish(
-                b"other",
-                b"xfs_external_log",
-                off as u64,
-                buf[off..off + 4].to_vec(),
-                false,
-            ));
-        }
-    }
-    None
-}
-
 fn probe_ext_family<F>(
     _size: u64,
     hidden: &[(u64, u64)],
@@ -2582,7 +1506,7 @@ where
     };
 
     // Order in superblocks.c: ext4dev, ext4, ext3, ext2, jbd
-    let ext4dev_id = IdInfo { name: b"ext4dev", usage: b"filesystem", minsz: 0, tolerant: false };
+    let ext4dev_id = IdInfo { name: b"ext4dev", usage: b"filesystem", minsz: 0};
     if check_id_filter(&ext4dev_id, safeprobe, usages_filter, types_filter)
         && (fi & 0x0008) == 0
         && (s_flags & 0x0004) != 0
@@ -2592,7 +1516,7 @@ where
         return Some(tb.finish(b"filesystem", b"ext4dev", 0x438, b"\x53\xef".to_vec(), false));
     }
 
-    let ext4_id = IdInfo { name: b"ext4", usage: b"filesystem", minsz: 0, tolerant: false };
+    let ext4_id = IdInfo { name: b"ext4", usage: b"filesystem", minsz: 0};
     if check_id_filter(&ext4_id, safeprobe, usages_filter, types_filter)
         && (fi & 0x0008) == 0
         && ((frc & !EXT3_RO_SUPP) != 0 || (fi & !EXT3_INCOMPAT_SUPP) != 0)
@@ -2603,7 +1527,7 @@ where
         return Some(tb.finish(b"filesystem", b"ext4", 0x438, b"\x53\xef".to_vec(), false));
     }
 
-    let ext3_id = IdInfo { name: b"ext3", usage: b"filesystem", minsz: 0, tolerant: false };
+    let ext3_id = IdInfo { name: b"ext3", usage: b"filesystem", minsz: 0};
     if check_id_filter(&ext3_id, safeprobe, usages_filter, types_filter)
         && (fc & 0x0004) != 0
         && (frc & !EXT3_RO_SUPP) == 0
@@ -2614,7 +1538,7 @@ where
         return Some(tb.finish(b"filesystem", b"ext3", 0x438, b"\x53\xef".to_vec(), false));
     }
 
-    let ext2_id = IdInfo { name: b"ext2", usage: b"filesystem", minsz: 0, tolerant: false };
+    let ext2_id = IdInfo { name: b"ext2", usage: b"filesystem", minsz: 0};
     if check_id_filter(&ext2_id, safeprobe, usages_filter, types_filter)
         && (fc & 0x0004) == 0
         && (frc & !EXT2_RO_SUPP) == 0
@@ -2625,7 +1549,7 @@ where
         return Some(tb.finish(b"filesystem", b"ext2", 0x438, b"\x53\xef".to_vec(), false));
     }
 
-    let jbd_id = IdInfo { name: b"jbd", usage: b"other", minsz: 0, tolerant: false };
+    let jbd_id = IdInfo { name: b"jbd", usage: b"other", minsz: 0};
     if check_id_filter(&jbd_id, safeprobe, usages_filter, types_filter) && (fi & 0x0008) != 0 {
         let mut tb = TagBuilder::default();
         fill_common(2, &mut tb);
@@ -2634,388 +1558,6 @@ where
     }
 
     None
-}
-
-fn probe_reiserfs<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let magics: &[(&[u8], u64, u64)] = &[
-        (b"ReIsErFs", 8, 0x34),
-        (b"ReIsEr2Fs", 64, 0x34),
-        (b"ReIsEr3Fs", 64, 0x34),
-        (b"ReIsErFs", 64, 0x34),
-        (b"ReIsErFs", 8, 20),
-    ];
-    for &(magic, kboff, sboff) in magics {
-        let sb_start = kboff * 1024;
-        let mag_off = sb_start + sboff;
-        if size < sb_start + 120 || is_hidden(hidden, mag_off, magic.len() as u64) {
-            continue;
-        }
-        let mut rs = [0u8; 120];
-        if read_buf(read_at, sb_start, &mut rs) < 120 {
-            continue;
-        }
-        if &rs[sboff as usize..sboff as usize + magic.len()] != magic {
-            continue;
-        }
-        let jblk = u32_le(&rs, 12);
-        let bsize = u64::from(u16_le(&rs, 44));
-        if (bsize >> 9) == 0 || (kboff / (bsize >> 9)) > u64::from(jblk) / 2 {
-            continue;
-        }
-        let mut tb = TagBuilder::default();
-        if magic.len() >= 7 && (magic[6] == b'2' || magic[6] == b'3') {
-            if rs[100] != 0 {
-                tb.set_label(&rs[100..116]);
-            }
-            tb.set_uuid(&rs[84..100]);
-        }
-        let ver = if magic.len() >= 7 && magic[6] == b'3' {
-            b"JR".as_slice()
-        } else if magic.len() >= 7 && magic[6] == b'2' {
-            b"3.6".as_slice()
-        } else {
-            b"3.5".as_slice()
-        };
-        tb.set_version(ver.to_vec());
-        tb.set_fsblocksize(bsize);
-        tb.set_block_size(bsize);
-        return Some(tb.finish(b"filesystem", b"reiserfs", mag_off, magic.to_vec(), false));
-    }
-    None
-}
-
-fn probe_udf<F>(
-    _size: u64,
-    hidden: &[(u64, u64)],
-    session_offset: u64,
-    read_at: &mut F,
-) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let vsd_mags: [&[u8]; 7] = [
-        b"BEA01", b"BOOT2", b"CD001", b"CDW02", b"NSR02", b"NSR03", b"TEA01",
-    ];
-    let mut mag_hit: Option<(u64, Vec<u8>)> = None;
-    for m in vsd_mags {
-        let moff = session_offset.saturating_add(0x8001);
-        if is_hidden(hidden, moff, 5) {
-            continue;
-        }
-        let mut mb = [0u8; 5];
-        if read_buf(read_at, moff, &mut mb) == 5 && &mb == m {
-            mag_hit = Some((moff, m.to_vec()));
-            break;
-        }
-    }
-    let (magic_offset, magic_bytes) = mag_hit?;
-
-    let pbs: [u32; 4] = [512, 1024, 2048, 4096];
-    let mut vsd_2048_valid: i32 = -1;
-    let mut chosen_bs = 0u32;
-    let mut chosen_avdp = [0u8; 512];
-
-    'bs_loop: for &bs in &pbs {
-        if session_offset % u64::from(bs) != 0 {
-            continue;
-        }
-        let vsd_len = if bs > 2048 { bs } else { 2048 };
-        let skip_vsd = if session_offset == 0 && vsd_len == 2048 {
-            if vsd_2048_valid == 0 {
-                continue;
-            }
-            vsd_2048_valid == 1
-        } else {
-            false
-        };
-
-        if !skip_vsd {
-            let mut nsr_found = false;
-            for b in 0..64u64 {
-                let mut vsd = [0u8; 7];
-                if read_buf(
-                    read_at,
-                    session_offset + 0x8000 + b * u64::from(vsd_len),
-                    &mut vsd,
-                ) < 7
-                {
-                    return None;
-                }
-                if vsd[1] == 0 {
-                    break;
-                }
-                if &vsd[1..6] == b"NSR02" || &vsd[1..6] == b"NSR03" {
-                    nsr_found = true;
-                    break;
-                }
-                if !matches!(
-                    &vsd[1..6],
-                    b"BEA01" | b"BOOT2" | b"CD001" | b"CDW02" | b"TEA01"
-                ) {
-                    break;
-                }
-            }
-            if !nsr_found {
-                if session_offset == 0 && vsd_len == 2048 {
-                    vsd_2048_valid = 0;
-                }
-                continue;
-            }
-        }
-        if session_offset == 0 && vsd_len == 2048 {
-            vsd_2048_valid = 1;
-        }
-
-        for sec_idx in [256u64, 512u64] {
-            let mut vd = [0u8; 512];
-            let off = session_offset + sec_idx * u64::from(bs);
-            if read_buf(read_at, off, &mut vd) < 512 {
-                return None;
-            }
-            if u64::from(u32_le(&vd, 12)) == session_offset / u64::from(bs) + sec_idx
-                && u16_le(&vd, 0) == 2
-            {
-                chosen_bs = bs;
-                chosen_avdp = vd;
-                break 'bs_loop;
-            }
-        }
-    }
-
-    if chosen_bs == 0 {
-        return None;
-    }
-
-    let count = (u32_le(&chosen_avdp, 16) / chosen_bs).min(64);
-    let loc = u32_le(&chosen_avdp, 20);
-
-    let is_charset_udf = |cs: &[u8]| -> bool {
-        cs[0] == 0 && c_str_prefix(&cs[1..64]) == b"OSTA Compressed Unicode"
-    };
-    let cid_enc = |cid: u8| -> Option<UlEncoding> {
-        match cid {
-            8 => Some(UlEncoding::Latin1),
-            16 => Some(UlEncoding::Utf16Be),
-            _ => None,
-        }
-    };
-
-    let mut is_udf = false;
-    let mut udf_rev = 0u16;
-    let mut lvid_len = 0u32;
-    let mut lvid_loc = 0u32;
-    let mut have_volid = false;
-    let mut have_uuid = false;
-    let mut have_volsetid = false;
-    let mut have_applicationid = false;
-    let mut have_logvolid = false;
-    let mut have_label = false;
-    let mut have_publisherid = false;
-    let mut tb = TagBuilder::default();
-
-    for b in 0..count {
-        let mut vd = [0u8; 512];
-        if read_buf(read_at, (u64::from(loc) + u64::from(b)) * u64::from(chosen_bs), &mut vd) < 512
-        {
-            return None;
-        }
-        let vtype = u16_le(&vd, 0);
-        if vtype == 0 || u32_le(&vd, 12) != loc + b || vtype == 8 {
-            break;
-        }
-        match vtype {
-            1 => {
-                // PVD: desc_charset @ 200..264
-                let dcs = &vd[200..264];
-                if !have_volid && is_charset_udf(dcs) {
-                    if let Some(enc) = cid_enc(vd[24]) {
-                        let clen = usize::from(vd[55]).saturating_sub(1).min(30);
-                        have_volid = tb.set_utf8_id_label(b"VOLUME_ID", &vd[25..25 + clen], enc);
-                    }
-                }
-                if !have_uuid && is_charset_udf(dcs) {
-                    // volset_id @ 72..200 (cid @ 72, c[126] @ 73..199, clen @ 199)
-                    if let Some(enc) = cid_enc(vd[72]) {
-                        let clen = usize::from(vd[199]).saturating_sub(1).min(126);
-                        let mut u8b = ul_encode_to_utf8(enc, &vd[73..73 + clen]);
-                        if u8b.len() >= 8 {
-                            u8b.resize(16, 0);
-                            let nonhex = u8b
-                                .iter()
-                                .position(|&ch| !ch.is_ascii_hexdigit())
-                                .unwrap_or(16);
-                            let uuid_str = if nonhex < 8 {
-                                format!(
-                                    "{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
-                                    u8b[0], u8b[1], u8b[2], u8b[3], u8b[4], u8b[5], u8b[6], u8b[7]
-                                )
-                            } else if nonhex < 16 {
-                                let p1: Vec<u8> = u8b[..8].iter().map(|c| c.to_ascii_lowercase()).collect();
-                                let s1 = core::str::from_utf8(&p1).unwrap_or("");
-                                format!("{s1}{:02x}{:02x}{:02x}{:02x}", u8b[8], u8b[9], u8b[10], u8b[11])
-                            } else {
-                                let p: Vec<u8> = u8b[..16].iter().map(|c| c.to_ascii_lowercase()).collect();
-                                core::str::from_utf8(&p).unwrap_or("").into()
-                            };
-                            have_uuid = tb.strncpy_uuid(uuid_str.as_bytes());
-                        }
-                    }
-                }
-                if !have_volsetid && is_charset_udf(dcs) {
-                    if let Some(enc) = cid_enc(vd[72]) {
-                        let clen = usize::from(vd[199]).saturating_sub(1).min(126);
-                        have_volsetid = tb.set_utf8_id_label(b"VOLUME_SET_ID", &vd[73..73 + clen], enc);
-                    }
-                }
-                if !have_applicationid {
-                    // app_id @ 345..368, imp_id @ 389..412
-                    let mut app = c_str_prefix(&vd[345..368]);
-                    if app.first() == Some(&b'*') {
-                        app = &app[1..];
-                    }
-                    if app.is_empty() {
-                        app = c_str_prefix(&vd[389..412]);
-                        if app.first() == Some(&b'*') {
-                            app = &app[1..];
-                        }
-                    }
-                    if !app.is_empty() {
-                        have_applicationid = tb.set_id_label(b"APPLICATION_ID", app);
-                    }
-                }
-            }
-            6 => {
-                // LVD: desc_charset @ 20..84, logvol_id @ 84..212, logical_blocksize @ 212..216
-                // domain_id @ 217..240, udf_rev @ 240..242
-                // num_partition_maps @ 268..272, lvid_length @ 432..436, lvid_location @ 436..440
-                if lvid_len == 0 || lvid_loc == 0 {
-                    if u32_le(&vd, 268) != 0 {
-                        lvid_len = u32_le(&vd, 432);
-                        lvid_loc = u32_le(&vd, 436);
-                    }
-                }
-                if (!is_udf || udf_rev == 0) && c_str_prefix(&vd[217..240]) == b"*OSTA UDF Compliant" {
-                    is_udf = true;
-                    if udf_rev == 0 {
-                        udf_rev = u16_le(&vd, 240);
-                    }
-                }
-                if (!have_logvolid || !have_label) && is_charset_udf(&vd[20..84]) {
-                    if let Some(enc) = cid_enc(vd[84]) {
-                        let clen = usize::from(vd[211]).saturating_sub(1).min(126);
-                        let raw = &vd[85..85 + clen];
-                        if !have_label {
-                            have_label = tb.set_utf8label(raw, enc);
-                        }
-                        if !have_logvolid {
-                            have_logvolid = tb.set_utf8_id_label(b"LOGICAL_VOLUME_ID", raw, enc);
-                        }
-                    }
-                }
-            }
-            4 => {
-                // IUVD: lvi_id @ 21..44, lvi_charset @ 52..116, lvinfo1 @ 244..280
-                if !have_publisherid
-                    && c_str_prefix(&vd[21..44]) == b"*UDF LV Info"
-                    && is_charset_udf(&vd[52..116])
-                {
-                    if let Some(enc) = cid_enc(vd[244]) {
-                        let clen = usize::from(vd[279]).saturating_sub(1).min(34);
-                        have_publisherid = tb.set_utf8_id_label(b"PUBLISHER_ID", &vd[245..245 + clen], enc);
-                    }
-                }
-            }
-            _ => {}
-        }
-        if is_udf
-            && have_volid
-            && have_uuid
-            && have_volsetid
-            && have_logvolid
-            && have_label
-            && lvid_len != 0
-            && lvid_loc != 0
-            && have_applicationid
-            && have_publisherid
-        {
-            break;
-        }
-    }
-
-    if !is_udf {
-        return None;
-    }
-
-    if lvid_loc != 0 && lvid_len >= 512 {
-        let mut lvid = [0u8; 512];
-        let base_off = u64::from(lvid_loc) * u64::from(chosen_bs);
-        if read_buf(read_at, base_off, &mut lvid) >= 96
-            && u16_le(&lvid, 0) == 9
-            && u32_le(&lvid, 12) == lvid_loc
-        {
-            let num_parts = u32_le(&lvid, 72);
-            let imp_len = u32_le(&lvid, 76);
-            if imp_len >= 46 {
-                let iu_off = base_off + 80 + 8 * u64::from(num_parts);
-                let mut iu = [0u8; 46];
-                if read_buf(read_at, iu_off, &mut iu) == 46 {
-                    let rrev = u16_le(&iu, 40);
-                    if rrev != 0 && udf_rev < rrev {
-                        udf_rev = rrev;
-                    }
-                    let wrev = u16_le(&iu, 42);
-                    if wrev != 0 && udf_rev < wrev {
-                        udf_rev = wrev;
-                    }
-                }
-            }
-        }
-    }
-
-    if udf_rev != 0 {
-        tb.set_version(format!("{:x}.{:02x}", udf_rev >> 8, udf_rev & 0xff).into_bytes());
-    }
-    tb.set_fsblocksize(u64::from(chosen_bs));
-    tb.set_block_size(u64::from(chosen_bs));
-    Some(tb.finish(b"filesystem", b"udf", magic_offset, magic_bytes, true))
-}
-
-fn merge_utf16be_ascii(utf16: &[u8], ascii: &[u8], len: usize) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut a = 0usize;
-    let mut u = 0usize;
-    while u + 1 < len && a < len {
-        if utf16[u] >= 0xD8 && utf16[u] <= 0xDB && u + 3 < len && utf16[u + 2] >= 0xDC && utf16[u + 2] <= 0xDF {
-            out.push(utf16[u]);
-            out.push(utf16[u + 1]);
-            out.push(utf16[u + 2]);
-            out.push(utf16[u + 3]);
-            u += 2;
-        }
-        if ascii[a] == b'_' {
-            out.push(utf16[u]);
-            out.push(utf16[u + 1]);
-        } else if utf16[u] == 0 && utf16[u + 1] == b'_' {
-            out.push(0);
-            out.push(ascii[a]);
-        } else if utf16[u] == 0 && ascii[a].to_ascii_uppercase() == utf16[u + 1].to_ascii_uppercase() {
-            out.push(0);
-            out.push(if ascii[a].is_ascii_uppercase() { utf16[u + 1] } else { ascii[a] });
-        } else {
-            return None;
-        }
-        a += 1;
-        u += 2;
-    }
-    while a < len {
-        out.push(0);
-        out.push(ascii[a]);
-        a += 1;
-    }
-    Some(out)
 }
 
 fn probe_iso9660<F>(
@@ -3345,211 +1887,6 @@ where
     None
 }
 
-fn hfs_set_uuid(tb: &mut TagBuilder, info: &[u8]) {
-    const HASH_INIT: [u8; 16] = [
-        0xb3, 0xe2, 0x0f, 0x39, 0xf2, 0x92, 0x11, 0xd6,
-        0x97, 0xa4, 0x00, 0x30, 0x65, 0x43, 0xec, 0xac,
-    ];
-    if info.iter().all(|&b| b == 0) {
-        return;
-    }
-    let mut input = Vec::with_capacity(16 + info.len());
-    input.extend_from_slice(&HASH_INIT);
-    input.extend_from_slice(info);
-    let mut uuid = md5(&input);
-    uuid[6] = 0x30 | (uuid[6] & 0x0f);
-    uuid[8] = 0x80 | (uuid[8] & 0x3f);
-    tb.set_uuid(&uuid);
-}
-
-fn probe_hfsplus<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 1024, 2) {
-        return None;
-    }
-    let mut sbd = [0u8; 168];
-    if read_buf(read_at, 1024, &mut sbd) < 168 {
-        return None;
-    }
-    let (off, mag_bytes, hp) = if &sbd[0..2] == b"BD" {
-        if &sbd[124..126] != b"H+" && &sbd[124..126] != b"HX" {
-            return None;
-        }
-        let ablk = u32_be(&sbd, 20);
-        if ablk < 512 || ablk % 512 != 0 {
-            return None;
-        }
-        let al_first = u16_be(&sbd, 28);
-        let em_first = u16_be(&sbd, 126);
-        let o = u64::from(al_first) * 512 + u64::from(em_first) * u64::from(ablk);
-        let mut hpb = [0u8; 320];
-        if read_buf(read_at, o + 1024, &mut hpb) < 320 {
-            return None;
-        }
-        (o, b"BD".to_vec(), hpb)
-    } else if &sbd[0..2] == b"H+" || &sbd[0..2] == b"HX" {
-        let mut hpb = [0u8; 320];
-        if read_buf(read_at, 1024, &mut hpb) < 320 {
-            return None;
-        }
-        (0u64, sbd[0..2].to_vec(), hpb)
-    } else {
-        return None;
-    };
-
-    if &hp[0..2] != b"H+" && &hp[0..2] != b"HX" {
-        return None;
-    }
-    let blocksize = u32_be(&hp, 40);
-    if blocksize < 512 || !blocksize.is_power_of_two() {
-        return None;
-    }
-    // finder_info.id is at offset 80 + 24 = 104..112
-    // cat_file.extents starts at 112 + 80 + 80 + 16 = 288 -> 8 extents * 8 bytes = 64 bytes -> 288..352
-    // Let's re-read 352 bytes from off + 1024 to cover all 8 cat_file extents!
-    let mut full_hp = [0u8; 352];
-    if read_buf(read_at, off + 1024, &mut full_hp) < 352 {
-        return None;
-    }
-    let cat_block = u32_be(&full_hp, 288);
-    if off + u64::from(cat_block) * u64::from(blocksize) > size {
-        return None;
-    }
-
-    let mut tb = TagBuilder::default();
-    hfs_set_uuid(&mut tb, &full_hp[104..112]);
-    tb.set_fsblocksize(u64::from(blocksize));
-    tb.set_block_size(u64::from(blocksize));
-
-    if let Some(cat_buf) = read_vec(read_at, off + u64::from(cat_block) * u64::from(blocksize), 0x2000) {
-        let leaf_node_head = u32_be(&cat_buf, 14 + 10);
-        let leaf_node_count = u32_be(&cat_buf, 14 + 6);
-        let leaf_node_size = u16_be(&cat_buf, 14 + 18);
-        if usize::from(leaf_node_size) >= 14 + 518 && leaf_node_count != 0 {
-            let mut leaf_block = (u64::from(leaf_node_head) * u64::from(leaf_node_size)) / u64::from(blocksize);
-            let mut found_ext = None;
-            for ext in 0..8usize {
-                let sblk = u32_be(&full_hp, 288 + ext * 8);
-                let bcnt = u32_be(&full_hp, 292 + ext * 8);
-                if bcnt == 0 {
-                    break;
-                }
-                if leaf_block < u64::from(bcnt) {
-                    found_ext = Some((u64::from(sblk) + leaf_block) * u64::from(blocksize));
-                    break;
-                }
-                leaf_block -= u64::from(bcnt);
-            }
-            if let Some(leaf_off) = found_ext {
-                if let Some(lbuf) = read_vec(read_at, off + leaf_off, usize::from(leaf_node_size)) {
-                    let rec_cnt = u16_be(&lbuf, 10);
-                    if rec_cnt != 0 && lbuf[8] == 0xff {
-                        let parent_id = u32_be(&lbuf, 16);
-                        let ulen = u16_be(&lbuf, 20);
-                        if parent_id == 1 && ulen <= 255 {
-                            let blen = usize::from(ulen) * 2;
-                            if 22 + blen <= lbuf.len() {
-                                tb.set_utf8label(&lbuf[22..22 + blen], UlEncoding::Utf16Be);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Some(tb.finish(b"filesystem", b"hfsplus", 1024, mag_bytes, false))
-}
-
-fn probe_hfs<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    if is_hidden(hidden, 1024, 2) {
-        return None;
-    }
-    let mut h = [0u8; 168];
-    if read_buf(read_at, 1024, &mut h) < 168 || &h[0..2] != b"BD" {
-        return None;
-    }
-    if &h[124..126] == b"H+" || &h[124..126] == b"HX" {
-        return None;
-    }
-    let blk_size = u32_be(&h, 20);
-    if blk_size == 0 || (blk_size & 511) != 0 {
-        return None;
-    }
-    let mut tb = TagBuilder::default();
-    hfs_set_uuid(&mut tb, &h[116..124]);
-    let llen = usize::from(h[36]).min(27);
-    tb.set_label(&h[37..37 + llen]);
-    Some(tb.finish(b"filesystem", b"hfs", 1024, b"BD".to_vec(), true))
-}
-
-fn probe_ufs<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    const MAGS: [u32; 6] = [
-        0x1954_0119, 0x0001_1954, 0x0019_5612, 0x0009_5014, 0x0061_2195, 0x0523_1994,
-    ];
-    // fs_magic is at offset 0x55c (1372) in ufs_super_block (size ~ 1380)
-    const MAGIC_OFF: usize = 0x55c;
-    const FSIZE_OFF: usize = 52;
-    const FSID_OFF: usize = 144;
-    const UFS2_VOLNAME_OFF: usize = 680;
-
-    for &kboff in &[0u64, 8, 64, 256] {
-        let off = kboff * 1024;
-        let mut sb = [0u8; 1380];
-        if read_buf(read_at, off, &mut sb) < 1380 {
-            continue;
-        }
-        let mag_le = u32_le(&sb, MAGIC_OFF);
-        let mag_be = u32_be(&sb, MAGIC_OFF);
-        let mut found = None;
-        for &m in &MAGS {
-            if mag_le == m || mag_be == m {
-                found = Some((m, mag_be == m));
-                break;
-            }
-        }
-        let Some((magic, is_be)) = found else {
-            continue;
-        };
-        let moff = off + MAGIC_OFF as u64;
-        if is_hidden(hidden, moff, 4) {
-            return None;
-        }
-        let mut tb = TagBuilder::default();
-        if magic == 0x1954_0119 {
-            tb.set_version(b"2".to_vec());
-            tb.set_label(&sb[UFS2_VOLNAME_OFF..UFS2_VOLNAME_OFF + 32]);
-        } else {
-            tb.set_version(b"1".to_vec());
-        }
-        let id0 = if is_be { u32_be(&sb, FSID_OFF) } else { u32_le(&sb, FSID_OFF) };
-        let id1 = if is_be { u32_be(&sb, FSID_OFF + 4) } else { u32_le(&sb, FSID_OFF + 4) };
-        if id0 != 0 || id1 != 0 {
-            tb.sprintf_uuid(&sb[FSID_OFF..FSID_OFF + 8], format!("{id0:08x}{id1:08x}").into_bytes());
-        }
-        let bsize = u64::from(if is_be { u32_be(&sb, FSIZE_OFF) } else { u32_le(&sb, FSIZE_OFF) });
-        tb.set_fsblocksize(bsize);
-        tb.set_block_size(bsize);
-        tb.set_endianness(!is_be);
-        return Some(tb.finish(
-            b"filesystem",
-            b"ufs",
-            moff,
-            sb[MAGIC_OFF..MAGIC_OFF + 4].to_vec(),
-            false,
-        ));
-    }
-    None
-}
-
 fn probe_ntfs<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
 where
     F: FnMut(u64, &mut [u8]) -> usize,
@@ -3645,460 +1982,6 @@ where
     let ser = u64_le(&ns, 72);
     tb.sprintf_uuid(&ns[72..80], format!("{ser:016X}").into_bytes());
     Some(tb.finish(b"filesystem", b"ntfs", 3, b"NTFS    ".to_vec(), false))
-}
-
-fn probe_cramfs<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    for off in [0u64, 512] {
-        if is_hidden(hidden, off, 4) {
-            continue;
-        }
-        let mut cs = [0u8; 64];
-        if read_buf(read_at, off, &mut cs) < 64 {
-            continue;
-        }
-        let is_le = if &cs[0..4] == b"\x45\x3d\xcd\x28" {
-            true
-        } else if &cs[0..4] == b"\x28\xcd\x3d\x45" {
-            false
-        } else {
-            continue;
-        };
-        let rd32 = |o: usize| if is_le { u32_le(&cs, o) } else { u32_be(&cs, o) };
-        let fsz = rd32(4);
-        let flags = rd32(8);
-        let v2 = (flags & 1) != 0;
-        if v2 {
-            if !(64..=65536).contains(&fsz) {
-                return None;
-            }
-            let expected = rd32(32);
-            let buf = read_vec(read_at, off, fsz as usize)?;
-            let crc = !crc32_exclude(u32::MAX, &buf, 32, 4, 0);
-            if crc != expected {
-                return None;
-            }
-        }
-        let mut tb = TagBuilder::default();
-        tb.set_label(&cs[48..64]);
-        tb.set_fssize(u64::from(fsz));
-        tb.set_version(if v2 { b"2".to_vec() } else { b"1".to_vec() });
-        tb.set_endianness(is_le);
-        return Some(tb.finish(b"filesystem", b"cramfs", off, cs[0..4].to_vec(), false));
-    }
-    None
-}
-
-fn probe_minix<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let mut data = [0u8; 32];
-    if read_buf(read_at, 1024, &mut data) < 32 {
-        return None;
-    }
-    let m16_le = u16_le(&data, 16);
-    let m3_le = u16_le(&data, 24);
-    let (version, is_le, moff, mag_bytes) = if m16_le == 0x137f || m16_le == 0x138f {
-        (1u32, true, 0x410u64, data[16..18].to_vec())
-    } else if m16_le == 0x2468 || m16_le == 0x2478 {
-        (2u32, true, 0x410u64, data[16..18].to_vec())
-    } else if m3_le == 0x4d5a {
-        (3u32, true, 0x418u64, data[24..26].to_vec())
-    } else {
-        let m16_be = u16_be(&data, 16);
-        let m3_be = u16_be(&data, 24);
-        if m16_be == 0x137f || m16_be == 0x138f {
-            (1u32, false, 0x410u64, data[16..18].to_vec())
-        } else if m16_be == 0x2468 || m16_be == 0x2478 {
-            (2u32, false, 0x410u64, data[16..18].to_vec())
-        } else if m3_be == 0x4d5a {
-            (3u32, false, 0x418u64, data[24..26].to_vec())
-        } else {
-            return None;
-        }
-    };
-    if is_hidden(hidden, moff, 2) {
-        return None;
-    }
-
-    let r16 = |o: usize| if is_le { u16_le(&data, o) } else { u16_be(&data, o) };
-    let r32 = |o: usize| if is_le { u32_le(&data, o) } else { u32_be(&data, o) };
-
-    let (zones, ninodes, imaps, zmaps, firstz, zone_size, block_size): (u64, u64, u64, u64, u64, u16, u64) =
-        if version == 3 {
-            (
-                u64::from(r32(20)),
-                u64::from(r32(0)),
-                u64::from(r16(6)),
-                u64::from(r16(8)),
-                u64::from(r16(10)),
-                r16(12),
-                u64::from(r16(28)),
-            )
-        } else {
-            let state = r16(18);
-            if (state & 0x0003) != state {
-                return None;
-            }
-            (
-                if version == 2 { u64::from(r32(20)) } else { u64::from(r16(2)) },
-                u64::from(r16(0)),
-                u64::from(r16(4)),
-                u64::from(r16(6)),
-                u64::from(r16(8)),
-                r16(10),
-                1024,
-            )
-        };
-
-    if zone_size != 0 || ninodes == 0 || ninodes == u64::from(u32::MAX) {
-        return None;
-    }
-    if imaps * 1024 * 8 < ninodes + 1 || firstz > zones || zmaps * 1024 * 8 < zones - firstz + 1 {
-        return None;
-    }
-
-    let mut ext = [0u8; 2];
-    if read_buf(read_at, 0x438, &mut ext) == 2 && &ext == b"\x53\xef" {
-        return None;
-    }
-    let mut erofs = [0u8; 4];
-    if read_buf(read_at, 0x400, &mut erofs) == 4 && &erofs == b"\xe2\xe1\xf5\xe0" {
-        return None;
-    }
-
-    let mut tb = TagBuilder::default();
-    tb.set_version(format!("{version}").into_bytes());
-    tb.set_fsblocksize(block_size);
-    tb.set_block_size(block_size);
-    tb.set_endianness(is_le);
-    Some(tb.finish(b"filesystem", b"minix", moff, mag_bytes, false))
-}
-
-fn probe_befs<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    let (sb_off, moff) = if !is_hidden(hidden, 32, 4) {
-        let mut bs = [0u8; 168];
-        if read_buf(read_at, 0, &mut bs) == 168 && (&bs[32..36] == b"BFS1" || &bs[32..36] == b"1SFB") {
-            (0u64, 32u64)
-        } else if !is_hidden(hidden, 0x220, 4) {
-            (0x200u64, 0x220u64)
-        } else {
-            return None;
-        }
-    } else if !is_hidden(hidden, 0x220, 4) {
-        (0x200u64, 0x220u64)
-    } else {
-        return None;
-    };
-
-    let mut bs = [0u8; 168];
-    if read_buf(read_at, sb_off, &mut bs) < 168 {
-        return None;
-    }
-    let is_le = if u32_le(&bs, 32) == 0x4246_5331
-        && u32_le(&bs, 68) == 0xdd12_1031
-        && u32_le(&bs, 112) == 0x15b6_830e
-        && u32_le(&bs, 36) == 0x4249_4745
-    {
-        true
-    } else if u32_be(&bs, 32) == 0x4246_5331
-        && u32_be(&bs, 68) == 0xdd12_1031
-        && u32_be(&bs, 112) == 0x15b6_830e
-        && u32_be(&bs, 36) == 0x4249_4745
-    {
-        false
-    } else {
-        return None;
-    };
-
-    let r16 = |b: &[u8], o: usize| if is_le { u16_le(b, o) } else { u16_be(b, o) };
-    let r32 = |b: &[u8], o: usize| if is_le { u32_le(b, o) } else { u32_be(b, o) };
-    let r64 = |b: &[u8], o: usize| if is_le { u64_le(b, o) } else { u64_be(b, o) };
-
-    let block_size = r32(&bs, 40);
-    let block_shift = r32(&bs, 44);
-    let ag_shift = r32(&bs, 76);
-    if !(10..=13).contains(&block_shift)
-        || block_size != (1u32 << block_shift)
-        || u64::from(ag_shift) + u64::from(block_shift) >= 64
-    {
-        return None;
-    }
-
-    let read_run = |ra: &mut F, run_bytes: &[u8]| -> Option<Vec<u8>> {
-        let ag = r32(run_bytes, 0);
-        let st = r16(run_bytes, 4);
-        let ln = r16(run_bytes, 6);
-        let off = ((u64::from(ag) << ag_shift) << block_shift).checked_add(u64::from(st) << block_shift)?;
-        let len = (u64::from(ln) << block_shift) as usize;
-        read_vec(ra, off, len)
-    };
-
-    // root_dir is at offset 116..124
-    let bi = read_run(read_at, &bs[116..124])?;
-    if r32(&bi, 0) != 0x3bbe_0ad9 {
-        return None;
-    }
-    const INODE_SZ: usize = 232;
-    if bi.len() < INODE_SZ {
-        return None;
-    }
-    let bi_size = (u64::from(r16(&bs, 122)) << block_shift) as usize;
-    let isz = r32(&bi, 64) as usize;
-    let sd_total = bi_size.saturating_sub(INODE_SZ).min(isz);
-    let mut off = 0usize;
-    let mut vol_id_bytes: Option<[u8; 8]> = None;
-
-    while off + 8 <= sd_total && INODE_SZ + off + 8 <= bi.len() {
-        let sd = &bi[INODE_SZ + off..];
-        let sdtype = r32(sd, 0);
-        let nsz = usize::from(r16(sd, 4));
-        let dsz = usize::from(r16(sd, 6));
-        let sd_size = 8 + nsz + 3 + dsz + 1;
-        if off + sd_size > sd_total || INODE_SZ + off + sd_size > bi.len() {
-            break;
-        }
-        if sdtype == 0x554c_4c47
-            && nsz == 12
-            && dsz == 8
-            && &sd[8..20] == b"be:volume_id"
-        {
-            let mut b8 = [0u8; 8];
-            b8.copy_from_slice(&sd[8 + nsz + 3..8 + nsz + 3 + 8]);
-            vol_id_bytes = Some(b8);
-            break;
-        }
-        if sdtype == 0 && nsz == 0 && dsz == 0 {
-            break;
-        }
-        off += sd_size;
-    }
-
-    // Check B+tree attributes if not found in small_data
-    let attr_run = &bi[52..60];
-    if vol_id_bytes.is_none() && (r32(attr_run, 0) != 0 || r16(attr_run, 4) != 0 || r16(attr_run, 6) != 0) {
-        if let Some(abi) = read_run(read_at, attr_run) {
-            if abi.len() >= INODE_SZ && r32(&abi, 0) == 0x3bbe_0ad9 {
-                let ds = &abi[72..216];
-                let get_tree_node = |ra: &mut F, start: i64, length: u32| -> Option<Vec<u8>> {
-                    if start < 0 {
-                        return None;
-                    }
-                    let max_dir = r64(ds, 96) as i64;
-                    if start < max_dir {
-                        let mut s = start;
-                        for i in 0..12usize {
-                            let run = &ds[i * 8..i * 8 + 8];
-                            let br_len = (i64::from(r16(run, 6))) << block_shift;
-                            if s < br_len {
-                                if s + i64::from(length) > br_len {
-                                    return None;
-                                }
-                                let roff = ((u64::from(r32(run, 0)) << ag_shift) << block_shift)
-                                    + (u64::from(r16(run, 4)) << block_shift)
-                                    + s as u64;
-                                return read_vec(ra, roff, length as usize);
-                            }
-                            s -= br_len;
-                        }
-                    }
-                    None
-                };
-                if let Some(bh) = get_tree_node(read_at, 0, 40) {
-                    if r32(&bh, 0) == 0x69f6_c2e8 {
-                        let mut node_ptr = r64(&bh, 16) as i64;
-                        let bn_size = r32(&bh, 4);
-                        if bn_size >= 28 {
-                            for _ in 0..100 {
-                                let Some(bn) = get_tree_node(read_at, node_ptr, bn_size) else {
-                                    break;
-                                };
-                                let cnt = usize::from(r16(&bn, 24));
-                                let klen = usize::from(r16(&bn, 26));
-                                if cnt == 0 {
-                                    break;
-                                }
-                                let kl_off = (28 + klen + 7) & !7;
-                                let val_off = kl_off + cnt * 2;
-                                if val_off + cnt * 8 > bn_size as usize || bn.len() < val_off + cnt * 8 {
-                                    break;
-                                }
-                                let cmp_key = |idx: usize| -> Option<i32> {
-                                    let kstart = if idx == 0 { 0 } else { usize::from(r16(&bn, kl_off + (idx - 1) * 2)) };
-                                    let len1 = usize::from(r16(&bn, kl_off + idx * 2)).checked_sub(kstart)?;
-                                    if kstart + len1 > klen {
-                                        return None;
-                                    }
-                                    let k1 = &bn[28 + kstart..28 + kstart + len1];
-                                    let k2 = b"be:volume_id";
-                                    match k1.cmp(k2) {
-                                        core::cmp::Ordering::Less => Some(-1),
-                                        core::cmp::Ordering::Greater => Some(1),
-                                        core::cmp::Ordering::Equal => Some(0),
-                                    }
-                                };
-                                let overflow = r64(&bn, 16) as i64;
-                                let last = cnt - 1;
-                                let Some(c_last) = cmp_key(last) else { break };
-                                let next_val = |idx: usize| r64(&bn, val_off + idx * 8) as i64;
-                                if c_last == 0 {
-                                    if overflow == -1 {
-                                        let blk = next_val(last) as u64;
-                                        if let Some(ab2) = read_vec(read_at, blk << block_shift, block_size as usize) {
-                                            if ab2.len() >= INODE_SZ
-                                                && r32(&ab2, 0) == 0x3bbe_0ad9
-                                                && r32(&ab2, 60) == 0x554c_4c47
-                                                && r64(&ab2, 208) == 8
-                                                && r16(&ab2, 78) == 1
-                                            {
-                                                if let Some(ad) = read_run(read_at, &ab2[72..80]) {
-                                                    if ad.len() >= 8 {
-                                                        let mut b8 = [0u8; 8];
-                                                        b8.copy_from_slice(&ad[..8]);
-                                                        vol_id_bytes = Some(b8);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        break;
-                                    }
-                                    node_ptr = next_val(last);
-                                } else if c_last < 0 {
-                                    node_ptr = overflow;
-                                } else {
-                                    let mut first = 0isize;
-                                    let mut last_i = last as isize;
-                                    let mut mid = 0usize;
-                                    let mut last_cmp = 0;
-                                    let mut resolved = false;
-                                    while first <= last_i {
-                                        mid = ((first + last_i) / 2) as usize;
-                                        let Some(cm) = cmp_key(mid) else { resolved = true; break };
-                                        last_cmp = cm;
-                                        if cm == 0 {
-                                            if overflow == -1 {
-                                                let blk = next_val(mid) as u64;
-                                                if let Some(ab2) = read_vec(read_at, blk << block_shift, block_size as usize) {
-                                                    if ab2.len() >= INODE_SZ
-                                                        && r32(&ab2, 0) == 0x3bbe_0ad9
-                                                        && r32(&ab2, 60) == 0x554c_4c47
-                                                        && r64(&ab2, 208) == 8
-                                                        && r16(&ab2, 78) == 1
-                                                    {
-                                                        if let Some(ad) = read_run(read_at, &ab2[72..80]) {
-                                                            if ad.len() >= 8 {
-                                                                let mut b8 = [0u8; 8];
-                                                                b8.copy_from_slice(&ad[..8]);
-                                                                vol_id_bytes = Some(b8);
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                                resolved = true;
-                                            }
-                                            break;
-                                        }
-                                        if cm < 0 {
-                                            first = mid as isize + 1;
-                                        } else {
-                                            last_i = mid as isize - 1;
-                                        }
-                                    }
-                                    if resolved {
-                                        break;
-                                    }
-                                    if last_cmp < 0 {
-                                        node_ptr = if mid + 1 < cnt { next_val(mid + 1) } else { overflow };
-                                    } else {
-                                        node_ptr = next_val(mid);
-                                    }
-                                }
-                                if overflow == -1 {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    let mut tb = TagBuilder::default();
-    if bs[0] != 0 {
-        tb.set_label(&bs[0..32]);
-    }
-    tb.set_version(if is_le { b"little-endian".to_vec() } else { b"big-endian".to_vec() });
-    if let Some(vid) = vol_id_bytes {
-        let v64 = r64(&vid, 0);
-        if v64 != 0 {
-            tb.sprintf_uuid(&vid, format!("{v64:016x}").into_bytes());
-        }
-    }
-    tb.set_fsblocksize(u64::from(block_size));
-    tb.set_block_size(u64::from(block_size));
-    tb.set_endianness(is_le);
-    Some(tb.finish(b"filesystem", b"befs", moff, bs[32..36].to_vec(), false))
-}
-
-fn probe_nilfs2<F>(size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>
-where
-    F: FnMut(u64, &mut [u8]) -> usize,
-{
-    const SB_SZ: usize = 1024;
-    let valid_sb = |sb: &[u8], is_bak: bool| -> bool {
-        if sb.len() < SB_SZ || u16_le(sb, 6) != 0x3434 {
-            return false;
-        }
-        if is_bak && u64_le(sb, 32) != size {
-            return false;
-        }
-        let bytes = usize::from(u16_le(sb, 8));
-        if !(20..=SB_SZ).contains(&bytes) {
-            return false;
-        }
-        let seed = u32_le(sb, 12);
-        let expected = u32_le(sb, 16);
-        let crc = crc32_exclude(seed, &sb[..bytes], 16, 4, 0);
-        crc == expected
-    };
-
-    let mut sbp = [0u8; SB_SZ];
-    let v0 = read_buf(read_at, 0x400, &mut sbp) == SB_SZ && valid_sb(&sbp, false);
-
-    let sbb_off = ((size / 0x200).saturating_sub(8)) * 0x200;
-    let mut sbb = [0u8; SB_SZ];
-    let v1 = read_buf(read_at, sbb_off, &mut sbb) == SB_SZ && valid_sb(&sbb, true);
-
-    if !v0 && !v1 {
-        return None;
-    }
-    let swp = v1 && (!v0 || u64_le(&sbp, 56) > u64_le(&sbb, 56));
-    let sb = if swp { &sbb } else { &sbp };
-    let magoff = (if swp { sbb_off } else { 0x400 }) + 6;
-    if is_hidden(hidden, magoff, 2) {
-        return None;
-    }
-
-    let mut tb = TagBuilder::default();
-    if sb[168] != 0 {
-        tb.set_label(&sb[168..248]);
-    }
-    tb.set_uuid(&sb[152..168]);
-    tb.set_version(format!("{}", u32_le(sb, 0)).into_bytes());
-    let l2bs = u32_le(sb, 20);
-    if l2bs <= 6 {
-        let bs = 1024u64 << l2bs;
-        tb.set_fsblocksize(bs);
-        tb.set_block_size(bs);
-    }
-    Some(tb.finish(b"filesystem", b"nilfs2", magoff, sb[6..8].to_vec(), false))
 }
 
 fn probe_exfat<F>(_size: u64, hidden: &[(u64, u64)], read_at: &mut F) -> Option<ProbedSuperblock>

@@ -75,33 +75,6 @@ fn char_len_in_locale(slice: &[u8], locale: LocaleKind) -> usize {
                 1
             }
         }
-        LocaleKind::EucJp => {
-            let b0 = slice[0];
-            if b0 >= 0xa1 && b0 <= 0xfe && slice.len() >= 2 && slice[1] >= 0xa1 && slice[1] <= 0xfe
-            {
-                2
-            } else {
-                1
-            }
-        }
-        LocaleKind::Gb18030 => {
-            let b0 = slice[0];
-            if slice.len() >= 4
-                && (0x81..=0xfe).contains(&b0)
-                && (0x30..=0x39).contains(&slice[1])
-                && (0x81..=0xfe).contains(&slice[2])
-                && (0x30..=0x39).contains(&slice[3])
-            {
-                4
-            } else if slice.len() >= 2
-                && (0x81..=0xfe).contains(&b0)
-                && ((0x40..=0x7e).contains(&slice[1]) || (0x80..=0xfe).contains(&slice[1]))
-            {
-                2
-            } else {
-                1
-            }
-        }
         LocaleKind::Posix | LocaleKind::Iso88591 => 1,
     }
 }

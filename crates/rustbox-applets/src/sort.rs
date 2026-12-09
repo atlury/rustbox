@@ -761,18 +761,6 @@ fn month_rank(s: &[u8], locale: LocaleKind, is_french: bool, dec_pt: u8) -> (u8,
             }
         }
         return (0, i);
-    } else if locale == LocaleKind::EucJp {
-        const JA: [&[u8]; 12] = [
-            b"1\xb7\xee", b"2\xb7\xee", b"3\xb7\xee", b"4\xb7\xee",
-            b"5\xb7\xee", b"6\xb7\xee", b"7\xb7\xee", b"8\xb7\xee",
-            b"9\xb7\xee", b"10\xb7\xee", b"11\xb7\xee", b"12\xb7\xee",
-        ];
-        for (idx, &m) in JA.iter().enumerate() {
-            if rest.starts_with(m) {
-                return (idx as u8 + 1, i + m.len());
-            }
-        }
-        return (0, i);
     } else if locale == LocaleKind::Utf8 && dec_pt == b',' {
         const TR: [&[u8]; 12] = [
             b"OCA", b"\xc5\x9eUB", b"MAR", b"N\xc4\xb0S", b"MAY", b"HAZ",
@@ -1019,7 +1007,7 @@ fn random_digest(seed: [u8; 16], key: &[u8]) -> [u8; 16] {
 }
 
 fn locale_text_cmp(a: &[u8], b: &[u8], locale: LocaleKind, ignore_case: bool) -> Ordering {
-    if locale == LocaleKind::Posix || locale == LocaleKind::EucJp {
+    if locale == LocaleKind::Posix {
         if !ignore_case {
             return a.cmp(b);
         }

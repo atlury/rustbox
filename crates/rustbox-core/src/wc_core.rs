@@ -182,72 +182,6 @@ fn decode_utf8_at(data: &[u8], i: usize) -> Option<(u32, usize)> {
     crate::mcel::decode_utf8_char(data.get(i..)?).map(|(ch, len)| (ch as u32, len))
 }
 
-#[inline]
-fn eucjp_jis0208_valid(row: u8, col: u8) -> bool {
-    if !(1..=94).contains(&row) || !(1..=94).contains(&col) {
-        return false;
-    }
-    match row {
-        1 => true,
-        2 => matches!(col, 1..=14 | 26..=33 | 42..=48 | 60..=74 | 82..=89 | 94),
-        3 => matches!(col, 16..=25 | 33..=58 | 65..=90),
-        4 => col <= 83,
-        5 => col <= 86,
-        6 => matches!(col, 1..=24 | 33..=56),
-        7 => matches!(col, 1..=33 | 49..=81),
-        8 => col <= 32,
-        16..=46 | 48..=83 => true,
-        47 => col <= 51,
-        84 => col <= 6,
-        _ => false,
-    }
-}
-
-/// Decode one character in glibc `ja_JP.EUC-JP`, returning `(codepoint_or_marker, byte_len, display_width)`.
-#[inline]
-fn decode_eucjp_at(data: &[u8], i: usize) -> Option<(u32, usize, usize)> {
-    let b0 = *data.get(i)?;
-    if b0 < 0x80 {
-        return Some((u32::from(b0), 1, usize::from((0x20..=0x7e).contains(&b0))));
-    }
-    if (0x80..=0x8d).contains(&b0) || (0x90..=0x9f).contains(&b0) {
-        return Some((u32::from(b0), 1, 0));
-    }
-    if b0 == 0x8e {
-        let b1 = *data.get(i + 1)?;
-        if (0xa1..=0xdf).contains(&b1) {
-            return Some((0xff61 + u32::from(b1 - 0xa1), 2, 1));
-        }
-        return None;
-    }
-    if b0 == 0x8f {
-        let b1 = *data.get(i + 1)?;
-        let b2 = *data.get(i + 2)?;
-        if (0xa1..=0xfe).contains(&b1) && (0xa1..=0xfe).contains(&b2) {
-            let row = b1 - 0xa0;
-            if matches!(row, 2 | 6..=7 | 9..=11 | 16..=77) {
-                return Some((0x20000 | (u32::from(b1) << 8) | u32::from(b2), 3, 2));
-            }
-        }
-        return None;
-    }
-    if (0xa1..=0xfe).contains(&b0) {
-        let b1 = *data.get(i + 1)?;
-        if (0xa1..=0xfe).contains(&b1) {
-            let row = b0 - 0xa0;
-            let col = b1 - 0xa0;
-            if eucjp_jis0208_valid(row, col) {
-                if row == 1 && col == 1 {
-                    return Some((0x3000, 2, 2));
-                }
-                return Some((0x10000 | (u32::from(b0) << 8) | u32::from(b1), 2, 2));
-            }
-        }
-        return None;
-    }
-    None
-}
-
 /// Count lines, words, characters, bytes, and max line display width matching GNU `wc`.
 pub fn count_wc_slice(
     data: &[u8],
@@ -308,42 +242,13 @@ pub fn count_wc_slice(
             }
             chars = bytes;
         }
-        LocaleKind::Utf8 | LocaleKind::EucJp | LocaleKind::Gb18030 => {
+        LocaleKind::Utf8 => {
             let mut i = 0usize;
             while i < data.len() {
-                let decoded = if locale == LocaleKind::Utf8 {
-                    decode_utf8_at(data, i).map(|(cp, len)| {
-                        let w = if need_linelength { unicode_char_width(cp) } else { 0 };
-                        (cp, len, w)
-                    })
-                } else if locale == LocaleKind::EucJp {
-                    decode_eucjp_at(data, i)
-                } else {
-                    let b0 = data[i];
-                    if b0 < 0x80 {
-                        Some((u32::from(b0), 1, 1))
-                    } else if i + 4 <= data.len()
-                        && (0x81..=0xfe).contains(&b0)
-                        && (0x30..=0x39).contains(&data[i + 1])
-                        && (0x81..=0xfe).contains(&data[i + 2])
-                        && (0x30..=0x39).contains(&data[i + 3])
-                    {
-                        Some((0x1_0000, 4, 2))
-                    } else if i + 2 <= data.len()
-                        && (0x81..=0xfe).contains(&b0)
-                        && ((0x40..=0x7e).contains(&data[i + 1])
-                            || (0x80..=0xfe).contains(&data[i + 1]))
-                    {
-                        let cp = if b0 == 0xa1 && data[i + 1] == 0xa1 {
-                            0x3000
-                        } else {
-                            0x4e00
-                        };
-                        Some((cp, 2, 2))
-                    } else {
-                        None
-                    }
-                };
+                let decoded = decode_utf8_at(data, i).map(|(cp, len)| {
+                    let w = if need_linelength { unicode_char_width(cp) } else { 0 };
+                    (cp, len, w)
+                });
                 let Some((cp, len, width)) = decoded else {
                     if !in_word {
                         words += 1;
@@ -439,10 +344,6 @@ mod tests {
         assert_eq!(
             count_wc_slice(&all_bytes, LocaleKind::Iso88591, false, true),
             WcCounts { lines: 5, words: 16, chars: 1280, bytes: 1280, max_line_length: 192 }
-        );
-        assert_eq!(
-            count_wc_slice(&all_bytes, LocaleKind::EucJp, false, true),
-            WcCounts { lines: 5, words: 11, chars: 980, bytes: 1280, max_line_length: 176 }
         );
 
         let nbsp = "a\u{00a0}b\u{2007}c\t\u{3000}d\n".as_bytes();

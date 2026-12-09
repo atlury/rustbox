@@ -119,13 +119,9 @@ pub mod attr_tools;
 #[cfg(feature = "fam-coreutils")]
 pub mod b2sum;
 #[cfg(feature = "fam-coreutils")]
-pub mod base32;
-#[cfg(feature = "fam-coreutils")]
 pub mod base64;
 #[cfg(feature = "fam-coreutils")]
 pub mod basename;
-#[cfg(feature = "fam-coreutils")]
-pub mod basenc;
 #[cfg(feature = "fam-kernel-build")]
 pub mod bc_dc;
 #[cfg(feature = "fam-kernel-build")]
@@ -172,8 +168,6 @@ pub mod cp;
 #[cfg(feature = "fam-archives")]
 pub mod cpio;
 #[cfg(feature = "fam-coreutils")]
-pub mod csplit;
-#[cfg(feature = "fam-coreutils")]
 pub mod cut;
 #[cfg(feature = "fam-coreutils")]
 pub mod date;
@@ -183,10 +177,6 @@ pub mod dd;
 pub mod df;
 #[cfg(feature = "fam-coreutils")]
 pub mod diffutils;
-#[cfg(feature = "fam-coreutils")]
-pub mod dircolors;
-#[cfg(feature = "fam-coreutils")]
-pub(crate) mod dircolors_db;
 #[cfg(feature = "fam-coreutils")]
 pub mod dirname;
 #[cfg(feature = "fam-namespaces-admin")]
@@ -201,8 +191,6 @@ pub mod env;
 pub mod expand;
 #[cfg(feature = "fam-coreutils")]
 pub mod expr;
-#[cfg(feature = "fam-coreutils")]
-pub mod factor;
 #[cfg(feature = "fam-storage")]
 pub mod fallocate;
 #[cfg(feature = "fam-storage")]
@@ -219,8 +207,6 @@ pub mod findutils;
 pub mod flex_cmd;
 #[cfg(feature = "fam-sys-util")]
 pub mod flock;
-#[cfg(feature = "fam-coreutils")]
-pub mod fmt;
 #[cfg(feature = "fam-coreutils")]
 pub mod fold;
 #[cfg(feature = "fam-storage")]
@@ -240,8 +226,6 @@ pub mod head;
 #[cfg(feature = "fam-sys-util")]
 pub mod hexdump;
 #[cfg(feature = "fam-coreutils")]
-pub mod hostid;
-#[cfg(feature = "fam-coreutils")]
 pub mod hostname;
 #[cfg(feature = "fam-coreutils")]
 pub mod id;
@@ -259,8 +243,6 @@ pub mod less;
 pub mod link;
 #[cfg(feature = "fam-coreutils")]
 pub mod ln;
-#[cfg(feature = "fam-coreutils")]
-pub mod logname;
 #[cfg(feature = "fam-storage")]
 pub mod losetup;
 #[cfg(feature = "fam-coreutils")]
@@ -287,8 +269,6 @@ pub mod mknod;
 pub mod mkswap;
 #[cfg(feature = "fam-coreutils")]
 pub mod mktemp;
-#[cfg(feature = "fam-pagers")]
-pub mod more;
 #[cfg(feature = "fam-storage")]
 pub mod mount;
 #[cfg(feature = "fam-storage")]
@@ -315,8 +295,6 @@ pub mod paste;
 pub mod patch;
 #[cfg(feature = "fam-coreutils")]
 pub mod pathchk;
-#[cfg(feature = "fam-coreutils")]
-pub mod pinky;
 #[cfg(feature = "fam-namespaces-admin")]
 pub mod pivot_root;
 #[cfg(feature = "fam-kernel-build")]
@@ -324,15 +302,11 @@ pub mod pkgconf;
 #[cfg(feature = "fam-kernel-build")]
 pub mod posix_bintools;
 #[cfg(feature = "fam-coreutils")]
-pub mod pr;
-#[cfg(feature = "fam-coreutils")]
 pub mod printenv;
 #[cfg(feature = "fam-coreutils")]
 pub mod printf;
 #[cfg(feature = "fam-namespaces-admin")]
 pub mod prlimit;
-#[cfg(feature = "fam-coreutils")]
-pub mod ptx;
 #[cfg(feature = "fam-coreutils")]
 pub mod pwd;
 #[cfg(feature = "fam-kernel-build")]
@@ -360,8 +334,6 @@ pub mod sfdisk;
 #[cfg(feature = "fam-coreutils")]
 pub mod shred;
 #[cfg(feature = "fam-coreutils")]
-pub mod shuf;
-#[cfg(feature = "fam-coreutils")]
 pub mod sleep;
 #[cfg(feature = "fam-coreutils")]
 pub mod sort;
@@ -373,8 +345,6 @@ pub mod stat;
 pub mod stdbuf;
 #[cfg(feature = "fam-coreutils")]
 pub mod stty;
-#[cfg(feature = "fam-coreutils")]
-pub mod sum;
 #[cfg(feature = "fam-storage")]
 pub mod swapoff;
 #[cfg(feature = "fam-storage")]
@@ -413,8 +383,6 @@ pub mod tsort;
 pub mod tty;
 #[cfg(feature = "fam-coreutils")]
 pub mod ul_getopt;
-#[cfg(feature = "fam-coreutils")]
-pub mod ul_kill;
 #[cfg(feature = "fam-storage")]
 pub mod umount;
 #[cfg(feature = "fam-coreutils")]
@@ -429,8 +397,6 @@ pub mod unlink;
 pub mod unshare;
 #[cfg(feature = "fam-coreutils")]
 pub mod uptime;
-#[cfg(feature = "fam-coreutils")]
-pub mod users;
 #[cfg(feature = "fam-sys-util")]
 pub mod uuidgen;
 #[cfg(feature = "fam-sys-util")]
@@ -449,8 +415,6 @@ pub mod wave32_catalog;
 pub mod wave32_data;
 #[cfg(feature = "fam-coreutils")]
 pub mod wc;
-#[cfg(feature = "fam-coreutils")]
-pub mod who;
 #[cfg(feature = "fam-coreutils")]
 pub mod whoami;
 #[cfg(feature = "fam-storage")]
@@ -477,13 +441,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "b2sum", run: b2sum::run, policy: AppletPolicy { canonical: "b2sum", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "base32", run: base32::run, policy: AppletPolicy { canonical: "base32", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "base64", run: base64::run, policy: AppletPolicy { canonical: "base64", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "basename", run: basename::run, policy: AppletPolicy { canonical: "basename", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "basenc", run: basenc::run, policy: AppletPolicy { canonical: "basenc", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "bc", run: bc_dc::run_bc_applet, policy: AppletPolicy { canonical: "bc", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
@@ -494,8 +454,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "blkid", run: blkid::run, policy: AppletPolicy { canonical: "blkid", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockInspector, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "blockdev", run: blockdev::run, policy: AppletPolicy { canonical: "blockdev", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "bomtool", run: pkgconf::run_bomtool, policy: AppletPolicy { canonical: "bomtool", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "bunzip2", run: bzip2_cmd::run_bunzip2, policy: AppletPolicy { canonical: "bzip2", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-archives")]
@@ -529,25 +487,15 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "cpio", run: cpio::run_cpio, policy: AppletPolicy { canonical: "cpio", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "csplit", run: csplit::run, policy: AppletPolicy { canonical: "csplit", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "cut", run: cut::run, policy: AppletPolicy { canonical: "cut", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "date", run: date::run, policy: AppletPolicy { canonical: "date", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 16777216, max_nesting: 32, max_entries: 65536, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "dc", run: bc_dc::run_dc_applet, policy: AppletPolicy { canonical: "dc", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "dd", run: dd::run, policy: AppletPolicy { canonical: "dd", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "df", run: df::run, policy: AppletPolicy { canonical: "df", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "diff", run: diffutils::run_diff, policy: AppletPolicy { canonical: "diff", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "diff3", run: diffutils::run_diff3, policy: AppletPolicy { canonical: "diff3", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "dir", run: ls::run_dir, policy: AppletPolicy { canonical: "ls", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "dircolors", run: dircolors::run, policy: AppletPolicy { canonical: "dircolors", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "dirname", run: dirname::run, policy: AppletPolicy { canonical: "dirname", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-namespaces-admin")]
@@ -564,8 +512,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "expand", run: expand::run, policy: AppletPolicy { canonical: "expand", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "expr", run: expr::run, policy: AppletPolicy { canonical: "expr", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "factor", run: factor::run, policy: AppletPolicy { canonical: "factor", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "fallocate", run: fallocate::run, policy: AppletPolicy { canonical: "fallocate", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -589,8 +535,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-sys-util")]
     NativeApplet { name: "flock", run: flock::run, policy: AppletPolicy { canonical: "flock", family: "fam-sys-util", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Inherit, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "fmt", run: fmt::run, policy: AppletPolicy { canonical: "fmt", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "fold", run: fold::run, policy: AppletPolicy { canonical: "fold", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "fsfreeze", run: fsfreeze::run, policy: AppletPolicy { canonical: "fsfreeze", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootRequired, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
@@ -598,8 +542,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "fstrim", run: fstrim::run, policy: AppletPolicy { canonical: "fstrim", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootRequired, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "gawk", run: gawk::run_gawk_applet, policy: AppletPolicy { canonical: "awk", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "gawkbug", run: gawk::run_gawkbug_applet, policy: AppletPolicy { canonical: "gawkbug", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-acl-attr")]
     NativeApplet { name: "getfacl", run: acl_tools::run_getfacl, policy: AppletPolicy { canonical: "getfacl", family: "fam-acl-attr", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-acl-attr")]
@@ -613,15 +555,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "gunzip", run: gzip_cmd::run_gunzip, policy: AppletPolicy { canonical: "gzip", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "gzexe", run: gzip_cmd::run_gzexe, policy: AppletPolicy { canonical: "gzexe", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-    #[cfg(feature = "fam-archives")]
     NativeApplet { name: "gzip", run: gzip_cmd::run_gzip, policy: AppletPolicy { canonical: "gzip", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "head", run: head::run, policy: AppletPolicy { canonical: "head", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-sys-util")]
     NativeApplet { name: "hexdump", run: hexdump::run, policy: AppletPolicy { canonical: "hexdump", family: "fam-sys-util", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "hostid", run: hostid::run, policy: AppletPolicy { canonical: "hostid", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "hostname", run: hostname::run, policy: AppletPolicy { canonical: "hostname", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::MountAdmin, landlock: LandlockClass::NonePrivilegedMount, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 4194304, max_nesting: 64, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -636,18 +574,12 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "kill", run: kill::run, policy: AppletPolicy { canonical: "kill", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::NoneProcessControl, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 1048576, max_nesting: 32, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-pagers")]
     NativeApplet { name: "less", run: less::run_less, policy: AppletPolicy { canonical: "less", family: "fam-pagers", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-pagers")]
-    NativeApplet { name: "lessecho", run: less::run_lessecho, policy: AppletPolicy { canonical: "lessecho", family: "fam-pagers", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "lex", run: flex_cmd::run_lex, policy: AppletPolicy { canonical: "flex", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "link", run: link::run, policy: AppletPolicy { canonical: "link", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "ln", run: ln::run, policy: AppletPolicy { canonical: "ln", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "locate", run: findutils::run_locate_applet, policy: AppletPolicy { canonical: "locate", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "logname", run: logname::run, policy: AppletPolicy { canonical: "logname", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "losetup", run: losetup::run, policy: AppletPolicy { canonical: "losetup", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -669,25 +601,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "lzcat", run: xz_cmd::run_lzcat, policy: AppletPolicy { canonical: "xz", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzcmp", run: xz_cmd::run_lzcmp, policy: AppletPolicy { canonical: "xzdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzdiff", run: xz_cmd::run_lzdiff, policy: AppletPolicy { canonical: "xzdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzegrep", run: xz_cmd::run_lzegrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzfgrep", run: xz_cmd::run_lzfgrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzgrep", run: xz_cmd::run_lzgrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzless", run: xz_cmd::run_lzless, policy: AppletPolicy { canonical: "xzless", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
     NativeApplet { name: "lzma", run: xz_cmd::run_lzma, policy: AppletPolicy { canonical: "xz", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "lzmadec", run: xz_cmd::run_lzmadec, policy: AppletPolicy { canonical: "xzdec", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzmainfo", run: xz_cmd::run_lzmainfo, policy: AppletPolicy { canonical: "lzmainfo", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "lzmore", run: xz_cmd::run_lzmore, policy: AppletPolicy { canonical: "xzmore", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "m4", run: m4::run, policy: AppletPolicy { canonical: "m4", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -702,8 +618,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "mkswap", run: mkswap::run, policy: AppletPolicy { canonical: "mkswap", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "mktemp", run: mktemp::run, policy: AppletPolicy { canonical: "mktemp", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-pagers")]
-    NativeApplet { name: "more", run: more::run, policy: AppletPolicy { canonical: "more", family: "fam-pagers", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "mount", run: mount::run, policy: AppletPolicy { canonical: "mount", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootRequired, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::MountAdmin, landlock: LandlockClass::NonePrivilegedMount, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 4194304, max_nesting: 64, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-storage")]
@@ -732,10 +646,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "patch", run: patch::run, policy: AppletPolicy { canonical: "patch", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "pathchk", run: pathchk::run, policy: AppletPolicy { canonical: "pathchk", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "pccritic", run: pkgconf::run_pccritic, policy: AppletPolicy { canonical: "pccritic", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "pinky", run: pinky::run, policy: AppletPolicy { canonical: "pinky", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-namespaces-admin")]
     NativeApplet { name: "pivot_root", run: pivot_root::run, policy: AppletPolicy { canonical: "pivot_root", family: "fam-namespaces-admin", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootRequired, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::MountAdmin, landlock: LandlockClass::NonePrivilegedMount, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 4194304, max_nesting: 64, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-kernel-build")]
@@ -743,15 +653,11 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "pkgconf", run: pkgconf::run_pkgconf, policy: AppletPolicy { canonical: "pkgconf", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "pr", run: pr::run, policy: AppletPolicy { canonical: "pr", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "printenv", run: printenv::run, policy: AppletPolicy { canonical: "printenv", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Inherit, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "printf", run: printf::run, policy: AppletPolicy { canonical: "printf", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::InProcessSafe, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-namespaces-admin")]
     NativeApplet { name: "prlimit", run: prlimit::run, policy: AppletPolicy { canonical: "prlimit", family: "fam-namespaces-admin", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::NoneProcessControl, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 1048576, max_nesting: 32, max_entries: 4096, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "ptx", run: ptx::run, policy: AppletPolicy { canonical: "ptx", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "pwd", run: pwd::run, policy: AppletPolicy { canonical: "pwd", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::InProcessSafe, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
@@ -766,10 +672,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "rm", run: rm::run, policy: AppletPolicy { canonical: "rm", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "rmdir", run: rmdir::run, policy: AppletPolicy { canonical: "rmdir", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "rmt", run: tar::run_rmt_applet, policy: AppletPolicy { canonical: "rmt", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "sdiff", run: diffutils::run_sdiff, policy: AppletPolicy { canonical: "sdiff", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "sed", run: sed::run, policy: AppletPolicy { canonical: "sed", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -797,13 +699,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "shred", run: shred::run, policy: AppletPolicy { canonical: "shred", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "shuf", run: shuf::run, policy: AppletPolicy { canonical: "shuf", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "sleep", run: sleep::run, policy: AppletPolicy { canonical: "sleep", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "sort", run: sort::run, policy: AppletPolicy { canonical: "sort", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "spdxtool", run: pkgconf::run_spdxtool, policy: AppletPolicy { canonical: "spdxtool", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "split", run: split::run, policy: AppletPolicy { canonical: "split", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -816,8 +714,6 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "strip", run: posix_bintools::run_strip, policy: AppletPolicy { canonical: "strip", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "stty", run: stty::run, policy: AppletPolicy { canonical: "stty", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 16777216, max_nesting: 32, max_entries: 65536, max_expansion_ratio: 1 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "sum", run: sum::run, policy: AppletPolicy { canonical: "sum", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-storage")]
     NativeApplet { name: "swapoff", run: swapoff::run, policy: AppletPolicy { canonical: "swapoff", family: "fam-storage", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootRequired, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BlockMutator, landlock: LandlockClass::NoneRawBlock, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 64, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-storage")]
@@ -874,24 +770,14 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "unxz", run: xz_cmd::run_unxz, policy: AppletPolicy { canonical: "xz", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "unzstd", run: zstd_cmd::run_unzstd, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-    #[cfg(feature = "fam-kernel-build")]
-    NativeApplet { name: "updatedb", run: findutils::run_updatedb_applet, policy: AppletPolicy { canonical: "updatedb", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemWriter, landlock: LandlockClass::WriteTargets, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "uptime", run: uptime::run, policy: AppletPolicy { canonical: "uptime", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "users", run: users::run, policy: AppletPolicy { canonical: "users", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "util-linux-kill", run: ul_kill::run, policy: AppletPolicy { canonical: "kill", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::NoneProcessControl, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 1048576, max_nesting: 32, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-sys-util")]
     NativeApplet { name: "uuidgen", run: uuidgen::run, policy: AppletPolicy { canonical: "uuidgen", family: "fam-sys-util", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-sys-util")]
     NativeApplet { name: "uuidparse", run: uuidparse::run, policy: AppletPolicy { canonical: "uuidparse", family: "fam-sys-util", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::PureFilter, landlock: LandlockClass::NonePure, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 67108864, max_nesting: 128, max_entries: 65536, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "vdir", run: ls::run_vdir, policy: AppletPolicy { canonical: "ls", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "wc", run: wc::run, policy: AppletPolicy { canonical: "wc", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-coreutils")]
-    NativeApplet { name: "who", run: who::run, policy: AppletPolicy { canonical: "who", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "whoami", run: whoami::run, policy: AppletPolicy { canonical: "whoami", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-storage")]
@@ -903,21 +789,7 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "xzcat", run: xz_cmd::run_xzcat, policy: AppletPolicy { canonical: "xz", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzcmp", run: xz_cmd::run_xzcmp, policy: AppletPolicy { canonical: "xzdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
     NativeApplet { name: "xzdec", run: xz_cmd::run_xzdec, policy: AppletPolicy { canonical: "xzdec", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzdiff", run: xz_cmd::run_xzdiff, policy: AppletPolicy { canonical: "xzdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzegrep", run: xz_cmd::run_xzegrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzfgrep", run: xz_cmd::run_xzfgrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzgrep", run: xz_cmd::run_xzgrep, policy: AppletPolicy { canonical: "xzgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzless", run: xz_cmd::run_xzless, policy: AppletPolicy { canonical: "xzless", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "xzmore", run: xz_cmd::run_xzmore, policy: AppletPolicy { canonical: "xzmore", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "yacc", run: bison_cmd::run_yacc, policy: AppletPolicy { canonical: "bison", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::BuildTool, landlock: LandlockClass::NoneExecChildren, child: ChildClass::FixedChildList, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 512, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]
@@ -925,31 +797,9 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "zcat", run: gzip_cmd::run_zcat, policy: AppletPolicy { canonical: "gzip", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zcmp", run: gzip_cmd::run_zcmp, policy: AppletPolicy { canonical: "zdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zdiff", run: gzip_cmd::run_zdiff, policy: AppletPolicy { canonical: "zdiff", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zegrep", run: gzip_cmd::run_zegrep, policy: AppletPolicy { canonical: "zgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zfgrep", run: gzip_cmd::run_zfgrep, policy: AppletPolicy { canonical: "zgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zforce", run: gzip_cmd::run_zforce, policy: AppletPolicy { canonical: "zforce", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zgrep", run: gzip_cmd::run_zgrep, policy: AppletPolicy { canonical: "zgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zless", run: gzip_cmd::run_zless, policy: AppletPolicy { canonical: "zless", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zmore", run: gzip_cmd::run_zmore, policy: AppletPolicy { canonical: "zmore", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "znew", run: gzip_cmd::run_znew, policy: AppletPolicy { canonical: "znew", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
-    #[cfg(feature = "fam-archives")]
     NativeApplet { name: "zstd", run: zstd_cmd::run_zstd, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "zstdcat", run: zstd_cmd::run_zstdcat, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zstdgrep", run: zstd_cmd::run_zstdgrep, policy: AppletPolicy { canonical: "zstdgrep", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
-    #[cfg(feature = "fam-archives")]
-    NativeApplet { name: "zstdless", run: zstd_cmd::run_zstdless, policy: AppletPolicy { canonical: "zstdless", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-archives")]
     NativeApplet { name: "zstdmt", run: zstd_cmd::run_zstdmt, policy: AppletPolicy { canonical: "zstd", family: "fam-archives", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
 ];

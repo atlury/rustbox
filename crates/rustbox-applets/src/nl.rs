@@ -324,7 +324,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                     }
                     b'd' => {
-                        let is_mb = matches!(locale, LocaleKind::Utf8 | LocaleKind::EucJp);
+                        let is_mb = locale == LocaleKind::Utf8;
                         if is_mb {
                             let mut p = 0usize;
                             let mut n_chars = 0usize;

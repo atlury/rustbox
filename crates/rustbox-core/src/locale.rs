@@ -5,8 +5,6 @@ pub enum LocaleKind {
     Posix,
     Utf8,
     Iso88591,
-    EucJp,
-    Gb18030,
 }
 
 fn contains_ascii_ignore_case(haystack: &[u8], needle: &[u8]) -> bool {
@@ -58,12 +56,6 @@ pub fn detect_locale(
     if contains_ascii_ignore_case(loc, b"utf-8") || contains_ascii_ignore_case(loc, b"utf8") {
         return LocaleKind::Utf8;
     }
-    if contains_ascii_ignore_case(loc, b"eucjp") || contains_ascii_ignore_case(loc, b"euc-jp") {
-        return LocaleKind::EucJp;
-    }
-    if contains_ascii_ignore_case(loc, b"gb18030") {
-        return LocaleKind::Gb18030;
-    }
     if contains_ascii_ignore_case(loc, b"8859-1")
         || contains_ascii_ignore_case(loc, b"88591")
         || loc == b"fr_FR"
@@ -95,7 +87,7 @@ mod tests {
         );
         assert_eq!(
             detect_locale(Some(b"ja_JP.EUC-JP"), None, None),
-            LocaleKind::EucJp
+            LocaleKind::Posix
         );
         assert_eq!(
             detect_locale(Some(b""), Some(b"en_US.utf8"), Some(b"C")),

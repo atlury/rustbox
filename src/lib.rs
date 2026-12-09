@@ -293,13 +293,8 @@ pub fn parse_invocation(raw_args: &[Vec<u8>]) -> Invocation<'_> {
         let Some(first) = raw_args.get(1) else {
             return Invocation::Usage;
         };
-        let applet = if first == b"kill" {
-            b"util-linux-kill".as_slice()
-        } else {
-            first.as_slice()
-        };
         return Invocation::Run {
-            applet,
+            applet: first,
             program_name: first,
             args_start: 2,
         };
@@ -330,32 +325,26 @@ mod tests {
         }
         assert_eq!(APPLETS.len(), rustbox_applets::NATIVE_APPLETS.len());
         #[cfg(feature = "profile-rustbox-target")]
-        assert_eq!(APPLETS.len(), 244);
+        assert_eq!(APPLETS.len(), 187);
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
-        assert_eq!(APPLETS.len(), 206);
+        assert_eq!(APPLETS.len(), 149);
         #[cfg(all(feature = "profile-modern-storage", not(feature = "fam-kernel-build")))]
-        assert_eq!(APPLETS.len(), 164);
+        assert_eq!(APPLETS.len(), 142);
         for name in [
             b"arch".as_slice(),
-            b"base32",
             b"base64",
             b"basename",
             b"cat",
             b"chroot",
             b"comm",
-            b"dircolors",
             b"dirname",
             b"echo",
-            b"factor",
             b"false",
-            b"fmt",
             b"fold",
             b"groups",
-            b"hostid",
             b"hostname",
             b"kill",
             b"link",
-            b"logname",
             b"mkfifo",
             b"mknod",
             b"mktemp",
@@ -364,16 +353,13 @@ mod tests {
             b"nproc",
             b"paste",
             b"pathchk",
-            b"pinky",
             b"printenv",
             b"pwd",
             b"readlink",
             b"realpath",
             b"rmdir",
-            b"shuf",
             b"sleep",
             b"stdbuf",
-            b"sum",
             b"sync",
             b"tac",
             b"tee",
@@ -387,7 +373,6 @@ mod tests {
             b"uniq",
             b"unlink",
             b"uptime",
-            b"users",
             b"whoami",
             b"yes",
         ] {
@@ -432,7 +417,7 @@ mod tests {
         assert_eq!(
             parse_invocation(&a4),
             Invocation::Run {
-                applet: b"util-linux-kill",
+                applet: b"kill",
                 program_name: b"kill",
                 args_start: 2,
             }

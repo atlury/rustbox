@@ -122,8 +122,6 @@ const ONE_SPEC: OptSpec<'static> = OptSpec::short_flag(b'1');
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LsPersonality {
     Ls,
-    Dir,
-    Vdir,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -262,12 +260,8 @@ fn quoting_style_name(qs: QuotingStyle) -> &'static str {
     }
 }
 
-fn help_text(program_name: &[u8], pers: LsPersonality) -> Vec<u8> {
-    let doc_name = match pers {
-        LsPersonality::Ls => "ls",
-        LsPersonality::Dir => "dir",
-        LsPersonality::Vdir => "vdir",
-    };
+fn help_text(program_name: &[u8], _pers: LsPersonality) -> Vec<u8> {
+    let doc_name = "ls";
     let mut out = Vec::new();
     push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
@@ -659,14 +653,6 @@ fn locale_month_abbr(month: u32, locale: LocaleKind, time_lang: &[u8]) -> &'stat
             b"juil.", b"ao\xfbt ", b"sept.", b"oct. ", b"nov. ", b"d\xe9c. ",
         ];
         return FR_MON[idx];
-    }
-    if matches!(locale, LocaleKind::EucJp) {
-        const JA_MON: [&[u8]; 12] = [
-            b" 1\xb7\xee", b" 2\xb7\xee", b" 3\xb7\xee", b" 4\xb7\xee",
-            b" 5\xb7\xee", b" 6\xb7\xee", b" 7\xb7\xee", b" 8\xb7\xee",
-            b" 9\xb7\xee", b"10\xb7\xee", b"11\xb7\xee", b"12\xb7\xee",
-        ];
-        return JA_MON[idx];
     }
     MONTH_ABBR[idx]
 }
@@ -1161,7 +1147,7 @@ fn indicator_char(stat_ok: bool, mode: u32, d_type: u8, style: IndicatorStyle) -
 }
 
 fn locale_name_cmp(a: &[u8], b: &[u8], locale: LocaleKind) -> core::cmp::Ordering {
-    if matches!(locale, LocaleKind::Posix | LocaleKind::EucJp) {
+    if locale == LocaleKind::Posix {
         return a.cmp(b);
     }
     let key_primary = |s: &[u8]| -> Vec<u8> {
@@ -2704,12 +2690,7 @@ pub(crate) fn run_with_personality(
                 return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name, pers), LS_FAILURE);
             }
             OptEvent::Version => {
-                let prog = match pers {
-                    LsPersonality::Ls => "ls",
-                    LsPersonality::Dir => "dir",
-                    LsPersonality::Vdir => "vdir",
-                };
-                return crate::common::emit_stdout_exit(sys, program_name, &format_version(prog, &["Richard M. Stallman", "David MacKenzie"]), LS_FAILURE);
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("ls", &["Richard M. Stallman", "David MacKenzie"]), LS_FAILURE);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => ignore_mode = IgnoreMode::Minimal,
@@ -3013,16 +2994,10 @@ pub(crate) fn run_with_personality(
         (block_o, file_o)
     };
 
-    let format = format_opt.unwrap_or(match pers {
-        LsPersonality::Ls => {
-            if stdout_tty {
-                LsFormat::ManyPerLine
-            } else {
-                LsFormat::SingleColumn
-            }
-        }
-        LsPersonality::Dir => LsFormat::ManyPerLine,
-        LsPersonality::Vdir => LsFormat::Long,
+    let format = format_opt.unwrap_or(if stdout_tty {
+        LsFormat::ManyPerLine
+    } else {
+        LsFormat::SingleColumn
     });
 
     let dired = dired && format == LsFormat::Long && !hyperlink;
@@ -3116,15 +3091,10 @@ pub(crate) fn run_with_personality(
 
     let quoting = quoting_opt
         .or_else(|| sys.env_var(b"QUOTING_STYLE").and_then(|v| parse_quoting_style(&v)))
-        .unwrap_or(match pers {
-            LsPersonality::Ls => {
-                if stdout_tty {
-                    QuotingStyle::ShellEscape
-                } else {
-                    QuotingStyle::Literal
-                }
-            }
-            LsPersonality::Dir | LsPersonality::Vdir => QuotingStyle::Escape,
+        .unwrap_or(if stdout_tty {
+            QuotingStyle::ShellEscape
+        } else {
+            QuotingStyle::Literal
         });
 
     let qmark_funny = hide_control_chars_opt.unwrap_or(matches!(pers, LsPersonality::Ls) && stdout_tty);
@@ -3364,12 +3334,4 @@ pub(crate) fn run_with_personality(
 
 pub fn run_ls(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     run_with_personality(LsPersonality::Ls, program_name, args, sys)
-}
-
-pub fn run_dir(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_with_personality(LsPersonality::Dir, program_name, args, sys)
-}
-
-pub fn run_vdir(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    run_with_personality(LsPersonality::Vdir, program_name, args, sys)
 }

@@ -48,26 +48,6 @@ const HELP_BODY: &[u8] = concat!(
 )
 .as_bytes();
 
-pub(crate) fn eucjp_err_byte_width(b: u8) -> u64 {
-    if matches!(
-        b,
-        0xa1..=0xa4
-            | 0xa6..=0xaa
-            | 0xac
-            | 0xae..=0xb1
-            | 0xb4
-            | 0xb6
-            | 0xb8
-            | 0xba
-            | 0xbf..=0xcf
-            | 0xd1..=0xff
-    ) {
-        2
-    } else {
-        1
-    }
-}
-
 pub(crate) fn emit_tab_error(program_name: &[u8], err: TabParseError, locale: LocaleKind, sys: &mut dyn Sys) {
     let mut msg = Vec::new();
     match err {
@@ -183,8 +163,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else {
                         let w = if g.ch == Some('\0') {
                             0
-                        } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                            eucjp_err_byte_width(ch_bytes[0])
                         } else {
                             u64::try_from(g.width).unwrap_or(1)
                         };

@@ -96,7 +96,7 @@ impl NumericLocale {
                 thousands_sep: b"",
                 grouping: false,
             },
-            LocaleKind::Utf8 | LocaleKind::EucJp | LocaleKind::Gb18030 => Self {
+            LocaleKind::Utf8 => Self {
                 kind,
                 decimal_point: b".",
                 thousands_sep: b",",

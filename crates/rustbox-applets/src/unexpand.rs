@@ -4,7 +4,6 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, format_version};
 use rustbox_core::expand_tabs::TabStops;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
-use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_sys::Sys;
 
@@ -12,7 +11,7 @@ use crate::common::{
     coalesce_digit_opt_arg, current_locale, emit_stderr, gnu_help, stream_mb_files,
     write_stdout_checked,
 };
-use crate::expand::{emit_tab_error, eucjp_err_byte_width};
+use crate::expand::emit_tab_error;
 
 const FIRST_ONLY_VAL: i32 = 256;
 
@@ -163,8 +162,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             } else {
                                 let w = if g.ch == Some('\0') {
                                     0
-                                } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                                    eucjp_err_byte_width(ch_bytes[0])
                                 } else {
                                     u64::try_from(g.width).unwrap_or(1)
                                 };
@@ -194,8 +191,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else {
                         let w = if g.ch == Some('\0') {
                             0
-                        } else if g.ch.is_none() && locale == LocaleKind::EucJp {
-                            eucjp_err_byte_width(ch_bytes[0])
                         } else {
                             u64::try_from(g.width).unwrap_or(1)
                         };

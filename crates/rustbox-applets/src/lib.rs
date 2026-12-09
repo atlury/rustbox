@@ -76,14 +76,14 @@ mod tests {
         }
         #[cfg(feature = "profile-rustbox-target")]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 244);
+            assert_eq!(NATIVE_APPLETS.len(), 187);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
         }
 
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 206);
+            assert_eq!(NATIVE_APPLETS.len(), 149);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
             assert!(find(b"bison").is_some());
@@ -98,7 +98,7 @@ mod tests {
 
         #[cfg(all(feature = "profile-modern-storage", not(feature = "fam-kernel-build")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 164);
+            assert_eq!(NATIVE_APPLETS.len(), 142);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
             assert!(find(b"mount").is_some());
@@ -183,10 +183,6 @@ mod tests {
         assert_eq!(sys.created_nodes, vec![(b"node".to_vec(), 0o020666, 259)]);
 
         let mut sys = MockSys::default();
-        assert_eq!(dispatch(b"factor", b"factor", &[b"-h", b"120"], &mut sys), Some(0));
-        assert_eq!(sys.stdout, b"120: 2^3 3 5\n");
-
-        let mut sys = MockSys::default();
         sys.stdin = b"abc".to_vec();
         assert_eq!(dispatch(b"base64", b"base64", &[], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"YWJj\n");
@@ -195,16 +191,6 @@ mod tests {
         sys.stdin = b"a b\nb c\n".to_vec();
         assert_eq!(dispatch(b"tsort", b"tsort", &[], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"a\nb\nc\n");
-
-        let mut sys = MockSys::default();
-        sys.stdin = b"abc".to_vec();
-        assert_eq!(dispatch(b"base32", b"base32", &[], &mut sys), Some(0));
-        assert_eq!(sys.stdout, b"MFRGG===\n");
-
-        let mut sys = MockSys::default();
-        sys.stdin = b"abc\n".to_vec();
-        assert_eq!(dispatch(b"sum", b"sum", &[], &mut sys), Some(0));
-        assert_eq!(sys.stdout, b"08288     1\n");
 
         let mut sys = MockSys::default();
         sys.stdin = b"abcdefgh\n".to_vec();
@@ -233,10 +219,6 @@ mod tests {
         sys.stdin = b"a\na\nb\n".to_vec();
         assert_eq!(dispatch(b"uniq", b"uniq", &[b"-c"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"      2 a\n      1 b\n");
-
-        let mut sys = MockSys::default();
-        assert_eq!(dispatch(b"dircolors", b"dircolors", &[b"-p"], &mut sys), Some(0));
-        assert_eq!(sys.stdout.len(), 5616);
 
         let mut sys = MockSys::default();
         assert_eq!(dispatch(b"timeout", b"timeout", &[b"1", b"/bin/true"], &mut sys), Some(0));
@@ -277,11 +259,6 @@ mod tests {
         sys.stdin = b"1\n2\n3\n".to_vec();
         assert_eq!(dispatch(b"tail", b"tail", &[b"-n", b"2"], &mut sys), Some(0));
         assert_eq!(sys.stdout, b"2\n3\n");
-
-        let mut sys = MockSys::default();
-        sys.stdin = b"abcd".to_vec();
-        assert_eq!(dispatch(b"basenc", b"basenc", &[b"--z85"], &mut sys), Some(0));
-        assert_eq!(sys.stdout, b"vpA.S\n");
 
         let mut sys = MockSys::default();
         sys.stdin = b"a:b:c\n".to_vec();
@@ -351,16 +328,6 @@ mod tests {
             Some(0)
         );
         assert_eq!(sys.stdout, b" -a -b 'value' -- 'tail'\n");
-
-        let mut sys = MockSys::default();
-        assert_eq!(
-            dispatch(b"util-linux-kill", b"util-linux-kill", &[b"--version"], &mut sys),
-            Some(0)
-        );
-        assert_eq!(
-            sys.stdout,
-            b"kill from util-linux 2.42.4 (with: sigqueue, pidfd, pidfdino)\n"
-        );
 
         #[cfg(feature = "fam-storage")]
         {

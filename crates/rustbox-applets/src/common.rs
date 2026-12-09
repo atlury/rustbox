@@ -367,76 +367,6 @@ pub fn incomplete_mb_tail(buf: &[u8], locale: LocaleKind) -> usize {
             }
             0
         }
-        LocaleKind::EucJp => {
-            // Bytes < 0x30 can never be a trail byte in EUC-JP, giving an exact phase anchor.
-            let mut p = buf.iter().rposition(|&b| b < 0x30).map_or(0, |i| i + 1);
-            while p < buf.len() {
-                let b0 = buf[p];
-                let rem = buf.len() - p;
-                if b0 < 0x80 {
-                    p += 1;
-                } else if b0 == 0x8E {
-                    if rem == 1 {
-                        return 1;
-                    }
-                    p += if (0xA1..=0xDF).contains(&buf[p + 1]) { 2 } else { 1 };
-                } else if b0 == 0x8F {
-                    if rem == 1 {
-                        return 1;
-                    }
-                    if !(0xA1..=0xFE).contains(&buf[p + 1]) {
-                        p += 1;
-                    } else if rem == 2 {
-                        return 2;
-                    } else {
-                        p += if (0xA1..=0xFE).contains(&buf[p + 2]) { 3 } else { 1 };
-                    }
-                } else if (0xA1..=0xFE).contains(&b0) {
-                    if rem == 1 {
-                        return 1;
-                    }
-                    p += if (0xA1..=0xFE).contains(&buf[p + 1]) { 2 } else { 1 };
-                } else {
-                    p += 1;
-                }
-            }
-            0
-        }
-        LocaleKind::Gb18030 => {
-            // Bytes < 0x30 can never be a 2nd/3rd/4th byte in GB18030 (ranges 0x30..=0x39, 0x40..=0xFE).
-            let mut p = buf.iter().rposition(|&b| b < 0x30).map_or(0, |i| i + 1);
-            while p < buf.len() {
-                let b0 = buf[p];
-                let rem = buf.len() - p;
-                if b0 < 0x80 {
-                    p += 1;
-                } else if (0x81..=0xFE).contains(&b0) {
-                    if rem == 1 {
-                        return 1;
-                    }
-                    let b1 = buf[p + 1];
-                    if (0x40..=0x7E).contains(&b1) || (0x80..=0xFE).contains(&b1) {
-                        p += 2;
-                    } else if (0x30..=0x39).contains(&b1) {
-                        if rem == 2 {
-                            return 2;
-                        }
-                        if !(0x81..=0xFE).contains(&buf[p + 2]) {
-                            p += 1;
-                        } else if rem == 3 {
-                            return 3;
-                        } else {
-                            p += if (0x30..=0x39).contains(&buf[p + 3]) { 4 } else { 1 };
-                        }
-                    } else {
-                        p += 1;
-                    }
-                } else {
-                    p += 1;
-                }
-            }
-            0
-        }
         LocaleKind::Posix | LocaleKind::Iso88591 => 0,
     }
 }
@@ -1511,28 +1441,12 @@ mod tests {
     use rustbox_sys::mock::MockSys;
 
     #[test]
-    fn incomplete_mb_tail_handles_gb18030_4byte_and_eucjp_splits_precisely() {
-        // Complete 2-byte GB18030 (0x81 0x40) and complete 4-byte GB18030 (0x81 0x30 0x82 0x31) -> 0
-        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x40], LocaleKind::Gb18030), 0);
-        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30, 0x82, 0x31], LocaleKind::Gb18030), 0);
-
-        // Partial 1, 2, and 3-byte prefixes of 4-byte GB18030 (0x81 0x30 0x82 0x31) -> 1, 2, 3!
-        assert_eq!(incomplete_mb_tail(&[b'A', 0x81], LocaleKind::Gb18030), 1);
-        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30], LocaleKind::Gb18030), 2);
-        assert_eq!(incomplete_mb_tail(&[b'A', 0x81, 0x30, 0x82], LocaleKind::Gb18030), 3);
-
-        // Complete 2-byte followed by partial 3-byte prefix -> 3 (phase-anchored from b'A')
-        assert_eq!(
-            incomplete_mb_tail(&[b'A', 0x81, 0x7e, 0x90, 0x35, 0x81], LocaleKind::Gb18030),
-            3
-        );
-
-        // EUC-JP: complete 2-byte (0xa1 0xa1) & 3-byte SS3 (0x8f 0xa1 0xa1) -> 0; partial -> 1 or 2
-        assert_eq!(incomplete_mb_tail(&[b'x', 0xa1, 0xa1], LocaleKind::EucJp), 0);
-        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f, 0xa1, 0xa1], LocaleKind::EucJp), 0);
-        assert_eq!(incomplete_mb_tail(&[b'x', 0xa1], LocaleKind::EucJp), 1);
-        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f], LocaleKind::EucJp), 1);
-        assert_eq!(incomplete_mb_tail(&[b'x', 0x8f, 0xa1], LocaleKind::EucJp), 2);
+    fn incomplete_mb_tail_handles_utf8_splits_precisely() {
+        assert_eq!(incomplete_mb_tail("Aé".as_bytes(), LocaleKind::Utf8), 0);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0xc3], LocaleKind::Utf8), 1);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0xe2, 0x82], LocaleKind::Utf8), 2);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0xf0, 0x9f, 0x98], LocaleKind::Utf8), 3);
+        assert_eq!(incomplete_mb_tail(&[b'A', 0xc3], LocaleKind::Posix), 0);
     }
 
     #[test]

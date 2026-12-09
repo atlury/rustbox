@@ -23,7 +23,6 @@ pub mod dns;
 pub mod e2fs_magic;
 pub mod echo;
 pub mod elf;
-pub mod eucjp_jis0208;
 pub mod expand_tabs;
 pub mod expr_eval;
 pub mod extfloat80;

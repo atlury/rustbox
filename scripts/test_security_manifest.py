@@ -19,7 +19,7 @@ def main() -> int:
     # Positive: real repo manifest passes all structural + bijection checks
     errs = gm.validate_manifest(manifest, check_repo_bijection=True, check_release=False)
     assert not errs, f"Real manifest failed validation: {errs}"
-    assert len(manifest["applets"]) == 244, f"Expected 244 applets, got {len(manifest['applets'])}"
+    assert len(manifest["applets"]) == 187, f"Expected 187 applets, got {len(manifest['applets'])}"
 
     # Negative Rule 1: duplicate names rejected
     m1 = copy.deepcopy(manifest)
@@ -48,7 +48,7 @@ def main() -> int:
 
     # Negative Rule 4: orphan module on disk not declared in manifest/shared_helpers rejected
     m4 = copy.deepcopy(manifest)
-    m4["shared_helper_modules"].pop("dircolors_db", None)
+    m4["shared_helper_modules"].pop("copy_common", None)
     e4 = gm.validate_manifest(m4, check_repo_bijection=True)
     assert any("Rule 4" in e for e in e4), f"Rule 4 not caught: {e4}"
 
@@ -180,7 +180,7 @@ def main() -> int:
         r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
         r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec)\s*\("
     )
-    multi_applet_non_spawners = {"locate", "updatedb", "rmt"}
+    multi_applet_non_spawners: set[str] = set()
     mod_map = {}
     for a in manifest["applets"]:
         mod_map.setdefault(a["module"], []).append(a)

@@ -6,7 +6,6 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_error, format_missing_operand, format_version,
 };
-use rustbox_core::eucjp_jis0208::decode_eucjp_char;
 use rustbox_core::extfloat80::{ExtFloat80, FloatConv, FloatFormatSpec, format_extfloat, parse_f80};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::decode_utf8_char;
@@ -276,14 +275,7 @@ fn char_constant_value(arg: &[u8], locale: LocaleKind) -> Option<(u32, &[u8])> {
                 Some((u32::from(rest[0]), &rest[1..]))
             }
         }
-        LocaleKind::EucJp => {
-            if let Some((cp, len)) = decode_eucjp_char(rest) {
-                Some((cp, &rest[len..]))
-            } else {
-                Some((u32::from(rest[0]), &rest[1..]))
-            }
-        }
-        LocaleKind::Posix | LocaleKind::Iso88591 | LocaleKind::Gb18030 => Some((u32::from(rest[0]), &rest[1..])),
+        LocaleKind::Posix | LocaleKind::Iso88591 => Some((u32::from(rest[0]), &rest[1..])),
     }
 }
 
@@ -487,7 +479,7 @@ fn parse_ldbl(
         None => {
             emit_numeric_err(arg, b"expected a numeric value", program_name, locale, sys);
             *exit_code = 1;
-            ExtFloat80::Zero { neg: false }
+            ExtFloat80::ZERO
         }
     }
 }
@@ -961,7 +953,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
                     let v = match arg_opt {
                         Some(a) => parse_ldbl(a, dec_pt, posix, program_name, locale, out.sys, &mut exit_code),
-                        None => ExtFloat80::Zero { neg: false },
+                        None => ExtFloat80::ZERO,
                     };
                     let fc = match conv {
                         b'f' | b'F' => FloatConv::F,

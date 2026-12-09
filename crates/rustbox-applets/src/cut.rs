@@ -97,7 +97,6 @@ fn bytesearch_delim_ok(delim: &[u8], locale: LocaleKind) -> bool {
     match locale {
         LocaleKind::Posix | LocaleKind::Iso88591 => true,
         LocaleKind::Utf8 => delim.is_empty() || delim[0] < 0x80 || scan_mcel(delim, locale).ch.is_some(),
-        LocaleKind::EucJp | LocaleKind::Gb18030 => false,
     }
 }
 

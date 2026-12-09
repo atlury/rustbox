@@ -53,10 +53,6 @@ fn is_printable_unicode(ch: char) -> bool {
     !matches!(cp, 0x00ad | 0x2028 | 0x2029)
 }
 
-fn is_printable_eucjp_pair(b0: u8, b1: u8) -> bool {
-    (0xa1..=0xfe).contains(&b0) && (0xa1..=0xfe).contains(&b1)
-}
-
 fn classify_multibyte(bytes: &[u8], locale: LocaleKind) -> (usize, bool) {
     match locale {
         LocaleKind::Posix => (1, is_printable_ascii(bytes[0])),
@@ -68,36 +64,7 @@ fn classify_multibyte(bytes: &[u8], locale: LocaleKind) -> (usize, bool) {
                 (1, false)
             }
         }
-        LocaleKind::EucJp => {
-            if bytes[0] < 0x80 {
-                (1, is_printable_ascii(bytes[0]))
-            } else if bytes.len() >= 2 && is_printable_eucjp_pair(bytes[0], bytes[1]) {
-                (2, true)
-            } else if bytes.len() >= 2 && bytes[0] == 0x8e && (0xa1..=0xdf).contains(&bytes[1]) {
-                (2, true)
-            } else {
-                (1, false)
-            }
-        }
-        LocaleKind::Gb18030 => {
-            if bytes[0] < 0x80 {
-                (1, is_printable_ascii(bytes[0]))
-            } else if bytes.len() >= 4
-                && (0x81..=0xfe).contains(&bytes[0])
-                && (0x30..=0x39).contains(&bytes[1])
-                && (0x81..=0xfe).contains(&bytes[2])
-                && (0x30..=0x39).contains(&bytes[3])
-            {
-                (4, true)
-            } else if bytes.len() >= 2
-                && (0x81..=0xfe).contains(&bytes[0])
-                && ((0x40..=0x7e).contains(&bytes[1]) || (0x80..=0xfe).contains(&bytes[1]))
-            {
-                (2, true)
-            } else {
-                (1, false)
-            }
-        }
+
     }
 }
 

@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use rustbox_sys::Sys;
 
 use crate::common::{same_file_path, strip_mapped_suffix};
-use crate::wave31_catalog::{OverlaySys, emit_wave31_doc};
+use crate::wave31_catalog::emit_wave31_doc;
 
 const ZSTD_MAGIC: u32 = 0xFD2F_B528;
 const ZSTD_MAGIC_DICT: u32 = 0xEC30_A437;
@@ -6334,126 +6334,6 @@ pub fn run_zstdcat(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 pub fn run_zstdmt(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     run_zstd_core(b"zstdmt", prog, args, sys)
-}
-
-pub fn run_zstdgrep(_prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut grep_opts: Vec<&[u8]> = Vec::new();
-    let mut files: Vec<&[u8]> = Vec::new();
-    let mut has_pat = false;
-    let mut i = 0;
-    while i < args.len() {
-        let a = args[i];
-        if a == b"--" {
-            i += 1;
-            break;
-        }
-        if a == b"-e" || a == b"--regexp" || a == b"-f" || a == b"--file" {
-            has_pat = true;
-            grep_opts.push(a);
-            if i + 1 < args.len() {
-                i += 1;
-                grep_opts.push(args[i]);
-            }
-            i += 1;
-            continue;
-        }
-        if a.starts_with(b"-") && a.len() > 1 {
-            grep_opts.push(a);
-            if matches!(a, b"-m" | b"-A" | b"-B" | b"-C") && i + 1 < args.len() {
-                i += 1;
-                grep_opts.push(args[i]);
-            }
-            i += 1;
-            continue;
-        }
-        if !has_pat {
-            has_pat = true;
-            grep_opts.push(a);
-        } else {
-            files.push(a);
-        }
-        i += 1;
-    }
-    while i < args.len() {
-        if !has_pat {
-            has_pat = true;
-            grep_opts.push(args[i]);
-        } else {
-            files.push(args[i]);
-        }
-        i += 1;
-    }
-
-    if !has_pat {
-        let _ = write_all_fd(sys, 2, b"zstdgrep: missing pattern\n");
-        return 1;
-    }
-
-    if files.is_empty() {
-        let raw = read_all_fd(sys, 0).unwrap_or_default();
-        let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-        let mut ov = OverlaySys::new(sys, Some(dec), Vec::new());
-        return crate::grep::run_grep(b"grep", &grep_opts, &mut ov);
-    }
-
-    let mut vfiles = Vec::with_capacity(files.len());
-    let mut final_args: Vec<&[u8]> = Vec::with_capacity(grep_opts.len() + 1 + files.len());
-    final_args.extend_from_slice(&grep_opts);
-    final_args.push(b"--");
-    for f in &files {
-        if *f == b"-" {
-            let raw = read_all_fd(sys, 0).unwrap_or_default();
-            let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-            vfiles.push((b"-".to_vec(), dec));
-            final_args.push(b"-");
-        } else if let Ok(raw) = read_file_bytes(sys, f) {
-            let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-            vfiles.push((f.to_vec(), dec));
-            final_args.push(f);
-        } else {
-            final_args.push(f);
-        }
-    }
-    let mut ov = OverlaySys::new(sys, None, vfiles);
-    crate::grep::run_grep(b"grep", &final_args, &mut ov)
-}
-
-pub fn run_zstdless(_prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut less_opts: Vec<&[u8]> = Vec::new();
-    let mut vfiles: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    let mut less_files: Vec<&[u8]> = Vec::new();
-    let mut after_dd = false;
-    for &a in args {
-        if !after_dd && a == b"--" {
-            after_dd = true;
-            continue;
-        }
-        if !after_dd && a.starts_with(b"-") && a.len() > 1 {
-            less_opts.push(a);
-            continue;
-        }
-        if a == b"-" {
-            let raw = read_all_fd(sys, 0).unwrap_or_default();
-            let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-            vfiles.push((b"-".to_vec(), dec));
-        } else if let Ok(raw) = read_file_bytes(sys, a) {
-            let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-            vfiles.push((a.to_vec(), dec));
-            less_files.push(a);
-        } else {
-            less_files.push(a);
-        }
-    }
-    if less_files.is_empty() && vfiles.is_empty() {
-        let raw = read_all_fd(sys, 0).unwrap_or_default();
-        let dec = zstd_decompress_bytes(&raw).unwrap_or(raw);
-        let mut ov = OverlaySys::new(sys, Some(dec), Vec::new());
-        return crate::less::run_less(b"less", &less_opts, &mut ov);
-    }
-    let mut full_args = less_opts;
-    full_args.extend_from_slice(&less_files);
-    let mut ov = OverlaySys::new(sys, None, vfiles);
-    crate::less::run_less(b"less", &full_args, &mut ov)
 }
 
 #[cfg(test)]

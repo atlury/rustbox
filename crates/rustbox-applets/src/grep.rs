@@ -258,40 +258,9 @@ mod grep_regex {
     }
 
     #[inline]
-    pub fn eucjp_char_len(s: &[u8], pos: usize) -> usize {
-        let Some(&b0) = s.get(pos) else {
-            return 0;
-        };
-        if b0 < 0x80 {
-            return 1;
-        }
-        if b0 == 0x8e {
-            if s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xdf).contains(&b1)) {
-                return 2;
-            }
-            return 1;
-        }
-        if b0 == 0x8f {
-            if s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xfe).contains(&b1))
-                && s.get(pos + 2).is_some_and(|&b2| (0xa1..=0xfe).contains(&b2))
-            {
-                return 3;
-            }
-            return 1;
-        }
-        if (0xa1..=0xfe).contains(&b0)
-            && s.get(pos + 1).is_some_and(|&b1| (0xa1..=0xfe).contains(&b1))
-        {
-            return 2;
-        }
-        1
-    }
-
-    #[inline]
     pub fn mb_char_len(s: &[u8], pos: usize, locale: LocaleKind) -> usize {
         match locale {
             LocaleKind::Utf8 => decode_utf8(s, pos).map_or(1, |(_, l)| l),
-            LocaleKind::EucJp => eucjp_char_len(s, pos),
             _ => 1,
         }
     }
@@ -394,7 +363,6 @@ mod grep_regex {
         Literal(u8),
         LiteralIcase(u8),
         Utf8Literal { ch: char, icase: bool },
-        MbLiteral([u8; 3], u8),
         Any { dot_newline: bool },
         Space { negated: bool },
         Word { negated: bool },
@@ -406,8 +374,7 @@ mod grep_regex {
             bitmap: [u64; 4],
             posix_classes: Vec<&'static [u8]>,
             extra_chars: Vec<char>,
-            extra_euc: Vec<([u8; 3], u8)>,
-        },
+            },
     }
 
     impl CharMatcher {
@@ -415,64 +382,12 @@ mod grep_regex {
             if pos >= s.len() {
                 return None;
             }
-            if locale == LocaleKind::EucJp {
-                let clen = eucjp_char_len(s, pos);
-                let ok = match self {
-                    CharMatcher::Literal(c) => clen == 1 && s[pos] == *c,
-                    CharMatcher::LiteralIcase(c) => clen == 1 && s[pos].to_ascii_lowercase() == *c,
-                    CharMatcher::Utf8Literal { .. } => false,
-                    CharMatcher::MbLiteral(bytes, len) => {
-                        clen == *len as usize && &s[pos..pos + clen] == &bytes[..clen]
-                    }
-                    CharMatcher::Any { dot_newline } => {
-                        *dot_newline || !(clen == 1 && s[pos] == b'\n')
-                    }
-                    CharMatcher::Space { negated } => {
-                        let sp = clen == 1 && matches!(s[pos], b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
-                        sp != *negated
-                    }
-                    CharMatcher::Word { negated } => {
-                        let w = clen == 1 && is_word_byte(s[pos]);
-                        w != *negated
-                    }
-                    CharMatcher::Digit { negated } => {
-                        let d = clen == 1 && s[pos].is_ascii_digit();
-                        d != *negated
-                    }
-                    CharMatcher::PropSymbol { negated } => {
-                        let sym = clen == 1
-                            && matches!(
-                                s[pos],
-                                b'$' | b'+' | b'<' | b'=' | b'>' | b'^' | b'`' | b'|' | b'~'
-                            );
-                        sym != *negated
-                    }
-                    CharMatcher::Class {
-                        negated,
-                        bitmap,
-                        extra_euc,
-                        ..
-                    } => {
-                        let hit = if clen == 1 {
-                            let b = s[pos];
-                            ((bitmap[(b >> 6) as usize] >> (b & 63)) & 1) != 0
-                        } else {
-                            extra_euc
-                                .iter()
-                                .any(|(eb, el)| *el as usize == clen && &eb[..clen] == &s[pos..pos + clen])
-                        };
-                        hit != *negated
-                    }
-                };
-                return if ok { Some(pos + clen) } else { None };
-            }
-
             if locale != LocaleKind::Utf8 {
                 let b = s[pos];
                 let ok = match self {
                     CharMatcher::Literal(c) => b == *c,
                     CharMatcher::LiteralIcase(c) => b.to_ascii_lowercase() == *c,
-                    CharMatcher::Utf8Literal { .. } | CharMatcher::MbLiteral(_, _) => false,
+                    CharMatcher::Utf8Literal { .. } => false,
                     CharMatcher::Any { dot_newline } => *dot_newline || b != b'\n',
                     CharMatcher::Space { negated } => {
                         let sp = matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
@@ -509,7 +424,6 @@ mod grep_regex {
                         ch == *target
                     }
                 }
-                CharMatcher::MbLiteral(_, _) => false,
                 CharMatcher::Any { dot_newline } => *dot_newline || ch != '\n',
                 CharMatcher::Space { negated } => ch.is_whitespace() != *negated,
                 CharMatcher::Word { negated } => is_word_char(ch) != *negated,
@@ -772,7 +686,6 @@ mod grep_regex {
         let mut bitmap = [0u64; 4];
         let mut posix_classes = Vec::new();
         let mut extra_chars = Vec::new();
-        let mut extra_euc = Vec::new();
         let utf8 = opts.locale == LocaleKind::Utf8;
         while i < n {
             if pat[i] == b']' && i > content_start {
@@ -806,8 +719,7 @@ mod grep_regex {
                         bitmap,
                         posix_classes,
                         extra_chars,
-                        extra_euc,
-                    },
+                                    },
                     i + 1,
                 ));
             }
@@ -904,16 +816,6 @@ mod grep_regex {
             if utf8 && pat[i] >= 0x80 {
                 if let Some((ch, clen)) = decode_utf8(pat, i) {
                     extra_chars.push(ch);
-                    i += clen;
-                    continue;
-                }
-            }
-            if opts.locale == LocaleKind::EucJp && pat[i] >= 0x80 {
-                let clen = eucjp_char_len(pat, i);
-                if clen > 1 {
-                    let mut buf = [0u8; 3];
-                    buf[..clen].copy_from_slice(&pat[i..i + clen]);
-                    extra_euc.push((buf, clen as u8));
                     i += clen;
                     continue;
                 }
@@ -1290,18 +1192,6 @@ mod grep_regex {
                             ch,
                             icase: self.opts.icase,
                         })
-                    } else {
-                        let ch = self.pat[self.pos];
-                        self.pos += 1;
-                        Node::Match(CharMatcher::Literal(ch))
-                    }
-                } else if self.opts.locale == LocaleKind::EucJp && self.pat[self.pos] >= 0x80 {
-                    let clen = eucjp_char_len(self.pat, self.pos);
-                    if clen > 1 {
-                        let mut buf = [0u8; 3];
-                        buf[..clen].copy_from_slice(&self.pat[self.pos..self.pos + clen]);
-                        self.pos += clen;
-                        Node::Match(CharMatcher::MbLiteral(buf, clen as u8))
                     } else {
                         let ch = self.pat[self.pos];
                         self.pos += 1;
@@ -1975,22 +1865,6 @@ mod grep_regex {
                 let right = decode_utf8(hay, pos).is_some_and(|(ch, _)| is_word_char(ch));
                 (left, right)
             }
-            LocaleKind::EucJp => {
-                let mut cur = 0usize;
-                let mut prev_word = false;
-                while cur < pos {
-                    let clen = eucjp_char_len(hay, cur);
-                    if cur + clen > pos {
-                        return (false, false);
-                    }
-                    prev_word = clen == 1 && is_word_byte(hay[cur]);
-                    cur += clen;
-                }
-                let right = pos < hay.len()
-                    && eucjp_char_len(hay, pos) == 1
-                    && is_word_byte(hay[pos]);
-                (prev_word, right)
-            }
             _ => {
                 let left = pos > 0 && is_word_byte(hay[pos - 1]);
                 let right = pos < hay.len() && is_word_byte(hay[pos]);
@@ -2258,7 +2132,7 @@ mod grep_regex {
 
 use grep_regex::{
     CompileOpts, CompiledGrepRegex, MatchError, Syntax, decode_utf8, decode_utf8_back,
-    eucjp_char_len, is_utf8_char_boundary, is_word_byte, is_word_char, mb_char_len,
+    is_utf8_char_boundary, is_word_byte, is_word_char, mb_char_len,
     unicode_case_fold,
 };
 
@@ -2283,18 +2157,6 @@ fn match_fixed_utf8_icase(hay: &[u8], pos: usize, needle: &[u8]) -> Option<usize
     Some(hi)
 }
 
-fn eucjp_ends_at_boundary(hay: &[u8], start: usize, end: usize) -> bool {
-    let mut cur = start;
-    while cur < end {
-        let clen = eucjp_char_len(hay, cur);
-        if clen == 0 {
-            return false;
-        }
-        cur += clen;
-    }
-    cur == end
-}
-
 fn find_fixed(
     hay: &[u8],
     needle: &[u8],
@@ -2316,31 +2178,6 @@ fn find_fixed(
         return None;
     }
     if start + needle.len() > hay.len() {
-        return None;
-    }
-    let ascii_needle = needle.iter().all(|&b| b < 0x80);
-    if locale == LocaleKind::EucJp && (icase || !ascii_needle) {
-        let mut cur = 0usize;
-        while cur + needle.len() <= hay.len() {
-            if cur >= start {
-                let eq = if icase {
-                    hay[cur..cur + needle.len()]
-                        .iter()
-                        .zip(needle.iter())
-                        .all(|(&a, &b)| ascii_fold_lower(a) == ascii_fold_lower(b))
-                } else {
-                    &hay[cur..cur + needle.len()] == needle
-                };
-                if eq && eucjp_ends_at_boundary(hay, cur, cur + needle.len()) {
-                    return Some((cur, cur + needle.len()));
-                }
-            }
-            let clen = eucjp_char_len(hay, cur);
-            if clen == 0 {
-                break;
-            }
-            cur += clen;
-        }
         return None;
     }
     if !icase {
@@ -2387,28 +2224,6 @@ fn word_ok_at(line: &[u8], ms: usize, me: usize, locale: LocaleKind) -> bool {
             let right_word = decode_utf8(line, me).is_some_and(|(ch, _)| is_word_char(ch));
             !left_word && !right_word
         }
-        LocaleKind::EucJp => {
-            let fast_left = ms == 0 || line[ms - 1] < 0x80;
-            let fast_right = me == line.len() || line[me] < 0x80;
-            if fast_left && fast_right && (ms == me || line[ms] < 0x80) {
-                return (ms == 0 || !is_word_byte(line[ms - 1]))
-                    && (me == line.len() || !is_word_byte(line[me]));
-            }
-            let mut cur = 0usize;
-            let mut left_word = false;
-            while cur < ms {
-                let clen = eucjp_char_len(line, cur);
-                if cur + clen > ms {
-                    return false;
-                }
-                left_word = clen == 1 && is_word_byte(line[cur]);
-                cur += clen;
-            }
-            let right_word = me < line.len()
-                && eucjp_char_len(line, me) == 1
-                && is_word_byte(line[me]);
-            !left_word && !right_word
-        }
         _ => {
             (ms == 0 || !is_word_byte(line[ms - 1]))
                 && (me == line.len() || !is_word_byte(line[me]))
@@ -2433,13 +2248,7 @@ fn chunk_has_fixed_candidate(
         let Some((ms, me)) = find_fixed(chunk, needle, pos, icase, locale) else {
             return false;
         };
-        if !whole_line
-            && (locale != LocaleKind::Utf8
-                && (locale != LocaleKind::EucJp
-                    || ((ms == 0 || chunk[ms - 1] < 0x80)
-                        && (me == chunk.len() || chunk[me] < 0x80)
-                        && (ms == me || chunk[ms] < 0x80))))
-        {
+        if !whole_line && locale != LocaleKind::Utf8 {
             if (ms == 0 || !is_word_byte(chunk[ms - 1]))
                 && (me == chunk.len() || !is_word_byte(chunk[me]))
             {
@@ -2468,11 +2277,7 @@ fn chunk_has_fixed_candidate(
         if ms >= chunk.len() {
             break;
         }
-        pos = if !icase && locale == LocaleKind::EucJp && needle.iter().all(|&b| b < 0x80) {
-            ms + 1
-        } else {
-            ms + mb_char_len(chunk, ms, locale).max(1)
-        };
+        pos = ms + mb_char_len(chunk, ms, locale).max(1);
     }
     false
 }
@@ -3471,13 +3276,6 @@ fn run_with_preset(
         file_ops = rest;
     }
 
-    if mode == MatchMode::Perl && locale == LocaleKind::EucJp {
-        let mut msg = Vec::new();
-        push_bytes!(msg, program_name, b": -P supports only unibyte and UTF-8 locales\n");
-        emit_stderr(sys, &msg);
-        return 2;
-    }
-
     let color_enabled = match color_when {
         ColorWhen::Always => true,
         ColorWhen::Never => false,
@@ -4450,48 +4248,6 @@ mod tests {
         let (c, out, _) = run_grep_stdin(&[b"[[=a=]]"], b"a\n");
         assert_eq!(c, 0);
         assert_eq!(out, b"a\n");
-    }
-
-    #[test]
-    fn euc_mb_locale_and_pcre_error() {
-        let make = |s: &[u8]| -> Vec<u8> {
-            s.iter()
-                .map(|&b| match b {
-                    b'A' => 0o244,
-                    b'B' => 0o263,
-                    other => other,
-                })
-                .collect()
-        };
-        let pat_ab = make(b"AB");
-        let mut s1 = MockSys::default();
-        s1.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
-        s1.stdin = make(b"BABA\n");
-        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s1), 1);
-
-        let mut s2 = MockSys::default();
-        s2.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
-        s2.stdin = make(b"BABAAB\n");
-        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s2), 0);
-        assert_eq!(s2.stdout, make(b"BABAAB\n"));
-
-        let mut s3 = MockSys::default();
-        s3.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
-        s3.stdin = make(b"BABABA\n");
-        assert_eq!(run_grep(b"grep", &[&pat_ab], &mut s3), 1);
-
-        let mut pat_alt = b"^x\\|".to_vec();
-        pat_alt.extend_from_slice(&pat_ab);
-        let mut s4 = MockSys::default();
-        s4.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
-        s4.stdin = make(b"BABABA\n");
-        assert_eq!(run_grep(b"grep", &[&pat_alt], &mut s4), 1);
-
-        let mut s5 = MockSys::default();
-        s5.env.push((b"LC_ALL".to_vec(), b"ja_JP.EUC-JP".to_vec()));
-        s5.files.insert(b"/dev/null".to_vec(), Vec::new());
-        assert_eq!(run_grep(b"grep", &[b"-P", b"x", b"/dev/null"], &mut s5), 2);
-        assert!(!s5.stderr.is_empty());
     }
 
     #[test]
