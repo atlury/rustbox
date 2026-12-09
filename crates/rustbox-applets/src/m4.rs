@@ -2,6 +2,7 @@
 
 use alloc::collections::BTreeMap;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -204,8 +205,8 @@ impl M4Arg {
 struct Chunk {
     bytes: Vec<u8>,
     pos: usize,
-    file: Option<Vec<u8>>,
-    orig_file: Vec<u8>,
+    is_file: bool,
+    orig_file: Rc<[u8]>,
     line: usize,
     pending_nl: bool,
     builtin_token: Option<u8>,
@@ -267,10 +268,10 @@ struct M4State {
     substitute_warned: bool,
     tmp_seq: u32,
     chunks: Vec<Chunk>,
-    wraps: Vec<(Vec<u8>, usize, Vec<u8>)>,
-    fallback_file: Vec<u8>,
+    wraps: Vec<(Rc<[u8]>, usize, Vec<u8>)>,
+    fallback_file: Rc<[u8]>,
     fallback_line: usize,
-    call_file: Option<Vec<u8>>,
+    call_file: Option<Rc<[u8]>>,
     call_line: Option<usize>,
     sysval: i32,
     regex_cache: BTreeMap<Vec<u8>, CompiledRegex>,
@@ -352,7 +353,7 @@ impl M4State {
             tmp_seq: 0,
             chunks: Vec::new(),
             wraps: Vec::new(),
-            fallback_file: b"stdin".to_vec(),
+            fallback_file: Rc::from(&b"stdin"[..]),
             fallback_line: 1,
             call_file: None,
             call_line: None,
@@ -403,13 +404,13 @@ impl M4State {
         s
     }
 
-    fn current_file(&self) -> &[u8] {
+    fn current_file(&self) -> &Rc<[u8]> {
         if let Some(ref f) = self.call_file {
-            return f.as_slice();
+            return f;
         }
         for ch in self.chunks.iter().rev() {
             if ch.pos < ch.bytes.len() {
-                return ch.orig_file.as_slice();
+                return &ch.orig_file;
             }
         }
         &self.fallback_file
@@ -427,8 +428,8 @@ impl M4State {
         self.fallback_line
     }
 
-    fn current_file_line(&self) -> (Vec<u8>, usize) {
-        (self.current_file().to_vec(), self.current_line())
+    fn current_file_line(&self) -> (Rc<[u8]>, usize) {
+        (self.current_file().clone(), self.current_line())
     }
 
     fn define(&mut self, name: Vec<u8>, def: MacroDef) {
@@ -577,11 +578,11 @@ impl M4State {
         self.emit_bytes_at(out, bytes, &f, l);
     }
 
-    fn push_builtin_token(&mut self, bid: u8, file: Vec<u8>, line: usize) {
+    fn push_builtin_token(&mut self, bid: u8, file: Rc<[u8]>, line: usize) {
         self.chunks.push(Chunk {
             bytes: Vec::new(),
             pos: 0,
-            file: None,
+            is_file: false,
             orig_file: file,
             line,
             pending_nl: false,
@@ -597,11 +598,11 @@ impl M4State {
         None
     }
 
-    fn push_text_at(&mut self, bytes: Vec<u8>, file: Vec<u8>, line: usize) {
+    fn push_text_at(&mut self, bytes: Vec<u8>, file: Rc<[u8]>, line: usize) {
         if !bytes.is_empty() {
             // Tail-call optimization: drop already-consumed string chunks.
             while let Some(top) = self.chunks.last() {
-                if top.file.is_none() && top.builtin_token.is_none() && top.pos >= top.bytes.len() {
+                if !top.is_file && top.builtin_token.is_none() && top.pos >= top.bytes.len() {
                     self.chunks.pop();
                 } else {
                     break;
@@ -610,7 +611,7 @@ impl M4State {
             self.chunks.push(Chunk {
                 bytes,
                 pos: 0,
-                file: None,
+                is_file: false,
                 orig_file: file,
                 line,
                 pending_nl: false,
@@ -626,13 +627,14 @@ impl M4State {
             self.pending_debug.push(m);
         }
         self.output_current_line = -1;
+        let file: Rc<[u8]> = file.into();
         self.fallback_file = file.clone();
         self.fallback_line = 1;
         if !bytes.is_empty() {
             self.chunks.push(Chunk {
                 bytes,
                 pos: 0,
-                file: Some(file.clone()),
+                is_file: true,
                 orig_file: file,
                 line: 1,
                 pending_nl: false,
@@ -642,7 +644,7 @@ impl M4State {
             let mut m = b"m4debug: ".to_vec();
             if let Some(prev) = self.chunks.iter().rev().find(|c| c.pos < c.bytes.len()) {
                 push_bytes!(m,
-                    b"input reverted to ", &prev.orig_file,
+                    b"input reverted to ", prev.orig_file.as_ref(),
                     format!(", line {}", prev.line).as_bytes()
                 );
             } else {
@@ -657,8 +659,8 @@ impl M4State {
         while let Some(top) = self.chunks.last() {
             if top.builtin_token.is_none() && top.pos >= top.bytes.len() {
                 if let Some(done) = self.chunks.pop() {
-                    if let Some(f) = done.file {
-                        self.fallback_file = f;
+                    if done.is_file {
+                        self.fallback_file = done.orig_file;
                         self.fallback_line = done.line;
                         self.output_current_line = -1;
                         if (self.debug_flags & DBG_I) != 0 {
@@ -667,7 +669,7 @@ impl M4State {
                                 self.chunks.iter().rev().find(|c| c.pos < c.bytes.len())
                             {
                                 push_bytes!(m,
-                                    b"input reverted to ", &prev.orig_file,
+                                    b"input reverted to ", prev.orig_file.as_ref(),
                                     format!(", line {}", prev.line).as_bytes()
                                 );
                             } else {
@@ -697,7 +699,7 @@ impl M4State {
         }
         let b = *top.bytes.get(top.pos)?;
         top.pos += 1;
-        if top.file.is_some() {
+        if top.is_file {
             if top.pending_nl {
                 top.line += 1;
                 top.pending_nl = false;
@@ -854,7 +856,7 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
             if let Some(rel) = rem.iter().position(|&c| c == lq0 || c == rq0) {
                 let take = &rem[..=rel];
                 let delim = rem[rel];
-                if top.file.is_some() {
+                if top.is_file {
                     advance_file_slice(&mut top.line, &mut top.pending_nl, take);
                 }
                 out.extend_from_slice(&rem[..rel]);
@@ -870,7 +872,7 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
                     out.push(lq0);
                 }
             } else {
-                if top.file.is_some() {
+                if top.is_file {
                     advance_file_slice(&mut top.line, &mut top.pending_nl, rem);
                 }
                 out.extend_from_slice(rem);
@@ -907,7 +909,7 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
         }
     }
     let mut msg = b"m4:".to_vec();
-    push_bytes!(msg, &start_file, format!(":{start_line}: ERROR: end of file in string\n").as_bytes());
+    push_bytes!(msg, start_file.as_ref(), format!(":{start_line}: ERROR: end of file in string\n").as_bytes());
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
     None
@@ -928,14 +930,14 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
             let rem = &top.bytes[top.pos..];
             if let Some(rel) = rem.iter().position(|&c| c == ec0) {
                 let take = &rem[..=rel];
-                if top.file.is_some() {
+                if top.is_file {
                     advance_file_slice(&mut top.line, &mut top.pending_nl, take);
                 }
                 buf.extend_from_slice(take);
                 top.pos += rel + 1;
                 return Some(buf);
             } else {
-                if top.file.is_some() {
+                if top.is_file {
                     advance_file_slice(&mut top.line, &mut top.pending_nl, rem);
                 }
                 buf.extend_from_slice(rem);
@@ -955,7 +957,7 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
         }
     }
     let mut msg = b"m4:".to_vec();
-    push_bytes!(msg, &start_file, format!(":{start_line}: ERROR: end of file in comment\n").as_bytes());
+    push_bytes!(msg, start_file.as_ref(), format!(":{start_line}: ERROR: end of file in comment\n").as_bytes());
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
     None
@@ -994,7 +996,7 @@ fn scan_ident_into(state: &mut M4State, ident: &mut Vec<u8>) {
             while end < top.bytes.len() && is_ident_cont(top.bytes[end]) {
                 end += 1;
             }
-            if top.file.is_some() {
+            if top.is_file {
                 advance_file_slice(
                     &mut top.line,
                     &mut top.pending_nl,
@@ -3282,7 +3284,7 @@ fn eval_builtin(
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             let mut out_v = state.lquote.clone();
-            push_bytes!(out_v, state.current_file(), &state.rquote);
+            push_bytes!(out_v, state.current_file().as_ref(), &state.rquote);
             (out_v, None)
         }
         B_LINE => {
@@ -3518,7 +3520,7 @@ fn emit_trace(
 ) {
     let mut tr = b"m4trace:".to_vec();
     if (state.debug_flags & DBG_F) != 0 {
-        push_bytes!(tr, state.current_file(), b':');
+        push_bytes!(tr, state.current_file().as_ref(), b':');
     }
     if (state.debug_flags & DBG_L) != 0 {
         tr.extend_from_slice(format!("{}:", state.current_line()).as_bytes());
@@ -3721,12 +3723,9 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             break;
         };
         let b = top.bytes[top.pos];
-        // Scanning may consume the chunk. Save its location only for -s output.
-        let (tok_file, tok_line) = if state.synclines {
-            (top.orig_file.clone(), top.line + usize::from(top.file.is_some() && top.pending_nl))
-        } else {
-            (Vec::new(), 0)
-        };
+        // The source chunk may be exhausted while scanning the token.
+        let tok_file = top.orig_file.clone();
+        let tok_line = top.line + usize::from(top.is_file && top.pending_nl);
         if state.starts_at_bcom() {
             if let Some(c) = scan_comment_stream(state, sys) {
                 state.emit_bytes_at(out, &c, &tok_file, tok_line);
@@ -3788,7 +3787,7 @@ fn process_stream(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
             }
             lit_buf.clear();
             lit_buf.extend_from_slice(&rem[..n]);
-            if top.file.is_some() {
+            if top.is_file {
                 advance_file_slice(&mut top.line, &mut top.pending_nl, &lit_buf);
             }
             top.pos += n;
@@ -3809,7 +3808,7 @@ fn drain_m4_wraps(state: &mut M4State, sys: &mut dyn Sys, out: &mut Vec<u8>) {
                 state.chunks.push(Chunk {
                     bytes: wrapped,
                     pos: 0,
-                    file: None,
+                    is_file: false,
                     orig_file: wf,
                     line: wl,
                     pending_nl: false,
@@ -4504,7 +4503,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                             process_stream(&mut state, sys, &mut out);
                         }
                         Err(e) => {
-                            state.fallback_file = f.clone();
+                            state.fallback_file = Rc::from(f.as_slice());
                             state.fallback_line = 1;
                             let msg = format!(
                                 "cannot open `{}': {}",
