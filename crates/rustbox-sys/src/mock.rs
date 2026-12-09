@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use crate::{
-    FiemapExtent, FileKind, FileStat, FloppyParam, IfaceInfo, SchedUclampAttr, SockAddrIn4,
+    FileKind, FileStat, SchedUclampAttr, SockAddrIn4,
     SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
@@ -30,8 +30,6 @@ pub struct MockSys {
     pub tty_name_result: Option<Result<Vec<u8>, i32>>,
     pub files: BTreeMap<Vec<u8>, Vec<u8>>,
     pub xattrs: BTreeMap<(Vec<u8>, Vec<u8>), Vec<u8>>,
-    pub file_flags: BTreeMap<Vec<u8>, u32>,
-    pub fiemap_extents: BTreeMap<Vec<u8>, Vec<FiemapExtent>>,
     pub symlinks: BTreeMap<Vec<u8>, Vec<u8>>,
     pub dirs: Vec<Vec<u8>>,
     pub links: Vec<(Vec<u8>, Vec<u8>)>,
@@ -63,21 +61,13 @@ pub struct MockSys {
     pub stats: BTreeMap<Vec<u8>, FileStat>,
     pub next_rng: u8,
     pub timeout_outcome: Option<TimeoutOutcome>,
-    pub personality: u32,
     pub next_fd: i32,
     pub open_fds: BTreeMap<i32, MockFdState>,
-    pub ifaces: Vec<IfaceInfo>,
-    pub netlink_replies: Vec<Vec<u8>>,
     pub live_pids: Option<Vec<i32>>,
     pub termios_state: Option<TermiosState>,
     pub winsz_state: Option<(u16, u16)>,
-    pub loaded_modules: Vec<(Vec<u8>, Vec<u8>, usize)>,
-    pub removed_modules: Vec<(Vec<u8>, u32)>,
-    pub init_module_err: Option<i32>,
-    pub delete_module_err: Option<i32>,
     pub attached_loops: Vec<(Vec<u8>, Vec<u8>, bool, u64, u64)>,
     pub next_free_loop: Option<i32>,
-    pub last_reboot_cmd: Option<u32>,
     pub fdatasync_results: Vec<Result<(), i32>>,
     pub fdatasync_calls: usize,
     pub write_max_bytes: Option<usize>,
@@ -290,18 +280,6 @@ impl Sys for MockSys {
             .iter()
             .rfind(|(k, _)| k.as_slice() == name)
             .map(|(_, v)| v.clone())
-    }
-
-    fn unset_env_var(&mut self, name: &[u8]) {
-        self.env.retain(|(k, _)| k.as_slice() != name);
-    }
-
-    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
-        if name.is_empty() || name.contains(&0) || name.contains(&b'=') || val.contains(&0) {
-            return;
-        }
-        self.env.retain(|(k, _)| k.as_slice() != name);
-        self.env.push((name.to_vec(), val.to_vec()));
     }
 
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
@@ -1252,22 +1230,6 @@ impl Sys for MockSys {
         Ok(())
     }
 
-    fn reboot_cad(&mut self, _hard: bool) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn reboot_action(&mut self, cmd: u32) -> Result<(), i32> {
-        if self.euid != 0 {
-            return Err(1);
-        }
-        self.last_reboot_cmd = Some(cmd);
-        Ok(())
-    }
-
-    fn setpgid_self(&mut self, _foreground: bool) -> Result<(), (&'static [u8], i32)> {
-        Ok(())
-    }
-
     fn setsid_exec(
         &mut self,
         _force_fork: bool,
@@ -1324,17 +1286,6 @@ impl Sys for MockSys {
         Err(1)
     }
 
-    fn blkpg_part(
-        &mut self,
-        _fd: i32,
-        _op: i32,
-        _pno: i32,
-        _start_bytes: i64,
-        _length_bytes: i64,
-    ) -> Result<(), i32> {
-        Err(25)
-    }
-
     fn fsfreeze_fd(&mut self, _fd: i32, _freeze: bool) -> Result<(), i32> {
         Err(25)
     }
@@ -1343,28 +1294,12 @@ impl Sys for MockSys {
         Ok(self.niceness)
     }
 
-    fn setpriority_who(&mut self, _which: i32, _who: u32, prio: i32) -> Result<(), i32> {
-        self.niceness = prio;
-        Ok(())
-    }
-
     fn ioprio_get(&self, _which: i32, _who: i32) -> Result<i32, i32> {
         Ok(4)
     }
 
     fn ioprio_set(&mut self, _which: i32, _who: i32, _ioprio: i32) -> Result<(), i32> {
         Ok(())
-    }
-
-    fn copy_file_range_fd(
-        &mut self,
-        _fd_in: i32,
-        _off_in: &mut i64,
-        _fd_out: i32,
-        _off_out: &mut i64,
-        _len: usize,
-    ) -> Result<usize, i32> {
-        Err(38)
     }
 
     fn mount_move(&mut self, _src: &[u8], _target: &[u8]) -> Result<(), i32> {
@@ -1389,29 +1324,6 @@ impl Sys for MockSys {
 
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
         self.euidaccess(path, 1)
-    }
-
-    fn raw_ioctl(
-        &mut self,
-        _fd: i32,
-        _set: bool,
-        _raw_minor: i32,
-        _block_major: u64,
-        _block_minor: u64,
-    ) -> Result<(u64, u64), i32> {
-        Err(25)
-    }
-
-    fn floppy_get_prm(&self, _fd: i32) -> Result<FloppyParam, i32> {
-        Err(25)
-    }
-
-    fn floppy_format_beg_end(&mut self, _fd: i32, _begin: bool) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn floppy_format_track(&mut self, _fd: i32, _head: u32, _track: u32) -> Result<(), i32> {
-        Err(25)
     }
 
     fn getpid(&self) -> i32 {
@@ -1445,64 +1357,8 @@ impl Sys for MockSys {
         Err(38)
     }
 
-    fn pidfd_ns_ioctl(&self, _pidfd: i32, _cmd: u64) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn timerfd_open_monotonic(
-        &mut self,
-        _sec: i64,
-        _nsec: i64,
-    ) -> Result<i32, (&'static [u8], i32)> {
-        Err((b"could not create timerfd", 38))
-    }
-
-    fn epoll_create_cloexec(&mut self) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn epoll_add_in(&mut self, _epfd: i32, _fd: i32, _tag: u64) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn epoll_del_fd(&mut self, _epfd: i32, _fd: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn epoll_wait_one(&mut self, _epfd: i32) -> Result<u64, i32> {
-        Err(38)
-    }
-
-    fn sysv_shmget(&mut self, _key: i32, _size: usize, _shmflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn sysv_msgget(&mut self, _key: i32, _msgflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn sysv_semget(&mut self, _key: i32, _nsems: i32, _semflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn posix_mq_create(&mut self, _name: &[u8], _mode: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(1)
-    }
-
-    fn fcntl_pipe_getsz(&self, _fd: i32) -> Result<i32, i32> {
-        Err(9)
-    }
-
-    fn fcntl_pipe_setsz(&mut self, _fd: i32, size: i32) -> Result<i32, i32> {
-        Ok(size)
-    }
-
-    fn ioctl_fionread(&self, _fd: i32) -> Result<i32, i32> {
-        Ok(0)
     }
 
     fn open_blkdiscard_fd(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
@@ -1527,52 +1383,8 @@ impl Sys for MockSys {
         Err(25)
     }
 
-    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32> {
-        if self.files.contains_key(path) {
-            Ok(self.alloc_fd(MockFdState {
-                path: path.to_vec(),
-                offset: Cell::new(0),
-                readable: true,
-                writable: false,
-                append: false,
-            }))
-        } else {
-            Err(2)
-        }
-    }
-
-    fn ioctl_int_out(&self, _fd: i32, _req: u64, _init: i32) -> Result<(i32, i32), i32> {
-        Err(25)
-    }
-
     fn ioctl_val(&mut self, _fd: i32, _req: u64, _val: i64) -> Result<i32, i32> {
         Err(25)
-    }
-
-    fn faccessat_nofollow(&self, _path: &[u8]) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn acquire_pwd_lock(&mut self) -> Result<i32, i32> {
-        Err(13)
-    }
-
-    fn run_editor_wait(&mut self, _editor: &[u8], _argv0: &[u8], _file_arg: &[u8]) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn run_pty_replay(
-        &mut self,
-        _shell: &[u8],
-        _command: Option<&[u8]>,
-        _echo: bool,
-        _steps: &[(u64, u32, Vec<u8>)],
-    ) -> Result<i32, (&'static [u8], i32)> {
-        Err((b"failed to create pseudo-terminal", 38))
-    }
-
-    fn prctl_sched_core(&mut self, _cmd: i32, _pid: i32, _scope: i32) -> Result<u64, i32> {
-        Err(22)
     }
 
     fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
@@ -1587,49 +1399,6 @@ impl Sys for MockSys {
         } else {
             Err(2)
         }
-    }
-
-    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.open_write_target(path, false)
-    }
-
-    fn read_zcat_file(&mut self, _path: &[u8]) -> Result<Vec<u8>, i32> {
-        Err(38)
-    }
-
-    fn set_stdin_nonblock(&mut self, _enable: bool, _restore_flags: Option<i32>) -> Result<i32, i32> {
-        Ok(0)
-    }
-
-    fn blkpr_ioctl(
-        &mut self,
-        _fd: i32,
-        _cmd_id: u8,
-        _key: u64,
-        _oldkey: u64,
-        _pr_type: u32,
-        _flags: u32,
-    ) -> Result<i32, i32> {
-        Err(25)
-    }
-
-    fn ldattach_run(
-        &mut self,
-        _dev: &[u8],
-        _ldisc: i32,
-        _speed: i32,
-        _bits: u8,
-        _parity: u8,
-        _stop: u8,
-        _set_iflag: u32,
-        _clr_iflag: u32,
-        _intro: Option<&[u8]>,
-        _pause_secs: u32,
-        _gsm_mtu: u32,
-        _debug: bool,
-        _prog_name: &[u8],
-    ) -> Result<(), (u8, i32)> {
-        Err((1, 25))
     }
 
     fn open_ro_flags(&mut self, path: &[u8], _nonblock: bool) -> Result<i32, i32> {
@@ -1724,19 +1493,6 @@ impl Sys for MockSys {
         self.seek_fd(fd, offset, whence)
     }
 
-    fn cachestat_fd(&self, _fd: i32) -> Result<[u64; 5], i32> {
-        Err(38)
-    }
-
-    fn mincore_resident_pages(
-        &self,
-        _fd: i32,
-        _file_size: u64,
-        _page_size: usize,
-    ) -> Result<u64, (u8, i32)> {
-        Ok(0)
-    }
-
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
         match policy {
             1 | 2 => Ok((1, 99)),
@@ -1753,60 +1509,12 @@ impl Sys for MockSys {
         Ok(())
     }
 
-    fn open_rfkill(&mut self, _rdonly: bool, _nonblock: bool) -> Result<i32, (u8, i32)> {
-        Err((0, 2))
-    }
-
-    fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32> {
-        if persona == 0xffff_ffff {
-            return Ok(self.personality as i32);
-        }
-        let prev = self.personality;
-        self.personality = persona as u32;
-        Ok(prev as i32)
-    }
-
     fn open_blkzone_dev(&mut self, path: &[u8], write: bool, _excl: bool) -> Result<i32, i32> {
         if write {
             self.open_file_rdwr(path)
         } else {
             self.open_file_read(path)
         }
-    }
-
-    fn blkzone_report_ioctl(
-        &self,
-        _fd: i32,
-        _sector: u64,
-        _nr_zones: u32,
-    ) -> Result<Vec<crate::BlkZoneInfo>, i32> {
-        Ok(Vec::new())
-    }
-
-    fn blkzone_range_ioctl(
-        &mut self,
-        _fd: i32,
-        _op_cmd: u8,
-        _sector: u64,
-        _nr_sectors: u64,
-    ) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn sysv_ipc_rmid(&mut self, _kind: u8, _id: i32) -> Result<(), i32> {
-        Err(22)
-    }
-
-    fn sysv_ipc_maxid(&self, _kind: u8) -> Result<i32, i32> {
-        Ok(-1)
-    }
-
-    fn sysv_ipc_stat_id(&self, _kind: u8, _idx: i32) -> Result<(i32, i32), i32> {
-        Err(22)
-    }
-
-    fn posix_ipc_unlink(&mut self, _kind: u8, _name: &[u8]) -> Result<(), i32> {
-        Err(2)
     }
 
     fn fitrim_ioctl(&mut self, _fd: i32, _start: u64, _len: u64, _minlen: u64) -> Result<u64, i32> {
@@ -1822,70 +1530,12 @@ impl Sys for MockSys {
         Ok(new_lim.unwrap_or((u64::MAX, u64::MAX)))
     }
 
-    fn rtc_read_time(&self, _fd: i32) -> Result<crate::RtcDateTime, i32> {
-        Ok(crate::RtcDateTime::default())
-    }
-
-    fn rtc_wkalm_rd(&self, _fd: i32) -> Result<crate::RtcWkalm, i32> {
-        Ok(crate::RtcWkalm::default())
-    }
-
-    fn rtc_wkalm_set(
-        &mut self,
-        _fd: i32,
-        _enabled: bool,
-        _dt: &crate::RtcDateTime,
-    ) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn rtc_alarm_set(
-        &mut self,
-        _fd: i32,
-        _dt: &crate::RtcDateTime,
-        _aie_on: bool,
-    ) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn wdctl_read_info(&self, _fd: i32) -> Result<crate::WatchdogDevInfo, (&'static [u8], i32)> {
-        Ok(crate::WatchdogDevInfo::default())
-    }
-
-    fn wdctl_set_timeout(&mut self, _fd: i32, timeout: i32) -> Result<i32, i32> {
-        Ok(timeout)
-    }
-
-    fn wdctl_set_pretimeout(&mut self, _fd: i32, pretimeout: i32) -> Result<i32, i32> {
-        Ok(pretimeout)
-    }
-
-    fn wdctl_set_options(&mut self, _fd: i32, _flags: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn wdctl_keepalive(&mut self, _fd: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, _value: i32) -> Result<(), i32> {
         self.kill_signal(pid, sig)
     }
 
     fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
         Ok(())
-    }
-
-    fn enosys_environ_addr(&self) -> u64 {
-        0
-    }
-
-    fn enosys_exec(&mut self, _bpf_insns: &[u8], _file: &[u8], _argv: &[&[u8]]) -> (u8, i32) {
-        (4, 2)
-    }
-
-    fn sysv_ipc_ctl_buf(&self, _kind: u8, _id: i32, _cmd: i32) -> Result<(i32, [u8; 256]), i32> {
-        Ok((0, [0u8; 256]))
     }
 
     fn clock_gettime_id(&self, _clock_id: i32) -> Result<(i64, i64), i32> {
@@ -1896,25 +1546,8 @@ impl Sys for MockSys {
         Ok((0, 1))
     }
 
-    fn unix_stream_call_uuidd(
-        &mut self,
-        _socket_path: &[u8],
-        _req: &[u8],
-        _max_reply: usize,
-    ) -> Result<Vec<u8>, (&'static [u8], i32)> {
-        Err((b"connect", 2))
-    }
-
-    fn tioclinux_ioctl(&mut self, _fd: i32, _arg: &mut [u8]) -> Result<i32, i32> {
-        Err(25)
-    }
-
     fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
         Ok(0)
-    }
-
-    fn unix_socket_connect(&mut self, _socket_path: &[u8], _sock_mode: u8) -> Result<i32, i32> {
-        Err(2)
     }
 
     fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
@@ -2076,38 +1709,6 @@ impl Sys for MockSys {
     }
 
     fn unshare_flags(&mut self, _flags: i32) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn run_pty_script(
-        &mut self,
-        _shell: &[u8],
-        _command: Option<&[u8]>,
-        _exec_argv: Option<&[&[u8]]>,
-        _echo: bool,
-        _out_fd: Option<i32>,
-        _max_bytes: Option<u64>,
-        _flush: bool,
-    ) -> Result<(i32, bool), (&'static [u8], i32)> {
-        Err((b"failed to create pseudo-terminal", 38))
-    }
-
-    fn spawn_pty_session(
-        &mut self,
-        _file: &[u8],
-        _argv: &[&[u8]],
-        _env_overrides: &[(&[u8], &[u8])],
-        _rows: u16,
-        _cols: u16,
-    ) -> Result<(i32, i32), i32> {
-        Err(38)
-    }
-
-    fn daemonize_detach(&mut self) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn set_fd_nonblock(&mut self, _fd: i32, _nonblock: bool) -> Result<(), i32> {
         Ok(())
     }
 
@@ -2338,10 +1939,6 @@ impl Sys for MockSys {
             .ok_or(61)
     }
 
-    fn netlink_dump_routes(&self, _family: u8) -> Result<Vec<crate::NetlinkRoute>, i32> {
-        Ok(Vec::new())
-    }
-
     fn fork_exec_capture(
         &mut self,
         _file: &[u8],
@@ -2398,10 +1995,6 @@ impl Sys for MockSys {
         Err(38)
     }
 
-    fn net_bind_unix(&mut self, _fd: i32, _path: &[u8]) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn net_connect_v4(&mut self, _fd: i32, _addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
         Err(38)
     }
@@ -2454,111 +2047,6 @@ impl Sys for MockSys {
 
     fn net_shutdown(&mut self, _fd: i32, _how: i32) -> Result<(), i32> {
         Err(38)
-    }
-
-    fn netlink_talk(&mut self, _protocol: i32, _req: &[u8]) -> Result<Vec<u8>, i32> {
-        if self.netlink_replies.is_empty() {
-            Err(38)
-        } else {
-            Ok(self.netlink_replies.remove(0))
-        }
-    }
-
-    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
-        Ok(self.ifaces.clone())
-    }
-
-    fn net_configure_iface(
-        &mut self,
-        name: &[u8],
-        set_flags: Option<(i16, i16)>,
-        set_mtu: Option<i32>,
-        set_ipv4: Option<[u8; 4]>,
-        set_netmask: Option<[u8; 4]>,
-    ) -> Result<(), i32> {
-        let iface = self
-            .ifaces
-            .iter_mut()
-            .find(|iface| iface.name.as_slice() == name)
-            .ok_or(19)?;
-        if let Some((set_bits, clr_bits)) = set_flags {
-            iface.flags = (iface.flags & !clr_bits) | set_bits;
-        }
-        if let Some(mtu) = set_mtu {
-            iface.mtu = mtu;
-        }
-        if let Some(ip) = set_ipv4 {
-            iface.ipv4 = Some(ip);
-        }
-        if let Some(mask) = set_netmask {
-            iface.netmask = Some(mask);
-        }
-        Ok(())
-    }
-
-    fn fs_ioc_getflags(&self, fd: i32) -> Result<u32, i32> {
-        let state = self.open_fds.get(&fd).ok_or(9)?;
-        Ok(*self.file_flags.get(&state.path).unwrap_or(&0))
-    }
-
-    fn fs_ioc_setflags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
-        let state = self.open_fds.get(&fd).ok_or(9)?;
-        self.file_flags.insert(state.path.clone(), flags);
-        Ok(())
-    }
-
-    fn fs_ioc_fiemap(
-        &self,
-        fd: i32,
-        start: u64,
-        length: u64,
-        max_extents: usize,
-    ) -> Result<Vec<FiemapExtent>, i32> {
-        let state = self.open_fds.get(&fd).ok_or(9)?;
-        if max_extents == 0 || length == 0 {
-            return Ok(Vec::new());
-        }
-        if let Some(extents) = self.fiemap_extents.get(&state.path) {
-            let end = start.saturating_add(length);
-            return Ok(extents
-                .iter()
-                .copied()
-                .filter(|ext| {
-                    let ext_end = ext.logical.saturating_add(ext.length);
-                    ext_end > start && ext.logical < end
-                })
-                .take(max_extents)
-                .collect());
-        }
-        let data_len = self.files.get(&state.path).map(|d| d.len() as u64).ok_or(9)?;
-        if data_len == 0 || start >= data_len {
-            return Ok(Vec::new());
-        }
-        let mut out = Vec::new();
-        out.push(FiemapExtent {
-            logical: 0,
-            physical: 4096,
-            length: data_len,
-            flags: 1,
-        });
-        Ok(out)
-    }
-
-    fn init_module(&mut self, image: &[u8], params: &[u8]) -> Result<(), i32> {
-        if let Some(e) = self.init_module_err {
-            return Err(e);
-        }
-        self.loaded_modules
-            .push((image.to_vec(), params.to_vec(), image.len()));
-        Ok(())
-    }
-
-    fn delete_module(&mut self, name: &[u8], flags: u32) -> Result<(), i32> {
-        if let Some(e) = self.delete_module_err {
-            return Err(e);
-        }
-        self.removed_modules.push((name.to_vec(), flags));
-        Ok(())
     }
 
     fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
@@ -2624,7 +2112,6 @@ impl Sys for MockSys {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::vec;
 
     #[test]
     fn mock_fd_table_pread_pwrite_ftruncate_lseek_roundtrip() {
@@ -2655,52 +2142,7 @@ mod tests {
         assert_eq!(sys.fstat_fd(rw).unwrap().size, 4);
         assert_eq!(sys.files.get(b"/tmp/a.bin".as_slice()).unwrap(), b"12c\0");
 
-        assert_eq!(sys.fs_ioc_setflags(rw, 0x10), Ok(()));
-        assert_eq!(sys.fs_ioc_getflags(rw), Ok(0x10));
-        let extents = sys.fs_ioc_fiemap(rw, 0, 4096, 8).unwrap();
-        assert_eq!(
-            extents,
-            vec![FiemapExtent {
-                logical: 0,
-                physical: 4096,
-                length: 4,
-                flags: 1,
-            }]
-        );
         assert_eq!(sys.close_fd(rw), Ok(()));
         assert_eq!(sys.pread_fd(rw, &mut buf, 0), Err(9));
-    }
-
-    #[test]
-    fn mock_iface_and_netlink_helpers() {
-        let mut sys = MockSys::default();
-        sys.ifaces.push(IfaceInfo {
-            name: b"eth0".to_vec(),
-            index: 2,
-            flags: 0x1,
-            mtu: 1500,
-            hwaddr: [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff],
-            ipv4: None,
-            netmask: None,
-            broadcast: None,
-        });
-        sys.net_configure_iface(
-            b"eth0",
-            Some((0x40, 0x1)),
-            Some(1400),
-            Some([10, 0, 0, 2]),
-            Some([255, 255, 255, 0]),
-        )
-        .unwrap();
-        let listed = sys.net_list_ifaces().unwrap();
-        assert_eq!(listed[0].flags, 0x40);
-        assert_eq!(listed[0].mtu, 1400);
-        assert_eq!(listed[0].ipv4, Some([10, 0, 0, 2]));
-        assert_eq!(listed[0].netmask, Some([255, 255, 255, 0]));
-        assert_eq!(sys.net_configure_iface(b"nope0", None, None, None, None), Err(19));
-
-        assert_eq!(sys.netlink_talk(0, b"req"), Err(38));
-        sys.netlink_replies.push(b"reply".to_vec());
-        assert_eq!(sys.netlink_talk(0, b"req"), Ok(b"reply".to_vec()));
     }
 }

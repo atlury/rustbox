@@ -25,22 +25,6 @@ pub struct UtsName {
     pub machine: Vec<u8>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NetlinkRoute {
-    pub family: u8,
-    pub dst_len: u8,
-    pub table: u32,
-    pub protocol: u8,
-    pub scope: u8,
-    pub rtm_type: u8,
-    pub flags: u32,
-    pub dst: Vec<u8>,
-    pub gateway: Vec<u8>,
-    pub prefsrc: Vec<u8>,
-    pub dev: Vec<u8>,
-    pub metric: Option<u32>,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FileKind {
     Symlink,
@@ -119,14 +103,6 @@ pub struct TermiosState {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FloppyParam {
-    pub size: u32,
-    pub sect: u32,
-    pub head: u32,
-    pub track: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SchedUclampAttr {
     pub sched_policy: u32,
     pub sched_flags: u64,
@@ -137,50 +113,6 @@ pub struct SchedUclampAttr {
     pub sched_period: u64,
     pub sched_util_min: u32,
     pub sched_util_max: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BlkZoneInfo {
-    pub start: u64,
-    pub len: u64,
-    pub wp: u64,
-    pub zone_type: u8,
-    pub cond: u8,
-    pub non_seq: u8,
-    pub reset: u8,
-    pub capacity: u64,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RtcDateTime {
-    pub sec: i32,
-    pub min: i32,
-    pub hour: i32,
-    pub mday: i32,
-    pub mon: i32,
-    pub year: i32,
-    pub wday: i32,
-    pub yday: i32,
-    pub isdst: i32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RtcWkalm {
-    pub enabled: u8,
-    pub pending: u8,
-    pub time: RtcDateTime,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WatchdogDevInfo {
-    pub options: u32,
-    pub firmware_version: u32,
-    pub identity: [u8; 32],
-    pub status: Option<i32>,
-    pub bootstatus: Option<i32>,
-    pub timeout: Option<i32>,
-    pub pretimeout: Option<i32>,
-    pub timeleft: Option<i32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -195,26 +127,6 @@ pub struct SockAddrIn6 {
     pub port: u16,
     pub flowinfo: u32,
     pub scope_id: u32,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FiemapExtent {
-    pub logical: u64,
-    pub physical: u64,
-    pub length: u64,
-    pub flags: u32,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IfaceInfo {
-    pub name: Vec<u8>,
-    pub index: i32,
-    pub flags: i16,
-    pub mtu: i32,
-    pub hwaddr: [u8; 6],
-    pub ipv4: Option<[u8; 4]>,
-    pub netmask: Option<[u8; 4]>,
-    pub broadcast: Option<[u8; 4]>,
 }
 
 /// Quarantined OS boundary trait consumed by `rustbox-applets`.
@@ -396,12 +308,6 @@ pub trait Sys {
     fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32>;
     fn tiocswinsz_fd(&mut self, fd: i32, rows: u16, cols: u16) -> Result<(), i32>;
     fn fadvise_fd(&mut self, fd: i32, offset: i64, len: i64, advice: i32) -> Result<(), i32>;
-    fn reboot_cad(&mut self, hard: bool) -> Result<(), i32>;
-    fn reboot_action(&mut self, cmd: u32) -> Result<(), i32> {
-        let _ = cmd;
-        Err(38)
-    }
-    fn setpgid_self(&mut self, foreground: bool) -> Result<(), (&'static [u8], i32)>;
     fn setsid_exec(
         &mut self,
         force_fork: bool,
@@ -414,43 +320,15 @@ pub trait Sys {
     fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32>;
     fn fchmod_fd(&mut self, fd: i32, mode: u32) -> Result<(), i32>;
     fn pivot_root_paths(&mut self, new_root: &[u8], put_old: &[u8]) -> Result<(), i32>;
-    fn blkpg_part(
-        &mut self,
-        fd: i32,
-        op: i32,
-        pno: i32,
-        start_bytes: i64,
-        length_bytes: i64,
-    ) -> Result<(), i32>;
     fn fsfreeze_fd(&mut self, fd: i32, freeze: bool) -> Result<(), i32>;
     fn getpriority_who(&self, which: i32, who: u32) -> Result<i32, i32>;
-    fn setpriority_who(&mut self, which: i32, who: u32, prio: i32) -> Result<(), i32>;
     fn ioprio_get(&self, which: i32, who: i32) -> Result<i32, i32>;
     fn ioprio_set(&mut self, which: i32, who: i32, ioprio: i32) -> Result<(), i32>;
-    fn copy_file_range_fd(
-        &mut self,
-        fd_in: i32,
-        off_in: &mut i64,
-        fd_out: i32,
-        off_out: &mut i64,
-        len: usize,
-    ) -> Result<usize, i32>;
     fn mount_move(&mut self, src: &[u8], target: &[u8]) -> Result<(), i32>;
     fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32>;
     fn cleanup_old_root_if_initramfs(&mut self, cfd: i32) -> Result<(), i32>;
     fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32;
     fn access_exec(&self, path: &[u8]) -> Result<(), i32>;
-    fn raw_ioctl(
-        &mut self,
-        fd: i32,
-        set: bool,
-        raw_minor: i32,
-        block_major: u64,
-        block_minor: u64,
-    ) -> Result<(u64, u64), i32>;
-    fn floppy_get_prm(&self, fd: i32) -> Result<FloppyParam, i32>;
-    fn floppy_format_beg_end(&mut self, fd: i32, begin: bool) -> Result<(), i32>;
-    fn floppy_format_track(&mut self, fd: i32, head: u32, track: u32) -> Result<(), i32>;
     fn getpid(&self) -> i32;
     fn getppid(&self) -> i32 {
         0
@@ -461,68 +339,12 @@ pub trait Sys {
     fn sched_setattr_pid(&mut self, pid: i32, attr: &SchedUclampAttr) -> Result<(), i32>;
     fn pidfd_open_pid(&self, pid: i32) -> Result<i32, i32>;
     fn fstatfs_type(&self, fd: i32) -> Result<u64, i32>;
-    fn pidfd_ns_ioctl(&self, pidfd: i32, cmd: u64) -> Result<i32, i32>;
-    fn timerfd_open_monotonic(&mut self, sec: i64, nsec: i64)
-        -> Result<i32, (&'static [u8], i32)>;
-    fn epoll_create_cloexec(&mut self) -> Result<i32, i32>;
-    fn epoll_add_in(&mut self, epfd: i32, fd: i32, tag: u64) -> Result<(), i32>;
-    fn epoll_del_fd(&mut self, epfd: i32, fd: i32) -> Result<(), i32>;
-    fn epoll_wait_one(&mut self, epfd: i32) -> Result<u64, i32>;
-    fn sysv_shmget(&mut self, key: i32, size: usize, shmflg: i32) -> Result<i32, i32>;
-    fn sysv_msgget(&mut self, key: i32, msgflg: i32) -> Result<i32, i32>;
-    fn sysv_semget(&mut self, key: i32, nsems: i32, semflg: i32) -> Result<i32, i32>;
-    fn posix_mq_create(&mut self, name: &[u8], mode: u32) -> Result<(), i32>;
     fn swapoff_path(&mut self, path: &[u8]) -> Result<(), i32>;
-    fn fcntl_pipe_getsz(&self, fd: i32) -> Result<i32, i32>;
-    fn fcntl_pipe_setsz(&mut self, fd: i32, size: i32) -> Result<i32, i32>;
-    fn ioctl_fionread(&self, fd: i32) -> Result<i32, i32>;
     fn open_blkdiscard_fd(&mut self, path: &[u8], force: bool) -> Result<i32, i32>;
     fn blkdev_geometry(&self, fd: i32) -> Result<(u64, i32), (&'static [u8], i32)>;
     fn blkdev_discard_range(&mut self, fd: i32, act: u8, start: u64, len: u64) -> Result<(), i32>;
-    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32>;
-    fn ioctl_int_out(&self, fd: i32, req: u64, init: i32) -> Result<(i32, i32), i32>;
     fn ioctl_val(&mut self, fd: i32, req: u64, val: i64) -> Result<i32, i32>;
-    fn faccessat_nofollow(&self, path: &[u8]) -> Result<(), i32>;
-    fn acquire_pwd_lock(&mut self) -> Result<i32, i32>;
-    fn run_editor_wait(&mut self, editor: &[u8], argv0: &[u8], file_arg: &[u8]) -> Result<i32, i32>;
-    fn run_pty_replay(
-        &mut self,
-        shell: &[u8],
-        command: Option<&[u8]>,
-        echo: bool,
-        steps: &[(u64, u32, Vec<u8>)],
-    ) -> Result<i32, (&'static [u8], i32)>;
-    fn prctl_sched_core(&mut self, cmd: i32, pid: i32, scope: i32) -> Result<u64, i32>;
     fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32>;
-    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32>;
-    fn read_zcat_file(&mut self, path: &[u8]) -> Result<Vec<u8>, i32>;
-    fn set_stdin_nonblock(&mut self, enable: bool, restore_flags: Option<i32>) -> Result<i32, i32>;
-    fn blkpr_ioctl(
-        &mut self,
-        fd: i32,
-        cmd_id: u8,
-        key: u64,
-        oldkey: u64,
-        pr_type: u32,
-        flags: u32,
-    ) -> Result<i32, i32>;
-    #[allow(clippy::too_many_arguments)]
-    fn ldattach_run(
-        &mut self,
-        dev: &[u8],
-        ldisc: i32,
-        speed: i32,
-        bits: u8,
-        parity: u8,
-        stop: u8,
-        set_iflag: u32,
-        clr_iflag: u32,
-        intro: Option<&[u8]>,
-        pause_secs: u32,
-        gsm_mtu: u32,
-        debug: bool,
-        prog_name: &[u8],
-    ) -> Result<(), (u8, i32)>;
     fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32>;
     fn blockdev_ioctl_typed(
         &mut self,
@@ -563,32 +385,10 @@ pub trait Sys {
         posix_mode: bool,
     ) -> Result<(), i32>;
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32>;
-    fn cachestat_fd(&self, fd: i32) -> Result<[u64; 5], i32>;
-    fn mincore_resident_pages(
-        &self,
-        fd: i32,
-        file_size: u64,
-        page_size: usize,
-    ) -> Result<u64, (u8, i32)>;
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32>;
     fn sched_getscheduler_pid(&self, pid: i32) -> Result<(i32, i32), (u8, i32)>;
     fn sched_setscheduler_pid(&mut self, pid: i32, policy: i32, prio: i32) -> Result<(), i32>;
-    fn open_rfkill(&mut self, rdonly: bool, nonblock: bool) -> Result<i32, (u8, i32)>;
-    fn personality_syscall(&mut self, persona: u64) -> Result<i32, i32>;
     fn open_blkzone_dev(&mut self, path: &[u8], write: bool, excl: bool) -> Result<i32, i32>;
-    fn blkzone_report_ioctl(&self, fd: i32, sector: u64, nr_zones: u32)
-        -> Result<Vec<BlkZoneInfo>, i32>;
-    fn blkzone_range_ioctl(
-        &mut self,
-        fd: i32,
-        op_cmd: u8,
-        sector: u64,
-        nr_sectors: u64,
-    ) -> Result<(), i32>;
-    fn sysv_ipc_rmid(&mut self, kind: u8, id: i32) -> Result<(), i32>;
-    fn sysv_ipc_maxid(&self, kind: u8) -> Result<i32, i32>;
-    fn sysv_ipc_stat_id(&self, kind: u8, idx: i32) -> Result<(i32, i32), i32>;
-    fn posix_ipc_unlink(&mut self, kind: u8, name: &[u8]) -> Result<(), i32>;
     fn fitrim_ioctl(&mut self, fd: i32, start: u64, len: u64, minlen: u64) -> Result<u64, i32>;
     fn prlimit64_call(
         &mut self,
@@ -596,31 +396,11 @@ pub trait Sys {
         resource: i32,
         new_lim: Option<(u64, u64)>,
     ) -> Result<(u64, u64), i32>;
-    fn rtc_read_time(&self, fd: i32) -> Result<RtcDateTime, i32>;
-    fn rtc_wkalm_rd(&self, fd: i32) -> Result<RtcWkalm, i32>;
-    fn rtc_wkalm_set(&mut self, fd: i32, enabled: bool, dt: &RtcDateTime) -> Result<(), i32>;
-    fn rtc_alarm_set(&mut self, fd: i32, dt: &RtcDateTime, aie_on: bool) -> Result<(), i32>;
-    fn wdctl_read_info(&self, fd: i32) -> Result<WatchdogDevInfo, (&'static [u8], i32)>;
-    fn wdctl_set_timeout(&mut self, fd: i32, timeout: i32) -> Result<i32, i32>;
-    fn wdctl_set_pretimeout(&mut self, fd: i32, pretimeout: i32) -> Result<i32, i32>;
-    fn wdctl_set_options(&mut self, fd: i32, flags: i32) -> Result<(), i32>;
-    fn wdctl_keepalive(&mut self, fd: i32) -> Result<(), i32>;
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32>;
     fn pidfd_send_sig(&mut self, pidfd: i32, sig: i32, value: Option<i32>) -> Result<(), i32>;
-    fn enosys_environ_addr(&self) -> u64;
-    fn enosys_exec(&mut self, bpf_insns: &[u8], file: &[u8], argv: &[&[u8]]) -> (u8, i32);
-    fn sysv_ipc_ctl_buf(&self, kind: u8, id: i32, cmd: i32) -> Result<(i32, [u8; 256]), i32>;
     fn clock_gettime_id(&self, clock_id: i32) -> Result<(i64, i64), i32>;
     fn clock_getres_id(&self, clock_id: i32) -> Result<(i64, i64), i32>;
-    fn unix_stream_call_uuidd(
-        &mut self,
-        socket_path: &[u8],
-        req: &[u8],
-        max_reply: usize,
-    ) -> Result<Vec<u8>, (&'static [u8], i32)>;
-    fn tioclinux_ioctl(&mut self, fd: i32, arg: &mut [u8]) -> Result<i32, i32>;
     fn klogctl_call(&mut self, syslog_type: i32, level: i32) -> Result<i32, i32>;
-    fn unix_socket_connect(&mut self, socket_path: &[u8], sock_mode: u8) -> Result<i32, i32>;
     fn setns_fd(&mut self, fd: i32, nstype: i32) -> Result<(), i32>;
     fn fchdir_fd(&mut self, fd: i32) -> Result<(), i32>;
     fn fork_exec_wait_ns(
@@ -662,17 +442,6 @@ pub trait Sys {
     fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32>;
     fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32>;
     fn unshare_flags(&mut self, flags: i32) -> Result<(), i32>;
-    #[allow(clippy::too_many_arguments)]
-    fn run_pty_script(
-        &mut self,
-        shell: &[u8],
-        command: Option<&[u8]>,
-        exec_argv: Option<&[&[u8]]>,
-        echo: bool,
-        out_fd: Option<i32>,
-        max_bytes: Option<u64>,
-        flush: bool,
-    ) -> Result<(i32, bool), (&'static [u8], i32)>;
     fn xattr_list(&self, path: &[u8], follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32>;
     fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32>;
     fn xattr_set(
@@ -689,8 +458,6 @@ pub trait Sys {
         name: &[u8],
         follow_symlinks: bool,
     ) -> Result<(), i32>;
-
-    fn netlink_dump_routes(&self, family: u8) -> Result<Vec<NetlinkRoute>, i32>;
 
     fn fork_exec_capture(
         &mut self,
@@ -749,11 +516,6 @@ pub trait Sys {
 
     fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> {
         let _ = (fd, addr);
-        Err(38)
-    }
-
-    fn net_bind_unix(&mut self, fd: i32, path: &[u8]) -> Result<(), i32> {
-        let _ = (fd, path);
         Err(38)
     }
 
@@ -817,48 +579,6 @@ pub trait Sys {
 
     fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> {
         let _ = (fd, how);
-        Err(38)
-    }
-
-    fn netlink_talk(&mut self, protocol: i32, req: &[u8]) -> Result<Vec<u8>, i32> {
-        let _ = (protocol, req);
-        Err(38)
-    }
-
-    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
-        Err(38)
-    }
-
-    fn net_configure_iface(
-        &mut self,
-        name: &[u8],
-        set_flags: Option<(i16, i16)>,
-        set_mtu: Option<i32>,
-        set_ipv4: Option<[u8; 4]>,
-        set_netmask: Option<[u8; 4]>,
-    ) -> Result<(), i32> {
-        let _ = (name, set_flags, set_mtu, set_ipv4, set_netmask);
-        Err(38)
-    }
-
-    fn fs_ioc_getflags(&self, fd: i32) -> Result<u32, i32> {
-        let _ = fd;
-        Err(38)
-    }
-
-    fn fs_ioc_setflags(&mut self, fd: i32, flags: u32) -> Result<(), i32> {
-        let _ = (fd, flags);
-        Err(38)
-    }
-
-    fn fs_ioc_fiemap(
-        &self,
-        fd: i32,
-        start: u64,
-        length: u64,
-        max_extents: usize,
-    ) -> Result<Vec<FiemapExtent>, i32> {
-        let _ = (fd, start, length, max_extents);
         Err(38)
     }
 
@@ -1052,24 +772,6 @@ pub trait Sys {
         Ok(ents.into_iter().map(|(n, dt)| (0, n, dt)).collect())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn run_pty_script_ext(
-        &mut self,
-        shell: &[u8],
-        command: Option<&[u8]>,
-        exec_argv: Option<&[&[u8]]>,
-        echo: bool,
-        out_fd: Option<i32>,
-        in_fd: Option<i32>,
-        timing_fd: Option<i32>,
-        timing_multi: bool,
-        max_bytes: Option<u64>,
-        flush: bool,
-    ) -> Result<(i32, bool), (&'static [u8], i32)> {
-        let _ = (in_fd, timing_fd, timing_multi);
-        self.run_pty_script(shell, command, exec_argv, echo, out_fd, max_bytes, flush)
-    }
-
     fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> {
         let _ = path;
         Err(38)
@@ -1087,30 +789,6 @@ pub trait Sys {
     fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> {
         let _ = bpf_insns;
         Err((b"Seccomp non-functional", 38))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn uuidd_serve_daemon(
-        &mut self,
-        socket_path: &[u8],
-        pidfile_path: Option<&[u8]>,
-        timeout_secs: u32,
-        daemonize: bool,
-        quiet: bool,
-        debug: bool,
-    ) -> Result<(), (&'static [u8], i32)> {
-        let _ = (socket_path, pidfile_path, timeout_secs, daemonize, quiet, debug);
-        Err((b"uuidd daemon", 38))
-    }
-
-    fn init_module(&mut self, image: &[u8], params: &[u8]) -> Result<(), i32> {
-        let _ = (image, params);
-        Err(38)
-    }
-
-    fn delete_module(&mut self, name: &[u8], flags: u32) -> Result<(), i32> {
-        let _ = (name, flags);
-        Err(38)
     }
 
     fn loop_ctl_get_free(&mut self) -> Result<i32, i32> {
@@ -1132,27 +810,6 @@ pub trait Sys {
         let _ = (
             loop_path, file_path, read_only, offset, sizelimit, block_size, partscan, autoclear,
         );
-        Err(38)
-    }
-
-    fn spawn_pty_session(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_overrides: &[(&[u8], &[u8])],
-        rows: u16,
-        cols: u16,
-    ) -> Result<(i32, i32), i32> {
-        let _ = (file, argv, env_overrides, rows, cols);
-        Err(38)
-    }
-
-    fn daemonize_detach(&mut self) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn set_fd_nonblock(&mut self, fd: i32, nonblock: bool) -> Result<(), i32> {
-        let _ = (fd, nonblock);
         Err(38)
     }
 
@@ -1219,11 +876,6 @@ pub trait Sys {
     }
 
     fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> {
-        Err(38)
-    }
-
-    fn dup_cloexec(&mut self, oldfd: i32) -> Result<i32, i32> {
-        let _ = oldfd;
         Err(38)
     }
 
@@ -1296,41 +948,8 @@ pub trait Sys {
         Err(38)
     }
 
-    fn unix_peer_uid(&self, fd: i32) -> Result<u32, i32> {
-        let _ = fd;
-        Err(38)
-    }
-
-    fn open_tty_at(
-        &mut self,
-        dirfd: i32,
-        name: &[u8],
-        write: bool,
-        nonblock: bool,
-    ) -> Result<i32, i32> {
-        let _ = nonblock;
-        self.open_at_nofollow(dirfd, name, write)
-    }
-
     fn setsid(&mut self) -> Result<i32, i32> {
         Err(38)
-    }
-
-    fn vhangup(&mut self) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn tiocsctty(&mut self, fd: i32, steal: bool) -> Result<(), i32> {
-        let _ = (fd, steal);
-        Err(38)
-    }
-
-    fn unset_env_var(&mut self, name: &[u8]) {
-        let _ = name;
-    }
-
-    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
-        let _ = (name, val);
     }
 
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {

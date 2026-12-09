@@ -10,8 +10,8 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    FiemapExtent, FileKind, FileStat, FloppyParam, IfaceInfo, SchedUclampAttr, SockAddrIn4,
-    SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
+    FileKind, FileStat, SchedUclampAttr, SockAddrIn4, SockAddrIn6, StatFsInfo, SyncMode, SyncStep,
+    Sys, TermiosState, TimeoutOutcome, UtsName,
 };
 
 pub struct UnixStdSys {
@@ -27,16 +27,6 @@ impl UnixStdSys {
             stderr_error: false,
             sanitized_env: None,
         }
-    }
-
-    fn ensure_sanitized_env_mut(&mut self) -> &mut Vec<(Vec<u8>, Vec<u8>)> {
-        if self.sanitized_env.is_none() {
-            let cur = std::env::vars_os()
-                .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
-                .collect();
-            self.sanitized_env = Some(cur);
-        }
-        self.sanitized_env.as_mut().unwrap()
     }
 
     fn apply_sanitized_env(&self, cmd: &mut std::process::Command) {
@@ -135,20 +125,6 @@ impl Sys for UnixStdSys {
                 .map(|(_, v)| v.clone());
         }
         std::env::var_os(OsStr::from_bytes(name)).map(|v| v.as_bytes().to_vec())
-    }
-
-    fn unset_env_var(&mut self, name: &[u8]) {
-        let env = self.ensure_sanitized_env_mut();
-        env.retain(|(k, _)| k.as_slice() != name);
-    }
-
-    fn set_env_var(&mut self, name: &[u8], val: &[u8]) {
-        if name.is_empty() || name.contains(&0) || name.contains(&b'=') || val.contains(&0) {
-            return;
-        }
-        let env = self.ensure_sanitized_env_mut();
-        env.retain(|(k, _)| k.as_slice() != name);
-        env.push((name.to_vec(), val.to_vec()));
     }
 
     fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) {
@@ -739,14 +715,6 @@ impl Sys for UnixStdSys {
         Ok(())
     }
 
-    fn reboot_cad(&mut self, _hard: bool) -> Result<(), i32> {
-        Err(1)
-    }
-
-    fn setpgid_self(&mut self, _foreground: bool) -> Result<(), (&'static [u8], i32)> {
-        Err((b"setpgid failed", 95))
-    }
-
     fn setsid_exec(
         &mut self,
         _force_fork: bool,
@@ -781,17 +749,6 @@ impl Sys for UnixStdSys {
         Err(1)
     }
 
-    fn blkpg_part(
-        &mut self,
-        _fd: i32,
-        _op: i32,
-        _pno: i32,
-        _start_bytes: i64,
-        _length_bytes: i64,
-    ) -> Result<(), i32> {
-        Err(25)
-    }
-
     fn fsfreeze_fd(&mut self, _fd: i32, _freeze: bool) -> Result<(), i32> {
         Err(25)
     }
@@ -800,26 +757,11 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn setpriority_who(&mut self, _which: i32, _who: u32, _prio: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn ioprio_get(&self, _which: i32, _who: i32) -> Result<i32, i32> {
         Err(38)
     }
 
     fn ioprio_set(&mut self, _which: i32, _who: i32, _ioprio: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn copy_file_range_fd(
-        &mut self,
-        _fd_in: i32,
-        _off_in: &mut i64,
-        _fd_out: i32,
-        _off_out: &mut i64,
-        _len: usize,
-    ) -> Result<usize, i32> {
         Err(38)
     }
 
@@ -841,29 +783,6 @@ impl Sys for UnixStdSys {
 
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> {
         self.euidaccess(path, 1)
-    }
-
-    fn raw_ioctl(
-        &mut self,
-        _fd: i32,
-        _set: bool,
-        _raw_minor: i32,
-        _block_major: u64,
-        _block_minor: u64,
-    ) -> Result<(u64, u64), i32> {
-        Err(25)
-    }
-
-    fn floppy_get_prm(&self, _fd: i32) -> Result<FloppyParam, i32> {
-        Err(25)
-    }
-
-    fn floppy_format_beg_end(&mut self, _fd: i32, _begin: bool) -> Result<(), i32> {
-        Err(25)
-    }
-
-    fn floppy_format_track(&mut self, _fd: i32, _head: u32, _track: u32) -> Result<(), i32> {
-        Err(25)
     }
 
     fn getpid(&self) -> i32 {
@@ -898,64 +817,8 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn pidfd_ns_ioctl(&self, _pidfd: i32, _cmd: u64) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn timerfd_open_monotonic(
-        &mut self,
-        _sec: i64,
-        _nsec: i64,
-    ) -> Result<i32, (&'static [u8], i32)> {
-        Err((b"could not create timerfd", 38))
-    }
-
-    fn epoll_create_cloexec(&mut self) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn epoll_add_in(&mut self, _epfd: i32, _fd: i32, _tag: u64) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn epoll_del_fd(&mut self, _epfd: i32, _fd: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn epoll_wait_one(&mut self, _epfd: i32) -> Result<u64, i32> {
-        Err(38)
-    }
-
-    fn sysv_shmget(&mut self, _key: i32, _size: usize, _shmflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn sysv_msgget(&mut self, _key: i32, _msgflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn sysv_semget(&mut self, _key: i32, _nsems: i32, _semflg: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn posix_mq_create(&mut self, _name: &[u8], _mode: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn swapoff_path(&mut self, _path: &[u8]) -> Result<(), i32> {
         Err(38)
-    }
-
-    fn fcntl_pipe_getsz(&self, _fd: i32) -> Result<i32, i32> {
-        Err(9)
-    }
-
-    fn fcntl_pipe_setsz(&mut self, _fd: i32, _size: i32) -> Result<i32, i32> {
-        Err(9)
-    }
-
-    fn ioctl_fionread(&self, _fd: i32) -> Result<i32, i32> {
-        Err(25)
     }
 
     fn open_blkdiscard_fd(&mut self, path: &[u8], _force: bool) -> Result<i32, i32> {
@@ -970,89 +833,12 @@ impl Sys for UnixStdSys {
         Err(25)
     }
 
-    fn open_tunelp_fd(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.open_write_target(path, false)
-    }
-
-    fn ioctl_int_out(&self, _fd: i32, _req: u64, _init: i32) -> Result<(i32, i32), i32> {
-        Err(25)
-    }
-
     fn ioctl_val(&mut self, _fd: i32, _req: u64, _val: i64) -> Result<i32, i32> {
         Err(25)
     }
 
-    fn faccessat_nofollow(&self, _path: &[u8]) -> Result<(), i32> {
-        Ok(())
-    }
-
-    fn acquire_pwd_lock(&mut self) -> Result<i32, i32> {
-        Err(13)
-    }
-
-    fn run_editor_wait(&mut self, _editor: &[u8], _argv0: &[u8], _file_arg: &[u8]) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn run_pty_replay(
-        &mut self,
-        _shell: &[u8],
-        _command: Option<&[u8]>,
-        _echo: bool,
-        _steps: &[(u64, u32, Vec<u8>)],
-    ) -> Result<i32, (&'static [u8], i32)> {
-        Err((b"failed to create pseudo-terminal", 38))
-    }
-
-    fn prctl_sched_core(&mut self, _cmd: i32, _pid: i32, _scope: i32) -> Result<u64, i32> {
-        Err(22)
-    }
-
     fn open_wr_only_existing(&mut self, path: &[u8]) -> Result<i32, i32> {
         self.open_write_target(path, false)
-    }
-
-    fn open_tty_wr_nonblock(&mut self, path: &[u8]) -> Result<i32, i32> {
-        self.open_write_target(path, false)
-    }
-
-    fn read_zcat_file(&mut self, _path: &[u8]) -> Result<Vec<u8>, i32> {
-        Err(38)
-    }
-
-    fn set_stdin_nonblock(&mut self, _enable: bool, _restore_flags: Option<i32>) -> Result<i32, i32> {
-        Ok(0)
-    }
-
-    fn blkpr_ioctl(
-        &mut self,
-        _fd: i32,
-        _cmd_id: u8,
-        _key: u64,
-        _oldkey: u64,
-        _pr_type: u32,
-        _flags: u32,
-    ) -> Result<i32, i32> {
-        Err(25)
-    }
-
-    fn ldattach_run(
-        &mut self,
-        _dev: &[u8],
-        _ldisc: i32,
-        _speed: i32,
-        _bits: u8,
-        _parity: u8,
-        _stop: u8,
-        _set_iflag: u32,
-        _clr_iflag: u32,
-        _intro: Option<&[u8]>,
-        _pause_secs: u32,
-        _gsm_mtu: u32,
-        _debug: bool,
-        _prog_name: &[u8],
-    ) -> Result<(), (u8, i32)> {
-        Err((1, 25))
     }
 
     fn open_ro_flags(&mut self, path: &[u8], _nonblock: bool) -> Result<i32, i32> {
@@ -1125,19 +911,6 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn cachestat_fd(&self, _fd: i32) -> Result<[u64; 5], i32> {
-        Err(38)
-    }
-
-    fn mincore_resident_pages(
-        &self,
-        _fd: i32,
-        _file_size: u64,
-        _page_size: usize,
-    ) -> Result<u64, (u8, i32)> {
-        Ok(0)
-    }
-
     fn sched_get_prio_range(&self, policy: i32) -> Result<(i32, i32), i32> {
         match policy {
             1 | 2 => Ok((1, 99)),
@@ -1154,50 +927,7 @@ impl Sys for UnixStdSys {
         Ok(())
     }
 
-    fn open_rfkill(&mut self, _rdonly: bool, _nonblock: bool) -> Result<i32, (u8, i32)> {
-        Err((0, 2))
-    }
-
-    fn personality_syscall(&mut self, _persona: u64) -> Result<i32, i32> {
-        Err(38)
-    }
-
     fn open_blkzone_dev(&mut self, _path: &[u8], _write: bool, _excl: bool) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn blkzone_report_ioctl(
-        &self,
-        _fd: i32,
-        _sector: u64,
-        _nr_zones: u32,
-    ) -> Result<Vec<crate::BlkZoneInfo>, i32> {
-        Err(38)
-    }
-
-    fn blkzone_range_ioctl(
-        &mut self,
-        _fd: i32,
-        _op_cmd: u8,
-        _sector: u64,
-        _nr_sectors: u64,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn sysv_ipc_rmid(&mut self, _kind: u8, _id: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn sysv_ipc_maxid(&self, _kind: u8) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn sysv_ipc_stat_id(&self, _kind: u8, _idx: i32) -> Result<(i32, i32), i32> {
-        Err(38)
-    }
-
-    fn posix_ipc_unlink(&mut self, _kind: u8, _name: &[u8]) -> Result<(), i32> {
         Err(38)
     }
 
@@ -1214,69 +944,11 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn rtc_read_time(&self, _fd: i32) -> Result<crate::RtcDateTime, i32> {
-        Err(38)
-    }
-
-    fn rtc_wkalm_rd(&self, _fd: i32) -> Result<crate::RtcWkalm, i32> {
-        Err(38)
-    }
-
-    fn rtc_wkalm_set(
-        &mut self,
-        _fd: i32,
-        _enabled: bool,
-        _dt: &crate::RtcDateTime,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn rtc_alarm_set(
-        &mut self,
-        _fd: i32,
-        _dt: &crate::RtcDateTime,
-        _aie_on: bool,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn wdctl_read_info(&self, _fd: i32) -> Result<crate::WatchdogDevInfo, (&'static [u8], i32)> {
-        Err((b"cannot read information about watchdog", 38))
-    }
-
-    fn wdctl_set_timeout(&mut self, _fd: i32, _timeout: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn wdctl_set_pretimeout(&mut self, _fd: i32, _pretimeout: i32) -> Result<i32, i32> {
-        Err(38)
-    }
-
-    fn wdctl_set_options(&mut self, _fd: i32, _flags: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn wdctl_keepalive(&mut self, _fd: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn kill_sigqueue(&mut self, _pid: i32, _sig: i32, _value: i32) -> Result<(), i32> {
         Err(38)
     }
 
     fn pidfd_send_sig(&mut self, _pidfd: i32, _sig: i32, _value: Option<i32>) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn enosys_environ_addr(&self) -> u64 {
-        0
-    }
-
-    fn enosys_exec(&mut self, _bpf_insns: &[u8], _file: &[u8], _argv: &[&[u8]]) -> (u8, i32) {
-        (1, 38)
-    }
-
-    fn sysv_ipc_ctl_buf(&self, _kind: u8, _id: i32, _cmd: i32) -> Result<(i32, [u8; 256]), i32> {
         Err(38)
     }
 
@@ -1288,25 +960,8 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn unix_stream_call_uuidd(
-        &mut self,
-        _socket_path: &[u8],
-        _req: &[u8],
-        _max_reply: usize,
-    ) -> Result<Vec<u8>, (&'static [u8], i32)> {
-        Err((b"connect", 2))
-    }
-
-    fn tioclinux_ioctl(&mut self, _fd: i32, _arg: &mut [u8]) -> Result<i32, i32> {
-        Err(25)
-    }
-
     fn klogctl_call(&mut self, _syslog_type: i32, _level: i32) -> Result<i32, i32> {
         Err(38)
-    }
-
-    fn unix_socket_connect(&mut self, _socket_path: &[u8], _sock_mode: u8) -> Result<i32, i32> {
-        Err(2)
     }
 
     fn setns_fd(&mut self, _fd: i32, _nstype: i32) -> Result<(), i32> {
@@ -1385,19 +1040,6 @@ impl Sys for UnixStdSys {
         Err(1)
     }
 
-    fn run_pty_script(
-        &mut self,
-        _shell: &[u8],
-        _command: Option<&[u8]>,
-        _exec_argv: Option<&[&[u8]]>,
-        _echo: bool,
-        _out_fd: Option<i32>,
-        _max_bytes: Option<u64>,
-        _flush: bool,
-    ) -> Result<(i32, bool), (&'static [u8], i32)> {
-        Err((b"failed to create pseudo-terminal", 38))
-    }
-
     fn xattr_list(&self, _path: &[u8], _follow_symlinks: bool) -> Result<Vec<Vec<u8>>, i32> {
         Err(38)
     }
@@ -1424,10 +1066,6 @@ impl Sys for UnixStdSys {
         _follow_symlinks: bool,
     ) -> Result<(), i32> {
         Err(38)
-    }
-
-    fn netlink_dump_routes(&self, _family: u8) -> Result<Vec<crate::NetlinkRoute>, i32> {
-        Ok(Vec::new())
     }
 
     fn fork_exec_capture(
@@ -1545,10 +1183,6 @@ impl Sys for UnixStdSys {
         Err(38)
     }
 
-    fn net_bind_unix(&mut self, _fd: i32, _path: &[u8]) -> Result<(), i32> {
-        Err(38)
-    }
-
     fn net_connect_v4(&mut self, _fd: i32, _addr: SockAddrIn4, _timeout_ms: u32) -> Result<(), i32> {
         Err(38)
     }
@@ -1600,43 +1234,6 @@ impl Sys for UnixStdSys {
     }
 
     fn net_shutdown(&mut self, _fd: i32, _how: i32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn netlink_talk(&mut self, _protocol: i32, _req: &[u8]) -> Result<Vec<u8>, i32> {
-        Err(38)
-    }
-
-    fn net_list_ifaces(&self) -> Result<Vec<IfaceInfo>, i32> {
-        Err(38)
-    }
-
-    fn net_configure_iface(
-        &mut self,
-        _name: &[u8],
-        _set_flags: Option<(i16, i16)>,
-        _set_mtu: Option<i32>,
-        _set_ipv4: Option<[u8; 4]>,
-        _set_netmask: Option<[u8; 4]>,
-    ) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn fs_ioc_getflags(&self, _fd: i32) -> Result<u32, i32> {
-        Err(38)
-    }
-
-    fn fs_ioc_setflags(&mut self, _fd: i32, _flags: u32) -> Result<(), i32> {
-        Err(38)
-    }
-
-    fn fs_ioc_fiemap(
-        &self,
-        _fd: i32,
-        _start: u64,
-        _length: u64,
-        _max_extents: usize,
-    ) -> Result<Vec<FiemapExtent>, i32> {
         Err(38)
     }
 

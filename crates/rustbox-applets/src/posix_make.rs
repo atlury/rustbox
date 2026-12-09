@@ -2676,9 +2676,8 @@ mod tests {
     use super::*;
     use rustbox_sys::mock::MockSys;
     use rustbox_sys::{
-        BlkZoneInfo, FileKind, FileStat, FloppyParam, NetlinkRoute, RtcDateTime, RtcWkalm,
-        SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, TermiosState, TimeoutOutcome, UtsName,
-        WatchdogDevInfo,
+        FileKind, FileStat, SchedUclampAttr, StatFsInfo, SyncMode, SyncStep, TermiosState,
+        TimeoutOutcome, UtsName,
     };
 
     #[derive(Clone, Debug)]
@@ -3070,12 +3069,6 @@ mod tests {
         fn fadvise_fd(&mut self, fd: i32, o: i64, l: i64, a: i32) -> Result<(), i32> {
             self.inner.fadvise_fd(fd, o, l, a)
         }
-        fn reboot_cad(&mut self, h: bool) -> Result<(), i32> {
-            self.inner.reboot_cad(h)
-        }
-        fn setpgid_self(&mut self, f: bool) -> Result<(), (&'static [u8], i32)> {
-            self.inner.setpgid_self(f)
-        }
         fn setsid_exec(
             &mut self,
             ff: bool,
@@ -3098,33 +3091,17 @@ mod tests {
         fn pivot_root_paths(&mut self, n: &[u8], p: &[u8]) -> Result<(), i32> {
             self.inner.pivot_root_paths(n, p)
         }
-        fn blkpg_part(&mut self, fd: i32, o: i32, p: i32, s: i64, l: i64) -> Result<(), i32> {
-            self.inner.blkpg_part(fd, o, p, s, l)
-        }
         fn fsfreeze_fd(&mut self, fd: i32, f: bool) -> Result<(), i32> {
             self.inner.fsfreeze_fd(fd, f)
         }
         fn getpriority_who(&self, w: i32, who: u32) -> Result<i32, i32> {
             self.inner.getpriority_who(w, who)
         }
-        fn setpriority_who(&mut self, w: i32, who: u32, p: i32) -> Result<(), i32> {
-            self.inner.setpriority_who(w, who, p)
-        }
         fn ioprio_get(&self, w: i32, who: i32) -> Result<i32, i32> {
             self.inner.ioprio_get(w, who)
         }
         fn ioprio_set(&mut self, w: i32, who: i32, i: i32) -> Result<(), i32> {
             self.inner.ioprio_set(w, who, i)
-        }
-        fn copy_file_range_fd(
-            &mut self,
-            fi: i32,
-            oi: &mut i64,
-            fo: i32,
-            oo: &mut i64,
-            l: usize,
-        ) -> Result<usize, i32> {
-            self.inner.copy_file_range_fd(fi, oi, fo, oo, l)
         }
         fn mount_move(&mut self, s: &[u8], t: &[u8]) -> Result<(), i32> {
             self.inner.mount_move(s, t)
@@ -3140,25 +3117,6 @@ mod tests {
         }
         fn access_exec(&self, p: &[u8]) -> Result<(), i32> {
             self.inner.access_exec(p)
-        }
-        fn raw_ioctl(
-            &mut self,
-            fd: i32,
-            s: bool,
-            rm: i32,
-            bma: u64,
-            bmi: u64,
-        ) -> Result<(u64, u64), i32> {
-            self.inner.raw_ioctl(fd, s, rm, bma, bmi)
-        }
-        fn floppy_get_prm(&self, fd: i32) -> Result<FloppyParam, i32> {
-            self.inner.floppy_get_prm(fd)
-        }
-        fn floppy_format_beg_end(&mut self, fd: i32, b: bool) -> Result<(), i32> {
-            self.inner.floppy_format_beg_end(fd, b)
-        }
-        fn floppy_format_track(&mut self, fd: i32, h: u32, t: u32) -> Result<(), i32> {
-            self.inner.floppy_format_track(fd, h, t)
         }
         fn getpid(&self) -> i32 {
             self.inner.getpid()
@@ -3181,47 +3139,8 @@ mod tests {
         fn fstatfs_type(&self, fd: i32) -> Result<u64, i32> {
             self.inner.fstatfs_type(fd)
         }
-        fn pidfd_ns_ioctl(&self, p: i32, c: u64) -> Result<i32, i32> {
-            self.inner.pidfd_ns_ioctl(p, c)
-        }
-        fn timerfd_open_monotonic(&mut self, s: i64, n: i64) -> Result<i32, (&'static [u8], i32)> {
-            self.inner.timerfd_open_monotonic(s, n)
-        }
-        fn epoll_create_cloexec(&mut self) -> Result<i32, i32> {
-            self.inner.epoll_create_cloexec()
-        }
-        fn epoll_add_in(&mut self, e: i32, f: i32, t: u64) -> Result<(), i32> {
-            self.inner.epoll_add_in(e, f, t)
-        }
-        fn epoll_del_fd(&mut self, e: i32, f: i32) -> Result<(), i32> {
-            self.inner.epoll_del_fd(e, f)
-        }
-        fn epoll_wait_one(&mut self, e: i32) -> Result<u64, i32> {
-            self.inner.epoll_wait_one(e)
-        }
-        fn sysv_shmget(&mut self, k: i32, s: usize, f: i32) -> Result<i32, i32> {
-            self.inner.sysv_shmget(k, s, f)
-        }
-        fn sysv_msgget(&mut self, k: i32, f: i32) -> Result<i32, i32> {
-            self.inner.sysv_msgget(k, f)
-        }
-        fn sysv_semget(&mut self, k: i32, n: i32, f: i32) -> Result<i32, i32> {
-            self.inner.sysv_semget(k, n, f)
-        }
-        fn posix_mq_create(&mut self, n: &[u8], m: u32) -> Result<(), i32> {
-            self.inner.posix_mq_create(n, m)
-        }
         fn swapoff_path(&mut self, p: &[u8]) -> Result<(), i32> {
             self.inner.swapoff_path(p)
-        }
-        fn fcntl_pipe_getsz(&self, fd: i32) -> Result<i32, i32> {
-            self.inner.fcntl_pipe_getsz(fd)
-        }
-        fn fcntl_pipe_setsz(&mut self, fd: i32, s: i32) -> Result<i32, i32> {
-            self.inner.fcntl_pipe_setsz(fd, s)
-        }
-        fn ioctl_fionread(&self, fd: i32) -> Result<i32, i32> {
-            self.inner.ioctl_fionread(fd)
         }
         fn open_blkdiscard_fd(&mut self, p: &[u8], f: bool) -> Result<i32, i32> {
             self.inner.open_blkdiscard_fd(p, f)
@@ -3232,90 +3151,11 @@ mod tests {
         fn blkdev_discard_range(&mut self, fd: i32, a: u8, s: u64, l: u64) -> Result<(), i32> {
             self.inner.blkdev_discard_range(fd, a, s, l)
         }
-        fn open_tunelp_fd(&mut self, p: &[u8]) -> Result<i32, i32> {
-            self.inner.open_tunelp_fd(p)
-        }
-        fn ioctl_int_out(&self, fd: i32, r: u64, i: i32) -> Result<(i32, i32), i32> {
-            self.inner.ioctl_int_out(fd, r, i)
-        }
         fn ioctl_val(&mut self, fd: i32, r: u64, v: i64) -> Result<i32, i32> {
             self.inner.ioctl_val(fd, r, v)
         }
-        fn faccessat_nofollow(&self, p: &[u8]) -> Result<(), i32> {
-            self.inner.faccessat_nofollow(p)
-        }
-        fn acquire_pwd_lock(&mut self) -> Result<i32, i32> {
-            self.inner.acquire_pwd_lock()
-        }
-        fn run_editor_wait(&mut self, e: &[u8], a0: &[u8], f: &[u8]) -> Result<i32, i32> {
-            self.inner.run_editor_wait(e, a0, f)
-        }
-        fn run_pty_replay(
-            &mut self,
-            s: &[u8],
-            c: Option<&[u8]>,
-            e: bool,
-            st: &[(u64, u32, Vec<u8>)],
-        ) -> Result<i32, (&'static [u8], i32)> {
-            self.inner.run_pty_replay(s, c, e, st)
-        }
-        fn prctl_sched_core(&mut self, c: i32, p: i32, s: i32) -> Result<u64, i32> {
-            self.inner.prctl_sched_core(c, p, s)
-        }
         fn open_wr_only_existing(&mut self, p: &[u8]) -> Result<i32, i32> {
             self.inner.open_wr_only_existing(p)
-        }
-        fn open_tty_wr_nonblock(&mut self, p: &[u8]) -> Result<i32, i32> {
-            self.inner.open_tty_wr_nonblock(p)
-        }
-        fn read_zcat_file(&mut self, p: &[u8]) -> Result<Vec<u8>, i32> {
-            self.inner.read_zcat_file(p)
-        }
-        fn set_stdin_nonblock(&mut self, e: bool, r: Option<i32>) -> Result<i32, i32> {
-            self.inner.set_stdin_nonblock(e, r)
-        }
-        fn blkpr_ioctl(
-            &mut self,
-            fd: i32,
-            ci: u8,
-            k: u64,
-            ok: u64,
-            pt: u32,
-            fl: u32,
-        ) -> Result<i32, i32> {
-            self.inner.blkpr_ioctl(fd, ci, k, ok, pt, fl)
-        }
-        fn ldattach_run(
-            &mut self,
-            dev: &[u8],
-            ldisc: i32,
-            speed: i32,
-            bits: u8,
-            parity: u8,
-            stop: u8,
-            set_iflag: u32,
-            clr_iflag: u32,
-            intro: Option<&[u8]>,
-            pause_secs: u32,
-            gsm_mtu: u32,
-            debug: bool,
-            prog_name: &[u8],
-        ) -> Result<(), (u8, i32)> {
-            self.inner.ldattach_run(
-                dev,
-                ldisc,
-                speed,
-                bits,
-                parity,
-                stop,
-                set_iflag,
-                clr_iflag,
-                intro,
-                pause_secs,
-                gsm_mtu,
-                debug,
-                prog_name,
-            )
         }
         fn open_ro_flags(&mut self, p: &[u8], nb: bool) -> Result<i32, i32> {
             self.inner.open_ro_flags(p, nb)
@@ -3376,17 +3216,6 @@ mod tests {
         fn lseek_whence(&self, fd: i32, o: i64, w: i32) -> Result<i64, i32> {
             self.inner.lseek_whence(fd, o, w)
         }
-        fn cachestat_fd(&self, fd: i32) -> Result<[u64; 5], i32> {
-            self.inner.cachestat_fd(fd)
-        }
-        fn mincore_resident_pages(
-            &self,
-            fd: i32,
-            fs: u64,
-            ps: usize,
-        ) -> Result<u64, (u8, i32)> {
-            self.inner.mincore_resident_pages(fd, fs, ps)
-        }
         fn sched_get_prio_range(&self, p: i32) -> Result<(i32, i32), i32> {
             self.inner.sched_get_prio_range(p)
         }
@@ -3396,43 +3225,8 @@ mod tests {
         fn sched_setscheduler_pid(&mut self, p: i32, pol: i32, pr: i32) -> Result<(), i32> {
             self.inner.sched_setscheduler_pid(p, pol, pr)
         }
-        fn open_rfkill(&mut self, r: bool, nb: bool) -> Result<i32, (u8, i32)> {
-            self.inner.open_rfkill(r, nb)
-        }
-        fn personality_syscall(&mut self, p: u64) -> Result<i32, i32> {
-            self.inner.personality_syscall(p)
-        }
         fn open_blkzone_dev(&mut self, p: &[u8], w: bool, e: bool) -> Result<i32, i32> {
             self.inner.open_blkzone_dev(p, w, e)
-        }
-        fn blkzone_report_ioctl(
-            &self,
-            fd: i32,
-            s: u64,
-            n: u32,
-        ) -> Result<Vec<BlkZoneInfo>, i32> {
-            self.inner.blkzone_report_ioctl(fd, s, n)
-        }
-        fn blkzone_range_ioctl(
-            &mut self,
-            fd: i32,
-            op: u8,
-            s: u64,
-            n: u64,
-        ) -> Result<(), i32> {
-            self.inner.blkzone_range_ioctl(fd, op, s, n)
-        }
-        fn sysv_ipc_rmid(&mut self, k: u8, id: i32) -> Result<(), i32> {
-            self.inner.sysv_ipc_rmid(k, id)
-        }
-        fn sysv_ipc_maxid(&self, k: u8) -> Result<i32, i32> {
-            self.inner.sysv_ipc_maxid(k)
-        }
-        fn sysv_ipc_stat_id(&self, k: u8, i: i32) -> Result<(i32, i32), i32> {
-            self.inner.sysv_ipc_stat_id(k, i)
-        }
-        fn posix_ipc_unlink(&mut self, k: u8, n: &[u8]) -> Result<(), i32> {
-            self.inner.posix_ipc_unlink(k, n)
         }
         fn fitrim_ioctl(&mut self, fd: i32, s: u64, l: u64, ml: u64) -> Result<u64, i32> {
             self.inner.fitrim_ioctl(fd, s, l, ml)
@@ -3445,47 +3239,11 @@ mod tests {
         ) -> Result<(u64, u64), i32> {
             self.inner.prlimit64_call(p, r, nl)
         }
-        fn rtc_read_time(&self, fd: i32) -> Result<RtcDateTime, i32> {
-            self.inner.rtc_read_time(fd)
-        }
-        fn rtc_wkalm_rd(&self, fd: i32) -> Result<RtcWkalm, i32> {
-            self.inner.rtc_wkalm_rd(fd)
-        }
-        fn rtc_wkalm_set(&mut self, fd: i32, e: bool, dt: &RtcDateTime) -> Result<(), i32> {
-            self.inner.rtc_wkalm_set(fd, e, dt)
-        }
-        fn rtc_alarm_set(&mut self, fd: i32, dt: &RtcDateTime, a: bool) -> Result<(), i32> {
-            self.inner.rtc_alarm_set(fd, dt, a)
-        }
-        fn wdctl_read_info(&self, fd: i32) -> Result<WatchdogDevInfo, (&'static [u8], i32)> {
-            self.inner.wdctl_read_info(fd)
-        }
-        fn wdctl_set_timeout(&mut self, fd: i32, t: i32) -> Result<i32, i32> {
-            self.inner.wdctl_set_timeout(fd, t)
-        }
-        fn wdctl_set_pretimeout(&mut self, fd: i32, p: i32) -> Result<i32, i32> {
-            self.inner.wdctl_set_pretimeout(fd, p)
-        }
-        fn wdctl_set_options(&mut self, fd: i32, f: i32) -> Result<(), i32> {
-            self.inner.wdctl_set_options(fd, f)
-        }
-        fn wdctl_keepalive(&mut self, fd: i32) -> Result<(), i32> {
-            self.inner.wdctl_keepalive(fd)
-        }
         fn kill_sigqueue(&mut self, p: i32, s: i32, v: i32) -> Result<(), i32> {
             self.inner.kill_sigqueue(p, s, v)
         }
         fn pidfd_send_sig(&mut self, pf: i32, s: i32, v: Option<i32>) -> Result<(), i32> {
             self.inner.pidfd_send_sig(pf, s, v)
-        }
-        fn enosys_environ_addr(&self) -> u64 {
-            self.inner.enosys_environ_addr()
-        }
-        fn enosys_exec(&mut self, b: &[u8], f: &[u8], a: &[&[u8]]) -> (u8, i32) {
-            self.inner.enosys_exec(b, f, a)
-        }
-        fn sysv_ipc_ctl_buf(&self, k: u8, i: i32, c: i32) -> Result<(i32, [u8; 256]), i32> {
-            self.inner.sysv_ipc_ctl_buf(k, i, c)
         }
         fn clock_gettime_id(&self, c: i32) -> Result<(i64, i64), i32> {
             self.inner.clock_gettime_id(c)
@@ -3493,22 +3251,8 @@ mod tests {
         fn clock_getres_id(&self, c: i32) -> Result<(i64, i64), i32> {
             self.inner.clock_getres_id(c)
         }
-        fn unix_stream_call_uuidd(
-            &mut self,
-            sp: &[u8],
-            r: &[u8],
-            m: usize,
-        ) -> Result<Vec<u8>, (&'static [u8], i32)> {
-            self.inner.unix_stream_call_uuidd(sp, r, m)
-        }
-        fn tioclinux_ioctl(&mut self, fd: i32, a: &mut [u8]) -> Result<i32, i32> {
-            self.inner.tioclinux_ioctl(fd, a)
-        }
         fn klogctl_call(&mut self, s: i32, l: i32) -> Result<i32, i32> {
             self.inner.klogctl_call(s, l)
-        }
-        fn unix_socket_connect(&mut self, s: &[u8], m: u8) -> Result<i32, i32> {
-            self.inner.unix_socket_connect(s, m)
         }
         fn setns_fd(&mut self, fd: i32, n: i32) -> Result<(), i32> {
             self.inner.setns_fd(fd, n)
@@ -3567,18 +3311,6 @@ mod tests {
         fn unshare_flags(&mut self, f: i32) -> Result<(), i32> {
             self.inner.unshare_flags(f)
         }
-        fn run_pty_script(
-            &mut self,
-            s: &[u8],
-            c: Option<&[u8]>,
-            ea: Option<&[&[u8]]>,
-            ec: bool,
-            of: Option<i32>,
-            mb: Option<u64>,
-            fl: bool,
-        ) -> Result<(i32, bool), (&'static [u8], i32)> {
-            self.inner.run_pty_script(s, c, ea, ec, of, mb, fl)
-        }
         fn xattr_list(&self, p: &[u8], f: bool) -> Result<Vec<Vec<u8>>, i32> {
             self.inner.xattr_list(p, f)
         }
@@ -3597,9 +3329,6 @@ mod tests {
         }
         fn xattr_remove(&mut self, p: &[u8], n: &[u8], f: bool) -> Result<(), i32> {
             self.inner.xattr_remove(p, n, f)
-        }
-        fn netlink_dump_routes(&self, f: u8) -> Result<Vec<NetlinkRoute>, i32> {
-            self.inner.netlink_dump_routes(f)
         }
         fn fork_exec_capture(
             &mut self,
