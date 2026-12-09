@@ -20,6 +20,7 @@ pub struct MockFdState {
 
 #[derive(Default)]
 pub struct MockSys {
+    pub mount_ids: BTreeMap<Vec<u8>, (u64, u64)>,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub stdin: Vec<u8>,
@@ -93,6 +94,11 @@ pub struct MockSys {
     pub close_fds_err: Option<i32>,
     pub seccomp_err: Option<(&'static [u8], i32)>,
     pub landlock_err: Option<(&'static [u8], i32)>,
+    pub flock_err: Option<i32>,
+    pub flock_calls: usize,
+    pub open_read_err: Option<(Vec<u8>, i32)>,
+    pub mounts: Vec<(Option<Vec<u8>>, Vec<u8>, Option<Vec<u8>>, u64, Option<Vec<u8>>)>,
+    pub umounts: Vec<(Vec<u8>, i32)>,
 }
 
 impl MockSys {
@@ -1306,8 +1312,9 @@ impl Sys for MockSys {
         Err(1)
     }
 
-    fn umount_flags(&mut self, _target: &[u8], _flags: i32) -> Result<(), i32> {
+    fn umount_flags(&mut self, target: &[u8], flags: i32) -> Result<(), i32> {
         if self.euid == 0 || (self.caps[0].0 & (1 << 21)) != 0 {
+            self.umounts.push((target.to_vec(), flags));
             Ok(())
         } else {
             Err(1)
@@ -1674,14 +1681,26 @@ impl Sys for MockSys {
         Ok(())
     }
 
+    fn mount_ids_fd(&self, fd: i32) -> Result<(u64, u64), i32> {
+        let state = self.open_fds.get(&fd).ok_or(9)?;
+        Ok(self.mount_ids.get(&state.path).copied().unwrap_or((1, 1)))
+    }
+
     fn mount_fs(
         &mut self,
-        _source: Option<&[u8]>,
-        _target: &[u8],
-        _fstype: Option<&[u8]>,
-        _flags: u64,
-        _data: Option<&[u8]>,
+        source: Option<&[u8]>,
+        target: &[u8],
+        fstype: Option<&[u8]>,
+        flags: u64,
+        data: Option<&[u8]>,
     ) -> Result<(), i32> {
+        self.mounts.push((
+            source.map(|s| s.to_vec()),
+            target.to_vec(),
+            fstype.map(|s| s.to_vec()),
+            flags,
+            data.map(|s| s.to_vec()),
+        ));
         Ok(())
     }
 
@@ -1697,7 +1716,10 @@ impl Sys for MockSys {
         if !self.open_fds.contains_key(&target_fd) {
             return Err(9);
         }
-        self.mount_fs(source, target_path, fstype, flags, data)
+        self.mount_fs(source, target_path, fstype, flags, data)?;
+        let id = 41 + self.mounts.len() as u64;
+        self.mount_ids.insert(target_path.to_vec(), (id, 1000 + id));
+        Ok(())
     }
 
     fn klogctl_read_buf(&mut self, _syslog_type: i32, _buf: &mut [u8]) -> Result<usize, i32> {
@@ -1769,6 +1791,11 @@ impl Sys for MockSys {
 
     fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> {
         let path = self.resolve_mock_at(dirfd, name)?;
+        if let Some((ref err_path, errno)) = self.open_read_err {
+            if !write && *err_path == path {
+                return Err(errno);
+            }
+        }
         if self.symlinks.contains_key(&path) {
             return Err(40);
         }
@@ -1865,6 +1892,10 @@ impl Sys for MockSys {
     }
 
     fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
+        self.flock_calls += 1;
+        if let Some(err) = self.flock_err {
+            return Err(err);
+        }
         Ok(())
     }
 

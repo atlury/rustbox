@@ -7,6 +7,10 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::format_error;
+use rustbox_core::limits::{
+    MAX_ARCHIVE_ENTRIES, MAX_ARCHIVE_ITEM_BYTES, MAX_NESTING_DEPTH, MAX_PATH_BYTES,
+    ResourceBudget,
+};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
@@ -18,6 +22,9 @@ const AR_MAGIC: &[u8; 8] = b"!<arch>\n";
 const AR_THIN_MAGIC: &[u8; 8] = b"!<thin>\n";
 const AR_FMAG: &[u8; 2] = b"`\n";
 const AR_HDR_SIZE: usize = 60;
+const MAX_AR_NAME_EXPANSION_RATIO: u32 = 4;
+const MAX_AR_DECODED_NAME_BYTES: usize = 16 * 1024 * 1024;
+const AR_SMALL_NAME_SLACK_BYTES: usize = 64 * 1024;
 
 const ELF_MAGIC: &[u8; 4] = b"\x7fELF";
 const ELFCLASS32: u8 = 1;
@@ -734,12 +741,16 @@ fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry>> {
         return None;
     }
     let count = u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as usize;
+    if count as u64 > MAX_ARCHIVE_ENTRIES {
+        return None;
+    }
     let offsets_end = 4usize.checked_add(count.checked_mul(4)?)?;
     if offsets_end > payload.len() {
         return None;
     }
     let mut pos = offsets_end;
-    let mut entries = Vec::with_capacity(count);
+    let mut entries = Vec::new();
+    entries.try_reserve(count).ok()?;
     for i in 0..count {
         let off_pos = 4usize.checked_add(i.checked_mul(4)?)?;
         let off_bytes = payload.get(off_pos..off_pos + 4)?;
@@ -756,13 +767,16 @@ fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry>> {
     Some(entries)
 }
 
-fn decode_gnu_longname(table: &[u8], off: usize) -> Option<Vec<u8>> {
-    let tail = table.get(off..)?;
-    let end = tail
-        .iter()
-        .position(|&b| b == b'/' || b == b'\n' || b == 0)
-        .unwrap_or(tail.len());
-    Some(tail[..end].to_vec())
+/// Inspect at most one permitted name plus its terminator. The caller charges
+/// every accepted span to its cumulative name budget before copying it.
+fn decode_gnu_longname(table: &[u8], off: usize) -> Result<&[u8], &'static [u8]> {
+    let tail = table.get(off..).ok_or(b"invalid GNU long name entry".as_slice())?;
+    let prefix = &tail[..tail.len().min(MAX_PATH_BYTES + 1)];
+    let len = prefix.iter().position(|b| matches!(b, b'/' | b'\n' | 0)).unwrap_or(prefix.len());
+    if len > MAX_PATH_BYTES {
+        return Err(b"archive member name exceeds maximum length");
+    }
+    Ok(&prefix[..len])
 }
 
 fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
@@ -777,15 +791,29 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
     }
 
     let mut pos = AR_MAGIC.len();
-    let mut longnames: Vec<u8> = Vec::new();
+    let mut longnames: &[u8] = &[];
     let mut symtab: Vec<ArSymtabEntry> = Vec::new();
     let mut members: Vec<ArMember> = Vec::new();
+
+    let mut budget = ResourceBudget::new(
+        MAX_ARCHIVE_ITEM_BYTES,
+        MAX_NESTING_DEPTH,
+        MAX_ARCHIVE_ENTRIES,
+        MAX_AR_NAME_EXPANSION_RATIO,
+    );
+    let max_total_name_bytes = data
+        .len()
+        .saturating_mul(2)
+        .max(AR_SMALL_NAME_SLACK_BYTES)
+        .min(MAX_AR_DECODED_NAME_BYTES);
+    let mut total_name_bytes: usize = 0;
 
     while pos < data.len() {
         // Allow optional padding newline if misaligned
         if pos + 1 == data.len() && data[pos] == b'\n' {
             break;
         }
+        budget.record_entry().map_err(|e| e.as_bytes())?;
         let hdr = data
             .get(pos..pos.saturating_add(AR_HDR_SIZE))
             .ok_or(b"truncated archive header".as_slice())?;
@@ -807,6 +835,9 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
         let size = parse_ar_dec_field(&hdr[48..58])
             .and_then(|v| usize::try_from(v).ok())
             .ok_or(b"invalid archive member size".as_slice())?;
+        budget
+            .check_item_size(size as u64)
+            .map_err(|e| e.as_bytes())?;
 
         let payload_start = pos
             .checked_add(AR_HDR_SIZE)
@@ -834,7 +865,8 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
             continue;
         }
         if raw_name == b"//" {
-            longnames = payload.to_vec();
+            budget.record_io_and_check_ratio(size as u64, 0).map_err(|e| e.as_bytes())?;
+            longnames = payload;
             continue;
         }
         if raw_name == b"__.SYMDEF"
@@ -845,7 +877,7 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
             continue;
         }
 
-        let (name, member_data) = if let Some(rest) = raw_name.strip_prefix(b"#1/") {
+        let (name_slice, data_slice): (&[u8], &[u8]) = if let Some(rest) = raw_name.strip_prefix(b"#1/") {
             let name_len =
                 parse_usize_ascii(rest).ok_or(b"invalid BSD long member name".as_slice())?;
             if name_len > payload.len() {
@@ -853,24 +885,38 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
             }
             let raw_bsd = &payload[..name_len];
             let nul_end = raw_bsd.iter().position(|&b| b == 0).unwrap_or(raw_bsd.len());
-            (raw_bsd[..nul_end].to_vec(), payload[name_len..].to_vec())
+            (&raw_bsd[..nul_end], &payload[name_len..])
         } else if let Some(rest) = raw_name.strip_prefix(b"/") {
             let off = parse_usize_ascii(rest).ok_or(b"invalid GNU long name offset".as_slice())?;
-            let decoded =
-                decode_gnu_longname(&longnames, off).ok_or(b"invalid GNU long name entry".as_slice())?;
-            (decoded, payload.to_vec())
+            (decode_gnu_longname(longnames, off)?, payload)
         } else {
             let stripped = raw_name.strip_suffix(b"/").unwrap_or(raw_name);
-            (stripped.to_vec(), payload.to_vec())
+            (stripped, payload)
         };
 
+        if name_slice.len() > MAX_PATH_BYTES {
+            return Err(b"archive member name exceeds maximum length");
+        }
+        total_name_bytes = total_name_bytes
+            .checked_add(name_slice.len())
+            .ok_or(b"archive name table overflow".as_slice())?;
+        if total_name_bytes > max_total_name_bytes {
+            return Err(b"archive member name table exceeds safety limit");
+        }
+        budget
+            .record_io_and_check_ratio(
+                (AR_HDR_SIZE.saturating_add(size)) as u64,
+                (name_slice.len().saturating_add(data_slice.len())) as u64,
+            )
+            .map_err(|e| e.as_bytes())?;
+
         members.push(ArMember {
-            name,
+            name: name_slice.to_vec(),
             mtime,
             uid,
             gid,
             mode,
-            data: member_data,
+            data: data_slice.to_vec(),
         });
     }
 
@@ -3493,5 +3539,63 @@ mod tests {
         sys.mock.files.remove(b"a.txt".as_slice());
         assert_eq!(run_ar(b"ar", &[b"-x", b"lib.a", b"a.txt"], &mut sys), 0);
         assert_eq!(sys.mock.files.get(b"a.txt".as_slice()), Some(&b"AAA".to_vec()));
+    }
+
+    #[test]
+    fn f04_ar_gnu_longname_amplification_rejected_across_ar_nm_strip() {
+        let mut table = vec![b'a'; MAX_PATH_BYTES];
+        table.extend_from_slice(b"/\n");
+        let name = decode_gnu_longname(&table, 0).unwrap();
+        assert_eq!(name.len(), MAX_PATH_BYTES);
+        assert_eq!(name.as_ptr(), table.as_ptr());
+        assert!(decode_gnu_longname(&table, table.len() + 1).is_err());
+        // Case 1: Single oversized (> MAX_PATH_BYTES) GNU `//` longname entry referenced repeatedly
+        let mut oversized = Vec::new();
+        oversized.extend_from_slice(AR_MAGIC);
+        let mut huge_name = vec![b'a'; 32 * 1024];
+        huge_name.extend_from_slice(b"/\n");
+        push_ar_header(&mut oversized, b"//", 0, 0, 0, 0, huge_name.len());
+        oversized.extend_from_slice(&huge_name);
+        for _ in 0..100 {
+            push_ar_header(&mut oversized, b"/0", 0, 0, 0, 0o100644, 0);
+        }
+        assert!(parse_ar_archive(&oversized).is_err());
+
+        // Case 2: Under-MAX_PATH_BYTES (3500-byte) longname referenced 1000 times (~3.5 MiB from ~64 KiB)
+        let mut repeated = Vec::new();
+        repeated.extend_from_slice(AR_MAGIC);
+        let mut name_3500 = vec![b'b'; 3500];
+        name_3500.extend_from_slice(b"/\n");
+        push_ar_header(&mut repeated, b"//", 0, 0, 0, 0, name_3500.len());
+        repeated.extend_from_slice(&name_3500);
+        for _ in 0..1000 {
+            push_ar_header(&mut repeated, b"/0", 0, 0, 0, 0o100644, 0);
+        }
+        assert!(parse_ar_archive(&repeated).is_err());
+
+        // Case 3: Distinct overlapping offsets /0, /1, ..., /999 into a 4000-byte longname
+        let mut overlapping = Vec::new();
+        overlapping.extend_from_slice(AR_MAGIC);
+        let mut name_4000 = vec![b'c'; 4000];
+        name_4000.extend_from_slice(b"/\n");
+        push_ar_header(&mut overlapping, b"//", 0, 0, 0, 0, name_4000.len());
+        overlapping.extend_from_slice(&name_4000);
+        for off in 0..1000usize {
+            let tag = format!("/{off}");
+            push_ar_header(&mut overlapping, tag.as_bytes(), 0, 0, 0, 0o100644, 0);
+        }
+        assert!(parse_ar_archive(&overlapping).is_err());
+
+        // Verify ar -t, nm, and strip all fail cleanly on the bomb archive without amplifying output
+        let mut sys = BintoolsTestSys::default();
+        sys.mock.files.insert(b"bomb.a".to_vec(), repeated);
+        assert_eq!(run_ar(b"ar", &[b"-t", b"bomb.a"], &mut sys), 1);
+        assert!(sys.mock.stdout.is_empty());
+        sys.mock.stderr.clear();
+        assert_eq!(run_nm(b"nm", &[b"bomb.a"], &mut sys), 1);
+        assert!(sys.mock.stdout.is_empty());
+        sys.mock.stderr.clear();
+        assert_eq!(run_strip(b"strip", &[b"bomb.a"], &mut sys), 1);
+        assert!(!sys.mock.stderr.is_empty());
     }
 }

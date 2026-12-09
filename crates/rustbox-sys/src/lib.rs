@@ -415,6 +415,8 @@ pub trait Sys {
     fn setresgid_ids(&mut self, r: u32, e: u32, s: u32) -> Result<(), i32>;
     fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32>;
     fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32>;
+    /// Return the mountinfo ID and the boot-unique mount ID of the same open object.
+    fn mount_ids_fd(&self, _fd: i32) -> Result<(u64, u64), i32> { Err(38) }
     fn mount_fs(
         &mut self,
         source: Option<&[u8]>,
@@ -865,9 +867,8 @@ pub trait Sys {
         Err(38)
     }
 
-    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
-        let _ = fd;
-        Ok(())
+    fn flock_exclusive(&mut self, _fd: i32) -> Result<(), i32> {
+        Err(38)
     }
 
     fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> {

@@ -165,15 +165,23 @@ fn drop_restricted_privileges(sys: &mut dyn Sys) {
 
 fn parse_mount_opt_list(opts: &[u8], mut flags: u32, force_user_restrictions: bool) -> (u32, Vec<Vec<u8>>) {
     let mut data_opts: Vec<Vec<u8>> = Vec::new();
-    if force_user_restrictions {
-        // Per util-linux mount(8): user/users/owner/group imply nosuid,nodev,noexec
-        // unless explicitly overridden later in the same fstab option list.
-        flags |= 2 | 4 | 8;
-    }
+    let mut saw_user_grant = false;
     for tok in opts.split(|&b| b == b',') {
         match tok {
-            b"defaults" | b"auto" | b"noauto" | b"nofail" | b"user" | b"users" | b"nouser"
-            | b"owner" | b"group" | b"_netdev" | b"comment" | b"" => {}
+            b"defaults" | b"auto" | b"noauto" | b"nofail" | b"nouser" | b"nousers"
+            | b"noowner" | b"nogroup" | b"_netdev" | b"comment" | b"" => {}
+            b"owner" | b"group" => {
+                flags |= 2 | 4;
+                saw_user_grant = true;
+            }
+            b"user" | b"users" => {
+                // Per util-linux libmount/src/optmap.c & optlist.c (F01): user/users
+                // imply nosuid,nodev,noexec at the exact position they appear in the option list
+                // so an earlier `suid`/`dev`/`exec` cannot survive a later `user`, while a later
+                // explicit `suid`/`dev`/`exec` can still override it.
+                flags |= 2 | 4 | 8;
+                saw_user_grant = true;
+            }
             b"ro" => flags |= 1,
             b"rw" => flags &= !1,
             b"nosuid" => flags |= 2,
@@ -196,6 +204,9 @@ fn parse_mount_opt_list(opts: &[u8], mut flags: u32, force_user_restrictions: bo
                 }
             }
         }
+    }
+    if force_user_restrictions && !saw_user_grant {
+        flags |= 2 | 4 | 8;
     }
     (flags, data_opts)
 }
@@ -231,31 +242,26 @@ fn read_mounted_targets(sys: &dyn Sys) -> Vec<Vec<u8>> {
     out
 }
 
-fn fstab_authorizes_user_mount(entry: &FstabEntry, sys: &dyn Sys) -> bool {
-    if entry.has_option(b"user") || entry.has_option(b"users") {
-        return true;
+fn authorized_mount_source(entry: &FstabEntry, sys: &mut dyn Sys) -> Option<(rustbox_core::util_linux::FstabUserGrants, Vec<u8>)> {
+    let grants = rustbox_core::util_linux::fstab_effective_user_grants(&entry.options);
+    if grants.user || grants.users {
+        return Some((grants, entry.spec.clone()));
     }
-    let ruid = sys.getuid();
-    if entry.has_option(b"owner") {
-        if let Ok(st) = sys.stat(&entry.spec, true) {
-            if st.uid == ruid {
-                return true;
-            }
-        }
+    let source = crate::common::canonicalize_path(&entry.spec, crate::common::CanMode::Existing, false, sys).ok()?;
+    if !source.starts_with(b"/dev/") {
+        return None;
     }
-    if entry.has_option(b"group") {
-        if let Ok(st) = sys.stat(&entry.spec, true) {
-            if st.gid == sys.getgid() {
-                return true;
-            }
-            if let Ok(groups) = sys.getgroups() {
-                if groups.contains(&st.gid) {
-                    return true;
-                }
-            }
-        }
+    let (directory, _) = crate::safe_fs::split_parent_and_leaf(&source).ok()?;
+    let (fd, _) = crate::safe_fs::pin_mount_target_no_symlinks(sys, directory, true).ok()?;
+    let _ = sys.close_fd(fd);
+    let st = sys.stat(&source, false).ok()?;
+    if (st.mode & 0o170000) != 0o060000 {
+        return None;
     }
-    false
+    let owner = grants.owner && st.uid == sys.getuid();
+    let group = grants.group && (st.gid == sys.getgid()
+        || sys.getgroups().is_ok_and(|groups| groups.contains(&st.gid)));
+    (owner || group).then_some((grants, source))
 }
 
 fn matches_type_filter(fstype: &[u8], filter: Option<&[u8]>) -> bool {
@@ -612,7 +618,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             );
             return MNT_EX_USAGE;
         };
-        if !fstab_authorizes_user_mount(ent, sys) {
+        let Some((grants, source)) = authorized_mount_source(ent, sys) else {
             drop_restricted_privileges(sys);
             emit_stderr(
                 sys,
@@ -624,26 +630,43 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .as_bytes(),
             );
             return MNT_EX_USAGE;
-        }
+        };
         let (ent_flags, ent_data) = parse_mount_opt_list(&ent.options, 0, true);
         let ent_fstype = if ent.fstype == b"auto" || ent.fstype == b"none" {
             None
         } else {
             Some(ent.fstype.as_slice())
         };
+        let lock = match crate::safe_fs::lock_restricted_mounts(sys) {
+            Ok(lock) => lock,
+            Err(e) => {
+                emit_stderr(sys, &rustbox_core::diag::format_error(program_name, Some(e), b"restricted mount lock"));
+                drop_restricted_privileges(sys);
+                return MNT_EX_FAIL;
+            }
+        };
+        let before = match crate::safe_fs::visible_mount_ids(sys, &ent.mountpoint) {
+            Ok(ids) => ids,
+            Err(e) => {
+                let _ = sys.close_fd(lock);
+                emit_stderr(sys, &rustbox_core::diag::format_error(program_name, Some(e), b"mount target identity"));
+                drop_restricted_privileges(sys);
+                return MNT_EX_FAIL;
+            }
+        };
         let rc = execute_mount_call(
             sys,
             prog,
-            Some(&ent.spec),
+            Some(&source),
             &ent.mountpoint,
             ent_fstype,
             ent_flags,
             &ent_data,
             true,
         );
-        if rc == 0 && ent.has_option(b"user") {
-            // N85: atomically record caller username in /run/mount/utab so the same
-            // non-root user can later unmount via restricted `umount`.
+        if rc == 0 && (grants.user || grants.owner || grants.group) {
+            // N85 / F01 / F02: atomically record caller username in /run/mount/utab for
+            // effective user/owner/group grants so restricted `umount` verifies mounting identity.
             let caller_name = sys
                 .read_file(b"/etc/passwd")
                 .ok()
@@ -653,12 +676,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 });
             let utab_res = match caller_name {
                 Some(ref name) => {
-                    crate::safe_fs::record_utab_user_mount(sys, &ent.spec, &ent.mountpoint, name)
+                    crate::safe_fs::visible_mount_ids(sys, &ent.mountpoint).and_then(|(_, unique)| {
+                        if unique == before.1 { return Err(116); }
+                        crate::safe_fs::record_utab_user_mount(sys, &ent.spec, &ent.mountpoint, name, unique)
+                    })
                 }
                 None => Err(13),
             };
             if let Err(e) = utab_res {
-                let _ = sys.umount_flags(&ent.mountpoint, 0);
+                // An unverifiable or unrecorded mount requires administrator cleanup.
+                // Rolling back by pathname could unmount a replacement.
+                let _ = sys.close_fd(lock);
                 drop_restricted_privileges(sys);
                 let mut msg = format!("{prog}: /run/mount/utab: ").into_bytes();
                 append_strerror(&mut msg, e);
@@ -667,6 +695,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return MNT_EX_FAIL;
             }
         }
+        let _ = sys.close_fd(lock);
         drop_restricted_privileges(sys);
         return rc;
     }
@@ -829,9 +858,16 @@ mod tests {
     use rustbox_sys::FileStat;
     use rustbox_sys::mock::MockSys;
 
+    fn setup_run_dirs(sys: &mut MockSys) {
+        for path in [b"/run".as_slice(), b"/run/mount"] {
+            sys.stats.insert(path.to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+        }
+    }
+
     #[test]
     fn restricted_user_mount_and_umount_lifecycle_n82_n85() {
         let mut sys = MockSys::default();
+        setup_run_dirs(&mut sys);
         sys.uid = 1000;
         sys.euid = 0;
         sys.suid = Some(0);
@@ -859,6 +895,11 @@ mod tests {
         let utab = sys.files.get(b"/run/mount/utab".as_slice()).expect("utab written");
         assert!(utab.windows(b"TARGET=/mnt/usb".len()).any(|w| w == b"TARGET=/mnt/usb"));
         assert!(utab.windows(b"OPTS=user=alice".len()).any(|w| w == b"OPTS=user=alice"));
+        // Simulate kernel registering the active mount in /proc/self/mountinfo
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"42 1 8:17 / /mnt/usb rw,nosuid,nodev,noexec - ext4 /dev/sdb1 rw\n".to_vec(),
+        );
 
         // 2. Bob (uid 1001) tries to unmount Alice's `user` mount -> DENIED!
         sys.uid = 1001;
@@ -888,5 +929,165 @@ mod tests {
         sys.suid = Some(0);
         sys.stats.get_mut(b"/mnt".as_slice()).unwrap().uid = 1000; // non-root parent!
         assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+    }
+
+    fn base_restricted_mount_mock(fstab_line: &[u8]) -> MockSys {
+        let mut sys = MockSys::default();
+        setup_run_dirs(&mut sys);
+        sys.dirs.push(b"/dev".to_vec());
+        sys.stats.insert(b"/dev".to_vec(), FileStat { uid: 0, mode: 0o040755, ..Default::default() });
+        sys.files.insert(b"/dev/sda1".to_vec(), Vec::new());
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.suid = Some(0);
+        sys.gid = 1000;
+        sys.egid = 0;
+        sys.sgid = Some(0);
+        sys.dirs.push(b"/mnt".to_vec());
+        sys.dirs.push(b"/mnt/usb".to_vec());
+        sys.dirs.push(b"/run".to_vec());
+        sys.dirs.push(b"/run/mount".to_vec());
+        sys.stats.insert(b"/".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 1, ..Default::default() });
+        sys.stats.insert(b"/mnt".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 2, ..Default::default() });
+        sys.stats.insert(b"/mnt/usb".to_vec(), FileStat { uid: 0, mode: 0o040755, dev: 1, ino: 3, ..Default::default() });
+        sys.stats.insert(
+            b"/dev/sda1".to_vec(),
+            FileStat { uid: 1000, gid: 1000, mode: 0o060660, dev: 1, ino: 10, ..Default::default() },
+        );
+        sys.files.insert(
+            b"/etc/passwd".to_vec(),
+            b"root:x:0:0::/root:/bin/sh\nalice:x:1000:1000::/home/alice:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n".to_vec(),
+        );
+        sys.files.insert(b"/etc/fstab".to_vec(), fstab_line.to_vec());
+        sys
+    }
+
+    #[test]
+    fn f01_fstab_option_precedence_nouser_and_restrictive_flags() {
+        // 1. `user,nouser`, `owner,noowner`, `group,nogroup`, `users,nousers` MUST DENY!
+        for opts in [
+            b"/dev/sda1 /mnt/usb ext4 user,nouser 0 0\n".as_slice(),
+            b"/dev/sda1 /mnt/usb ext4 owner,noowner 0 0\n".as_slice(),
+            b"/dev/sda1 /mnt/usb ext4 group,nogroup 0 0\n".as_slice(),
+            b"/dev/sda1 /mnt/usb ext4 users,nousers 0 0\n".as_slice(),
+        ] {
+            let mut sys = base_restricted_mount_mock(opts);
+            assert_ne!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0, "expected denial for {opts:?}");
+            assert!(sys.mounts.is_empty());
+        }
+
+        // 2. `suid,dev,exec,user` -> `user` appears AFTER permissive tokens and MUST enforce nosuid|nodev|noexec (2|4|8)!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 suid,dev,exec,user 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        let flags = sys.mounts.last().expect("mount recorded").3;
+        assert_eq!(flags & (2 | 4 | 8), 2 | 4 | 8, "user must override earlier suid,dev,exec");
+
+        // 3. `user,suid` -> explicit later admin override clears MS_NOSUID while keeping MS_NODEV|MS_NOEXEC
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 user,suid 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        let flags = sys.mounts.last().expect("mount recorded").3;
+        assert_eq!(flags & 2, 0, "later suid should clear MS_NOSUID");
+        assert_eq!(flags & (4 | 8), 4 | 8, "MS_NODEV and MS_NOEXEC must remain set");
+
+        // 4. `nouser,user` -> later `user` re-enables authorization AND enforces nosuid|nodev|noexec
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 nouser,suid,user 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        let flags = sys.mounts.last().expect("mount recorded").3;
+        assert_eq!(flags & (2 | 4 | 8), 2 | 4 | 8);
+    }
+
+    #[test]
+    fn f02_restricted_umount_checks_live_source_loop_and_mounter_identity() {
+        // 1. Replacement mount attack: fstab authorizes /dev/sda1 on /mnt/usb, utab has alice for /dev/sda1,
+        //    but /proc/self/mountinfo shows /dev/sdb1 mounted on /mnt/usb -> MUST DENY!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 user 0 0\n");
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"50 1 8:17 / /mnt/usb rw - ext4 /dev/sdb1 rw\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/run/mount/utab".to_vec(),
+            b"SRC=/dev/sda1 TARGET=/mnt/usb ROOT=/ OPTS=user=alice\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert!(sys.umounts.is_empty(), "must not unmount replaced source /dev/sdb1");
+
+        // 2. Verified loop backing association: fstab has /tmp/disk.img, live mount is /dev/loop3 with
+        //    matching /sys/block/loop3/loop/backing_file -> alice (mounter) succeeds, bob denied!
+        let mut sys = base_restricted_mount_mock(b"/tmp/disk.img /mnt/usb ext4 user 0 0\n");
+        sys.mount_ids.insert(b"/mnt/usb".to_vec(), (51, 1051));
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"51 1 7:3 / /mnt/usb rw - ext4 /dev/loop3 rw\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/sys/block/loop3/loop/backing_file".to_vec(),
+            b"/tmp/disk.img\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/run/mount/utab".to_vec(),
+            b"UNIQID=1051 SRC=/tmp/disk.img TARGET=/mnt/usb ROOT=/ OPTS=user=alice\n".to_vec(),
+        );
+        sys.uid = 1001; // bob
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert!(sys.umounts.is_empty());
+
+        sys.uid = 1000; // alice
+        sys.euid = 0;
+        sys.suid = Some(0);
+        assert_eq!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert_eq!(sys.umounts.len(), 1);
+
+        // 3. `owner` mount: device /dev/sda1 is owned by alice (uid 1000), but mounted by root (no utab)
+        //    or by bob (utab user=bob) -> alice MUST BE DENIED!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 owner 0 0\n");
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"52 1 8:1 / /mnt/usb rw - ext4 /dev/sda1 rw\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert!(sys.umounts.is_empty(), "owner must not unmount root-mounted device without utab");
+
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.suid = Some(0);
+        sys.files.insert(
+            b"/run/mount/utab".to_vec(),
+            b"SRC=/dev/sda1 TARGET=/mnt/usb ROOT=/ OPTS=user=bob\n".to_vec(),
+        );
+        assert_ne!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert!(sys.umounts.is_empty(), "owner must not unmount device mounted by bob");
+
+        // 4. Full `owner` lifecycle: alice mounts `owner` entry -> mount records utab -> alice unmounts cleanly!
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 owner 0 0\n");
+        assert_eq!(run(b"mount", &[b"/mnt/usb"], &mut sys), 0);
+        sys.files.insert(
+            b"/proc/self/mountinfo".to_vec(),
+            b"42 1 8:1 / /mnt/usb rw,nosuid,nodev - ext4 /dev/sda1 rw\n".to_vec(),
+        );
+        sys.uid = 1000;
+        sys.euid = 0;
+        sys.suid = Some(0);
+        assert_eq!(crate::umount::run(b"umount", &[b"/mnt/usb"], &mut sys), 0);
+        assert_eq!(sys.umounts.len(), 1);
+    }
+
+    #[test]
+    fn restricted_owner_flags_and_visible_mount_identity() {
+        for grant in [b"owner".as_slice(), b"group"] {
+            assert_eq!(parse_mount_opt_list(grant, 0, true).0, 2 | 4);
+        }
+        let mut sys = base_restricted_mount_mock(b"/dev/sda1 /mnt/usb ext4 user 0 0\n");
+        sys.files.insert(b"/proc/self/mountinfo".to_vec(),
+            b"42 1 8:1 / /mnt/usb rw - ext4 /dev/sda1 rw\n43 42 8:2 / /mnt/usb rw - ext4 /dev/sdb1 rw\n".to_vec());
+        sys.files.insert(b"/run/mount/utab".to_vec(),
+            b"UNIQID=1042 SRC=/dev/sda1 TARGET=/mnt/usb ROOT=/ OPTS=user=alice\n".to_vec());
+        sys.mount_ids.insert(b"/mnt/usb".to_vec(), (43, 1043));
+        assert_ne!(crate::umount::run(b"umount", &[b"/dev/sda1"], &mut sys), 0);
+        sys.euid = 0;
+        sys.suid = Some(0);
+        sys.mount_ids.insert(b"/mnt/usb".to_vec(), (42, 2042));
+        assert_ne!(crate::umount::run(b"umount", &[b"/dev/sda1"], &mut sys), 0);
+        assert!(sys.umounts.is_empty());
     }
 }

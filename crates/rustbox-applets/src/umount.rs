@@ -129,6 +129,7 @@ fn resolve_abs_bytes(sys: &dyn Sys, path: &[u8]) -> Result<Vec<u8>, i32> {
 }
 
 struct MountInfoEntry {
+    id: u64,
     target: Vec<u8>,
     fstype: Vec<u8>,
     source: Vec<u8>,
@@ -158,7 +159,9 @@ fn read_mountinfo_entries(sys: &dyn Sys) -> Vec<MountInfoEntry> {
         }
         let fstype = decode_mountinfo_octal(cols[sep + 1]);
         let source = decode_mountinfo_octal(cols[sep + 2]);
+        let Some(id) = core::str::from_utf8(cols[0]).ok().and_then(|v| v.parse().ok()) else { continue };
         out.push(MountInfoEntry {
+            id,
             target,
             fstype,
             source,
@@ -265,7 +268,45 @@ fn drop_restricted_privileges(sys: &mut dyn Sys) {
     let _ = sys.prctl_op(38, 1, 0, 0, 0);
 }
 
-fn utab_user_matches_caller(sys: &dyn Sys, target: &[u8]) -> bool {
+fn loop_backing_file(sys: &dyn Sys, dev_path: &[u8]) -> Option<Vec<u8>> {
+    let suffix = dev_path.strip_prefix(b"/dev/loop")?;
+    if suffix.is_empty() || !suffix.iter().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let mut sysfs = b"/sys/block/loop".to_vec();
+    push_bytes!(sysfs, suffix, b"/loop/backing_file");
+    let raw = sys.read_file(&sysfs).ok()?;
+    let end = raw.iter().rposition(|&b| b != b'\n' && b != b'\r').map_or(0, |i| i + 1);
+    if end == 0 {
+        None
+    } else {
+        Some(raw[..end].to_vec())
+    }
+}
+
+fn source_matches_fstab(sys: &dyn Sys, live_src: &[u8], fstab_spec: &[u8]) -> bool {
+    if live_src == fstab_spec {
+        return true;
+    }
+    let resolved_spec = crate::common::canonicalize_path(fstab_spec, crate::common::CanMode::Existing, false, sys).ok();
+    if resolved_spec.as_deref() == Some(live_src) {
+        return true;
+    }
+    if let Some(backing) = loop_backing_file(sys, live_src) {
+        if backing.as_slice() == fstab_spec || resolved_spec.as_deref() == Some(backing.as_slice()) {
+            return true;
+        }
+    }
+    false
+}
+
+fn utab_user_matches_caller(
+    sys: &mut dyn Sys,
+    live_src: &[u8],
+    fstab_spec: &[u8],
+    target: &[u8],
+    unique: u64,
+) -> bool {
     let ruid = sys.getuid();
     let Ok(passwd_raw) = sys.read_file(b"/etc/passwd") else {
         return false;
@@ -275,16 +316,26 @@ fn utab_user_matches_caller(sys: &dyn Sys, target: &[u8]) -> bool {
     };
     let mut needle = b"user=".to_vec();
     needle.extend_from_slice(pw.name);
-    let Ok(utab) = sys.read_file(b"/run/mount/utab") else {
+    let Ok(utab) = crate::safe_fs::read_utab(sys) else {
         return false;
     };
+    let identity = format!("UNIQID={unique}");
     for line in utab.split(|&b| b == b'\n') {
+        if !line.split(|b| b.is_ascii_whitespace()).any(|f| f == identity.as_bytes()) {
+            continue;
+        }
         let mut tgt_match = false;
+        let mut src_match = false;
         let mut user_match = false;
         for field in line.split(|&b| b == b' ' || b == b'\t') {
             if let Some(t) = field.strip_prefix(b"TARGET=") {
                 if decode_mountinfo_octal(t) == target {
                     tgt_match = true;
+                }
+            } else if let Some(s) = field.strip_prefix(b"SRC=") {
+                let dec = decode_mountinfo_octal(s);
+                if dec == live_src || dec == fstab_spec {
+                    src_match = true;
                 }
             } else if let Some(opts) = field.strip_prefix(b"OPTS=") {
                 if opts.split(|&b| b == b',').any(|o| o == needle.as_slice()) {
@@ -292,26 +343,23 @@ fn utab_user_matches_caller(sys: &dyn Sys, target: &[u8]) -> bool {
                 }
             }
         }
-        if tgt_match && user_match {
+        if tgt_match && src_match && user_match {
             return true;
         }
     }
     false
 }
 
-fn fstab_authorizes_user_umount(ent: &FstabEntry, sys: &dyn Sys) -> bool {
-    if ent.has_option(b"users") {
+fn fstab_authorizes_user_umount(ent: &FstabEntry, live_src: &[u8], unique: u64, sys: &mut dyn Sys) -> bool {
+    let grants = rustbox_core::util_linux::fstab_effective_user_grants(&ent.options);
+    if grants.users {
         return true;
     }
-    if ent.has_option(b"user") && utab_user_matches_caller(sys, &ent.mountpoint) {
-        return true;
-    }
-    if ent.has_option(b"owner") {
-        if let Ok(st) = sys.stat(&ent.spec, true) {
-            if st.uid == sys.getuid() {
-                return true;
-            }
-        }
+    // Per util-linux libmount/src/context_umount.c: user, owner, and group mounts all
+    // require matching mounting-user identity in utab (current device ownership alone
+    // does NOT prove the caller mounted the filesystem).
+    if grants.user || grants.owner || grants.group {
+        return utab_user_matches_caller(sys, live_src, &ent.spec, &ent.mountpoint, unique);
     }
     false
 }
@@ -411,8 +459,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         };
         let fstab = parse_fstab_entries(&raw_fstab);
+        let lock = match crate::safe_fs::lock_restricted_mounts(sys) {
+            Ok(lock) => lock,
+            Err(e) => {
+                emit_stderr(sys, &format_error(program_name, Some(e), b"restricted mount lock"));
+                drop_restricted_privileges(sys);
+                return MNT_EX_FAIL;
+            }
+        };
         let mut status = 0;
         for &op in &parsed.operands {
+            let live_mounts = read_mountinfo_entries(sys);
             let abs = match resolve_abs_bytes(sys, op) {
                 Ok(p) => p,
                 Err(e) => {
@@ -421,10 +478,32 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 }
             };
-            let Some(ent) = fstab
-                .iter()
-                .find(|e| e.mountpoint == abs || e.spec == abs || e.mountpoint.as_slice() == op || e.spec.as_slice() == op)
-            else {
+            // F02: Resolve the topmost live mount from /proc/self/mountinfo first, then
+            // require an fstab entry matching BOTH the live target AND the live source
+            // (or verified loop backing file) before authorizing unmount.
+            let Some(live) = live_mounts.iter().rev().find(|m| {
+                m.target == abs
+                    || m.target.as_slice() == op
+                    || m.source == abs
+                    || m.source.as_slice() == op
+                    || loop_backing_file(sys, &m.source).is_some_and(|b| b == abs || b.as_slice() == op)
+            }) else {
+                if !quiet {
+                    emit_stderr(
+                        sys,
+                        format!(
+                            "{prog}: {}: not mounted.\n",
+                            String::from_utf8_lossy(op)
+                        )
+                        .as_bytes(),
+                    );
+                }
+                status = MNT_EX_FAIL;
+                continue;
+            };
+            let Some(ent) = fstab.iter().find(|e| {
+                e.mountpoint == live.target && source_matches_fstab(sys, &live.source, &e.spec)
+            }) else {
                 if !quiet {
                     emit_stderr(
                         sys,
@@ -438,7 +517,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 status = MNT_EX_FAIL;
                 continue;
             };
-            if !fstab_authorizes_user_umount(ent, sys) {
+            let ids = crate::safe_fs::visible_mount_ids(sys, &live.target);
+            let Some((_, unique)) = ids.ok().filter(|(id, _)| *id == live.id) else {
+                emit_stderr(sys, &format_error(program_name, Some(116), &live.target));
+                status = MNT_EX_FAIL;
+                continue;
+            };
+            if !fstab_authorizes_user_umount(ent, &live.source, unique, sys) {
                 if !quiet {
                     emit_stderr(
                         sys,
@@ -452,13 +537,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 status = MNT_EX_FAIL;
                 continue;
             }
-            let r = try_umount_one(sys, program_name, &ent.mountpoint, 0, false, quiet);
+            if crate::safe_fs::visible_mount_ids(sys, &live.target) != ids {
+                emit_stderr(sys, &format_error(program_name, Some(116), &live.target));
+                status = MNT_EX_FAIL;
+                continue;
+            }
+            const UMOUNT_NOFOLLOW: i32 = 8;
+            let r = try_umount_one(sys, program_name, &live.target, UMOUNT_NOFOLLOW, false, quiet);
             if r == 0 {
-                let _ = crate::safe_fs::remove_utab_target(sys, &ent.mountpoint);
+                if let Err(e) = crate::safe_fs::remove_utab_entry(sys, &live.target, None, unique) {
+                    emit_stderr(sys, &format_error(program_name, Some(e), b"/run/mount/utab"));
+                    status = MNT_EX_FAIL;
+                }
             } else {
                 status = r;
             }
         }
+        let _ = sys.close_fd(lock);
         drop_restricted_privileges(sys);
         return status;
     }

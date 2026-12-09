@@ -90,13 +90,15 @@ fn read_proc_uid_ppid(sys: &dyn Sys, pid: i32) -> (u32, i32) {
 
 fn read_proc_command(sys: &dyn Sys, pid: i32) -> String {
     let cmd_path = format!("/proc/{pid}/cmdline");
-    if let Ok(raw) = sys.read_file(cmd_path.as_bytes()) {
+    if let Ok(mut raw) = sys.read_file(cmd_path.as_bytes()) {
         if !raw.is_empty() {
-            let mut s = String::new();
-            for &b in &raw {
-                s.push(if b == 0 { ' ' } else { b as char });
+            for b in &mut raw {
+                if *b == 0 {
+                    *b = b' ';
+                }
             }
-            let t = String::from(s.trim_end());
+            let decoded = String::from_utf8_lossy(&raw);
+            let t = String::from(decoded.trim_end_matches(' '));
             if !t.is_empty() {
                 return t;
             }
@@ -104,7 +106,7 @@ fn read_proc_command(sys: &dyn Sys, pid: i32) -> String {
     }
     let comm_path = format!("/proc/{pid}/comm");
     sys.read_file(comm_path.as_bytes())
-        .map(|d| String::from(String::from_utf8_lossy(&d).trim()))
+        .map(|d| String::from(String::from_utf8_lossy(&d).trim_end_matches(['\r', '\n'])))
         .unwrap_or_default()
 }
 
@@ -321,4 +323,91 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let out = rustbox_core::util_linux::scols_render_table(&headers, &numeric, &[], &table, noheadings, raw);
     emit_out(sys, prog, out.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rustbox_sys::FileStat;
+    use rustbox_sys::mock::MockSys;
+
+    fn setup_lsns_mock(cmdline: Option<&[u8]>, comm: Option<&[u8]>) -> MockSys {
+        let mut sys = MockSys::default();
+        sys.dirs.push(b"/proc".to_vec());
+        sys.dirs.push(b"/proc/100".to_vec());
+        sys.files.insert(
+            b"/etc/passwd".to_vec(),
+            b"alice:x:1000:1000::/home/alice:/bin/sh\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/proc/100/status".to_vec(),
+            b"Name:\tevil\nPPid:\t1\nUid:\t1000\t1000\t1000\t1000\n".to_vec(),
+        );
+        if let Some(c) = cmdline {
+            sys.files.insert(b"/proc/100/cmdline".to_vec(), c.to_vec());
+        }
+        if let Some(c) = comm {
+            sys.files.insert(b"/proc/100/comm".to_vec(), c.to_vec());
+        }
+        sys.stats.insert(
+            b"/proc/100/ns/mnt".to_vec(),
+            FileStat {
+                ino: 4026531840,
+                mode: 0o100644,
+                ..Default::default()
+            },
+        );
+        sys
+    }
+
+    #[test]
+    fn f05_lsns_sanitizes_control_bytes_in_aligned_and_raw_and_preserves_json() {
+        let malicious_cmd = b"app\x00\x1b[31mRED\nFAKE_ROW\r\x07\x7f\xc2\x9b31m\x00";
+
+        // 1. Aligned mode
+        let mut sys = setup_lsns_mock(Some(malicious_cmd), None);
+        assert_eq!(run(b"lsns", &[b"-t", b"mnt"], &mut sys), 0);
+        let aligned = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert_eq!(aligned.lines().count(), 2, "must not allow forged newline rows: {aligned:?}");
+        assert!(
+            !aligned.chars().any(|c| c != '\n' && ((c as u32) < 0x20 || c == '\x7f' || c.is_control())),
+            "aligned output emitted raw control character: {aligned:?}"
+        );
+        assert!(aligned.contains("\\x1b[31mRED\\x0aFAKE_ROW\\x0d\\x07\\x7f\\xc2\\x9b31m"));
+
+        // 2. --raw mode
+        let mut sys = setup_lsns_mock(Some(malicious_cmd), None);
+        assert_eq!(run(b"lsns", &[b"-t", b"mnt", b"--raw"], &mut sys), 0);
+        let raw_out = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert_eq!(raw_out.lines().count(), 2, "raw output must not allow forged rows: {raw_out:?}");
+        assert!(
+            !raw_out.chars().any(|c| c != '\n' && ((c as u32) < 0x20 || c == '\x7f' || c.is_control())),
+            "raw output emitted raw control character: {raw_out:?}"
+        );
+        assert!(raw_out.contains("app\\x20\\x1b[31mRED\\x0aFAKE_ROW\\x0d\\x07\\x7f\\xc2\\x9b31m"));
+
+        // 3. --json mode stays valid JSON with proper JSON escaping
+        let mut sys = setup_lsns_mock(Some(malicious_cmd), None);
+        assert_eq!(run(b"lsns", &[b"-t", b"mnt", b"--json"], &mut sys), 0);
+        let json_out = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert!(json_out.contains("\\u001b[31mRED\\nFAKE_ROW\\r\\u0007\\u007f\\u009b31m"));
+
+        // 4. /proc/<pid>/comm fallback also sanitized
+        let mut sys = setup_lsns_mock(None, Some(b"\x1b]0;pwn\x07\n"));
+        assert_eq!(run(b"lsns", &[b"-t", b"mnt"], &mut sys), 0);
+        let comm_out = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert_eq!(comm_out.lines().count(), 2);
+        assert!(comm_out.contains("\\x1b]0;pwn\\x07"));
+    }
+
+    #[test]
+    fn f05_lsns_ordinary_printable_command_alignment_preserved() {
+        let mut sys = setup_lsns_mock(Some(b"/usr/bin/env\x00FOO=1\x00"), None);
+        assert_eq!(run(b"lsns", &[b"-t", b"mnt"], &mut sys), 0);
+        let out = String::from_utf8(sys.stdout.clone()).unwrap();
+        assert_eq!(
+            out,
+            "        NS TYPE NPROCS PID USER  COMMAND\n4026531840 mnt       1 100 alice /usr/bin/env FOO=1\n"
+        );
+    }
 }

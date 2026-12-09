@@ -4169,6 +4169,20 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
 
+    fn mount_ids_fd(&self, fd: i32) -> Result<(u64, u64), i32> {
+        const STATX_MNT_ID: u32 = 0x1000;
+        const STATX_MNT_ID_UNIQUE: u32 = 0x4000;
+        let query = |mask: u32| -> Result<u64, i32> {
+            let mut stx = [0u8; 256];
+            sys_cvt!(SYS_STATX, fd, c"".as_ptr(), 0x1000 /* AT_EMPTY_PATH */, mask, stx.as_mut_ptr())?;
+            if u32::from_ne_bytes(stx[..4].try_into().unwrap()) & mask == 0 {
+                return Err(95);
+            }
+            Ok(u64::from_ne_bytes(stx[144..152].try_into().unwrap()))
+        };
+        Ok((query(STATX_MNT_ID)?, query(STATX_MNT_ID_UNIQUE)?))
+    }
+
     fn mount_fs(
         &mut self,
         source: Option<&[u8]>,

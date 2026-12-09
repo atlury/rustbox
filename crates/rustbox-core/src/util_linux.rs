@@ -951,7 +951,7 @@ pub fn scols_escape_json(s: &str) -> alloc::string::String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
+            c if (c as u32) < 0x20 || c.is_control() => {
                 let _ = write!(out, "\\u{:04x}", c as u32);
             }
             c => out.push(c),
@@ -994,6 +994,41 @@ pub fn scols_push_json_bytes(out: &mut alloc::vec::Vec<u8>, bytes: &[u8], lowerc
     out.push(b'"');
 }
 
+fn is_unsafe_terminal_char(ch: char) -> bool {
+    ch.is_control()
+        || matches!(
+            ch,
+            '\u{061c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// Escape ASCII C0/DEL, Unicode C1, bidi overrides, and line/paragraph separators as `\xHH`
+/// for safe aligned table cells.
+pub fn scols_escape_safe_text(s: &str) -> alloc::string::String {
+    use core::fmt::Write;
+    let mut out = alloc::string::String::with_capacity(s.len());
+    for ch in s.chars() {
+        let code = ch as u32;
+        if code < 0x20 || code == 0x7f {
+            let _ = write!(out, "\\x{:02x}", code as u8);
+        } else if is_unsafe_terminal_char(ch) {
+            let mut buf = [0u8; 4];
+            for &b in ch.encode_utf8(&mut buf).as_bytes() {
+                let _ = write!(out, "\\x{b:02x}");
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// Render a libsmartcols-style aligned or `--raw` table.
 pub fn scols_render_table(
     headers: &[&str],
@@ -1016,16 +1051,26 @@ pub fn scols_render_table(
                 if ci > 0 {
                     out.push(' ');
                 }
-                out.push_str(cell);
+                out.push_str(&scols_escape_raw(cell));
             }
             out.push('\n');
         }
         return out;
     }
 
+    let safe_rows: alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>> = rows
+        .iter()
+        .map(|r| {
+            r.iter()
+                .take(ncols)
+                .map(|cell| scols_escape_safe_text(cell))
+                .collect()
+        })
+        .collect();
+
     let widths: alloc::vec::Vec<usize> = (0..ncols)
         .map(|ci| {
-            let wmax = rows
+            let wmax = safe_rows
                 .iter()
                 .map(|r| r.get(ci).map(|s| s.chars().count()).unwrap_or(0))
                 .max()
@@ -1054,7 +1099,7 @@ pub fn scols_render_table(
         out.push('\n');
     }
 
-    for row in rows {
+    for row in &safe_rows {
         let mut line = alloc::string::String::new();
         for ci in 0..ncols {
             if ci > 0 {
@@ -1158,6 +1203,11 @@ fn scols_escape_raw_utf8(s: &str) -> alloc::string::String {
         let code = ch as u32;
         if ch == '\\' || ch == ' ' || ch == '\t' || code < 0x20 || code == 0x7f {
             out.push_str(&alloc::format!("\\x{:02x}", code as u8));
+        } else if is_unsafe_terminal_char(ch) {
+            let mut buf = [0u8; 4];
+            for &b in ch.encode_utf8(&mut buf).as_bytes() {
+                out.push_str(&alloc::format!("\\x{b:02x}"));
+            }
         } else {
             out.push(ch);
         }
@@ -1788,6 +1838,35 @@ impl FstabEntry {
 }
 
 /// Parses `/etc/fstab` records with octal escape decoding, preserving raw Unix bytes.
+/// Effective non-root mount/umount grants after left-to-right fstab option precedence (F01).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FstabUserGrants {
+    pub user: bool,
+    pub users: bool,
+    pub owner: bool,
+    pub group: bool,
+}
+
+/// Evaluate effective fstab user grants left-to-right per util-linux `libmount/src/optlist.c`:
+/// later `nouser`/`nousers`/`noowner`/`nogroup` cancel earlier grants.
+pub fn fstab_effective_user_grants(options: &[u8]) -> FstabUserGrants {
+    let mut g = FstabUserGrants::default();
+    for tok in options.split(|&b| b == b',') {
+        match tok {
+            b"user" => g.user = true,
+            b"nouser" => g.user = false,
+            b"users" => g.users = true,
+            b"nousers" => g.users = false,
+            b"owner" => g.owner = true,
+            b"noowner" => g.owner = false,
+            b"group" => g.group = true,
+            b"nogroup" => g.group = false,
+            _ => {}
+        }
+    }
+    g
+}
+
 pub fn parse_fstab_entries(raw: &[u8]) -> Vec<FstabEntry> {
     let mut out = Vec::new();
     for line in raw.split(|&b| b == b'\n') {

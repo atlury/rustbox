@@ -235,6 +235,7 @@ pub fn append_strerror(out: &mut Vec<u8>, errno: i32) {
         75 => b"Value too large for defined data type",
         84 => b"Invalid or incomplete multibyte or wide character",
         95 => b"Operation not supported",
+        116 => b"Stale file handle",
         _ => {
             out.extend_from_slice(format!("Unknown error {errno}").as_bytes());
             return;
