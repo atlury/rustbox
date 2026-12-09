@@ -12,7 +12,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::cell::Cell;
 use rustbox_core::archive_net_awk::ustar_pad_blocks as padded_payload_bytes;
-use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress_with_budget};
+use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress_to_limit};
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::fnmatch_glob::fnmatch_opts;
 use rustbox_core::limits::ResourceBudget;
@@ -793,7 +793,9 @@ fn decompress_archive_bytes(
     match eff {
         CompressKind::None | CompressKind::Auto => Ok(raw),
         CompressKind::Gzip => crate::gzip_cmd::gzip_decompress_with_budget(&raw, budget),
-        CompressKind::Bzip2 => bzip2_decompress_with_budget(&raw, budget).map_err(ToString::to_string),
+        // The item limit applies to individual tar entries. The ratio covers the whole archive.
+        CompressKind::Bzip2 => bzip2_decompress_to_limit(&raw, budget, isize::MAX as usize)
+            .map_err(ToString::to_string),
         CompressKind::Xz | CompressKind::Lzma => {
             crate::xz_cmd::xz_decompress_bytes_with_budget(&raw, budget).map_err(ToString::to_string)
         }

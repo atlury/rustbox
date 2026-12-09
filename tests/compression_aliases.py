@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Verify codec and display-alias limits through the Linux multicall executable."""
+import bz2
+import io
 import random
 import subprocess
 import sys
+import tarfile
 import zlib
 from pathlib import Path
 
@@ -10,6 +13,30 @@ ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin"}
 
 
 def check(binary):
+    # Exercise literal, repeat and concatenated output against an exact item bound.
+    for chunks in ([b"abcdef"], [b"a" * 259], [b"abc", b"d" * 256]):
+        packed = b"".join(bz2.compress(chunk) for chunk in chunks)
+        data = b"".join(chunks)
+        for size in (len(data), len(data) - 1):
+            env = {**ENV, "RUSTBOX_MAX_ITEM_BYTES": str(size)}
+            for args in (["bzip2", "-dc"], ["bzcat"], ["bzip2", "-t"]):
+                result = subprocess.run([binary, *args], input=packed, capture_output=True, env=env)
+                if size == len(data):
+                    assert (result.returncode, result.stdout, result.stderr) == (
+                        0, b"" if args[-1] == "-t" else data, b""), args
+                else:
+                    assert result.returncode == 2 and not result.stdout and b"item size" in result.stderr, args
+
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:bz2") as tar:
+        item = tarfile.TarInfo("member")
+        item.size = 3
+        tar.addfile(item, io.BytesIO(b"abc"))
+    for limit, status in [(3, 0), (2, 2)]:
+        result = subprocess.run([binary, "tar", "-tf", "-"], input=archive.getvalue(), capture_output=True,
+                                env={**ENV, "RUSTBOX_MAX_ITEM_BYTES": str(limit)})
+        assert result.returncode == status and result.stdout == (b"member\n" if status == 0 else b"")
+
     # Fixed Huffman literals 144..151 use nine bits, shifting end-of-block
     # across every bit position while the decoder looks ahead into the trailer.
     members = []

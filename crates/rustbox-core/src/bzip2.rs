@@ -343,6 +343,7 @@ fn decode_single_stream(
     src: &[u8],
     out: &mut Vec<u8>,
     budget: &mut crate::limits::ResourceBudget,
+    max_out: usize,
 ) -> Result<usize, &'static str> {
     if src.len() < 4 || &src[..3] != b"BZh" || !(b'1'..=b'9').contains(&src[3]) {
         return Err("not a bzip2 stream");
@@ -555,24 +556,26 @@ fn decode_single_stream(
                 }
             }
 
-            if rle_run == 4 {
-                let repeat = ch as usize;
+            let (value, count) = if rle_run == 4 {
                 let prev = rle_prev.unwrap_or(0);
-                for _ in 0..repeat {
-                    out.push(prev);
-                    block_crc = bzip2_crc32_step(block_crc, prev);
-                }
                 rle_run = 0;
                 rle_prev = None;
+                (prev, ch as usize)
             } else {
-                out.push(ch);
-                block_crc = bzip2_crc32_step(block_crc, ch);
                 if Some(ch) == rle_prev {
                     rle_run += 1;
                 } else {
                     rle_prev = Some(ch);
                     rle_run = 1;
                 }
+                (ch, 1)
+            };
+            if count > max_out - out.len() {
+                return Err("bzip2 output exceeds item size limit");
+            }
+            for _ in 0..count {
+                out.push(value);
+                block_crc = bzip2_crc32_step(block_crc, value);
             }
             if out.len() - block_out_accounted >= 16_384 {
                 let delta = (out.len() - block_out_accounted) as u64;
@@ -607,13 +610,23 @@ pub fn bzip2_decompress_with_budget(
     src: &[u8],
     budget: &mut crate::limits::ResourceBudget,
 ) -> Result<Vec<u8>, &'static str> {
+    let max_out = usize::try_from(budget.max_item_bytes).unwrap_or(usize::MAX);
+    bzip2_decompress_to_limit(src, budget, max_out)
+}
+
+/// Decode concatenated streams with one output ceiling and a shared expansion-ratio budget.
+pub fn bzip2_decompress_to_limit(
+    src: &[u8],
+    budget: &mut crate::limits::ResourceBudget,
+    max_out: usize,
+) -> Result<Vec<u8>, &'static str> {
     if src.is_empty() {
         return Err("empty input");
     }
     let mut out = Vec::new();
     let mut pos = 0usize;
     while pos < src.len() {
-        let consumed = decode_single_stream(&src[pos..], &mut out, budget)?;
+        let consumed = decode_single_stream(&src[pos..], &mut out, budget, max_out)?;
         pos += consumed;
         if pos < src.len() && !src[pos..].starts_with(b"BZh") {
             return Err("trailing garbage after bzip2 stream");
