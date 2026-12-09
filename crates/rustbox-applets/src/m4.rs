@@ -3185,12 +3185,7 @@ fn eval_builtin(
                 }
             }
         }
-        Builtin::Sysval => {
-            if has_paren {
-                let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
-            }
-            (format!("{}", state.sysval).into_bytes(), None)
-        }
+        Builtin::Sysval => (format!("{}", state.sysval).into_bytes(), None),
         Builtin::Maketemp => {
             if bad_argc_check(state, sys, call_name, args.len(), 1, Some(1)) {
                 return (Vec::new(), None);
@@ -4182,6 +4177,12 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(out, b"\n");
         assert_eq!(err, b"m4debug: input read from stdin\nm4debug:stdin:1: input read from empty\nm4debug:empty:1: input reverted to stdin, line 1\nm4debug:stdin:2: input exhausted\n");
+    }
+
+    #[test]
+    fn sysval_ignores_arguments_under_fatal_warnings() {
+        let (rc, out, err, _) = run_mock(&[b"-EE"], b"sysval sysval() builtin(`sysval',unused)\n", &[]);
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"0 0 0\n"[..], &b""[..]));
     }
 
     #[test]
