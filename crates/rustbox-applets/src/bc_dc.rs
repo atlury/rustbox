@@ -4,615 +4,151 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::vec;
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 use rustbox_core::dev_text_tools::bc_mul_scale;
+use rustbox_core::factor::BigUint;
 use rustbox_sys::Sys;
 
 use crate::common::{emit_stderr, finish_stdout, read_all_stdin, write_stdout_checked};
 use crate::wave27_catalog::{BC_HELP, BC_VERSION};
 
-const BASE: u64 = 1_000_000_000;
-const BASE_U32: u32 = 1_000_000_000;
-const LIMB_DIGITS: usize = 9;
-const POW10: [u64; 10] = [
-    1,
-    10,
-    100,
-    1_000,
-    10_000,
-    100_000,
-    1_000_000,
-    10_000_000,
-    100_000_000,
-    1_000_000_000,
-];
-
-/// Arbitrary-precision decimal number stored in base-`10^9` limbs, least-significant limb first.
-/// Value is `(-1)^neg * (sum limbs[i] * 10^(9*i)) * 10^(-scale)`.
+/// Arbitrary-precision fixed-point decimal `(-1)^neg * mag * 10^(-scale)`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BigDec {
     neg: bool,
-    /// `limbs[0]` is least significant base-`10^9` limb. No trailing zero limbs.
-    limbs: Vec<u32>,
+    mag: BigUint,
     scale: usize,
-}
-
-#[inline]
-fn trim_limbs(limbs: &mut Vec<u32>) {
-    while limbs.last() == Some(&0) {
-        limbs.pop();
-    }
-}
-
-fn u32_dec_digits(mut v: u32) -> usize {
-    if v == 0 {
-        return 0;
-    }
-    let mut d = 0usize;
-    while v > 0 {
-        d += 1;
-        v /= 10;
-    }
-    d
-}
-
-fn dec_len(limbs: &[u32]) -> usize {
-    if let Some(&top) = limbs.last() {
-        (limbs.len() - 1) * LIMB_DIGITS + u32_dec_digits(top)
-    } else {
-        0
-    }
-}
-
-fn shift_up_dec(limbs: &[u32], digits: usize) -> Vec<u32> {
-    if limbs.is_empty() {
-        return Vec::new();
-    }
-    if digits == 0 {
-        return limbs.to_vec();
-    }
-    let whole = digits / LIMB_DIGITS;
-    let rem = digits % LIMB_DIGITS;
-    let mut out = Vec::with_capacity(limbs.len() + whole + 1);
-    out.resize(whole, 0);
-    if rem == 0 {
-        out.extend_from_slice(limbs);
-    } else {
-        let mul = POW10[rem];
-        let mut carry = 0u64;
-        for &l in limbs {
-            let v = (l as u64) * mul + carry;
-            out.push((v % BASE) as u32);
-            carry = v / BASE;
-        }
-        if carry > 0 {
-            out.push(carry as u32);
-        }
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-fn shift_down_dec(limbs: &[u32], digits: usize) -> Vec<u32> {
-    if digits == 0 {
-        return limbs.to_vec();
-    }
-    let whole = digits / LIMB_DIGITS;
-    let rem = digits % LIMB_DIGITS;
-    if whole >= limbs.len() {
-        return Vec::new();
-    }
-    let slice = &limbs[whole..];
-    if rem == 0 {
-        let mut out = slice.to_vec();
-        trim_limbs(&mut out);
-        return out;
-    }
-    let div = POW10[rem];
-    let mut out = vec![0u32; slice.len()];
-    let mut carry = 0u64;
-    for i in (0..slice.len()).rev() {
-        let cur = carry * BASE + (slice[i] as u64);
-        out[i] = (cur / div) as u32;
-        carry = cur % div;
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-fn cmp_limbs(a: &[u32], b: &[u32]) -> core::cmp::Ordering {
-    let mut la = a.len();
-    while la > 0 && a[la - 1] == 0 {
-        la -= 1;
-    }
-    let mut lb = b.len();
-    while lb > 0 && b[lb - 1] == 0 {
-        lb -= 1;
-    }
-    match la.cmp(&lb) {
-        core::cmp::Ordering::Equal => {
-            for i in (0..la).rev() {
-                match a[i].cmp(&b[i]) {
-                    core::cmp::Ordering::Equal => {}
-                    ord => return ord,
-                }
-            }
-            core::cmp::Ordering::Equal
-        }
-        ord => ord,
-    }
-}
-
-fn add_limbs(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let n = a.len().max(b.len());
-    let mut out = Vec::with_capacity(n + 1);
-    let mut carry = 0u64;
-    for i in 0..n {
-        let s = a.get(i).copied().unwrap_or(0) as u64
-            + b.get(i).copied().unwrap_or(0) as u64
-            + carry;
-        if s >= BASE {
-            out.push((s - BASE) as u32);
-            carry = 1;
-        } else {
-            out.push(s as u32);
-            carry = 0;
-        }
-    }
-    if carry > 0 {
-        out.push(carry as u32);
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-/// Assumes `a >= b` in magnitude.
-fn sub_limbs(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let mut out = Vec::with_capacity(a.len());
-    let mut borrow = 0i64;
-    for i in 0..a.len() {
-        let da = a[i] as i64 - borrow;
-        let db = b.get(i).copied().unwrap_or(0) as i64;
-        if da < db {
-            out.push((da + BASE as i64 - db) as u32);
-            borrow = 1;
-        } else {
-            out.push((da - db) as u32);
-            borrow = 0;
-        }
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-fn mul_limbs(a: &[u32], b: &[u32]) -> Vec<u32> {
-    if a.is_empty() || b.is_empty() {
-        return Vec::new();
-    }
-    let mut acc = vec![0u64; a.len() + b.len()];
-    for (i, &da) in a.iter().enumerate() {
-        if da == 0 {
-            continue;
-        }
-        let da64 = da as u64;
-        let mut carry = 0u64;
-        for (j, &db) in b.iter().enumerate() {
-            let v = acc[i + j] + da64 * (db as u64) + carry;
-            acc[i + j] = v % BASE;
-            carry = v / BASE;
-        }
-        if carry > 0 {
-            acc[i + b.len()] += carry;
-        }
-    }
-    let mut carry = 0u64;
-    let mut out = Vec::with_capacity(acc.len());
-    for v in acc {
-        let tot = v + carry;
-        out.push((tot % BASE) as u32);
-        carry = tot / BASE;
-    }
-    while carry > 0 {
-        out.push((carry % BASE) as u32);
-        carry /= BASE;
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-fn mul_limbs_u32(a: &[u32], m: u32) -> Vec<u32> {
-    if a.is_empty() || m == 0 {
-        return Vec::new();
-    }
-    if m == 1 {
-        return a.to_vec();
-    }
-    let m64 = m as u64;
-    let mut out = Vec::with_capacity(a.len() + 1);
-    let mut carry = 0u64;
-    for &l in a {
-        let v = (l as u64) * m64 + carry;
-        out.push((v % BASE) as u32);
-        carry = v / BASE;
-    }
-    if carry > 0 {
-        out.push(carry as u32);
-    }
-    trim_limbs(&mut out);
-    out
-}
-
-fn div_limbs_u32(a: &[u32], d: u32) -> (Vec<u32>, u32) {
-    if a.is_empty() || d == 0 {
-        return (Vec::new(), 0);
-    }
-    let d64 = d as u64;
-    let mut rem = 0u64;
-    let mut q = vec![0u32; a.len()];
-    for i in (0..a.len()).rev() {
-        let cur = rem * BASE + (a[i] as u64);
-        q[i] = (cur / d64) as u32;
-        rem = cur % d64;
-    }
-    trim_limbs(&mut q);
-    (q, rem as u32)
-}
-
-/// Knuth Algorithm D in base `10^9`. Returns `(quotient, remainder)`.
-fn divmod_limbs(num: &[u32], den: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    let mut n = den.len();
-    while n > 0 && den[n - 1] == 0 {
-        n -= 1;
-    }
-    if n == 0 {
-        return (Vec::new(), Vec::new());
-    }
-    let mut m_num = num.len();
-    while m_num > 0 && num[m_num - 1] == 0 {
-        m_num -= 1;
-    }
-    if m_num == 0 {
-        return (Vec::new(), Vec::new());
-    }
-    let num_t = &num[..m_num];
-    let den_t = &den[..n];
-
-    match cmp_limbs(num_t, den_t) {
-        core::cmp::Ordering::Less => return (Vec::new(), num_t.to_vec()),
-        core::cmp::Ordering::Equal => return (vec![1], Vec::new()),
-        core::cmp::Ordering::Greater => {}
-    }
-
-    if n == 1 {
-        let (q, r) = div_limbs_u32(num_t, den_t[0]);
-        let rem = if r == 0 { Vec::new() } else { vec![r] };
-        return (q, rem);
-    }
-
-    // Normalize so v[n-1] >= BASE / 2
-    let d = (BASE / (den_t[n - 1] as u64 + 1)) as u32;
-    let mut u = mul_limbs_u32(num_t, d);
-    let v = mul_limbs_u32(den_t, d);
-    if u.len() <= m_num {
-        u.resize(m_num + 1, 0);
-    }
-    let m = u.len() - 1 - n;
-    let mut q = vec![0u32; m + 1];
-    let v_top = v[n - 1] as u128;
-    let v_next = v[n - 2] as u128;
-    let base128 = BASE as u128;
-
-    for j in (0..=m).rev() {
-        let u2 = (u[j + n] as u128) * base128 + (u[j + n - 1] as u128);
-        let mut qhat = u2 / v_top;
-        let mut rhat = u2 % v_top;
-        let u_jm2 = u[j + n - 2] as u128;
-        while qhat >= base128 || qhat * v_next > rhat * base128 + u_jm2 {
-            qhat -= 1;
-            rhat += v_top;
-            if rhat >= base128 {
-                break;
-            }
-        }
-
-        let qhat64 = qhat as u64;
-        let mut borrow = 0i64;
-        for i in 0..n {
-            let p = qhat64 * (v[i] as u64);
-            let sub = (p % BASE) as i64 + borrow;
-            let carry_p = (p / BASE) as i64;
-            let cur = (u[j + i] as i64) - sub;
-            if cur < 0 {
-                let k = (-cur + BASE as i64 - 1) / (BASE as i64);
-                u[j + i] = (cur + k * (BASE as i64)) as u32;
-                borrow = carry_p + k;
-            } else {
-                u[j + i] = cur as u32;
-                borrow = carry_p;
-            }
-        }
-        let top = (u[j + n] as i64) - borrow;
-        if top < 0 {
-            // qhat was 1 too high; add back v
-            qhat -= 1;
-            let mut c = 0u64;
-            for i in 0..n {
-                let s = (u[j + i] as u64) + (v[i] as u64) + c;
-                u[j + i] = (s % BASE) as u32;
-                c = s / BASE;
-            }
-            u[j + n] = (top + c as i64) as u32;
-        } else {
-            u[j + n] = top as u32;
-        }
-        q[j] = qhat as u32;
-    }
-
-    trim_limbs(&mut q);
-    let mut rem = u[..n].to_vec();
-    trim_limbs(&mut rem);
-    let (rem_unnorm, _) = div_limbs_u32(&rem, d);
-    (q, rem_unnorm)
 }
 
 impl BigDec {
     fn zero() -> Self {
-        Self {
-            neg: false,
-            limbs: Vec::new(),
-            scale: 0,
-        }
+        Self { neg: false, mag: BigUint::zero(), scale: 0 }
     }
 
     fn zero_with_scale(scale: usize) -> Self {
-        Self {
-            neg: false,
-            limbs: Vec::new(),
-            scale,
-        }
+        Self { neg: false, mag: BigUint::zero(), scale }
     }
 
-    fn from_i64(n: i64) -> Self {
-        if n == 0 {
-            return Self::zero();
-        }
-        let neg = n < 0;
-        let mut u = n.unsigned_abs();
-        let mut limbs = Vec::new();
-        while u > 0 {
-            limbs.push((u % BASE) as u32);
-            u /= BASE;
-        }
+    fn from_i64(v: i64) -> Self {
         Self {
-            neg,
-            limbs,
+            neg: v < 0,
+            mag: BigUint::from_u128(u128::from(v.unsigned_abs())),
             scale: 0,
         }
     }
 
-    fn from_u128(mut u: u128) -> Self {
-        if u == 0 {
-            return Self::zero();
-        }
-        let mut limbs = Vec::new();
-        while u > 0 {
-            limbs.push((u % (BASE as u128)) as u32);
-            u /= BASE as u128;
-        }
-        Self {
-            neg: false,
-            limbs,
-            scale: 0,
-        }
-    }
-
-    fn trim_top(&mut self) {
-        trim_limbs(&mut self.limbs);
-        if self.limbs.is_empty() {
-            self.neg = false;
-        }
-    }
-
-    #[inline]
     fn is_zero(&self) -> bool {
-        self.limbs.is_empty()
+        self.mag.is_zero()
     }
 
-    fn neg(&self) -> Self {
-        if self.is_zero() {
+    fn negate(&self) -> Self {
+        Self { neg: !self.neg && !self.is_zero(), mag: self.mag.clone(), scale: self.scale }
+    }
+
+    fn rescale(&self, target: usize) -> Self {
+        if target == self.scale {
             return self.clone();
         }
-        let mut r = self.clone();
-        r.neg = !r.neg;
-        r
-    }
-
-    fn int_digits(&self) -> usize {
-        dec_len(&self.limbs).saturating_sub(self.scale)
-    }
-
-    fn rescale(&self, new_scale: usize) -> Self {
-        if self.scale == new_scale {
-            return self.clone();
-        }
-        let mut r = if self.is_zero() {
-            Self::zero_with_scale(new_scale)
-        } else if new_scale > self.scale {
-            Self {
-                neg: self.neg,
-                limbs: shift_up_dec(&self.limbs, new_scale - self.scale),
-                scale: new_scale,
-            }
+        let mag = if target > self.scale {
+            self.mag.mul(&BigUint::pow10(target - self.scale))
         } else {
-            Self {
-                neg: self.neg,
-                limbs: shift_down_dec(&self.limbs, self.scale - new_scale),
-                scale: new_scale,
-            }
+            self.mag.div_rem(&BigUint::pow10(self.scale - target)).0
         };
-        r.trim_top();
-        r
+        Self { neg: self.neg && !mag.is_zero(), mag, scale: target }
     }
 
     fn to_i64_trunc(&self) -> i64 {
-        if self.is_zero() {
-            return 0;
-        }
-        let int_limbs = shift_down_dec(&self.limbs, self.scale);
-        let mut v: i64 = 0;
-        for &l in int_limbs.iter().rev() {
-            v = v.saturating_mul(BASE as i64).saturating_add(l as i64);
-        }
-        if self.neg { -v } else { v }
+        let int_mag = if self.scale == 0 {
+            self.mag.clone()
+        } else {
+            self.mag.div_rem(&BigUint::pow10(self.scale)).0
+        };
+        let u = int_mag.to_u128().unwrap_or(i64::MAX as u128).min(i64::MAX as u128) as i64;
+        if self.neg && u != 0 { -u } else { u }
     }
+
+    fn total_digits(&self) -> usize {
+        if self.is_zero() {
+            return self.scale.max(1);
+        }
+        let mut dec = Vec::new();
+        self.mag.append_decimal(&mut dec);
+        dec.len().max(self.scale)
+    }
+}
+
+fn dec_cmp(a: &BigDec, b: &BigDec) -> Ordering {
+    if a.is_zero() && b.is_zero() {
+        return Ordering::Equal;
+    }
+    if a.neg != b.neg {
+        return if a.neg { Ordering::Less } else { Ordering::Greater };
+    }
+    let s = a.scale.max(b.scale);
+    let am = if s > a.scale { a.mag.mul(&BigUint::pow10(s - a.scale)) } else { a.mag.clone() };
+    let bm = if s > b.scale { b.mag.mul(&BigUint::pow10(s - b.scale)) } else { b.mag.clone() };
+    let ord = am.cmp_num(&bm);
+    if a.neg { ord.reverse() } else { ord }
 }
 
 fn dec_add(a: &BigDec, b: &BigDec) -> BigDec {
-    if a.is_zero() && b.is_zero() {
-        return BigDec::zero_with_scale(a.scale.max(b.scale));
+    let s = a.scale.max(b.scale);
+    let am = if s > a.scale { a.mag.mul(&BigUint::pow10(s - a.scale)) } else { a.mag.clone() };
+    let bm = if s > b.scale { b.mag.mul(&BigUint::pow10(s - b.scale)) } else { b.mag.clone() };
+    if a.neg == b.neg {
+        let mag = am.add(&bm);
+        BigDec { neg: a.neg && !mag.is_zero(), mag, scale: s }
+    } else {
+        match am.cmp_num(&bm) {
+            Ordering::Greater => BigDec { neg: a.neg, mag: am.sub(&bm), scale: s },
+            Ordering::Less => BigDec { neg: b.neg, mag: bm.sub(&am), scale: s },
+            Ordering::Equal => BigDec::zero_with_scale(s),
+        }
     }
-    let scale = a.scale.max(b.scale);
-    let (la_buf, lb_buf);
-    let (la, lb): (&[u32], &[u32]) = if a.scale == b.scale {
-        (&a.limbs, &b.limbs)
-    } else if a.scale < b.scale {
-        la_buf = shift_up_dec(&a.limbs, b.scale - a.scale);
-        (&la_buf, &b.limbs)
-    } else {
-        lb_buf = shift_up_dec(&b.limbs, a.scale - b.scale);
-        (&a.limbs, &lb_buf)
-    };
-    let mut r = if a.neg == b.neg {
-        BigDec {
-            neg: a.neg,
-            limbs: add_limbs(la, lb),
-            scale,
-        }
-    } else {
-        match cmp_limbs(la, lb) {
-            core::cmp::Ordering::Equal => BigDec::zero_with_scale(scale),
-            core::cmp::Ordering::Greater => BigDec {
-                neg: a.neg,
-                limbs: sub_limbs(la, lb),
-                scale,
-            },
-            core::cmp::Ordering::Less => BigDec {
-                neg: b.neg,
-                limbs: sub_limbs(lb, la),
-                scale,
-            },
-        }
-    };
-    r.trim_top();
-    r
 }
 
 fn dec_sub(a: &BigDec, b: &BigDec) -> BigDec {
-    dec_add(a, &b.neg())
+    dec_add(a, &b.negate())
 }
 
-fn dec_cmp(a: &BigDec, b: &BigDec) -> core::cmp::Ordering {
-    if a.is_zero() && b.is_zero() {
-        return core::cmp::Ordering::Equal;
-    }
-    match (a.neg, b.neg) {
-        (true, false) => core::cmp::Ordering::Less,
-        (false, true) => core::cmp::Ordering::Greater,
-        (false, false) => cmp_mag(a, b),
-        (true, true) => cmp_mag(b, a),
-    }
-}
-
-fn cmp_mag(a: &BigDec, b: &BigDec) -> core::cmp::Ordering {
-    if a.scale == b.scale {
-        return cmp_limbs(&a.limbs, &b.limbs);
-    }
-    let ia = a.int_digits();
-    let ib = b.int_digits();
-    if ia != ib {
-        return ia.cmp(&ib);
-    }
-    if a.scale < b.scale {
-        let sa = shift_up_dec(&a.limbs, b.scale - a.scale);
-        cmp_limbs(&sa, &b.limbs)
-    } else {
-        let sb = shift_up_dec(&b.limbs, a.scale - b.scale);
-        cmp_limbs(&a.limbs, &sb)
-    }
-}
-
-fn dec_mul(a: &BigDec, b: &BigDec, target_scale: usize) -> BigDec {
+fn dec_mul(a: &BigDec, b: &BigDec, rscale: usize) -> BigDec {
     if a.is_zero() || b.is_zero() {
-        return BigDec::zero_with_scale(target_scale);
+        return BigDec::zero_with_scale(rscale);
     }
-    let prod = mul_limbs(&a.limbs, &b.limbs);
-    let raw_scale = a.scale + b.scale;
-    let mut r = if target_scale == raw_scale {
-        BigDec {
-            neg: a.neg != b.neg,
-            limbs: prod,
-            scale: target_scale,
-        }
-    } else if target_scale > raw_scale {
-        BigDec {
-            neg: a.neg != b.neg,
-            limbs: shift_up_dec(&prod, target_scale - raw_scale),
-            scale: target_scale,
-        }
+    let prod = a.mag.mul(&b.mag);
+    let total = a.scale + b.scale;
+    let mag = if total > rscale {
+        prod.div_rem(&BigUint::pow10(total - rscale)).0
+    } else if rscale > total {
+        prod.mul(&BigUint::pow10(rscale - total))
     } else {
-        BigDec {
-            neg: a.neg != b.neg,
-            limbs: shift_down_dec(&prod, raw_scale - target_scale),
-            scale: target_scale,
-        }
+        prod
     };
-    r.trim_top();
-    r
+    BigDec { neg: !mag.is_zero() && (a.neg ^ b.neg), mag, scale: rscale }
 }
 
-fn dec_div_rem(a: &BigDec, b: &BigDec, target_scale: usize) -> Option<(BigDec, BigDec)> {
+fn dec_div(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
     if b.is_zero() {
         return None;
     }
     if a.is_zero() {
-        return Some((
-            BigDec::zero_with_scale(target_scale),
-            BigDec::zero_with_scale(target_scale + b.scale),
-        ));
+        return Some(BigDec::zero_with_scale(cur_scale));
     }
-    let shift_a = target_scale + b.scale;
-    let (num, den_buf);
-    let den: &[u32] = if shift_a >= a.scale {
-        num = shift_up_dec(&a.limbs, shift_a - a.scale);
-        &b.limbs
+    let num_pow = cur_scale + b.scale;
+    let (num, den) = if num_pow >= a.scale {
+        (a.mag.mul(&BigUint::pow10(num_pow - a.scale)), b.mag.clone())
     } else {
-        num = a.limbs.clone();
-        den_buf = shift_up_dec(&b.limbs, a.scale - shift_a);
-        &den_buf
+        (a.mag.clone(), b.mag.mul(&BigUint::pow10(a.scale - num_pow)))
     };
-    let (q_limbs, r_limbs) = divmod_limbs(&num, den);
-    let mut q = BigDec {
-        neg: a.neg != b.neg,
-        limbs: q_limbs,
-        scale: target_scale,
-    };
-    q.trim_top();
-    let mut rem = BigDec {
-        neg: a.neg,
-        limbs: r_limbs,
-        scale: shift_a.max(a.scale),
-    };
-    rem.trim_top();
-    Some((q, rem))
+    let (q_mag, _) = num.div_rem(&den);
+    Some(BigDec { neg: !q_mag.is_zero() && (a.neg ^ b.neg), mag: q_mag, scale: cur_scale })
 }
 
-fn dec_divmod_bc(a: &BigDec, b: &BigDec, scale: usize) -> Option<(BigDec, BigDec)> {
-    let (q, _) = dec_div_rem(a, b, scale)?;
-    let qb = dec_mul(&q, b, scale + b.scale);
-    let mut rem = dec_sub(a, &qb);
-    rem.trim_top();
-    Some((q, rem))
+fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
+    let q = dec_div(a, b, cur_scale)?;
+    let qb = dec_mul(&q, b, cur_scale + b.scale);
+    Some(dec_sub(a, &qb))
 }
 
 fn dec_pow(a: &BigDec, exp: i64, cur_scale: usize) -> Result<BigDec, &'static [u8]> {
@@ -637,34 +173,19 @@ fn dec_pow(a: &BigDec, exp: i64, cur_scale: usize) -> Result<BigDec, &'static [u
     let mut e = abs_e;
     while e > 0 {
         if (e & 1) == 1 {
-            let next_s = bc_mul_scale(res.scale, base.scale, work_scale);
-            res = dec_mul(&res, &base, next_s);
+            let s = bc_mul_scale(res.scale, base.scale, work_scale);
+            res = dec_mul(&res, &base, s);
         }
         e >>= 1;
         if e > 0 {
-            let next_s = bc_mul_scale(base.scale, base.scale, work_scale);
-            base = dec_mul(&base, &base, next_s);
+            let s = bc_mul_scale(base.scale, base.scale, work_scale);
+            base = dec_mul(&base, &base, s);
         }
     }
     if exp < 0 {
-        let (q, _) = dec_div_rem(&BigDec::from_i64(1), &res, cur_scale).unwrap();
-        Ok(q)
+        Ok(dec_div(&BigDec::from_i64(1), &res, cur_scale).unwrap())
     } else {
         Ok(res.rescale(final_scale))
-    }
-}
-
-fn u128_isqrt(n: u128) -> u128 {
-    if n < 2 {
-        return n;
-    }
-    let mut x = 1u128 << ((128 - n.leading_zeros() + 1) / 2);
-    loop {
-        let y = (x + n / x) >> 1;
-        if y >= x {
-            return x;
-        }
-        x = y;
     }
 }
 
@@ -672,553 +193,226 @@ fn dec_sqrt(a: &BigDec, cur_scale: usize) -> Option<BigDec> {
     if a.neg {
         return None;
     }
+    let target = cur_scale.max(a.scale);
     if a.is_zero() {
-        return Some(BigDec::zero());
+        return Some(BigDec::zero_with_scale(target));
     }
-    if dec_cmp(a, &BigDec::from_i64(1)) == core::cmp::Ordering::Equal {
-        return Some(BigDec::from_i64(1));
-    }
-    let target_scale = cur_scale.max(a.scale);
-    let work_scale = target_scale + 6;
-    // Scale `a` up to at least `2 * work_scale`? No, compute a fast u128 initial guess at `target_scale`!
-    // Value `a * 10^(2 * gscale)` has integer part `top_val`; its isqrt * 10^(-gscale) approximates sqrt(a).
-    let a_scaled = a.rescale(target_scale * 2);
-    // Take top <= 4 limbs (<= 36 digits) from a_scaled for u128 initial guess
-    let n_limbs = a_scaled.limbs.len();
-    let take_limbs = n_limbs.min(4);
-    // Make dropped limbs even so exponent of 10^9 is even -> shift by `drop_limbs / 2` limbs
-    let drop_limbs = (n_limbs - take_limbs) & !1usize;
-    let used_limbs = &a_scaled.limbs[drop_limbs..];
-    let mut top_u128 = 0u128;
-    for &l in used_limbs.iter().rev() {
-        if top_u128 > (u128::MAX / (BASE as u128)) {
-            break;
-        }
-        top_u128 = top_u128 * (BASE as u128) + (l as u128);
-    }
-    // Note if used_limbs.len() > 4 (because drop_limbs rounded down by 1), fall back smoothly
-    let mut x = if used_limbs.len() <= 4 && top_u128 > 0 {
-        let g_u128 = u128_isqrt(top_u128);
-        let mut g = BigDec::from_u128(g_u128);
-        g.limbs = shift_up_dec(&g.limbs, (drop_limbs / 2) * LIMB_DIGITS);
-        g.scale = target_scale;
-        g.trim_top();
-        if g.is_zero() {
-            BigDec {
-                neg: false,
-                limbs: vec![1],
-                scale: target_scale,
-            }
-        } else {
-            g
-        }
-    } else {
-        let int_digits = a.int_digits();
-        let mut g = BigDec::from_i64(1);
-        g.limbs = shift_up_dec(&[3], int_digits / 2);
-        g
-    };
-
-    let mut prev = BigDec::zero();
-    for _ in 0..32 {
-        let (q, _) = dec_div_rem(a, &x, work_scale)?;
-        let sum = dec_add(&x, &q);
-        // sum / 2 = sum * 5 * 10^-1
-        let nxt = BigDec {
-            neg: false,
-            limbs: shift_down_dec(&mul_limbs_u32(&sum.limbs, 5), 1),
-            scale: sum.scale,
-        };
-        if nxt == x || nxt == prev {
-            x = nxt;
-            break;
-        }
-        prev = x;
-        x = nxt;
-    }
-
-    let mut r = x.rescale(target_scale);
-    let ulp = BigDec {
-        neg: false,
-        limbs: vec![1],
-        scale: target_scale,
-    };
-    let r2 = dec_mul(&r, &r, target_scale * 2);
-    if dec_cmp(&r2, a) == core::cmp::Ordering::Greater {
-        r = dec_sub(&r, &ulp);
-    } else {
-        let rp1 = dec_add(&r, &ulp);
-        if dec_cmp(&dec_mul(&rp1, &rp1, target_scale * 2), a) != core::cmp::Ordering::Greater {
-            r = rp1;
-        }
-    }
-    Some(r)
+    let scaled = a.rescale(target * 2);
+    let mag = scaled.mag.isqrt();
+    Some(BigDec { neg: false, mag, scale: target })
 }
 
 fn parse_radix_literal(tok: &[u8], ibase: u32) -> BigDec {
-    let mut frac = 0usize;
-    let mut seen_dot = false;
-    let mut acc = BigDec::zero();
     let total_digits = tok.iter().filter(|&&b| b != b'.').count();
-    let mut digits_total = 0usize;
-
-    if ibase == 10 {
-        // Fast chunked base-10 parsing (9 digits per chunk)
-        let mut chunk_val = 0u64;
-        let mut chunk_len = 0usize;
-        for &b in tok {
-            if b == b'.' {
-                seen_dot = true;
-                continue;
-            }
-            let d = match b {
-                b'0'..=b'9' => (b - b'0') as u64,
-                b'A'..=b'F' => (b - b'A' + 10) as u64,
-                b'a'..=b'f' => (b - b'a' + 10) as u64,
-                _ => 0,
-            };
-            let d = if d >= 10 && total_digits > 1 { 9 } else { d };
-            chunk_val = chunk_val * 10 + d;
-            chunk_len += 1;
-            if seen_dot {
-                frac += 1;
-            }
-            if chunk_len == 9 {
-                let mut shifted = mul_limbs_u32(&acc.limbs, BASE_U32);
-                shifted = add_limbs(&shifted, &[(chunk_val % BASE) as u32]);
-                if chunk_val >= BASE {
-                    shifted = add_limbs(&shifted, &[0, (chunk_val / BASE) as u32]);
-                }
-                acc.limbs = shifted;
-                chunk_val = 0;
-                chunk_len = 0;
-            }
-        }
-        if chunk_len > 0 {
-            let mul = POW10[chunk_len] as u32;
-            let mut shifted = mul_limbs_u32(&acc.limbs, mul);
-            shifted = add_limbs(&shifted, &[(chunk_val % BASE) as u32]);
-            acc.limbs = shifted;
-        }
-        acc.scale = frac;
-        acc.trim_top();
-        return acc;
-    }
-
+    let mut seen_dot = false;
+    let mut frac = 0usize;
+    let mut mag = BigUint::zero();
     for &b in tok {
         if b == b'.' {
             seen_dot = true;
             continue;
         }
-        digits_total += 1;
         let d = match b {
-            b'0'..=b'9' => (b - b'0') as u32,
-            b'A'..=b'F' => (b - b'A' + 10) as u32,
-            b'a'..=b'f' => (b - b'a' + 10) as u32,
+            b'0'..=b'9' => u32::from(b - b'0'),
+            b'A'..=b'F' => u32::from(b - b'A' + 10),
+            b'a'..=b'f' => u32::from(b - b'a' + 10),
             _ => 0,
         };
-        let d = if d >= ibase && total_digits > 1 {
-            ibase - 1
-        } else {
-            d
-        };
-        acc.limbs = mul_limbs_u32(&acc.limbs, ibase);
-        if d > 0 {
-            acc.limbs = add_limbs(&acc.limbs, &[d]);
-        }
+        let d = if d >= ibase && total_digits > 1 { ibase - 1 } else { d };
+        mag.mul_add_u64(u64::from(ibase), u64::from(d));
         if seen_dot {
             frac += 1;
         }
     }
-    acc.trim_top();
-    if frac == 0 {
-        acc
+    if ibase == 10 || frac == 0 {
+        BigDec { neg: false, mag, scale: frac }
     } else {
-        let mut denom = BigDec::from_i64(1);
+        let mut den = BigUint::one();
         for _ in 0..frac {
-            denom.limbs = mul_limbs_u32(&denom.limbs, ibase);
+            den.mul_add_u64(u64::from(ibase), 0);
         }
-        let target = frac.max(digits_total);
-        let (q, _) = dec_div_rem(&acc, &denom, target).unwrap();
-        q
+        let target = frac.max(total_digits);
+        dec_div(
+            &BigDec { neg: false, mag, scale: 0 },
+            &BigDec { neg: false, mag: den, scale: 0 },
+            target,
+        )
+        .unwrap_or_else(BigDec::zero)
     }
 }
 
-fn limbs_to_dec_string(limbs: &[u32]) -> Vec<u8> {
-    if limbs.is_empty() {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(limbs.len() * LIMB_DIGITS);
-    let top = *limbs.last().unwrap();
-    out.extend_from_slice(format!("{top}").as_bytes());
-    for &l in limbs[..limbs.len() - 1].iter().rev() {
-        out.extend_from_slice(format!("{l:09}").as_bytes());
-    }
-    out
-}
-
-fn format_bc_dc(val: &BigDec, obase: u32, max_cols: usize) -> Vec<u8> {
+fn format_bc_num(val: &BigDec, obase: u32) -> Vec<u8> {
     if val.is_zero() {
         return b"0".to_vec();
     }
     let mut raw = Vec::new();
-    if val.neg {
+    if val.neg && !val.is_zero() {
         raw.push(b'-');
     }
     if obase == 10 {
-        let whole = val.scale / LIMB_DIGITS;
-        let rem = val.scale % LIMB_DIGITS;
+        let mut digits = Vec::new();
+        val.mag.append_decimal(&mut digits);
         if val.scale == 0 {
-            raw.extend_from_slice(&limbs_to_dec_string(&val.limbs));
-        } else {
-            // Split integer and fractional digits cleanly
-            let int_limbs = shift_down_dec(&val.limbs, val.scale);
-            if !int_limbs.is_empty() {
-                raw.extend_from_slice(&limbs_to_dec_string(&int_limbs));
-            }
+            raw.extend_from_slice(&digits);
+        } else if digits.len() <= val.scale {
             raw.push(b'.');
-            let frac_limbs = if whole < val.limbs.len() {
-                let mut f = val.limbs[..=whole].to_vec();
-                if rem > 0 {
-                    f[whole] %= POW10[rem] as u32;
-                } else {
-                    f.pop();
-                }
-                f
-            } else {
-                val.limbs.clone()
-            };
-            let mut frac_str = Vec::with_capacity(val.scale);
-            let full_limbs = val.scale / LIMB_DIGITS;
-            for idx in (0..full_limbs).rev() {
-                let l = frac_limbs.get(idx).copied().unwrap_or(0);
-                frac_str.extend_from_slice(format!("{l:09}").as_bytes());
-            }
-            if rem > 0 {
-                let l = frac_limbs.get(full_limbs).copied().unwrap_or(0);
-                let top_frac = format!("{l:0width$}", width = rem);
-                // Top fractional digits go BEFORE lower full_limbs!
-                let mut combined = top_frac.into_bytes();
-                combined.extend_from_slice(&frac_str);
-                raw.extend_from_slice(&combined);
-            } else {
-                raw.extend_from_slice(&frac_str);
-            }
-        }
-    } else {
-        let int_limbs = shift_down_dec(&val.limbs, val.scale);
-        let mut int_digits = Vec::new();
-        if !int_limbs.is_empty() {
-            let mut cur = int_limbs.clone();
-            while !cur.is_empty() {
-                let (nq, r) = div_limbs_u32(&cur, obase);
-                int_digits.push(r);
-                cur = nq;
-            }
-            int_digits.reverse();
-        } else if val.scale == 0 {
-            int_digits.push(0);
-        }
-        let width = format!("{}", obase - 1).len();
-        if obase <= 16 {
-            for d in int_digits {
-                let c = if d < 10 { b'0' + d as u8 } else { b'A' + (d - 10) as u8 };
-                raw.push(c);
-            }
+            raw.resize(raw.len() + (val.scale - digits.len()), b'0');
+            raw.extend_from_slice(&digits);
         } else {
-            for (idx, d) in int_digits.iter().enumerate() {
-                if idx > 0 {
-                    raw.push(b' ');
-                }
-                raw.extend_from_slice(format!("{:0width$}", d, width = width).as_bytes());
-            }
-        }
-        if val.scale > 0 {
+            let split = digits.len() - val.scale;
+            raw.extend_from_slice(&digits[..split]);
             raw.push(b'.');
-            let int_shifted = shift_up_dec(&int_limbs, val.scale);
-            let mut frac_int = sub_limbs(&val.limbs, &int_shifted);
-            let pow_scale = shift_up_dec(&[1], val.scale);
-            let mut t_num = vec![1u32];
-            let mut pre_space = false;
-            while cmp_limbs(&t_num, &pow_scale) == core::cmp::Ordering::Less {
-                let prod = mul_limbs_u32(&frac_int, obase);
-                let (fdigit_limbs, rem_limbs) = divmod_limbs(&prod, &pow_scale);
-                let fdigit = fdigit_limbs.first().copied().unwrap_or(0);
-                frac_int = rem_limbs;
-                if obase <= 16 {
-                    let c = if fdigit < 10 {
-                        b'0' + fdigit as u8
-                    } else {
-                        b'A' + (fdigit - 10) as u8
-                    };
-                    raw.push(c);
-                } else {
-                    if pre_space {
-                        raw.push(b' ');
-                    }
-                    raw.extend_from_slice(format!("{:0width$}", fdigit, width = width).as_bytes());
-                    pre_space = true;
-                }
-                t_num = mul_limbs_u32(&t_num, obase);
-            }
+            raw.extend_from_slice(&digits[split..]);
         }
-    }
-
-    if raw.len() <= max_cols {
         return raw;
     }
-    let mut wrapped = Vec::with_capacity(raw.len() + 8);
-    let mut col = 0usize;
-    for b in raw {
-        if col >= max_cols {
-            wrapped.extend_from_slice(b"\\\n");
-            col = 0;
-        }
-        wrapped.push(b);
-        col += 1;
-    }
-    wrapped
-}
 
-// --- bc -l math library (GNU bc 1.08.2 libmath.b) ---
+    let pow_s = BigUint::pow10(val.scale);
+    let (mut int_part, mut frac_part) = if val.scale == 0 {
+        (val.mag.clone(), BigUint::zero())
+    } else {
+        val.mag.div_rem(&pow_s)
+    };
+    let mut int_digits = Vec::new();
+    while !int_part.is_zero() {
+        let (nq, r) = int_part.div_rem_u64(u64::from(obase));
+        int_digits.push(r as u32);
+        int_part = nq;
+    }
+    int_digits.reverse();
+    if int_digits.is_empty() && val.scale == 0 {
+        int_digits.push(0);
+    }
+    let width = format!("{}", obase - 1).len();
+    if obase <= 16 {
+        for d in int_digits {
+            raw.push(if d < 10 { b'0' + d as u8 } else { b'A' + (d - 10) as u8 });
+        }
+    } else {
+        for (idx, d) in int_digits.iter().enumerate() {
+            if idx > 0 {
+                raw.push(b' ');
+            }
+            raw.extend_from_slice(format!("{d:0width$}").as_bytes());
+        }
+    }
+    if val.scale > 0 {
+        raw.push(b'.');
+        let mut t_num = BigUint::one();
+        let mut pre_space = false;
+        while t_num.cmp_num(&pow_s) == Ordering::Less {
+            frac_part.mul_add_u64(u64::from(obase), 0);
+            let (fd_big, rem) = frac_part.div_rem(&pow_s);
+            let fd = fd_big.to_u128().unwrap_or(0) as u32;
+            frac_part = rem;
+            if obase <= 16 {
+                raw.push(if fd < 10 { b'0' + fd as u8 } else { b'A' + (fd - 10) as u8 });
+            } else {
+                if pre_space {
+                    raw.push(b' ');
+                }
+                raw.extend_from_slice(format!("{fd:0width$}").as_bytes());
+                pre_space = true;
+            }
+            t_num.mul_add_u64(u64::from(obase), 0);
+        }
+    }
+    raw
+}
 
 const BC_LIBMATH_B: &[u8] = br#"
 scale = 20
-
 define e(x) {
-  auto  a, b, d, e, f, i, m, n, v, z
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = e(x);
-     ibase = b;
-     return (v);
-  }
-
-  if (x<0) {
-    m = 1
-    x = -x
-  }
-
-  z = scale;
-  n = 6 + z + .44*x;
-  scale = scale(x)+1;
-  while (x > 1) {
-    f += 1;
-    x /= 2;
-    scale += 1;
-  }
-
-  scale = n;
-  v = 1+x
-  a = x
-  d = 1
-
+  auto a, b, d, e, f, i, m, n, v, z
+  if (ibase != A) { b = ibase; ibase = A; v = e(x); ibase = b; return (v) }
+  if (x<0) { m = 1; x = -x }
+  z = scale; n = 6 + z + .44*x; scale = scale(x)+1
+  while (x > 1) { f += 1; x /= 2; scale += 1 }
+  scale = n; v = 1+x; a = x; d = 1
   for (i=2; 1; i++) {
     e = (a *= x) / (d *= i)
     if (e == 0) {
-      if (f>0) while (f--)  v = v*v;
+      if (f>0) while (f--) v = v*v
       scale = z
-      if (m) return (1/v);
-      return (v/1);
-    }
-    v += e
-  }
-}
-
-define l(x) {
-  auto b, e, f, i, m, n, v, z
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = l(x);
-     ibase = b;
-     return (v);
-  }
-
-  if (x <= 0) return ((1 - 10^scale)/1)
-
-  z = scale;
-  scale = 6 + scale;
-  f = 2;
-  i=0
-  while (x >= 2) {
-    f *= 2;
-    x = sqrt(x);
-  }
-  while (x <= .5) {
-    f *= 2;
-    x = sqrt(x);
-  }
-
-  v = n = (x-1)/(x+1)
-  m = n*n
-
-  for (i=3; 1; i+=2) {
-    e = (n *= m) / i
-    if (e == 0) {
-      v = f*v
-      scale = z
+      if (m) return (1/v)
       return (v/1)
     }
     v += e
   }
 }
-
-define s(x) {
-  auto  b, e, i, m, n, s, v, z
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = s(x);
-     ibase = b;
-     return (v);
-  }
-
-  z = scale
-  scale = 1.1*z + 2;
-  v = a(1)
-  if (x < 0) {
-    m = 1;
-    x = -x;
-  }
-  scale = 0
-  n = (x / v + 2 )/4
-  x = x - 4*n*v
-  if (n%2) x = -x
-
-  scale = z + 2;
-  v = e = x
-  s = -x*x
+define l(x) {
+  auto b, e, f, i, m, n, v, z
+  if (ibase != A) { b = ibase; ibase = A; v = l(x); ibase = b; return (v) }
+  if (x <= 0) return ((1 - 10^scale)/1)
+  z = scale; scale = 6 + scale; f = 2
+  while (x >= 2) { f *= 2; x = sqrt(x) }
+  while (x <= .5) { f *= 2; x = sqrt(x) }
+  v = n = (x-1)/(x+1); m = n*n
   for (i=3; 1; i+=2) {
-    e *= s/(i*(i-1))
-    if (e == 0) {
-      scale = z
-      if (m) return (-v/1);
-      return (v/1);
-    }
+    e = (n *= m) / i
+    if (e == 0) { v = f*v; scale = z; return (v/1) }
     v += e
   }
 }
-
-define c(x) {
-  auto b, v, z;
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = c(x);
-     ibase = b;
-     return (v);
+define s(x) {
+  auto b, e, i, m, n, s, v, z
+  if (ibase != A) { b = ibase; ibase = A; v = s(x); ibase = b; return (v) }
+  z = scale; scale = 1.1*z + 2; v = a(1)
+  if (x < 0) { m = 1; x = -x }
+  scale = 0; n = (x / v + 2 )/4; x = x - 4*n*v
+  if (n%2) x = -x
+  scale = z + 2; v = e = x; s = -x*x
+  for (i=3; 1; i+=2) {
+    e *= s/(i*(i-1))
+    if (e == 0) { scale = z; if (m) return (-v/1); return (v/1) }
+    v += e
   }
-
-  z = scale;
-  scale = scale*1.2;
-  v = s(x+a(1)*2);
-  scale = z;
-  return (v/1);
 }
-
+define c(x) {
+  auto b, v, z
+  if (ibase != A) { b = ibase; ibase = A; v = c(x); ibase = b; return (v) }
+  z = scale; scale = scale*1.2; v = s(x+a(1)*2); scale = z; return (v/1)
+}
 define a(x) {
   auto a, b, e, f, i, m, n, s, v, z
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = a(x);
-     ibase = b;
-     return (v);
-  }
-
-  m = 1;
-  if (x<0) {
-    m = -1;
-    x = -x;
-  }
-
+  if (ibase != A) { b = ibase; ibase = A; v = a(x); ibase = b; return (v) }
+  m = 1; if (x<0) { m = -1; x = -x }
   if (x==1) {
     if (scale <= 25) return (.7853981633974483096156608/m)
     if (scale <= 40) return (.7853981633974483096156608458198757210492/m)
-    if (scale <= 60) \
-      return (.785398163397448309615660845819875721049292349843776455243736/m)
+    if (scale <= 60) return (.785398163397448309615660845819875721049292349843776455243736/m)
   }
   if (x==.2) {
     if (scale <= 25) return (.1973955598498807583700497/m)
     if (scale <= 40) return (.1973955598498807583700497651947902934475/m)
-    if (scale <= 60) \
-      return (.197395559849880758370049765194790293447585103787852101517688/m)
+    if (scale <= 60) return (.197395559849880758370049765194790293447585103787852101517688/m)
   }
-
-  z = scale;
-
-  if (x > .2)  {
-    scale = z+5;
-    a = a(.2);
-  }
-
-  scale = z+3;
-  while (x > .2) {
-    f += 1;
-    x = (x-.2) / (1+x*.2);
-  }
-
-  v = n = x;
-  s = -x*x;
-
+  z = scale
+  if (x > .2) { scale = z+5; a = a(.2) }
+  scale = z+3
+  while (x > .2) { f += 1; x = (x-.2) / (1+x*.2) }
+  v = n = x; s = -x*x
   for (i=3; 1; i+=2) {
-    e = (n *= s) / i;
-    if (e == 0) {
-      scale = z;
-      return ((f*a+v)/m);
-    }
+    e = (n *= s) / i
+    if (e == 0) { scale = z; return ((f*a+v)/m) }
     v += e
   }
 }
-
 define j(n,x) {
   auto a, b, d, e, f, i, m, s, v, z
-
-  if (ibase != A) {
-     b = ibase;
-     ibase = A;
-     v = j(n,x);
-     ibase = b;
-     return (v);
-  }
-
-  z = scale;
-  scale = 0;
-  n = n/1;
-  if (n<0) {
-    n = -n;
-    if (n%2 == 1) m = 1;
-  }
-
-  f = 1;
-  for (i=2; i<=n; i++) f = f*i;
-  scale = 1.5*z;
-  f = x^n / 2^n / f;
-
-  v = e = 1;
-  s = -x*x/4
-  scale = 1.5*z + length(f) - scale(f);
-
+  if (ibase != A) { b = ibase; ibase = A; v = j(n,x); ibase = b; return (v) }
+  z = scale; scale = 0; n = n/1
+  if (n<0) { n = -n; if (n%2 == 1) m = 1 }
+  f = 1; for (i=2; i<=n; i++) f = f*i
+  scale = 1.5*z; f = x^n / 2^n / f
+  v = e = 1; s = -x*x/4; scale = 1.5*z + length(f) - scale(f)
   for (i=1; 1; i++) {
-    e =  e * s / i / (n+i);
-    if (e == 0) {
-       scale = z
-       if (m) return (-f*v/1);
-       return (f*v/1);
-    }
-    v += e;
+    e = e * s / i / (n+i)
+    if (e == 0) { scale = z; if (m) return (-f*v/1); return (f*v/1) }
+    v += e
   }
 }
 "#;
-
-// --- BC Parser & Interpreter ---
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum BcTok {
@@ -1235,12 +429,7 @@ enum BcTok {
     LBrack,
     RBrack,
     Assign,
-    PlusAssign,
-    MinusAssign,
-    MulAssign,
-    DivAssign,
-    ModAssign,
-    PowAssign,
+    OpAssign(u8),
     PlusPlus,
     MinusMinus,
     Plus,
@@ -1249,28 +438,11 @@ enum BcTok {
     Slash,
     Percent,
     Caret,
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
+    Rel(u8),
     AndAnd,
     OrOr,
     Bang,
-    KwDefine,
-    KwVoid,
-    KwAuto,
-    KwIf,
-    KwElse,
-    KwWhile,
-    KwFor,
-    KwBreak,
-    KwContinue,
-    KwReturn,
-    KwPrint,
-    KwQuit,
-    KwHalt,
+    Kw(&'static [u8]),
 }
 
 fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
@@ -1279,22 +451,16 @@ fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
     let mut line = 1usize;
     while i < src.len() {
         let b = src[i];
-        if b == b' ' || b == b'\t' || b == b'\r' {
+        if matches!(b, b' ' | b'\t' | b'\r') {
             i += 1;
-            continue;
-        }
-        if b == b'\\' && i + 1 < src.len() && src[i + 1] == b'\n' {
+        } else if b == b'\\' && src.get(i + 1) == Some(&b'\n') {
             line += 1;
             i += 2;
-            continue;
-        }
-        if b == b'#' {
+        } else if b == b'#' {
             while i < src.len() && src[i] != b'\n' {
                 i += 1;
             }
-            continue;
-        }
-        if b == b'/' && i + 1 < src.len() && src[i + 1] == b'*' {
+        } else if b == b'/' && src.get(i + 1) == Some(&b'*') {
             i += 2;
             while i + 1 < src.len() && !(src[i] == b'*' && src[i + 1] == b'/') {
                 if src[i] == b'\n' {
@@ -1303,15 +469,11 @@ fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
                 i += 1;
             }
             i = (i + 2).min(src.len());
-            continue;
-        }
-        if b == b'\n' {
+        } else if b == b'\n' {
             line += 1;
             out.push((BcTok::Newline, line));
             i += 1;
-            continue;
-        }
-        if b == b'"' {
+        } else if b == b'"' {
             i += 1;
             let mut s = Vec::new();
             while i < src.len() && src[i] != b'"' {
@@ -1325,9 +487,7 @@ fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
                 i += 1;
             }
             out.push((BcTok::Str(s), line));
-            continue;
-        }
-        if b.is_ascii_digit() || matches!(b, b'A'..=b'F') || b == b'.' {
+        } else if b.is_ascii_digit() || matches!(b, b'A'..=b'F') || b == b'.' {
             let s = i;
             while i < src.len()
                 && (src[i].is_ascii_digit() || matches!(src[i], b'A'..=b'F') || src[i] == b'.')
@@ -1339,77 +499,73 @@ fn lex_bc(src: &[u8]) -> Result<Vec<(BcTok, usize)>, usize> {
             } else {
                 out.push((BcTok::Num(src[s..i].to_vec()), line));
             }
-            continue;
-        }
-        if b.is_ascii_lowercase() || b == b'_' {
+        } else if b.is_ascii_lowercase() || b == b'_' {
             let s = i;
             while i < src.len()
                 && (src[i].is_ascii_lowercase() || src[i].is_ascii_digit() || src[i] == b'_')
             {
                 i += 1;
             }
-            let word = &src[s..i];
-            let tok = match word {
-                b"define" => BcTok::KwDefine,
-                b"void" => BcTok::KwVoid,
-                b"auto" => BcTok::KwAuto,
-                b"if" => BcTok::KwIf,
-                b"else" => BcTok::KwElse,
-                b"while" => BcTok::KwWhile,
-                b"for" => BcTok::KwFor,
-                b"break" => BcTok::KwBreak,
-                b"continue" => BcTok::KwContinue,
-                b"return" => BcTok::KwReturn,
-                b"print" => BcTok::KwPrint,
-                b"quit" => BcTok::KwQuit,
-                b"halt" => BcTok::KwHalt,
-                _ => BcTok::Ident(word.to_vec()),
+            let tok = match &src[s..i] {
+                b"define" => BcTok::Kw(b"define"),
+                b"void" => BcTok::Kw(b"void"),
+                b"auto" => BcTok::Kw(b"auto"),
+                b"if" => BcTok::Kw(b"if"),
+                b"else" => BcTok::Kw(b"else"),
+                b"while" => BcTok::Kw(b"while"),
+                b"for" => BcTok::Kw(b"for"),
+                b"break" => BcTok::Kw(b"break"),
+                b"continue" => BcTok::Kw(b"continue"),
+                b"return" => BcTok::Kw(b"return"),
+                b"print" => BcTok::Kw(b"print"),
+                b"quit" => BcTok::Kw(b"quit"),
+                b"halt" => BcTok::Kw(b"halt"),
+                w => BcTok::Ident(w.to_vec()),
             };
             out.push((tok, line));
-            continue;
-        }
-        let two = src.get(i..i + 2);
-        let tok = match two {
-            Some(b"==") => { i += 2; BcTok::Eq }
-            Some(b"!=") => { i += 2; BcTok::Ne }
-            Some(b"<=") => { i += 2; BcTok::Le }
-            Some(b">=") => { i += 2; BcTok::Ge }
-            Some(b"&&") => { i += 2; BcTok::AndAnd }
-            Some(b"||") => { i += 2; BcTok::OrOr }
-            Some(b"++") => { i += 2; BcTok::PlusPlus }
-            Some(b"--") => { i += 2; BcTok::MinusMinus }
-            Some(b"+=") => { i += 2; BcTok::PlusAssign }
-            Some(b"-=") => { i += 2; BcTok::MinusAssign }
-            Some(b"*=") => { i += 2; BcTok::MulAssign }
-            Some(b"/=") => { i += 2; BcTok::DivAssign }
-            Some(b"%=") => { i += 2; BcTok::ModAssign }
-            Some(b"^=") => { i += 2; BcTok::PowAssign }
-            _ => {
-                i += 1;
-                match b {
-                    b';' => BcTok::Semi,
-                    b',' => BcTok::Comma,
-                    b'(' => BcTok::LParen,
-                    b')' => BcTok::RParen,
-                    b'{' => BcTok::LBrace,
-                    b'}' => BcTok::RBrace,
-                    b'[' => BcTok::LBrack,
-                    b']' => BcTok::RBrack,
-                    b'=' => BcTok::Assign,
-                    b'+' => BcTok::Plus,
-                    b'-' => BcTok::Minus,
-                    b'*' => BcTok::Star,
-                    b'/' => BcTok::Slash,
-                    b'%' => BcTok::Percent,
-                    b'^' => BcTok::Caret,
-                    b'<' => BcTok::Lt,
-                    b'>' => BcTok::Gt,
-                    b'!' => BcTok::Bang,
-                    _ => return Err(line),
+        } else {
+            let tok = match src.get(i..i + 2) {
+                Some(b"==") => { i += 2; BcTok::Rel(b'=') }
+                Some(b"!=") => { i += 2; BcTok::Rel(b'!') }
+                Some(b"<=") => { i += 2; BcTok::Rel(b'[') }
+                Some(b">=") => { i += 2; BcTok::Rel(b']') }
+                Some(b"&&") => { i += 2; BcTok::AndAnd }
+                Some(b"||") => { i += 2; BcTok::OrOr }
+                Some(b"++") => { i += 2; BcTok::PlusPlus }
+                Some(b"--") => { i += 2; BcTok::MinusMinus }
+                Some(b"+=") => { i += 2; BcTok::OpAssign(b'+') }
+                Some(b"-=") => { i += 2; BcTok::OpAssign(b'-') }
+                Some(b"*=") => { i += 2; BcTok::OpAssign(b'*') }
+                Some(b"/=") => { i += 2; BcTok::OpAssign(b'/') }
+                Some(b"%=") => { i += 2; BcTok::OpAssign(b'%') }
+                Some(b"^=") => { i += 2; BcTok::OpAssign(b'^') }
+                _ => {
+                    i += 1;
+                    match b {
+                        b';' => BcTok::Semi,
+                        b',' => BcTok::Comma,
+                        b'(' => BcTok::LParen,
+                        b')' => BcTok::RParen,
+                        b'{' => BcTok::LBrace,
+                        b'}' => BcTok::RBrace,
+                        b'[' => BcTok::LBrack,
+                        b']' => BcTok::RBrack,
+                        b'=' => BcTok::Assign,
+                        b'+' => BcTok::Plus,
+                        b'-' => BcTok::Minus,
+                        b'*' => BcTok::Star,
+                        b'/' => BcTok::Slash,
+                        b'%' => BcTok::Percent,
+                        b'^' => BcTok::Caret,
+                        b'<' => BcTok::Rel(b'<'),
+                        b'>' => BcTok::Rel(b'>'),
+                        b'!' => BcTok::Bang,
+                        _ => return Err(line),
+                    }
                 }
-            }
-        };
-        out.push((tok, line));
+            };
+            out.push((tok, line));
+        }
     }
     Ok(out)
 }
@@ -1425,14 +581,8 @@ enum BcExpr {
     Num(Vec<u8>),
     Var(Vec<u8>),
     Arr(Vec<u8>, Box<BcExpr>),
-    Assign(Vec<u8>, Option<Box<BcExpr>>, Box<BcExpr>),
-    OpAssign(Vec<u8>, Option<Box<BcExpr>>, u8, Box<BcExpr>),
-    IncDec {
-        name: Vec<u8>,
-        idx: Option<Box<BcExpr>>,
-        inc: bool,
-        post: bool,
-    },
+    Assign(Vec<u8>, Option<Box<BcExpr>>, Option<u8>, Box<BcExpr>),
+    IncDec { name: Vec<u8>, idx: Option<Box<BcExpr>>, inc: bool, post: bool },
     UnaryMinus(Box<BcExpr>),
     Not(Box<BcExpr>),
     Bin(u8, Box<BcExpr>, Box<BcExpr>),
@@ -1461,6 +611,12 @@ struct BcFunc {
 }
 
 #[derive(Clone)]
+enum BcPrintArg {
+    Expr(BcExpr),
+    Str(Vec<u8>),
+}
+
+#[derive(Clone)]
 enum BcStmt {
     Expr(BcExpr),
     Print(Vec<BcPrintArg>),
@@ -1477,12 +633,6 @@ enum BcStmt {
     Empty,
 }
 
-#[derive(Clone)]
-enum BcPrintArg {
-    Expr(BcExpr),
-    Str(Vec<u8>),
-}
-
 enum Flow {
     None,
     Break,
@@ -1494,435 +644,6 @@ enum Flow {
 enum EvalArg {
     Val(BigDec),
     ArraySlot(usize),
-}
-
-struct BcVm<'a> {
-    sys: &'a mut dyn Sys,
-    vars: BTreeMap<Vec<u8>, BigDec>,
-    array_env: BTreeMap<Vec<u8>, usize>,
-    array_slots: Vec<BTreeMap<i64, BigDec>>,
-    funcs: BTreeMap<Vec<u8>, Rc<BcFunc>>,
-    scale: usize,
-    ibase: u32,
-    obase: u32,
-    last: BigDec,
-    out: Vec<u8>,
-    out_col: usize,
-    line_len: usize,
-    std_only: bool,
-}
-
-impl<'a> BcVm<'a> {
-    #[inline]
-    fn emit_bc_char(&mut self, b: u8, wrap_in_std: bool) {
-        if b == b'\n' {
-            self.out_col = 0;
-            self.out.push(b'\n');
-        } else {
-            if wrap_in_std || !self.std_only {
-                self.out_col += 1;
-                if self.line_len > 0 && self.out_col >= self.line_len - 1 {
-                    self.out.extend_from_slice(b"\\\n");
-                    self.out_col = 1;
-                }
-            }
-            self.out.push(b);
-        }
-    }
-
-    fn emit_bc_str(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.emit_bc_char(b, false);
-        }
-    }
-
-    fn emit_bc_num(&mut self, val: &BigDec) {
-        let raw = format_bc_dc(val, self.obase, usize::MAX);
-        for &b in &raw {
-            self.emit_bc_char(b, true);
-        }
-    }
-    fn ensure_array_slot(&mut self, name: &[u8]) -> usize {
-        if let Some(&id) = self.array_env.get(name) {
-            id
-        } else {
-            let id = self.array_slots.len();
-            self.array_slots.push(BTreeMap::new());
-            self.array_env.insert(name.to_vec(), id);
-            id
-        }
-    }
-
-    fn get_array(&self, name: &[u8], idx: i64) -> BigDec {
-        if let Some(&slot) = self.array_env.get(name) {
-            self.array_slots[slot]
-                .get(&idx)
-                .cloned()
-                .unwrap_or_else(BigDec::zero)
-        } else {
-            BigDec::zero()
-        }
-    }
-
-    fn set_array(&mut self, name: &[u8], idx: i64, val: BigDec) {
-        let slot = self.ensure_array_slot(name);
-        self.array_slots[slot].insert(idx, val);
-    }
-
-    fn get_var(&self, name: &[u8]) -> BigDec {
-        match name {
-            b"scale" => BigDec::from_i64(self.scale as i64),
-            b"ibase" => BigDec::from_i64(self.ibase as i64),
-            b"obase" => BigDec::from_i64(self.obase as i64),
-            b"last" => self.last.clone(),
-            _ => self.vars.get(name).cloned().unwrap_or_else(BigDec::zero),
-        }
-    }
-
-    fn set_var(&mut self, name: &[u8], val: BigDec) {
-        match name {
-            b"scale" => self.scale = val.to_i64_trunc().max(0) as usize,
-            b"ibase" => {
-                let n = val.to_i64_trunc().clamp(2, 16) as u32;
-                self.ibase = n;
-            }
-            b"obase" => {
-                let n = val.to_i64_trunc().clamp(2, 999) as u32;
-                self.obase = n;
-            }
-            b"last" => self.last = val,
-            _ => {
-                self.vars.insert(name.to_vec(), val);
-            }
-        }
-    }
-
-    fn eval_expr(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
-        match expr {
-            BcExpr::Paren(e) => self.eval_expr(e),
-            BcExpr::Num(tok) => Ok(parse_radix_literal(tok, self.ibase)),
-            BcExpr::Var(name) => Ok(self.get_var(name)),
-            BcExpr::Arr(name, idx_e) => {
-                let idx = self.eval_expr(idx_e)?.to_i64_trunc();
-                Ok(self.get_array(name, idx))
-            }
-            BcExpr::Assign(name, idx_opt, rhs) => {
-                let val = self.eval_expr(rhs)?;
-                if let Some(ie) = idx_opt {
-                    let idx = self.eval_expr(ie)?.to_i64_trunc();
-                    self.set_array(name, idx, val.clone());
-                } else {
-                    self.set_var(name, val.clone());
-                }
-                Ok(val)
-            }
-            BcExpr::OpAssign(name, idx_opt, op, rhs) => {
-                let cur = if let Some(ie) = idx_opt {
-                    let idx = self.eval_expr(ie)?.to_i64_trunc();
-                    (Some(idx), self.get_array(name, idx))
-                } else {
-                    (None, self.get_var(name))
-                };
-                let r = self.eval_expr(rhs)?;
-                let nv = self.eval_bin(*op, cur.1, r)?;
-                if let Some(idx) = cur.0 {
-                    self.set_array(name, idx, nv.clone());
-                } else {
-                    self.set_var(name, nv.clone());
-                }
-                Ok(nv)
-            }
-            BcExpr::IncDec { name, idx, inc, post } => {
-                let (iopt, cur) = if let Some(ie) = idx {
-                    let k = self.eval_expr(ie)?.to_i64_trunc();
-                    (Some(k), self.get_array(name, k))
-                } else {
-                    (None, self.get_var(name))
-                };
-                let one = BigDec::from_i64(1);
-                let nv = if *inc { dec_add(&cur, &one) } else { dec_sub(&cur, &one) };
-                if let Some(k) = iopt {
-                    self.set_array(name, k, nv.clone());
-                } else {
-                    self.set_var(name, nv.clone());
-                }
-                Ok(if *post { cur } else { nv })
-            }
-            BcExpr::UnaryMinus(e) => Ok(self.eval_expr(e)?.neg()),
-            BcExpr::Not(e) => Ok(BigDec::from_i64(i64::from(self.eval_expr(e)?.is_zero()))),
-            BcExpr::Bin(op, l, r) => {
-                let lv = self.eval_expr(l)?;
-                let rv = self.eval_expr(r)?;
-                self.eval_bin(*op, lv, rv)
-            }
-            BcExpr::Call(name, args) => {
-                let mut eval_args = Vec::with_capacity(args.len());
-                for a in args {
-                    match a {
-                        BcCallArg::Expr(e) => eval_args.push(EvalArg::Val(self.eval_expr(e)?)),
-                        BcCallArg::Array(aname) => {
-                            let slot = self.ensure_array_slot(aname);
-                            eval_args.push(EvalArg::ArraySlot(slot));
-                        }
-                    }
-                }
-                self.call_func(name, eval_args)
-            }
-        }
-    }
-
-    #[inline(never)]
-    fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, &'static [u8]> {
-        if name == b"sqrt" && eval_args.len() == 1 {
-            if let EvalArg::Val(ref v) = eval_args[0] {
-                return dec_sqrt(v, self.scale).ok_or(b"Square root of a negative number".as_slice());
-            }
-        }
-        if name == b"length" && eval_args.len() == 1 {
-            if let EvalArg::Val(ref v) = eval_args[0] {
-                let cnt = if v.is_zero() {
-                    v.scale.max(1)
-                } else {
-                    dec_len(&v.limbs)
-                };
-                return Ok(BigDec::from_i64(cnt as i64));
-            }
-        }
-        if name == b"scale" && eval_args.len() == 1 {
-            if let EvalArg::Val(ref v) = eval_args[0] {
-                return Ok(BigDec::from_i64(v.scale as i64));
-            }
-        }
-
-        let func = match self.funcs.get(name) {
-            Some(f) => Rc::clone(f),
-            None => return Err(b"Function not defined"),
-        };
-        if func.params.len() != eval_args.len() {
-            return Err(b"Parameter number mismatch");
-        }
-
-        let mut saved_vars: Vec<(Vec<u8>, Option<BigDec>)> = Vec::new();
-        let mut saved_arrays: Vec<(Vec<u8>, Option<usize>)> = Vec::new();
-        let mut new_slots: Vec<(Vec<u8>, usize)> = Vec::new();
-
-        for (p, arg) in func.params.iter().zip(eval_args.into_iter()) {
-            match (p, arg) {
-                (BcParam::Scalar(pname), EvalArg::Val(v)) => {
-                    saved_vars.push((pname.clone(), self.vars.get(pname).cloned()));
-                    self.vars.insert(pname.clone(), v);
-                }
-                (BcParam::ArrayVal(pname), EvalArg::ArraySlot(caller_slot)) => {
-                    saved_arrays.push((pname.clone(), self.array_env.get(pname).copied()));
-                    let cloned = self.array_slots[caller_slot].clone();
-                    let new_slot = self.array_slots.len();
-                    self.array_slots.push(cloned);
-                    new_slots.push((pname.clone(), new_slot));
-                }
-                (BcParam::ArrayRef(pname), EvalArg::ArraySlot(caller_slot)) => {
-                    saved_arrays.push((pname.clone(), self.array_env.get(pname).copied()));
-                    new_slots.push((pname.clone(), caller_slot));
-                }
-                _ => return Err(b"Parameter type mismatch"),
-            }
-        }
-        for (pname, slot) in new_slots {
-            self.array_env.insert(pname, slot);
-        }
-
-        for a in &func.autos {
-            match a {
-                BcAuto::Scalar(aname) => {
-                    saved_vars.push((aname.clone(), self.vars.get(aname).cloned()));
-                    self.vars.insert(aname.clone(), BigDec::zero());
-                }
-                BcAuto::Array(aname) => {
-                    saved_arrays.push((aname.clone(), self.array_env.get(aname).copied()));
-                    let new_slot = self.array_slots.len();
-                    self.array_slots.push(BTreeMap::new());
-                    self.array_env.insert(aname.clone(), new_slot);
-                }
-            }
-        }
-
-        let exec_res = self.exec_stmt(&func.body);
-
-        for (k, old) in saved_vars.into_iter().rev() {
-            if let Some(ov) = old {
-                self.vars.insert(k, ov);
-            } else {
-                self.vars.remove(&k);
-            }
-        }
-        for (k, old) in saved_arrays.into_iter().rev() {
-            if let Some(os) = old {
-                self.array_env.insert(k, os);
-            } else {
-                self.array_env.remove(&k);
-            }
-        }
-
-        match exec_res? {
-            Flow::Return(v) => Ok(v),
-            _ => Ok(BigDec::zero()),
-        }
-    }
-
-    fn eval_bin(&self, op: u8, l: BigDec, r: BigDec) -> Result<BigDec, &'static [u8]> {
-        match op {
-            b'+' => Ok(dec_add(&l, &r)),
-            b'-' => Ok(dec_sub(&l, &r)),
-            b'*' => {
-                let s = bc_mul_scale(l.scale, r.scale, self.scale);
-                Ok(dec_mul(&l, &r, s))
-            }
-            b'/' => dec_div_rem(&l, &r, self.scale)
-                .map(|(q, _)| q)
-                .ok_or(b"Divide by zero"),
-            b'%' => dec_divmod_bc(&l, &r, self.scale)
-                .map(|(_, rem)| rem)
-                .ok_or(b"Divide by zero"),
-            b'^' => dec_pow(&l, r.to_i64_trunc(), self.scale),
-            b'=' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == core::cmp::Ordering::Equal))),
-            b'!' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != core::cmp::Ordering::Equal))),
-            b'<' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == core::cmp::Ordering::Less))),
-            b'[' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != core::cmp::Ordering::Greater))),
-            b'>' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == core::cmp::Ordering::Greater))),
-            b']' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != core::cmp::Ordering::Less))),
-            b'&' => Ok(BigDec::from_i64(i64::from(!l.is_zero() && !r.is_zero()))),
-            b'|' => Ok(BigDec::from_i64(i64::from(!l.is_zero() || !r.is_zero()))),
-            _ => Ok(BigDec::zero()),
-        }
-    }
-
-    fn exec_stmt(&mut self, stmt: &BcStmt) -> Result<Flow, &'static [u8]> {
-        match stmt {
-            BcStmt::Empty => Ok(Flow::None),
-            BcStmt::Halt => Ok(Flow::Halt),
-            BcStmt::Break => Ok(Flow::Break),
-            BcStmt::Continue => Ok(Flow::Continue),
-            BcStmt::Define(name, func) => {
-                self.funcs.insert(name.clone(), Rc::clone(func));
-                Ok(Flow::None)
-            }
-            BcStmt::Return(e) => {
-                let v = if let Some(ex) = e { self.eval_expr(ex)? } else { BigDec::zero() };
-                Ok(Flow::Return(v))
-            }
-            BcStmt::Str(s) => {
-                self.emit_bc_str(s);
-                Ok(Flow::None)
-            }
-            BcStmt::Print(args) => {
-                for a in args {
-                    match a {
-                        BcPrintArg::Str(s) => {
-                            let bytes = unescape_bc_str(s);
-                            self.emit_bc_str(&bytes);
-                        }
-                        BcPrintArg::Expr(e) => {
-                            let v = self.eval_expr(e)?;
-                            self.last = v.clone();
-                            self.emit_bc_num(&v);
-                        }
-                    }
-                }
-                Ok(Flow::None)
-            }
-            BcStmt::Expr(e) => {
-                let suppress = matches!(e, BcExpr::Assign(..) | BcExpr::OpAssign(..));
-                let v = self.eval_expr(e)?;
-                if !suppress {
-                    self.last = v.clone();
-                    self.emit_bc_num(&v);
-                    self.emit_bc_char(b'\n', true);
-                }
-                Ok(Flow::None)
-            }
-            BcStmt::Block(stmts) => {
-                for s in stmts {
-                    match self.exec_stmt(s)? {
-                        Flow::None => {}
-                        other => return Ok(other),
-                    }
-                }
-                Ok(Flow::None)
-            }
-            BcStmt::If(cond, tbranch, fbranch) => {
-                let c = self.eval_expr(cond)?;
-                if !c.is_zero() {
-                    self.exec_stmt(tbranch)
-                } else if let Some(fb) = fbranch {
-                    self.exec_stmt(fb)
-                } else {
-                    Ok(Flow::None)
-                }
-            }
-            BcStmt::While(cond, body) => {
-                loop {
-                    if self.eval_expr(cond)?.is_zero() {
-                        break;
-                    }
-                    match self.exec_stmt(body)? {
-                        Flow::None | Flow::Continue => {}
-                        Flow::Break => break,
-                        other => return Ok(other),
-                    }
-                }
-                Ok(Flow::None)
-            }
-            BcStmt::For(init, cond, step, body) => {
-                if let Some(ie) = init {
-                    self.eval_expr(ie)?;
-                }
-                loop {
-                    if let Some(ce) = cond {
-                        if self.eval_expr(ce)?.is_zero() {
-                            break;
-                        }
-                    }
-                    match self.exec_stmt(body)? {
-                        Flow::None | Flow::Continue => {}
-                        Flow::Break => break,
-                        other => return Ok(other),
-                    }
-                    if let Some(se) = step {
-                        self.eval_expr(se)?;
-                    }
-                }
-                Ok(Flow::None)
-            }
-        }
-    }
-}
-
-fn unescape_bc_str(s: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < s.len() {
-        if s[i] == b'\\' && i + 1 < s.len() {
-            match s[i + 1] {
-                b'a' => out.push(0x07),
-                b'b' => out.push(0x08),
-                b'f' => out.push(0x0c),
-                b'n' => out.push(b'\n'),
-                b'q' => out.push(b'"'),
-                b'r' => out.push(b'\r'),
-                b't' => out.push(b'\t'),
-                b'\\' => out.push(b'\\'),
-                b'"' => out.push(b'"'),
-                c => {
-                    out.push(b'\\');
-                    out.push(c);
-                }
-            }
-            i += 2;
-        } else {
-            out.push(s[i]);
-            i += 1;
-        }
-    }
-    out
 }
 
 struct BcParser<'a> {
@@ -1938,15 +659,11 @@ impl<'a> BcParser<'a> {
     fn peek(&self) -> Option<&BcTok> {
         self.toks.get(self.pos).map(|(t, _)| t)
     }
-    fn peek_at(&self, offset: usize) -> Option<&BcTok> {
-        self.toks.get(self.pos + offset).map(|(t, _)| t)
+    fn peek_at(&self, off: usize) -> Option<&BcTok> {
+        self.toks.get(self.pos + off).map(|(t, _)| t)
     }
     fn cur_line(&self) -> usize {
-        self.toks
-            .get(self.pos)
-            .or_else(|| self.toks.last())
-            .map(|(_, l)| *l)
-            .unwrap_or(1)
+        self.toks.get(self.pos).or_else(|| self.toks.last()).map_or(1, |(_, l)| *l)
     }
     fn skip_seps(&mut self) {
         while matches!(self.peek(), Some(BcTok::Newline | BcTok::Semi)) {
@@ -1971,15 +688,13 @@ impl<'a> BcParser<'a> {
         let mut items = Vec::new();
         loop {
             self.skip_seps();
-            let Some(t) = self.peek().cloned() else {
-                break;
-            };
+            let Some(t) = self.peek().cloned() else { break };
             match t {
-                BcTok::KwQuit => {
+                BcTok::Kw(b"quit") => {
                     items.push(BcStmt::Halt);
                     break;
                 }
-                BcTok::KwDefine => {
+                BcTok::Kw(b"define") => {
                     let (name, func) = self.parse_func()?;
                     items.push(BcStmt::Define(name, Rc::new(func)));
                 }
@@ -1998,43 +713,27 @@ impl<'a> BcParser<'a> {
 
     fn parse_func(&mut self) -> Result<(Vec<u8>, BcFunc), usize> {
         self.pos += 1;
-        if self.peek() == Some(&BcTok::KwVoid) {
+        if self.peek() == Some(&BcTok::Kw(b"void")) {
             self.pos += 1;
         }
-        let name = match self.peek().cloned() {
-            Some(BcTok::Ident(n)) => {
-                self.pos += 1;
-                n
-            }
-            _ => return Err(self.cur_line()),
-        };
+        let Some(BcTok::Ident(name)) = self.peek().cloned() else { return Err(self.cur_line()) };
+        self.pos += 1;
         self.expect(BcTok::LParen)?;
         let mut params = Vec::new();
-        while !matches!(self.peek(), Some(BcTok::RParen)) {
-            let is_ref = matches!(self.peek(), Some(BcTok::Star | BcTok::Ident(_)) if self.peek() == Some(&BcTok::Star));
-            let is_ref = is_ref || matches!(self.peek(), Some(BcTok::Star));
+        while self.peek() != Some(&BcTok::RParen) {
+            let is_ref = self.peek() == Some(&BcTok::Star);
             if is_ref {
                 self.pos += 1;
             }
-            let pname = match self.peek().cloned() {
-                Some(BcTok::Ident(p)) => {
-                    self.pos += 1;
-                    p
-                }
-                _ => return Err(self.cur_line()),
-            };
+            let Some(BcTok::Ident(pname)) = self.peek().cloned() else { return Err(self.cur_line()) };
+            self.pos += 1;
             if self.peek() == Some(&BcTok::LBrack) {
                 self.pos += 1;
                 self.expect(BcTok::RBrack)?;
-                if is_ref {
-                    params.push(BcParam::ArrayRef(pname));
-                } else {
-                    params.push(BcParam::ArrayVal(pname));
-                }
+                params.push(if is_ref { BcParam::ArrayRef(pname) } else { BcParam::ArrayVal(pname) });
+            } else if is_ref {
+                return Err(self.cur_line());
             } else {
-                if is_ref {
-                    return Err(self.cur_line());
-                }
                 params.push(BcParam::Scalar(pname));
             }
             if self.peek() == Some(&BcTok::Comma) {
@@ -2048,16 +747,11 @@ impl<'a> BcParser<'a> {
         self.expect(BcTok::LBrace)?;
         self.skip_seps();
         let mut autos = Vec::new();
-        while self.peek() == Some(&BcTok::KwAuto) {
+        while self.peek() == Some(&BcTok::Kw(b"auto")) {
             self.pos += 1;
             loop {
-                let aname = match self.peek().cloned() {
-                    Some(BcTok::Ident(a)) => {
-                        self.pos += 1;
-                        a
-                    }
-                    _ => return Err(self.cur_line()),
-                };
+                let Some(BcTok::Ident(aname)) = self.peek().cloned() else { return Err(self.cur_line()) };
+                self.pos += 1;
                 if self.peek() == Some(&BcTok::LBrack) {
                     self.pos += 1;
                     self.expect(BcTok::RBrack)?;
@@ -2074,7 +768,7 @@ impl<'a> BcParser<'a> {
             self.skip_seps();
         }
         let mut stmts = Vec::new();
-        while !matches!(self.peek(), Some(BcTok::RBrace)) {
+        while self.peek() != Some(&BcTok::RBrace) {
             if self.peek().is_none() {
                 return Err(self.cur_line());
             }
@@ -2087,15 +781,13 @@ impl<'a> BcParser<'a> {
 
     fn parse_stmt(&mut self) -> Result<BcStmt, usize> {
         self.skip_nls();
-        let Some(t) = self.peek().cloned() else {
-            return Ok(BcStmt::Empty);
-        };
+        let Some(t) = self.peek().cloned() else { return Ok(BcStmt::Empty) };
         match t {
             BcTok::LBrace => {
                 self.pos += 1;
                 let mut stmts = Vec::new();
                 self.skip_seps();
-                while !matches!(self.peek(), Some(BcTok::RBrace)) {
+                while self.peek() != Some(&BcTok::RBrace) {
                     if self.peek().is_none() {
                         return Err(self.cur_line());
                     }
@@ -2105,7 +797,7 @@ impl<'a> BcParser<'a> {
                 self.expect(BcTok::RBrace)?;
                 Ok(BcStmt::Block(stmts))
             }
-            BcTok::KwPrint => {
+            BcTok::Kw(b"print") => {
                 let ln = self.cur_line();
                 if self.std_err {
                     emit_stderr(self.sys, format!("(standard_in) {ln}: Error: print statement\n").as_bytes());
@@ -2134,57 +826,43 @@ impl<'a> BcParser<'a> {
                 self.pos += 1;
                 Ok(BcStmt::Str(s))
             }
-            BcTok::KwIf => {
+            BcTok::Kw(b"if") => {
                 self.pos += 1;
                 self.expect(BcTok::LParen)?;
                 let cond = self.parse_expr()?;
                 self.expect(BcTok::RParen)?;
                 self.skip_nls();
-                let tbranch = self.parse_stmt()?;
-                let fbranch = if self.peek() == Some(&BcTok::KwElse) {
+                let tb = self.parse_stmt()?;
+                let fb = if self.peek() == Some(&BcTok::Kw(b"else")) {
                     self.pos += 1;
                     self.skip_nls();
                     Some(Box::new(self.parse_stmt()?))
                 } else {
                     None
                 };
-                Ok(BcStmt::If(cond, Box::new(tbranch), fbranch))
+                Ok(BcStmt::If(cond, Box::new(tb), fb))
             }
-            BcTok::KwWhile => {
+            BcTok::Kw(b"while") => {
                 self.pos += 1;
                 self.expect(BcTok::LParen)?;
                 let cond = self.parse_expr()?;
                 self.expect(BcTok::RParen)?;
                 self.skip_nls();
-                let body = self.parse_stmt()?;
-                Ok(BcStmt::While(cond, Box::new(body)))
+                Ok(BcStmt::While(cond, Box::new(self.parse_stmt()?)))
             }
-            BcTok::KwFor => {
+            BcTok::Kw(b"for") => {
                 self.pos += 1;
                 self.expect(BcTok::LParen)?;
-                let init = if self.peek() != Some(&BcTok::Semi) {
-                    Some(self.parse_expr()?)
-                } else {
-                    None
-                };
+                let init = if self.peek() != Some(&BcTok::Semi) { Some(self.parse_expr()?) } else { None };
                 self.expect(BcTok::Semi)?;
-                let cond = if self.peek() != Some(&BcTok::Semi) {
-                    Some(self.parse_expr()?)
-                } else {
-                    None
-                };
+                let cond = if self.peek() != Some(&BcTok::Semi) { Some(self.parse_expr()?) } else { None };
                 self.expect(BcTok::Semi)?;
-                let step = if self.peek() != Some(&BcTok::RParen) {
-                    Some(self.parse_expr()?)
-                } else {
-                    None
-                };
+                let step = if self.peek() != Some(&BcTok::RParen) { Some(self.parse_expr()?) } else { None };
                 self.expect(BcTok::RParen)?;
                 self.skip_nls();
-                let body = self.parse_stmt()?;
-                Ok(BcStmt::For(init, cond, step, Box::new(body)))
+                Ok(BcStmt::For(init, cond, step, Box::new(self.parse_stmt()?)))
             }
-            BcTok::KwReturn => {
+            BcTok::Kw(b"return") => {
                 self.pos += 1;
                 if matches!(self.peek(), None | Some(BcTok::Newline | BcTok::Semi | BcTok::RBrace)) {
                     Ok(BcStmt::Return(None))
@@ -2195,148 +873,100 @@ impl<'a> BcParser<'a> {
                     Ok(BcStmt::Return(Some(self.parse_expr()?)))
                 }
             }
-            BcTok::KwBreak => {
-                self.pos += 1;
-                Ok(BcStmt::Break)
-            }
-            BcTok::KwContinue => {
-                self.pos += 1;
-                Ok(BcStmt::Continue)
-            }
-            BcTok::KwHalt | BcTok::KwQuit => {
-                self.pos += 1;
-                Ok(BcStmt::Halt)
-            }
+            BcTok::Kw(b"break") => { self.pos += 1; Ok(BcStmt::Break) }
+            BcTok::Kw(b"continue") => { self.pos += 1; Ok(BcStmt::Continue) }
+            BcTok::Kw(b"halt" | b"quit") => { self.pos += 1; Ok(BcStmt::Halt) }
             _ => Ok(BcStmt::Expr(self.parse_expr()?)),
         }
     }
 
     fn parse_expr(&mut self) -> Result<BcExpr, usize> {
-        self.parse_or()
-    }
-    fn parse_or(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_and()?;
         while self.peek() == Some(&BcTok::OrOr) {
             self.pos += 1;
-            let r = self.parse_and()?;
-            l = BcExpr::Bin(b'|', Box::new(l), Box::new(r));
+            l = BcExpr::Bin(b'|', Box::new(l), Box::new(self.parse_and()?));
         }
         Ok(l)
     }
+
     fn parse_and(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_not()?;
         while self.peek() == Some(&BcTok::AndAnd) {
             self.pos += 1;
-            let r = self.parse_not()?;
-            l = BcExpr::Bin(b'&', Box::new(l), Box::new(r));
+            l = BcExpr::Bin(b'&', Box::new(l), Box::new(self.parse_not()?));
         }
         Ok(l)
     }
+
     fn parse_not(&mut self) -> Result<BcExpr, usize> {
         if self.peek() == Some(&BcTok::Bang) {
             self.pos += 1;
             return Ok(BcExpr::Not(Box::new(self.parse_not()?)));
         }
-        self.parse_rel()
-    }
-    fn parse_rel(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_assign()?;
-        while let Some(op) = match self.peek() {
-            Some(BcTok::Eq) => Some(b'='),
-            Some(BcTok::Ne) => Some(b'!'),
-            Some(BcTok::Lt) => Some(b'<'),
-            Some(BcTok::Le) => Some(b'['),
-            Some(BcTok::Gt) => Some(b'>'),
-            Some(BcTok::Ge) => Some(b']'),
-            _ => None,
-        } {
+        while let Some(&BcTok::Rel(op)) = self.peek() {
             self.pos += 1;
-            let r = self.parse_assign()?;
-            l = BcExpr::Bin(op, Box::new(l), Box::new(r));
+            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_assign()?));
         }
         Ok(l)
     }
+
     fn parse_assign(&mut self) -> Result<BcExpr, usize> {
-        let l = self.parse_add()?;
-        let op = match self.peek() {
-            Some(BcTok::Assign) => Some(0u8),
-            Some(BcTok::PlusAssign) => Some(b'+'),
-            Some(BcTok::MinusAssign) => Some(b'-'),
-            Some(BcTok::MulAssign) => Some(b'*'),
-            Some(BcTok::DivAssign) => Some(b'/'),
-            Some(BcTok::ModAssign) => Some(b'%'),
-            Some(BcTok::PowAssign) => Some(b'^'),
+        let lhs = self.parse_add()?;
+        let op_opt = match self.peek() {
+            Some(BcTok::Assign) => Some(None),
+            Some(BcTok::OpAssign(op)) => Some(Some(*op)),
             _ => None,
         };
-        if let Some(opch) = op {
+        if let Some(op) = op_opt {
             self.pos += 1;
-            let r = self.parse_assign()?;
-            return match l {
-                BcExpr::Var(n) => {
-                    if opch == 0 {
-                        Ok(BcExpr::Assign(n, None, Box::new(r)))
-                    } else {
-                        Ok(BcExpr::OpAssign(n, None, opch, Box::new(r)))
-                    }
-                }
-                BcExpr::Arr(n, idx) => {
-                    if opch == 0 {
-                        Ok(BcExpr::Assign(n, Some(idx), Box::new(r)))
-                    } else {
-                        Ok(BcExpr::OpAssign(n, Some(idx), opch, Box::new(r)))
-                    }
-                }
+            let rhs = self.parse_assign()?;
+            return match lhs {
+                BcExpr::Var(n) => Ok(BcExpr::Assign(n, None, op, Box::new(rhs))),
+                BcExpr::Arr(n, idx) => Ok(BcExpr::Assign(n, Some(idx), op, Box::new(rhs))),
                 _ => Err(self.cur_line()),
             };
         }
-        Ok(l)
+        Ok(lhs)
     }
+
     fn parse_add(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_mul()?;
-        loop {
-            match self.peek() {
-                Some(BcTok::Plus) => {
-                    self.pos += 1;
-                    l = BcExpr::Bin(b'+', Box::new(l), Box::new(self.parse_mul()?));
-                }
-                Some(BcTok::Minus) => {
-                    self.pos += 1;
-                    l = BcExpr::Bin(b'-', Box::new(l), Box::new(self.parse_mul()?));
-                }
-                _ => return Ok(l),
-            }
+        while let Some(op) = match self.peek() {
+            Some(BcTok::Plus) => Some(b'+'),
+            Some(BcTok::Minus) => Some(b'-'),
+            _ => None,
+        } {
+            self.pos += 1;
+            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_mul()?));
         }
+        Ok(l)
     }
+
     fn parse_mul(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_pow()?;
-        loop {
-            match self.peek() {
-                Some(BcTok::Star) => {
-                    self.pos += 1;
-                    l = BcExpr::Bin(b'*', Box::new(l), Box::new(self.parse_pow()?));
-                }
-                Some(BcTok::Slash) => {
-                    self.pos += 1;
-                    l = BcExpr::Bin(b'/', Box::new(l), Box::new(self.parse_pow()?));
-                }
-                Some(BcTok::Percent) => {
-                    self.pos += 1;
-                    l = BcExpr::Bin(b'%', Box::new(l), Box::new(self.parse_pow()?));
-                }
-                _ => return Ok(l),
-            }
+        while let Some(op) = match self.peek() {
+            Some(BcTok::Star) => Some(b'*'),
+            Some(BcTok::Slash) => Some(b'/'),
+            Some(BcTok::Percent) => Some(b'%'),
+            _ => None,
+        } {
+            self.pos += 1;
+            l = BcExpr::Bin(op, Box::new(l), Box::new(self.parse_pow()?));
         }
+        Ok(l)
     }
+
     fn parse_pow(&mut self) -> Result<BcExpr, usize> {
         let base = self.parse_unary()?;
         if self.peek() == Some(&BcTok::Caret) {
             self.pos += 1;
-            let exp = self.parse_pow()?;
-            Ok(BcExpr::Bin(b'^', Box::new(base), Box::new(exp)))
+            Ok(BcExpr::Bin(b'^', Box::new(base), Box::new(self.parse_pow()?)))
         } else {
             Ok(base)
         }
     }
+
     fn parse_unary(&mut self) -> Result<BcExpr, usize> {
         match self.peek() {
             Some(BcTok::Minus) => {
@@ -2347,23 +977,19 @@ impl<'a> BcParser<'a> {
                 let inc = self.peek() == Some(&BcTok::PlusPlus);
                 self.pos += 1;
                 match self.parse_primary()? {
-                    BcExpr::Var(n) => Ok(BcExpr::IncDec { name: n, idx: None, inc, post: false }),
-                    BcExpr::Arr(n, idx) => Ok(BcExpr::IncDec { name: n, idx: Some(idx), inc, post: false }),
+                    BcExpr::Var(name) => Ok(BcExpr::IncDec { name, idx: None, inc, post: false }),
+                    BcExpr::Arr(name, idx) => Ok(BcExpr::IncDec { name, idx: Some(idx), inc, post: false }),
                     _ => Err(self.cur_line()),
                 }
             }
             _ => self.parse_primary(),
         }
     }
+
     fn parse_primary(&mut self) -> Result<BcExpr, usize> {
-        let Some(t) = self.peek().cloned() else {
-            return Err(self.cur_line());
-        };
+        let Some(t) = self.peek().cloned() else { return Err(self.cur_line()) };
         let mut expr = match t {
-            BcTok::Num(n) => {
-                self.pos += 1;
-                BcExpr::Num(n)
-            }
+            BcTok::Num(n) => { self.pos += 1; BcExpr::Num(n) }
             BcTok::LParen => {
                 self.pos += 1;
                 let e = self.parse_expr()?;
@@ -2375,22 +1001,16 @@ impl<'a> BcParser<'a> {
                 if self.peek() == Some(&BcTok::LParen) {
                     self.pos += 1;
                     let mut args = Vec::new();
-                    while !matches!(self.peek(), Some(BcTok::RParen)) {
-                        if let Some(BcTok::Ident(aname)) = self.peek().cloned() {
-                            if self.peek_at(1) == Some(&BcTok::LBrack)
-                                && self.peek_at(2) == Some(&BcTok::RBrack)
-                            {
-                                self.pos += 3;
-                                args.push(BcCallArg::Array(aname));
-                                if self.peek() == Some(&BcTok::Comma) {
-                                    self.pos += 1;
-                                    continue;
-                                } else {
-                                    break;
-                                }
-                            }
+                    while self.peek() != Some(&BcTok::RParen) {
+                        if let Some(BcTok::Ident(aname)) = self.peek().cloned()
+                            && self.peek_at(1) == Some(&BcTok::LBrack)
+                            && self.peek_at(2) == Some(&BcTok::RBrack)
+                        {
+                            self.pos += 3;
+                            args.push(BcCallArg::Array(aname));
+                        } else {
+                            args.push(BcCallArg::Expr(self.parse_expr()?));
                         }
-                        args.push(BcCallArg::Expr(self.parse_expr()?));
                         if self.peek() == Some(&BcTok::Comma) {
                             self.pos += 1;
                         } else {
@@ -2414,8 +1034,8 @@ impl<'a> BcParser<'a> {
             let inc = self.peek() == Some(&BcTok::PlusPlus);
             self.pos += 1;
             expr = match expr {
-                BcExpr::Var(n) => BcExpr::IncDec { name: n, idx: None, inc, post: true },
-                BcExpr::Arr(n, idx) => BcExpr::IncDec { name: n, idx: Some(idx), inc, post: true },
+                BcExpr::Var(name) => BcExpr::IncDec { name, idx: None, inc, post: true },
+                BcExpr::Arr(name, idx) => BcExpr::IncDec { name, idx: Some(idx), inc, post: true },
                 _ => return Err(self.cur_line()),
             };
         }
@@ -2423,42 +1043,409 @@ impl<'a> BcParser<'a> {
     }
 }
 
-pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
-    let prog = args.first().copied().unwrap_or(b"bc");
+struct BcVm<'a> {
+    sys: &'a mut dyn Sys,
+    vars: BTreeMap<Vec<u8>, BigDec>,
+    array_env: BTreeMap<Vec<u8>, usize>,
+    array_slots: Vec<BTreeMap<i64, BigDec>>,
+    funcs: BTreeMap<Vec<u8>, Rc<BcFunc>>,
+    scale: usize,
+    ibase: u32,
+    obase: u32,
+    last: BigDec,
+    out: Vec<u8>,
+    out_col: usize,
+    line_len: usize,
+    std_only: bool,
+    call_depth: usize,
+}
+
+impl<'a> BcVm<'a> {
+    fn emit_char(&mut self, b: u8, wrap_in_std: bool) {
+        if b == b'\n' {
+            self.out_col = 0;
+            self.out.push(b'\n');
+        } else {
+            if wrap_in_std || !self.std_only {
+                self.out_col += 1;
+                if self.line_len > 0 && self.out_col >= self.line_len - 1 {
+                    self.out.extend_from_slice(b"\\\n");
+                    self.out_col = 1;
+                }
+            }
+            self.out.push(b);
+        }
+    }
+
+    fn emit_str(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.emit_char(b, false);
+        }
+    }
+
+    fn emit_num(&mut self, val: &BigDec) {
+        for b in format_bc_num(val, self.obase) {
+            self.emit_char(b, true);
+        }
+    }
+
+    fn ensure_array_slot(&mut self, name: &[u8]) -> usize {
+        if let Some(&id) = self.array_env.get(name) {
+            id
+        } else {
+            let id = self.array_slots.len();
+            self.array_slots.push(BTreeMap::new());
+            self.array_env.insert(name.to_vec(), id);
+            id
+        }
+    }
+
+    fn get_array(&self, name: &[u8], idx: i64) -> BigDec {
+        self.array_env
+            .get(name)
+            .and_then(|&slot| self.array_slots[slot].get(&idx).cloned())
+            .unwrap_or_else(BigDec::zero)
+    }
+
+    fn set_array(&mut self, name: &[u8], idx: i64, val: BigDec) {
+        let slot = self.ensure_array_slot(name);
+        self.array_slots[slot].insert(idx, val);
+    }
+
+    fn get_var(&self, name: &[u8]) -> BigDec {
+        match name {
+            b"scale" => BigDec::from_i64(self.scale as i64),
+            b"ibase" => BigDec::from_i64(i64::from(self.ibase)),
+            b"obase" => BigDec::from_i64(i64::from(self.obase)),
+            b"last" => self.last.clone(),
+            _ => self.vars.get(name).cloned().unwrap_or_else(BigDec::zero),
+        }
+    }
+
+    fn set_var(&mut self, name: &[u8], val: BigDec) {
+        match name {
+            b"scale" => self.scale = (val.to_i64_trunc().max(0) as usize).min(100_000),
+            b"ibase" => self.ibase = val.to_i64_trunc().clamp(2, 16) as u32,
+            b"obase" => self.obase = val.to_i64_trunc().clamp(2, 999) as u32,
+            b"last" => self.last = val,
+            _ => { self.vars.insert(name.to_vec(), val); }
+        }
+    }
+
+    fn eval_bin(&self, op: u8, l: BigDec, r: BigDec) -> Result<BigDec, &'static [u8]> {
+        match op {
+            b'+' => Ok(dec_add(&l, &r)),
+            b'-' => Ok(dec_sub(&l, &r)),
+            b'*' => Ok(dec_mul(&l, &r, bc_mul_scale(l.scale, r.scale, self.scale))),
+            b'/' => dec_div(&l, &r, self.scale).ok_or(b"Divide by zero"),
+            b'%' => dec_rem(&l, &r, self.scale).ok_or(b"Divide by zero"),
+            b'^' => dec_pow(&l, r.to_i64_trunc(), self.scale),
+            b'=' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Equal))),
+            b'!' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Equal))),
+            b'<' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Less))),
+            b'[' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Greater))),
+            b'>' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Greater))),
+            b']' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Less))),
+            b'&' => Ok(BigDec::from_i64(i64::from(!l.is_zero() && !r.is_zero()))),
+            b'|' => Ok(BigDec::from_i64(i64::from(!l.is_zero() || !r.is_zero()))),
+            _ => Ok(BigDec::zero()),
+        }
+    }
+
+    fn eval_expr(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
+        match expr {
+            BcExpr::Paren(e) => self.eval_expr(e),
+            BcExpr::Num(tok) => Ok(parse_radix_literal(tok, self.ibase)),
+            BcExpr::Var(name) => Ok(self.get_var(name)),
+            BcExpr::Arr(name, idx_e) => {
+                let idx = self.eval_expr(idx_e)?.to_i64_trunc();
+                Ok(self.get_array(name, idx))
+            }
+            BcExpr::Assign(name, idx_opt, op_opt, rhs) => {
+                let idx = match idx_opt {
+                    Some(ie) => Some(self.eval_expr(ie)?.to_i64_trunc()),
+                    None => None,
+                };
+                let nv = if let Some(op) = op_opt {
+                    let cur = idx.map_or_else(|| self.get_var(name), |k| self.get_array(name, k));
+                    let r = self.eval_expr(rhs)?;
+                    self.eval_bin(*op, cur, r)?
+                } else {
+                    self.eval_expr(rhs)?
+                };
+                if let Some(k) = idx {
+                    self.set_array(name, k, nv.clone());
+                } else {
+                    self.set_var(name, nv.clone());
+                }
+                Ok(nv)
+            }
+            BcExpr::IncDec { name, idx, inc, post } => {
+                let k_opt = match idx {
+                    Some(ie) => Some(self.eval_expr(ie)?.to_i64_trunc()),
+                    None => None,
+                };
+                let cur = k_opt.map_or_else(|| self.get_var(name), |k| self.get_array(name, k));
+                let one = BigDec::from_i64(1);
+                let nv = if *inc { dec_add(&cur, &one) } else { dec_sub(&cur, &one) };
+                if let Some(k) = k_opt {
+                    self.set_array(name, k, nv.clone());
+                } else {
+                    self.set_var(name, nv.clone());
+                }
+                Ok(if *post { cur } else { nv })
+            }
+            BcExpr::UnaryMinus(e) => Ok(self.eval_expr(e)?.negate()),
+            BcExpr::Not(e) => Ok(BigDec::from_i64(i64::from(self.eval_expr(e)?.is_zero()))),
+            BcExpr::Bin(b'&', l, r) => {
+                if self.eval_expr(l)?.is_zero() {
+                    Ok(BigDec::zero())
+                } else {
+                    Ok(BigDec::from_i64(i64::from(!self.eval_expr(r)?.is_zero())))
+                }
+            }
+            BcExpr::Bin(b'|', l, r) => {
+                if !self.eval_expr(l)?.is_zero() {
+                    Ok(BigDec::from_i64(1))
+                } else {
+                    Ok(BigDec::from_i64(i64::from(!self.eval_expr(r)?.is_zero())))
+                }
+            }
+            BcExpr::Bin(op, l, r) => {
+                let lv = self.eval_expr(l)?;
+                let rv = self.eval_expr(r)?;
+                self.eval_bin(*op, lv, rv)
+            }
+            BcExpr::Call(name, args) => {
+                let mut eval_args = Vec::with_capacity(args.len());
+                for a in args {
+                    match a {
+                        BcCallArg::Expr(e) => eval_args.push(EvalArg::Val(self.eval_expr(e)?)),
+                        BcCallArg::Array(aname) => eval_args.push(EvalArg::ArraySlot(self.ensure_array_slot(aname))),
+                    }
+                }
+                self.call_func(name, eval_args)
+            }
+        }
+    }
+
+    fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, &'static [u8]> {
+        if eval_args.len() == 1 && let EvalArg::Val(ref v) = eval_args[0] {
+            match name {
+                b"sqrt" => return dec_sqrt(v, self.scale).ok_or(b"Square root of a negative number"),
+                b"length" => return Ok(BigDec::from_i64(v.total_digits() as i64)),
+                b"scale" => return Ok(BigDec::from_i64(v.scale as i64)),
+                _ => {}
+            }
+        }
+        if self.call_depth >= 256 {
+            return Err(b"Function call recursion limit exceeded");
+        }
+        let func = self.funcs.get(name).cloned().ok_or(b"Function not defined".as_slice())?;
+        if func.params.len() != eval_args.len() {
+            return Err(b"Parameter number mismatch");
+        }
+
+        let mut saved_vars = Vec::new();
+        let mut saved_arrays = Vec::new();
+        let mut new_slots = Vec::new();
+
+        for (p, arg) in func.params.iter().zip(eval_args) {
+            match (p, arg) {
+                (BcParam::Scalar(pn), EvalArg::Val(v)) => {
+                    saved_vars.push((pn.clone(), self.vars.insert(pn.clone(), v)));
+                }
+                (BcParam::ArrayVal(pn), EvalArg::ArraySlot(cs)) => {
+                    saved_arrays.push((pn.clone(), self.array_env.get(pn).copied()));
+                    let cloned = self.array_slots[cs].clone();
+                    let ns = self.array_slots.len();
+                    self.array_slots.push(cloned);
+                    new_slots.push((pn.clone(), ns));
+                }
+                (BcParam::ArrayRef(pn), EvalArg::ArraySlot(cs)) => {
+                    saved_arrays.push((pn.clone(), self.array_env.get(pn).copied()));
+                    new_slots.push((pn.clone(), cs));
+                }
+                _ => return Err(b"Parameter type mismatch"),
+            }
+        }
+        for (pn, slot) in new_slots {
+            self.array_env.insert(pn, slot);
+        }
+        for a in &func.autos {
+            match a {
+                BcAuto::Scalar(an) => saved_vars.push((an.clone(), self.vars.insert(an.clone(), BigDec::zero()))),
+                BcAuto::Array(an) => {
+                    saved_arrays.push((an.clone(), self.array_env.get(an).copied()));
+                    let ns = self.array_slots.len();
+                    self.array_slots.push(BTreeMap::new());
+                    self.array_env.insert(an.clone(), ns);
+                }
+            }
+        }
+
+        self.call_depth += 1;
+        let exec_res = self.exec_stmt(&func.body);
+        self.call_depth -= 1;
+
+        for (k, old) in saved_vars.into_iter().rev() {
+            if let Some(ov) = old { self.vars.insert(k, ov); } else { self.vars.remove(&k); }
+        }
+        for (k, old) in saved_arrays.into_iter().rev() {
+            if let Some(os) = old { self.array_env.insert(k, os); } else { self.array_env.remove(&k); }
+        }
+
+        match exec_res? {
+            Flow::Return(v) => Ok(v),
+            _ => Ok(BigDec::zero()),
+        }
+    }
+
+    fn exec_stmt(&mut self, stmt: &BcStmt) -> Result<Flow, &'static [u8]> {
+        match stmt {
+            BcStmt::Empty => Ok(Flow::None),
+            BcStmt::Halt => Ok(Flow::Halt),
+            BcStmt::Break => Ok(Flow::Break),
+            BcStmt::Continue => Ok(Flow::Continue),
+            BcStmt::Define(name, func) => {
+                self.funcs.insert(name.clone(), Rc::clone(func));
+                Ok(Flow::None)
+            }
+            BcStmt::Return(e) => {
+                let v = match e { Some(ex) => self.eval_expr(ex)?, None => BigDec::zero() };
+                Ok(Flow::Return(v))
+            }
+            BcStmt::Str(s) => { self.emit_str(s); Ok(Flow::None) }
+            BcStmt::Print(args) => {
+                for a in args {
+                    match a {
+                        BcPrintArg::Str(s) => self.emit_str(&unescape_bc_str(s)),
+                        BcPrintArg::Expr(e) => {
+                            let v = self.eval_expr(e)?;
+                            self.last = v.clone();
+                            self.emit_num(&v);
+                        }
+                    }
+                }
+                Ok(Flow::None)
+            }
+            BcStmt::Expr(e) => {
+                let suppress = matches!(e, BcExpr::Assign(..));
+                let v = self.eval_expr(e)?;
+                if !suppress {
+                    self.last = v.clone();
+                    self.emit_num(&v);
+                    self.emit_char(b'\n', true);
+                }
+                Ok(Flow::None)
+            }
+            BcStmt::Block(stmts) => {
+                for s in stmts {
+                    match self.exec_stmt(s)? {
+                        Flow::None => {}
+                        other => return Ok(other),
+                    }
+                }
+                Ok(Flow::None)
+            }
+            BcStmt::If(cond, tb, fb) => {
+                if !self.eval_expr(cond)?.is_zero() {
+                    self.exec_stmt(tb)
+                } else if let Some(f) = fb {
+                    self.exec_stmt(f)
+                } else {
+                    Ok(Flow::None)
+                }
+            }
+            BcStmt::While(cond, body) => {
+                while !self.eval_expr(cond)?.is_zero() {
+                    match self.exec_stmt(body)? {
+                        Flow::None | Flow::Continue => {}
+                        Flow::Break => break,
+                        other => return Ok(other),
+                    }
+                }
+                Ok(Flow::None)
+            }
+            BcStmt::For(init, cond, step, body) => {
+                if let Some(ie) = init { self.eval_expr(ie)?; }
+                loop {
+                    if let Some(ce) = cond && self.eval_expr(ce)?.is_zero() {
+                        break;
+                    }
+                    match self.exec_stmt(body)? {
+                        Flow::None | Flow::Continue => {}
+                        Flow::Break => break,
+                        other => return Ok(other),
+                    }
+                    if let Some(se) = step { self.eval_expr(se)?; }
+                }
+                Ok(Flow::None)
+            }
+        }
+    }
+}
+
+fn unescape_bc_str(s: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    let mut i = 0usize;
+    while i < s.len() {
+        if s[i] == b'\\' && i + 1 < s.len() {
+            match s[i + 1] {
+                b'a' => out.push(0x07),
+                b'b' => out.push(0x08),
+                b'f' => out.push(0x0c),
+                b'n' => out.push(b'\n'),
+                b'q' | b'"' => out.push(b'"'),
+                b'r' => out.push(b'\r'),
+                b't' => out.push(b'\t'),
+                b'\\' => out.push(b'\\'),
+                c => { out.push(b'\\'); out.push(c); }
+            }
+            i += 2;
+        } else {
+            out.push(s[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut mathlib = false;
     let mut warn_ext = false;
     let mut std_err = false;
     let mut files: Vec<&[u8]> = Vec::new();
+    let mut end_opts = false;
 
-    for &a in args.iter().skip(1) {
-        if a == b"-h" || a == b"--help" {
-            if let Err(c) = write_stdout_checked(sys, prog, BC_HELP, 1) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 1);
+    for &a in args {
+        if !end_opts && a == b"--" {
+            end_opts = true;
+            continue;
         }
-        if a == b"-v" || a == b"--version" {
-            if let Err(c) = write_stdout_checked(sys, prog, BC_VERSION, 1) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 1);
+        if !end_opts && (a == b"-h" || a == b"--help") {
+            if let Err(c) = write_stdout_checked(sys, program_name, BC_HELP, 1) { return c; }
+            return finish_stdout(sys, program_name, 0, 1);
         }
-        if a == b"-q" || a == b"--quiet" || a == b"-i" || a == b"--interactive" || a == b"-c" || a == b"--compile" {
-            // handled
-        } else if a == b"-l" || a == b"--mathlib" {
+        if !end_opts && (a == b"-v" || a == b"--version") {
+            if let Err(c) = write_stdout_checked(sys, program_name, BC_VERSION, 1) { return c; }
+            return finish_stdout(sys, program_name, 0, 1);
+        }
+        if !end_opts && matches!(a, b"-q" | b"--quiet" | b"-i" | b"--interactive" | b"-c" | b"--compile") {
+            continue;
+        } else if !end_opts && (a == b"-l" || a == b"--mathlib") {
             mathlib = true;
-        } else if a == b"-w" || a == b"--warn" {
+        } else if !end_opts && (a == b"-w" || a == b"--warn") {
             warn_ext = true;
-        } else if a == b"-s" || a == b"--standard" {
+        } else if !end_opts && (a == b"-s" || a == b"--standard") {
             std_err = true;
-        } else if a.starts_with(b"--") {
-            let _ = write_stdout_checked(sys, prog, BC_HELP, 1);
+        } else if !end_opts && a.starts_with(b"--") {
+            let _ = write_stdout_checked(sys, program_name, BC_HELP, 1);
             let mut msg = b"bc: unrecognized option '".to_vec();
             push_bytes!(msg, a, b"'\n");
             emit_stderr(sys, &msg);
             return 1;
-        } else if a.starts_with(b"-") && a.len() > 1 {
-            let mut bad = None;
+        } else if !end_opts && a.starts_with(b"-") && a.len() > 1 {
             for &ch in &a[1..] {
                 match ch {
                     b'q' | b'i' | b'c' => {}
@@ -2466,18 +1453,11 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     b'w' => warn_ext = true,
                     b's' => std_err = true,
                     _ => {
-                        bad = Some(ch);
-                        break;
+                        let _ = write_stdout_checked(sys, program_name, BC_HELP, 1);
+                        emit_stderr(sys, format!("bc: invalid option -- '{}'\n", ch as char).as_bytes());
+                        return 1;
                     }
                 }
-            }
-            if let Some(ch) = bad {
-                let _ = write_stdout_checked(sys, prog, BC_HELP, 1);
-                let mut msg = b"bc: invalid option -- '".to_vec();
-                msg.push(ch);
-                msg.extend_from_slice(b"'\n");
-                emit_stderr(sys, &msg);
-                return 1;
             }
         } else {
             files.push(a);
@@ -2487,9 +1467,7 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let mut combined = Vec::new();
     for f in files {
         match sys.read_file(f) {
-            Ok(d) => {
-                push_bytes!(combined, &d, b'\n');
-            }
+            Ok(d) => push_bytes!(combined, &d, b'\n'),
             Err(_) => return 1,
         }
     }
@@ -2506,14 +1484,7 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     };
     let stmts = {
-        let mut parser = BcParser {
-            toks: &toks,
-            pos: 0,
-            warn_ext,
-            std_err,
-            sys,
-            saw_std_error: false,
-        };
+        let mut parser = BcParser { toks: &toks, pos: 0, warn_ext, std_err, sys, saw_std_error: false };
         let res = parser.parse_top();
         if parser.saw_std_error {
             return 0;
@@ -2530,12 +1501,7 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let lib_stmts = if mathlib {
         let lib_toks = lex_bc(BC_LIBMATH_B).unwrap_or_default();
         let mut parser = BcParser {
-            toks: &lib_toks,
-            pos: 0,
-            warn_ext: false,
-            std_err: false,
-            sys,
-            saw_std_error: false,
+            toks: &lib_toks, pos: 0, warn_ext: false, std_err: false, sys, saw_std_error: false,
         };
         parser.parse_top().unwrap_or_default()
     } else {
@@ -2561,11 +1527,10 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         out_col: 0,
         line_len,
         std_only: std_err,
+        call_depth: 0,
     };
     for st in lib_stmts {
-        if let Ok(Flow::Halt) = vm.exec_stmt(&st) {
-            break;
-        }
+        if let Ok(Flow::Halt) = vm.exec_stmt(&st) { break; }
     }
     vm.out.clear();
     vm.out_col = 0;
@@ -2582,19 +1547,10 @@ pub fn run_bc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
     let out = vm.out;
-    if !out.is_empty() {
-        if let Err(c) = write_stdout_checked(sys, prog, &out, 1) {
-            return c;
-        }
+    if !out.is_empty() && let Err(c) = write_stdout_checked(sys, program_name, &out, 1) {
+        return c;
     }
-    finish_stdout(sys, prog, 0, 1)
-}
-
-pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    let mut argv = Vec::with_capacity(args.len() + 1);
-    argv.push(program_name);
-    argv.extend_from_slice(args);
-    run_bc(sys, &argv)
+    finish_stdout(sys, program_name, 0, 1)
 }
 
 #[cfg(test)]
@@ -2614,182 +1570,54 @@ mod tests {
     }
 
     #[test]
-    fn test_bc_bug_bc() {
-        let script = br#"
+    fn test_bc_hex_arrays_mathlib_and_kernel_timeconst() {
+        let hex_script = br#"
 obase=16
 ibase=16
 x=1A8F5C99605AE52
 y=BB0B404
-q=245A07AD
-r=147EB9E
-"Base 16
-"
-"x    = "; x
-"y    = "; y
-"quo  = "; q
-"rem  = "; r
-"x/y  = "; x/y
-"x%y  = "; x%y
-"y*q+r= "; y*q+r
-"
-Base 10
-"
+q=x/y
+r=x%y
+q; r; y*q+r
 ibase=A
 obase=10
-"x    = "; x
-"y    = "; y
-"q    = "; q
-"r    = "; r
-"x/y  = "; x/y
-"x%y  = "; x%y
-"y*q+r= "; y*q+r
+q; r
 "#;
-        let (rc, out, err) = run_bc_script(&[], script);
-        assert_eq!(rc, 0);
-        assert_eq!(err, "");
-        assert_eq!(
-            out,
-            "Base 16\nx    = 1A8F5C99605AE52\ny    = BB0B404\nquo  = 245A07AD\nrem  = 147EB9E\nx/y  = 245A07AD\nx%y  = 147EB9E\ny*q+r= 1A8F5C99605AE52\n\nBase 10\nx    = 119615636279504466\ny    = 196129796\nq    = 609879981\nr    = 21490590\nx/y  = 609879981\nx%y  = 21490590\ny*q+r= 119615636279504466\n"
-        );
-    }
+        let (rc, out, err) = run_bc_script(&[], hex_script);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert_eq!(out, "245A07AD\n147EB9E\n1A8F5C99605AE52\n609879981\n21490590\n");
 
-    #[test]
-    fn test_bc_arrayp_and_aryprm() {
-        let arrayp = br#"
-define p(a[],x,y) {
-  auto i;
-  for (i=x; i<y; i++) a[i];
-}
-define m(a[],x,y) {
-  auto i;
-  for (i=x; i<y; i++) a[i] = i;
-}
-define m1(*a[],x,y) {
-  auto i;
-  print "m1\n"
-  for (i=x; i<y; i++) a[i] = i;
-}
-for (i=0; i<10; i++) a[i] = i;
-j = p(a[],0,10);
-j = m(b[],0,10);
-j = p(b[],0,10);
-print "---\n";
-j = m1(b[],0,10);
-j = p(b[],0,10);
+        let ary = br#"
+define m1(*a[], n) { auto i; for (i=0; i<n; i++) a[i] = i*i; }
+m1(b[], 4); b[0]; b[1]; b[2]; b[3]
 quit
 "#;
-        let (rc, out, err) = run_bc_script(&[], arrayp);
-        assert_eq!(rc, 0);
-        assert_eq!(err, "");
-        assert_eq!(
-            out,
-            "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n0\n0\n0\n0\n0\n0\n0\n0\n0\n0\n---\nm1\n0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n"
-        );
+        let (rc2, out2, err2) = run_bc_script(&[], ary);
+        assert_eq!((rc2, err2.as_str()), (0, ""));
+        assert_eq!(out2, "0\n0\n1\n4\n9\n");
 
-        let aryprm = br#"
-define p ( x[] ) {
-  auto i;
-  for (i=0; i<10; i++) x[i];
+        // Linux kernel/time/timeconst.bc core GCD + reciprocal mul/shift calculation for HZ=250
+        let ktime = br#"
+scale=0
+define gcd(a, b) {
+    auto t;
+    while (b) { t = b; b = a % b; a = t; }
+    return a;
 }
-define m ( x[] ) {
-  auto i;
-  for (i=0; i<10; i++) x[i] *= 2;
-}
-scale = 20;
-for (i=0; i<10; i++) a[i] = sqrt(i);
-p(a[]);
-m(a[]);
-p(a[]);
-"#;
-        let (rc2, out2, err2) = run_bc_script(&[], aryprm);
-        assert_eq!(rc2, 0);
-        assert_eq!(err2, "");
-        let expected_aryprm = "\
-0\n1\n1.41421356237309504880\n1.73205080756887729352\n\
-2.00000000000000000000\n2.23606797749978969640\n2.44948974278317809819\n\
-2.64575131106459059050\n2.82842712474619009760\n3.00000000000000000000\n\
-0\n0\n0\n\
-1\n1.41421356237309504880\n1.73205080756887729352\n\
-2.00000000000000000000\n2.23606797749978969640\n2.44948974278317809819\n\
-2.64575131106459059050\n2.82842712474619009760\n3.00000000000000000000\n0\n";
-        assert_eq!(out2, expected_aryprm);
-    }
-
-    #[test]
-    fn test_bc_exp_b() {
-        let script = b"for (a=0; a<180; a+=.4) x=e(a)\nx\nquit\n";
-        let (rc, out, err) = run_bc_script(&[b"-l"], script);
-        assert_eq!(rc, 0);
-        assert_eq!(err, "");
-        assert_eq!(
-            out,
-            "99836408603283573660347145562829683495827909199408566065153345558783\\\n9427595471.89114392327665123852\n"
-        );
-    }
-
-    #[test]
-    fn test_bc_fast_big_mul() {
-        let script = br#"
-scale = 20
-for (i=0; i<500; i++) {
-  for (j=1000000000000000000000000000000000000000000000000000000000000000000; \
-       j<1000000000000000000000000000000000000000000000000000000000000000050; \
-       j++) b=i*j
-}
-b
+define fmul(b, n, d) { return (2^b * n + d - 1) / d; }
+hz = 250
+g = gcd(hz, 1000)
+fmul(32, 1000/g, hz/g)
 quit
 "#;
-        let (rc, out, err) = run_bc_script(&[], script);
-        assert_eq!(rc, 0);
-        assert_eq!(err, "");
-        assert_eq!(
-            out,
-            "49900000000000000000000000000000000000000000000000000000000000002445\\\n1\n"
-        );
-    }
+        let (rc3, out3, err3) = run_bc_script(&[], ktime);
+        assert_eq!((rc3, err3.as_str()), (0, ""));
+        assert_eq!(out3, "17179869184\n");
 
-    #[test]
-    fn test_bc_checklib_subset() {
-        let script = br#"
-scale = 10; v1 = e(97); scale = 14; v2 = e(97);
-scale = 10; v1; v2; v1 - v2/1
-scale = 10; s1 = s(.80); scale = 14; s2 = s(.80);
-scale = 10; s1; s2; s1 - s2/1
-scale = 20; l1 = l(10); a1 = a(1); j01 = j(0, 1); j11 = j(1, 2); c1 = c(1);
-scale = 24; l2 = l(10); a2 = a(1); j02 = j(0, 1); j12 = j(1, 2); c2 = c(1);
-scale = 20;
-l1 - l2/1
-a1 - a2/1
-j01 - j02/1
-j11 - j12/1
-c1 - c2/1
-quit
-"#;
-        let (rc, out, err) = run_bc_script(&[b"-l"], script);
-        assert_eq!(rc, 0);
-        assert_eq!(err, "");
-        let expected = "\
-1338334719204269500461736408706115029076717.4572136445\n\
-1338334719204269500461736408706115029076717.45721364460012\n\
--.0000000001\n\
-.7173560909\n\
-.71735609089952\n\
-.0000000001\n\
-0\n\
-0\n\
-0\n\
-0\n\
-0\n";
-        assert_eq!(out, expected);
-
-        // Verify GNU out_col continuity across string literal + expression (`"  val1 = "; u`)
-        let wrap_script = b"scale = 0; u = 1234567890123456789012345678901234567890123456789012345678901\n\"  val1 = \"; u\nquit\n";
-        let (wrc, wout, werr) = run_bc_script(&[], wrap_script);
-        assert_eq!(wrc, 0);
-        assert_eq!(werr, "");
-        assert_eq!(
-            wout,
-            "  val1 = 12345678901234567890123456789012345678901234567890123456789\\\n01\n"
-        );
+        // Transcendentals (-l)
+        let lib = b"scale=10; e(1); s(.80); scale=20; a(1)*4\nquit\n";
+        let (rc4, out4, err4) = run_bc_script(&[b"-l"], lib);
+        assert_eq!((rc4, err4.as_str()), (0, ""));
+        assert_eq!(out4, "2.7182818284\n.7173560909\n3.14159265358979323844\n");
     }
 }

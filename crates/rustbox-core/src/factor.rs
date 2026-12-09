@@ -123,7 +123,7 @@ impl BigUint {
         res
     }
 
-    fn mul_add_u64(&mut self, mul: u64, add: u64) {
+    pub fn mul_add_u64(&mut self, mul: u64, add: u64) {
         let mut carry = u128::from(add);
         for limb in &mut self.limbs {
             let p = u128::from(*limb) * u128::from(mul) + carry;
@@ -136,7 +136,7 @@ impl BigUint {
         self.trim();
     }
 
-    fn div_rem_u64(&self, d: u64) -> (Self, u64) {
+    pub fn div_rem_u64(&self, d: u64) -> (Self, u64) {
         let mut q = vec![0u64; self.limbs.len()];
         let mut rem = 0u128;
         let d128 = u128::from(d);
@@ -150,6 +150,57 @@ impl BigUint {
         let mut quot = Self { limbs: q };
         quot.trim();
         (quot, rem as u64)
+    }
+
+    pub fn pow10(mut exp: usize) -> Self {
+        if exp == 0 {
+            return Self::one();
+        }
+        let mut base = Self::from_u128(10);
+        let mut res = Self::one();
+        while exp > 0 {
+            if (exp & 1) != 0 {
+                res = res.mul(&base);
+            }
+            exp >>= 1;
+            if exp > 0 {
+                base = base.mul(&base);
+            }
+        }
+        res
+    }
+
+    pub fn shr1(&self) -> Self {
+        let mut out = vec![0u64; self.limbs.len()];
+        let mut carry = 0u64;
+        for i in (0..self.limbs.len()).rev() {
+            let l = self.limbs[i];
+            out[i] = (l >> 1) | (carry << 63);
+            carry = l & 1;
+        }
+        let mut res = Self { limbs: out };
+        res.trim();
+        res
+    }
+
+    pub fn isqrt(&self) -> Self {
+        let bits = self.bit_len();
+        if bits == 0 {
+            return Self::zero();
+        }
+        if bits <= 2 {
+            return Self::one();
+        }
+        let mut x = Self::zero();
+        x.set_bit((bits + 1) / 2);
+        loop {
+            let (q, _) = self.div_rem(&x);
+            let y = x.add(&q).shr1();
+            if y.cmp_num(&x) != Ordering::Less {
+                return x;
+            }
+            x = y;
+        }
     }
 
     fn bit_len(&self) -> usize {
