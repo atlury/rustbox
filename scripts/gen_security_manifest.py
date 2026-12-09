@@ -275,8 +275,8 @@ FS_READER_APPLETS = {
 FS_WRITER_APPLETS = {
     "attr", "chacl", "chgrp", "chmod", "chown", "cp", "csplit", "dd",
     "fallocate", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
-    "mv", "patch", "rm", "rmdir", "setfacl", "setfattr", "shred",
-    "strip", "sync", "tac", "tee", "touch", "truncate", "unlink",
+    "mv", "patch", "rm", "rmdir", "setfacl", "setfattr", "shred", "sort",
+    "split", "strip", "sync", "tac", "tee", "touch", "truncate", "unlink",
     "updatedb",
 }
 
@@ -289,9 +289,9 @@ ARCHIVE_APPLETS = {
 
 # Build tools / interpreters / child-spawners
 BUILD_OR_EXEC_APPLETS = {
-    "awk", "bc", "bison", "dc", "env", "find", "flex", "flex++", "flock",
+    "awk", "bison", "env", "find", "flex", "flex++", "flock",
     "gawk", "gawkbug", "install", "lex", "m4", "make", "nice", "nohup",
-    "sed", "setsid", "sh", "sort", "split", "stdbuf", "timeout", "xargs",
+    "sed", "setsid", "sh", "stdbuf", "timeout", "xargs",
     "yacc",
 }
 
@@ -579,10 +579,7 @@ def build_applet_record(
     elif name in BUILD_OR_EXEC_APPLETS:
         syscall_profile = "build-tool"
         effects = ["filesystem-read", "filesystem-write", "execute-children"]
-        if name in {"bc", "dc"}:
-            effects = ["filesystem-read"]
-            child_policy = "no-child"
-        elif name in {"flex", "flex++", "lex", "bison", "yacc", "install", "sed", "sort", "split"}:
+        if name in {"flex", "flex++", "lex", "bison", "yacc", "install", "sed"}:
             child_policy = "fixed-child-list"
         else:
             child_policy = "unrestricted-reviewed"

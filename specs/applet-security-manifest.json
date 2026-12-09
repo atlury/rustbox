@@ -605,19 +605,23 @@
         "filesystem-read"
       ],
       "execution": "exec-self",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
+      "syscall_profile": "filesystem-reader",
+      "landlock_profile": "read-only-inputs",
+      "landlock_rationale": "Read-only file/metadata/directory access; no writes, sockets, mount, or child exec",
       "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
         "cloexec_internal": true
       },
       "input_limits": {
         "max_item_bytes": 134217728,
-        "max_nesting": 512,
+        "max_nesting": 256,
         "max_entries": 1000000,
         "max_expansion_ratio": 100
       },
@@ -6825,26 +6829,29 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
-      "child_policy": "fixed-child-list",
+      "syscall_profile": "filesystem-writer",
+      "landlock_profile": "write-targets",
+      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
+      "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 134217728,
-        "max_nesting": 512,
+        "max_item_bytes": 268435456,
+        "max_nesting": 256,
         "max_entries": 1000000,
-        "max_expansion_ratio": 100
+        "max_expansion_ratio": 1
       },
       "oracle": {
         "package": "coreutils",
@@ -6852,7 +6859,8 @@
         "utility": "sort"
       },
       "tests": [
-        "posix:conformance",
+        "cfindings:regressions",
+        "audit:security-regressions",
         "cargo:rustbox-applets"
       ]
     },
@@ -6871,26 +6879,29 @@
       "maturity": "releasable",
       "privilege": "unprivileged-only",
       "effects": [
-        "execute-children",
         "filesystem-read",
         "filesystem-write"
       ],
       "execution": "exec-self",
-      "syscall_profile": "build-tool",
-      "landlock_profile": "none-exec-children",
-      "landlock_rationale": "Build/exec wrappers spawn arbitrary user build commands across source/build trees; enforced via fresh-process isolation and seccomp build-tool",
-      "child_policy": "fixed-child-list",
+      "syscall_profile": "filesystem-writer",
+      "landlock_profile": "write-targets",
+      "landlock_rationale": "Controlled file creation/modification/rename; no network, mount, or child exec",
+      "child_policy": "no-child",
       "environment_policy": "sanitized",
       "fd_policy": {
-        "allowed_inherited": "all",
-        "close_extra_fds": false,
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
         "cloexec_internal": true
       },
       "input_limits": {
-        "max_item_bytes": 134217728,
-        "max_nesting": 512,
+        "max_item_bytes": 268435456,
+        "max_nesting": 256,
         "max_entries": 1000000,
-        "max_expansion_ratio": 100
+        "max_expansion_ratio": 1
       },
       "oracle": {
         "package": "coreutils",
@@ -6898,7 +6909,8 @@
         "utility": "split"
       },
       "tests": [
-        "posix:conformance",
+        "cfindings:regressions",
+        "audit:security-regressions",
         "cargo:rustbox-applets"
       ]
     },

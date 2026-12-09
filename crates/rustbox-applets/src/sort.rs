@@ -220,8 +220,6 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
             "         check for sorted input; do not sort\n",
             "  -C, --check=quiet, --check=silent\n",
             "         like -c, but do not report first bad line\n",
-            "      --compress-program=PROG\n",
-            "         compress temporaries with PROG; decompress them with PROG -d\n",
             "      --debug\n",
             "         annotate the part of the line used to sort,\n",
             "         and warn about questionable usage to standard error\n",
@@ -1564,7 +1562,6 @@ struct SortConfig {
     check_mode: Option<u8>,
     debug: bool,
     files0_from: Option<Vec<u8>>,
-    compress_program: Option<Vec<u8>>,
     random_source: Option<Vec<u8>>,
     temp_dirs: Vec<Vec<u8>>,
     sort_size: Option<u64>,
@@ -1573,11 +1570,10 @@ struct SortConfig {
 }
 
 fn resolve_long_opt(raw_name: &[u8]) -> Result<&'static [u8], bool> {
-    const LONG_OPTS: [&[u8]; 30] = [
+    const LONG_OPTS: [&[u8]; 29] = [
         b"batch-size",
         b"buffer-size",
         b"check",
-        b"compress-program",
         b"debug",
         b"dictionary-order",
         b"field-separator",
@@ -1646,7 +1642,6 @@ fn parse_sort_args<'a>(
         check_mode: None,
         debug: false,
         files0_from: None,
-        compress_program: None,
         random_source: None,
         temp_dirs: Vec::new(),
         sort_size: None,
@@ -1811,7 +1806,6 @@ fn parse_sort_args<'a>(
             let allows_arg = matches!(
                 opt_name,
                 b"check"
-                    | b"compress-program"
                     | b"files0-from"
                     | b"key"
                     | b"batch-size"
@@ -1902,17 +1896,6 @@ fn parse_sort_args<'a>(
                         }
                     }
                     cfg.check_mode = Some(mode);
-                }
-                b"compress-program" => {
-                    let v = next_req(b"compress-program", &mut i, inline_val, sys)?;
-                    if let Some(ref prev) = cfg.compress_program {
-                        if prev.as_slice() != v {
-                            emit_stderr(sys, &format_error(program_name, None, b"multiple compress programs specified"));
-                            return Err(SORT_FAILURE);
-                        }
-                    } else {
-                        cfg.compress_program = Some(v.to_vec());
-                    }
                 }
                 b"files0-from" => {
                     let v = next_req(b"files0-from", &mut i, inline_val, sys)?;
@@ -2138,7 +2121,6 @@ fn parse_sort_args<'a>(
 
 struct TempNode {
     path: Vec<u8>,
-    compressed: bool,
 }
 
 fn cleanup_temps(temps: &[TempNode], sys: &mut dyn Sys) {
@@ -2150,18 +2132,16 @@ fn cleanup_temps(temps: &[TempNode], sys: &mut dyn Sys) {
 struct LineStream {
     fd: i32,
     close_on_drop: bool,
-    child_pid: Option<i32>,
     buf: Vec<u8>,
     pos: usize,
     eof: bool,
 }
 
 impl LineStream {
-    fn from_fd(fd: i32, close_on_drop: bool, child_pid: Option<i32>) -> Self {
+    fn from_fd(fd: i32, close_on_drop: bool) -> Self {
         Self {
             fd,
             close_on_drop,
-            child_pid,
             buf: Vec::with_capacity(8192),
             pos: 0,
             eof: false,
@@ -2214,44 +2194,9 @@ impl LineStream {
         }
     }
 
-    fn finish(self, sys: &mut dyn Sys) -> Result<(), (bool, i32)> {
+    fn finish(self, sys: &mut dyn Sys) {
         if self.close_on_drop {
             let _ = sys.close_fd(self.fd);
-        }
-        if let Some(pid) = self.child_pid {
-            match sys.wait_filter_child(pid) {
-                Ok((false, 0)) => Ok(()),
-                Ok((signaled, code)) => Err((signaled, code)),
-                Err(e) => Err((false, e)),
-            }
-        } else {
-            Ok(())
-        }
-    }
-}
-
-fn reap_compressor(
-    pid: i32,
-    prog: Option<&[u8]>,
-    locale: LocaleKind,
-    program_name: &[u8],
-    sys: &mut dyn Sys,
-) -> Result<(), i32> {
-    match sys.wait_filter_child(pid) {
-        Ok((false, 0)) => Ok(()),
-        Ok(_) => {
-            let p = prog.unwrap_or(b"compress");
-            let mut m = quote_shell_escape_always(p, locale);
-            m.extend_from_slice(b" [-d] terminated abnormally");
-            emit_stderr(sys, &format_error(program_name, None, &m));
-            Err(SORT_FAILURE)
-        }
-        Err(e) => {
-            let p = prog.unwrap_or(b"compress");
-            let mut m = Vec::from(&b"waiting for "[..]);
-            push_bytes!(m, &quote_shell_escape_always(p, locale), b" [-d]");
-            emit_stderr(sys, &format_error(program_name, Some(e), &m));
-            Err(SORT_FAILURE)
         }
     }
 }
@@ -2259,42 +2204,27 @@ fn reap_compressor(
 #[derive(Clone)]
 enum MergeSource {
     File(Vec<u8>),
-    Temp { path: Vec<u8>, compressed: bool },
+    Temp(Vec<u8>),
 }
 
 fn open_merge_source(
     src: &MergeSource,
-    compress_program: Option<&[u8]>,
     sys: &mut dyn Sys,
-) -> Result<LineStream, (i32, Vec<u8>, bool /*comp_fail*/)> {
+) -> Result<LineStream, (i32, Vec<u8>)> {
     match src {
         MergeSource::File(path) => {
             if path == b"-" {
-                Ok(LineStream::from_fd(0, false, None))
+                Ok(LineStream::from_fd(0, false))
             } else {
                 match sys.open_file_read(path) {
-                    Ok(fd) => Ok(LineStream::from_fd(fd, true, None)),
-                    Err(e) => Err((e, path.clone(), false)),
+                    Ok(fd) => Ok(LineStream::from_fd(fd, true)),
+                    Err(e) => Err((e, path.clone())),
                 }
             }
         }
-        MergeSource::Temp { path, compressed } => {
-            let fd = sys.open_file_read(path).map_err(|e| (e, path.clone(), false))?;
-            if *compressed {
-                if let Some(prog) = compress_program {
-                    match sys.spawn_sort_compressor(prog, fd, true) {
-                        Ok((pfd, pid)) => {
-                            let _ = sys.close_fd(fd);
-                            return Ok(LineStream::from_fd(pfd, true, Some(pid)));
-                        }
-                        Err(e) => {
-                            let _ = sys.close_fd(fd);
-                            return Err((e, prog.to_vec(), true));
-                        }
-                    }
-                }
-            }
-            Ok(LineStream::from_fd(fd, true, None))
+        MergeSource::Temp(path) => {
+            let fd = sys.open_file_read(path).map_err(|e| (e, path.clone()))?;
+            Ok(LineStream::from_fd(fd, true))
         }
     }
 }
@@ -2302,14 +2232,12 @@ fn open_merge_source(
 fn create_temp_node(
     temp_dirs: &[Vec<u8>],
     temp_idx: &mut usize,
-    compress_program: Option<&[u8]>,
-    last_comp_err: &mut i32,
     sigpipe_was_default: &mut Option<bool>,
     program_name: &[u8],
     locale: LocaleKind,
     emit_on_emfile: bool,
     sys: &mut dyn Sys,
-) -> Result<(TempNode, i32 /*write_fd*/, Option<i32> /*pid*/, Option<i32> /*raw_temp_fd*/), i32> {
+) -> Result<(TempNode, i32), i32> {
     let _ = sigpipe_was_default.get_or_insert_with(|| sys.ignore_sigpipe_checked());
     let dir = &temp_dirs[*temp_idx % temp_dirs.len()];
     *temp_idx += 1;
@@ -2321,33 +2249,7 @@ fn create_temp_node(
         }
         e
     })?;
-    if let Some(prog) = compress_program {
-        match sys.spawn_sort_compressor(prog, temp_fd, false) {
-            Ok((pfd, pid)) => {
-                let _ = sys.close_fd(temp_fd);
-                return Ok((
-                    TempNode { path, compressed: true },
-                    pfd,
-                    Some(pid),
-                    None,
-                ));
-            }
-            Err(e) => {
-                if e != *last_comp_err {
-                    let mut m = Vec::from(&b"could not run compress program "[..]);
-                    m.extend_from_slice(&quote_shell_escape_always(prog, locale));
-                    emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                    *last_comp_err = e;
-                }
-            }
-        }
-    }
-    Ok((
-        TempNode { path, compressed: false },
-        temp_fd,
-        None,
-        None,
-    ))
+    Ok((TempNode { path }, temp_fd))
 }
 
 fn same_output_file(a: &[u8], b: &[u8], sys: &dyn Sys) -> bool {
@@ -2377,8 +2279,6 @@ fn merge_streams_to_fd(
     tab: Option<u8>,
     disable_last_resort: bool,
     debug: bool,
-    compress_program: Option<&[u8]>,
-    program_name: &[u8],
     env: &SortEnv,
     sys: &mut dyn Sys,
 ) -> Result<(), (i32, bool /*already_reported*/)> {
@@ -2472,13 +2372,7 @@ fn merge_streams_to_fd(
     }
 
     for s in streams {
-        if s.finish(sys).is_err() && first_err.is_none() {
-            let p = compress_program.unwrap_or(b"compress");
-            let mut m = quote_shell_escape_always(p, env.locale);
-            m.extend_from_slice(b" [-d] terminated abnormally");
-            emit_stderr(sys, &format_error(program_name, None, &m));
-            first_err = Some((SORT_FAILURE, true));
-        }
+        s.finish(sys);
     }
     match first_err {
         Some(e) => Err(e),
@@ -2495,7 +2389,6 @@ fn emit_open_failed(program_name: &[u8], path: &[u8], errno: i32, locale: Locale
 
 #[allow(clippy::too_many_lines)]
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
-    sys.reset_sigchld_default();
     let locale = current_locale(sys);
     let dec_pt = locale_decimal_point(sys);
     let thou_sep = locale_thousands_sep(sys);
@@ -2693,7 +2586,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let check_quiet = chk == b'C';
         let mut prev_line: Option<Vec<u8>> = None;
         for f in &files {
-            let Ok(mut stream) = open_merge_source(&MergeSource::File(f.clone()), None, sys) else {
+            let Ok(mut stream) = open_merge_source(&MergeSource::File(f.clone()), sys) else {
                 let err = sys.open_file_read(f).err().unwrap_or(2);
                 let mut m = Vec::from(&b"cannot read: "[..]);
                 m.extend_from_slice(f);
@@ -2727,7 +2620,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                     push_bytes!(msg, format!(":{line_no}: disorder: ").as_bytes(), &line);
                                     emit_stderr(sys, &format_error(program_name, None, &msg));
                                 }
-                                stream.finish(sys).ok();
+                                stream.finish(sys);
                                 return 1;
                             }
                         }
@@ -2737,19 +2630,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let mut m = Vec::from(&b"read failed: "[..]);
                         m.extend_from_slice(f);
                         emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                        stream.finish(sys).ok();
+                        stream.finish(sys);
                         return SORT_FAILURE;
                     }
                 }
             }
-            stream.finish(sys).ok();
+            stream.finish(sys);
         }
         return 0;
     }
 
     let mut temp_nodes: Vec<TempNode> = Vec::new();
     let mut temp_idx = 0usize;
-    let mut last_comp_err = 0i32;
     let mut sigpipe_was_default: Option<bool> = None;
 
     let mut merge_queue: Vec<MergeSource> = if cfg.merge_only {
@@ -2763,18 +2655,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let flush_chunk_to_temp = |lines: &mut Vec<Vec<u8>>,
                                    temp_nodes: &mut Vec<TempNode>,
                                    temp_idx: &mut usize,
-                                   last_comp_err: &mut i32,
                                    sigpipe_was_default: &mut Option<bool>,
                                    sys: &mut dyn Sys|
          -> Result<MergeSource, i32> {
             lines.sort_by(|a, b| {
                 compare_lines(a, b, &cfg.keys, &cfg.global, cfg.tab, disable_last_resort, &env)
             });
-            let (node, wfd, child_pid, _) = create_temp_node(
+            let (node, wfd) = create_temp_node(
                 &cfg.temp_dirs,
                 temp_idx,
-                cfg.compress_program.as_deref(),
-                last_comp_err,
                 sigpipe_was_default,
                 program_name,
                 locale,
@@ -2797,9 +2686,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if buf.len() >= 65536 {
                     if let Err(e) = sys.write_fd(wfd, &buf) {
                         let _ = sys.close_fd(wfd);
-                        if let Some(pid) = child_pid {
-                            let _ = reap_compressor(pid, cfg.compress_program.as_deref(), locale, program_name, sys);
-                        }
                         return Err(e);
                     }
                     buf.clear();
@@ -2808,29 +2694,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if !buf.is_empty() {
                 if let Err(e) = sys.write_fd(wfd, &buf) {
                     let _ = sys.close_fd(wfd);
-                    if let Some(pid) = child_pid {
-                        let _ = reap_compressor(pid, cfg.compress_program.as_deref(), locale, program_name, sys);
-                    }
                     return Err(e);
                 }
             }
             let _ = sys.close_fd(wfd);
-            if let Some(pid) = child_pid {
-                reap_compressor(pid, cfg.compress_program.as_deref(), locale, program_name, sys)?;
-            }
-            let src = MergeSource::Temp {
-                path: node.path.clone(),
-                compressed: node.compressed,
-            };
+            let src = MergeSource::Temp(node.path.clone());
             temp_nodes.push(node);
             Ok(src)
         };
 
         let mut spilled: Vec<MergeSource> = Vec::new();
         for f in &files {
-            let mut stream = match open_merge_source(&MergeSource::File(f.clone()), None, sys) {
+            let mut stream = match open_merge_source(&MergeSource::File(f.clone()), sys) {
                 Ok(s) => s,
-                Err((e, path, _)) => {
+                Err((e, path)) => {
                     cleanup_temps(&temp_nodes, sys);
                     let mut m = Vec::from(&b"cannot read: "[..]);
                     m.extend_from_slice(&path);
@@ -2842,7 +2719,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let line_opt = match stream.next_line(delim, sys) {
                     Ok(v) => v,
                     Err(e) => {
-                        stream.finish(sys).ok();
+                        stream.finish(sys);
                         cleanup_temps(&temp_nodes, sys);
                         let mut m = Vec::from(&b"cannot read: "[..]);
                         m.extend_from_slice(f);
@@ -2860,7 +2737,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         &mut chunk_lines,
                         &mut temp_nodes,
                         &mut temp_idx,
-                        &mut last_comp_err,
                         &mut sigpipe_was_default,
                         sys,
                     ) {
@@ -2869,14 +2745,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             chunk_bytes = 0;
                         }
                         Err(_) => {
-                            stream.finish(sys).ok();
+                            stream.finish(sys);
                             cleanup_temps(&temp_nodes, sys);
                             return SORT_FAILURE;
                         }
                     }
                 }
             }
-            stream.finish(sys).ok();
+            stream.finish(sys);
         }
 
         if spilled.is_empty() {
@@ -2900,7 +2776,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &mut chunk_lines,
                 &mut temp_nodes,
                 &mut temp_idx,
-                &mut last_comp_err,
                 &mut sigpipe_was_default,
                 sys,
             ) {
@@ -2924,7 +2799,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let out_overlap = cfg.output_file.as_deref().is_some_and(|op| {
             merge_queue.iter().any(|src| match src {
                 MergeSource::File(p) => p != b"-" && same_output_file(p, op, sys),
-                MergeSource::Temp { .. } => false,
+                MergeSource::Temp(_) => false,
             })
         });
         if round_rem == 1 && merge_queue.len() > 1 {
@@ -2939,16 +2814,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut consumed = 0usize;
 
         for src in merge_queue.iter().take(batch_cap) {
-            match open_merge_source(src, cfg.compress_program.as_deref(), sys) {
+            match open_merge_source(src, sys) {
                 Ok(st) => {
                     opened_streams.push(st);
                     consumed += 1;
                 }
-                Err((EMFILE, _, _)) if opened_streams.len() >= 2 => {
+                Err((EMFILE, _)) if opened_streams.len() >= 2 => {
                     while opened_streams.len() > 2 {
                         if let Some(extra) = opened_streams.pop() {
                             let freed = extra.close_on_drop;
-                            extra.finish(sys).ok();
+                            extra.finish(sys);
                             consumed -= 1;
                             if freed {
                                 break;
@@ -2957,16 +2832,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     break;
                 }
-                Err((e, path, comp_fail)) => {
+                Err((e, path)) => {
                     for s in opened_streams {
-                        s.finish(sys).ok();
+                        s.finish(sys);
                     }
                     cleanup_temps(&temp_nodes, sys);
-                    if comp_fail {
-                        let mut m = Vec::from(&b"could not run compress program "[..]);
-                        push_bytes!(m, &quote_shell_escape_always(&path, locale), b" -d");
-                        emit_stderr(sys, &format_error(program_name, Some(e), &m));
-                    } else if cfg.merge_only {
+                    if cfg.merge_only {
                         let _ = emit_open_failed(program_name, &path, e, locale, sys);
                     } else {
                         let mut m = Vec::from(&b"cannot read: "[..]);
@@ -2995,7 +2866,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Some(Err(e)) => {
                         let op = cfg.output_file.as_deref().unwrap_or(b"-");
                         for s in opened_streams {
-                            s.finish(sys).ok();
+                            s.finish(sys);
                         }
                         cleanup_temps(&temp_nodes, sys);
                         return emit_open_failed(program_name, op, e, locale, sys);
@@ -3014,8 +2885,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     cfg.tab,
                     disable_last_resort,
                     cfg.debug,
-                    cfg.compress_program.as_deref(),
-                    program_name,
                     &env,
                     sys,
                 );
@@ -3036,13 +2905,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
 
-        let (node, wfd, child_pid, _) = loop {
+        let (node, wfd) = loop {
             let emit_on_emfile = opened_streams.len() <= 2;
             match create_temp_node(
                 &cfg.temp_dirs,
                 &mut temp_idx,
-                cfg.compress_program.as_deref(),
-                &mut last_comp_err,
                 &mut sigpipe_was_default,
                 program_name,
                 locale,
@@ -3054,7 +2921,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     while opened_streams.len() > 2 {
                         if let Some(extra) = opened_streams.pop() {
                             let freed = extra.close_on_drop;
-                            extra.finish(sys).ok();
+                            extra.finish(sys);
                             consumed -= 1;
                             if freed {
                                 break;
@@ -3064,7 +2931,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 Err(_) => {
                     for s in opened_streams {
-                        s.finish(sys).ok();
+                        s.finish(sys);
                     }
                     cleanup_temps(&temp_nodes, sys);
                     return SORT_FAILURE;
@@ -3083,17 +2950,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             cfg.tab,
             disable_last_resort,
             false,
-            cfg.compress_program.as_deref(),
-            program_name,
             &env,
             sys,
         );
         let _ = sys.close_fd(wfd);
-        let comp_reap = if let Some(pid) = child_pid {
-            reap_compressor(pid, cfg.compress_program.as_deref(), locale, program_name, sys)
-        } else {
-            Ok(())
-        };
         if let Err((e, reported)) = mres {
             cleanup_temps(&temp_nodes, sys);
             if !reported {
@@ -3101,21 +2961,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             return SORT_FAILURE;
         }
-        if comp_reap.is_err() {
-            cleanup_temps(&temp_nodes, sys);
-            return SORT_FAILURE;
-        }
 
         let used: Vec<MergeSource> = merge_queue.drain(..consumed).collect();
         for src in used {
-            if let MergeSource::Temp { path, .. } = src {
+            if let MergeSource::Temp(path) = src {
                 let _ = sys.unlink(&path);
             }
         }
-        let next_src = MergeSource::Temp {
-            path: node.path.clone(),
-            compressed: node.compressed,
-        };
+        let next_src = MergeSource::Temp(node.path.clone());
         temp_nodes.push(node);
         merge_queue.push(next_src);
         round_rem = round_rem.saturating_sub(consumed);

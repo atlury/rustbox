@@ -12,94 +12,53 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, finish_stdout, is_posixly_correct, write_stdout_checked};
 
-const GREP_VERSION: &[u8] = b"\
-grep (GNU grep) 3.12
-Copyright (C) 2025 Free Software Foundation, Inc.
-License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
-This is free software: you are free to change and redistribute it.
-There is NO WARRANTY, to the extent permitted by law.
-
-Written by Mike Haertel and others; see
-<https://git.savannah.gnu.org/cgit/grep.git/tree/AUTHORS>.
-
-grep -P uses PCRE2 10.42 2022-12-11
-";
+const GREP_VERSION: &[u8] = b"grep (rustbox) 3.12\n";
 
 const GREP_HELP: &[u8] = b"\
 Usage: grep [OPTION]... PATTERNS [FILE]...
 Search for PATTERNS in each FILE.
-Example: grep -i 'hello world' menu.h main.c
-PATTERNS can contain multiple patterns separated by newlines.
 
-Pattern selection and interpretation:
   -E, --extended-regexp     PATTERNS are extended regular expressions
   -F, --fixed-strings       PATTERNS are strings
   -G, --basic-regexp        PATTERNS are basic regular expressions
-  -P, --perl-regexp         PATTERNS are Perl regular expressions
   -e, --regexp=PATTERNS     use PATTERNS for matching
   -f, --file=FILE           take PATTERNS from FILE
-  -i, --ignore-case         ignore case distinctions in patterns and data
-      --no-ignore-case      do not ignore case distinctions (default)
+  -i, --ignore-case         ignore case distinctions
   -w, --word-regexp         match only whole words
   -x, --line-regexp         match only whole lines
   -z, --null-data           a data line ends in 0 byte, not newline
-
-Miscellaneous:
   -s, --no-messages         suppress error messages
   -v, --invert-match        select non-matching lines
   -V, --version             display version information and exit
       --help                display this help text and exit
-
-Output control:
   -m, --max-count=NUM       stop after NUM selected lines
   -b, --byte-offset         print the byte offset with output lines
   -n, --line-number         print line number with output lines
-      --line-buffered       flush output on every line
   -H, --with-filename       print file name with output lines
   -h, --no-filename         suppress the file name prefix on output
       --label=LABEL         use LABEL as the standard input file name prefix
   -o, --only-matching       show only nonempty parts of lines that match
   -q, --quiet, --silent     suppress all normal output
-      --binary-files=TYPE   assume that binary files are TYPE;
-                            TYPE is 'binary', 'text', or 'without-match'
+      --binary-files=TYPE   'binary', 'text', or 'without-match'
   -a, --text                equivalent to --binary-files=text
   -I                        equivalent to --binary-files=without-match
-  -d, --directories=ACTION  how to handle directories;
-                            ACTION is 'read', 'recurse', or 'skip'
-  -D, --devices=ACTION      how to handle devices, FIFOs and sockets;
-                            ACTION is 'read' or 'skip'
+  -d, --directories=ACTION  'read', 'recurse', or 'skip'
+  -D, --devices=ACTION      'read' or 'skip'
   -r, --recursive           like --directories=recurse
   -R, --dereference-recursive  likewise, but follow all symlinks
-      --include=GLOB        search only files that match GLOB (a file pattern)
+      --include=GLOB        search only files that match GLOB
       --exclude=GLOB        skip files that match GLOB
-      --exclude-from=FILE   skip files that match any file pattern from FILE
+      --exclude-from=FILE   skip files that match any pattern from FILE
       --exclude-dir=GLOB    skip directories that match GLOB
-  -L, --files-without-match  print only names of FILEs with no selected lines
+  -L, --files-without-match print only names of FILEs with no selected lines
   -l, --files-with-matches  print only names of FILEs with selected lines
   -c, --count               print only a count of selected lines per FILE
   -T, --initial-tab         make tabs line up (if needed)
   -Z, --null                print 0 byte after FILE name
-
-Context control:
   -B, --before-context=NUM  print NUM lines of leading context
   -A, --after-context=NUM   print NUM lines of trailing context
   -C, --context=NUM         print NUM lines of output context
-  -NUM                      same as --context=NUM
-      --group-separator=SEP  print SEP on line between matches with context
-      --no-group-separator  do not print separator for matches with context
-      --color[=WHEN],
-      --colour[=WHEN]       use markers to highlight the matching strings;
-                            WHEN is 'always', 'never', or 'auto'
-  -U, --binary              do not strip CR characters at EOL (MSDOS/Windows)
-
-When FILE is '-', read standard input.  If no FILE is given, read standard
-input, but with -r, recursively search the working directory instead.  With
-fewer than two FILEs, assume -h.  Exit status is 0 if any line is selected,
-1 otherwise; if any error occurs and -q is not given, the exit status is 2.
-
-Report bugs to: bug-grep@gnu.org
-GNU grep home page: <https://www.gnu.org/software/grep/>
-General help using GNU software: <https://www.gnu.org/gethelp/>
+      --color[=WHEN]        'always', 'never', or 'auto'
 ";
 
 const GREP_TRY_HELP: &[u8] = b"\
@@ -107,11 +66,10 @@ Usage: grep [OPTION]... PATTERNS [FILE]...
 Try 'grep --help' for more information.
 ";
 
-const GREP_SPECS: [OptSpec<'static>; 41] = [
+const GREP_SPECS: [OptSpec<'static>; 40] = [
     OptSpec::flag("extended-regexp", b'E'),
     OptSpec::flag("fixed-strings", b'F'),
     OptSpec::flag("basic-regexp", b'G'),
-    OptSpec::flag("perl-regexp", b'P'),
     OptSpec::req("regexp", b'e'),
     OptSpec::req("file", b'f'),
     OptSpec::flag("ignore-case", b'i'),
@@ -168,7 +126,6 @@ enum MatchMode {
     Basic,
     Extended,
     Fixed,
-    Perl,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -202,13 +159,11 @@ mod grep_regex {
 
     const RE_DUP_MAX: usize = 32767;
     const MAX_PARSE_DEPTH: usize = 2048;
-    const PCRE_MATCH_LIMIT: usize = 10_000_000;
 
     #[derive(Clone, Copy, PartialEq, Eq)]
     pub enum Syntax {
         Basic,
         Extended,
-        Perl,
     }
 
     #[derive(Clone, Copy)]
@@ -217,11 +172,6 @@ mod grep_regex {
         pub icase: bool,
         pub locale: LocaleKind,
         pub dot_newline: bool,
-    }
-
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    pub enum MatchError {
-        BacktrackLimit,
     }
 
     #[inline]
@@ -367,14 +317,13 @@ mod grep_regex {
         Space { negated: bool },
         Word { negated: bool },
         Digit { negated: bool },
-        PropSymbol { negated: bool },
         Class {
             negated: bool,
             icase: bool,
             bitmap: [u64; 4],
             posix_classes: Vec<&'static [u8]>,
             extra_chars: Vec<char>,
-            },
+        },
     }
 
     impl CharMatcher {
@@ -395,10 +344,6 @@ mod grep_regex {
                     }
                     CharMatcher::Word { negated } => is_word_byte(b) != *negated,
                     CharMatcher::Digit { negated } => b.is_ascii_digit() != *negated,
-                    CharMatcher::PropSymbol { negated } => {
-                        let sym = matches!(b, b'$' | b'+' | b'<' | b'=' | b'>' | b'^' | b'`' | b'|' | b'~');
-                        sym != *negated
-                    }
                     CharMatcher::Class {
                         negated,
                         bitmap,
@@ -428,17 +373,6 @@ mod grep_regex {
                 CharMatcher::Space { negated } => ch.is_whitespace() != *negated,
                 CharMatcher::Word { negated } => is_word_char(ch) != *negated,
                 CharMatcher::Digit { negated } => ch.is_ascii_digit() != *negated,
-                CharMatcher::PropSymbol { negated } => {
-                    let sym = (!ch.is_ascii()
-                        && !ch.is_alphanumeric()
-                        && !ch.is_whitespace()
-                        && !ch.is_control())
-                        || matches!(
-                            ch,
-                            '$' | '+' | '<' | '=' | '>' | '^' | '`' | '|' | '~'
-                        );
-                    sym != *negated
-                }
                 CharMatcher::Class {
                     negated,
                     icase,
@@ -496,14 +430,11 @@ mod grep_regex {
         WordEnd,
         Match(CharMatcher),
         Group { id: usize, branches: Vec<Vec<Node>> },
-        Lookahead { positive: bool, branches: Vec<Vec<Node>> },
-        Lookbehind { positive: bool, branches: Vec<Vec<Node>> },
         Backref(usize),
         Repeat {
             atom: Box<Node>,
             min: usize,
             max: Option<usize>,
-            lazy: bool,
         },
     }
 
@@ -511,11 +442,9 @@ mod grep_regex {
     pub struct CompiledGrepRegex {
         branches: Vec<Vec<Node>>,
         num_groups: usize,
-        syntax: Syntax,
         ignore_case: bool,
         locale: LocaleKind,
         anchored_start: bool,
-        perl_prog: Option<BtProg>,
     }
 
     #[derive(Clone, PartialEq, Eq)]
@@ -672,10 +601,8 @@ mod grep_regex {
         if i >= n {
             return Err(b"Unmatched [ or [^".to_vec());
         }
-        if !matches!(opts.syntax, Syntax::Perl) {
-            if let Some(err) = check_bare_posix_class_err(pat, start) {
-                return Err(err);
-            }
+        if let Some(err) = check_bare_posix_class_err(pat, start) {
+            return Err(err);
         }
         let mut negated = false;
         if pat[i] == b'^' {
@@ -764,55 +691,6 @@ mod grep_regex {
                 i = after;
                 continue;
             }
-            if matches!(opts.syntax, Syntax::Perl) && pat[i] == b'\\' && i + 1 < n {
-                let esc = pat[i + 1];
-                i += 2;
-                match esc {
-                    b'd' => {
-                        for b in b'0'..=b'9' {
-                            set_bitmap(&mut bitmap, b);
-                        }
-                    }
-                    b'D' => {
-                        for b in 0u8..=255 {
-                            if !b.is_ascii_digit() {
-                                set_bitmap(&mut bitmap, b);
-                            }
-                        }
-                    }
-                    b'w' => {
-                        for b in 0u8..=255 {
-                            if is_word_byte(b) {
-                                set_bitmap(&mut bitmap, b);
-                            }
-                        }
-                    }
-                    b'W' => {
-                        for b in 0u8..=255 {
-                            if !is_word_byte(b) {
-                                set_bitmap(&mut bitmap, b);
-                            }
-                        }
-                    }
-                    b's' => {
-                        for b in [b' ', b'\t', b'\n', b'\r', 0x0b, 0x0c] {
-                            set_bitmap(&mut bitmap, b);
-                        }
-                    }
-                    b'S' => {
-                        for b in 0u8..=255 {
-                            if !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
-                                set_bitmap(&mut bitmap, b);
-                            }
-                        }
-                    }
-                    b'n' => set_bitmap(&mut bitmap, b'\n'),
-                    b'r' => set_bitmap(&mut bitmap, b'\r'),
-                    b't' => set_bitmap(&mut bitmap, b'\t'),
-                    other => set_bitmap(&mut bitmap, other),
-                }
-                continue;
-            }
             if utf8 && pat[i] >= 0x80 {
                 if let Some((ch, clen)) = decode_utf8(pat, i) {
                     extra_chars.push(ch);
@@ -887,10 +765,6 @@ mod grep_regex {
             !matches!(self.opts.syntax, Syntax::Basic)
         }
 
-        fn is_perl(&self) -> bool {
-            matches!(self.opts.syntax, Syntax::Perl)
-        }
-
         fn at_branch_end(&self, idx: usize) -> bool {
             if idx >= self.pat.len() {
                 return true;
@@ -904,19 +778,13 @@ mod grep_regex {
         }
 
         fn parse_branches(&mut self) -> Result<Vec<Vec<Node>>, Vec<u8>> {
-            enum FrameKind {
-                Group(usize),
-                Lookahead(bool),
-                Lookbehind(bool),
-            }
             struct ParseFrame {
-                kind: FrameKind,
+                gid: usize,
                 branches: Vec<Vec<Node>>,
                 nodes: Vec<Node>,
             }
 
             let is_ere = self.is_ere();
-            let is_perl = self.is_perl();
             let dot_newline = self.opts.dot_newline;
 
             let mut frames: Vec<ParseFrame> = Vec::new();
@@ -942,41 +810,19 @@ mod grep_regex {
                         cur_branches.push(core::mem::take(&mut nodes));
                         continue;
                     }
-                    if b == b')' {
-                        if in_group {
-                            self.pos += 1;
-                            cur_branches.push(core::mem::take(&mut nodes));
-                            let frame = frames.pop().unwrap();
-                            let inner = core::mem::replace(&mut cur_branches, frame.branches);
-                            nodes = frame.nodes;
-                            match frame.kind {
-                                FrameKind::Group(gid) => {
-                                    if gid > 0 {
-                                        self.closed_groups = self.closed_groups.max(gid);
-                                    }
-                                    closed_node = Some(Node::Group {
-                                        id: gid,
-                                        branches: inner,
-                                    });
-                                }
-                                FrameKind::Lookahead(positive) => {
-                                    nodes.push(Node::Lookahead {
-                                        positive,
-                                        branches: inner,
-                                    });
-                                    continue;
-                                }
-                                FrameKind::Lookbehind(positive) => {
-                                    nodes.push(Node::Lookbehind {
-                                        positive,
-                                        branches: inner,
-                                    });
-                                    continue;
-                                }
-                            }
-                        } else if is_perl {
-                            return Err(b"unmatched closing parenthesis".to_vec());
+                    if b == b')' && in_group {
+                        self.pos += 1;
+                        cur_branches.push(core::mem::take(&mut nodes));
+                        let frame = frames.pop().unwrap();
+                        let inner = core::mem::replace(&mut cur_branches, frame.branches);
+                        nodes = frame.nodes;
+                        if frame.gid > 0 {
+                            self.closed_groups = self.closed_groups.max(frame.gid);
                         }
+                        closed_node = Some(Node::Group {
+                            id: frame.gid,
+                            branches: inner,
+                        });
                     }
                 } else if self.pos + 1 < self.pat.len() && self.pat[self.pos] == b'\\' {
                     let esc = self.pat[self.pos + 1];
@@ -994,15 +840,13 @@ mod grep_regex {
                         let frame = frames.pop().unwrap();
                         let inner = core::mem::replace(&mut cur_branches, frame.branches);
                         nodes = frame.nodes;
-                        if let FrameKind::Group(gid) = frame.kind {
-                            if gid > 0 {
-                                self.closed_groups = self.closed_groups.max(gid);
-                            }
-                            closed_node = Some(Node::Group {
-                                id: gid,
-                                branches: inner,
-                            });
+                        if frame.gid > 0 {
+                            self.closed_groups = self.closed_groups.max(frame.gid);
                         }
+                        closed_node = Some(Node::Group {
+                            id: frame.gid,
+                            branches: inner,
+                        });
                     }
                 }
 
@@ -1031,29 +875,9 @@ mod grep_regex {
                         return Err(b"stack overflow".to_vec());
                     }
                     self.pos += 1;
-                    let kind = if is_perl && self.pat[self.pos..].starts_with(b"?:") {
-                        self.pos += 2;
-                        FrameKind::Group(0)
-                    } else if is_perl
-                        && (self.pat[self.pos..].starts_with(b"?=")
-                            || self.pat[self.pos..].starts_with(b"?!"))
-                    {
-                        let positive = self.pat[self.pos + 1] == b'=';
-                        self.pos += 2;
-                        FrameKind::Lookahead(positive)
-                    } else if is_perl
-                        && (self.pat[self.pos..].starts_with(b"?<=")
-                            || self.pat[self.pos..].starts_with(b"?<!"))
-                    {
-                        let positive = self.pat[self.pos + 2] == b'=';
-                        self.pos += 3;
-                        FrameKind::Lookbehind(positive)
-                    } else {
-                        self.next_group += 1;
-                        FrameKind::Group(self.next_group)
-                    };
+                    self.next_group += 1;
                     frames.push(ParseFrame {
-                        kind,
+                        gid: self.next_group,
                         branches: core::mem::take(&mut cur_branches),
                         nodes: core::mem::take(&mut nodes),
                     });
@@ -1064,126 +888,55 @@ mod grep_regex {
                     }
                     let esc = self.pat[self.pos + 1];
                     self.pos += 2;
-                    if is_ere {
-                        match esc {
-                            b'1'..=b'9' => {
-                                let gid = usize::from(esc - b'0');
-                                if gid > self.closed_groups {
-                                    let msg: &[u8] = if is_perl {
-                                        b"reference to non-existent subpattern"
-                                    } else {
-                                        b"Invalid back reference"
-                                    };
-                                    return Err(msg.to_vec());
-                                }
-                                Node::Backref(gid)
-                            }
-                            b'd' => Node::Match(CharMatcher::Digit { negated: false }),
-                            b'D' => Node::Match(CharMatcher::Digit { negated: true }),
-                            b'w' => Node::Match(CharMatcher::Word { negated: false }),
-                            b'W' => Node::Match(CharMatcher::Word { negated: true }),
-                            b's' => Node::Match(CharMatcher::Space { negated: false }),
-                            b'S' => Node::Match(CharMatcher::Space { negated: true }),
-                            b'p' | b'P'
-                                if is_perl
-                                    && self.pos < self.pat.len()
-                                    && self.pat[self.pos] == b'{' =>
-                            {
-                                let negated = esc == b'P';
-                                if let Some(close) =
-                                    self.pat[self.pos..].iter().position(|&b| b == b'}')
-                                {
-                                    let prop = &self.pat[self.pos + 1..self.pos + close];
-                                    self.pos += close + 1;
-                                    if prop == b"S" {
-                                        Node::Match(CharMatcher::PropSymbol { negated })
-                                    } else {
-                                        Node::Match(CharMatcher::Any { dot_newline })
-                                    }
-                                } else {
-                                    Node::Match(CharMatcher::Literal(esc))
-                                }
-                            }
-                            b'n' => Node::Match(CharMatcher::Literal(b'\n')),
-                            b'r' => Node::Match(CharMatcher::Literal(b'\r')),
-                            b't' => Node::Match(CharMatcher::Literal(b'\t')),
-                            b'b' => {
-                                nodes.push(Node::WordBoundary {
-                                    want_boundary: true,
-                                });
-                                continue;
-                            }
-                            b'B' => {
-                                nodes.push(Node::WordBoundary {
-                                    want_boundary: false,
-                                });
-                                continue;
-                            }
-                            b'<' => {
-                                nodes.push(Node::WordStart);
-                                continue;
-                            }
-                            b'>' => {
-                                nodes.push(Node::WordEnd);
-                                continue;
-                            }
-                            other if self.opts.icase => {
-                                Node::Match(CharMatcher::LiteralIcase(other.to_ascii_lowercase()))
-                            }
-                            other => Node::Match(CharMatcher::Literal(other)),
+                    if !is_ere && esc == b'(' {
+                        if frames.len() >= MAX_PARSE_DEPTH {
+                            return Err(b"stack overflow".to_vec());
                         }
-                    } else {
-                        match esc {
-                            b'(' => {
-                                if frames.len() >= MAX_PARSE_DEPTH {
-                                    return Err(b"stack overflow".to_vec());
-                                }
-                                self.next_group += 1;
-                                frames.push(ParseFrame {
-                                    kind: FrameKind::Group(self.next_group),
-                                    branches: core::mem::take(&mut cur_branches),
-                                    nodes: core::mem::take(&mut nodes),
-                                });
-                                continue;
+                        self.next_group += 1;
+                        frames.push(ParseFrame {
+                            gid: self.next_group,
+                            branches: core::mem::take(&mut cur_branches),
+                            nodes: core::mem::take(&mut nodes),
+                        });
+                        continue;
+                    }
+                    match esc {
+                        b'1'..=b'9' => {
+                            let gid = usize::from(esc - b'0');
+                            if gid > self.closed_groups {
+                                return Err(b"Invalid back reference".to_vec());
                             }
-                            b'1'..=b'9' => {
-                                let gid = usize::from(esc - b'0');
-                                if gid > self.closed_groups {
-                                    return Err(b"Invalid back reference".to_vec());
-                                }
-                                Node::Backref(gid)
-                            }
-                            b'w' => Node::Match(CharMatcher::Word { negated: false }),
-                            b'W' => Node::Match(CharMatcher::Word { negated: true }),
-                            b's' => Node::Match(CharMatcher::Space { negated: false }),
-                            b'S' => Node::Match(CharMatcher::Space { negated: true }),
-                            b'n' => Node::Match(CharMatcher::Literal(b'\n')),
-                            b't' => Node::Match(CharMatcher::Literal(b'\t')),
-                            b'b' => {
-                                nodes.push(Node::WordBoundary {
-                                    want_boundary: true,
-                                });
-                                continue;
-                            }
-                            b'B' => {
-                                nodes.push(Node::WordBoundary {
-                                    want_boundary: false,
-                                });
-                                continue;
-                            }
-                            b'<' => {
-                                nodes.push(Node::WordStart);
-                                continue;
-                            }
-                            b'>' => {
-                                nodes.push(Node::WordEnd);
-                                continue;
-                            }
-                            other if self.opts.icase => {
-                                Node::Match(CharMatcher::LiteralIcase(other.to_ascii_lowercase()))
-                            }
-                            other => Node::Match(CharMatcher::Literal(other)),
+                            Node::Backref(gid)
                         }
+                        b'd' if is_ere => Node::Match(CharMatcher::Digit { negated: false }),
+                        b'D' if is_ere => Node::Match(CharMatcher::Digit { negated: true }),
+                        b'w' => Node::Match(CharMatcher::Word { negated: false }),
+                        b'W' => Node::Match(CharMatcher::Word { negated: true }),
+                        b's' => Node::Match(CharMatcher::Space { negated: false }),
+                        b'S' => Node::Match(CharMatcher::Space { negated: true }),
+                        b'n' => Node::Match(CharMatcher::Literal(b'\n')),
+                        b'r' if is_ere => Node::Match(CharMatcher::Literal(b'\r')),
+                        b't' => Node::Match(CharMatcher::Literal(b'\t')),
+                        b'b' => {
+                            nodes.push(Node::WordBoundary { want_boundary: true });
+                            continue;
+                        }
+                        b'B' => {
+                            nodes.push(Node::WordBoundary { want_boundary: false });
+                            continue;
+                        }
+                        b'<' => {
+                            nodes.push(Node::WordStart);
+                            continue;
+                        }
+                        b'>' => {
+                            nodes.push(Node::WordEnd);
+                            continue;
+                        }
+                        other if self.opts.icase => {
+                            Node::Match(CharMatcher::LiteralIcase(other.to_ascii_lowercase()))
+                        }
+                        other => Node::Match(CharMatcher::Literal(other)),
                     }
                 } else if self.opts.locale == LocaleKind::Utf8 && self.pat[self.pos] >= 0x80 {
                     if let Some((ch, clen)) = decode_utf8(self.pat, self.pos) {
@@ -1214,41 +967,15 @@ mod grep_regex {
 
                 let mut node = atom;
                 loop {
-                    let take_lazy = |s: &mut Self| -> bool {
-                        if is_perl && s.pos < s.pat.len() && s.pat[s.pos] == b'?' {
-                            s.pos += 1;
-                            true
-                        } else {
-                            false
-                        }
-                    };
                     if self.pos < self.pat.len() && self.pat[self.pos] == b'*' {
                         self.pos += 1;
-                        let lazy = take_lazy(self);
-                        node = Node::Repeat {
-                            atom: Box::new(node),
-                            min: 0,
-                            max: None,
-                            lazy,
-                        };
+                        node = Node::Repeat { atom: Box::new(node), min: 0, max: None };
                     } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'+' {
                         self.pos += 1;
-                        let lazy = take_lazy(self);
-                        node = Node::Repeat {
-                            atom: Box::new(node),
-                            min: 1,
-                            max: None,
-                            lazy,
-                        };
+                        node = Node::Repeat { atom: Box::new(node), min: 1, max: None };
                     } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'?' {
                         self.pos += 1;
-                        let lazy = take_lazy(self);
-                        node = Node::Repeat {
-                            atom: Box::new(node),
-                            min: 0,
-                            max: Some(1),
-                            lazy,
-                        };
+                        node = Node::Repeat { atom: Box::new(node), min: 0, max: Some(1) };
                     } else if !is_ere
                         && self.pos + 1 < self.pat.len()
                         && self.pat[self.pos] == b'\\'
@@ -1260,7 +987,6 @@ mod grep_regex {
                             atom: Box::new(node),
                             min: if op == b'+' { 1 } else { 0 },
                             max: if op == b'+' { None } else { Some(1) },
-                            lazy: false,
                         };
                     } else if is_ere && self.pos < self.pat.len() && self.pat[self.pos] == b'{' {
                         let save = self.pos;
@@ -1299,18 +1025,14 @@ mod grep_regex {
                             } else {
                                 Some(min_val)
                             };
-                            if let Some(mx) = max_opt {
-                                if mx < min_val {
-                                    return Err(b"Invalid content of \\{\\}".to_vec());
-                                }
+                            if let Some(mx) = max_opt && mx < min_val {
+                                return Err(b"Invalid content of \\{\\}".to_vec());
                             }
                             self.pos = cur + 1;
-                            let lazy = take_lazy(self);
                             node = Node::Repeat {
                                 atom: Box::new(node),
                                 min: min_val,
                                 max: max_opt,
-                                lazy,
                             };
                             continue;
                         }
@@ -1347,17 +1069,14 @@ mod grep_regex {
                         if self.pat[cur] != b'\\' || self.pat[cur + 1] != b'}' {
                             return Err(b"Invalid content of \\{\\}".to_vec());
                         }
-                        if let Some(mx) = max_opt {
-                            if mx < min_val {
-                                return Err(b"Invalid content of \\{\\}".to_vec());
-                            }
+                        if let Some(mx) = max_opt && mx < min_val {
+                            return Err(b"Invalid content of \\{\\}".to_vec());
                         }
                         self.pos = cur + 2;
                         node = Node::Repeat {
                             atom: Box::new(node),
                             min: min_val,
                             max: max_opt,
-                            lazy: false,
                         };
                     } else {
                         break;
@@ -1368,395 +1087,7 @@ mod grep_regex {
         }
     }
 
-    const MAX_SMALL_GROUPS: usize = 16;
-    const MAX_SMALL_SLOTS: usize = 16;
-
-    #[derive(Clone)]
-    enum BtInst {
-        Char(CharMatcher),
-        AnchorStart,
-        AnchorEnd,
-        WordBoundary { want_boundary: bool },
-        WordStart,
-        WordEnd,
-        Backref(usize),
-        SaveStart(usize),
-        SaveEnd(usize),
-        Split(usize, usize),
-        Jmp(usize),
-        RepInit(usize),
-        RepCheck {
-            slot: usize,
-            min: usize,
-            max: Option<usize>,
-            lazy: bool,
-            body_pc: usize,
-            exit_pc: usize,
-        },
-        Lookahead {
-            positive: bool,
-            prog: BtProg,
-        },
-        Lookbehind {
-            positive: bool,
-            prog: BtProg,
-        },
-        Match,
-    }
-
-    #[derive(Clone)]
-    struct BtProg {
-        insts: Vec<BtInst>,
-        num_slots: usize,
-    }
-
-    impl BtProg {
-        fn compile_branches(branches: &[Vec<Node>], num_groups: usize) -> Option<Self> {
-            let mut insts = Vec::new();
-            let mut num_slots = 0usize;
-            Self::emit_branches(branches, &mut insts, &mut num_slots);
-            insts.push(BtInst::Match);
-            if num_groups > MAX_SMALL_GROUPS || num_slots > MAX_SMALL_SLOTS {
-                return None;
-            }
-            Some(Self {
-                insts,
-                num_slots,
-            })
-        }
-
-        fn emit_branches(branches: &[Vec<Node>], insts: &mut Vec<BtInst>, num_slots: &mut usize) {
-            if branches.is_empty() {
-                return;
-            }
-            if branches.len() == 1 {
-                Self::emit_seq(&branches[0], insts, num_slots);
-                return;
-            }
-            let mut jmp_patches = Vec::with_capacity(branches.len() - 1);
-            for (idx, br) in branches.iter().enumerate() {
-                if idx + 1 < branches.len() {
-                    let split_pc = insts.len();
-                    insts.push(BtInst::Split(0, 0));
-                    let br_start = insts.len();
-                    Self::emit_seq(br, insts, num_slots);
-                    let jmp_pc = insts.len();
-                    insts.push(BtInst::Jmp(0));
-                    jmp_patches.push(jmp_pc);
-                    let next_pc = insts.len();
-                    insts[split_pc] = BtInst::Split(br_start, next_pc);
-                } else {
-                    Self::emit_seq(br, insts, num_slots);
-                }
-            }
-            let end_pc = insts.len();
-            for jp in jmp_patches {
-                insts[jp] = BtInst::Jmp(end_pc);
-            }
-        }
-
-        fn emit_seq(nodes: &[Node], insts: &mut Vec<BtInst>, num_slots: &mut usize) {
-            for node in nodes {
-                Self::emit_node(node, insts, num_slots);
-            }
-        }
-
-        fn emit_node(node: &Node, insts: &mut Vec<BtInst>, num_slots: &mut usize) {
-            match node {
-                Node::AnchorStart => insts.push(BtInst::AnchorStart),
-                Node::AnchorEnd => insts.push(BtInst::AnchorEnd),
-                Node::WordBoundary { want_boundary } => insts.push(BtInst::WordBoundary {
-                    want_boundary: *want_boundary,
-                }),
-                Node::WordStart => insts.push(BtInst::WordStart),
-                Node::WordEnd => insts.push(BtInst::WordEnd),
-                Node::Match(cm) => insts.push(BtInst::Char(cm.clone())),
-                Node::Backref(gid) => insts.push(BtInst::Backref(*gid)),
-                Node::Group { id, branches } => {
-                    if *id >= 1 {
-                        insts.push(BtInst::SaveStart(*id));
-                    }
-                    Self::emit_branches(branches, insts, num_slots);
-                    if *id >= 1 {
-                        insts.push(BtInst::SaveEnd(*id));
-                    }
-                }
-                Node::Lookahead { positive, branches } => {
-                    let mut sub_insts = Vec::new();
-                    let mut sub_slots = 0usize;
-                    Self::emit_branches(branches, &mut sub_insts, &mut sub_slots);
-                    sub_insts.push(BtInst::Match);
-                    insts.push(BtInst::Lookahead {
-                        positive: *positive,
-                        prog: BtProg {
-                            insts: sub_insts,
-                            num_slots: sub_slots,
-                        },
-                    });
-                }
-                Node::Lookbehind { positive, branches } => {
-                    let mut sub_insts = Vec::new();
-                    let mut sub_slots = 0usize;
-                    Self::emit_branches(branches, &mut sub_insts, &mut sub_slots);
-                    sub_insts.push(BtInst::Match);
-                    insts.push(BtInst::Lookbehind {
-                        positive: *positive,
-                        prog: BtProg {
-                            insts: sub_insts,
-                            num_slots: sub_slots,
-                        },
-                    });
-                }
-                Node::Repeat {
-                    atom,
-                    min,
-                    max,
-                    lazy,
-                } => {
-                    let slot = *num_slots;
-                    *num_slots += 1;
-                    insts.push(BtInst::RepInit(slot));
-                    let check_pc = insts.len();
-                    insts.push(BtInst::RepCheck {
-                        slot,
-                        min: *min,
-                        max: *max,
-                        lazy: *lazy,
-                        body_pc: 0,
-                        exit_pc: 0,
-                    });
-                    let body_pc = insts.len();
-                    Self::emit_node(atom, insts, num_slots);
-                    insts.push(BtInst::Jmp(check_pc));
-                    let exit_pc = insts.len();
-                    insts[check_pc] = BtInst::RepCheck {
-                        slot,
-                        min: *min,
-                        max: *max,
-                        lazy: *lazy,
-                        body_pc,
-                        exit_pc,
-                    };
-                }
-            }
-        }
-    }
-
-    #[derive(Clone, Copy)]
-    struct BtState {
-        pc: usize,
-        pos: usize,
-        cap_starts: [usize; MAX_SMALL_GROUPS],
-        caps: [Option<(usize, usize)>; MAX_SMALL_GROUPS],
-        counters: [usize; MAX_SMALL_SLOTS],
-        loop_pos: [usize; MAX_SMALL_SLOTS],
-    }
-
-    impl BtState {
-        fn new(pos: usize) -> Self {
-            Self {
-                pc: 0,
-                pos,
-                cap_starts: [0; MAX_SMALL_GROUPS],
-                caps: [None; MAX_SMALL_GROUPS],
-                counters: [0; MAX_SMALL_SLOTS],
-                loop_pos: [usize::MAX; MAX_SMALL_SLOTS],
-            }
-        }
-    }
-
-    fn bt_run(
-        prog: &BtProg,
-        hay: &[u8],
-        start: usize,
-        require_end: Option<usize>,
-        ignore_case: bool,
-        locale: LocaleKind,
-        steps: &mut usize,
-    ) -> Result<Option<usize>, MatchError> {
-        if prog.num_slots > MAX_SMALL_SLOTS {
-            return Ok(None);
-        }
-        let mut stack = Vec::with_capacity(64);
-        stack.push(BtState::new(start));
-
-        while let Some(mut st) = stack.pop() {
-            loop {
-                *steps += 1;
-                if *steps > PCRE_MATCH_LIMIT {
-                    return Err(MatchError::BacktrackLimit);
-                }
-                match &prog.insts[st.pc] {
-                    BtInst::Match => {
-                        if require_end.is_none_or(|req| st.pos == req) {
-                            return Ok(Some(st.pos));
-                        }
-                        break;
-                    }
-                    BtInst::Char(cm) => {
-                        if let Some(next_pos) = cm.match_step(hay, st.pos, locale) {
-                            st.pos = next_pos;
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::AnchorStart => {
-                        if st.pos == 0 {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::AnchorEnd => {
-                        if st.pos == hay.len() {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::WordBoundary { want_boundary } => {
-                        let (left, right) = word_flags_at(hay, st.pos, locale);
-                        if (left != right) == *want_boundary {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::WordStart => {
-                        let (left, right) = word_flags_at(hay, st.pos, locale);
-                        if !left && right {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::WordEnd => {
-                        let (left, right) = word_flags_at(hay, st.pos, locale);
-                        if left && !right {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::Backref(gid) => {
-                        let ok = if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
-                            if let Some((s, e)) = st.caps[*gid - 1] {
-                                match_backref_slice(hay, st.pos, &hay[s..e], ignore_case, locale)
-                            } else {
-                                None
-                            }
-                        } else {
-                            None
-                        };
-                        if let Some(next_pos) = ok {
-                            st.pos = next_pos;
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::SaveStart(gid) => {
-                        if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
-                            st.cap_starts[*gid - 1] = st.pos;
-                        }
-                        st.pc += 1;
-                    }
-                    BtInst::SaveEnd(gid) => {
-                        if *gid >= 1 && *gid <= MAX_SMALL_GROUPS {
-                            st.caps[*gid - 1] = Some((st.cap_starts[*gid - 1], st.pos));
-                        }
-                        st.pc += 1;
-                    }
-                    BtInst::Split(a, b) => {
-                        let mut alt = st;
-                        alt.pc = *b;
-                        stack.push(alt);
-                        st.pc = *a;
-                    }
-                    BtInst::Jmp(target) => {
-                        st.pc = *target;
-                    }
-                    BtInst::RepInit(slot) => {
-                        st.counters[*slot] = 0;
-                        st.loop_pos[*slot] = usize::MAX;
-                        st.pc += 1;
-                    }
-                    BtInst::RepCheck {
-                        slot,
-                        min,
-                        max,
-                        lazy,
-                        body_pc,
-                        exit_pc,
-                    } => {
-                        if st.counters[*slot] > *min && st.pos == st.loop_pos[*slot] {
-                            st.pc = *exit_pc;
-                        } else if st.counters[*slot] < *min {
-                            st.counters[*slot] += 1;
-                            st.loop_pos[*slot] = st.pos;
-                            st.pc = *body_pc;
-                        } else if max.is_some_and(|mx| st.counters[*slot] >= mx) {
-                            st.pc = *exit_pc;
-                        } else if *lazy {
-                            let mut alt = st;
-                            alt.counters[*slot] += 1;
-                            alt.loop_pos[*slot] = st.pos;
-                            alt.pc = *body_pc;
-                            stack.push(alt);
-                            st.pc = *exit_pc;
-                        } else {
-                            let mut alt = st;
-                            alt.pc = *exit_pc;
-                            stack.push(alt);
-                            st.counters[*slot] += 1;
-                            st.loop_pos[*slot] = st.pos;
-                            st.pc = *body_pc;
-                        }
-                    }
-                    BtInst::Lookahead { positive, prog: sub } => {
-                        let matched =
-                            bt_run(sub, hay, st.pos, None, ignore_case, locale, steps)?.is_some();
-                        if matched == *positive {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                    BtInst::Lookbehind { positive, prog: sub } => {
-                        let mut matched = false;
-                        let mut lb_start = st.pos;
-                        loop {
-                            if bt_run(sub, hay, lb_start, Some(st.pos), ignore_case, locale, steps)?
-                                .is_some()
-                            {
-                                matched = true;
-                                break;
-                            }
-                            if lb_start == 0 {
-                                break;
-                            }
-                            lb_start -= 1;
-                        }
-                        if matched == *positive {
-                            st.pc += 1;
-                        } else {
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    pub fn compile(pattern: &[u8], opts: CompileOpts) -> Result<CompiledGrepRegex, Vec<u8>> {
-        let mut pat = pattern;
-        if matches!(opts.syntax, Syntax::Perl) {
-            if let Some(rest) = pat.strip_prefix(b"(*UTF)") {
-                pat = rest;
-            }
-        }
+    pub fn compile(pat: &[u8], opts: CompileOpts) -> Result<CompiledGrepRegex, Vec<u8>> {
         let mut parser = Parser {
             pat,
             pos: 0,
@@ -1766,30 +1097,18 @@ mod grep_regex {
         };
         let branches = parser.parse_branches()?;
         if parser.pos < pat.len() {
-            let msg: &[u8] = if matches!(opts.syntax, Syntax::Perl) {
-                b"unmatched closing parenthesis"
-            } else {
-                b"Unmatched ) or \\)"
-            };
-            return Err(msg.to_vec());
+            return Err(b"Unmatched ) or \\)".to_vec());
         }
         let anchored_start = !branches.is_empty()
             && branches
                 .iter()
                 .all(|b| matches!(b.first(), Some(Node::AnchorStart)));
-        let perl_prog = if matches!(opts.syntax, Syntax::Perl) {
-            BtProg::compile_branches(&branches, parser.next_group)
-        } else {
-            None
-        };
         Ok(CompiledGrepRegex {
             branches,
             num_groups: parser.next_group,
-            syntax: opts.syntax,
             ignore_case: opts.icase,
             locale: opts.locale,
             anchored_start,
-            perl_prog,
         })
     }
 
@@ -1929,39 +1248,6 @@ mod grep_regex {
                     }
                 }
             }
-            Node::Lookahead { positive, branches } => {
-                let matched = match_branches(branches, hay, pos, st.caps.len(), ignore_case, locale)
-                    .is_some();
-                if matched == *positive {
-                    push_unique_state(out, st);
-                }
-            }
-            Node::Lookbehind { positive, branches } => {
-                let mut matched = false;
-                let mut start = pos;
-                loop {
-                    let init = MatchState {
-                        pos: start,
-                        caps: vec![None; st.caps.len()],
-                    };
-                    for br in branches {
-                        if match_seq_states(br, hay, init.clone(), ignore_case, locale)
-                            .iter()
-                            .any(|res| res.pos == pos)
-                        {
-                            matched = true;
-                            break;
-                        }
-                    }
-                    if matched || start == 0 {
-                        break;
-                    }
-                    start -= 1;
-                }
-                if matched == *positive {
-                    push_unique_state(out, st);
-                }
-            }
             Node::Backref(gid) => {
                 if *gid >= 1 && *gid <= st.caps.len() {
                     if let Some((s, e)) = st.caps[*gid - 1] {
@@ -1975,12 +1261,7 @@ mod grep_regex {
                     }
                 }
             }
-            Node::Repeat {
-                atom,
-                min,
-                max,
-                lazy,
-            } => {
+            Node::Repeat { atom, min, max } => {
                 let mut layers: Vec<Vec<MatchState>> = Vec::new();
                 let mut cur = vec![st];
                 let mut step = 0usize;
@@ -1988,10 +1269,8 @@ mod grep_regex {
                     layers.push(cur.clone());
                 }
                 loop {
-                    if let Some(mx) = max {
-                        if step >= *mx {
-                            break;
-                        }
+                    if let Some(mx) = max && step >= *mx {
+                        break;
                     }
                     let mut next = Vec::new();
                     for cst in &cur {
@@ -2006,17 +1285,9 @@ mod grep_regex {
                     }
                     cur = next;
                 }
-                if *lazy {
-                    for layer in layers {
-                        for ns in layer {
-                            push_unique_state(out, ns);
-                        }
-                    }
-                } else {
-                    for layer in layers.into_iter().rev() {
-                        for ns in layer {
-                            push_unique_state(out, ns);
-                        }
+                for layer in layers.into_iter().rev() {
+                    for ns in layer {
+                        push_unique_state(out, ns);
                     }
                 }
             }
@@ -2038,11 +1309,7 @@ mod grep_regex {
         let mut best: Option<MatchState> = None;
         for branch in branches {
             for st in match_seq_states(branch, hay, init.clone(), ignore_case, locale) {
-                let take = match &best {
-                    None => true,
-                    Some(b) => st.pos > b.pos,
-                };
-                if take {
+                if best.as_ref().is_none_or(|b| st.pos > b.pos) {
                     best = Some(st);
                 }
             }
@@ -2055,59 +1322,21 @@ mod grep_regex {
             self.branches.iter().any(|b| b.is_empty())
         }
 
-        pub fn find_next_checked(
-            &self,
-            hay: &[u8],
-            start_from: usize,
-        ) -> Result<Option<(usize, usize)>, MatchError> {
+        pub fn find_next(&self, hay: &[u8], start_from: usize) -> Option<(usize, usize)> {
             let mut start = start_from;
-            if let Some(ref prog) = self.perl_prog {
-                let _ = self.syntax;
-                let mut steps = 0usize;
-                if self.anchored_start {
-                    if start == 0 {
-                        if let Some(end) =
-                            bt_run(prog, hay, 0, None, self.ignore_case, self.locale, &mut steps)?
-                        {
-                            return Ok(Some((0, end)));
-                        }
-                    }
-                    return Ok(None);
-                }
-                while start <= hay.len() {
-                    if let Some(end) = bt_run(
-                        prog,
-                        hay,
-                        start,
-                        None,
-                        self.ignore_case,
-                        self.locale,
-                        &mut steps,
-                    )? {
-                        return Ok(Some((start, end)));
-                    }
-                    if start == hay.len() {
-                        break;
-                    }
-                    start += mb_char_len(hay, start, self.locale);
-                }
-                return Ok(None);
-            }
-
             if self.anchored_start {
                 if start == 0 {
-                    if let Some(st) = match_branches(
+                    return match_branches(
                         &self.branches,
                         hay,
                         0,
                         self.num_groups,
                         self.ignore_case,
                         self.locale,
-                    ) {
-                        return Ok(Some((0, st.pos)));
-                    }
+                    )
+                    .map(|st| (0, st.pos));
                 }
-                return Ok(None);
+                return None;
             }
             while start <= hay.len() {
                 if let Some(st) = match_branches(
@@ -2118,22 +1347,21 @@ mod grep_regex {
                     self.ignore_case,
                     self.locale,
                 ) {
-                    return Ok(Some((start, st.pos)));
+                    return Some((start, st.pos));
                 }
                 if start == hay.len() {
                     break;
                 }
                 start += mb_char_len(hay, start, self.locale);
             }
-            Ok(None)
+            None
         }
     }
 }
 
 use grep_regex::{
-    CompileOpts, CompiledGrepRegex, MatchError, Syntax, decode_utf8, decode_utf8_back,
-    is_utf8_char_boundary, is_word_byte, is_word_char, mb_char_len,
-    unicode_case_fold,
+    CompileOpts, CompiledGrepRegex, Syntax, decode_utf8, decode_utf8_back, is_utf8_char_boundary,
+    is_word_byte, is_word_char, mb_char_len, unicode_case_fold,
 };
 
 #[derive(Clone)]
@@ -2282,7 +1510,7 @@ fn chunk_has_fixed_candidate(
     false
 }
 
-fn find_match_in_line_checked(
+fn find_match_in_line(
     patterns: &[Pattern],
     line: &[u8],
     start: usize,
@@ -2290,14 +1518,14 @@ fn find_match_in_line_checked(
     word: bool,
     whole_line: bool,
     locale: LocaleKind,
-) -> Result<Option<(usize, usize)>, MatchError> {
+) -> Option<(usize, usize)> {
     let mut best: Option<(usize, usize)> = None;
     for pat in patterns {
         let mut s = start;
         while s <= line.len() {
             let found = match pat {
                 Pattern::Fixed(f) => find_fixed(line, f, s, icase, locale),
-                Pattern::Regex(re) => re.find_next_checked(line, s)?,
+                Pattern::Regex(re) => re.find_next(line, s),
             };
             let Some((ms, me)) = found else {
                 break;
@@ -2305,11 +1533,7 @@ fn find_match_in_line_checked(
             let line_ok = !whole_line || (ms == 0 && me == line.len());
             let word_ok = !word || word_ok_at(line, ms, me, locale);
             if line_ok && word_ok {
-                let take = match best {
-                    None => true,
-                    Some((bs, be)) => ms < bs || (ms == bs && me > be),
-                };
-                if take {
+                if best.is_none_or(|(bs, be)| ms < bs || (ms == bs && me > be)) {
                     best = Some((ms, me));
                 }
                 break;
@@ -2320,7 +1544,7 @@ fn find_match_in_line_checked(
             s = ms + mb_char_len(line, ms, locale).max(1);
         }
     }
-    Ok(best)
+    best
 }
 
 fn find_all_matches_in_line(
@@ -2330,12 +1554,12 @@ fn find_all_matches_in_line(
     word: bool,
     whole_line: bool,
     locale: LocaleKind,
-) -> Result<Vec<(usize, usize)>, MatchError> {
+) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut pos = 0usize;
     while pos <= line.len() {
         let Some((ms, me)) =
-            find_match_in_line_checked(patterns, line, pos, icase, word, whole_line, locale)?
+            find_match_in_line(patterns, line, pos, icase, word, whole_line, locale)
         else {
             break;
         };
@@ -2346,7 +1570,7 @@ fn find_all_matches_in_line(
             pos = ms + 1;
         }
     }
-    Ok(spans)
+    spans
 }
 
 fn parse_usize(s: &[u8]) -> Option<usize> {
@@ -2920,7 +2144,7 @@ fn emit_line_with_color(
     prev_group_emitted: &mut bool,
     gap_since_group: &mut bool,
     sep_line: &Option<Vec<u8>>,
-) -> Result<(), MatchError> {
+) {
     let sep_ch = if selected { b':' } else { b'-' };
     let line_color = if selected ^ opts.color.rv {
         &opts.color.sl_c[..opts.color.sl_len]
@@ -2941,15 +2165,9 @@ fn emit_line_with_color(
             opts.word,
             opts.whole_line,
             opts.locale,
-        )?;
+        );
         if !spans.is_empty() {
-            maybe_emit_sep(
-                out,
-                context_set,
-                prev_group_emitted,
-                gap_since_group,
-                sep_line,
-            );
+            maybe_emit_sep(out, context_set, prev_group_emitted, gap_since_group, sep_line);
         }
         for (ms, me) in spans {
             emit_line_head(out, label, line_no, line_start_off + ms, sep_ch, me - ms, opts);
@@ -2958,16 +2176,10 @@ fn emit_line_with_color(
             opts.color.sgr_end(out, match_color);
             out.push(opts.delim);
         }
-        return Ok(());
+        return;
     }
 
-    maybe_emit_sep(
-        out,
-        context_set,
-        prev_group_emitted,
-        gap_since_group,
-        sep_line,
-    );
+    maybe_emit_sep(out, context_set, prev_group_emitted, gap_since_group, sep_line);
     emit_line_head(out, label, line_no, line_start_off, sep_ch, line.len(), opts);
     if opts.color.enabled && (!opts.invert || !selected) {
         let spans = find_all_matches_in_line(
@@ -2977,7 +2189,7 @@ fn emit_line_with_color(
             opts.word,
             opts.whole_line,
             opts.locale,
-        )?;
+        );
         if spans.is_empty() {
             opts.color.sgr_start(out, line_color);
             out.extend_from_slice(line);
@@ -3007,14 +2219,6 @@ fn emit_line_with_color(
         opts.color.sgr_end(out, line_color);
     }
     out.push(opts.delim);
-    Ok(())
-}
-
-fn emit_backtrack_limit(sys: &mut dyn Sys, prog: &[u8], label: &[u8]) -> i32 {
-    let mut msg = Vec::new();
-    push_bytes!(msg, prog, b": ", label, b": exceeded PCRE's backtracking limit\n");
-    emit_stderr(sys, &msg);
-    2
 }
 
 fn calc_offset_width(size: Option<i64>, initial_tab: bool, line_number: bool) -> usize {
@@ -3109,7 +2313,6 @@ fn run_with_preset(
             OptEvent::Option { val, .. } if val == b'E' as i32 => mode = MatchMode::Extended,
             OptEvent::Option { val, .. } if val == b'F' as i32 => mode = MatchMode::Fixed,
             OptEvent::Option { val, .. } if val == b'G' as i32 => mode = MatchMode::Basic,
-            OptEvent::Option { val, .. } if val == b'P' as i32 => mode = MatchMode::Perl,
             OptEvent::Option { val, arg: Some(a) } if val == b'e' as i32 => {
                 saw_explicit_pat = true;
                 for sub in a.split(|&b| b == b'\n') {
@@ -3296,12 +2499,11 @@ fn run_with_preset(
     for (raw, loc) in dedup_pats {
         match mode {
             MatchMode::Fixed => compiled.push(Pattern::Fixed(raw)),
-            MatchMode::Basic | MatchMode::Extended | MatchMode::Perl => {
-                let syn = match mode {
-                    MatchMode::Basic => Syntax::Basic,
-                    MatchMode::Extended => Syntax::Extended,
-                    MatchMode::Perl => Syntax::Perl,
-                    MatchMode::Fixed => unreachable!(),
+            MatchMode::Basic | MatchMode::Extended => {
+                let syn = if mode == MatchMode::Basic {
+                    Syntax::Basic
+                } else {
+                    Syntax::Extended
                 };
                 match grep_regex::compile(
                     &raw,
@@ -3309,7 +2511,7 @@ fn run_with_preset(
                         syntax: syn,
                         icase,
                         locale,
-                        dot_newline: delim == 0 && !matches!(syn, Syntax::Perl),
+                        dot_newline: delim == 0,
                     },
                 ) {
                     Ok(re) => compiled.push(Pattern::Regex(re)),
@@ -3626,14 +2828,7 @@ fn run_with_preset(
                     } else if reached_max {
                         false
                     } else {
-                        match find_match_in_line_checked(
-                            &compiled, line, 0, icase, word, whole_line, locale,
-                        ) {
-                            Ok(m) => m.is_some(),
-                            Err(MatchError::BacktrackLimit) => {
-                                return emit_backtrack_limit(sys, program_name, label);
-                            }
-                        }
+                        find_match_in_line(&compiled, line, 0, icase, word, whole_line, locale).is_some()
                     };
                     let sel = !reached_max && if invert { !matched } else { matched };
 
@@ -3668,24 +2863,13 @@ fn run_with_preset(
                         if !files_with && !files_without && !count_only {
                             if !only_matching || invert {
                                 for (ci, coff, cline) in ctx_ring.drain(..) {
-                                    let emit_ctx = if only_matching && invert {
-                                        match find_match_in_line_checked(
+                                    let emit_ctx = !(only_matching && invert)
+                                        || find_match_in_line(
                                             &compiled, &cline, 0, icase, word, whole_line, locale,
-                                        ) {
-                                            Ok(m) => m.is_some(),
-                                            Err(MatchError::BacktrackLimit) => {
-                                                return emit_backtrack_limit(
-                                                    sys,
-                                                    program_name,
-                                                    label,
-                                                );
-                                            }
-                                        }
-                                    } else {
-                                        true
-                                    };
-                                    if emit_ctx
-                                        && emit_line_with_color(
+                                        )
+                                        .is_some();
+                                    if emit_ctx {
+                                        emit_line_with_color(
                                             &mut stdout_buf,
                                             &compiled,
                                             label,
@@ -3698,17 +2882,14 @@ fn run_with_preset(
                                             &mut prev_group_emitted,
                                             &mut gap_since_group,
                                             &sep_line,
-                                        )
-                                        .is_err()
-                                    {
-                                        return emit_backtrack_limit(sys, program_name, label);
+                                        );
                                     }
                                 }
                             } else {
                                 ctx_ring.clear();
                             }
-                            if !(only_matching && invert)
-                                && emit_line_with_color(
+                            if !(only_matching && invert) {
+                                emit_line_with_color(
                                     &mut stdout_buf,
                                     &compiled,
                                     label,
@@ -3721,10 +2902,7 @@ fn run_with_preset(
                                     &mut prev_group_emitted,
                                     &mut gap_since_group,
                                     &sep_line,
-                                )
-                                .is_err()
-                            {
-                                return emit_backtrack_limit(sys, program_name, label);
+                                );
                             }
                             after_remaining = after_ctx;
                         }
@@ -3735,20 +2913,13 @@ fn run_with_preset(
                         after_remaining -= 1;
                         if !files_with && !files_without && !count_only && !saw_binary {
                             if !only_matching || invert {
-                                let emit_ctx = if only_matching && invert {
-                                    match find_match_in_line_checked(
+                                let emit_ctx = !(only_matching && invert)
+                                    || find_match_in_line(
                                         &compiled, line, 0, icase, word, whole_line, locale,
-                                    ) {
-                                        Ok(m) => m.is_some(),
-                                        Err(MatchError::BacktrackLimit) => {
-                                            return emit_backtrack_limit(sys, program_name, label);
-                                        }
-                                    }
-                                } else {
-                                    true
-                                };
-                                if emit_ctx
-                                    && emit_line_with_color(
+                                    )
+                                    .is_some();
+                                if emit_ctx {
+                                    emit_line_with_color(
                                         &mut stdout_buf,
                                         &compiled,
                                         label,
@@ -3761,10 +2932,7 @@ fn run_with_preset(
                                         &mut prev_group_emitted,
                                         &mut gap_since_group,
                                         &sep_line,
-                                    )
-                                    .is_err()
-                                {
-                                    return emit_backtrack_limit(sys, program_name, label);
+                                    );
                                 }
                             }
                         }
@@ -3859,14 +3027,9 @@ fn run_with_preset(
                     if binary_mode == BinaryMode::WithoutMatch {
                         break;
                     }
-                    let matched = match find_match_in_line_checked(
-                        &compiled, &line, 0, icase, word, whole_line, locale,
-                    ) {
-                        Ok(m) => m.is_some(),
-                        Err(MatchError::BacktrackLimit) => {
-                            return emit_backtrack_limit(sys, program_name, label);
-                        }
-                    };
+                    let matched =
+                        find_match_in_line(&compiled, &line, 0, icase, word, whole_line, locale)
+                            .is_some();
                     if if invert { !matched } else { matched } {
                         file_matched = true;
                         any_selected = true;
@@ -3881,14 +3044,9 @@ fn run_with_preset(
                     byte_pos += line_len;
                     continue;
                 }
-                let matched = match find_match_in_line_checked(
-                    &compiled, &line, 0, icase, word, whole_line, locale,
-                ) {
-                    Ok(m) => m.is_some(),
-                    Err(MatchError::BacktrackLimit) => {
-                        return emit_backtrack_limit(sys, program_name, label);
-                    }
-                };
+                let matched =
+                    find_match_in_line(&compiled, &line, 0, icase, word, whole_line, locale)
+                        .is_some();
                 let sel = if invert { !matched } else { matched };
                 if sel {
                     file_matched = true;
@@ -3900,20 +3058,13 @@ fn run_with_preset(
                     if !files_with && !files_without && !count_only {
                         if !only_matching || invert {
                             for (ci, coff, cline) in ctx_ring.drain(..) {
-                                let emit_ctx = if only_matching && invert {
-                                    match find_match_in_line_checked(
+                                let emit_ctx = !(only_matching && invert)
+                                    || find_match_in_line(
                                         &compiled, &cline, 0, icase, word, whole_line, locale,
-                                    ) {
-                                        Ok(m) => m.is_some(),
-                                        Err(MatchError::BacktrackLimit) => {
-                                            return emit_backtrack_limit(sys, program_name, label);
-                                        }
-                                    }
-                                } else {
-                                    true
-                                };
-                                if emit_ctx
-                                    && emit_line_with_color(
+                                    )
+                                    .is_some();
+                                if emit_ctx {
+                                    emit_line_with_color(
                                         &mut stdout_buf,
                                         &compiled,
                                         label,
@@ -3926,17 +3077,14 @@ fn run_with_preset(
                                         &mut prev_group_emitted,
                                         &mut gap_since_group,
                                         &sep_line,
-                                    )
-                                    .is_err()
-                                {
-                                    return emit_backtrack_limit(sys, program_name, label);
+                                    );
                                 }
                             }
                         } else {
                             ctx_ring.clear();
                         }
-                        if !(only_matching && invert)
-                            && emit_line_with_color(
+                        if !(only_matching && invert) {
+                            emit_line_with_color(
                                 &mut stdout_buf,
                                 &compiled,
                                 label,
@@ -3949,10 +3097,7 @@ fn run_with_preset(
                                 &mut prev_group_emitted,
                                 &mut gap_since_group,
                                 &sep_line,
-                            )
-                            .is_err()
-                        {
-                            return emit_backtrack_limit(sys, program_name, label);
+                            );
                         }
                     }
                     if max_count.is_some_and(|mc| selected_count >= mc) {
@@ -4139,11 +3284,7 @@ mod tests {
     }
 
     #[test]
-    fn version_pcre_and_posix_bracket_and_skip_read() {
-        let (cv, outv, _) = run_grep_stdin(&[b"-P", b"^grep -P uses PCRE2 [\\d.]+"], GREP_VERSION);
-        assert_eq!(cv, 0);
-        assert_eq!(outv, b"grep -P uses PCRE2 10.42 2022-12-11\n");
-
+    fn version_and_posix_bracket_and_skip_read() {
         let (cp, outp, _) = run_grep_stdin(&[b"[[.a.]-a]"], b"a\n");
         assert_eq!(cp, 0);
         assert_eq!(outp, b"a\n");
@@ -4268,25 +3409,6 @@ mod tests {
         assert_eq!(run_grep_stdin(&[b"-E", b"a{1a}"], b"a{1a}\n").0, 0);
         assert_eq!(run_grep_stdin(&[b"-E", b"a{,2}"], b"a{,2}\n").0, 0);
         assert_eq!(run_grep_stdin(&[b"-E", b"a+a+a"], b"aa\n").0, 1);
-    }
-
-    #[test]
-    fn filename_lineno_perl_parens_and_backtracking() {
-        let (c1, _, e1) = run_grep_stdin(&[b"-P", b")"], b"");
-        assert_eq!(c1, 2);
-        assert_eq!(e1, b"grep: unmatched closing parenthesis\n");
-
-        let (c2, _, e2) = run_grep_stdin(&[b"-P", b"a.*)"], b"");
-        assert_eq!(c2, 2);
-        assert_eq!(e2, b"grep: unmatched closing parenthesis\n");
-
-        let mut sys = MockSys::default();
-        let mut fdata = vec![b'a'; 20];
-        fdata.push(b'b');
-        fdata.push(b'\n');
-        sys.files.insert(b"f".to_vec(), fdata);
-        assert_eq!(run_grep(b"grep", &[b"-P", b"((a+)*)+$", b"f"], &mut sys), 2);
-        assert_eq!(sys.stderr, b"grep: f: exceeded PCRE's backtracking limit\n");
     }
 
     #[test]
@@ -4442,50 +3564,6 @@ mod tests {
             );
             assert!(s5.stdout.is_empty());
         }
-    }
-
-    #[test]
-    fn pcre_pcre_context_pcre_count_and_pcre_abort() {
-        assert_eq!(run_grep_stdin(&[b"-P", b"\\s*$"], b"\n").0, 0);
-        assert_eq!(run_grep_stdin(&[b"-zP", b"\\s$"], b"\n").0, 0);
-        assert_eq!(run_grep_stdin(&[b"-Pwx", b"ab"], b".ab\n").0, 1);
-        assert_eq!(run_grep_stdin(&[b"-Pz", b"[^a]"], b"x\n").0, 0);
-        assert_eq!(run_grep_stdin(&[b"-zP", b"x$"], b"x\n\0").0, 1);
-        assert_eq!(run_grep_stdin(&[b"-zxP", b"a"], b"a\nb\0").0, 1);
-
-        let (cc1, outc1, _) = run_grep_stdin(
-            &[b"-Po", b"(?<=aaa).*"],
-            b"b0\nab1\naab2\naaab3\naaaab4\n",
-        );
-        assert_eq!(cc1, 0);
-        assert_eq!(outc1, b"b3\nab4\n");
-
-        let (cc2, outc2, _) = run_grep_stdin(
-            &[b"-Pzo", b"(?<=\\n\\n\\n).*"],
-            b"NUL preceded by 0 empty lines.\0\nNUL preceded by 1 empty line.\0\n\nNUL preceded by 2 empty lines.\0\n\n\nNUL preceded by 3 empty lines.\0\n\n\n\nNUL preceded by 4 empty lines.\0\n",
-        );
-        assert_eq!(cc2, 0);
-        assert_eq!(
-            outc2,
-            b"NUL preceded by 3 empty lines.\0NUL preceded by 4 empty lines.\0"
-        );
-
-        let mut bin_in = Vec::new();
-        push_bytes!(bin_in, b"a\n", &vec![b'0'; 32768], b"\nb\0\n", &vec![b'0'; 32768], b"\na\n");
-
-        let (cp1, outp1, _) = run_grep_stdin(&[b"-P", b"a"], &bin_in);
-        assert_eq!(cp1, 0);
-        assert!(outp1 == b"a\n" || outp1.is_empty());
-
-        let (cp2, outp2, _) = run_grep_stdin(&[b"-Pc", b"a"], &bin_in);
-        assert_eq!(cp2, 0);
-        assert_eq!(outp2, b"2\n");
-
-        let mut abort_in = vec![b'a'; 32];
-        abort_in.extend_from_slice(b"b\n");
-        let (ca, outa, _) = run_grep_stdin(&[b"-P", b"((a+)*)+$"], &abort_in);
-        assert_eq!(ca, 2);
-        assert!(outa.is_empty());
     }
 
     #[test]

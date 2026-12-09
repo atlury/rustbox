@@ -23,9 +23,9 @@
 | Syscall Profile | Applet Count |
 | --- | ---: |
 | `pure-filter` | 13 |
-| `filesystem-reader` | 70 |
-| `filesystem-writer` | 29 |
-| `build-tool` | 22 |
+| `filesystem-reader` | 71 |
+| `filesystem-writer` | 31 |
+| `build-tool` | 19 |
 | `archive-tool` | 20 |
 | `process-inspector` | 10 |
 | `block-inspector` | 4 |
@@ -83,7 +83,7 @@
 | `b2sum` | `b2sum` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `base64` | `base64` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `basename` | `basename` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `bc` | `bc` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `no-child` | `sanitized` | `bc 1.08.2` |
+| `bc` | `bc` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `bc 1.08.2` |
 | `bison` | `bison` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `bison 3.8.2` |
 | `blkdiscard` | `blkdiscard` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `blkid` | `blkid` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-inspector` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
@@ -212,8 +212,8 @@
 | `sha512sum` | `cksum` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `shred` | `shred` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `sleep` | `sleep` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
-| `sort` | `sort` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `coreutils 9.12` |
-| `split` | `split` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `coreutils 9.12` |
+| `sort` | `sort` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `split` | `split` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `stat` | `stat` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `stdbuf` | `stdbuf` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `coreutils 9.12` |
 | `strings` | `strings` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `posix-2024 IEEE-1003.1-2024` |

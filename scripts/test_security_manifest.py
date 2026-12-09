@@ -167,6 +167,9 @@ def main() -> int:
         ("crates/rustbox-applets/src/fdisk.rs", "checked_alloc_bytes"),
         ("crates/rustbox-applets/src/sfdisk.rs", "checked_alloc_bytes"),
         ("crates/rustbox-applets/src/file_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/patch.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/column.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/split.rs", "resource_budget_for_env"),
         ("crates/rustbox-applets/src/safe_fs.rs", "ResourceBudget"),
         ("crates/rustbox-core/src/bzip2.rs", "ResourceBudget"),
         ("crates/rustbox-core/src/blkid_probe.rs", "MAX_PART_ENTRIES"),
@@ -178,7 +181,8 @@ def main() -> int:
     # child_policy != "no-child" and a child-capable syscall_profile (prevents install -s regression).
     spawn_pat = re.compile(
         r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
-        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec)\s*\("
+        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec|"
+        r"spawn_filter_pipe|spawn_sort_compressor)\s*\("
     )
     multi_applet_non_spawners: set[str] = set()
     mod_map = {}
