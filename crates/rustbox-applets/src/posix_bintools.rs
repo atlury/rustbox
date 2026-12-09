@@ -476,12 +476,13 @@ fn decode_gnu_longname(table: &[u8], off: usize) -> Result<&[u8], &'static [u8]>
         return Err(b"invalid GNU long name entry");
     }
     let tail = &table[off..];
-    let prefix = &tail[..tail.len().min(MAX_PATH_BYTES + 1)];
-    let len = prefix.iter().position(|b| matches!(b, b'/' | b'\n' | 0)).unwrap_or(prefix.len());
-    if len > MAX_PATH_BYTES {
+    let prefix = &tail[..tail.len().min(MAX_PATH_BYTES + 2)];
+    let end = prefix.iter().position(|b| matches!(b, b'\n' | 0)).unwrap_or(prefix.len());
+    let name = prefix[..end].strip_suffix(b"/").unwrap_or(&prefix[..end]);
+    if name.len() > MAX_PATH_BYTES {
         return Err(b"archive member name exceeds maximum length");
     }
-    Ok(&prefix[..len])
+    Ok(name)
 }
 
 fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
@@ -3415,6 +3416,7 @@ mod tests {
         let name = decode_gnu_longname(&table, 0).unwrap();
         assert_eq!(name.len(), MAX_PATH_BYTES);
         assert_eq!(name.as_ptr(), table.as_ptr());
+        assert_eq!(decode_gnu_longname(b"subdir/raw_\xff.o/\nnext.o/\n", 0), Ok(b"subdir/raw_\xff.o".as_slice()));
         assert!(decode_gnu_longname(b"", 0).is_err(), "empty // table must reject /0");
         assert!(decode_gnu_longname(&table, table.len()).is_err(), "off == table.len() must fail");
         assert!(decode_gnu_longname(&table, table.len() + 1).is_err());
