@@ -214,6 +214,10 @@ struct CacheEntry {
     sharedmap: Vec<u64>,
 }
 
+fn sort_caches(caches: &mut [CacheEntry]) {
+    caches.sort_by(|a, b| a.name.cmp(&b.name));
+}
+
 fn join_sys_path(sysroot: &[u8], rel: &str) -> Vec<u8> {
     let mut path = Vec::new();
     if !sysroot.is_empty() && sysroot != b"/" {
@@ -538,7 +542,7 @@ fn parse_cpuinfo(
         }
     }
 
-    ecaches.sort_by(|a, b| a.name.cmp(&b.name));
+    sort_caches(&mut ecaches);
     (cputypes, ecaches)
 }
 
@@ -1227,7 +1231,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
     }
-    caches.sort_by(|a, b| a.name.cmp(&b.name));
+    sort_caches(&mut caches);
 
     if is_arm_dump(is_live, &arch, &cputypes) {
         decode_arm(&mut cputypes);
