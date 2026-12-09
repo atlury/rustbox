@@ -3629,6 +3629,7 @@ fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn 
     let mut custom_suffix: Option<Vec<u8>> = None;
     let mut inputs: Vec<Vec<u8>> = Vec::new();
     let mut stop_opts = false;
+    let mut version = XZ_VERSION;
 
     let mut i = 0usize;
     while i < args.len() {
@@ -3659,11 +3660,15 @@ fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn 
                 }
             };
             match opt {
+                b"--robot" if inline.is_none() && !is_dec_only => {
+                    // The native codec does not link a liblzma runtime.
+                    version = b"XZ_VERSION=50080012\nLIBLZMA_VERSION=0\n";
+                }
                 b"--help" | b"--long-help" => {
                     return write_stdout_checked(sys, program_name, XZ_HELP, 1).err().unwrap_or(0);
                 }
                 b"--version" => {
-                    return write_stdout_checked(sys, program_name, XZ_VERSION, 1).err().unwrap_or(0);
+                    return write_stdout_checked(sys, program_name, version, 1).err().unwrap_or(0);
                 }
                 b"--compress" if !is_dec_only => decompress = false,
                 b"--decompress" | b"--uncompress" => decompress = true,
@@ -3780,7 +3785,7 @@ fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn 
         while j < a.len() {
             match a[j] {
                 b'h' | b'H' => return write_stdout_checked(sys, program_name, XZ_HELP, 1).err().unwrap_or(0),
-                b'V' => return write_stdout_checked(sys, program_name, XZ_VERSION, 1).err().unwrap_or(0),
+                b'V' => return write_stdout_checked(sys, program_name, version, 1).err().unwrap_or(0),
                 b'z' if !is_dec_only => decompress = false,
                 b'd' => decompress = true,
                 b't' => {
@@ -3850,6 +3855,10 @@ fn run_xz_cli(applet: &[u8], program_name: &[u8], args: &[&[u8]], sys: &mut dyn 
         i += 1;
     }
 
+    if version != XZ_VERSION {
+        emit_stderr(sys, b"xz: --robot requires --version in this build\n");
+        return 1;
+    }
     if inputs.is_empty() {
         inputs.push(b"-".to_vec());
     }
