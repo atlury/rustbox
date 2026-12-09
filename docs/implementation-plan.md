@@ -51,8 +51,17 @@ The compression regression checks five display aliases against their expansion-r
 | Share date, partition-table and filesystem-signature parsers | 4,139,048 |
 | Correct tar block padding and enable LLVM machine outlining | 4,007,208 |
 | Include timestamp, gzip, awk and shared storage-filter changes | 4,002,136 |
+| Share stable index sorting across Bison, lsblk and lscpu | 3,984,584 |
+| Share recursive directory entry sorting | 3,962,136 |
+| Share in-memory and spill-run sorting in sort | 3,959,416 |
+| Share cache-name sorting in lscpu | 3,956,872 |
+| Sort lsblk partitions directly in their child index list | 3,951,784 |
 
-A clean build of commit `5cc5d557` reproduced the final row byte for byte (SHA-256 `d8b178613f1ee50ade178f6090addf81de4da612b71d1fa52b27b51b8fe182e4`). The executable lists all 190 manifest applets and passed all 53 POSIX probes. Removing the unwind tables limits DWARF stack walking in the release. The release still has a non-executable stack, separate executable and writable segments, and no ELF interpreter or dynamic dependencies. The size target requires a further 3,002,137-byte reduction.
+A clean build of commit `e54dc8e1` reproduced the final row byte for byte (SHA-256 `cca79756ef7c9305ce23eaba770449b6c7182900df1906080bd36bec54c2c0e3`). The executable lists all 190 manifest applets and passed all 53 POSIX probes. Removing the unwind tables limits DWARF stack walking in the release. The release has a non-executable stack, separate executable and writable segments, and no ELF interpreter or dynamic dependencies. The size target requires a further 2,951,785-byte reduction.
+
+Bison matched the previous executable on 12 grammar inputs, including generated files, and a generated C parser compiled and ran. Recursive directory tests exercised raw-byte filenames, archive member order and symlink handling. GNU sort comparisons covered stable ties, unique keys and multiple spill rounds. Device tests checked 94 partitions across three disks and both cache data sources in lscpu, each with 72 cache entries.
+
+Lean proves permutation, orderedness and preservation of equal-key subsequences in the natural-number-key index sort model. Four shared vectors exercise Rust against the model. An AFL++ run on the Rust index sorter completed 2,449 executions with zero saved crashes or hangs. A separate 150 cases matched a UBSan-instrumented C ordering oracle. General refinement of the Rust sorter remains open.
 
 Rustbox and GNU tar successfully read each other’s archives in 246 checks. The Lean model proves that signed fractional epoch normalization preserves the rounded value and yields nanoseconds in range. The Rust timestamp parser runs the corresponding vectors. Gzip list and test modes discard DEFLATE output while checking the checksum and expansion ratio. The legacy Unix compress decoder checks its expansion ratio after decoding, so its allocation bound remains open.
 
