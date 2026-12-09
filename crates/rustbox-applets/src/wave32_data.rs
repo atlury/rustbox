@@ -49,6 +49,7 @@ macro_rules! template {
 }
 
 pub static FIND_HELP: Template = template!("help/find.txt");
+pub static XARGS_HELP: Template = template!("help/xargs.txt");
 pub static M4_HELP: Template = template!("help/m4.txt");
 pub static FLEX_SKEL: Template = template!("flex_skel.txt");
 
