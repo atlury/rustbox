@@ -7476,7 +7476,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
     let mut froms: Vec<Vec<i32>> = vec![Vec::new(); nvectors];
     let mut tos: Vec<Vec<i32>> = vec![Vec::new(); nvectors];
     let mut conflict_tos: Vec<Vec<i32>> = vec![Vec::new(); nvectors];
-    let mut tally = vec![0usize; nvectors];
     let mut width = vec![0i32; nvectors];
     let mut yydefact = vec![0i32; nstates];
     let mut conflict_list: Vec<i32> = vec![0];
@@ -7601,7 +7600,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             }
         }
         if !froms[s].is_empty() {
-            tally[s] = froms[s].len();
             width[s] = froms[s][froms[s].len() - 1] - froms[s][0] + 1;
         }
     }
@@ -7630,27 +7628,14 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             }
         }
         if !froms[symno].is_empty() {
-            tally[symno] = froms[symno].len();
             width[symno] = froms[symno][froms[symno].len() - 1] - froms[symno][0] + 1;
         }
     }
 
-    // sort_actions
-    let mut order: Vec<usize> = Vec::new();
-    for i in 0..nvectors {
-        if tally[i] > 0 {
-            let t = tally[i];
-            let w = width[i];
-            let mut j = order.len() as isize - 1;
-            while j >= 0 && width[order[j as usize]] < w {
-                j -= 1;
-            }
-            while j >= 0 && width[order[j as usize]] == w && tally[order[j as usize]] < t {
-                j -= 1;
-            }
-            order.insert((j + 1) as usize, i);
-        }
-    }
+    // Widest rows first, then most occupied columns. Stable ties retain the
+    // original state/goto numbering, which determines identical-row reuse.
+    let mut order: Vec<usize> = (0..nvectors).filter(|&i| !froms[i].is_empty()).collect();
+    sort_indices_by_key(&mut order, |i| core::cmp::Reverse((width[i], froms[i].len())));
 
     // pack_table
     let mut base = vec![BASE_MINIMUM; nvectors];
@@ -7665,27 +7650,18 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         // matching_state check
         let mut matched: Option<usize> = None;
         if vec_id < nstates {
-            let t = tally[vec_id];
+            let t = froms[vec_id].len();
             let w = width[vec_id];
-            let has_confl = !conflict_tos[vec_id].is_empty()
-                && conflict_tos[vec_id].iter().any(|&c| c != 0);
+            let has_confl = conflict_tos[vec_id].iter().any(|&c| c != 0);
             if !has_confl {
                 for prev in (0..idx_in_order).rev() {
                     let j = order[prev];
-                    if width[j] != w || tally[j] != t {
+                    if width[j] != w || froms[j].len() != t {
                         break;
                     }
-                    let mut same = true;
-                    for k in 0..t {
-                        if tos[j][k] != tos[vec_id][k]
-                            || froms[j][k] != froms[vec_id][k]
-                            || (!conflict_tos[j].is_empty() && conflict_tos[j][k] != 0)
-                        {
-                            same = false;
-                            break;
-                        }
-                    }
-                    if same {
+                    if froms[j] == froms[vec_id] && tos[j] == tos[vec_id]
+                        && conflict_tos[j].iter().all(|&c| c == 0)
+                    {
                         matched = Some(j);
                         break;
                     }
