@@ -772,7 +772,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut hex_mask = false;
     let mut physical = false;
     let mut show_online = None;
-    let mut col_arg: Option<Vec<u8>> = None;
+    let mut col_arg = None;
     let mut sysroot: Vec<u8> = Vec::new();
     let mut list_columns = false;
 
@@ -791,16 +791,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 66 => bytes = true,
                 67 => {
                     mode = OutputMode::Caches;
-                    col_arg = arg.map(|a| a.to_vec());
+                    col_arg = arg;
                 }
                 74 => json = true,
                 101 => {
                     mode = OutputMode::Extended;
-                    col_arg = arg.map(|a| a.to_vec());
+                    col_arg = arg;
                 }
                 112 => {
                     mode = OutputMode::Parse;
-                    col_arg = arg.map(|a| a.to_vec());
+                    col_arg = arg;
                 }
                 114 => raw = true,
                 115 => sysroot = arg.unwrap_or(b"").to_vec(),
@@ -1237,27 +1237,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let cache_groups: Vec<_> = caches.chunk_by(|a, b| a.name == b.name).collect();
 
+    let defaults: &[u8] = match mode {
+        OutputMode::Caches => b"NAME,ONE-SIZE,ALL-SIZE,WAYS,TYPE,LEVEL,SETS,PHY-LINE,COHERENCY-SIZE",
+        OutputMode::Parse => b"CPU,CORE,SOCKET,NODE,CACHE",
+        OutputMode::Extended => b"CPU,NODE,SOCKET,CORE,ONLINE",
+        OutputMode::Summary => b"",
+    };
+    let cols: Vec<String> = String::from_utf8_lossy(col_arg.unwrap_or(defaults))
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect();
+
     match mode {
         OutputMode::Caches => {
-            let cols: Vec<String> = if let Some(ref raw_c) = col_arg {
-                String::from_utf8_lossy(raw_c)
-                    .split(',')
-                    .map(|s| s.trim().to_ascii_uppercase())
-                    .filter(|s| !s.is_empty())
-                    .collect()
-            } else {
-                alloc::vec![
-                    "NAME".into(),
-                    "ONE-SIZE".into(),
-                    "ALL-SIZE".into(),
-                    "WAYS".into(),
-                    "TYPE".into(),
-                    "LEVEL".into(),
-                    "SETS".into(),
-                    "PHY-LINE".into(),
-                    "COHERENCY-SIZE".into(),
-                ]
-            };
             let table: Vec<Vec<String>> = cache_groups.iter()
                 .map(|group| {
                     let c = &group[0];
@@ -1313,21 +1307,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         OutputMode::Parse => {
             let (inc_on, inc_off) = show_online.unwrap_or((true, false));
             let compatible = col_arg.is_none();
-            let cols: Vec<String> = if let Some(ref raw_c) = col_arg {
-                String::from_utf8_lossy(raw_c)
-                    .split(',')
-                    .map(|s| s.trim().to_ascii_uppercase())
-                    .filter(|s| !s.is_empty())
-                    .collect()
-            } else {
-                alloc::vec![
-                    "CPU".into(),
-                    "CORE".into(),
-                    "SOCKET".into(),
-                    "NODE".into(),
-                    "CACHE".into(),
-                ]
-            };
 
             let mut out = String::from(
                 "# The following is the parsable format, which can be fed to other\n# programs. Each different item in every column has an unique ID\n# starting usually from zero.\n# ",
@@ -1448,21 +1427,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         OutputMode::Extended => {
             let (inc_on, inc_off) = show_online.unwrap_or((true, true));
-            let cols: Vec<String> = if let Some(ref raw_c) = col_arg {
-                String::from_utf8_lossy(raw_c)
-                    .split(',')
-                    .map(|s| s.trim().to_ascii_uppercase())
-                    .filter(|s| !s.is_empty())
-                    .collect()
-            } else {
-                alloc::vec![
-                    "CPU".into(),
-                    "NODE".into(),
-                    "SOCKET".into(),
-                    "CORE".into(),
-                    "ONLINE".into(),
-                ]
-            };
             let mut rows: Vec<Vec<String>> = Vec::new();
             for cpu in &cpus {
                 if present_count != 0 && !bitset_get(present, cpu.logical_id) {
