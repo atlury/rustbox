@@ -11,6 +11,9 @@ description = "Pointer-free safe no_std Rust applet implementations for rustbox"
 rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }
 
+[build-dependencies]
+rustbox-core = { path = "../rustbox-core" }
+
 [features]
 default = ["profile-rustbox-target"]
 

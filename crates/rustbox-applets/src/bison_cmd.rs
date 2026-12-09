@@ -10624,9 +10624,9 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     return Some(bytes);
                 }
             }
-            for &(name, data) in BISON_DATADIR_FILES {
-                if name == rel {
-                    return Some(data.to_vec());
+            for (name, data) in BISON_DATADIR_FILES {
+                if *name == rel {
+                    return data.read().ok();
                 }
             }
             read_bison_file_bounded(sys, &disk_path, max_input_bytes).ok()

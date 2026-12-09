@@ -12,7 +12,7 @@ use rustbox_sys::Sys;
 use crate::common::{emit_stderr, read_all_stdin};
 use crate::m4::{M4Options, eval_m4_files};
 use crate::wave32_catalog::{render_flex_help, render_flex_version};
-use crate::wave32_data::FLEX_SKEL_BYTES;
+use crate::wave32_data::FLEX_SKEL;
 
 const CSIZE: usize = 256;
 const SYM_EPSILON: i32 = (CSIZE + 1) as i32; // 257
@@ -5829,16 +5829,16 @@ fn run_flex_impl(
         let _ = write_path_bytes(&bname, &rep, sys);
     }
 
-    let skel_lines: Vec<Vec<u8>> = if let Some(ref sp) = opts.skelname {
-        match sys.read_file(sp) {
-            Ok(bytes) => bytes.split(|&b| b == b'\n').map(|l| l.to_vec()).collect(),
-            Err(_) => {
-                emit_stderr(sys, b"flex: can't open skeleton file\n");
-                return 1;
-            }
+    let skel = match &opts.skelname {
+        Some(path) => sys.read_file(path),
+        None => FLEX_SKEL.read(),
+    };
+    let skel_lines: Vec<_> = match skel {
+        Ok(bytes) => bytes.split(|&b| b == b'\n').map(|l| l.to_vec()).collect(),
+        Err(_) => {
+            emit_stderr(sys, b"flex: can't open skeleton file\n");
+            return 1;
         }
-    } else {
-        FLEX_SKEL_BYTES.split(|&b| b == b'\n').map(|s| s.to_vec()).collect()
     };
 
     let (core_stream, serialized_tables) =

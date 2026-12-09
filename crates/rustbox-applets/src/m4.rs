@@ -183,7 +183,7 @@ pub struct M4Options {
     pub undefines: Vec<Vec<u8>>,
     pub traces: Vec<Vec<u8>>,
     pub virtual_root: Vec<u8>,
-    pub virtual_files: &'static [(&'static [u8], &'static [u8])],
+    pub virtual_files: &'static [(&'static [u8], crate::wave32_data::Template)],
     pub virtual_files_only: bool,
     pub disable_shell_builtins: bool,
     pub disable_file_builtins: bool,
@@ -250,7 +250,7 @@ struct M4State {
     program_name: Vec<u8>,
     include_dirs: Vec<Vec<u8>>,
     virtual_root: Vec<u8>,
-    virtual_files: &'static [(&'static [u8], &'static [u8])],
+    virtual_files: &'static [(&'static [u8], crate::wave32_data::Template)],
     virtual_files_only: bool,
     lquote: Vec<u8>,
     rquote: Vec<u8>,
@@ -1831,9 +1831,9 @@ fn read_m4_path(sys: &mut dyn Sys, state: &M4State, path: &[u8]) -> Result<Vec<u
         let root = state.virtual_root.strip_suffix(b"/").unwrap_or(&state.virtual_root);
         if let Some(rest) = path.strip_prefix(root) {
             if let Some(rel) = rest.strip_prefix(b"/") {
-                for &(name, content) in state.virtual_files {
-                    if name == rel {
-                        return Ok(content.to_vec());
+                for (name, content) in state.virtual_files {
+                    if *name == rel {
+                        return content.read();
                     }
                 }
             }

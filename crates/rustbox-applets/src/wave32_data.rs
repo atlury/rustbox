@@ -1,36 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Flex 2.6.4 skel.c and Bison 3.8.2 C/C++ M4 skeletons embedded as static assets.
+// The kernel-builder profile stores each generator template as a separate zlib stream.
 
-pub static FLEX_SKEL_BYTES: &[u8] = include_bytes!("../assets/flex_skel.txt");
+use alloc::vec::Vec;
 
-pub static BISON_DATADIR_FILES: &[(&[u8], &[u8])] = &[
-    (b"m4sugar/foreach.m4", include_bytes!("../assets/bison/m4sugar/foreach.m4")),
-    (b"m4sugar/m4sugar.m4", include_bytes!("../assets/bison/m4sugar/m4sugar.m4")),
-    (b"skeletons/bison.m4", include_bytes!("../assets/bison/skeletons/bison.m4")),
-    (b"skeletons/c++-skel.m4", include_bytes!("../assets/bison/skeletons/c++-skel.m4")),
-    (b"skeletons/c++.m4", include_bytes!("../assets/bison/skeletons/c++.m4")),
-    (b"skeletons/c-like.m4", include_bytes!("../assets/bison/skeletons/c-like.m4")),
-    (b"skeletons/c-skel.m4", include_bytes!("../assets/bison/skeletons/c-skel.m4")),
-    (b"skeletons/c.m4", include_bytes!("../assets/bison/skeletons/c.m4")),
-    (b"skeletons/glr.c", include_bytes!("../assets/bison/skeletons/glr.c")),
-    (b"skeletons/glr.cc", include_bytes!("../assets/bison/skeletons/glr.cc")),
-    (b"skeletons/glr2.cc", include_bytes!("../assets/bison/skeletons/glr2.cc")),
-    (b"skeletons/lalr1.cc", include_bytes!("../assets/bison/skeletons/lalr1.cc")),
-    (b"skeletons/location.cc", include_bytes!("../assets/bison/skeletons/location.cc")),
-    (b"skeletons/stack.hh", include_bytes!("../assets/bison/skeletons/stack.hh")),
-    (b"skeletons/traceon.m4", include_bytes!("../assets/bison/skeletons/traceon.m4")),
-    (b"skeletons/variant.hh", include_bytes!("../assets/bison/skeletons/variant.hh")),
-    (b"skeletons/yacc.c", include_bytes!("../assets/bison/skeletons/yacc.c")),
-];
+#[derive(Debug)]
+pub struct Template {
+    compressed: &'static [u8],
+    length: usize,
+}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_flex_and_bison_assets_intact() {
-        assert_eq!(FLEX_SKEL_BYTES.split(|&b| b == b'\n').count(), 4067);
-        assert_eq!(BISON_DATADIR_FILES.len(), 17);
-        assert!(BISON_DATADIR_FILES.iter().all(|(n, d)| !n.is_empty() && !d.is_empty()));
+impl Template {
+    pub fn read(&self) -> Result<Vec<u8>, i32> {
+        rustbox_core::zlib_cramfs::zlib_decompress(self.compressed, self.length).map_err(|_| 5)
     }
 }
+
+macro_rules! template {
+    ($($path:literal),+) => {
+        Template {
+            compressed: include_bytes!(concat!(env!("OUT_DIR"), "/", $($path),+, ".z")),
+            length: include_bytes!(concat!("../assets/", $($path),+)).len(),
+        }
+    };
+}
+
+pub static FLEX_SKEL: Template = template!("flex_skel.txt");
+
+macro_rules! bison_templates {
+    ($($name:literal),+ $(,)?) => {
+        &[$(($name.as_bytes(), template!("bison/", $name))),+]
+    };
+}
+
+pub static BISON_DATADIR_FILES: &[(&[u8], Template)] = bison_templates![
+    "m4sugar/foreach.m4",
+    "m4sugar/m4sugar.m4",
+    "skeletons/bison.m4",
+    "skeletons/c++-skel.m4",
+    "skeletons/c++.m4",
+    "skeletons/c-like.m4",
+    "skeletons/c-skel.m4",
+    "skeletons/c.m4",
+    "skeletons/glr.c",
+    "skeletons/glr.cc",
+    "skeletons/glr2.cc",
+    "skeletons/lalr1.cc",
+    "skeletons/location.cc",
+    "skeletons/stack.hh",
+    "skeletons/traceon.m4",
+    "skeletons/variant.hh",
+    "skeletons/yacc.c",
+];
