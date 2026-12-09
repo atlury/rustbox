@@ -15,6 +15,7 @@ use rustbox_core::disklabel::{
     encode_gpt_utf16_name as encode_utf16_name, fdisk_partname, format_gpt_attrs,
     gpt_entry_array_sectors, gpt_sign_header, parse_dos_type_byte, parse_gpt_attrs,
 };
+use rustbox_core::byte_io::{read_u32_le, read_u64_le};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, mbr_part_bootable, parse_ul_size_or_err, ul_size_to_human,
@@ -488,6 +489,21 @@ fn write_gpt_image(
         && sys.pwrite_fd(fd, &ents, (bak_ent_lba * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok();
     ok && fsync_checked(sys, fd).is_ok()
+}
+
+/// Keep used entries in stable start-sector order and clear the remaining slots.
+fn reorder_entries(entries: &mut [u8], stride: usize, start: fn(&[u8]) -> Option<u64>) {
+    let mut offsets: Vec<usize> = entries.chunks_exact(stride).enumerate()
+        .filter_map(|(i, entry)| start(entry).map(|_| i * stride))
+        .collect();
+    rustbox_core::sort_indices_by_key(&mut offsets, |i| start(&entries[i..i + stride]));
+    let mut sorted = Vec::with_capacity(offsets.len() * stride);
+    for i in offsets {
+        sorted.extend_from_slice(&entries[i..i + stride]);
+    }
+    let (used, free) = entries.split_at_mut(sorted.len());
+    used.copy_from_slice(&sorted);
+    free.fill(0);
 }
 
 fn modify_gpt_table<F>(
@@ -1536,26 +1552,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = sys.close_fd(fd);
                     return 1;
                 }
-                let mut used: Vec<(u32, [u8; 16])> = Vec::new();
-                for slot in 0..4usize {
-                    let off = 446 + slot * 16;
-                    let mut e = [0u8; 16];
-                    e.copy_from_slice(&mbr[off..off + 16]);
-                    let sz = u32::from_le_bytes([e[12], e[13], e[14], e[15]]);
-                    if e[4] != 0 || sz != 0 {
-                        let st = u32::from_le_bytes([e[8], e[9], e[10], e[11]]);
-                        used.push((st, e));
-                    }
-                }
-                used.sort_by_key(|&(st, _)| st);
-                for slot in 0..4usize {
-                    let off = 446 + slot * 16;
-                    if let Some(&(_, e)) = used.get(slot) {
-                        mbr[off..off + 16].copy_from_slice(&e);
-                    } else {
-                        mbr[off..off + 16].fill(0);
-                    }
-                }
+                reorder_entries(&mut mbr[446..510], 16, |entry| {
+                    (entry[4] != 0 || read_u32_le(entry, 12) != 0).then(|| u64::from(read_u32_le(entry, 8)))
+                });
                 let wr = pwrite_all_fd(sys, fd, 0, &mbr);
                 let sy = fsync_checked(sys, fd);
                 if wr.is_ok() && sy.is_ok() {
@@ -1566,24 +1565,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             } else if pt.scheme == b"gpt" {
-                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
-                    let mut used: Vec<(u64, Vec<u8>)> = Vec::new();
-                    for i in 0..num_ent {
-                        let off = i * ent_sz;
-                        if ents[off..off + 16].iter().all(|&b| b == 0) {
-                            continue;
-                        }
-                        let st = u64::from_le_bytes(
-                            ents[off + 32..off + 40].try_into().unwrap_or([0; 8]),
-                        );
-                        used.push((st, ents[off..off + ent_sz].to_vec()));
-                    }
-                    used.sort_by_key(|(st, _)| *st);
-                    ents.fill(0);
-                    for (idx, (_, raw)) in used.into_iter().enumerate() {
-                        let off = idx * ent_sz;
-                        ents[off..off + ent_sz].copy_from_slice(&raw);
-                    }
+                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, _, ent_sz| {
+                    reorder_entries(ents, ent_sz, |entry| {
+                        entry[..16].iter().any(|&b| b != 0).then(|| read_u64_le(entry, 32))
+                    });
                     Ok(())
                 });
                 if res.is_ok() {

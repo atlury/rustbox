@@ -82,4 +82,23 @@ theorem walkCycle_records (read : Nat → α) (start : Nat) (tail : List Nat)
       have kn : k ≠ next := fun eq => hn (List.mem_cons.mpr (Or.inl eq))
       simp [walkCycle, outside k hn, swapAt, ks, kn]
 
+/-- Reordering a partition array keeps every active record and fills exactly
+    the remaining slots with zero records, even when several start sectors coincide. -/
+theorem partition_slots {α : Type} (record : Nat → α) (zero : α)
+    (keep : Nat → Bool) (start : Nat → Nat) (slots : Nat) :
+    let used := (List.range slots).filter keep
+    let records := (sortIndices start used).map record
+    records.Perm (used.map record) ∧
+    (records ++ List.replicate (slots - used.length) zero).length = slots := by
+  dsimp only
+  let used := (List.range slots).filter keep
+  have perm := permutation start used
+  have fits : used.length ≤ slots := by
+    simpa [used] using List.length_filter_le keep (List.range slots)
+  constructor
+  · exact perm.map record
+  · change ((sortIndices start used).map record ++ List.replicate (slots - used.length) zero).length = slots
+    simp only [List.length_append, List.length_map, List.length_replicate, perm.length_eq]
+    omega
+
 end RustboxCore.IndexSort
