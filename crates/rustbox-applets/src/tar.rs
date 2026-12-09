@@ -5804,6 +5804,7 @@ enum OptKind {
     XattrsInclude,
     XattrsExclude,
     V7Format,
+    OldGnuFormat,
     NoNull,
 }
 
@@ -6019,6 +6020,106 @@ fn lookup_long_opt(raw_name: &[u8]) -> Result<&'static LongOptDef, ()> {
         }
     }
     matches.ok_or(())
+}
+
+fn parse_long_argument(
+    prog: &[u8], a: &[u8], tokens: &[Vec<u8>], next: &mut usize,
+) -> Result<(OptKind, Option<Vec<u8>>), Vec<u8>> {
+    let body = &a[2..];
+    let (raw_name, eq_val) = match body.iter().position(|&b| b == b'=') {
+        Some(p) => (&body[..p], Some(body[p + 1..].to_vec())),
+        None => (body, None),
+    };
+    let def = match lookup_long_opt(raw_name) {
+        Ok(d) => d,
+        Err(()) => {
+            let msg = format!(
+                "{}: unrecognized option '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(a),
+                String::from_utf8_lossy(prog),
+                String::from_utf8_lossy(prog)
+            );
+            return Err(msg.into_bytes());
+        }
+    };
+    let val: Option<Vec<u8>> = match def.req {
+        ArgReq::None => {
+            if eq_val.is_some() {
+                let msg = format!(
+                    "{}: option '--{}' doesn't allow an argument\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(def.name)
+                );
+                return Err(msg.into_bytes());
+            }
+            None
+        }
+        ArgReq::Optional => eq_val,
+        ArgReq::Required => {
+            if let Some(v) = eq_val {
+                Some(v)
+            } else if *next < tokens.len() {
+                let v = tokens[*next].clone();
+                *next += 1;
+                Some(v)
+            } else {
+                let msg = format!(
+                    "{}: option '--{}' requires an argument\n",
+                    String::from_utf8_lossy(prog),
+                    String::from_utf8_lossy(def.name)
+                );
+                return Err(msg.into_bytes());
+            }
+        }
+    };
+    Ok((def.kind, val))
+}
+
+fn short_option(ch: u8) -> Option<(OptKind, ArgReq)> {
+    use ArgReq::{None as Flag, Required};
+    use OptKind::*;
+    Some(match ch {
+        b'c' => (Create, Flag),
+        b't' => (List, Flag),
+        b'x' => (Extract, Flag),
+        b'r' => (Append, Flag),
+        b'u' => (Update, Flag),
+        b'd' => (Diff, Flag),
+        b'A' => (Catenate, Flag),
+        b'v' => (Verbose, Flag),
+        b'z' => (Gzip, Flag),
+        b'j' => (Bzip2, Flag),
+        b'J' => (Xz, Flag),
+        b'a' => (AutoCompress, Flag),
+        b'h' => (Dereference, Flag),
+        b'o' => (OldGnuFormat, Flag),
+        b'O' => (ToStdout, Flag),
+        b'k' => (KeepOldFiles, Flag),
+        b'm' => (Touch, Flag),
+        b'p' => (SamePerms, Flag),
+        b'P' => (AbsoluteNames, Flag),
+        b'S' => (Sparse, Flag),
+        b'l' => (CheckLinks, Flag),
+        b'G' => (Incremental, Flag),
+        b'M' => (MultiVolume, Flag),
+        b'R' => (BlockNumber, Flag),
+        b'B' => (ReadFullRecords, Flag),
+        b'W' => (Verify, Flag),
+        b'0' => (Null, Flag),
+        b'?' => (Help, Flag),
+        b'f' => (File, Required),
+        b'C' => (Directory, Required),
+        b'T' => (FilesFrom, Required),
+        b'X' => (ExcludeFrom, Required),
+        b'b' => (BlockingFactor, Required),
+        b'V' => (Label, Required),
+        b'I' => (UseCompressProgram, Required),
+        b'g' => (ListedInc, Required),
+        b'H' => (Format, Required),
+        b'L' => (TapeLength, Required),
+        _ => return None,
+    })
 }
 
 fn parse_tar_size_bytes(raw: &[u8], default_unit: u64) -> Option<u64> {
@@ -6265,210 +6366,84 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     let passwd_data = sys.read_file(b"/etc/passwd").unwrap_or_default();
     let group_data = sys.read_file(b"/etc/group").unwrap_or_default();
 
-    // Handle old-style clustered options at the first CLI argument (e.g., `tar cf archive file`)
-    let mut old_style_consumed_end = env_count;
-    if env_count < all_toks.len() {
-        let first_cli = &all_toks[env_count];
-        if !first_cli.is_empty() && !first_cli.starts_with(b"-") {
-            let mut next_arg = env_count + 1;
-            for &ch in first_cli {
-                match ch {
-                    b'c' => set_op(&mut opts, TarOp::Create),
-                    b't' => set_op(&mut opts, TarOp::List),
-                    b'x' => set_op(&mut opts, TarOp::Extract),
-                    b'r' => set_op(&mut opts, TarOp::Append),
-                    b'u' => set_op(&mut opts, TarOp::Update),
-                    b'd' => set_op(&mut opts, TarOp::Diff),
-                    b'A' => set_op(&mut opts, TarOp::Catenate),
-                    b'v' => opts.verbose += 1,
-                    b'z' => opts.compress = CompressKind::Gzip,
-                    b'j' => opts.compress = CompressKind::Bzip2,
-                    b'J' => opts.compress = CompressKind::Xz,
-                    b'a' => opts.compress = CompressKind::Auto,
-                    b'h' => opts.dereference = true,
-                    b'o' => opts.format = TarFormat::OldGnu,
-                    b'O' => opts.to_stdout = true,
-                    b'k' => opts.keep_old_files = true,
-                    b'm' => opts.touch_mtime = true,
-                    b'p' => opts.same_permissions = Some(true),
-                    b'P' => opts.absolute_names = true,
-                    b'S' => opts.sparse = true,
-                    b'l' => opts.check_links = true,
-                    b'G' => opts.incremental = true,
-                    b'M' => opts.multi_volume = true,
-                    b'R' => opts.block_number = true,
-                    b's' | b'B' | b'i' | b'Z' | b'U' | b'n' | b'w' => {
-                        if ch == b'B' {
-                            opts.read_full_records = true;
-                        }
-                    }
-                    b'W' => {
-                        opts.verify = true;
-                        verify_flag_str = Some(b"--verify".to_vec());
-                    }
-                    b'0' => {
-                        null_files_from = true;
-                        verbatim_files_from = true;
-                    }
-                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' | b'H' | b'L' => {
-                        if next_arg >= all_toks.len() {
-                            emit_stderr(sys, b"tar: option requires an argument\n");
-                            return 2;
-                        }
-                        let val = all_toks[next_arg].clone();
-                        next_arg += 1;
-                        match ch {
-                            b'f' => {
-                                if opts.archives.is_empty() {
-                                    opts.archive = Some(val.clone());
-                                }
-                                opts.archives.push(val);
-                            }
-                            b'C' => {
-                                c_count += 1;
-                                if !opts.operands.is_empty() {
-                                    c_after_operand = true;
-                                }
-                                pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val);
-                            }
-                            b'T' => {
-                                if let Err(c) = read_files_from(
-                                    sys,
-                                    prog,
-                                    &val,
-                                    null_files_from,
-                                    verbatim_files_from,
-                                    &mut pos,
-                                    &mut opts,
-                                    &mut t_active_stack,
-                                    &mut t_seen_files,
-                                    &mut had_parse_err,
-                                    &mut saw_files_from,
-                                ) {
-                                    return c;
-                                }
-                            }
-                            b'X' => {
-                                if let Ok(pats) = parse_exclude_file(sys, &val) {
-                                    for p in pats {
-                                        push_exclude_pat(&mut opts, &pos, &p);
-                                    }
-                                }
-                            }
-                            b'b' => {
-                                opts.blocking_factor = core::str::from_utf8(&val)
-                                    .ok()
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(20);
-                            }
-                            b'V' => opts.label = Some(val),
-                            b'I' => {
-                                opts.compress = CompressKind::Custom;
-                                opts.compress_prog = Some(val);
-                            }
-                            b'g' => {
-                                opts.listed_inc = Some(val);
-                                opts.incremental = true;
-                            }
-                            b'H' => {
-                                if let Some(f) = parse_format_name(&val) {
-                                    opts.format = f;
-                                }
-                            }
-                            b'L' => {
-                                let Some(sz) = parse_tar_size_bytes(&val, 1024) else {
-                                    let msg = format!(
-                                        "{}: {}: Invalid tape length\n",
-                                        String::from_utf8_lossy(prog),
-                                        String::from_utf8_lossy(&val)
-                                    );
-                                    emit_stderr(sys, msg.as_bytes());
-                                    return 2;
-                                };
-                                opts.tape_length = Some(sz);
-                                opts.multi_volume = true;
-                            }
-                            _ => {}
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            old_style_consumed_end = next_arg;
-        }
-    }
-
-    let mut i = 0usize;
+    // Traditional option words take all of their values from subsequent arguments.
+    // Process that first CLI word before TAR_OPTIONS, preserving tar's option order.
+    let mut old_style = all_toks.get(env_count).is_some_and(|a| !a.is_empty() && !a.starts_with(b"-"));
+    let mut old_end = env_count;
+    let mut i = if old_style { env_count } else { 0 };
     let mut force_operands = false;
     while i < all_toks.len() {
-        if i == env_count && old_style_consumed_end > env_count {
-            i = old_style_consumed_end;
+        if !old_style && i == env_count && i < old_end {
+            i = old_end;
             continue;
         }
-        let a = all_toks[i].clone();
-        if force_operands {
-            last_operand_idx = Some(opts.operands.len());
-            push_operand(&mut opts, &pos, a);
-            i += 1;
-            continue;
+        let a = &all_toks[i];
+        i += 1;
+        if !old_style {
+            if force_operands || !a.starts_with(b"-") || a == b"-" {
+                last_operand_idx = Some(opts.operands.len());
+                push_operand(&mut opts, &pos, a.clone());
+                continue;
+            }
+            if a == b"--" {
+                force_operands = true;
+                continue;
+            }
         }
-        if a == b"--" {
-            force_operands = true;
-            i += 1;
-            continue;
-        }
-        if a.starts_with(b"--") {
-            let body = &a[2..];
-            let (raw_name, eq_val) = match body.iter().position(|&b| b == b'=') {
-                Some(p) => (&body[..p], Some(body[p + 1..].to_vec())),
-                None => (body, None),
-            };
-            let def = match lookup_long_opt(raw_name) {
-                Ok(d) => d,
-                Err(()) => {
+        let mut letters = if old_style { a.as_slice() } else { &a[1..] };
+        while let Some((&ch, rest)) = letters.split_first() {
+            let (kind, val) = if !old_style && a.starts_with(b"--") {
+                letters = &[];
+                match parse_long_argument(prog, a, &all_toks, &mut i) {
+                    Ok(option) => option,
+                    Err(msg) => {
+                        emit_stderr(sys, &msg);
+                        return 2;
+                    }
+                }
+            } else {
+                letters = rest;
+                if matches!(ch, b's' | b'i' | b'Z' | b'U' | b'n' | b'w') || (old_style && ch == b'?') {
+                    continue;
+                }
+                let Some((kind, req)) = short_option(ch) else {
+                    if old_style {
+                        continue;
+                    }
+                    if matches!(ch, b'F' | b'K' | b'N') {
+                        if !rest.is_empty() {
+                            break;
+                        }
+                        if all_toks.get(i).is_some_and(|v| !v.starts_with(b"-")) {
+                            i += 1;
+                        }
+                        continue;
+                    }
                     let msg = format!(
-                        "{}: unrecognized option '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(&a),
-                        String::from_utf8_lossy(prog),
-                        String::from_utf8_lossy(prog)
+                        "{}: invalid option -- '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
+                        String::from_utf8_lossy(prog), ch as char,
+                        String::from_utf8_lossy(prog), String::from_utf8_lossy(prog)
                     );
                     emit_stderr(sys, msg.as_bytes());
                     return 2;
-                }
-            };
-            let val: Option<Vec<u8>> = match def.req {
-                ArgReq::None => {
-                    if eq_val.is_some() {
-                        let msg = format!(
-                            "{}: option '--{}' doesn't allow an argument\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(def.name)
-                        );
-                        emit_stderr(sys, msg.as_bytes());
-                        return 2;
-                    }
-                    None
-                }
-                ArgReq::Optional => eq_val,
-                ArgReq::Required => {
-                    if let Some(v) = eq_val {
-                        Some(v)
-                    } else if i + 1 < all_toks.len() {
+                };
+                let val = if req == ArgReq::Required {
+                    if !old_style && !rest.is_empty() {
+                        letters = &[];
+                        Some(rest.to_vec())
+                    } else if let Some(v) = all_toks.get(i) {
                         i += 1;
-                        Some(all_toks[i].clone())
+                        Some(v.clone())
                     } else {
-                        let msg = format!(
-                            "{}: option '--{}' requires an argument\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(def.name)
-                        );
-                        emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, b"tar: option requires an argument\n");
                         return 2;
                     }
-                }
+                } else {
+                    None
+                };
+                (kind, val)
             };
-            match def.kind {
+            match kind {
                 OptKind::Help => {
                     if let Ok(text) = zlib_decompress(TAR_HELP_ZLIB, TAR_HELP_LEN) {
                         if let Err(c) = tar_write_stdout(sys, prog, &text) {
@@ -6577,6 +6552,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 OptKind::IgnoreFailedRead => opts.ignore_failed_read = true,
                 OptKind::CheckLinks => opts.check_links = true,
                 OptKind::DelayDirRestore | OptKind::NoDelayDirRestore => {}
+                OptKind::OldGnuFormat => opts.format = TarFormat::OldGnu,
                 OptKind::V7Format => opts.format = TarFormat::V7,
                 OptKind::NoNull => null_files_from = false,
                 OptKind::FullTime => opts.full_time = true,
@@ -6757,10 +6733,12 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         if !opts.operands.is_empty() {
                             c_after_operand = true;
                         }
-                        positional_log.push((
-                            opts.operands.len(),
-                            format!("-C '{}'", String::from_utf8_lossy(&v)).into_bytes(),
-                        ));
+                        if !old_style {
+                            positional_log.push((
+                                opts.operands.len(),
+                                format!("-C '{}'", String::from_utf8_lossy(&v)).into_bytes(),
+                            ));
+                        }
                         pos.ch_dir = chain_ch_dir(&pos.ch_dir, &v);
                     }
                 }
@@ -6973,172 +6951,12 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                 }
             }
-        } else if a.starts_with(b"-") && a.len() > 1 {
-            let mut j = 1usize;
-            while j < a.len() {
-                let ch = a[j];
-                match ch {
-                    b'c' => set_op(&mut opts, TarOp::Create),
-                    b't' => set_op(&mut opts, TarOp::List),
-                    b'x' => set_op(&mut opts, TarOp::Extract),
-                    b'r' => set_op(&mut opts, TarOp::Append),
-                    b'u' => set_op(&mut opts, TarOp::Update),
-                    b'd' => set_op(&mut opts, TarOp::Diff),
-                    b'A' => set_op(&mut opts, TarOp::Catenate),
-                    b'v' => opts.verbose += 1,
-                    b'z' => opts.compress = CompressKind::Gzip,
-                    b'j' => opts.compress = CompressKind::Bzip2,
-                    b'J' => opts.compress = CompressKind::Xz,
-                    b'a' => opts.compress = CompressKind::Auto,
-                    b'h' => opts.dereference = true,
-                    b'o' => opts.format = TarFormat::OldGnu,
-                    b'O' => opts.to_stdout = true,
-                    b'k' => opts.keep_old_files = true,
-                    b'm' => opts.touch_mtime = true,
-                    b'p' => opts.same_permissions = Some(true),
-                    b'P' => opts.absolute_names = true,
-                    b'S' => opts.sparse = true,
-                    b'l' => opts.check_links = true,
-                    b'G' => opts.incremental = true,
-                    b'M' => opts.multi_volume = true,
-                    b'R' => opts.block_number = true,
-                    b's' | b'B' | b'i' | b'Z' | b'U' | b'n' | b'w' => {
-                        if ch == b'B' {
-                            opts.read_full_records = true;
-                        }
-                    }
-                    b'W' => {
-                        opts.verify = true;
-                        verify_flag_str = Some(b"--verify".to_vec());
-                    }
-                    b'0' => {
-                        null_files_from = true;
-                        verbatim_files_from = true;
-                    }
-                    b'f' | b'C' | b'T' | b'X' | b'b' | b'V' | b'I' | b'g' | b'H' | b'L' => {
-                        let val = if j + 1 < a.len() {
-                            a[j + 1..].to_vec()
-                        } else if i + 1 < all_toks.len() {
-                            i += 1;
-                            all_toks[i].clone()
-                        } else {
-                            emit_stderr(sys, b"tar: option requires an argument\n");
-                            return 2;
-                        };
-                        match ch {
-                            b'f' => {
-                                if opts.archives.is_empty() {
-                                    opts.archive = Some(val.clone());
-                                }
-                                opts.archives.push(val);
-                            }
-                            b'C' => {
-                                c_count += 1;
-                                if !opts.operands.is_empty() {
-                                    c_after_operand = true;
-                                }
-                                positional_log.push((
-                                    opts.operands.len(),
-                                    format!("-C '{}'", String::from_utf8_lossy(&val)).into_bytes(),
-                                ));
-                                pos.ch_dir = chain_ch_dir(&pos.ch_dir, &val);
-                            }
-                            b'T' => {
-                                if let Err(c) = read_files_from(
-                                    sys,
-                                    prog,
-                                    &val,
-                                    null_files_from,
-                                    verbatim_files_from,
-                                    &mut pos,
-                                    &mut opts,
-                                    &mut t_active_stack,
-                                    &mut t_seen_files,
-                                    &mut had_parse_err,
-                                    &mut saw_files_from,
-                                ) {
-                                    return c;
-                                }
-                            }
-                            b'X' => {
-                                if let Ok(pats) = parse_exclude_file(sys, &val) {
-                                    for p in pats {
-                                        push_exclude_pat(&mut opts, &pos, &p);
-                                    }
-                                }
-                            }
-                            b'b' => {
-                                opts.blocking_factor = core::str::from_utf8(&val)
-                                    .ok()
-                                    .and_then(|s| s.parse().ok())
-                                    .unwrap_or(20);
-                            }
-                            b'V' => opts.label = Some(val),
-                            b'I' => {
-                                opts.compress = CompressKind::Custom;
-                                opts.compress_prog = Some(val);
-                            }
-                            b'g' => {
-                                opts.listed_inc = Some(val);
-                                opts.incremental = true;
-                            }
-                            b'H' => {
-                                if let Some(f) = parse_format_name(&val) {
-                                    opts.format = f;
-                                }
-                            }
-                            b'L' => {
-                                let Some(sz) = parse_tar_size_bytes(&val, 1024) else {
-                                    let msg = format!(
-                                        "{}: {}: Invalid tape length\n",
-                                        String::from_utf8_lossy(prog),
-                                        String::from_utf8_lossy(&val)
-                                    );
-                                    emit_stderr(sys, msg.as_bytes());
-                                    return 2;
-                                };
-                                opts.tape_length = Some(sz);
-                                opts.multi_volume = true;
-                            }
-                            _ => {}
-                        }
-                        break;
-                    }
-                    b'?' => {
-                        if let Ok(text) = zlib_decompress(TAR_HELP_ZLIB, TAR_HELP_LEN) {
-                            if let Err(c) = tar_write_stdout(sys, prog, &text) {
-                                return c;
-                            }
-                        }
-                        return tar_finish_stdout(sys, prog, 0);
-                    }
-                    b'F' | b'K' | b'N' => {
-                        if j + 1 < a.len() {
-                            break;
-                        } else if i + 1 < all_toks.len() && !all_toks[i + 1].starts_with(b"-") {
-                            i += 1;
-                            break;
-                        }
-                    }
-                    _ => {
-                        let msg = format!(
-                            "{}: invalid option -- '{}'\nTry '{} --help' or '{} --usage' for more information.\n",
-                            String::from_utf8_lossy(prog),
-                            ch as char,
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(prog)
-                        );
-                        emit_stderr(sys, msg.as_bytes());
-                        return 2;
-                    }
-                }
-                j += 1;
-            }
-        } else {
-            last_operand_idx = Some(opts.operands.len());
-            push_operand(&mut opts, &pos, a);
         }
-        i += 1;
+        if old_style {
+            old_end = i;
+            old_style = false;
+            i = 0;
+        }
     }
 
     let total_ops = opts.operands.len();
