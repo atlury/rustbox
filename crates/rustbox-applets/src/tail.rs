@@ -8,7 +8,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::parse_unsigned_with_suffix;
@@ -17,7 +17,7 @@ use rustbox_sys::{
     IN_MOVE_SELF, IN_MOVED_TO, IN_Q_OVERFLOW, Sys,
 };
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct};
+use crate::common::{current_locale, emit_stderr};
 
 const S_IFMT: u32 = 0o170000;
 const S_IFIFO: u32 = 0o010000;
@@ -482,9 +482,7 @@ impl OutputState {
         if !self.first_file {
             hdr.push(b'\n');
         }
-        hdr.extend_from_slice(b"==> ");
-        hdr.extend_from_slice(&quote_shell_escape(prettyname, self.locale));
-        hdr.extend_from_slice(b" <==\n");
+        push_bytes!(hdr, b"==> ", &quote_shell_escape(prettyname, self.locale), b" <==\n");
         self.first_file = false;
         self.write_raw_stdout(&hdr, program_name, sys)
     }
@@ -1912,20 +1910,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         opt_slice = &args[1..];
     }
 
-    let parsed = match parse_getopt_long(
-        program_name,
-        opt_slice,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, opt_slice, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut follow_mode = if forever {
         FollowMode::Descriptor

@@ -7,13 +7,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::{AT_FDCWD, FileStat, Sys};
 
 use crate::common::{
-    BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_stderr, is_posixly_correct,
-    write_stdout_checked,
+    BACKUP_SUFFIX_NOTE, UPDATE_PARAMETERS_NOTE, current_locale, emit_stderr, write_stdout_checked,
 };
 use crate::copy_common::{
     BackupType, CopyRegParams, DerefMode, InteractiveMode, ReflinkMode, SameFileOpts, SparseMode,
@@ -52,12 +51,10 @@ const SPECS: [OptSpec<'static>; 16] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [-T] SOURCE DEST\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... SOURCE... DIRECTORY\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [-T] SOURCE DEST\n  or:  ", program_name,
+        b" [OPTION]... SOURCE... DIRECTORY\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... -t DIRECTORY SOURCE...\n",
@@ -100,10 +97,10 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(UPDATE_PARAMETERS_NOTE);
-    out.extend_from_slice(BACKUP_SUFFIX_NOTE);
+    push_bytes!(out,
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, UPDATE_PARAMETERS_NOTE,
+        BACKUP_SUFFIX_NOTE
+    );
     append_ancillary_info(&mut out, "mv");
     out
 }
@@ -129,10 +126,10 @@ fn copy_move_fallback(
             match sys.linkat_follow(prev_dst, dst, false) {
                 Ok(()) => {
                     if verbose {
-                        verbose_out.extend_from_slice(b"copied ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                        verbose_out.extend_from_slice(b" -> ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                        push_bytes!(verbose_out,
+                            b"copied ", &quote_shell_escape_always(src, locale), b" -> ",
+                            &quote_shell_escape_always(dst, locale)
+                        );
                         if let Some(bkp) = bkp_note {
                             verbose_out.extend_from_slice(b" (backup: ");
                             verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
@@ -144,9 +141,10 @@ fn copy_move_fallback(
                 }
                 Err(errno) => {
                     let mut msg = Vec::from(&b"cannot create hard link "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                    msg.extend_from_slice(b" to ");
-                    msg.extend_from_slice(&quote_shell_escape_always(prev_dst, locale));
+                    push_bytes!(msg,
+                        &quote_shell_escape_always(dst, locale), b" to ",
+                        &quote_shell_escape_always(prev_dst, locale)
+                    );
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                     return false;
                 }
@@ -260,10 +258,10 @@ fn copy_move_fallback(
                 return false;
             }
             if verbose {
-                verbose_out.extend_from_slice(b"copied ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" -> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                push_bytes!(verbose_out,
+                    b"copied ", &quote_shell_escape_always(src, locale), b" -> ",
+                    &quote_shell_escape_always(dst, locale)
+                );
                 if let Some(bkp) = bkp_note {
                     verbose_out.extend_from_slice(b" (backup: ");
                     verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
@@ -307,10 +305,10 @@ fn copy_move_fallback(
                 Err(()) => return false,
             };
             if verbose {
-                verbose_out.extend_from_slice(b"copied ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" -> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                push_bytes!(verbose_out,
+                    b"copied ", &quote_shell_escape_always(src, locale), b" -> ",
+                    &quote_shell_escape_always(dst, locale)
+                );
                 if let Some(bkp) = bkp_note {
                     verbose_out.extend_from_slice(b" (backup: ");
                     verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
@@ -352,10 +350,10 @@ fn copy_move_fallback(
                 return false;
             }
             if verbose {
-                verbose_out.extend_from_slice(b"copied ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" -> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                push_bytes!(verbose_out,
+                    b"copied ", &quote_shell_escape_always(src, locale), b" -> ",
+                    &quote_shell_escape_always(dst, locale)
+                );
                 verbose_out.push(b'\n');
             }
             copy_attr_and_mode(
@@ -373,10 +371,10 @@ fn copy_move_fallback(
                 return false;
             }
             if verbose {
-                verbose_out.extend_from_slice(b"copied ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" -> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+                push_bytes!(verbose_out,
+                    b"copied ", &quote_shell_escape_always(src, locale), b" -> ",
+                    &quote_shell_escape_always(dst, locale)
+                );
                 verbose_out.push(b'\n');
             }
             copy_attr_and_mode(
@@ -389,20 +387,9 @@ fn copy_move_fallback(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut make_backups = false;
     let mut backup_arg: Option<&[u8]> = None;
@@ -422,18 +409,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("mv", &["Mike Parker", "David MacKenzie", "Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("mv", &["Mike Parker", "David MacKenzie", "Jim Meyering"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 BACKUP_VAL => {
@@ -571,16 +550,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if exchange {
             if let Err(errno) = sys.rename_exchange(src, dst_clean) {
                 let mut msg = Vec::from(&b"cannot exchange "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(b" and ");
-                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                push_bytes!(msg,
+                    &quote_shell_escape_always(src, locale), b" and ",
+                    &quote_shell_escape_always(dst_clean, locale)
+                );
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 ok = false;
             } else if verbose {
-                verbose_out.extend_from_slice(b"exchanged ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                verbose_out.extend_from_slice(b" <-> ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                push_bytes!(verbose_out,
+                    b"exchanged ", &quote_shell_escape_always(src, locale), b" <-> ",
+                    &quote_shell_escape_always(dst_clean, locale)
+                );
                 verbose_out.push(b'\n');
             }
             continue;
@@ -613,9 +593,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let (sf_ok, ret_now) = same_file_ok(src, &src_st, dst_clean, dst_st, &same_opts, sys);
                 if !sf_ok {
                     let mut msg = quote_shell_escape_always(src, locale);
-                    msg.extend_from_slice(b" and ");
-                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
-                    msg.extend_from_slice(b" are the same file");
+                    push_bytes!(msg,
+                        b" and ", &quote_shell_escape_always(dst_clean, locale),
+                        b" are the same file"
+                    );
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     ok = false;
                     continue;
@@ -743,9 +724,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if let Some(prev_dst) = seen_src_dirs.get(&(src_st.dev, src_st.ino)) {
                 if same_dir_entry(src, prev_dst, sys) {
                     let mut msg = Vec::from(&b"cannot move "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    msg.extend_from_slice(b" to a subdirectory of itself, ");
-                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    push_bytes!(msg,
+                        &quote_shell_escape_always(src, locale), b" to a subdirectory of itself, ",
+                        &quote_shell_escape_always(dst_clean, locale)
+                    );
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     ok = false;
                     continue;
@@ -793,10 +775,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     record_just_created(&mut created_set, dst_clean, sys);
                 }
                 if verbose {
-                    verbose_out.extend_from_slice(b"renamed ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    verbose_out.extend_from_slice(b" -> ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    push_bytes!(verbose_out,
+                        b"renamed ", &quote_shell_escape_always(src, locale), b" -> ",
+                        &quote_shell_escape_always(dst_clean, locale)
+                    );
                     if let Some(ref bkp) = bkp_note {
                         verbose_out.extend_from_slice(b" (backup: ");
                         verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
@@ -816,9 +798,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(22) if src_is_dir => {
                 seen_src_dirs.insert((src_st.dev, src_st.ino), dst_clean.to_vec());
                 let mut msg = Vec::from(&b"cannot move "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(b" to a subdirectory of itself, ");
-                msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                push_bytes!(msg,
+                    &quote_shell_escape_always(src, locale), b" to a subdirectory of itself, ",
+                    &quote_shell_escape_always(dst_clean, locale)
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 ok = false;
             }
@@ -826,10 +809,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Err(errno) = sys.unlink_at(AT_FDCWD, dst_clean, src_is_dir) {
                     if errno != 2 {
                         let mut msg = Vec::from(&b"inter-device move failed: "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                        msg.extend_from_slice(b" to ");
-                        msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
-                        msg.extend_from_slice(b"; unable to remove target");
+                        push_bytes!(msg,
+                            &quote_shell_escape_always(src, locale), b" to ",
+                            &quote_shell_escape_always(dst_clean, locale),
+                            b"; unable to remove target"
+                        );
                         emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                         if let Some(ref bkp) = bkp_note {
                             let _ = sys.rename_noreplace(bkp, dst_clean, false);
@@ -876,9 +860,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 } else {
                     let mut msg = Vec::from(&b"cannot move "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    msg.extend_from_slice(b" to ");
-                    msg.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
+                    push_bytes!(msg,
+                        &quote_shell_escape_always(src, locale), b" to ",
+                        &quote_shell_escape_always(dst_clean, locale)
+                    );
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 }
                 if let Some(ref bkp) = bkp_note {

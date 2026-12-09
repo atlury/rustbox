@@ -832,11 +832,10 @@ impl DiagState {
                     let _ = sys.close_fd(fd);
                 }
                 let mut msg = self.prog_name.clone();
-                msg.extend_from_slice(b": file ");
-                msg.extend_from_slice(&shell_quote(&file));
-                msg.extend_from_slice(b" was updated (backup: ");
-                msg.extend_from_slice(&shell_quote(&backup));
-                msg.extend_from_slice(b")\n");
+                push_bytes!(msg,
+                    b": file ", &shell_quote(&file), b" was updated (backup: ",
+                    &shell_quote(&backup), b")\n"
+                );
                 emit_stderr(sys, &msg);
             }
         } else {
@@ -982,9 +981,7 @@ pub fn format_invalid_arg_msg(prog: &[u8], err: &ArgMatchErr, opt: &[u8], valid:
     } else {
         m.extend_from_slice(b": invalid argument ");
     }
-    m.extend_from_slice(&shell_quote(&err.arg));
-    m.extend_from_slice(b" for ");
-    m.extend_from_slice(&shell_quote(opt));
+    push_bytes!(m, &shell_quote(&err.arg), b" for ", &shell_quote(opt));
     m.push(b'\n');
     if !valid.is_empty() {
         m.extend_from_slice(b"Valid arguments are:\n");
@@ -994,9 +991,7 @@ pub fn format_invalid_arg_msg(prog: &[u8], err: &ArgMatchErr, opt: &[u8], valid:
             m.push(b'\n');
         }
     }
-    m.extend_from_slice(b"Try '");
-    m.extend_from_slice(prog);
-    m.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(m, b"Try '", prog, b" --help' for more information.\n");
     m
 }
 

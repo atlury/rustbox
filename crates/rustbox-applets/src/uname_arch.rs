@@ -6,13 +6,12 @@ use rustbox_core::diag::{
     format_extra_operand, format_version,
 };
 use rustbox_core::getopt::{
-    GetoptMode, OptEvent, OptSpec, parse_getopt_long, parse_standard_options_scan_all,
+    GetoptMode, OptEvent, OptSpec, parse_standard_options_scan_all,
 };
 use rustbox_sys::Sys;
 
 use crate::common::{
-    append_line, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
-};
+    append_line, current_locale, emit_stderr, is_posixly_correct, };
 
 const PRINT_KERNEL_NAME: u32 = 1;
 const PRINT_NODENAME: u32 = 2;
@@ -95,18 +94,10 @@ pub fn run_arch(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = arch_help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &arch_help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("arch", &["David MacKenzie", "Karel Zak"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("arch", &["David MacKenzie", "Karel Zak"]), 1);
             }
             _ => {}
         }
@@ -119,10 +110,7 @@ pub fn run_arch(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Ok(u) => {
             let mut out = Vec::with_capacity(u.machine.len() + 1);
             append_line(&mut out, &u.machine);
-            match write_stdout_checked(sys, program_name, &out, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            }
+            crate::common::emit_stdout_exit(sys, program_name, &out, 1)
         }
         Err(e) => {
             emit_stderr(sys, &format_error(program_name, Some(e), b"cannot get system name"));
@@ -133,37 +121,18 @@ pub fn run_arch(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
 pub fn run_uname(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &UNAME_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &UNAME_SPECS, GetoptMode::Permute, locale, 1, sys
+    );
     let mut toprint: u32 = 0;
     let mut labeled = false;
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = uname_help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &uname_help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("uname", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("uname", &["David MacKenzie"]), 1);
             }
             OptEvent::Option { val, .. } => match *val as u8 {
                 b'a' => {
@@ -222,9 +191,7 @@ pub fn run_uname(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             continue;
         }
         if labeled {
-            out.extend_from_slice(label);
-            out.extend_from_slice(b": ");
-            out.extend_from_slice(val);
+            push_bytes!(out, label, b": ", val);
             out.push(b'\n');
         } else {
             if printed {
@@ -238,8 +205,5 @@ pub fn run_uname(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         out.push(b'\n');
     }
 
-    match write_stdout_checked(sys, program_name, &out, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &out, 1)
 }

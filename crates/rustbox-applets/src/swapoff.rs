@@ -2,13 +2,13 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, uuid_unparse_lower,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SWAPOFF_EX_OK: i32 = 0;
 const SWAPOFF_EX_ENOMEM: i32 = 2;
@@ -258,20 +258,9 @@ fn do_swapoff(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return SWAPOFF_EX_USAGE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, SWAPOFF_EX_USAGE, sys
+    );
 
     let mut all = false;
     let mut verbose = false;

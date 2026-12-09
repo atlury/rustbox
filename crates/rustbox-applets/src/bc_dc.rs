@@ -2991,9 +2991,7 @@ pub fn run_dc(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         } else if a.starts_with(b"--") {
             let _ = write_stdout_checked(sys, prog, dc_email, 1);
             let mut msg = b"dc: unrecognized option '".to_vec();
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"'\n");
-            msg.extend_from_slice(dc_usage);
+            push_bytes!(msg, a, b"'\n", dc_usage);
             emit_stderr(sys, &msg);
             return 1;
         } else if a.starts_with(b"-") && a.len() > 1 {

@@ -5,13 +5,13 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::tsort::tsort_bytes;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    current_locale, emit_stderr, read_input_or_stdin, write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 1] = [OptSpec::short_flag(b'w')];
@@ -36,36 +36,17 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("tsort", &["Mark Kettenis"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("tsort", &["Mark Kettenis"]), 1);
             }
             _ => {}
         }

@@ -7,12 +7,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
+    current_locale, emit_stderr, read_input_or_stdin, write_stdout_checked,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,10 +33,7 @@ fn help_text(variant: BaseVariant, program_name: &[u8]) -> Vec<u8> {
         BaseVariant::Base64 => ("Base64", "base64"),
     };
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [FILE]\n");
-    out.extend_from_slice(title.as_bytes());
+    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [FILE]\n", title.as_bytes());
     out.extend_from_slice(
         concat!(
             " encode or decode FILE, or standard input, to standard output.\n\n",
@@ -52,13 +49,13 @@ fn help_text(variant: BaseVariant, program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(b"\nThe data are encoded as described for the ");
-    out.extend_from_slice(prog_str.as_bytes());
-    out.extend_from_slice(b" alphabet in RFC 4648.\nWhen decoding, the input may contain newlines in addition to the bytes of\nthe formal ");
-    out.extend_from_slice(prog_str.as_bytes());
-    out.extend_from_slice(b" alphabet.  Use --ignore-garbage to attempt to recover\nfrom any other non-alphabet bytes in the encoded stream.\n");
+    push_bytes!(out,
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION,
+        b"\nThe data are encoded as described for the ", prog_str.as_bytes(),
+        b" alphabet in RFC 4648.\nWhen decoding, the input may contain newlines in addition to the bytes of\nthe formal ",
+        prog_str.as_bytes(),
+        b" alphabet.  Use --ignore-garbage to attempt to recover\nfrom any other non-alphabet bytes in the encoded stream.\n"
+    );
     append_ancillary_info(&mut out, prog_str);
     out
 }
@@ -104,20 +101,9 @@ pub(crate) fn run_base_variant(
     sys: &mut dyn Sys,
 ) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut decode = false;
     let mut ignore_garbage = false;
@@ -142,22 +128,14 @@ pub(crate) fn run_base_variant(
                 wrap_col = cols;
             }
             OptEvent::Help => {
-                let text = help_text(variant, program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(variant, program_name), 1);
             }
             OptEvent::Version => {
                 let prog_str = match variant {
                     BaseVariant::Base32 => "base32",
                     BaseVariant::Base64 => "base64",
                 };
-                let text = format_version(prog_str, &["Simon Josefsson"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version(prog_str, &["Simon Josefsson"]), 1);
             }
             _ => {}
         }

@@ -11,15 +11,11 @@ use rustbox_core::sleep::{add_sleep_durations, parse_sleep_duration_locale};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
-};
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, };
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" NUMBER[SUFFIX]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" NUMBER[SUFFIX]...\n  or:  ", program_name);
     out.extend_from_slice(concat!(
         " OPTION\n",
         "Pause for NUMBER seconds, where NUMBER is an integer or floating-point.\n",
@@ -49,18 +45,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("sleep", &["Jim Meyering", "Paul Eggert"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("sleep", &["Jim Meyering", "Paul Eggert"]), 1);
             }
             _ => {}
         }

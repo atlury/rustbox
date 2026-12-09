@@ -268,12 +268,10 @@ const BDC_CMDS: [BdCmd; 23] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [-v|-q] commands devices\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" --report [devices]\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out,
+        b"\nUsage:\n ", short, b" [-v|-q] commands devices\n ", short, b" --report [devices]\n ",
+        short
+    );
     out.extend_from_slice(
         b" -h|-V\n\nCall block device ioctls from the command line.\n\nOptions:\n -q             quiet mode\n -v             verbose mode\n     --report   print report for specified (or all) devices\n\n -h, --help     display this help\n -V, --version  display version\n\nAvailable commands:\n --getsz                   get size in 512-byte sectors\n --setro                   set read-only\n --setrw                   set read-write\n --getro                   get read-only\n --getdiscardzeroes        get discard zeroes support status\n --getss                   get logical block (sector) size\n --getpbsz                 get physical block (sector) size\n --getiomin                get minimum I/O size\n --getioopt                get optimal I/O size\n --getalignoff             get alignment offset in bytes\n --getmaxsect              get max sectors per request\n --getbsz                  get blocksize\n --setbsz <bytes>          set blocksize on file descriptor opening the block device\n --getsize                 get 32-bit sector count (deprecated, use --getsz)\n --getsize64               get size in bytes\n --setra <sectors>         set readahead\n --getra                   get readahead\n --setfra <sectors>        set filesystem readahead\n --getfra                  get filesystem readahead\n --getdiskseq              get disk sequence number\n --getzonesz               get zone size\n --flushbufs               flush buffers\n --rereadpt                reread partition table\n\nFor more details see blockdev(8).\n",
     );
@@ -432,20 +430,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let first = args[0];
     if first == b"-V" || first == b"--version" {
-        let text = format_ul_version(program_name);
-        return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-            0
-        } else {
-            1
-        };
+        return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
     }
     if first == b"-h" || first == b"--help" {
-        let text = help_text(program_name);
-        return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-            0
-        } else {
-            1
-        };
+        return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
     }
 
     if first == b"--report" {

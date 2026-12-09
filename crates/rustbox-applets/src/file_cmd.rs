@@ -4055,9 +4055,10 @@ pub fn run_file(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if show_version {
         if let Some(mf) = &magicfile {
             let mut out = Vec::new();
-            out.extend_from_slice(b"file-5.48\nmagic file from ");
-            out.extend_from_slice(mf);
-            out.extend_from_slice(b"\nseccomp support included\nLandlock support included\n");
+            push_bytes!(out,
+                b"file-5.48\nmagic file from ", mf,
+                b"\nseccomp support included\nLandlock support included\n"
+            );
             let _ = sys.write_fd(1, &out);
         } else {
             emit_cat_out(

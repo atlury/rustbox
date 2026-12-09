@@ -9,7 +9,7 @@ use rustbox_core::diag::{
     format_error, format_version,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::decode_utf8_char;
 use rustbox_core::mode::{linux_major, linux_minor};
@@ -2657,9 +2657,10 @@ fn emit_time_style_invalid(
     sys: &mut dyn Sys,
 ) {
     let mut msg = Vec::new();
-    msg.extend_from_slice(if ambig { b"ambiguous argument " } else { b"invalid argument " });
-    msg.extend_from_slice(&quote_with_style(raw, QuotingStyle::Locale, locale));
-    msg.extend_from_slice(b" for 'time style'\n");
+    push_bytes!(msg,
+        if ambig { b"ambiguous argument " } else { b"invalid argument " },
+        &quote_with_style(raw, QuotingStyle::Locale, locale), b" for 'time style'\n"
+    );
     msg.extend_from_slice(
         concat!(
             "Valid arguments are:\n",
@@ -2724,20 +2725,9 @@ pub(crate) fn run_with_personality(
     let mut all_specs = SPECS.to_vec();
     all_specs.push(ONE_SPEC);
 
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &all_specs,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return LS_FAILURE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &all_specs, GetoptMode::Permute, locale, LS_FAILURE, sys
+    );
 
     let stdout_tty = matches!(pers, LsPersonality::Ls) && sys.is_tty(1);
     let mut format_opt: Option<LsFormat> = None;
@@ -2775,11 +2765,7 @@ pub(crate) fn run_with_personality(
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name, pers);
-                return match write_stdout_checked(sys, program_name, &text, LS_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name, pers), LS_FAILURE);
             }
             OptEvent::Version => {
                 let prog = match pers {
@@ -2787,11 +2773,7 @@ pub(crate) fn run_with_personality(
                     LsPersonality::Dir => "dir",
                     LsPersonality::Vdir => "vdir",
                 };
-                let text = format_version(prog, &["Richard M. Stallman", "David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, LS_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version(prog, &["Richard M. Stallman", "David MacKenzie"]), LS_FAILURE);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => ignore_mode = IgnoreMode::Minimal,

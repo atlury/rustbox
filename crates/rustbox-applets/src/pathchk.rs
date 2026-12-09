@@ -6,12 +6,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const PORTABILITY_VAL: i32 = 128;
 const POSIX_PATH_MAX: usize = 256;
@@ -149,9 +149,7 @@ fn validate_file_name(
                 locale,
             );
             let mut msg = Vec::from(&b"non-portable character "[..]);
-            msg.extend_from_slice(&bad_char);
-            msg.extend_from_slice(b" in file name ");
-            msg.extend_from_slice(&quote_shell_escape_always(file, locale));
+            push_bytes!(msg, &bad_char, b" in file name ", &quote_shell_escape_always(file, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return false;
         }
@@ -229,20 +227,9 @@ fn validate_file_name(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, 1, sys
+    );
 
     let mut check_basic = false;
     let mut check_extra = false;
@@ -256,21 +243,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 check_extra = true;
             }
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version(
                     "pathchk",
                     &["Paul Eggert", "David MacKenzie", "Jim Meyering"],
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             _ => {}
         }

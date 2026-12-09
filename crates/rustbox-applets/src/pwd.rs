@@ -8,7 +8,7 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const SPECS: [OptSpec<'static>; 2] = [
     OptSpec::flag("logical", b'L'),
@@ -30,9 +30,10 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(b"\nIf no option is specified, -P is assumed.\n");
+    push_bytes!(out,
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION,
+        b"\nIf no option is specified, -P is assumed.\n"
+    );
     append_usage_builtin_warning(&mut out, "pwd");
     append_ancillary_info(&mut out, "pwd");
     out
@@ -94,18 +95,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, .. } if val == b'L' as i32 => logical = true,
             OptEvent::Option { val, .. } if val == b'P' as i32 => logical = false,
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("pwd", &["Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("pwd", &["Jim Meyering"]), 1);
             }
             _ => {}
         }
@@ -142,8 +135,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut line = path;
     line.push(b'\n');
-    match write_stdout_checked(sys, program_name, &line, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &line, 1)
 }

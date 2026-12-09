@@ -260,14 +260,7 @@ fn describe_change(
     match status {
         ChangeStatus::Succeeded => {
             if let (Some(os), Some(ns)) = (old_spec, spec) {
-                msg.extend_from_slice(b"changed ");
-                msg.extend_from_slice(noun);
-                msg.extend_from_slice(b" of ");
-                msg.extend_from_slice(&qpath);
-                msg.extend_from_slice(b" from ");
-                msg.extend_from_slice(&os);
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(&ns);
+                push_bytes!(msg, b"changed ", noun, b" of ", &qpath, b" from ", &os, b" to ", &ns);
                 msg.push(b'\n');
             } else {
                 msg.extend_from_slice(b"no change to ownership of ");
@@ -276,15 +269,9 @@ fn describe_change(
             }
         }
         ChangeStatus::Failed => {
-            msg.extend_from_slice(b"failed to change ");
-            msg.extend_from_slice(noun);
-            msg.extend_from_slice(b" of ");
-            msg.extend_from_slice(&qpath);
+            push_bytes!(msg, b"failed to change ", noun, b" of ", &qpath);
             if let (Some(os), Some(ns)) = (old_spec, &spec) {
-                msg.extend_from_slice(b" from ");
-                msg.extend_from_slice(&os);
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(ns);
+                push_bytes!(msg, b" from ", &os, b" to ", ns);
             } else if let Some(ns) = &spec {
                 msg.extend_from_slice(b" to ");
                 msg.extend_from_slice(ns);
@@ -292,10 +279,7 @@ fn describe_change(
             msg.push(b'\n');
         }
         ChangeStatus::NoChangeRequested => {
-            msg.extend_from_slice(noun);
-            msg.extend_from_slice(b" of ");
-            msg.extend_from_slice(&qpath);
-            msg.extend_from_slice(b" retained");
+            push_bytes!(msg, noun, b" of ", &qpath, b" retained");
             if let Some(os) = old_spec {
                 msg.extend_from_slice(b" as ");
                 msg.extend_from_slice(&os);

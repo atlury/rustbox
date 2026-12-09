@@ -15,7 +15,7 @@ use rustbox_sys::{
     DD_O_NOATIME, DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FileStat, Sys,
 };
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const DEFAULT_BLOCKSIZE: usize = 512;
 const IO_BUFSIZE: i64 = 128 * 1024;
@@ -650,11 +650,9 @@ impl<'a> DdState<'a> {
     fn diagnose_mem(&self, sys: &mut dyn Sys, label: &[u8], sz: usize) {
         let (iec, _) = human_bytes_dd(sz as u128, true, 1, 1);
         let mut msg = Vec::new();
-        msg.extend_from_slice(b"memory exhausted by ");
-        msg.extend_from_slice(label);
-        msg.extend_from_slice(b" of size ");
-        msg.extend_from_slice(format!("{sz} bytes (").as_bytes());
-        msg.extend_from_slice(&iec);
+        push_bytes!(msg,
+            b"memory exhausted by ", label, b" of size ", format!("{sz} bytes (").as_bytes(), &iec
+        );
         msg.push(b')');
         self.diagnose(sys, None, &msg);
     }
@@ -732,19 +730,13 @@ impl<'a> DdState<'a> {
             let noun = if self.w_bytes == 1 { "byte" } else { "bytes" };
             line.extend_from_slice(format!("{} {noun} copied, ", self.w_bytes).as_bytes());
         } else if !iec_has_pfx {
-            line.extend_from_slice(format!("{} bytes (", self.w_bytes).as_bytes());
-            line.extend_from_slice(&si);
-            line.extend_from_slice(b") copied, ");
+            push_bytes!(line, format!("{} bytes (", self.w_bytes).as_bytes(), &si, b") copied, ");
         } else {
-            line.extend_from_slice(format!("{} bytes (", self.w_bytes).as_bytes());
-            line.extend_from_slice(&si);
-            line.extend_from_slice(b", ");
-            line.extend_from_slice(&iec);
-            line.extend_from_slice(b") copied, ");
+            push_bytes!(line,
+                format!("{} bytes (", self.w_bytes).as_bytes(), &si, b", ", &iec, b") copied, "
+            );
         }
-        line.extend_from_slice(&delta_str);
-        line.extend_from_slice(b", ");
-        line.extend_from_slice(&bps);
+        push_bytes!(line, &delta_str, b", ", &bps);
 
         let stats_len = line.len().saturating_sub(usize::from(progress_ns.is_some()));
         if progress_ns.is_some() {
@@ -1650,11 +1642,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version_authors(
@@ -1666,10 +1654,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     ],
                     locale,
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { .. } => {}
         }

@@ -6,13 +6,13 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_core::randint::{RandintState, randperm_bound, randperm_new};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const RANDOM_SOURCE_VAL: i32 = 256;
 const RESERVOIR_MIN_INPUT: i64 = 8192 * 1024;
@@ -29,12 +29,10 @@ const SPECS: [OptSpec<'static>; 7] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [FILE]\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -e [OPTION]... [ARG]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [FILE]\n  or:  ", program_name,
+        b" -e [OPTION]... [ARG]...\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " -i LO-HI [OPTION]...\n",
@@ -324,20 +322,9 @@ impl FileByteSource {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut echo = false;
     let mut input_range = false;
@@ -352,18 +339,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("shuf", &["Paul Eggert"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("shuf", &["Paul Eggert"]), 1);
             }
             OptEvent::Option { val, arg } => match *val {
                 x if x == b'e' as i32 => echo = true,
@@ -748,9 +727,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let _ = sys.close_fd(fd);
         0
     } else {
-        match write_stdout_checked(sys, program_name, &out, 1) {
-            Ok(()) => 0,
-            Err(code) => code,
-        }
+        crate::common::emit_stdout_exit(sys, program_name, &out, 1)
     }
 }

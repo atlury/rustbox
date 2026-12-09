@@ -58,13 +58,10 @@ impl Value {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" EXPRESSION\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" OPTION\n\n");
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" EXPRESSION\n  or:  ", program_name, b" OPTION\n\n",
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION
+    );
     out.extend_from_slice(
         concat!(
             "\nPrint the value of EXPRESSION to standard output.  A blank line below\n",
@@ -498,21 +495,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
     if args.len() == 1 {
         if args[0] == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 3) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 3);
         }
         if args[0] == b"--version" {
             let text = format_version(
                 "expr",
                 &["Mike Parker", "James Youngman", "Paul Eggert"],
             );
-            return match write_stdout_checked(sys, program_name, &text, 3) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &text, 3);
         }
     }
 

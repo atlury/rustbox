@@ -5,11 +5,11 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    append_line, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    append_line, current_locale, emit_stderr, write_stdout_checked,
 };
 
 const TTY_STDIN_NOTTY: i32 = 1;
@@ -40,37 +40,18 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return TTY_USAGE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, TTY_USAGE, sys
+    );
 
     let mut silent = false;
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, TTY_WRITE_ERROR) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), TTY_WRITE_ERROR);
             }
             OptEvent::Version => {
-                let text = format_version("tty", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, TTY_WRITE_ERROR) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("tty", &["David MacKenzie"]), TTY_WRITE_ERROR);
             }
             OptEvent::Option { val, .. } if *val == b's' as i32 => {
                 silent = true;
@@ -92,10 +73,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Ok(name) => {
             let mut out = Vec::with_capacity(name.len() + 1);
             append_line(&mut out, &name);
-            match write_stdout_checked(sys, program_name, &out, TTY_WRITE_ERROR) {
-                Ok(()) => 0,
-                Err(code) => code,
-            }
+            crate::common::emit_stdout_exit(sys, program_name, &out, TTY_WRITE_ERROR)
         }
         Err(errno) => {
             if sys.is_tty(0) {

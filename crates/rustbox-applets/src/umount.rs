@@ -4,12 +4,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::passwd::lookup_passwd_by_uid;
 use rustbox_core::util_linux::{FstabEntry, parse_fstab_entries};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const MNT_EX_USAGE: i32 = 1;
 const MNT_EX_FAIL: i32 = 32;
@@ -319,20 +319,9 @@ fn fstab_authorizes_user_umount(ent: &FstabEntry, sys: &dyn Sys) -> bool {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return MNT_EX_USAGE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, MNT_EX_USAGE, sys
+    );
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("umount");
     let restricted = is_restricted_caller(sys);

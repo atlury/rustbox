@@ -4464,10 +4464,7 @@ pub fn run_updatedb(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
         } else if a.starts_with(b"-") {
             let mut msg = b"updatedb: invalid option ".to_vec();
-            msg.extend_from_slice(a);
-            msg.extend_from_slice(b"\nTry '");
-            msg.extend_from_slice(prog);
-            msg.extend_from_slice(b" --help' for more information.\n");
+            push_bytes!(msg, a, b"\nTry '", prog, b" --help' for more information.\n");
             emit_stderr(sys, &msg);
             return 1;
         }

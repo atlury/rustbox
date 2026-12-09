@@ -538,9 +538,10 @@ pub fn copy_reg_stream(
                         let _ = sys.close_fd(dst_fd);
                         let _ = sys.close_fd(sfd);
                         let mut msg = Vec::from(&b"failed to clone "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        msg.extend_from_slice(b" from ");
-                        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+                        push_bytes!(msg,
+                            &quote_shell_escape_always(dst, locale), b" from ",
+                            &quote_shell_escape_always(src, locale)
+                        );
                         emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                         if new_dst {
                             let _ = sys.unlink(dst);
@@ -553,9 +554,10 @@ pub fn copy_reg_stream(
         } else if params.reflink == ReflinkMode::Always {
             let _ = sys.close_fd(dst_fd);
             let mut msg = Vec::from(&b"failed to clone "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            msg.extend_from_slice(b" from ");
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+            push_bytes!(msg,
+                &quote_shell_escape_always(dst, locale), b" from ",
+                &quote_shell_escape_always(src, locale)
+            );
             emit_stderr(sys, &format_error(program_name, Some(95), &msg));
             if new_dst {
                 let _ = sys.unlink(dst);
@@ -1044,9 +1046,10 @@ pub fn check_not_just_created(
         && !will_make_numbered_backup(dst, btype, sys)
     {
         let mut msg = Vec::from(&b"will not overwrite just-created "[..]);
-        msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-        msg.extend_from_slice(b" with ");
-        msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+        push_bytes!(msg,
+            &quote_shell_escape_always(dst, locale), b" with ",
+            &quote_shell_escape_always(src, locale)
+        );
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return false;
     }
@@ -1064,9 +1067,10 @@ pub fn check_not_just_created_symlink(
     if let Ok(lst) = sys.stat(dst, false) {
         if (lst.mode & 0o170000) == 0o120000 && created.contains(&created_key(dst, &lst)) {
             let mut msg = Vec::from(&b"will not copy "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            msg.extend_from_slice(b" through just-created symlink ");
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
+            push_bytes!(msg,
+                &quote_shell_escape_always(src, locale), b" through just-created symlink ",
+                &quote_shell_escape_always(dst, locale)
+            );
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return false;
         }
@@ -1102,10 +1106,11 @@ pub fn check_backup_not_src(
         if let Ok(bst) = sys.stat(&bkp, false) {
             if bst.dev == src_st.dev && bst.ino == src_st.ino {
                 let mut msg = Vec::from(&b"backing up "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                msg.extend_from_slice(b" might destroy source;  ");
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(if move_mode { b" not moved" } else { b" not copied" });
+                push_bytes!(msg,
+                    &quote_shell_escape_always(dst, locale), b" might destroy source;  ",
+                    &quote_shell_escape_always(src, locale),
+                    if move_mode { b" not moved" } else { b" not copied" }
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 return false;
             }
@@ -1324,18 +1329,18 @@ pub fn prompt_overwrite(
         let rwx = format_mode_rwx(dst_st.mode);
         let rwx_str = core::str::from_utf8(&rwx).unwrap_or("---------");
         if move_mode || unlink_dest {
-            msg.extend_from_slice(b": replace ");
-            msg.extend_from_slice(&quoted);
-            msg.extend_from_slice(format!(", overriding mode {bits:04o} ({rwx_str})? ").as_bytes());
+            push_bytes!(msg,
+                b": replace ", &quoted,
+                format!(", overriding mode {bits:04o} ({rwx_str})? ").as_bytes()
+            );
         } else {
-            msg.extend_from_slice(b": unwritable ");
-            msg.extend_from_slice(&quoted);
-            msg.extend_from_slice(format!(" (mode {bits:04o}, {rwx_str}); try anyway? ").as_bytes());
+            push_bytes!(msg,
+                b": unwritable ", &quoted,
+                format!(" (mode {bits:04o}, {rwx_str}); try anyway? ").as_bytes()
+            );
         }
     } else {
-        msg.extend_from_slice(b": overwrite ");
-        msg.extend_from_slice(&quoted);
-        msg.extend_from_slice(b"? ");
+        push_bytes!(msg, b": overwrite ", &quoted, b"? ");
     }
     emit_stderr(sys, &msg);
     read_yesno(sys)

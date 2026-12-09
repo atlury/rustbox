@@ -6,15 +6,14 @@ use rustbox_core::diag::{
     format_version,
 };
 use rustbox_core::expand_tabs::{TabParseError, TabStops};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, incomplete_mb_tail, is_posixly_correct,
-    write_stdout_checked,
+    InputReader, current_locale, emit_stderr, incomplete_mb_tail, write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 12] = [
@@ -119,20 +118,9 @@ pub(crate) fn emit_tab_error(program_name: &[u8], err: TabParseError, locale: Lo
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut convert_entire_line = true;
     let mut tabs = TabStops::default();
@@ -140,18 +128,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("expand", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("expand", &["David MacKenzie"]), 1);
             }
             OptEvent::Option { val, .. } if val == b'i' as i32 => {
                 convert_entire_line = false;

@@ -1393,9 +1393,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if file_operands.is_empty() {
                 for m in &archive.members {
                     if opts.verbose {
-                        out.extend_from_slice(b"\n<");
-                        out.extend_from_slice(&m.name);
-                        out.extend_from_slice(b">\n\n");
+                        push_bytes!(out, b"\n<", &m.name, b">\n\n");
                     }
                     out.extend_from_slice(&m.data);
                 }
@@ -1404,9 +1402,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let needle = basename_bytes(req);
                     if let Some(m) = archive.members.iter().find(|m| m.name.as_slice() == needle) {
                         if opts.verbose {
-                            out.extend_from_slice(b"\n<");
-                            out.extend_from_slice(req);
-                            out.extend_from_slice(b">\n\n");
+                            push_bytes!(out, b"\n<", req, b">\n\n");
                         }
                         out.extend_from_slice(&m.data);
                     } else {
@@ -3096,16 +3092,12 @@ mod tests {
         sh_addralign: u64,
         sh_entsize: u64,
     ) {
-        out.extend_from_slice(&sh_name.to_le_bytes());
-        out.extend_from_slice(&sh_type.to_le_bytes());
-        out.extend_from_slice(&sh_flags.to_le_bytes());
-        out.extend_from_slice(&sh_addr.to_le_bytes());
-        out.extend_from_slice(&sh_offset.to_le_bytes());
-        out.extend_from_slice(&sh_size.to_le_bytes());
-        out.extend_from_slice(&sh_link.to_le_bytes());
-        out.extend_from_slice(&sh_info.to_le_bytes());
-        out.extend_from_slice(&sh_addralign.to_le_bytes());
-        out.extend_from_slice(&sh_entsize.to_le_bytes());
+        push_bytes!(out,
+            &sh_name.to_le_bytes(), &sh_type.to_le_bytes(), &sh_flags.to_le_bytes(),
+            &sh_addr.to_le_bytes(), &sh_offset.to_le_bytes(), &sh_size.to_le_bytes(),
+            &sh_link.to_le_bytes(), &sh_info.to_le_bytes(), &sh_addralign.to_le_bytes(),
+            &sh_entsize.to_le_bytes()
+        );
     }
 
     fn push_elf64_sym(
@@ -3120,9 +3112,7 @@ mod tests {
         out.extend_from_slice(&st_name.to_le_bytes());
         out.push((bind << 4) | (stype & 0xf));
         out.push(0);
-        out.extend_from_slice(&st_shndx.to_le_bytes());
-        out.extend_from_slice(&st_value.to_le_bytes());
-        out.extend_from_slice(&st_size.to_le_bytes());
+        push_bytes!(out, &st_shndx.to_le_bytes(), &st_value.to_le_bytes(), &st_size.to_le_bytes());
     }
 
     /// Build a synthetic ELF64 LE relocatable object with:
@@ -3462,10 +3452,7 @@ mod tests {
             img.push(0);
         }
         let symtab_off = img.len() as u32;
-        img.extend_from_slice(&[0u8; 16]);
-        img.extend_from_slice(&1u32.to_be_bytes());
-        img.extend_from_slice(&0x1000u32.to_be_bytes());
-        img.extend_from_slice(&4u32.to_be_bytes());
+        push_bytes!(img, &[0u8; 16], &1u32.to_be_bytes(), &0x1000u32.to_be_bytes(), &4u32.to_be_bytes());
         img.push((STB_LOCAL << 4) | 2);
         img.push(0);
         img.extend_from_slice(&1u16.to_be_bytes());
@@ -3482,16 +3469,11 @@ mod tests {
         img[32..36].copy_from_slice(&shoff.to_be_bytes());
 
         let push_sh32 = |out: &mut Vec<u8>, name: u32, ty: u32, fl: u32, off: u32, sz: u32, link: u32, entsz: u32| {
-            out.extend_from_slice(&name.to_be_bytes());
-            out.extend_from_slice(&ty.to_be_bytes());
-            out.extend_from_slice(&fl.to_be_bytes());
-            out.extend_from_slice(&0u32.to_be_bytes());
-            out.extend_from_slice(&off.to_be_bytes());
-            out.extend_from_slice(&sz.to_be_bytes());
-            out.extend_from_slice(&link.to_be_bytes());
-            out.extend_from_slice(&0u32.to_be_bytes());
-            out.extend_from_slice(&4u32.to_be_bytes());
-            out.extend_from_slice(&entsz.to_be_bytes());
+            push_bytes!(out,
+                &name.to_be_bytes(), &ty.to_be_bytes(), &fl.to_be_bytes(), &0u32.to_be_bytes(),
+                &off.to_be_bytes(), &sz.to_be_bytes(), &link.to_be_bytes(), &0u32.to_be_bytes(),
+                &4u32.to_be_bytes(), &entsz.to_be_bytes()
+            );
         };
         push_sh32(&mut img, 0, SHT_NULL, 0, 0, 0, 0, 0);
         push_sh32(&mut img, 1, SHT_PROGBITS, (SHF_ALLOC | SHF_EXECINSTR) as u32, text_off, 4, 0, 0);

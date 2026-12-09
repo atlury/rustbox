@@ -9,7 +9,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const POSIX_NOHUP_FAILURE: i32 = 127;
 const EXIT_CANCELED: i32 = 125;
@@ -87,18 +87,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, exit_internal_failure) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), exit_internal_failure);
             }
             OptEvent::Version => {
-                let text = format_version("nohup", &["Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, exit_internal_failure) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("nohup", &["Jim Meyering"]), exit_internal_failure);
             }
             OptEvent::Option { .. } => {}
         }

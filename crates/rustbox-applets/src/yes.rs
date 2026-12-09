@@ -9,14 +9,11 @@ use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_core::yes::build_yes_buffer;
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [STRING]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" [STRING]...\n  or:  ", program_name);
     out.extend_from_slice(
         b" OPTION\n\
 Repeatedly output a line with all specified STRING(s), or 'y'.\n\n",
@@ -45,18 +42,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("yes", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("yes", &["David MacKenzie"]), 1);
             }
             _ => {}
         }

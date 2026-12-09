@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warnx, format_utc_iso_usec,
     scols_column_width, uuid_extract_unix_usec, uuid_parse, uuid_variant_code,
@@ -10,7 +10,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Col {
@@ -210,9 +210,7 @@ fn format_json(cols: &[Col], rows: &[Vec<Option<Vec<u8>>>]) -> Vec<u8> {
     for (r_idx, row) in rows.iter().enumerate() {
         out.extend_from_slice(b"      {\n");
         for (c_idx, col) in cols.iter().enumerate() {
-            out.extend_from_slice(b"         \"");
-            out.extend_from_slice(col.json_key());
-            out.extend_from_slice(b"\": ");
+            push_bytes!(out, b"         \"", col.json_key(), b"\": ");
             match &row[c_idx] {
                 Some(val) => push_json_escaped(&mut out, val),
                 None => out.extend_from_slice(b"null"),
@@ -234,20 +232,9 @@ fn format_json(cols: &[Col], rows: &[Vec<Option<Vec<u8>>>]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut json = false;
     let mut no_headings = false;

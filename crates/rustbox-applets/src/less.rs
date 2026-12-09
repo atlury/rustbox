@@ -85,9 +85,7 @@ pub fn run_less(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             ) || a.starts_with(b"--pattern=");
             if !valid_long {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"There is no ");
-                msg.extend_from_slice(a);
-                msg.extend_from_slice(b" option (\"less --help\" for help)\n");
+                push_bytes!(msg, b"There is no ", a, b" option (\"less --help\" for help)\n");
                 emit_stderr(sys, &msg);
                 return 0;
             }

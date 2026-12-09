@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_with_style;
 use rustbox_core::utmp::{
@@ -15,7 +15,7 @@ use rustbox_core::utmp::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 6] = [
     OptSpec::flag("container", b'c'),
@@ -127,20 +127,9 @@ fn format_pretty_uptime(uptime_secs: i64) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut container_mode = sys.env_var(b"PROCPS_CONTAINER").is_some();
     let mut pretty = false;
@@ -150,39 +139,25 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version(
                     "uptime",
                     &["Joseph Arceneaux", "David MacKenzie", "Kaveh Ghazi"],
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, .. } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
                     let text = format_version(
                         "uptime",
                         &["Joseph Arceneaux", "David MacKenzie", "Kaveh Ghazi"],
                     );
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
                 }
                 x if x == b'c' as i32 => container_mode = true,
                 x if x == b'p' as i32 => pretty = true,
@@ -337,11 +312,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, &format_error(program_name, Some(boot_errno), b"couldn't get boot time"));
             return 1;
         };
-        let msg = format_pretty_uptime(up_f64 as i64);
-        return match write_stdout_checked(sys, program_name, &msg, 1) {
-            Ok(()) => 0,
-            Err(code) => code,
-        };
+        return crate::common::emit_stdout_exit(sys, program_name, &format_pretty_uptime(up_f64 as i64), 1);
     }
 
     if boot_time == 0 {

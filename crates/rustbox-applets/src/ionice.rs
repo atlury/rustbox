@@ -3,14 +3,14 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx,
     ioprio_class, ioprio_data, ioprio_value, parse_ul_s32_or_err,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const IOPRIO_CLASS_NONE: i32 = 0;
 const IOPRIO_CLASS_RT: i32 = 1;
@@ -36,14 +36,10 @@ const SPECS: [OptSpec<'static>; 8] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [options] -p <pid>...\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [options] -P <pgid>...\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [options] -u <uid>...\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out,
+        b"\nUsage:\n ", short, b" [options] -p <pid>...\n ", short, b" [options] -P <pgid>...\n ",
+        short, b" [options] -u <uid>...\n ", short
+    );
     out.extend_from_slice(
         b" [options] <command>\n\nShow or change the I/O-scheduling class and priority of a process.\n\nOptions:\n -c, --class <class>    name or number of scheduling class,\n                          0: none, 1: realtime, 2: best-effort, 3: idle\n -n, --classdata <num>  priority (0..7) in the specified scheduling class,\n                          only for the realtime and best-effort classes\n -p, --pid <pid>...     act on these already running processes\n -P, --pgid <pgrp>...   act on already running processes in these groups\n -t, --ignore           ignore failures\n -u, --uid <uid>...     act on already running processes owned by these users\n\n -h, --help             display this help\n -V, --version          display version\n\nFor more details see ionice(1).\n",
     );
@@ -104,20 +100,9 @@ fn ioprio_setid(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, 1, sys
+    );
 
     let mut data = 4i32;
     let mut set_flags = 0u8;
@@ -130,33 +115,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'n' as i32 => {
                     let s = arg.unwrap_or_default();

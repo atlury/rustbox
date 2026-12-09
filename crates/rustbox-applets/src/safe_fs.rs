@@ -450,12 +450,7 @@ pub fn record_utab_user_mount(
         next_buf.extend_from_slice(line);
         next_buf.push(b'\n');
     }
-    next_buf.extend_from_slice(b"SRC=");
-    next_buf.extend_from_slice(&enc_src);
-    next_buf.extend_from_slice(b" TARGET=");
-    next_buf.extend_from_slice(&enc_tgt);
-    next_buf.extend_from_slice(b" ROOT=/ OPTS=user=");
-    next_buf.extend_from_slice(&enc_usr);
+    push_bytes!(next_buf, b"SRC=", &enc_src, b" TARGET=", &enc_tgt, b" ROOT=/ OPTS=user=", &enc_usr);
     next_buf.push(b'\n');
 
     let res = (|| -> Result<(), i32> {

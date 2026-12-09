@@ -6,16 +6,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::passwd::lookup_passwd_by_name;
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::utmp::{UTMP_USER_PROCESS, UtmpEntry, parse_utmp_records};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, format_utmp_time, is_hard_lc_time, is_posixly_correct,
-    push_left_padded, write_stdout_checked,
-};
+    current_locale, emit_stderr, format_utmp_time, is_hard_lc_time, push_left_padded, };
 
 const LOOKUP_VAL: i32 = 256;
 
@@ -177,20 +175,9 @@ fn append_dotfile(home: &[u8], name: &[u8], header: &[u8], sys: &dyn Sys, out: &
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut include_idle = true;
     let mut include_heading = true;
@@ -204,21 +191,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version(
                     "pinky",
                     &["Joseph Arceneaux", "David MacKenzie", "Kaveh Ghazi"],
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, .. } => match *val {
                 x if x == b's' as i32 => do_short_format = true,
@@ -347,8 +327,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    match write_stdout_checked(sys, program_name, &out, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &out, 1)
 }

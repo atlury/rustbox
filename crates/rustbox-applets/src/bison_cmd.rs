@@ -384,9 +384,7 @@ fn m4_quote_escaped(s: &[u8]) -> Vec<u8> {
         b"[]".to_vec()
     } else {
         let mut out = Vec::with_capacity(s.len() + 4);
-        out.extend_from_slice(b"[[");
-        out.extend_from_slice(&m4_escape_bytes(s));
-        out.extend_from_slice(b"]]");
+        push_bytes!(out, b"[[", &m4_escape_bytes(s), b"]]");
         out
     }
 }
@@ -1516,13 +1514,9 @@ impl BisonState {
 
     fn muscle_code_grow(&mut self, key: &[u8], translated: &[u8], loc: &Loc) {
         let mut piece = Vec::new();
-        piece.extend_from_slice(b"]b4_syncline(");
-        piece.extend_from_slice(format!("{}", loc.start.line).as_bytes());
-        piece.extend_from_slice(b", ");
+        push_bytes!(piece, b"]b4_syncline(", format!("{}", loc.start.line).as_bytes(), b", ");
         let mapped = c_escape_str(&self.map_file_name(&loc.start.file), true);
-        piece.extend_from_slice(&m4_quote_escaped(&mapped));
-        piece.extend_from_slice(b")dnl\n[");
-        piece.extend_from_slice(translated);
+        push_bytes!(piece, &m4_quote_escaped(&mapped), b")dnl\n[", translated);
         self.muscle_grow(key, &piece, b"", b"\n");
     }
 
@@ -1543,9 +1537,7 @@ impl BisonState {
 
 fn format_syncline(line: usize, mapped_file: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"]b4_syncline(");
-    out.extend_from_slice(format!("{line}").as_bytes());
-    out.extend_from_slice(b", ");
+    push_bytes!(out, b"]b4_syncline(", format!("{line}").as_bytes(), b", ");
     let c_q = c_escape_str(mapped_file, true);
     out.extend_from_slice(&m4_quote_escaped(&c_q));
     out.extend_from_slice(b")dnl\n[");
@@ -1575,13 +1567,12 @@ fn encode_boundary_coords(b: &Boundary) -> String {
 
 fn encode_loc(map: &[(Vec<u8>, Vec<u8>)], loc: &Loc) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"[[");
-    out.extend_from_slice(&m4_escape_bytes(&map_path_slice(map, &loc.start.file)));
-    out.extend_from_slice(encode_boundary_coords(&loc.start).as_bytes());
-    out.extend_from_slice(b"]], [[");
-    out.extend_from_slice(&m4_escape_bytes(&map_path_slice(map, &loc.end.file)));
-    out.extend_from_slice(encode_boundary_coords(&loc.end).as_bytes());
-    out.extend_from_slice(b"]]");
+    push_bytes!(out,
+        b"[[", &m4_escape_bytes(&map_path_slice(map, &loc.start.file)),
+        encode_boundary_coords(&loc.start).as_bytes(), b"]], [[",
+        &m4_escape_bytes(&map_path_slice(map, &loc.end.file)),
+        encode_boundary_coords(&loc.end).as_bytes(), b"]]"
+    );
     out
 }
 
@@ -8435,11 +8426,7 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
                 qlist.push(b',');
             }
             let enc = encode_loc(&st.cfg.file_prefix_map, qloc);
-            qlist.extend_from_slice(b"[[[[");
-            qlist.extend_from_slice(&m4_escape_bytes(q));
-            qlist.extend_from_slice(b"]], ");
-            qlist.extend_from_slice(&enc);
-            qlist.extend_from_slice(b"]]");
+            push_bytes!(qlist, b"[[[[", &m4_escape_bytes(q), b"]], ", &enc, b"]]");
         }
         st.muscle_insert(b"percent_code_user_qualifiers", &qlist);
     }
@@ -8450,11 +8437,7 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
                 dlist.push(b',');
             }
             let enc = encode_loc(&st.cfg.file_prefix_map, vloc);
-            dlist.extend_from_slice(b"[[[[");
-            dlist.extend_from_slice(&m4_escape_bytes(var));
-            dlist.extend_from_slice(b"]], ");
-            dlist.extend_from_slice(&enc);
-            dlist.extend_from_slice(b"]]");
+            push_bytes!(dlist, b"[[[[", &m4_escape_bytes(var), b"]], ", &enc, b"]]");
         }
         st.muscle_insert(b"percent_define_user_variables", &dlist);
     }
@@ -8466,9 +8449,7 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
             }
             let name = extract_param_name(p);
             plist.push(b'[');
-            plist.extend_from_slice(&m4_quote_escaped(p));
-            plist.extend_from_slice(b", ");
-            plist.extend_from_slice(&m4_quote_escaped(name));
+            push_bytes!(plist, &m4_quote_escaped(p), b", ", &m4_quote_escaped(name));
             plist.push(b']');
         }
         st.muscle_insert(b"parse_param", &plist);
@@ -8481,9 +8462,7 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
             }
             let name = extract_param_name(p);
             llist.push(b'[');
-            llist.extend_from_slice(&m4_quote_escaped(p));
-            llist.extend_from_slice(b", ");
-            llist.extend_from_slice(&m4_quote_escaped(name));
+            push_bytes!(llist, &m4_quote_escaped(p), b", ", &m4_quote_escaped(name));
             llist.push(b']');
         }
         st.muscle_insert(b"lex_param", &llist);
@@ -8779,9 +8758,10 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
         let sym_num = st.contents[st.symbols[m.sym_idx].content_id]
             .number
             .unwrap_or(0);
-        out.extend_from_slice(format!("]b4_call_merger([{}], [", idx + 1).as_bytes());
-        out.extend_from_slice(&m4_escape_bytes(&m.name));
-        out.extend_from_slice(format!("], [{sym_num}])[\n").as_bytes());
+        push_bytes!(out,
+            format!("]b4_call_merger([{}], [", idx + 1).as_bytes(), &m4_escape_bytes(&m.name),
+            format!("], [{sym_num}])[\n").as_bytes()
+        );
     }
     out.extend_from_slice(b"]])\n\n");
 
@@ -8856,9 +8836,7 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
             }
             out.push(b'[');
             out.resize(out.len() + rule.action_loc.start.column.saturating_sub(1), b' ');
-            out.extend_from_slice(act);
-            out.extend_from_slice(b"]],\n[[");
-            out.extend_from_slice(&m4_escape_bytes(&st.symbols[rule.lhs_sym].tag));
+            push_bytes!(out, act, b"]],\n[[", &m4_escape_bytes(&st.symbols[rule.lhs_sym].tag));
             out.push(b':');
             if rule.rhs.is_empty() {
                 out.extend_from_slice(b" %empty");
@@ -8874,11 +8852,9 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
     out.extend_from_slice(b"])\n\n");
 
     for entry in &st.muscles {
-        out.extend_from_slice(b"m4_define([b4_");
-        out.extend_from_slice(&m4_escape_bytes(&entry.key));
-        out.extend_from_slice(b"],\n[[");
-        out.extend_from_slice(&entry.value);
-        out.extend_from_slice(b"]])\n\n\n");
+        push_bytes!(out,
+            b"m4_define([b4_", &m4_escape_bytes(&entry.key), b"],\n[[", &entry.value, b"]])\n\n\n"
+        );
     }
     out
 }
@@ -10287,13 +10263,9 @@ fn materialize_print_datadir(sys: &mut dyn Sys) -> Result<(), i32> {
 
 fn emit_cli_try_help(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) -> i32 {
     let mut err = Vec::new();
-    err.extend_from_slice(prog);
-    err.extend_from_slice(b": ");
-    err.extend_from_slice(msg);
+    push_bytes!(err, prog, b": ", msg);
     err.push(b'\n');
-    err.extend_from_slice(b"Try '");
-    err.extend_from_slice(prog);
-    err.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(err, b"Try '", prog, b" --help' for more information.\n");
     emit_stderr(sys, &err);
     1
 }
@@ -10896,10 +10868,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             Ok(d) => d,
             Err(_) => {
                 let mut err = Vec::new();
-                err.extend_from_slice(eff_prog);
-                err.extend_from_slice(b": ");
-                err.extend_from_slice(&grammar_file);
-                err.extend_from_slice(b": cannot open\n");
+                push_bytes!(err, eff_prog, b": ", &grammar_file, b": cannot open\n");
                 emit_stderr(sys, &err);
                 return 1;
             }

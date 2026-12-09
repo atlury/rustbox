@@ -9,14 +9,11 @@ use rustbox_core::diag::{
 use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" FILE1 FILE2\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" FILE1 FILE2\n  or:  ", program_name);
     out.extend_from_slice(
         b" OPTION\n\
 Call the link function to create a link named FILE2 to an existing FILE1.\n\n",
@@ -45,18 +42,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("link", &["Michael Stone"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("link", &["Michael Stone"]), 1);
             }
             _ => {}
         }
@@ -85,9 +74,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let file2 = parsed.operands[1];
     if let Err(errno) = sys.link(file1, file2) {
         let mut msg = Vec::from(&b"cannot create link "[..]);
-        msg.extend_from_slice(&format_quoteaf(file2, locale));
-        msg.extend_from_slice(b" to ");
-        msg.extend_from_slice(&format_quoteaf(file1, locale));
+        push_bytes!(msg, &format_quoteaf(file2, locale), b" to ", &format_quoteaf(file1, locale));
         emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
         return 1;
     }

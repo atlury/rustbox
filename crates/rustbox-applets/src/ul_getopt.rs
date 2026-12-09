@@ -8,7 +8,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_version, format_ul_warnx};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const PARAMETER_EXIT_CODE: i32 = 2;
 const TEST_EXIT_CODE: i32 = 4;
@@ -449,37 +449,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 3).is_ok() {
-                    0
-                } else {
-                    3
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 3);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 3).is_ok() {
-                    0
-                } else {
-                    3
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 3);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 3).is_ok() {
-                        0
-                    } else {
-                        3
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 3);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 3).is_ok() {
-                        0
-                    } else {
-                        3
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 3);
                 }
                 x if x == b'a' as i32 => ctl.alternative = true,
                 x if x == b'o' as i32 => {

@@ -6,13 +6,13 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_exec_status, append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::path::dirname_bytes;
 use rustbox_core::quote::quote_locale;
 use rustbox_core::size::{SizeError, parse_stdbuf_size};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const EXIT_CANCELED: i32 = 125;
 const EXIT_CANNOT_INVOKE: i32 = 126;
@@ -147,38 +147,19 @@ fn find_libstdbuf(program_name: &[u8], sys: &dyn Sys) -> Option<Vec<u8>> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return EXIT_CANCELED;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, EXIT_CANCELED, sys
+    );
 
     let mut specs: [Option<BufSpec>; 3] = [None; 3]; // 0=stdin, 1=stdout, 2=stderr
 
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), EXIT_CANCELED);
             }
             OptEvent::Version => {
-                let text = format_version_authors("stdbuf", AUTHORS, locale);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version_authors("stdbuf", AUTHORS, locale), EXIT_CANCELED);
             }
             OptEvent::Option { val, arg } => {
                 let (fd_idx, flag_name): (usize, &[u8]) = if val == b'i' as i32 {
@@ -229,9 +210,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 None
                             };
                             let mut msg = Vec::from(&b"invalid "[..]);
-                            msg.extend_from_slice(flag_name);
-                            msg.extend_from_slice(b" argument ");
-                            msg.extend_from_slice(&quote_locale(trimmed, locale));
+                            push_bytes!(msg, flag_name, b" argument ", &quote_locale(trimmed, locale));
                             emit_stderr(sys, &format_error(program_name, errno, &msg));
                             return EXIT_CANCELED;
                         }

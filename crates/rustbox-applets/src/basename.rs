@@ -5,14 +5,13 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     format_extra_operand, format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::path::basename_with_suffix;
 use rustbox_core::quote::quote_with_style;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
-};
+    current_locale, emit_stderr, resolve_quoting_style, };
 
 const SPECS: [OptSpec<'static>; 3] = [
     OptSpec::flag("multiple", b'a'),
@@ -22,10 +21,7 @@ const SPECS: [OptSpec<'static>; 3] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" NAME [SUFFIX]\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" NAME [SUFFIX]\n  or:  ", program_name);
     out.extend_from_slice(concat!(
         " OPTION... NAME...\n",
         "Print NAME with any leading directory components removed.\n",
@@ -38,37 +34,22 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "  -z, --zero\n",
         "         end each output line with NUL, not newline\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(b"\nExamples:\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" /usr/bin/sort          -> \"sort\"\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" include/stdio.h .h     -> \"stdio\"\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -s .h include/stdio.h  -> \"stdio\"\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -a any/str1 any/str2   -> \"str1\" followed by \"str2\"\n");
+    push_bytes!(out,
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, b"\nExamples:\n  ", program_name,
+        b" /usr/bin/sort          -> \"sort\"\n  ", program_name,
+        b" include/stdio.h .h     -> \"stdio\"\n  ", program_name,
+        b" -s .h include/stdio.h  -> \"stdio\"\n  ", program_name,
+        b" -a any/str1 any/str2   -> \"str1\" followed by \"str2\"\n"
+    );
     append_ancillary_info(&mut out, "basename");
     out
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, 1, sys
+    );
 
     let mut multiple = false;
     let mut use_nuls = false;
@@ -77,18 +58,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("basename", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("basename", &["David MacKenzie"]), 1);
             }
             OptEvent::Option { val, arg } => match *val as u8 {
                 b'a' => multiple = true,
@@ -136,8 +109,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
-    match write_stdout_checked(sys, program_name, &out, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &out, 1)
 }

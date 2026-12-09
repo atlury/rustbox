@@ -182,10 +182,10 @@ fn check_standalone_help_version(
     let first = *args.first()?;
     if first == b"--help" {
         let mut out = Vec::new();
-        out.extend_from_slice(b"Usage: ");
-        out.extend_from_slice(short_program_name(program_name));
-        out.extend_from_slice(b" [OPTION]... [ARG]...\nPOSIX.1-2024 shell utility: ");
-        out.extend_from_slice(name);
+        push_bytes!(out,
+            b"Usage: ", short_program_name(program_name),
+            b" [OPTION]... [ARG]...\nPOSIX.1-2024 shell utility: ", name
+        );
         out.push(b'\n');
         return Some(match write_stdout_checked(sys, program_name, &out, 1) {
             Ok(()) => 0,
@@ -634,9 +634,7 @@ impl ShellState {
 
     fn diag_named(&self, sys: &mut dyn Sys, subject: &[u8], msg: &[u8]) {
         let mut full = Vec::with_capacity(subject.len() + msg.len() + 2);
-        full.extend_from_slice(subject);
-        full.extend_from_slice(b": ");
-        full.extend_from_slice(msg);
+        push_bytes!(full, subject, b": ", msg);
         let line = format_error(&self.arg0, None, &full);
         self.io.write_stderr_raw(sys, &line);
     }
@@ -6583,10 +6581,7 @@ fn identify_command(
     if !cmd.contains(&b'/') {
         if let Some(aval) = state.aliases.get(cmd) {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is aliased to `");
-                out.extend_from_slice(aval);
-                out.extend_from_slice(b"'\n");
+                push_bytes!(out, cmd, b" is aliased to `", aval, b"'\n");
             } else {
                 out.extend_from_slice(b"alias ");
                 out.extend_from_slice(cmd);
@@ -6646,9 +6641,7 @@ fn identify_command(
     match resolve_command_path(cmd, search_path, sys) {
         PathResolve::Found(p) => {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is ");
-                out.extend_from_slice(&p);
+                push_bytes!(out, cmd, b" is ", &p);
                 out.push(b'\n');
             } else {
                 out.extend_from_slice(&p);
@@ -8080,9 +8073,7 @@ fn builtin_fc(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i32 
                 if !old.is_empty() {
                     if let Some(pos) = cmd.windows(old.len()).position(|w| w == old) {
                         let mut updated = Vec::new();
-                        updated.extend_from_slice(&cmd[..pos]);
-                        updated.extend_from_slice(new);
-                        updated.extend_from_slice(&cmd[pos + old.len()..]);
+                        push_bytes!(updated, &cmd[..pos], new, &cmd[pos + old.len()..]);
                         cmd = updated;
                     }
                 }

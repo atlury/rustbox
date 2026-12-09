@@ -590,10 +590,9 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                     Err(e) => {
                         had_err = true;
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(&xquote_path(&p, b"\n\r"));
-                        msg.extend_from_slice(b": ");
-                        msg.extend_from_slice(&xquote_path(name, b"\n\r"));
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg,
+                            &xquote_path(&p, b"\n\r"), b": ", &xquote_path(name, b"\n\r"), b": "
+                        );
                         if e == 61 {
                             msg.extend_from_slice(b"No such attribute");
                         } else {
@@ -640,10 +639,7 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                                     Err(e) => {
                                         had_err = true;
                                         let mut msg = Vec::new();
-                                        msg.extend_from_slice(prog);
-                                        msg.extend_from_slice(b": ");
-                                        msg.extend_from_slice(&xquote_path(disp, b"\n\r"));
-                                        msg.extend_from_slice(b": ");
+                                        push_bytes!(msg, prog, b": ", &xquote_path(disp, b"\n\r"), b": ");
                                         append_strerror(&mut msg, e);
                                         msg.push(b'\n');
                                         emit_stderr(sys, &msg);
@@ -657,10 +653,7 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                     Err(e) => {
                         had_err = true;
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(prog);
-                        msg.extend_from_slice(b": ");
-                        msg.extend_from_slice(&xquote_path(disp, b"\n\r"));
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, prog, b": ", &xquote_path(disp, b"\n\r"), b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
@@ -728,10 +721,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                 Ok(d) => d,
                 Err(e) => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(prog);
-                    msg.extend_from_slice(b": ");
-                    msg.extend_from_slice(&rf);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, prog, b": ", &rf, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -760,10 +750,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                         if let Err(e) = sys.xattr_set(target, &name, &decoded, 0, follow) {
                             had_err = true;
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(prog);
-                            msg.extend_from_slice(b": ");
-                            msg.extend_from_slice(target);
-                            msg.extend_from_slice(b": ");
+                            push_bytes!(msg, prog, b": ", target, b": ");
                             append_strerror(&mut msg, e);
                             msg.push(b'\n');
                             emit_stderr(sys, &msg);
@@ -798,10 +785,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
             if let Err(e) = sys.xattr_remove(f, &name, follow) {
                 had_err = true;
                 let mut msg = Vec::new();
-                msg.extend_from_slice(prog);
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(f);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, prog, b": ", f, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);
@@ -834,10 +818,7 @@ pub fn run_setfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
             if let Err(e) = sys.xattr_set(f, &name, &decoded, 0, follow) {
                 had_err = true;
                 let mut msg = Vec::new();
-                msg.extend_from_slice(prog);
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(f);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, prog, b": ", f, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);

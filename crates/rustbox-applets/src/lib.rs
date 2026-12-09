@@ -4,6 +4,21 @@
 
 extern crate alloc;
 
+macro_rules! push_bytes {
+    ($buf:expr, $($part:expr),+ $(,)?) => {{
+        $( ($buf).extend_from_slice($part); )+
+    }};
+}
+
+macro_rules! parse_cli_or_ret {
+    ($prog:expr, $args:expr, $specs:expr, $mode:expr, $locale:expr, $err:expr, $sys:expr) => {
+        match $crate::common::parse_cli($prog, $args, $specs, $mode, $locale, $err, $sys) {
+            Ok(p) => p,
+            Err(rc) => return rc,
+        }
+    };
+}
+
 include!("generated_registry.rs");
 
 pub mod safe_fs;

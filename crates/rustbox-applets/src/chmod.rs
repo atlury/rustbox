@@ -39,9 +39,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... OCTAL-MODE FILE...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, program_name, b" [OPTION]... OCTAL-MODE FILE...\n  or:  ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... --reference=RFILE FILE...\n",
@@ -399,10 +397,7 @@ fn apply_chmod_at(
             let new_ms = format_mode_string((eff_stat.mode & !0o7777) | final_new_perm);
             let exp_ms = format_mode_string((eff_stat.mode & !0o7777) | naive);
             let mut msg = quote_shell_escape_always(path, locale);
-            msg.extend_from_slice(b": new permissions are ");
-            msg.extend_from_slice(&new_ms[1..]);
-            msg.extend_from_slice(b", not ");
-            msg.extend_from_slice(&exp_ms[1..]);
+            push_bytes!(msg, b": new permissions are ", &new_ms[1..], b", not ", &exp_ms[1..]);
             emit_stderr(sys, &format_error(program_name, None, &msg));
             ok = false;
         }
@@ -608,18 +603,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if a.starts_with(b"--") {
             if a == b"--help" {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             if a == b"--version" {
-                let text = format_version("chmod", &["David MacKenzie", "Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("chmod", &["David MacKenzie", "Jim Meyering"]), 1);
             }
             if a == b"--changes" {
                 verbosity = Verbosity::Changes;

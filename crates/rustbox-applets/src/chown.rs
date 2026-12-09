@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use rustbox_core::diag::{
     format_error, format_missing_operand, format_missing_operand_after, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::Sys;
 
@@ -13,14 +13,13 @@ use crate::chown_common::{
     REFERENCE_VAL, Verbosity, apply_ownership, format_gid_name, format_spec_names,
     format_uid_name, parse_from_spec, parse_user_group_spec,
 };
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [OWNER][:[GROUP]] FILE...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [OWNER][:[GROUP]] FILE...\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... --reference=RFILE FILE...\n",
@@ -72,11 +71,10 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" root /u        Change the owner of /u to \"root\".\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" root:staff /u  Likewise, but also change its group to \"staff\".\n  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        program_name, b" root /u        Change the owner of /u to \"root\".\n  ", program_name,
+        b" root:staff /u  Likewise, but also change its group to \"staff\".\n  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " -hR root /u    Change the owner of /u and subfiles to \"root\".\n\n",
@@ -93,20 +91,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &CHOWN_CHGRP_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &CHOWN_CHGRP_SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut verbosity = Verbosity::Off;
     let mut force_silent = false;
@@ -120,18 +107,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("chown", &["David MacKenzie", "Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("chown", &["David MacKenzie", "Jim Meyering"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'c' as i32 => verbosity = Verbosity::Changes,

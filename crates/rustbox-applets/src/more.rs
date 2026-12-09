@@ -4,11 +4,11 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_s32_or_err};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 11] = [
     OptSpec::flag("silent", b'd'),
@@ -101,20 +101,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let norm_refs: Vec<&[u8]> = norm_storage.iter().map(|v| v.as_slice()).collect();
 
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        &norm_refs,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, &norm_refs, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     for ev in &parsed.events {
         match *ev {

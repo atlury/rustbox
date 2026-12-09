@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
     format_ul_warnx, parse_ul_u32_or_err, uuid_namespace_alias, uuid_parse, uuid_unparse_lower,
@@ -11,8 +11,7 @@ use rustbox_core::util_linux::{
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, fill_random_checked, is_posixly_correct, write_stdout_checked,
-};
+    current_locale, emit_stderr, fill_random_checked, };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum UuidType {
@@ -123,20 +122,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut excl_st = [0u8; 4];
     let mut do_type = UuidType::Default;
@@ -148,18 +136,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => {
                 let c = val as u8;
@@ -187,18 +167,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     b'6' => do_type = UuidType::TimeV6,
                     b'7' => do_type = UuidType::TimeV7,
                     b'h' => {
-                        let text = help_text(program_name);
-                        return match write_stdout_checked(sys, program_name, &text, 1) {
-                            Ok(()) => 0,
-                            Err(code) => code,
-                        };
+                        return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                     }
                     b'V' => {
-                        let text = format_ul_version(program_name);
-                        return match write_stdout_checked(sys, program_name, &text, 1) {
-                            Ok(()) => 0,
-                            Err(code) => code,
-                        };
+                        return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                     }
                     _ => {}
                 }
@@ -350,8 +322,5 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         out.push(b'\n');
     }
 
-    match write_stdout_checked(sys, program_name, &out, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &out, 1)
 }

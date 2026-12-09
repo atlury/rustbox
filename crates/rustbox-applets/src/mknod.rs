@@ -5,15 +5,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     append_usage_builtin_warning, format_error, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_core::mode::{linux_makedev, parse_device_number};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
     MODE_AND_CONTEXT_HELP, MODE_AND_CONTEXT_SPECS, current_locale, emit_stderr,
-    is_posixly_correct, resolve_creation_mode, warn_ignoring_context, write_stdout_checked,
-};
+    resolve_creation_mode, warn_ignoring_context, };
 
 const S_IFBLK: u32 = 0o060000;
 const S_IFCHR: u32 = 0o020000;
@@ -26,9 +25,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         " [OPTION]... NAME TYPE [MAJOR MINOR]\n",
         "Create the special file NAME of the given TYPE.\n\n",
     ).as_bytes());
-    out.extend_from_slice(MODE_AND_CONTEXT_HELP);
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, MODE_AND_CONTEXT_HELP, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(concat!(
         "\n",
         "Both MAJOR and MINOR must be specified when TYPE is b, c, or u, and they\n",
@@ -46,20 +43,9 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &MODE_AND_CONTEXT_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &MODE_AND_CONTEXT_SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut specified_mode: Option<&[u8]> = None;
     for ev in &parsed.events {
@@ -71,18 +57,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 warn_ignoring_context(program_name, arg, sys);
             }
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("mknod", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("mknod", &["David MacKenzie"]), 1);
             }
             _ => {}
         }

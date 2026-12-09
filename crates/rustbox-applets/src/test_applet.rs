@@ -11,7 +11,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::{FileKind, Sys};
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const TEST_FAILURE: i32 = 2;
 
@@ -498,18 +498,10 @@ pub fn run_mode(program_name: &[u8], args: &[&[u8]], mode: TestMode, sys: &mut d
     if mode == TestMode::Lbracket {
         if args.len() == 1 {
             if args[0] == b"--help" {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, TEST_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), TEST_FAILURE);
             }
             if args[0] == b"--version" {
-                let text = format_version("[", &["Kevin Braunsdorf", "Matthew Bradburn"]);
-                return match write_stdout_checked(sys, program_name, &text, TEST_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("[", &["Kevin Braunsdorf", "Matthew Bradburn"]), TEST_FAILURE);
             }
         }
         if args.is_empty() || args[args.len() - 1] != b"]" {

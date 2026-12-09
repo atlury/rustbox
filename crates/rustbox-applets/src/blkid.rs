@@ -203,10 +203,7 @@ fn append_udev_tag(out: &mut Vec<u8>, name: &[u8], val: &[u8]) {
         out.extend_from_slice(&blkid_safe_string(val));
         out.push(b'\n');
 
-        out.extend_from_slice(b"ID_FS_");
-        out.extend_from_slice(name);
-        out.extend_from_slice(b"_ENC=");
-        out.extend_from_slice(&blkid_encode_string(val));
+        push_bytes!(out, b"ID_FS_", name, b"_ENC=", &blkid_encode_string(val));
         out.push(b'\n');
     } else if name == b"PTUUID" {
         out.extend_from_slice(b"ID_PART_TABLE_UUID=");
@@ -279,9 +276,7 @@ fn format_output(
                 out.push(b':');
                 for (k, val) in filtered {
                     out.push(b' ');
-                    out.extend_from_slice(k);
-                    out.extend_from_slice(b"=\"");
-                    out.extend_from_slice(&blkid_safe_print(val, raw_chars, b"\"\\"));
+                    push_bytes!(out, k, b"=\"", &blkid_safe_print(val, raw_chars, b"\"\\"));
                     out.push(b'"');
                 }
                 out.push(b'\n');
@@ -615,29 +610,27 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let msg = usage(program_name);
-                return if write_stdout_checked(sys, program_name, &msg, 4).is_ok() { 0 } else { 4 };
+                return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 4);
             }
             OptEvent::Version => {
                 let short = rustbox_core::diag::short_program_name(program_name);
                 let mut v = Vec::new();
                 v.extend_from_slice(short);
                 v.extend_from_slice(b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
-                return if write_stdout_checked(sys, program_name, &v, 4).is_ok() { 0 } else { 4 };
+                return crate::common::emit_stdout_exit(sys, program_name, &v, 4);
             }
             OptEvent::Option { val, arg } => {
                 let v = *val;
                 if v == b'h' as i32 {
-                    let msg = usage(program_name);
-                    return if write_stdout_checked(sys, program_name, &msg, 4).is_ok() { 0 } else { 4 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 4);
                 } else if v == b'V' as i32 || v == b'v' as i32 {
                     let short = rustbox_core::diag::short_program_name(program_name);
                     let mut out = Vec::new();
                     out.extend_from_slice(short);
                     out.extend_from_slice(b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
-                    return if write_stdout_checked(sys, program_name, &out, 4).is_ok() { 0 } else { 4 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &out, 4);
                 } else if v == b'k' as i32 {
-                    return if write_stdout_checked(sys, program_name, FS_TYPES, 4).is_ok() { 0 } else { 4 };
+                    return crate::common::emit_stdout_exit(sys, program_name, FS_TYPES, 4);
                 } else if v == b'c' as i32 {
                     if let Some(p) = arg.as_deref() {
                         cache_file_opt = Some(p.to_vec());

@@ -267,21 +267,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let msg = usage(program_name);
-                return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
             }
             OptEvent::Version => {
-                let v = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &v, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => {
                 let v = *val;
                 if v == b'h' as i32 {
-                    let msg = usage(program_name);
-                    return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
                 } else if v == b'V' as i32 {
                     let vmsg = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &vmsg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &vmsg, 1);
                 } else if v == b'a' as i32 {
                     act = Act::Show;
                 } else if v == b'd' as i32 {
@@ -521,11 +518,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if show_dev {
                             let mut out = reused_dev;
                             out.push(b'\n');
-                            return if write_stdout_checked(sys, program_name, &out, 1).is_ok() {
-                                0
-                            } else {
-                                1
-                            };
+                            return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
                         }
                         return 0;
                     }
@@ -553,13 +546,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if show_dev {
                     let mut out = dev;
                     out.push(b'\n');
-                    return if write_stdout_checked(sys, program_name, &out, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
                 }
                 return 0;
             }
             let mut d = dev;
             d.push(b'\n');
-            return if write_stdout_checked(sys, program_name, &d, 1).is_ok() { 0 } else { 1 };
+            return crate::common::emit_stdout_exit(sys, program_name, &d, 1);
         }
         Act::Show | Act::None => {
             if cols.is_empty() {
@@ -616,7 +609,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     out.extend_from_slice(line.as_bytes());
                 }
             }
-            return if write_stdout_checked(sys, program_name, &out, 1).is_ok() { 0 } else { 1 };
+            return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
         }
     }
 }

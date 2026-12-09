@@ -476,9 +476,10 @@ impl<'a> OutState<'a> {
                     if sig != 13 {
                         let cmd = self.filter_cmd.unwrap_or(b"");
                         let mut msg = Vec::from(&b"with FILE="[..]);
-                        msg.extend_from_slice(&quote_locale(name, self.locale));
-                        msg.extend_from_slice(format!(", signal {sig} from command: ").as_bytes());
-                        msg.extend_from_slice(cmd);
+                        push_bytes!(msg,
+                            &quote_locale(name, self.locale),
+                            format!(", signal {sig} from command: ").as_bytes(), cmd
+                        );
                         emit_stderr(sys, &format_error(self.program_name, None, &msg));
                         return Err(sig + 128);
                     }
@@ -486,9 +487,10 @@ impl<'a> OutState<'a> {
                 Ok((false, ex)) => {
                     let cmd = self.filter_cmd.unwrap_or(b"");
                     let mut msg = Vec::from(&b"with FILE="[..]);
-                    msg.extend_from_slice(&quote_locale(name, self.locale));
-                    msg.extend_from_slice(format!(", exit {ex} from command: ").as_bytes());
-                    msg.extend_from_slice(cmd);
+                    push_bytes!(msg,
+                        &quote_locale(name, self.locale),
+                        format!(", exit {ex} from command: ").as_bytes(), cmd
+                    );
                     emit_stderr(sys, &format_error(self.program_name, None, &msg));
                     return Err(ex);
                 }
@@ -1378,11 +1380,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version_authors(
@@ -1393,10 +1391,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     ],
                     locale,
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if (b'0' as i32..=b'9' as i32).contains(&x) => {

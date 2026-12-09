@@ -2,13 +2,13 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const MNT_FORCE: i32 = 1;
 const MNT_DETACH: i32 = 2;
@@ -68,9 +68,7 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
         }
         if let Err(errno) = sys.mount_move(um, &newmount) {
             let mut msg = Vec::from(&b"failed to mount moving "[..]);
-            msg.extend_from_slice(um);
-            msg.extend_from_slice(b" to ");
-            msg.extend_from_slice(&newmount);
+            push_bytes!(msg, um, b" to ", &newmount);
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             let mut fmsg = Vec::from(&b"forcing unmount of "[..]);
             fmsg.extend_from_slice(um);
@@ -127,50 +125,23 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, 1, sys
+    );
 
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, .. } if val == b'h' as i32 => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Option { val, .. } if val == b'V' as i32 => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { .. } => {}
         }

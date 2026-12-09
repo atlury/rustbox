@@ -1505,13 +1505,10 @@ fn huf_compress_4x(ct: &HufCTable, src: &[u8]) -> Option<Vec<u8>> {
     }
     let total = 6 + s1.len() + s2.len() + s3.len() + s4.len();
     let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(&(s1.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(s2.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(s3.len() as u16).to_le_bytes());
-    out.extend_from_slice(&s1);
-    out.extend_from_slice(&s2);
-    out.extend_from_slice(&s3);
-    out.extend_from_slice(&s4);
+    push_bytes!(out,
+        &(s1.len() as u16).to_le_bytes(), &(s2.len() as u16).to_le_bytes(),
+        &(s3.len() as u16).to_le_bytes(), &s1, &s2, &s3, &s4
+    );
     Some(out)
 }
 
@@ -1691,10 +1688,11 @@ impl HufDTable {
             return Err("huf 4x dstLen too small");
         }
         let mut out = Vec::with_capacity(dst_len);
-        out.extend_from_slice(&self.decompress_1x(&src[o1..o2], seg)?);
-        out.extend_from_slice(&self.decompress_1x(&src[o2..o3], seg)?);
-        out.extend_from_slice(&self.decompress_1x(&src[o3..o4], seg)?);
-        out.extend_from_slice(&self.decompress_1x(&src[o4..], dst_len - 3 * seg)?);
+        push_bytes!(out,
+            &self.decompress_1x(&src[o1..o2], seg)?, &self.decompress_1x(&src[o2..o3], seg)?,
+            &self.decompress_1x(&src[o3..o4], seg)?,
+            &self.decompress_1x(&src[o4..], dst_len - 3 * seg)?
+        );
         Ok(out)
     }
 }
@@ -2948,9 +2946,7 @@ fn compress_block_sequences(
     };
 
     out.push((ll_type << 6) | (of_type << 4) | (ml_type << 2));
-    out.extend_from_slice(&ll_hdr);
-    out.extend_from_slice(&of_hdr);
-    out.extend_from_slice(&ml_hdr);
+    push_bytes!(out, &ll_hdr, &of_hdr, &ml_hdr);
 
     let mut bitc = BitCStream::new();
     let last_i = nb_seq - 1;
@@ -4091,9 +4087,7 @@ fn render_list_row(
 ) {
     let f_s = alloc::format!("{:>6}", frames);
     let s_s = alloc::format!("  {:>5}", skips);
-    out.extend_from_slice(f_s.as_bytes());
-    out.extend_from_slice(s_s.as_bytes());
-    out.extend_from_slice(b"  ");
+    push_bytes!(out, f_s.as_bytes(), s_s.as_bytes(), b"  ");
     let mut cb = Vec::new();
     format_human_size(comp, &mut cb);
     push_padded_right(out, 10, &cb);
@@ -4122,9 +4116,7 @@ fn render_list_row(
     } else {
         "None "
     };
-    out.extend_from_slice(chk.as_bytes());
-    out.extend_from_slice(b"  ");
-    out.extend_from_slice(name);
+    push_bytes!(out, chk.as_bytes(), b"  ", name);
     out.push(b'\n');
 }
 
@@ -4676,16 +4668,10 @@ fn train_build_dict_bytes(
     let mut dict = Vec::with_capacity(
         8 + huf_bytes.len() + of_nc.len() + ml_nc.len() + ll_nc.len() + 12 + content.len(),
     );
-    dict.extend_from_slice(&ZSTD_MAGIC_DICT.to_le_bytes());
-    dict.extend_from_slice(&dict_id.to_le_bytes());
-    dict.extend_from_slice(&huf_bytes);
-    dict.extend_from_slice(&of_nc);
-    dict.extend_from_slice(&ml_nc);
-    dict.extend_from_slice(&ll_nc);
-    dict.extend_from_slice(&1u32.to_le_bytes());
-    dict.extend_from_slice(&4u32.to_le_bytes());
-    dict.extend_from_slice(&8u32.to_le_bytes());
-    dict.extend_from_slice(&content);
+    push_bytes!(dict,
+        &ZSTD_MAGIC_DICT.to_le_bytes(), &dict_id.to_le_bytes(), &huf_bytes, &of_nc, &ml_nc, &ll_nc,
+        &1u32.to_le_bytes(), &4u32.to_le_bytes(), &8u32.to_le_bytes(), &content
+    );
     Ok(dict)
 }
 
@@ -5940,26 +5926,29 @@ fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) 
         if display_level >= 3 {
             out.extend_from_slice(b"*** Zstandard CLI (64-bit) v1.5.7, by Yann Collet ***\n");
             for it in &items {
-                out.extend_from_slice(&it.filename);
-                out.extend_from_slice(b" \n");
-                out.extend_from_slice(alloc::format!("# Zstandard Frames: {}\n", it.frames).as_bytes());
+                push_bytes!(out,
+                    &it.filename, b" \n",
+                    alloc::format!("# Zstandard Frames: {}\n", it.frames).as_bytes()
+                );
                 if it.skips > 0 {
                     out.extend_from_slice(alloc::format!("# Skipped Frames: {}\n", it.skips).as_bytes());
                 }
                 out.extend_from_slice(alloc::format!("DictID: {}\n", it.dict_id).as_bytes());
                 let wc = format_human_compact(it.window_size);
-                out.extend_from_slice(b"Window Size: ");
-                out.extend_from_slice(&wc);
-                out.extend_from_slice(alloc::format!(" ({} B)\n", it.window_size).as_bytes());
+                push_bytes!(out,
+                    b"Window Size: ", &wc, alloc::format!(" ({} B)\n", it.window_size).as_bytes()
+                );
                 let cc = format_human_compact(it.compressed_bytes);
-                out.extend_from_slice(b"Compressed Size: ");
-                out.extend_from_slice(&cc);
-                out.extend_from_slice(alloc::format!(" ({} B)\n", it.compressed_bytes).as_bytes());
+                push_bytes!(out,
+                    b"Compressed Size: ", &cc,
+                    alloc::format!(" ({} B)\n", it.compressed_bytes).as_bytes()
+                );
                 if it.all_decompressed_known {
                     let uc = format_human_compact(it.uncompressed_bytes);
-                    out.extend_from_slice(b"Decompressed Size: ");
-                    out.extend_from_slice(&uc);
-                    out.extend_from_slice(alloc::format!(" ({} B)\n", it.uncompressed_bytes).as_bytes());
+                    push_bytes!(out,
+                        b"Decompressed Size: ", &uc,
+                        alloc::format!(" ({} B)\n", it.uncompressed_bytes).as_bytes()
+                    );
                     let r = (it.uncompressed_bytes as f64) / (it.compressed_bytes as f64);
                     let scaled = ((r * 10000.0) + 0.5) as u64;
                     out.extend_from_slice(

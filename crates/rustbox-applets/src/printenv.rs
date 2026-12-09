@@ -5,12 +5,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
+    current_locale, resolve_quoting_style, write_stdout_checked,
 };
 
 const PRINTENV_FAILURE: i32 = 2;
@@ -37,37 +37,18 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return PRINTENV_FAILURE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, PRINTENV_FAILURE, sys
+    );
 
     let mut use_nuls = false;
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, PRINTENV_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), PRINTENV_FAILURE);
             }
             OptEvent::Version => {
-                let text = format_version("printenv", &["David MacKenzie", "Richard Mlynarik"]);
-                return match write_stdout_checked(sys, program_name, &text, PRINTENV_FAILURE) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("printenv", &["David MacKenzie", "Richard Mlynarik"]), PRINTENV_FAILURE);
             }
             OptEvent::Option { val, .. } if *val == b'0' as i32 => {
                 use_nuls = true;
@@ -101,10 +82,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             out.push(term);
         }
-        return match write_stdout_checked(sys, program_name, &out, PRINTENV_FAILURE) {
-            Ok(()) => 0,
-            Err(code) => code,
-        };
+        return crate::common::emit_stdout_exit(sys, program_name, &out, PRINTENV_FAILURE);
     }
 
     let qstyle = resolve_quoting_style(program_name, locale, sys, use_nuls, false);

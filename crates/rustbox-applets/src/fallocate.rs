@@ -5,13 +5,13 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warn, format_ul_warnx, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const FALLOC_FL_KEEP_SIZE: i32 = 0x1;
 const FALLOC_FL_PUNCH_HOLE: i32 = 0x2;
@@ -310,20 +310,9 @@ fn dig_holes(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut mode: i32 = 0;
     let mut dig = false;
@@ -353,37 +342,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'c' as i32 => {
                     if !check_excl(b'c', &mut g1, sys) || !check_excl(b'c', &mut g2, sys) {

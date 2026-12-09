@@ -3,13 +3,13 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_size_or_err,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const EXIT_NOTSUPP: i32 = 64;
 
@@ -63,20 +63,9 @@ fn format_stats(act: Action, path: &[u8], start: u64, len: u64) -> Vec<u8> {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut force = false;
     let mut quiet = false;
@@ -89,33 +78,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'f' as i32 => force = true,
                 x if x == b'q' as i32 => quiet = true,
@@ -281,9 +254,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Err(errno) = sys.blkdev_discard_range(fd, act as u8, pos, cur_len) {
             let _ = sys.close_fd(fd);
             let mut msg = ioctl_name.to_vec();
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(path);
-            msg.extend_from_slice(b" ioctl failed");
+            push_bytes!(msg, b": ", path, b" ioctl failed");
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return if errno == 95 { EXIT_NOTSUPP } else { 1 };
         }

@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::{FileKind, FileStat, Sys};
@@ -131,12 +131,10 @@ const EXTRA_SPECS: [OptSpec<'static>; 4] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [-T] SOURCE DEST\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... SOURCE... DIRECTORY\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [-T] SOURCE DEST\n  or:  ", program_name,
+        b" [OPTION]... SOURCE... DIRECTORY\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... -t DIRECTORY SOURCE...\n",
@@ -679,9 +677,7 @@ fn copy_one(
             let (sf_ok, ret_now) = same_file_ok(src, &src_st, dst, dst_st, &same_opts, sys);
             if !sf_ok {
                 let mut msg = quote_shell_escape_always(src, locale);
-                msg.extend_from_slice(b" and ");
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                msg.extend_from_slice(b" are the same file");
+                push_bytes!(msg, b" and ", &quote_shell_escape_always(dst, locale), b" are the same file");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 return false;
             }
@@ -875,9 +871,10 @@ fn copy_one(
         if is_dir {
             if same_dir_entry(src, &prev, sys) {
                 let mut msg = Vec::from(&b"cannot copy a directory, "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(&state.top_src, locale));
-                msg.extend_from_slice(b", into itself, ");
-                msg.extend_from_slice(&quote_shell_escape_always(&state.top_dst, locale));
+                push_bytes!(msg,
+                    &quote_shell_escape_always(&state.top_src, locale), b", into itself, ",
+                    &quote_shell_escape_always(&state.top_dst, locale)
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 state.copy_into_self = true;
                 if let Some(bkp) = backup_note {
@@ -896,9 +893,10 @@ fn copy_one(
                 // Allowed via symlinks with -RL / -RH; proceed into dir check.
             } else {
                 let mut msg = Vec::from(&b"will not create hard link "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                msg.extend_from_slice(b" to directory ");
-                msg.extend_from_slice(&quote_shell_escape_always(&prev, locale));
+                push_bytes!(msg,
+                    &quote_shell_escape_always(dst, locale), b" to directory ",
+                    &quote_shell_escape_always(&prev, locale)
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 if let Some(bkp) = backup_note {
                     let _ = sys.rename_noreplace(&bkp, dst, false);
@@ -909,9 +907,10 @@ fn copy_one(
             let _ = sys.unlink(dst);
             if let Err(errno) = sys.linkat_follow(&prev, dst, follow) {
                 let mut msg = Vec::from(&b"cannot create hard link "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(&quote_shell_escape_always(&prev, locale));
+                push_bytes!(msg,
+                    &quote_shell_escape_always(dst, locale), b" to ",
+                    &quote_shell_escape_always(&prev, locale)
+                );
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 if let Some(bkp) = backup_note {
                     let _ = sys.rename_noreplace(&bkp, dst, false);
@@ -1108,9 +1107,10 @@ fn copy_one(
         }
         if let Err(errno) = sym_res {
             let mut msg = Vec::from(&b"cannot create symbolic link "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            msg.extend_from_slice(b" to ");
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+            push_bytes!(msg,
+                &quote_shell_escape_always(dst, locale), b" to ",
+                &quote_shell_escape_always(src, locale)
+            );
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             rollback(sys, state, inserted_copied_dir_key, inserted_link_key, backup_note.as_deref());
             return false;
@@ -1140,9 +1140,10 @@ fn copy_one(
         }
         if let Err(errno) = link_res {
             let mut msg = Vec::from(&b"cannot create hard link "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(dst, locale));
-            msg.extend_from_slice(b" to ");
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
+            push_bytes!(msg,
+                &quote_shell_escape_always(dst, locale), b" to ",
+                &quote_shell_escape_always(src, locale)
+            );
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             rollback(sys, state, inserted_copied_dir_key, inserted_link_key, backup_note.as_deref());
             return false;
@@ -1346,9 +1347,9 @@ fn emit_verbose_line(
     backup: Option<&[u8]>,
     locale: LocaleKind,
 ) {
-    out.extend_from_slice(&quote_shell_escape_always(src, locale));
-    out.extend_from_slice(b" -> ");
-    out.extend_from_slice(&quote_shell_escape_always(dst, locale));
+    push_bytes!(out,
+        &quote_shell_escape_always(src, locale), b" -> ", &quote_shell_escape_always(dst, locale)
+    );
     if let Some(bkp) = backup {
         out.extend_from_slice(b" (backup: ");
         out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
@@ -1362,20 +1363,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
     specs.extend_from_slice(&SPECS);
     specs.extend_from_slice(&EXTRA_SPECS);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &specs,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &specs, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut make_backups = false;
     let mut backup_arg: Option<&[u8]> = None;
@@ -1420,18 +1410,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version_authors("cp", &AUTHORS, locale);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version_authors("cp", &AUTHORS, locale), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => {

@@ -5,11 +5,11 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_sys::{FileKind, Sys};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const OPT_IGNORE_FAIL_ON_NON_EMPTY: i32 = 256;
 const S_IFMT: u32 = 0o170000;
@@ -68,9 +68,7 @@ fn ignorable_failure(ignore_non_empty: bool, errno: i32, dir: &[u8], sys: &dyn S
 
 fn emit_verbose(program_name: &[u8], dir: &[u8], locale: LocaleKind, sys: &mut dyn Sys) -> Result<(), i32> {
     let mut line = Vec::with_capacity(program_name.len() + dir.len() + 32);
-    line.extend_from_slice(program_name);
-    line.extend_from_slice(b": removing directory, ");
-    line.extend_from_slice(&format_quoteaf(dir, locale));
+    push_bytes!(line, program_name, b": removing directory, ", &format_quoteaf(dir, locale));
     line.push(b'\n');
     write_stdout_checked(sys, program_name, &line, 1)
 }
@@ -123,20 +121,9 @@ fn remove_parents(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut remove_empty_parents = false;
     let mut ignore_non_empty = false;
@@ -150,18 +137,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, .. } if val == b'v' as i32 => verbose = true,
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("rmdir", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("rmdir", &["David MacKenzie"]), 1);
             }
             _ => {}
         }

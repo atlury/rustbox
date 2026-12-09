@@ -9,7 +9,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
 const CLONE_NEWNS: i32 = 0x0002_0000;
 const CLONE_NEWCGROUP: i32 = 0x0200_0000;
@@ -178,21 +178,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let msg = usage(program_name);
-                return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
             }
             OptEvent::Version => {
-                let v = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &v, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => {
                 let v = *val;
                 if v == b'h' as i32 {
-                    let msg = usage(program_name);
-                    return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
                 } else if v == b'V' as i32 {
                     let vmsg = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &vmsg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &vmsg, 1);
                 } else if v == b'a' as i32 {
                     do_all = true;
                 } else if v == b'c' as i32 {

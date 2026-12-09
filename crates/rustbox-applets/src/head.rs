@@ -6,14 +6,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    current_locale, emit_stderr, write_stdout_checked,
 };
 
 const PRESUME_INPUT_PIPE_VAL: i32 = 256;
@@ -498,36 +498,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     let _ = &SPECS;
 
-    let parsed = match parse_getopt_long(
-        program_name,
-        &work_args,
-        &specs_vec,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, &work_args, &specs_vec, GetoptMode::Permute, locale, 1, sys
+    );
 
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("head", &["David MacKenzie", "Jim Meyering"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("head", &["David MacKenzie", "Jim Meyering"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'c' as i32 => {
@@ -610,9 +591,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if !first_file {
                 hdr.push(b'\n');
             }
-            hdr.extend_from_slice(b"==> ");
-            hdr.extend_from_slice(&quote_shell_escape(pretty, locale));
-            hdr.extend_from_slice(b" <==\n");
+            push_bytes!(hdr, b"==> ", &quote_shell_escape(pretty, locale), b" <==\n");
             first_file = false;
             if let Err(code) = write_stdout_checked(sys, program_name, &hdr, 1) {
                 if !is_stdin {

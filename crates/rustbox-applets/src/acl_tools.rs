@@ -112,10 +112,7 @@ fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {
 
 fn emit_path_errno(sys: &mut dyn Sys, prog: &[u8], path: &[u8], errno: i32) {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(path);
-    msg.extend_from_slice(b": ");
+    push_bytes!(msg, prog, b": ", path, b": ");
     append_strerror(&mut msg, errno);
     msg.push(b'\n');
     emit_stderr(sys, &msg);

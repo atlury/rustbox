@@ -6,14 +6,14 @@ use rustbox_core::argmatch::argmatch;
 use rustbox_core::diag::{
     append_try_help, format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    InputReader, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    InputReader, current_locale, emit_stderr, write_stdout_checked,
 };
 
 const DEBUG_VAL: i32 = 256;
@@ -78,10 +78,7 @@ const MONTH_FULL: [&str; 12] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [+FORMAT]\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [+FORMAT]\n  or:  ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... MMDDhhmm[[CC]YY][.ss]\n",
@@ -962,20 +959,9 @@ fn format_date_to_sink(
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let _ = SPECS;
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &EXTRA_UTC_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &EXTRA_UTC_SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut date_str: Option<&[u8]> = None;
     let mut date_count = 0usize;
@@ -992,18 +978,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("date", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("date", &["David MacKenzie"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'd' as i32 => {

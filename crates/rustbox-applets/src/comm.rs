@@ -6,12 +6,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_missing_operand, format_missing_operand_after, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, write_stdout_checked,
 };
 
 const CHECK_ORDER_VAL: i32 = 128;
@@ -76,10 +76,10 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -12 file1 file2  Print only lines present in both file1 and file2.\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -3 file1 file2  Print lines in file1 not in file2, and vice versa.\n");
+    push_bytes!(out,
+        program_name, b" -12 file1 file2  Print only lines present in both file1 and file2.\n  ",
+        program_name, b" -3 file1 file2  Print lines in file1 not in file2, and vice versa.\n"
+    );
     append_ancillary_info(&mut out, "comm");
     out
 }
@@ -131,20 +131,9 @@ fn check_line_order(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut only_1 = true;
     let mut only_2 = true;
@@ -185,18 +174,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, .. } if val == TOTAL_VAL => total_option = true,
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("comm", &["Richard M. Stallman", "David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("comm", &["Richard M. Stallman", "David MacKenzie"]), 1);
             }
             _ => {}
         }
@@ -449,13 +430,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     close_all(s1, s2, sys);
 
     if total_option {
-        out.extend_from_slice(format!("{}", total[0]).as_bytes());
-        out.extend_from_slice(sep);
-        out.extend_from_slice(format!("{}", total[1]).as_bytes());
-        out.extend_from_slice(sep);
-        out.extend_from_slice(format!("{}", total[2]).as_bytes());
-        out.extend_from_slice(sep);
-        out.extend_from_slice(b"total");
+        push_bytes!(out,
+            format!("{}", total[0]).as_bytes(), sep, format!("{}", total[1]).as_bytes(), sep,
+            format!("{}", total[2]).as_bytes(), sep, b"total"
+        );
         out.push(delim);
     }
 

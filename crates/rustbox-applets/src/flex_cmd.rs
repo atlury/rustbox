@@ -250,24 +250,20 @@ impl FlexOpts {
 
 fn scanopt_unrecognized(opts: &FlexOpts, opt: &[u8], sys: &mut dyn Sys) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(&opts.prog_full);
-    msg.extend_from_slice(b": Unrecognized option `");
-    msg.extend_from_slice(opt);
-    msg.extend_from_slice(b"'\nTry `");
-    msg.extend_from_slice(&opts.prog_short);
-    msg.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(msg,
+        &opts.prog_full, b": Unrecognized option `", opt, b"'\nTry `", &opts.prog_short,
+        b" --help' for more information.\n"
+    );
     emit_stderr(sys, &msg);
     1
 }
 
 fn scanopt_msg(opts: &FlexOpts, detail: &[u8], sys: &mut dyn Sys) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(&opts.prog_full);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(detail);
-    msg.extend_from_slice(b"\nTry `");
-    msg.extend_from_slice(&opts.prog_short);
-    msg.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(msg,
+        &opts.prog_full, b": ", detail, b"\nTry `", &opts.prog_short,
+        b" --help' for more information.\n"
+    );
     emit_stderr(sys, &msg);
     1
 }
@@ -1084,9 +1080,7 @@ impl<'a> DiagCtx<'a> {
         self.had_error = true;
         self.last_line = line;
         let mut out = Vec::new();
-        out.extend_from_slice(self.filename);
-        out.extend_from_slice(format!(":{}: ", line).as_bytes());
-        out.extend_from_slice(msg);
+        push_bytes!(out, self.filename, format!(":{}: ", line).as_bytes(), msg);
         out.push(b'\n');
         emit_stderr(self.sys, &out);
     }
@@ -3912,9 +3906,7 @@ fn nofunc_macro_name(nf: &[u8]) -> &'static [u8] {
 }
 
 fn push_m4_def(buf: &mut Vec<u8>, name: &[u8], def: Option<&[u8]>) {
-    buf.extend_from_slice(b"m4_define( [[");
-    buf.extend_from_slice(&escape_m4_brackets(name));
-    buf.extend_from_slice(b"]], [[");
+    push_bytes!(buf, b"m4_define( [[", &escape_m4_brackets(name), b"]], [[");
     if let Some(d) = def {
         buf.extend_from_slice(&escape_m4_brackets(d));
     }
@@ -3978,9 +3970,7 @@ fn generate_c_stream(
     }
     let mut sc_defs = Vec::new();
     for i in 1..=fs.lastsc {
-        sc_defs.extend_from_slice(b"#define ");
-        sc_defs.extend_from_slice(&fs.scname[i]);
-        sc_defs.extend_from_slice(format!(" {}\n", i - 1).as_bytes());
+        push_bytes!(sc_defs, b"#define ", &fs.scname[i], format!(" {}\n", i - 1).as_bytes());
     }
     push_m4_def(&mut m4defs, b"M4_YY_SC_DEFS", Some(&sc_defs));
     if opts.no_unistd {
@@ -5519,23 +5509,20 @@ fn filter_tee_and_expand(
     };
 
     let mut wrapped = Vec::with_capacity(core_stream.len() + 512);
-    wrapped.extend_from_slice(b"m4_changecom`'m4_dnl\n");
-    wrapped.extend_from_slice(b"m4_changequote`'m4_dnl\n");
-    wrapped.extend_from_slice(b"m4_changequote([[,]])[[]]m4_dnl\n");
-    wrapped.extend_from_slice(b"m4_define([[M4_YY_NOOP]])[[]]m4_dnl\n");
+    push_bytes!(wrapped,
+        b"m4_changecom`'m4_dnl\n", b"m4_changequote`'m4_dnl\n",
+        b"m4_changequote([[,]])[[]]m4_dnl\n", b"m4_define([[M4_YY_NOOP]])[[]]m4_dnl\n"
+    );
     if for_header {
-        wrapped.extend_from_slice(b"m4_define( [[M4_YY_IN_HEADER]],[[]])m4_dnl\n");
-        wrapped.extend_from_slice(b"#ifndef ");
-        wrapped.extend_from_slice(&opts.prefix);
-        wrapped.extend_from_slice(b"HEADER_H\n#define ");
-        wrapped.extend_from_slice(&opts.prefix);
-        wrapped.extend_from_slice(b"HEADER_H 1\n#define ");
-        wrapped.extend_from_slice(&opts.prefix);
-        wrapped.extend_from_slice(b"IN_HEADER 1\n\n");
+        push_bytes!(wrapped,
+            b"m4_define( [[M4_YY_IN_HEADER]],[[]])m4_dnl\n", b"#ifndef ", &opts.prefix,
+            b"HEADER_H\n#define ", &opts.prefix, b"HEADER_H 1\n#define ", &opts.prefix,
+            b"IN_HEADER 1\n\n"
+        );
     }
-    wrapped.extend_from_slice(b"m4_define( [[M4_YY_OUTFILE_NAME]],[[");
-    wrapped.extend_from_slice(&escape_m4_brackets(&target_name));
-    wrapped.extend_from_slice(b"]])m4_dnl\n");
+    push_bytes!(wrapped,
+        b"m4_define( [[M4_YY_OUTFILE_NAME]],[[", &escape_m4_brackets(&target_name), b"]])m4_dnl\n"
+    );
 
     wrapped.extend_from_slice(core_stream);
 
@@ -5547,9 +5534,7 @@ fn filter_tee_and_expand(
         ));
         wrapped.extend_from_slice(b"m4_ifdef( [[M4_YY_IN_HEADER]],,[[m4_dnl\n");
         if !opts.no_sect3_escape {
-            wrapped.extend_from_slice(b"[[");
-            wrapped.extend_from_slice(&escape_m4_brackets(&parsed.sect3_buf));
-            wrapped.extend_from_slice(b"]]");
+            push_bytes!(wrapped, b"[[", &escape_m4_brackets(&parsed.sect3_buf), b"]]");
         } else {
             let mut j = 0usize;
             while j < parsed.sect3_buf.len() {
@@ -5579,12 +5564,10 @@ fn filter_tee_and_expand(
         if opts.gen_line_dirs {
             wrapped.extend_from_slice(b"#line 4000 \"M4_YY_OUTFILE_NAME\"\n");
         }
-        wrapped.extend_from_slice(b"#undef ");
-        wrapped.extend_from_slice(&opts.prefix);
-        wrapped.extend_from_slice(b"IN_HEADER\n#endif /* ");
-        wrapped.extend_from_slice(&opts.prefix);
-        wrapped.extend_from_slice(b"HEADER_H */\n");
-        wrapped.extend_from_slice(b"m4_undefine( [[M4_YY_IN_HEADER]])m4_dnl\n");
+        push_bytes!(wrapped,
+            b"#undef ", &opts.prefix, b"IN_HEADER\n#endif /* ", &opts.prefix, b"HEADER_H */\n",
+            b"m4_undefine( [[M4_YY_IN_HEADER]])m4_dnl\n"
+        );
     }
 
     let m4_opts = M4Options {
@@ -5714,12 +5697,10 @@ fn write_tables_file(
     let hlen = flex_tbl_pad8(14 + ver.len() + name.len()) as u32;
 
     let mut out = Vec::new();
-    out.extend_from_slice(&0xF13C_57B1u32.to_be_bytes());
-    out.extend_from_slice(&hlen.to_be_bytes());
-    out.extend_from_slice(&0u32.to_be_bytes());
-    out.extend_from_slice(&0u16.to_be_bytes());
-    out.extend_from_slice(&ver);
-    out.extend_from_slice(&name);
+    push_bytes!(out,
+        &0xF13C_57B1u32.to_be_bytes(), &hlen.to_be_bytes(), &0u32.to_be_bytes(),
+        &0u16.to_be_bytes(), &ver, &name
+    );
     out.resize(hlen as usize, 0);
 
     for tbl in tables {
@@ -5731,10 +5712,10 @@ fn write_tables_file(
         } else {
             (4usize, 0x04u16)
         };
-        out.extend_from_slice(&tbl.id.to_be_bytes());
-        out.extend_from_slice(&(tbl.extra_flags | data_flag).to_be_bytes());
-        out.extend_from_slice(&tbl.hilen.to_be_bytes());
-        out.extend_from_slice(&tbl.lolen.to_be_bytes());
+        push_bytes!(out,
+            &tbl.id.to_be_bytes(), &(tbl.extra_flags | data_flag).to_be_bytes(),
+            &tbl.hilen.to_be_bytes(), &tbl.lolen.to_be_bytes()
+        );
         for &v in &tbl.data {
             match bytes {
                 1 => out.push((v as i8) as u8),
@@ -5801,9 +5782,7 @@ fn run_flex_impl(
                     Ok(d) => combined.extend_from_slice(&d),
                     Err(_) => {
                         let mut err = Vec::new();
-                        err.extend_from_slice(&opts.prog_short);
-                        err.extend_from_slice(b": can't open ");
-                        err.extend_from_slice(path);
+                        push_bytes!(err, &opts.prog_short, b": can't open ", path);
                         err.push(b'\n');
                         emit_stderr(sys, &err);
                         return 1;

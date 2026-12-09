@@ -15,12 +15,10 @@ use crate::common::{current_locale, emit_stderr, parse_sig_or_err, write_stdout_
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [-s SIGNAL | -SIGNAL] PID...\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -l [SIGNAL]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [-s SIGNAL | -SIGNAL] PID...\n  or:  ", program_name,
+        b" -l [SIGNAL]...\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " -t [SIGNAL]...\n",
@@ -52,9 +50,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
 
 fn emit_getopt_error(program_name: &[u8], body: &[u8], sys: &mut dyn Sys) -> i32 {
     let mut msg = Vec::with_capacity(program_name.len() + body.len() + 64);
-    msg.extend_from_slice(program_name);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(body);
+    push_bytes!(msg, program_name, b": ", body);
     msg.push(b'\n');
     append_try_help(&mut msg, program_name);
     emit_stderr(sys, &msg);
@@ -273,18 +269,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return emit_getopt_error(program_name, &body, sys);
             }
             if val == -130 {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             if val == -131 {
-                let text = format_version("kill", &["Paul Eggert"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("kill", &["Paul Eggert"]), 1);
             }
             if val == b'l' as i32 || val == b't' as i32 {
                 if list {

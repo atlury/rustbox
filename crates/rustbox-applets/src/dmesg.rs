@@ -4,13 +4,13 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     dmesg_kmsg_fac, dmesg_kmsg_pri, format_ul_version, parse_ul_s32_or_err,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 26] = [
     OptSpec::flag("clear", b'C'),
@@ -313,20 +313,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     all_specs.extend_from_slice(&EXTRA_SPECS);
 
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &all_specs,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &all_specs, GetoptMode::Permute, locale, 1, sys
+    );
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("dmesg");
     let mut file_path: Option<Vec<u8>> = None;

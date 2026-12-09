@@ -45,12 +45,10 @@ const VALID_ONEARG_SETTINGS: &[&str] = &[
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [-F DEVICE | --file=DEVICE] [SETTING]...\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [-F DEVICE | --file=DEVICE] [-a|--all]\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [-F DEVICE | --file=DEVICE] [SETTING]...\n  or:  ",
+        program_name, b" [-F DEVICE | --file=DEVICE] [-a|--all]\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [-F DEVICE | --file=DEVICE] [-g|--save]\n",
@@ -626,18 +624,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let a = args[i];
         if !past_double_dash {
             if a == b"--help" {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             if a == b"--version" {
-                let text = format_version("stty", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("stty", &["David MacKenzie"]), 1);
             }
             if a == b"--" {
                 past_double_dash = true;

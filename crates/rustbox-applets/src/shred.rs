@@ -9,7 +9,7 @@ use rustbox_core::diag::{
     format_error, format_version,
 };
 use rustbox_core::expr_eval::{shred_periodic_bytes, shred_round_up};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
@@ -17,7 +17,7 @@ use rustbox_core::randint::RandintState;
 use rustbox_core::size::{SizeError, parse_unsigned_with_radix_and_suffix};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const RANDOM_SOURCE_VAL: i32 = 256;
 const DEFAULT_PASSES: usize = 3;
@@ -615,20 +615,9 @@ fn do_wipefd(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS[..8],
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS[..8], GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut force = false;
     let mut n_iterations = DEFAULT_PASSES;
@@ -642,18 +631,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("shred", &["Colin Plumb"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("shred", &["Colin Plumb"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'f' as i32 => force = true,

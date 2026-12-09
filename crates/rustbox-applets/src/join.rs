@@ -8,14 +8,14 @@ use rustbox_core::diag::{
     format_extra_operand, format_error, format_missing_operand, format_missing_operand_after,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, write_stdout_checked,
 };
 
 const CHECK_ORDER_VAL: i32 = 256;
@@ -353,20 +353,9 @@ fn line_key<'a>(line: &'a OwnedLine, jf: usize) -> &'a [u8] {
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::ReturnInOrder,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::ReturnInOrder, locale, 1, sys
+    );
 
     let mut print_pairables = true;
     let mut print_unpair_1 = false;
@@ -390,18 +379,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("join", &["Mike Haertel"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("join", &["Mike Haertel"]), 1);
             }
             OptEvent::Option { val, arg } => {
                 let prev_was_o = next_is_o_arg;

@@ -8,14 +8,11 @@ use rustbox_core::diag::{
 use rustbox_core::echo::render_echo;
 use rustbox_sys::Sys;
 
-use crate::common::{is_posixly_correct, write_stdout_checked};
+use crate::common::{is_posixly_correct};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [SHORT-OPTION]... [STRING]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" [SHORT-OPTION]... [STRING]...\n  or:  ", program_name);
     out.extend_from_slice(concat!(
         " LONG-OPTION\n",
         "Echo the STRING(s) to standard output.\n\n",
@@ -54,24 +51,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let allow_options = !posix || (!args.is_empty() && args[0] == b"-n");
     if allow_options && args.len() == 1 {
         if args[0] == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
         }
         if args[0] == b"--version" {
-            let text = format_version("echo", &["Brian Fox", "Chet Ramey"]);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &format_version("echo", &["Brian Fox", "Chet Ramey"]), 1);
         }
     }
 
     let out = render_echo(args, posix);
-    match write_stdout_checked(sys, program_name, &out, 1) {
-        Ok(()) => 0,
-        Err(code) => code,
-    }
+    crate::common::emit_stdout_exit(sys, program_name, &out, 1)
 }

@@ -2610,9 +2610,7 @@ impl ReErr {
             ReErr::TrailingBackslash => b"invalid regexp: invalid trailing backslash: /",
             ReErr::Syntax => b"invalid regexp: /",
         };
-        out.extend_from_slice(detail);
-        out.extend_from_slice(pat);
-        out.extend_from_slice(b"/\n");
+        push_bytes!(out, detail, pat, b"/\n");
         out
     }
 }
@@ -10627,9 +10625,7 @@ fn deep_clone_array_as_elems(src: &AwkArray, new_vname: Vec<u8>) -> AwkArray {
         let cloned_slot = match &*sref.borrow() {
             SymSlot::Array(sub) => {
                 let mut child_name = new_vname.clone();
-                child_name.extend_from_slice(b"[\"");
-                child_name.extend_from_slice(&k);
-                child_name.extend_from_slice(b"\"]");
+                push_bytes!(child_name, b"[\"", &k, b"\"]");
                 new_slot_ref(SymSlot::Array(deep_clone_array_as_elems(sub, child_name)))
             }
             SymSlot::Scalar(v) => new_slot_ref(SymSlot::Scalar(v.clone())),
@@ -12341,9 +12337,7 @@ impl<'a> Vm<'a> {
                     if v.is_uninit() {
                         line.extend_from_slice(b"uninitialized scalar\n");
                     } else if v.is_regex {
-                        line.extend_from_slice(b"@/");
-                        line.extend_from_slice(&v.s);
-                        line.extend_from_slice(b"/\n");
+                        push_bytes!(line, b"@/", &v.s, b"/\n");
                     } else if v.has_str {
                         line.extend_from_slice(&pp_string_bytes(&v.s, b'"'));
                         line.push(b'\n');
@@ -13017,9 +13011,7 @@ impl<'a> Vm<'a> {
                     }
                 }
             }
-            cur_label.extend_from_slice(b"[\"");
-            cur_label.extend_from_slice(&key);
-            cur_label.extend_from_slice(b"\"]");
+            push_bytes!(cur_label, b"[\"", &key, b"\"]");
             let (nxt, created) = {
                 let mut guard = cur_slot.borrow_mut();
                 match &mut *guard {
@@ -14759,9 +14751,7 @@ impl<'a> Vm<'a> {
                     SymSlot::Untyped(_) => new_slot_ref(SymSlot::Scalar(Val::str_bytes(Vec::new()))),
                     SymSlot::Array(sub) => {
                         let mut cname = dest_vname.clone();
-                        cname.extend_from_slice(b"[\"");
-                        cname.extend_from_slice(kslice);
-                        cname.extend_from_slice(b"\"]");
+                        push_bytes!(cname, b"[\"", kslice, b"\"]");
                         new_slot_ref(SymSlot::Array(deep_clone_array_as_elems(sub, cname)))
                     }
                 }
@@ -18001,9 +17991,7 @@ impl<'a> PrettyPrinter<'a> {
                     rn.parenthesize();
                 }
                 let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
-                text.extend_from_slice(&ln.text);
-                text.extend_from_slice(op_str);
-                text.extend_from_slice(&rn.text);
+                push_bytes!(text, &ln.text, op_str, &rn.text);
                 PpNode { text, kind, comment: None }
             }
             Expr::Concat(l, r) => self.pp_concat_node(l, r),
@@ -18026,9 +18014,7 @@ impl<'a> PrettyPrinter<'a> {
                     rn.parenthesize();
                 }
                 let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
-                text.extend_from_slice(&ln.text);
-                text.extend_from_slice(op_str);
-                text.extend_from_slice(&rn.text);
+                push_bytes!(text, &ln.text, op_str, &rn.text);
                 PpNode { text, kind: PpKind::Cmp, comment: None }
             }
             Expr::Match(l, r, neg) => {
@@ -18042,9 +18028,7 @@ impl<'a> PrettyPrinter<'a> {
                 }
                 let op_str = if *neg { b" !~ ".as_slice() } else { b" ~ ".as_slice() };
                 let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
-                text.extend_from_slice(&ln.text);
-                text.extend_from_slice(op_str);
-                text.extend_from_slice(&rn.text);
+                push_bytes!(text, &ln.text, op_str, &rn.text);
                 PpNode { text, kind: PpKind::Match, comment: None }
             }
             Expr::Getline { var, source } => {
@@ -18075,9 +18059,7 @@ impl<'a> PrettyPrinter<'a> {
                             b" | ".as_slice()
                         };
                         let mut res = Vec::with_capacity(cn.text.len() + op.len() + g.len());
-                        res.extend_from_slice(&cn.text);
-                        res.extend_from_slice(op);
-                        res.extend_from_slice(&g);
+                        push_bytes!(res, &cn.text, op, &g);
                         res
                     }
                 };
@@ -18097,9 +18079,7 @@ impl<'a> PrettyPrinter<'a> {
                     Vec::new()
                 };
                 let mut text = Vec::with_capacity(sub.len() + 4 + arr_s.len());
-                text.extend_from_slice(&sub);
-                text.extend_from_slice(b" in ");
-                text.extend_from_slice(&arr_s);
+                push_bytes!(text, &sub, b" in ", &arr_s);
                 PpNode { text, kind: PpKind::InArr, comment: None }
             }
             Expr::And(l, r, cm) | Expr::Or(l, r, cm) => {
@@ -18173,16 +18153,12 @@ impl<'a> PrettyPrinter<'a> {
                     }
                     let mut text = Vec::with_capacity(1 + fn_.text.len() + op_str.len() + rn.text.len());
                     text.push(b'$');
-                    text.extend_from_slice(&fn_.text);
-                    text.extend_from_slice(op_str);
-                    text.extend_from_slice(&rn.text);
+                    push_bytes!(text, &fn_.text, op_str, &rn.text);
                     return PpNode { text, kind: PpKind::Assign, comment: None };
                 }
                 let ln = self.pp_expr(lhs);
                 let mut text = Vec::with_capacity(ln.text.len() + op_str.len() + rn.text.len());
-                text.extend_from_slice(&ln.text);
-                text.extend_from_slice(op_str);
-                text.extend_from_slice(&rn.text);
+                push_bytes!(text, &ln.text, op_str, &rn.text);
                 PpNode { text, kind: PpKind::Assign, comment: None }
             }
             Expr::Parens(inner) => {
@@ -18438,9 +18414,7 @@ impl<'a> PrettyPrinter<'a> {
                                 let vnm = self.adjust_namespace(self.syms.name(*sym), self.cur_params.contains(sym));
                                 let rn = self.pp_expr(cr);
                                 let mut buf = Vec::with_capacity(vnm.len() * 2 + 4 + rn.text.len());
-                                buf.extend_from_slice(&vnm);
-                                buf.extend_from_slice(b" = ");
-                                buf.extend_from_slice(&vnm);
+                                push_bytes!(buf, &vnm, b" = ", &vnm);
                                 buf.push(b' ');
                                 buf.extend_from_slice(&rn.text);
                                 Some(buf)
@@ -19181,12 +19155,10 @@ impl<'a> Vm<'a> {
                     )
                 };
                 let mut msg = format!("Watchpoint {wnum}: ").into_bytes();
-                msg.extend_from_slice(&label);
-                msg.extend_from_slice(b"\n  Old value: ");
-                msg.extend_from_slice(&old_s);
-                msg.extend_from_slice(b"\n  New value: ");
-                msg.extend_from_slice(&new_s);
-                msg.extend_from_slice(format!("\n{fn_name}() at `{sname}':{ln}\n").as_bytes());
+                push_bytes!(msg,
+                    &label, b"\n  Old value: ", &old_s, b"\n  New value: ", &new_s,
+                    format!("\n{fn_name}() at `{sname}':{ln}\n").as_bytes()
+                );
                 self.dbg_write_out(&msg);
             }
             DbgStopReason::Break(bnum) => {
@@ -19211,9 +19183,7 @@ impl<'a> Vm<'a> {
                 Err(()) => b"element not in array".to_vec(),
             };
             let mut out = format!("{}: ", disp.num).into_bytes();
-            out.extend_from_slice(&disp.label);
-            out.extend_from_slice(b" = ");
-            out.extend_from_slice(&desc);
+            push_bytes!(out, &disp.label, b" = ", &desc);
             out.push(b'\n');
             self.dbg_write_out(&out);
         }
@@ -19379,9 +19349,7 @@ impl<'a> Vm<'a> {
         }
         let mut lbl = canon.clone();
         for sub in &subs {
-            lbl.extend_from_slice(b"[\"");
-            lbl.extend_from_slice(sub);
-            lbl.extend_from_slice(b"\"]");
+            push_bytes!(lbl, b"[\"", sub, b"\"]");
         }
         Ok((lbl, WatchTarget::Subscript { canon, sym, subs }))
     }
@@ -19390,9 +19358,7 @@ impl<'a> Vm<'a> {
         let mut out = Vec::new();
         for (k, sref) in arr.entries() {
             let mut elem_lbl = prefix.to_vec();
-            elem_lbl.extend_from_slice(b"[\"");
-            elem_lbl.extend_from_slice(&k);
-            elem_lbl.extend_from_slice(b"\"]");
+            push_bytes!(elem_lbl, b"[\"", &k, b"\"]");
             let g = sref.borrow().clone();
             match g {
                 SymSlot::Array(sub) => {
@@ -19407,9 +19373,7 @@ impl<'a> Vm<'a> {
                     out.extend_from_slice(b" = untyped element\n");
                 }
                 SymSlot::Scalar(ref v) => {
-                    out.extend_from_slice(&elem_lbl);
-                    out.extend_from_slice(b" = ");
-                    out.extend_from_slice(&self.dbg_format_val_info(v));
+                    push_bytes!(out, &elem_lbl, b" = ", &self.dbg_format_val_info(v));
                     out.push(b'\n');
                 }
             }
@@ -19560,9 +19524,7 @@ impl<'a> Vm<'a> {
             }
         };
         let mut src = Vec::with_capacity(code_raw.len() + 12);
-        src.extend_from_slice(b"BEGIN { ");
-        src.extend_from_slice(&code_raw);
-        src.extend_from_slice(b"\n}");
+        push_bytes!(src, b"BEGIN { ", &code_raw, b"\n}");
 
         let sp_str = String::from_utf8_lossy(&self.prog_name).into_owned();
         let mut lex_lint = LexLintState::default();
@@ -19917,9 +19879,7 @@ impl<'a> Vm<'a> {
                             let dnum = d.next_disp_num;
                             d.next_disp_num += 1;
                             let mut line = format!("{dnum}: ").into_bytes();
-                            line.extend_from_slice(&lbl);
-                            line.extend_from_slice(b" = ");
-                            line.extend_from_slice(&desc);
+                            push_bytes!(line, &lbl, b" = ", &desc);
                             line.push(b'\n');
                             d.displays.push(DbgDisplay { num: dnum, label: lbl, target });
                             let _ = write_stdout_bytes_raw(self.sys, &line);
@@ -20326,9 +20286,7 @@ impl<'a> Vm<'a> {
                         } else {
                             1
                         };
-                        out.extend_from_slice(&code.to_be_bytes());
-                        out.extend_from_slice(&(v.s.len() as u32).to_be_bytes());
-                        out.extend_from_slice(&v.s);
+                        push_bytes!(out, &code.to_be_bytes(), &(v.s.len() as u32).to_be_bytes(), &v.s);
                     }
                 }
             }
@@ -20823,9 +20781,7 @@ impl<'a> Vm<'a> {
                         SymSlot::Untyped(_) => b"<undefined>".to_vec(),
                     };
                     let mut ln = format!("\t{nm_s}[\"").into_bytes();
-                    ln.extend_from_slice(&k);
-                    ln.extend_from_slice(b"\"] = ");
-                    ln.extend_from_slice(&v_desc);
+                    push_bytes!(ln, &k, b"\"] = ", &v_desc);
                     ln.push(b'\n');
                     self.emit_stdout_bytes(&ln);
                     if k == del_key {
@@ -22208,9 +22164,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     let mut ebuf = Vec::new();
                     append_strerror(&mut ebuf, errno);
                     let mut msg = format!("{sp_str}: fatal: cannot open source file `").into_bytes();
-                    msg.extend_from_slice(pf);
-                    msg.extend_from_slice(b"' for reading: ");
-                    msg.extend_from_slice(&ebuf);
+                    push_bytes!(msg, pf, b"' for reading: ", &ebuf);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
                     return 2;
@@ -22250,9 +22204,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         let mut ebuf = Vec::new();
                         append_strerror(&mut ebuf, errno);
                         let mut msg = format!("{sp_str}: fatal: cannot open source file `").into_bytes();
-                        msg.extend_from_slice(inc);
-                        msg.extend_from_slice(b"' for reading: ");
-                        msg.extend_from_slice(&ebuf);
+                        push_bytes!(msg, inc, b"' for reading: ", &ebuf);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
                         return 2;
@@ -22488,18 +22440,17 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     while let Some(rest) = clean.strip_prefix(b"./") {
                         clean = rest;
                     }
-                    pot_out.extend_from_slice(b"#: ");
-                    pot_out.extend_from_slice(clean);
-                    pot_out.extend_from_slice(format!(":{ln}\n").as_bytes());
+                    push_bytes!(pot_out, b"#: ", clean, format!(":{ln}\n").as_bytes());
                 }
             }
             pot_out.extend_from_slice(b"msgid ");
             pot_out.extend_from_slice(&pp_string_fp_bytes(&msg1, b'"', true));
             pot_out.push(b'\n');
             if let Some(msg2) = msg2_opt {
-                pot_out.extend_from_slice(b"msgid_plural ");
-                pot_out.extend_from_slice(&pp_string_fp_bytes(&msg2, b'"', true));
-                pot_out.extend_from_slice(b"\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n\n");
+                push_bytes!(pot_out,
+                    b"msgid_plural ", &pp_string_fp_bytes(&msg2, b'"', true),
+                    b"\nmsgstr[0] \"\"\nmsgstr[1] \"\"\n\n"
+                );
             } else {
                 pot_out.extend_from_slice(b"msgstr \"\"\n\n");
             }
@@ -22802,9 +22753,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     let mut ebuf = Vec::new();
                     append_strerror(&mut ebuf, errno);
                     let mut msg = format!("{sp_str}: fatal: cannot open `").into_bytes();
-                    msg.extend_from_slice(f);
-                    msg.extend_from_slice(b"' for reading: ");
-                    msg.extend_from_slice(&ebuf);
+                    push_bytes!(msg, f, b"' for reading: ", &ebuf);
                     msg.push(b'\n');
                     emit_stderr(vm.sys, &msg);
                     return 2;
@@ -23150,12 +23099,7 @@ pub fn run_gawkbug(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     };
     let initial_subject = b"[50 character or so descriptive subject here (for reference)]";
     let mut tmpl = Vec::new();
-    tmpl.extend_from_slice(b"From: ");
-    tmpl.extend_from_slice(&user);
-    tmpl.extend_from_slice(b"\nTo: ");
-    tmpl.extend_from_slice(bugaddr);
-    tmpl.extend_from_slice(b"\nSubject: ");
-    tmpl.extend_from_slice(initial_subject);
+    push_bytes!(tmpl, b"From: ", &user, b"\nTo: ", bugaddr, b"\nSubject: ", initial_subject);
     tmpl.extend_from_slice(
         format!(
             "\n\nConfiguration Information [Automatically generated, do not change]:\n\

@@ -1540,9 +1540,7 @@ impl SourceMap {
                         .iter()
                         .filter(|&&b| b == b'\n')
                         .count();
-                    out.extend_from_slice(b": file ");
-                    out.extend_from_slice(name);
-                    out.extend_from_slice(format!(" line {line_no}: ").as_bytes());
+                    push_bytes!(out, b": file ", name, format!(" line {line_no}: ").as_bytes());
                 }
             },
             None => {
@@ -4195,10 +4193,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(d) => d,
                         Err(e) => {
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(program_name);
-                            msg.extend_from_slice(b": couldn't open file ");
-                            msg.extend_from_slice(p);
-                            msg.extend_from_slice(b": ");
+                            push_bytes!(msg, program_name, b": couldn't open file ", p, b": ");
                             append_strerror(&mut msg, e);
                             msg.push(b'\n');
                             emit_stderr(sys, &msg);
@@ -4305,10 +4300,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for (pc, lbl) in pending_jumps {
         let Some(&(_, target_pc)) = labels.iter().rev().find(|(name, _)| name == &lbl) else {
             let mut msg = Vec::new();
-            msg.extend_from_slice(program_name);
-            msg.extend_from_slice(b": can't find label for jump to '");
-            msg.extend_from_slice(&lbl);
-            msg.extend_from_slice(b"'\n");
+            push_bytes!(msg, program_name, b": can't find label for jump to '", &lbl, b"'\n");
             emit_stderr(sys, &msg);
             return 4;
         };
@@ -4356,10 +4348,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(p) => p,
                     Err(e) => {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": couldn't readlink ");
-                        msg.extend_from_slice(orig_path);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": couldn't readlink ", orig_path, b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
@@ -4377,10 +4366,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(s) => s,
                 Err(e) => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": can't read ");
-                    msg.extend_from_slice(path);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, program_name, b": can't read ", path, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -4403,9 +4389,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     false
                 };
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.extend_from_slice(b": couldn't edit ");
-                msg.extend_from_slice(path);
+                push_bytes!(msg, program_name, b": couldn't edit ", path);
                 if is_term {
                     msg.extend_from_slice(b": is a terminal\n");
                 } else {
@@ -4421,10 +4405,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(d) => d,
                 Err(e) => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": can't read ");
-                    msg.extend_from_slice(path);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, program_name, b": can't read ", path, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -4464,10 +4445,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Some(pair) => pair,
                 None => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": couldn't open temporary file in ");
-                    msg.extend_from_slice(if dir_prefix.is_empty() { b"." } else { dir_prefix });
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg,
+                        program_name, b": couldn't open temporary file in ",
+                        if dir_prefix.is_empty() { b"." } else { dir_prefix }, b": "
+                    );
                     append_strerror(&mut msg, last_tmp_err);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -4517,9 +4498,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = sys.close_fd(tmp_fd);
                         let _ = sys.unlink(&tmp_path);
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": couldn't write to ");
-                        msg.extend_from_slice(&tmp_path);
+                        push_bytes!(msg, program_name, b": couldn't write to ", &tmp_path);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
                         return 4;
@@ -4529,10 +4508,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = sys.close_fd(tmp_fd);
                         let _ = sys.unlink(&tmp_path);
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": couldn't write to ");
-                        msg.extend_from_slice(&tmp_path);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": couldn't write to ", &tmp_path, b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
@@ -4562,10 +4538,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = sys.close_fd(tmp_fd);
                     let _ = sys.unlink(&tmp_path);
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": cannot change permissions of ");
-                    msg.extend_from_slice(&tmp_path);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, program_name, b": cannot change permissions of ", &tmp_path, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -4576,10 +4549,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if let Err(e) = sys.close_fd(tmp_fd) {
                 let _ = sys.unlink(&tmp_path);
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.extend_from_slice(b": couldn't close ");
-                msg.extend_from_slice(&tmp_path);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, program_name, b": couldn't close ", &tmp_path, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);
@@ -4590,10 +4560,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Err(e) = sys.chmod_path(&tmp_path, st.mode & 0o7777) {
                     let _ = sys.unlink(&tmp_path);
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": cannot change permissions of ");
-                    msg.extend_from_slice(&tmp_path);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, program_name, b": cannot change permissions of ", &tmp_path, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -4611,12 +4578,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if let Err(e) = sys.rename_noreplace(path, &bak, false) {
                         let _ = sys.unlink(&tmp_path);
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": cannot rename ");
-                        msg.extend_from_slice(path);
-                        msg.extend_from_slice(b" to ");
-                        msg.extend_from_slice(&bak);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": cannot rename ", path, b" to ", &bak, b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);
@@ -4627,12 +4589,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if let Err(e) = sys.rename_noreplace(&tmp_path, path, false) {
                 let _ = sys.unlink(&tmp_path);
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.extend_from_slice(b": cannot rename ");
-                msg.extend_from_slice(&tmp_path);
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(path);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, program_name, b": cannot rename ", &tmp_path, b" to ", path, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);
@@ -4684,10 +4641,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(r) => r,
                         Err(e) => {
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(program_name);
-                            msg.extend_from_slice(b": couldn't readlink ");
-                            msg.extend_from_slice(orig_path);
-                            msg.extend_from_slice(b": ");
+                            push_bytes!(msg, program_name, b": couldn't readlink ", orig_path, b": ");
                             append_strerror(&mut msg, e);
                             msg.push(b'\n');
                             emit_stderr(vm.sys, &msg);
@@ -4701,10 +4655,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(d) => (p, d),
                     Err(e) => {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": can't read ");
-                        msg.extend_from_slice(&p);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": can't read ", &p, b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(vm.sys, &msg);
@@ -4811,10 +4762,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(r) => r,
                         Err(e) => {
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(program_name);
-                            msg.extend_from_slice(b": couldn't readlink ");
-                            msg.extend_from_slice(orig_path);
-                            msg.extend_from_slice(b": ");
+                            push_bytes!(msg, program_name, b": couldn't readlink ", orig_path, b": ");
                             append_strerror(&mut msg, e);
                             msg.push(b'\n');
                             emit_stderr(sys, &msg);
@@ -4828,10 +4776,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(d) => (p, d),
                     Err(e) => {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": can't read ");
-                        msg.extend_from_slice(&p);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": can't read ", &p, b": ");
                         append_strerror(&mut msg, e);
                         msg.push(b'\n');
                         emit_stderr(sys, &msg);

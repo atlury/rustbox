@@ -4,14 +4,14 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     cpulist_create, cpulist_parse, cpumask_create, cpumask_parse, format_ul_errexec,
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_s32_or_err,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const PF_NO_SETAFFINITY: u64 = 0x0400_0000;
 
@@ -31,13 +31,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
     out.extend_from_slice(
         b" [options] [mask | cpu-list] [pid|cmd [args...]]\n\n\nShow or change the CPU affinity of a process.\n\nOptions:\n -a, --all-tasks         operate on all the tasks (threads) for a given pid\n -p, --pid               operate on existing given pid\n -c, --cpu-list          display and specify cpus in list format\n -h, --help              display this help\n -V, --version           display version\n\nThe default behavior is to run a new command:\n    ",
     );
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" 03 sshd -b 1024\nYou can retrieve the mask of an existing task:\n    ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" -p 700\nOr set it:\n    ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" -p 03 700\nList format uses a comma-separated list instead of a mask:\n    ");
-    out.extend_from_slice(short);
+    push_bytes!(out,
+        short, b" 03 sshd -b 1024\nYou can retrieve the mask of an existing task:\n    ", short,
+        b" -p 700\nOr set it:\n    ", short,
+        b" -p 03 700\nList format uses a comma-separated list instead of a mask:\n    ", short
+    );
     out.extend_from_slice(
         b" -pc 0,3,7-11 700\nRanges in list format can take a stride argument:\n    e.g. 0-31:2 is equivalent to mask 0x55555555\n\nFor more details see taskset(1).\n",
     );
@@ -187,20 +185,9 @@ fn do_taskset(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, 1, sys
+    );
 
     let mut all_tasks = false;
     let mut use_list = false;
@@ -209,33 +196,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, .. } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'a' as i32 => all_tasks = true,
                 x if x == b'c' as i32 => use_list = true,

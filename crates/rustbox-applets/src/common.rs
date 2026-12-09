@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_try_help, format_error};
-use rustbox_core::getopt::{OptSpec};
+use rustbox_core::getopt::{GetoptMode, OptSpec, ParsedArgs, parse_getopt_long};
 use rustbox_core::locale::{LocaleKind, detect_locale};
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
@@ -78,6 +78,38 @@ pub fn write_stdout_checked(
         return Err(err_exit);
     }
     Ok(())
+}
+
+pub fn emit_stdout_exit(sys: &mut dyn Sys, program_name: &[u8], data: &[u8], err_exit: i32) -> i32 {
+    match write_stdout_checked(sys, program_name, data, err_exit) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
+}
+
+pub fn parse_cli<'a>(
+    program_name: &[u8],
+    args: &[&'a [u8]],
+    specs: &[OptSpec<'_>],
+    mode: GetoptMode,
+    locale: LocaleKind,
+    err_exit: i32,
+    sys: &mut dyn Sys,
+) -> Result<ParsedArgs<'a>, i32> {
+    match parse_getopt_long(
+        program_name,
+        args,
+        specs,
+        mode,
+        is_posixly_correct(sys),
+        locale,
+    ) {
+        Ok(p) => Ok(p),
+        Err(err) => {
+            emit_stderr(sys, &err.stderr);
+            Err(err_exit)
+        }
+    }
 }
 
 pub fn finish_stdout(sys: &mut dyn Sys, program_name: &[u8], ok_code: i32, err_exit: i32) -> i32 {

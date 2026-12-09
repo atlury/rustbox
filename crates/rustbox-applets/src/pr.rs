@@ -383,22 +383,13 @@ fn xstrtol_fatal_pages(
     let mut msg = Vec::new();
     match kind {
         XstrtolKind::Invalid => {
-            msg.extend_from_slice(b"invalid ");
-            msg.extend_from_slice(opt);
-            msg.extend_from_slice(b" argument ");
-            msg.extend_from_slice(&qpages);
+            push_bytes!(msg, b"invalid ", opt, b" argument ", &qpages);
         }
         XstrtolKind::InvalidSuffix => {
-            msg.extend_from_slice(b"invalid suffix in ");
-            msg.extend_from_slice(opt);
-            msg.extend_from_slice(b" argument ");
-            msg.extend_from_slice(&qpages);
+            push_bytes!(msg, b"invalid suffix in ", opt, b" argument ", &qpages);
         }
         XstrtolKind::Overflow => {
-            msg.extend_from_slice(opt);
-            msg.extend_from_slice(b" argument ");
-            msg.extend_from_slice(&qpages);
-            msg.extend_from_slice(b" too large");
+            push_bytes!(msg, opt, b" argument ", &qpages, b" too large");
         }
     }
     emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -1928,18 +1919,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("pr", &["Pete TerMaat", "Roland Huebner"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("pr", &["Pete TerMaat", "Roland Huebner"]), 1);
             }
             OptEvent::Option { val, arg } => {
                 if (DIGIT_BASE..DIGIT_BASE + 10).contains(&val) {

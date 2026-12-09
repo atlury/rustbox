@@ -2578,10 +2578,7 @@ fn emit_path_errno(sys: &mut dyn Sys, prog: &[u8], path: &[u8], errno: i32, no_m
         return;
     }
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(path);
-    msg.extend_from_slice(b": ");
+    push_bytes!(msg, prog, b": ", path, b": ");
     append_strerror(&mut msg, errno);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
@@ -2701,12 +2698,10 @@ impl ColorCfg {
         if legacy_active && (!ms_overridden || !mc_overridden) {
             if let Some(lv) = legacy_val {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(prog);
-                msg.extend_from_slice(b": warning: GREP_COLOR='");
-                msg.extend_from_slice(&lv);
-                msg.extend_from_slice(b"' is deprecated; use GREP_COLORS='mt=");
-                msg.extend_from_slice(&lv);
-                msg.extend_from_slice(b"'\n");
+                push_bytes!(msg,
+                    prog, b": warning: GREP_COLOR='", &lv,
+                    b"' is deprecated; use GREP_COLORS='mt=", &lv, b"'\n"
+                );
                 emit_stderr(sys, &msg);
             }
         }
@@ -2908,10 +2903,7 @@ fn read_one_line_stdin(sys: &mut dyn Sys, delim: u8) -> Option<(Vec<u8>, bool)> 
 pub fn run_egrep(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let short = short_program_name(program_name);
     let mut msg = Vec::new();
-    msg.extend_from_slice(short);
-    msg.extend_from_slice(b": warning: ");
-    msg.extend_from_slice(short);
-    msg.extend_from_slice(b" is obsolescent; using grep -E\n");
+    push_bytes!(msg, short, b": warning: ", short, b" is obsolescent; using grep -E\n");
     emit_stderr(sys, &msg);
     run_with_preset(b"grep", args, sys, MatchMode::Extended)
 }
@@ -2919,10 +2911,7 @@ pub fn run_egrep(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
 pub fn run_fgrep(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let short = short_program_name(program_name);
     let mut msg = Vec::new();
-    msg.extend_from_slice(short);
-    msg.extend_from_slice(b": warning: ");
-    msg.extend_from_slice(short);
-    msg.extend_from_slice(b" is obsolescent; using grep -F\n");
+    push_bytes!(msg, short, b": warning: ", short, b" is obsolescent; using grep -F\n");
     emit_stderr(sys, &msg);
     run_with_preset(b"grep", args, sys, MatchMode::Fixed)
 }
@@ -3255,10 +3244,7 @@ fn emit_line_with_color(
 
 fn emit_backtrack_limit(sys: &mut dyn Sys, prog: &[u8], label: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(label);
-    msg.extend_from_slice(b": exceeded PCRE's backtracking limit\n");
+    push_bytes!(msg, prog, b": ", label, b": exceeded PCRE's backtracking limit\n");
     emit_stderr(sys, &msg);
     2
 }
@@ -3743,10 +3729,9 @@ fn run_with_preset(
                     if (st.dev != 0 || st.ino != 0) && st.dev == ost.dev && st.ino == ost.ino {
                         if !no_messages {
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(program_name);
-                            msg.extend_from_slice(b": ");
-                            msg.extend_from_slice(label);
-                            msg.extend_from_slice(b": input file is also the output\n");
+                            push_bytes!(msg,
+                                program_name, b": ", label, b": input file is also the output\n"
+                            );
                             emit_stderr(sys, &msg);
                         }
                         err_occurred = true;
@@ -4059,10 +4044,7 @@ fn run_with_preset(
                         stdout_buf.push(if null_after_name { 0 } else { b'\n' });
                     } else if !count_only && !files_without {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": ");
-                        msg.extend_from_slice(label);
-                        msg.extend_from_slice(b": binary file matches\n");
+                        push_bytes!(msg, program_name, b": ", label, b": binary file matches\n");
                         emit_stderr(sys, &msg);
                     }
                 }
@@ -4134,10 +4116,7 @@ fn run_with_preset(
                         any_selected = true;
                         if binary_mode == BinaryMode::Binary {
                             let mut msg = Vec::new();
-                            msg.extend_from_slice(program_name);
-                            msg.extend_from_slice(b": ");
-                            msg.extend_from_slice(label);
-                            msg.extend_from_slice(b": binary file matches\n");
+                            push_bytes!(msg, program_name, b": ", label, b": binary file matches\n");
                             emit_stderr(sys, &msg);
                             break;
                         }
@@ -4778,11 +4757,7 @@ mod tests {
         );
 
         let mut bin_in = Vec::new();
-        bin_in.extend_from_slice(b"a\n");
-        bin_in.extend_from_slice(&vec![b'0'; 32768]);
-        bin_in.extend_from_slice(b"\nb\0\n");
-        bin_in.extend_from_slice(&vec![b'0'; 32768]);
-        bin_in.extend_from_slice(b"\na\n");
+        push_bytes!(bin_in, b"a\n", &vec![b'0'; 32768], b"\nb\0\n", &vec![b'0'; 32768], b"\na\n");
 
         let (cp1, outp1, _) = run_grep_stdin(&[b"-P", b"a"], &bin_in);
         assert_eq!(cp1, 0);

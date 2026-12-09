@@ -268,37 +268,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'a' as i32 => all_tasks = true,
                 x if x == b'b' as i32 => {
@@ -334,11 +314,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 x if x == b'R' as i32 => reset_on_fork = true,
                 x if x == b'm' as i32 => {
                     let text = show_min_max(sys);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+        return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
                 }
                 x if x == b'p' as i32 => pid = 0,
                 x if x == b'v' as i32 => verbose = true,

@@ -11,7 +11,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const EX_USAGE: i32 = 64;
 const EX_UNAVAILABLE: i32 = 69;
@@ -69,12 +69,10 @@ const SPECS_WITH_HELP: [OptSpec<'static>; 18] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [options] <file>|<directory> <command> [<argument>...]\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [options] <file>|<directory> -c <command>\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out,
+        b"\nUsage:\n ", short, b" [options] <file>|<directory> <command> [<argument>...]\n ",
+        short, b" [options] <file>|<directory> -c <command>\n ", short
+    );
     out.extend_from_slice(
         b" [options] <file descriptor number>\n\nManage file locks from shell scripts.\n\nOptions:\n -s, --shared             get a shared lock\n -x, --exclusive          get an exclusive lock (default)\n -u, --unlock             remove a lock\n -n, --nb, --nonblocking  fail rather than wait\n -w, --timeout <secs>     wait for a limited amount of time\n -E, --conflict-exit-code <number>  exit code after conflict or timeout\n -o, --close              close file descriptor before running command\n -c, --command <command>  run a single command string through the shell\n -F, --no-fork            execute command without forking\n     --wait               same as --timeout\n     --fcntl              use fcntl(F_OFD_SETLK) rather than flock()\n     --start <offset>     starting offset for lock (implies --fcntl)\n     --length <number>    number of bytes to lock (implies --fcntl)\n     --verbose            increase verbosity\n\n -h, --help               display this help\n -V, --version            display version\n\nFor more details see flock(1).\n",
     );
@@ -119,37 +117,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                    0
-                } else {
-                    1
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &text, 1).is_ok() {
-                        0
-                    } else {
-                        1
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b's' as i32 => lock_type = LOCK_SH,
                 x if x == b'x' as i32 => lock_type = LOCK_EX,

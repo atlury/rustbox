@@ -115,9 +115,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" -- -foo\n\n  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, program_name, b" -- -foo\n\n  ", program_name);
     out.extend_from_slice(
         concat!(
             " ./-foo\n\n",
@@ -243,9 +241,10 @@ fn prompt_inaccessible_dir(
     sys: &mut dyn Sys,
 ) -> bool {
     let mut msg = Vec::from(program_name);
-    msg.extend_from_slice(b": attempt removal of inaccessible directory ");
-    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-    msg.extend_from_slice(b"? ");
+    push_bytes!(msg,
+        b": attempt removal of inaccessible directory ", &quote_shell_escape_always(path, locale),
+        b"? "
+    );
     emit_stderr(sys, &msg);
     read_yesno(sys)
 }
@@ -401,9 +400,10 @@ fn remove_recursive(
                 }
                 Err(_) => {
                     let mut msg = Vec::from(&b"failed to stat "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(&parent, locale));
-                    msg.extend_from_slice(b": skipping ");
-                    msg.extend_from_slice(&quote_shell_escape_always(accname, locale));
+                    push_bytes!(msg,
+                        &quote_shell_escape_always(&parent, locale), b": skipping ",
+                        &quote_shell_escape_always(accname, locale)
+                    );
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     return RmStatus::Error;
                 }
@@ -601,13 +601,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut hint = Vec::new();
             for &arg in args {
                 if arg.len() >= 2 && arg[0] == b'-' && sys.stat(arg, false).is_ok() {
-                    hint.extend_from_slice(b"Try '");
-                    hint.extend_from_slice(program_name);
-                    hint.extend_from_slice(b" ./");
-                    hint.extend_from_slice(&quote_shell_escape(arg, locale));
-                    hint.extend_from_slice(b"' to remove the file ");
-                    hint.extend_from_slice(&quote_shell_escape_always(arg, locale));
-                    hint.extend_from_slice(b".\n");
+                    push_bytes!(hint,
+                        b"Try '", program_name, b" ./", &quote_shell_escape(arg, locale),
+                        b"' to remove the file ", &quote_shell_escape_always(arg, locale), b".\n"
+                    );
                     break;
                 }
             }
@@ -647,21 +644,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
                 let text = format_version(
                     "rm",
                     &["Paul Rubin", "David MacKenzie", "Richard M. Stallman", "Jim Meyering"],
                 );
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'd' as i32 => opts.remove_empty_directories = true,

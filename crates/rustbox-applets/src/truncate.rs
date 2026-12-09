@@ -6,12 +6,12 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_quoteaf, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::quote_locale;
 use rustbox_core::size::{TruncateParseError, TruncateRelMode, parse_truncate_size};
 use rustbox_sys::{FileStat, Sys};
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const ENOENT: i32 = 2;
 
@@ -182,20 +182,9 @@ fn do_ftruncate(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut no_create = false;
     let mut block_mode = false;
@@ -258,18 +247,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version_authors("truncate", AUTHORS, locale);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version_authors("truncate", AUTHORS, locale), 1);
             }
             _ => {}
         }
@@ -277,9 +258,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if ref_file.is_none() && !got_size {
         let mut msg = Vec::from(&b"you must specify either "[..]);
-        msg.extend_from_slice(&quote_locale(b"--size", locale));
-        msg.extend_from_slice(b" or ");
-        msg.extend_from_slice(&quote_locale(b"--reference", locale));
+        push_bytes!(msg, &quote_locale(b"--size", locale), b" or ", &quote_locale(b"--reference", locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
         let mut t = Vec::new();
         append_try_help(&mut t, program_name);
@@ -289,9 +268,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if ref_file.is_some() && got_size && rel_mode == TruncateRelMode::Abs {
         let mut msg = Vec::from(&b"you must specify a relative "[..]);
-        msg.extend_from_slice(&quote_locale(b"--size", locale));
-        msg.extend_from_slice(b" with ");
-        msg.extend_from_slice(&quote_locale(b"--reference", locale));
+        push_bytes!(msg, &quote_locale(b"--size", locale), b" with ", &quote_locale(b"--reference", locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
         let mut t = Vec::new();
         append_try_help(&mut t, program_name);
@@ -301,9 +278,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if block_mode && !got_size {
         let mut msg = quote_locale(b"--io-blocks", locale);
-        msg.extend_from_slice(b" was specified but ");
-        msg.extend_from_slice(&quote_locale(b"--size", locale));
-        msg.extend_from_slice(b" was not");
+        push_bytes!(msg, b" was specified but ", &quote_locale(b"--size", locale), b" was not");
         emit_stderr(sys, &format_error(program_name, None, &msg));
         let mut t = Vec::new();
         append_try_help(&mut t, program_name);

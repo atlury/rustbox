@@ -10,7 +10,7 @@ use rustbox_core::getopt::{OptEvent, parse_standard_options_scan_all};
 use rustbox_core::passwd::lookup_uid_in_passwd;
 use rustbox_sys::Sys;
 
-use crate::common::{append_line, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{append_line, current_locale, emit_stderr, is_posixly_correct};
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -45,18 +45,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("whoami", &["Richard Mlynarik"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("whoami", &["Richard Mlynarik"]), 1);
             }
             _ => {}
         }
@@ -72,10 +64,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Some(name) = lookup_uid_in_passwd(&passwd, uid) {
             let mut out = Vec::with_capacity(name.len() + 1);
             append_line(&mut out, name);
-            return match write_stdout_checked(sys, program_name, &out, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
         }
     }
 

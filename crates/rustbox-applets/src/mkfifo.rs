@@ -5,13 +5,12 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent};
 use rustbox_sys::Sys;
 
 use crate::common::{
     MODE_AND_CONTEXT_HELP, MODE_AND_CONTEXT_SPECS, current_locale, emit_stderr,
-    is_posixly_correct, resolve_creation_mode, warn_ignoring_context, write_stdout_checked,
-};
+    resolve_creation_mode, warn_ignoring_context, };
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -21,29 +20,16 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         " [OPTION]... NAME...\n",
         "Create named pipes (FIFOs) with the given NAMEs.\n\n",
     ).as_bytes());
-    out.extend_from_slice(MODE_AND_CONTEXT_HELP);
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, MODE_AND_CONTEXT_HELP, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "mkfifo");
     out
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &MODE_AND_CONTEXT_SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &MODE_AND_CONTEXT_SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut specified_mode: Option<&[u8]> = None;
     for ev in &parsed.events {
@@ -55,18 +41,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 warn_ignoring_context(program_name, arg, sys);
             }
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("mkfifo", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("mkfifo", &["David MacKenzie"]), 1);
             }
             _ => {}
         }

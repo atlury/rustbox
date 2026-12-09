@@ -15,7 +15,7 @@ use rustbox_core::passwd::{
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr};
 
 const EXIT_CANCELED: i32 = 125;
 const EXIT_CANNOT_INVOKE: i32 = 126;
@@ -331,18 +331,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, arg } if val == OPT_GROUPS => groups_arg = arg,
             OptEvent::Option { val, .. } if val == OPT_SKIP_CHDIR => skip_chdir = true,
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), EXIT_CANCELED);
             }
             OptEvent::Version => {
-                let text = format_version("chroot", &["Roland McGrath"]);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("chroot", &["Roland McGrath"]), EXIT_CANCELED);
             }
             _ => {}
         }

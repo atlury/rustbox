@@ -179,10 +179,7 @@ struct KeyField {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [FILE]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" [OPTION]... [FILE]...\n  or:  ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... --files0-from=F\n",
@@ -1364,10 +1361,10 @@ fn emit_debug_warnings(
         if let Some((sw_raw, ew_info)) = kf.traditional {
             let (obuf, nbuf) = format_obsolescent_pair(sw_raw, kf.schar, ew_info, kf.echar);
             let mut m = Vec::from(&b"obsolescent key "[..]);
-            m.extend_from_slice(&quote_locale(&obuf, env.locale));
-            m.extend_from_slice(b" used; consider ");
-            m.extend_from_slice(&quote_locale(&nbuf, env.locale));
-            m.extend_from_slice(b" instead");
+            push_bytes!(m,
+                &quote_locale(&obuf, env.locale), b" used; consider ",
+                &quote_locale(&nbuf, env.locale), b" instead"
+            );
             emit_stderr(sys, &format_error(program_name, None, &m));
         }
 
@@ -1689,9 +1686,7 @@ fn parse_sort_args<'a>(
 
     let bad_arg = |sys: &mut dyn Sys, name: &[u8], arg: &[u8]| -> i32 {
         let mut m = Vec::from(&b"invalid "[..]);
-        m.extend_from_slice(name);
-        m.extend_from_slice(b" argument ");
-        m.extend_from_slice(&quote_locale(arg, locale));
+        push_bytes!(m, name, b" argument ", &quote_locale(arg, locale));
         emit_stderr(sys, &format_error(program_name, None, &m));
         SORT_FAILURE
     };

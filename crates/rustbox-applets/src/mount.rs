@@ -4,13 +4,13 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_strerror, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     FstabEntry, decode_fstab_octal, mount_strip_magic, parse_fstab_entries,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const MNT_EX_USAGE: i32 = 1;
 const MNT_EX_FAIL: i32 = 32;
@@ -332,10 +332,7 @@ fn execute_mount_call(
             Ok((fd, _)) => Some(fd),
             Err(e) => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(prog.as_bytes());
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(tgt);
-                msg.extend_from_slice(b": mount target verification failed: ");
+                push_bytes!(msg, prog.as_bytes(), b": ", tgt, b": mount target verification failed: ");
                 append_strerror(&mut msg, e);
                 msg.extend_from_slice(b".\n");
                 emit_stderr(sys, &msg);
@@ -345,10 +342,7 @@ fn execute_mount_call(
     } else {
         if let Err(e @ (22 | 40)) = crate::safe_fs::verify_mount_target(sys, tgt, false) {
             let mut msg = Vec::new();
-            msg.extend_from_slice(prog.as_bytes());
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(tgt);
-            msg.extend_from_slice(b": mount target verification failed: ");
+            push_bytes!(msg, prog.as_bytes(), b": ", tgt, b": mount target verification failed: ");
             append_strerror(&mut msg, e);
             msg.extend_from_slice(b".\n");
             emit_stderr(sys, &msg);
@@ -366,10 +360,7 @@ fn execute_mount_call(
             let _ = sys.close_fd(fd);
         }
         let mut msg = Vec::new();
-        msg.extend_from_slice(prog.as_bytes());
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(tgt);
-        msg.extend_from_slice(b": mount system call failed: ");
+        push_bytes!(msg, prog.as_bytes(), b": ", tgt, b": mount system call failed: ");
         append_strerror(&mut msg, e);
         msg.extend_from_slice(b".\n");
         emit_stderr(sys, &msg);
@@ -399,10 +390,7 @@ fn execute_mount_call(
                 let _ = sys.close_fd(fd);
             }
             let mut msg = Vec::new();
-            msg.extend_from_slice(prog.as_bytes());
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(tgt);
-            msg.extend_from_slice(b": remount bind flags failed: ");
+            push_bytes!(msg, prog.as_bytes(), b": ", tgt, b": remount bind flags failed: ");
             append_strerror(&mut msg, e);
             msg.extend_from_slice(b".\n");
             emit_stderr(sys, &msg);
@@ -417,25 +405,12 @@ fn execute_mount_call(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut specs = Vec::with_capacity(SPECS_PART1.len() + SPECS_PART2.len() + VER_SPEC.len());
-    specs.extend_from_slice(&SPECS_PART1);
-    specs.extend_from_slice(&SPECS_PART2);
-    specs.extend_from_slice(&VER_SPEC);
+    push_bytes!(specs, &SPECS_PART1, &SPECS_PART2, &VER_SPEC);
 
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &specs,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return MNT_EX_USAGE;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &specs, GetoptMode::Permute, locale, MNT_EX_USAGE, sys
+    );
 
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("mount");
     let restricted = is_restricted_caller(sys);

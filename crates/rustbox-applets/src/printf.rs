@@ -14,15 +14,11 @@ use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
-};
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, };
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" FORMAT [ARGUMENT]...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name, b" FORMAT [ARGUMENT]...\n  or:  ", program_name);
     out.extend_from_slice(
         concat!(
             " OPTION\n",
@@ -665,18 +661,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut arg_start = 0usize;
     if args.len() == 1 {
         if args[0] == b"--help" {
-            let text = help_text(program_name);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
         }
         if args[0] == b"--version" {
-            let text = format_version("printf", &["David MacKenzie"]);
-            return match write_stdout_checked(sys, program_name, &text, 1) {
-                Ok(()) => 0,
-                Err(code) => code,
-            };
+            return crate::common::emit_stdout_exit(sys, program_name, &format_version("printf", &["David MacKenzie"]), 1);
         }
     }
     if args.get(arg_start) == Some(&b"--".as_slice()) {

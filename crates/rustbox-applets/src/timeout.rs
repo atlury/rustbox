@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_core::signal::{SIGTERM, sig2str};
@@ -14,9 +14,8 @@ use rustbox_core::sleep::parse_sleep_duration_locale;
 use rustbox_sys::{Sys, TimeoutOutcome};
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, parse_sig_or_err,
-    write_stdout_checked,
-};
+    current_locale, emit_stderr, locale_decimal_point, parse_sig_or_err,
+    };
 
 const EXIT_TIMEDOUT: i32 = 124;
 const EXIT_CANCELED: i32 = 125;
@@ -121,28 +120,15 @@ fn format_verbose_signal(
         sig2str(sig).unwrap_or_else(|| format!("{sig}").into_bytes())
     };
     let mut msg = Vec::from(&b"sending signal "[..]);
-    msg.extend_from_slice(&signame);
-    msg.extend_from_slice(b" to command ");
-    msg.extend_from_slice(&quote_locale(command, locale));
+    push_bytes!(msg, &signame, b" to command ", &quote_locale(command, locale));
     format_error(program_name, None, &msg)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::StopAtFirstNonOpt,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return EXIT_CANCELED;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::StopAtFirstNonOpt, locale, EXIT_CANCELED, sys
+    );
 
     let dec_pt = locale_decimal_point(sys);
     let mut foreground = false;
@@ -154,18 +140,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), EXIT_CANCELED);
             }
             OptEvent::Version => {
-                let text = format_version_authors("timeout", &AUTHORS, locale);
-                return match write_stdout_checked(sys, program_name, &text, EXIT_CANCELED) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version_authors("timeout", &AUTHORS, locale), EXIT_CANCELED);
             }
             OptEvent::Option { val, arg } => match *val as u8 {
                 b'f' => foreground = true,

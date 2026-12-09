@@ -6,14 +6,14 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::relpath::cat_show_byte;
 use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    current_locale, emit_stderr, write_stdout_checked,
 };
 
 const SPECS: [OptSpec<'static>; 10] = [
@@ -62,13 +62,11 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(b"\nExamples:\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" f - g  Output f's contents, then standard input, then g's contents.\n  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b"        Copy standard input to standard output.\n");
+    push_bytes!(out,
+        HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, b"\nExamples:\n  ", program_name,
+        b" f - g  Output f's contents, then standard input, then g's contents.\n  ", program_name,
+        b"        Copy standard input to standard output.\n"
+    );
     append_ancillary_info(&mut out, "cat");
     out
 }
@@ -243,20 +241,9 @@ fn check_self_copy(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut state = CatState {
         number: false,
@@ -273,18 +260,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version_authors("cat", &AUTHORS, locale);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version_authors("cat", &AUTHORS, locale), 1);
             }
             OptEvent::Option { val, .. } => match *val as u8 {
                 b'b' => {

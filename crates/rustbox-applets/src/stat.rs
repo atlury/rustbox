@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_error, format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::passwd::{lookup_group_by_gid, lookup_passwd_by_uid};
@@ -19,7 +19,7 @@ use rustbox_core::wc_core::stat_perm_bits;
 use rustbox_sys::{FileStat, StatFsInfo, Sys};
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, resolve_quoting_style, write_stdout_checked,
+    current_locale, emit_stderr, resolve_quoting_style, write_stdout_checked,
 };
 
 const CACHED_VAL: i32 = 256;
@@ -671,20 +671,9 @@ fn format_fs_spec(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut follow_links = false;
     let mut fs_mode = false;
@@ -695,18 +684,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("stat", &["Michael Meskes"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("stat", &["Michael Meskes"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'L' as i32 => follow_links = true,

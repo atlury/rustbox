@@ -199,21 +199,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let msg = usage(program_name);
-                return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
             }
             OptEvent::Version => {
-                let v = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &v, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => {
                 let v = *val;
                 if v == b'h' as i32 {
-                    let msg = usage(program_name);
-                    return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
                 } else if v == b'V' as i32 {
                     let vmsg = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &vmsg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &vmsg, 1);
                 } else if v == b'a' as i32 {
                     if let Some(prev) = excl_mode {
                         if prev != b"all" {
@@ -376,7 +373,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             out.push(b'\n');
         }
-        return if write_stdout_checked(sys, program_name, &out, 1).is_ok() { 0 } else { 1 };
+        return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
     }
 
     // Erase mode
@@ -406,9 +403,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Some(ref bdir) = backup_dir {
                     let base = rustbox_core::diag::short_program_name(dev);
                     let mut bak_name = Vec::with_capacity(base.len() + 24);
-                    bak_name.extend_from_slice(b"wipefs-");
-                    bak_name.extend_from_slice(base);
-                    bak_name.extend_from_slice(format!("-0x{:08x}.bak", d.offset).as_bytes());
+                    push_bytes!(bak_name, b"wipefs-", base, format!("-0x{:08x}.bak", d.offset).as_bytes());
                     let mut bak_path = bdir.clone();
                     if !bak_path.ends_with(b"/") {
                         bak_path.push(b'/');

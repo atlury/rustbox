@@ -329,9 +329,11 @@ impl SnarDb {
             if !d.found {
                 continue;
             }
-            buf.extend_from_slice(if d.nfs { b"1\0" } else { b"0\0" });
-            buf.extend_from_slice(format!("{}\0{}\0{}\0{}\0", d.mtime_sec, d.mtime_nsec, d.dev, d.ino).as_bytes());
-            buf.extend_from_slice(&d.name);
+            push_bytes!(buf,
+                if d.nfs { b"1\0" } else { b"0\0" },
+                format!("{}\0{}\0{}\0{}\0", d.mtime_sec, d.mtime_nsec, d.dev, d.ino).as_bytes(),
+                &d.name
+            );
             buf.push(0);
             for (code, nm) in dumpdir_entries(&d.contents) {
                 if matches!(code, b'Y' | b'N' | b'D') {

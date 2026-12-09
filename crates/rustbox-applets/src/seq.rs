@@ -13,8 +13,7 @@ use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, write_stdout_checked,
-};
+    current_locale, emit_stderr, is_posixly_correct, locale_decimal_point, };
 
 const SEQ_FAST_STEP_LIMIT: u64 = 200;
 
@@ -93,12 +92,10 @@ struct Operand {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... LAST\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... FIRST LAST\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... LAST\n  or:  ", program_name,
+        b" [OPTION]... FIRST LAST\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... FIRST INCREMENT LAST\n",
@@ -154,9 +151,7 @@ fn scan_arg(
     };
     if parsed.value.is_nan() {
         let mut msg = Vec::from(&b"invalid "[..]);
-        msg.extend_from_slice(&quote_locale(b"not-a-number", locale));
-        msg.extend_from_slice(b" argument: ");
-        msg.extend_from_slice(&quote_locale(raw, locale));
+        push_bytes!(msg, &quote_locale(b"not-a-number", locale), b" argument: ", &quote_locale(raw, locale));
         let mut full = format_error(program_name, None, &msg);
         append_try_help(&mut full, program_name);
         emit_stderr(sys, &full);
@@ -534,18 +529,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         for ev in &parsed.events {
             match *ev {
                 OptEvent::Help => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 OptEvent::Version => {
-                    let text = format_version("seq", &["Ulrich Drepper"]);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_version("seq", &["Ulrich Drepper"]), 1);
                 }
                 OptEvent::Option { val, arg } => {
                     if val == b'w' as i32 {
@@ -754,9 +741,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let format_num = |val: ExtFloat80| -> Vec<u8> {
         let mut buf = Vec::new();
-        buf.extend_from_slice(&seq_fmt.prefix);
-        buf.extend_from_slice(&format_extfloat(val, &seq_fmt.spec));
-        buf.extend_from_slice(&seq_fmt.suffix);
+        push_bytes!(buf, &seq_fmt.prefix, &format_extfloat(val, &seq_fmt.spec), &seq_fmt.suffix);
         buf
     };
     let c_num_eq_last = |val: ExtFloat80| -> Option<Vec<u8>> {

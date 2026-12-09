@@ -12,13 +12,13 @@ use rustbox_core::digest::{
     decode_escaped_filename, decode_hex, encode_base64_std, md5, needs_filename_escape, sha1,
     sha3, sha224, sha256, sha384, sha512, sm3,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::sum::{bsd_sum, sysv_sum};
 use rustbox_sys::Sys;
 
 use crate::common::{
-    LineStream, current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin,
+    LineStream, current_locale, emit_stderr, read_input_or_stdin,
     write_stdout_checked,
 };
 
@@ -195,10 +195,10 @@ fn help_text_cksum(program_name: &[u8]) -> Vec<u8> {
 
 fn help_text_fixed_digest(program_name: &[u8], spec: FixedDigestSpec) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [FILE]...\nPrint or check ");
-    out.extend_from_slice(spec.display_alg.as_bytes());
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [FILE]...\nPrint or check ",
+        spec.display_alg.as_bytes()
+    );
     out.extend_from_slice(
         concat!(
             " checksums.\n",
@@ -644,20 +644,9 @@ pub(crate) fn run_checksum_applet(
     } else {
         &B2SUM_SPECS
     };
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        specs,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, specs, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut alg = if let Some(fx) = fixed {
         fx.alg
@@ -695,10 +684,7 @@ pub(crate) fn run_checksum_applet(
                         help_text_cksum(program_name)
                     }
                 });
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Version => {
                 let text = if let Some(fx) = fixed {
@@ -729,10 +715,7 @@ pub(crate) fn run_checksum_applet(
                         locale,
                     )
                 };
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &text, 1);
             }
             OptEvent::Option { val, arg } => match val {
                 x if x == b'a' as i32 => {
@@ -1073,9 +1056,10 @@ pub(crate) fn run_checksum_applet(
                         n_misformatted += 1;
                         if warn {
                             let mut msg = quote_shell_escape_colon(label, locale);
-                            msg.extend_from_slice(format!(": {line_no}: improperly formatted ").as_bytes());
-                            msg.extend_from_slice(tag_name(st.alg));
-                            msg.extend_from_slice(b" checksum line");
+                            push_bytes!(msg,
+                                format!(": {line_no}: improperly formatted ").as_bytes(),
+                                tag_name(st.alg), b" checksum line"
+                            );
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                         }
                         continue;

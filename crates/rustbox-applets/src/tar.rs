@@ -381,13 +381,7 @@ fn errno_text(errno: i32) -> Vec<u8> {
 pub(crate) fn format_prog_errno(prog: &[u8], subject: &[u8], action: &[u8], errno: i32) -> Vec<u8> {
     let err = errno_text(errno);
     let mut out = Vec::with_capacity(prog.len() + subject.len() + action.len() + err.len() + 10);
-    out.extend_from_slice(prog);
-    out.extend_from_slice(b": ");
-    out.extend_from_slice(subject);
-    out.extend_from_slice(b": ");
-    out.extend_from_slice(action);
-    out.extend_from_slice(b": ");
-    out.extend_from_slice(&err);
+    push_bytes!(out, prog, b": ", subject, b": ", action, b": ", &err);
     out.push(b'\n');
     out
 }
@@ -2042,9 +2036,7 @@ fn format_gnu_sparse_short_name(aname: &[u8], pid: i32) -> Vec<u8> {
         None => (b".".as_slice(), clean),
     };
     let mut out = Vec::new();
-    out.extend_from_slice(dir);
-    out.extend_from_slice(format!("/GNUSparseFile.{pid}/").as_bytes());
-    out.extend_from_slice(base);
+    push_bytes!(out, dir, format!("/GNUSparseFile.{pid}/").as_bytes(), base);
     if out.len() > 100 {
         out.truncate(100);
     }
@@ -2601,9 +2593,7 @@ impl ArchiveSink {
                     None => (b".".as_slice(), clean),
                 };
                 let mut part_name = dir_p.to_vec();
-                part_name.extend_from_slice(b"/GNUFileParts/");
-                part_name.extend_from_slice(base_p);
-                part_name.extend_from_slice(format!(".{}", self.volno).as_bytes());
+                push_bytes!(part_name, b"/GNUFileParts/", base_p, format!(".{}", self.volno).as_bytes());
                 if let Ok(chdr) = build_ustar_header_with_pax(
                     &part_name,
                     b"",
@@ -7189,10 +7179,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         msg.extend_from_slice(
             b": You may not specify more than one '-Acdtrux', '--delete' or  '--test-label' option\nTry '",
         );
-        msg.extend_from_slice(prog);
-        msg.extend_from_slice(b" --help' or '");
-        msg.extend_from_slice(prog);
-        msg.extend_from_slice(b" --usage' for more information.\n");
+        push_bytes!(msg, prog, b" --help' or '", prog, b" --usage' for more information.\n");
         emit_stderr(sys, &msg);
         return 2;
     }

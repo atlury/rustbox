@@ -3,12 +3,12 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const MOUNTPOINT_EXIT_NOMNT: i32 = 32;
 const OPT_NOFOLLOW: i32 = 256;
@@ -27,10 +27,7 @@ const SPECS: [OptSpec<'static>; 7] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
-    out.extend_from_slice(b" [-qd] /path/to/directory\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short, b" [-qd] /path/to/directory\n ", short);
     out.extend_from_slice(
         b" -x /dev/device\n\nCheck whether a directory or file is a mountpoint.\n\nOptions:\n -q, --quiet        quiet mode - don't print anything\n     --nofollow     do not follow symlink\n -d, --fs-devno     print maj:min device number of the filesystem\n -x, --devno        print maj:min device number of the block device\n     --show         print mountpoint for given path\n\n -h, --help         display this help\n -V, --version      display version\n\nFor more details see mountpoint(1).\n",
     );
@@ -176,20 +173,9 @@ fn dir_to_device(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut quiet = false;
     let mut nofollow = false;
@@ -200,33 +186,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_ul_version(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, .. } => match val {
                 x if x == b'h' as i32 => {
-                    let text = help_text(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
                 }
                 x if x == b'V' as i32 => {
-                    let text = format_ul_version(program_name);
-                    return match write_stdout_checked(sys, program_name, &text, 1) {
-                        Ok(()) => 0,
-                        Err(code) => code,
-                    };
+                    return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
                 }
                 x if x == b'q' as i32 => quiet = true,
                 OPT_NOFOLLOW => nofollow = true,

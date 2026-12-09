@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
@@ -14,7 +14,7 @@ use rustbox_core::relpath::compute_relpath;
 use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{
-    CanMode, canonicalize_path, current_locale, emit_stderr, is_posixly_correct, read_yesno,
+    CanMode, canonicalize_path, current_locale, emit_stderr, read_yesno,
     write_stdout_checked,
 };
 use crate::copy_common::{
@@ -44,14 +44,11 @@ const SPECS: [OptSpec<'static>; 15] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [-T] TARGET LINK_NAME\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... TARGET\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... TARGET... DIRECTORY\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [-T] TARGET LINK_NAME\n  or:  ", program_name,
+        b" [OPTION]... TARGET\n  or:  ", program_name,
+        b" [OPTION]... TARGET... DIRECTORY\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... -t DIRECTORY TARGET...\n",
@@ -248,9 +245,10 @@ fn do_link(
                                 && (sst.nlink == 1 || same_dir_entry(source, dest, sys))
                             {
                                 let mut msg = quote_shell_escape_always(source, locale);
-                                msg.extend_from_slice(b" and ");
-                                msg.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                                msg.extend_from_slice(b" are the same file");
+                                push_bytes!(msg,
+                                    b" and ", &quote_shell_escape_always(dest, locale),
+                                    b" are the same file"
+                                );
                                 emit_stderr(sys, &format_error(program_name, None, &msg));
                                 return false;
                             }
@@ -272,9 +270,7 @@ fn do_link(
                     }
                     if interactive {
                         let mut p = Vec::from(program_name);
-                        p.extend_from_slice(b": replace ");
-                        p.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                        p.extend_from_slice(b"? ");
+                        push_bytes!(p, b": replace ", &quote_shell_escape_always(dest, locale), b"? ");
                         emit_stderr(sys, &p);
                         if !read_yesno(sys) {
                             return false;
@@ -334,9 +330,11 @@ fn do_link(
                     line.extend_from_slice(&quote_shell_escape_always(bp, locale));
                     line.extend_from_slice(b" ~ ");
                 }
-                line.extend_from_slice(&quote_shell_escape_always(dest, locale));
-                line.extend_from_slice(if symbolic_link { b" -> " } else { b" => " });
-                line.extend_from_slice(&quote_shell_escape_always(source, locale));
+                push_bytes!(line,
+                    &quote_shell_escape_always(dest, locale),
+                    if symbolic_link { b" -> " } else { b" => " },
+                    &quote_shell_escape_always(source, locale)
+                );
                 line.push(b'\n');
                 let _ = write_stdout_checked(sys, program_name, &line, 1);
             }
@@ -354,10 +352,7 @@ fn do_link(
                     msg.extend_from_slice(b"failed to create symbolic link ");
                     msg.extend_from_slice(&dq);
                 } else {
-                    msg.extend_from_slice(b"failed to create symbolic link ");
-                    msg.extend_from_slice(&dq);
-                    msg.extend_from_slice(b" -> ");
-                    msg.extend_from_slice(&sq);
+                    push_bytes!(msg, b"failed to create symbolic link ", &dq, b" -> ", &sq);
                 }
             } else if errno == 31 {
                 msg.extend_from_slice(b"failed to create hard link to ");
@@ -366,10 +361,7 @@ fn do_link(
                 msg.extend_from_slice(b"failed to create hard link ");
                 msg.extend_from_slice(&dq);
             } else {
-                msg.extend_from_slice(b"failed to create hard link ");
-                msg.extend_from_slice(&dq);
-                msg.extend_from_slice(b" => ");
-                msg.extend_from_slice(&sq);
+                push_bytes!(msg, b"failed to create hard link ", &dq, b" => ", &sq);
             }
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             false
@@ -379,20 +371,9 @@ fn do_link(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let locale = current_locale(sys);
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut make_backups = false;
     let mut backup_arg: Option<&[u8]> = None;
@@ -411,18 +392,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("ln", &["Mike Parker", "David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("ln", &["Mike Parker", "David MacKenzie"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 BACKUP_VAL => {

@@ -54,14 +54,11 @@ const SPECS: [OptSpec<'static>; 21] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... [-T] SOURCE DEST\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... SOURCE... DIRECTORY\n  or:  ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" [OPTION]... -t DIRECTORY SOURCE...\n  or:  ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out,
+        b"Usage: ", program_name, b" [OPTION]... [-T] SOURCE DEST\n  or:  ", program_name,
+        b" [OPTION]... SOURCE... DIRECTORY\n  or:  ", program_name,
+        b" [OPTION]... -t DIRECTORY SOURCE...\n  or:  ", program_name
+    );
     out.extend_from_slice(
         concat!(
             " [OPTION]... -d DIRECTORY...\n",
@@ -124,9 +121,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
-    out.extend_from_slice(BACKUP_SUFFIX_NOTE);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, BACKUP_SUFFIX_NOTE);
     append_ancillary_info(&mut out, "install");
     out
 }
@@ -277,9 +272,10 @@ fn install_mkdir_parents(
                     let _ = sys.chmod_path(&prefix, 0o755);
                 }
                 if verbose && (announce_all || !is_last) {
-                    verbose_out.extend_from_slice(program_name);
-                    verbose_out.extend_from_slice(b": creating directory ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(&prefix, locale));
+                    push_bytes!(verbose_out,
+                        program_name, b": creating directory ",
+                        &quote_shell_escape_always(&prefix, locale)
+                    );
                     verbose_out.push(b'\n');
                 }
             }
@@ -333,18 +329,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("install", &["David MacKenzie"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("install", &["David MacKenzie"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 BACKUP_VAL => {
@@ -672,9 +660,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Some(ref dst_st) = dst_lstat {
             if src_st.dev == dst_st.dev && src_st.ino == dst_st.ino {
                 let mut msg = quote_shell_escape_always(src, locale);
-                msg.extend_from_slice(b" and ");
-                msg.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                msg.extend_from_slice(b" are the same file");
+                push_bytes!(msg,
+                    b" and ", &quote_shell_escape_always(&dst_path, locale), b" are the same file"
+                );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 ok = false;
                 continue;
@@ -760,9 +748,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
                 verbose_out.push(b'\n');
             }
-            verbose_out.extend_from_slice(&quote_shell_escape_always(src, locale));
-            verbose_out.extend_from_slice(b" -> ");
-            verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
+            push_bytes!(verbose_out,
+                &quote_shell_escape_always(src, locale), b" -> ",
+                &quote_shell_escape_always(&dst_path, locale)
+            );
             if let Some(bkp) = bkp_note {
                 verbose_out.extend_from_slice(b" (backup: ");
                 verbose_out.extend_from_slice(&quote_shell_escape_always(&bkp, locale));

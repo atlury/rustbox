@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::numfmt_scale::{
@@ -18,7 +18,7 @@ use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
 use crate::common::{
-    LineStream, current_locale, emit_stderr, is_posixly_correct, write_stdout_checked,
+    LineStream, current_locale, emit_stderr, write_stdout_checked,
 };
 
 const DEBUG_VAL: i32 = 256;
@@ -195,24 +195,17 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --to=si 1000\n            -> \"1.0k\"\n  $ ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --to=iec 2048\n           -> \"2.0K\"\n  $ ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --to=iec-i 4096\n           -> \"4.0Ki\"\n  $ echo 1K | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --from=si\n           -> \"1000\"\n  $ echo 1K | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --from=iec\n           -> \"1024\"\n  $ df -B1 | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --header --field 2-4 --to=si\n  $ ls -l  | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --header --field 5 --to=iec\n  $ ls -lh | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --header --field 5 --from=iec --padding=10\n  $ ls -lh | ");
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" --header --field 5 --from=iec --format %10f\n");
+    push_bytes!(out,
+        program_name, b" --to=si 1000\n            -> \"1.0k\"\n  $ ", program_name,
+        b" --to=iec 2048\n           -> \"2.0K\"\n  $ ", program_name,
+        b" --to=iec-i 4096\n           -> \"4.0Ki\"\n  $ echo 1K | ", program_name,
+        b" --from=si\n           -> \"1000\"\n  $ echo 1K | ", program_name,
+        b" --from=iec\n           -> \"1024\"\n  $ df -B1 | ", program_name,
+        b" --header --field 2-4 --to=si\n  $ ls -l  | ", program_name,
+        b" --header --field 5 --to=iec\n  $ ls -lh | ", program_name,
+        b" --header --field 5 --from=iec --padding=10\n  $ ls -lh | ", program_name,
+        b" --header --field 5 --from=iec --format %10f\n"
+    );
     append_ancillary_info(&mut out, "numfmt");
     out
 }
@@ -446,20 +439,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         locale,
     );
 
-    let parsed = match parse_getopt_long(
-        program_name,
-        args,
-        &SPECS,
-        GetoptMode::Permute,
-        is_posixly_correct(sys),
-        locale,
-    ) {
-        Ok(p) => p,
-        Err(err) => {
-            emit_stderr(sys, &err.stderr);
-            return 1;
-        }
-    };
+    let parsed = parse_cli_or_ret!(
+        program_name, args, &SPECS, GetoptMode::Permute, locale, 1, sys
+    );
 
     let mut cfg = NumfmtConfig {
         from_scale: ScaleKind::None,
@@ -486,18 +468,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match *ev {
             OptEvent::Help => {
-                let text = help_text(program_name);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &help_text(program_name), 1);
             }
             OptEvent::Version => {
-                let text = format_version("numfmt", &["Assaf Gordon"]);
-                return match write_stdout_checked(sys, program_name, &text, 1) {
-                    Ok(()) => 0,
-                    Err(code) => code,
-                };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_version("numfmt", &["Assaf Gordon"]), 1);
             }
             OptEvent::Option { val, arg } => match val {
                 DEBUG_VAL | DEV_DEBUG_VAL => debug = true,
@@ -771,20 +745,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 msg.extend_from_slice(&quote_locale(raw, locale));
             }
             NumParseError::ValidButForbiddenSuffix => {
-                msg.extend_from_slice(b"rejecting suffix in input: ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
-                msg.extend_from_slice(b" (consider using --from)");
+                push_bytes!(msg,
+                    b"rejecting suffix in input: ", &quote_locale(raw, locale),
+                    b" (consider using --from)"
+                );
             }
             NumParseError::MissingISuffix => {
-                msg.extend_from_slice(b"missing 'i' suffix in input: ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
-                msg.extend_from_slice(b" (e.g Ki/Mi/Gi)");
+                push_bytes!(msg,
+                    b"missing 'i' suffix in input: ", &quote_locale(raw, locale),
+                    b" (e.g Ki/Mi/Gi)"
+                );
             }
             NumParseError::TrailingSuffix(idx) => {
-                msg.extend_from_slice(b"invalid suffix in input ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(&quote_locale(&raw[idx..], locale));
+                push_bytes!(msg,
+                    b"invalid suffix in input ", &quote_locale(raw, locale), b": ",
+                    &quote_locale(&raw[idx..], locale)
+                );
             }
             NumParseError::Overflow => {
                 msg.extend_from_slice(b"value too large to be converted: ");

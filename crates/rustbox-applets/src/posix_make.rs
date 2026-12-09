@@ -441,9 +441,7 @@ fn apply_macro_substitution(val: &[u8], lhs: &[u8], rhs: &[u8]) -> Vec<u8> {
             {
                 let stem = &word[prefix.len()..word.len() - suffix.len()];
                 if let Some(rpct) = rhs.iter().position(|&b| b == b'%') {
-                    out.extend_from_slice(&rhs[..rpct]);
-                    out.extend_from_slice(stem);
-                    out.extend_from_slice(&rhs[rpct + 1..]);
+                    push_bytes!(out, &rhs[..rpct], stem, &rhs[rpct + 1..]);
                 } else {
                     out.extend_from_slice(rhs);
                 }
@@ -2374,9 +2372,7 @@ fn print_database(
     let mut out = Vec::new();
     out.extend_from_slice(b"# Macros\n");
     for (name, entry) in &macros.entries {
-        out.extend_from_slice(name);
-        out.extend_from_slice(if entry.immediate { b" := " } else { b" = " });
-        out.extend_from_slice(&entry.value);
+        push_bytes!(out, name, if entry.immediate { b" := " } else { b" = " }, &entry.value);
         out.push(b'\n');
     }
 

@@ -1199,21 +1199,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in &parsed.events {
         match ev {
             OptEvent::Help => {
-                let msg = usage(program_name);
-                return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
             }
             OptEvent::Version => {
-                let v = format_ul_version(program_name);
-                return if write_stdout_checked(sys, program_name, &v, 1).is_ok() { 0 } else { 1 };
+                return crate::common::emit_stdout_exit(sys, program_name, &format_ul_version(program_name), 1);
             }
             OptEvent::Option { val, arg } => {
                 let v = *val;
                 if v == b'h' as i32 {
-                    let msg = usage(program_name);
-                    return if write_stdout_checked(sys, program_name, &msg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &usage(program_name), 1);
                 } else if v == b'V' as i32 {
                     let vmsg = format_ul_version(program_name);
-                    return if write_stdout_checked(sys, program_name, &vmsg, 1).is_ok() { 0 } else { 1 };
+                    return crate::common::emit_stdout_exit(sys, program_name, &vmsg, 1);
                 } else if v == b't' as i32 {
                     mode = ColMode::Table;
                 } else if v == b'x' as i32 {

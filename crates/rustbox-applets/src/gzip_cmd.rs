@@ -5416,9 +5416,7 @@ fn run_zpager(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys, use_less: 
     let mut combined = Vec::new();
     for f in &files {
         if files.len() > 1 {
-            combined.extend_from_slice(b"::::::::::::::\n");
-            combined.extend_from_slice(f);
-            combined.extend_from_slice(b"\n::::::::::::::\n");
+            push_bytes!(combined, b"::::::::::::::\n", f, b"\n::::::::::::::\n");
         }
         let raw = if f == b"-" {
             read_all_stdin(sys).unwrap_or_default()

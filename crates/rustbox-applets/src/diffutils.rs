@@ -357,10 +357,7 @@ fn emit_diffutils_getopt_err(sys: &mut dyn Sys, prog: &[u8], raw: &[u8]) {
     let needle = b"\nTry '";
     if let Some(pos) = raw.windows(needle.len()).position(|w| w == needle) {
         let mut msg = Vec::new();
-        msg.extend_from_slice(&raw[..=pos]);
-        msg.extend_from_slice(prog);
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(&raw[pos + 1..]);
+        push_bytes!(msg, &raw[..=pos], prog, b": ", &raw[pos + 1..]);
         emit_stderr(sys, &msg);
     } else {
         emit_stderr(sys, raw);
@@ -369,22 +366,16 @@ fn emit_diffutils_getopt_err(sys: &mut dyn Sys, prog: &[u8], raw: &[u8]) {
 
 fn emit_missing_operand(sys: &mut dyn Sys, prog: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": missing operand\n");
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": Try '");
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(msg,
+        prog, b": missing operand\n", prog, b": Try '", prog, b" --help' for more information.\n"
+    );
     emit_stderr(sys, &msg);
     2
 }
 
 fn emit_path_errno(sys: &mut dyn Sys, prog: &[u8], path: &[u8], errno: i32) {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(path);
-    msg.extend_from_slice(b": ");
+    push_bytes!(msg, prog, b": ", path, b": ");
     append_strerror(&mut msg, errno);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
@@ -473,12 +464,10 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, .. } if val == b'l' as i32 => {
                 if quiet {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": options -l and -s are incompatible\n");
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": Try '");
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b" --help' for more information.\n");
+                    push_bytes!(msg,
+                        program_name, b": options -l and -s are incompatible\n", program_name,
+                        b": Try '", program_name, b" --help' for more information.\n"
+                    );
                     emit_stderr(sys, &msg);
                     return 2;
                 }
@@ -487,12 +476,10 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Option { val, .. } if val == b's' as i32 => {
                 if verbose {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": options -l and -s are incompatible\n");
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": Try '");
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b" --help' for more information.\n");
+                    push_bytes!(msg,
+                        program_name, b": options -l and -s are incompatible\n", program_name,
+                        b": Try '", program_name, b" --help' for more information.\n"
+                    );
                     emit_stderr(sys, &msg);
                     return 2;
                 }
@@ -715,9 +702,7 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 } else {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(f1);
-                    msg.extend_from_slice(b" ");
-                    msg.extend_from_slice(f2);
+                    push_bytes!(msg, f1, b" ", f2);
                     let unit = if print_bytes { "byte" } else { "char" };
                     msg.extend_from_slice(
                         format!(" differ: {unit} {compared_bytes}, line {line_num}").as_bytes(),
@@ -775,9 +760,7 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let loc = current_locale(sys);
             let qshorter = quote_with_style(shorter, QuotingStyle::ShellAlways, loc);
             let mut msg = Vec::new();
-            msg.extend_from_slice(program_name);
-            msg.extend_from_slice(b": EOF on ");
-            msg.extend_from_slice(&qshorter);
+            push_bytes!(msg, program_name, b": EOF on ", &qshorter);
             if compared_bytes == 0 {
                 msg.extend_from_slice(b" which is empty\n");
             } else if verbose {
@@ -1027,26 +1010,15 @@ impl IfdefFormats {
     fn set_ifdef_symbol(&mut self, sym: &[u8]) {
         self.group_format[0] = Some(b"%=".to_vec());
         let mut old_fmt = b"#ifndef ".to_vec();
-        old_fmt.extend_from_slice(sym);
-        old_fmt.extend_from_slice(b"\n%<#endif /* ! ");
-        old_fmt.extend_from_slice(sym);
-        old_fmt.extend_from_slice(b" */\n");
+        push_bytes!(old_fmt, sym, b"\n%<#endif /* ! ", sym, b" */\n");
         self.group_format[1] = Some(old_fmt);
 
         let mut new_fmt = b"#ifdef ".to_vec();
-        new_fmt.extend_from_slice(sym);
-        new_fmt.extend_from_slice(b"\n%>#endif /* ");
-        new_fmt.extend_from_slice(sym);
-        new_fmt.extend_from_slice(b" */\n");
+        push_bytes!(new_fmt, sym, b"\n%>#endif /* ", sym, b" */\n");
         self.group_format[2] = Some(new_fmt);
 
         let mut chg_fmt = b"#ifndef ".to_vec();
-        chg_fmt.extend_from_slice(sym);
-        chg_fmt.extend_from_slice(b"\n%<#else /* ");
-        chg_fmt.extend_from_slice(sym);
-        chg_fmt.extend_from_slice(b" */\n%>#endif /* ");
-        chg_fmt.extend_from_slice(sym);
-        chg_fmt.extend_from_slice(b" */\n");
+        push_bytes!(chg_fmt, sym, b"\n%<#else /* ", sym, b" */\n%>#endif /* ", sym, b" */\n");
         self.group_format[3] = Some(chg_fmt);
     }
 
@@ -2521,10 +2493,7 @@ fn diff_file_pair(
             return (0, Vec::new());
         }
         let mut out = b"Binary files ".to_vec();
-        out.extend_from_slice(&msg_la);
-        out.extend_from_slice(b" and ");
-        out.extend_from_slice(&msg_lb);
-        out.extend_from_slice(b" differ\n");
+        push_bytes!(out, &msg_la, b" and ", &msg_lb, b" differ\n");
         return (1, out);
     }
 
@@ -2586,10 +2555,7 @@ fn diff_file_pair(
     if cfg.brief {
         if has_diff {
             let mut out = b"Files ".to_vec();
-            out.extend_from_slice(&msg_la);
-            out.extend_from_slice(b" and ");
-            out.extend_from_slice(&msg_lb);
-            out.extend_from_slice(b" differ\n");
+            push_bytes!(out, &msg_la, b" and ", &msg_lb, b" differ\n");
             return (1, out);
         }
         return (0, Vec::new());
@@ -2757,11 +2723,10 @@ fn diff_file_pair(
                 );
 
                 pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
-                out.extend_from_slice(b"@@ -");
-                out.extend_from_slice(&format_range_pair(hdr_a1, a_cnt));
-                out.extend_from_slice(b" +");
-                out.extend_from_slice(&format_range_pair(hdr_b1, b_cnt));
-                out.extend_from_slice(b" @@");
+                push_bytes!(out,
+                    b"@@ -", &format_range_pair(hdr_a1, a_cnt), b" +",
+                    &format_range_pair(hdr_b1, b_cnt), b" @@"
+                );
                 pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 if let Some(fline) = func {
                     push_context_function(&mut out, fline);
@@ -2917,9 +2882,7 @@ fn diff_file_pair(
                 }
                 out.push(b'\n');
                 pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
-                out.extend_from_slice(b"*** ");
-                out.extend_from_slice(&format_ctx_range(a_beg, a_cnt));
-                out.extend_from_slice(b" ****");
+                push_bytes!(out, b"*** ", &format_ctx_range(a_beg, a_cnt), b" ****");
                 pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 out.push(b'\n');
                 let has_old_changes = hunks[gi..gj].iter().any(|h| h.hunk.a_len > 0);
@@ -2985,9 +2948,7 @@ fn diff_file_pair(
                     }
                 }
                 pal.set(&mut out, &mut last_ctx, ColorCtx::LineNumber, ce);
-                out.extend_from_slice(b"--- ");
-                out.extend_from_slice(&format_ctx_range(b_beg, b_cnt));
-                out.extend_from_slice(b" ----");
+                push_bytes!(out, b"--- ", &format_ctx_range(b_beg, b_cnt), b" ----");
                 pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
                 out.push(b'\n');
                 let has_new_changes = hunks[gi..gj].iter().any(|h| h.hunk.b_len > 0);
@@ -3336,9 +3297,7 @@ fn diff_file_pair(
 
 fn emit_diff_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(body);
+    push_bytes!(msg, prog, b": ", body);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
     2
@@ -3346,14 +3305,9 @@ fn emit_diff_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
 
 fn emit_diff_try_help(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(body);
+    push_bytes!(msg, prog, b": ", body);
     msg.push(b'\n');
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": Try '");
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(msg, prog, b": Try '", prog, b" --help' for more information.\n");
     emit_stderr(sys, &msg);
     2
 }
@@ -4449,14 +4403,10 @@ fn compare_top_pair(
         if lnk1 != lnk2 {
             let la = labels.first().map_or(p1, |v| v.as_slice());
             let lb = labels.get(1).map_or(p2, |v| v.as_slice());
-            out.extend_from_slice(b"File ");
-            out.extend_from_slice(la);
-            out.extend_from_slice(b" is a ");
-            out.extend_from_slice(file_type_label(s1.mode));
-            out.extend_from_slice(b" while file ");
-            out.extend_from_slice(lb);
-            out.extend_from_slice(b" is a ");
-            out.extend_from_slice(file_type_label(s2.mode));
+            push_bytes!(out,
+                b"File ", la, b" is a ", file_type_label(s1.mode), b" while file ", lb, b" is a ",
+                file_type_label(s2.mode)
+            );
             out.push(b'\n');
             return 1;
         }
@@ -4479,24 +4429,15 @@ fn compare_top_pair(
                 if cfg.report_identical {
                     let la = labels.first().map_or(p1, |v| v.as_slice());
                     let lb = labels.get(1).map_or(p2, |v| v.as_slice());
-                    out.extend_from_slice(b"Files ");
-                    out.extend_from_slice(la);
-                    out.extend_from_slice(b" and ");
-                    out.extend_from_slice(lb);
-                    out.extend_from_slice(b" are identical\n");
+                    push_bytes!(out, b"Files ", la, b" and ", lb, b" are identical\n");
                 }
                 return 0;
             }
             let loc = current_locale(sys);
-            out.extend_from_slice(b"Symbolic links ");
-            out.extend_from_slice(&quote_locale(p1, loc));
-            out.extend_from_slice(b" -> ");
-            out.extend_from_slice(&quote_locale(&t1, loc));
-            out.extend_from_slice(b" and ");
-            out.extend_from_slice(&quote_locale(p2, loc));
-            out.extend_from_slice(b" -> ");
-            out.extend_from_slice(&quote_locale(&t2, loc));
-            out.extend_from_slice(b" differ\n");
+            push_bytes!(out,
+                b"Symbolic links ", &quote_locale(p1, loc), b" -> ", &quote_locale(&t1, loc),
+                b" and ", &quote_locale(p2, loc), b" -> ", &quote_locale(&t2, loc), b" differ\n"
+            );
             return 1;
         }
     }
@@ -4546,11 +4487,7 @@ fn compare_top_pair(
     {
         let la = labels.first().map_or_else(|| squote_diff(p1, cfg.locale), |v| v.clone());
         let lb = labels.get(1).map_or_else(|| squote_diff(p2, cfg.locale), |v| v.clone());
-        out.extend_from_slice(b"Files ");
-        out.extend_from_slice(&la);
-        out.extend_from_slice(b" and ");
-        out.extend_from_slice(&lb);
-        out.extend_from_slice(b" differ\n");
+        push_bytes!(out, b"Files ", &la, b" and ", &lb, b" differ\n");
         return 1;
     }
 
@@ -4578,11 +4515,7 @@ fn compare_top_pair(
     }
     out.extend_from_slice(&file_out);
     if st == 0 && cfg.report_identical {
-        out.extend_from_slice(b"Files ");
-        out.extend_from_slice(la);
-        out.extend_from_slice(b" and ");
-        out.extend_from_slice(lb);
-        out.extend_from_slice(b" are identical\n");
+        push_bytes!(out, b"Files ", la, b" and ", lb, b" are identical\n");
     }
     st
 }
@@ -4679,10 +4612,10 @@ fn compare_dirs(
                             if cfg.recursive {
                                 compare_dirs(sys, prog, &p1, &p2, true, false, false, cfg, status, out);
                             } else {
-                                out.extend_from_slice(b"Only in ");
-                                out.extend_from_slice(&squote_diff(d1, cfg.locale));
-                                out.extend_from_slice(b": ");
-                                out.extend_from_slice(&squote_diff(&name, cfg.locale));
+                                push_bytes!(out,
+                                    b"Only in ", &squote_diff(d1, cfg.locale), b": ",
+                                    &squote_diff(&name, cfg.locale)
+                                );
                                 out.push(b'\n');
                                 *status = diff_merge_status(*status, 1);
                             }
@@ -4703,10 +4636,10 @@ fn compare_dirs(
                         }
                     }
                 } else {
-                    out.extend_from_slice(b"Only in ");
-                    out.extend_from_slice(&squote_diff(d1, cfg.locale));
-                    out.extend_from_slice(b": ");
-                    out.extend_from_slice(&squote_diff(&name, cfg.locale));
+                    push_bytes!(out,
+                        b"Only in ", &squote_diff(d1, cfg.locale), b": ",
+                        &squote_diff(&name, cfg.locale)
+                    );
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
@@ -4722,10 +4655,10 @@ fn compare_dirs(
                             if cfg.recursive {
                                 compare_dirs(sys, prog, &p1, &p2, false, true, false, cfg, status, out);
                             } else {
-                                out.extend_from_slice(b"Only in ");
-                                out.extend_from_slice(&squote_diff(d2, cfg.locale));
-                                out.extend_from_slice(b": ");
-                                out.extend_from_slice(&squote_diff(&name, cfg.locale));
+                                push_bytes!(out,
+                                    b"Only in ", &squote_diff(d2, cfg.locale), b": ",
+                                    &squote_diff(&name, cfg.locale)
+                                );
                                 out.push(b'\n');
                                 *status = diff_merge_status(*status, 1);
                             }
@@ -4746,10 +4679,10 @@ fn compare_dirs(
                         }
                     }
                 } else {
-                    out.extend_from_slice(b"Only in ");
-                    out.extend_from_slice(&squote_diff(d2, cfg.locale));
-                    out.extend_from_slice(b": ");
-                    out.extend_from_slice(&squote_diff(&name, cfg.locale));
+                    push_bytes!(out,
+                        b"Only in ", &squote_diff(d2, cfg.locale), b": ",
+                        &squote_diff(&name, cfg.locale)
+                    );
                     out.push(b'\n');
                     *status = diff_merge_status(*status, 1);
                 }
@@ -4772,32 +4705,27 @@ fn compare_dirs(
                         if cfg.recursive {
                             compare_dirs(sys, prog, &p1, &p2, true, true, false, cfg, status, out);
                         } else {
-                            out.extend_from_slice(b"Common subdirectories: ");
-                            out.extend_from_slice(&squote_diff(&p1, cfg.locale));
-                            out.extend_from_slice(b" and ");
-                            out.extend_from_slice(&squote_diff(&p2, cfg.locale));
+                            push_bytes!(out,
+                                b"Common subdirectories: ", &squote_diff(&p1, cfg.locale),
+                                b" and ", &squote_diff(&p2, cfg.locale)
+                            );
                             out.push(b'\n');
                         }
                     } else if is_l1 && is_l2 {
                         if let (Ok(t1), Ok(t2)) = (sys.readlink(&p1), sys.readlink(&p2)) {
                             if t1 != t2 {
                                 let loc = cfg.locale;
-                                out.extend_from_slice(b"Symbolic links ");
-                                out.extend_from_slice(&quote_locale(&p1, loc));
-                                out.extend_from_slice(b" -> ");
-                                out.extend_from_slice(&quote_locale(&t1, loc));
-                                out.extend_from_slice(b" and ");
-                                out.extend_from_slice(&quote_locale(&p2, loc));
-                                out.extend_from_slice(b" -> ");
-                                out.extend_from_slice(&quote_locale(&t2, loc));
-                                out.extend_from_slice(b" differ\n");
+                                push_bytes!(out,
+                                    b"Symbolic links ", &quote_locale(&p1, loc), b" -> ",
+                                    &quote_locale(&t1, loc), b" and ", &quote_locale(&p2, loc),
+                                    b" -> ", &quote_locale(&t2, loc), b" differ\n"
+                                );
                                 *status = diff_merge_status(*status, 1);
                             } else if cfg.report_identical {
-                                out.extend_from_slice(b"Files ");
-                                out.extend_from_slice(&squote_diff(&p1, cfg.locale));
-                                out.extend_from_slice(b" and ");
-                                out.extend_from_slice(&squote_diff(&p2, cfg.locale));
-                                out.extend_from_slice(b" are identical\n");
+                                push_bytes!(out,
+                                    b"Files ", &squote_diff(&p1, cfg.locale), b" and ",
+                                    &squote_diff(&p2, cfg.locale), b" are identical\n"
+                                );
                             }
                         }
                     } else if is_r1 && is_r2 {
@@ -4815,22 +4743,18 @@ fn compare_dirs(
                             *status = diff_merge_status(*status, st);
                             out.extend_from_slice(&diff_out);
                             if st == 0 && cfg.report_identical {
-                                out.extend_from_slice(b"Files ");
-                                out.extend_from_slice(&squote_diff(&p1, cfg.locale));
-                                out.extend_from_slice(b" and ");
-                                out.extend_from_slice(&squote_diff(&p2, cfg.locale));
-                                out.extend_from_slice(b" are identical\n");
+                                push_bytes!(out,
+                                    b"Files ", &squote_diff(&p1, cfg.locale), b" and ",
+                                    &squote_diff(&p2, cfg.locale), b" are identical\n"
+                                );
                             }
                         }
                     } else {
-                        out.extend_from_slice(b"File ");
-                        out.extend_from_slice(&squote_diff(&p1, cfg.locale));
-                        out.extend_from_slice(b" is a ");
-                        out.extend_from_slice(file_type_label(s1.mode));
-                        out.extend_from_slice(b" while file ");
-                        out.extend_from_slice(&squote_diff(&p2, cfg.locale));
-                        out.extend_from_slice(b" is a ");
-                        out.extend_from_slice(file_type_label(s2.mode));
+                        push_bytes!(out,
+                            b"File ", &squote_diff(&p1, cfg.locale), b" is a ",
+                            file_type_label(s1.mode), b" while file ",
+                            &squote_diff(&p2, cfg.locale), b" is a ", file_type_label(s2.mode)
+                        );
                         out.push(b'\n');
                         *status = diff_merge_status(*status, 1);
                     }
@@ -5017,10 +4941,10 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 Err(e) => {
                     emit_path_errno(sys, diff_prog_name, p, e);
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": subsidiary program ");
-                    msg.extend_from_slice(&quote_locale(diff_prog_name, loc));
-                    msg.extend_from_slice(b" failed (exit status 2)\n");
+                    push_bytes!(msg,
+                        program_name, b": subsidiary program ", &quote_locale(diff_prog_name, loc),
+                        b" failed (exit status 2)\n"
+                    );
                     emit_stderr(sys, &msg);
                     return 2;
                 }

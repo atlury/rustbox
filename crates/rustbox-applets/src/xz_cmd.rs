@@ -2102,9 +2102,7 @@ fn encode_xz_stream(
     let mut out = Vec::with_capacity(payload.len() + 128);
     // Stream Header (12 bytes)
     let flags = [0u8, check.id()];
-    out.extend_from_slice(XZ_HEADER_MAGIC);
-    out.extend_from_slice(&flags);
-    out.extend_from_slice(&crc32(&flags).to_le_bytes());
+    push_bytes!(out, XZ_HEADER_MAGIC, &flags, &crc32(&flags).to_le_bytes());
 
     let mut block_rec: Option<(u64, u64)> = None;
     if !payload.is_empty() {
@@ -2162,9 +2160,7 @@ fn encode_xz_stream(
         let bh_total = bh.len() + 4;
         bh[0] = ((bh_total / 4) - 1) as u8;
         let bh_crc = crc32(&bh);
-        out.extend_from_slice(&bh);
-        out.extend_from_slice(&bh_crc.to_le_bytes());
-        out.extend_from_slice(&payload);
+        push_bytes!(out, &bh, &bh_crc.to_le_bytes(), &payload);
         while out.len() % 4 != 0 {
             out.push(0);
         }
@@ -2198,9 +2194,7 @@ fn encode_xz_stream(
     f_body.extend_from_slice(&bwd.to_le_bytes());
     f_body.extend_from_slice(&flags);
     let f_crc = crc32(&f_body);
-    out.extend_from_slice(&f_crc.to_le_bytes());
-    out.extend_from_slice(&f_body);
-    out.extend_from_slice(XZ_FOOTER_MAGIC);
+    push_bytes!(out, &f_crc.to_le_bytes(), &f_body, XZ_FOOTER_MAGIC);
     Ok(out)
 }
 
@@ -4174,14 +4168,16 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                     )
                     .as_bytes(),
                 );
-                out.extend_from_slice(alloc::format!("  Streams:           {}\n", strm_cnt).as_bytes());
-                out.extend_from_slice(alloc::format!("  Blocks:            {}\n", blk_cnt).as_bytes());
-                out.extend_from_slice(alloc::format!("  Compressed size:   {}\n", xz_si_size(comp_tot)).as_bytes());
-                out.extend_from_slice(alloc::format!("  Uncompressed size: {}\n", xz_si_size(unc_tot)).as_bytes());
-                out.extend_from_slice(alloc::format!("  Ratio:             {}\n", ratio_s).as_bytes());
-                out.extend_from_slice(alloc::format!("  Check:             {}\n", chk_s).as_bytes());
-                out.extend_from_slice(alloc::format!("  Stream Padding:    {}\n", xz_si_size(pad_tot)).as_bytes());
-                out.extend_from_slice(b"  Streams:\n");
+                push_bytes!(out,
+                    alloc::format!("  Streams:           {}\n", strm_cnt).as_bytes(),
+                    alloc::format!("  Blocks:            {}\n", blk_cnt).as_bytes(),
+                    alloc::format!("  Compressed size:   {}\n", xz_si_size(comp_tot)).as_bytes(),
+                    alloc::format!("  Uncompressed size: {}\n", xz_si_size(unc_tot)).as_bytes(),
+                    alloc::format!("  Ratio:             {}\n", ratio_s).as_bytes(),
+                    alloc::format!("  Check:             {}\n", chk_s).as_bytes(),
+                    alloc::format!("  Stream Padding:    {}\n", xz_si_size(pad_tot)).as_bytes(),
+                    b"  Streams:\n"
+                );
                 out.extend_from_slice(
                     b"    Stream    Blocks      CompOffset    UncompOffset        CompSize      UncompSize  Ratio  Check      Padding\n",
                 );
@@ -4521,9 +4517,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
             };
             if let Err(err_msg) = write_xz_output_atomic(sys, &dest, &out_data, src_mode, force) {
                 let mut msg = b"xz: ".to_vec();
-                msg.extend_from_slice(&dest);
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(err_msg.as_bytes());
+                push_bytes!(msg, &dest, b": ", err_msg.as_bytes());
                 msg.push(b'\n');
                 write_all_stderr(sys, &msg);
                 exit_code = 1;
@@ -4840,9 +4834,7 @@ fn run_xz_diff_cmp(is_cmp: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys
     }
     if files.is_empty() || files.len() > 2 {
         let mut msg = prog.to_vec();
-        msg.extend_from_slice(b": Invalid number of operands; try '");
-        msg.extend_from_slice(applet);
-        msg.extend_from_slice(b" --help' for help\n");
+        push_bytes!(msg, b": Invalid number of operands; try '", applet, b" --help' for help\n");
         write_all_stderr(sys, &msg);
         return 2;
     }
@@ -4859,9 +4851,7 @@ fn run_xz_diff_cmp(is_cmp: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys
         let p1 = files[0];
         if p1 == b"-" || !is_compressed_name(p1) {
             let mut msg = prog.to_vec();
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(p1);
-            msg.extend_from_slice(b": Unknown compressed file name suffix\n");
+            push_bytes!(msg, b": ", p1, b": Unknown compressed file name suffix\n");
             write_all_stderr(sys, &msg);
             return 2;
         }
@@ -5011,9 +5001,7 @@ fn run_xz_grep_mode(mode: u8, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &
     if !has_pat {
         if files.is_empty() {
             let mut msg = prog.to_vec();
-            msg.extend_from_slice(b": Missing pattern; try '");
-            msg.extend_from_slice(applet);
-            msg.extend_from_slice(b" --help' for help\n");
+            push_bytes!(msg, b": Missing pattern; try '", applet, b" --help' for help\n");
             write_all_stderr(sys, &msg);
             return 2;
         }
@@ -5266,9 +5254,7 @@ mod tests {
 
     fn build_empty_xz_stream(flags: [u8; 2], idx_records: &[(u64, u64)], pad_bytes: usize, bad_bwd: Option<u32>) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(XZ_HEADER_MAGIC);
-        out.extend_from_slice(&flags);
-        out.extend_from_slice(&crc32(&flags).to_le_bytes());
+        push_bytes!(out, XZ_HEADER_MAGIC, &flags, &crc32(&flags).to_le_bytes());
 
         for &(u, _) in idx_records {
             let total = ((u + 3) & !3) as usize;
@@ -5294,9 +5280,7 @@ mod tests {
         let mut f_body = Vec::new();
         f_body.extend_from_slice(&bwd.to_le_bytes());
         f_body.extend_from_slice(&flags);
-        out.extend_from_slice(&crc32(&f_body).to_le_bytes());
-        out.extend_from_slice(&f_body);
-        out.extend_from_slice(XZ_FOOTER_MAGIC);
+        push_bytes!(out, &crc32(&f_body).to_le_bytes(), &f_body, XZ_FOOTER_MAGIC);
         out.resize(out.len() + pad_bytes, 0);
         out
     }
@@ -5308,9 +5292,7 @@ mod tests {
         let adrp_pos: u32 = 0x9000_0020; // imm = +4 pages
         let adrp_neg: u32 = 0xF0FF_FFE1; // negative imm = -4 pages (immhi=0x7FFFF, immlo=3)
         let mut orig = Vec::new();
-        orig.extend_from_slice(&bl.to_le_bytes());
-        orig.extend_from_slice(&adrp_pos.to_le_bytes());
-        orig.extend_from_slice(&adrp_neg.to_le_bytes());
+        push_bytes!(orig, &bl.to_le_bytes(), &adrp_pos.to_le_bytes(), &adrp_neg.to_le_bytes());
 
         for &start_off in &[0x1000u32, 4294963200u32] {
             let mut buf = orig.clone();
@@ -5424,10 +5406,7 @@ mod tests {
         let body = enc.encode_stream(b"", &mut mf, true, usize::MAX);
         // ds_byte for 4096 (2^12, frac=0) = 12
         let mut v0 = Vec::new();
-        v0.extend_from_slice(b"LZIP\x00\x0c");
-        v0.extend_from_slice(&body);
-        v0.extend_from_slice(&crc32(b"").to_le_bytes());
-        v0.extend_from_slice(&0u64.to_le_bytes());
+        push_bytes!(v0, b"LZIP\x00\x0c", &body, &crc32(b"").to_le_bytes(), &0u64.to_le_bytes());
         assert_eq!(decode_lzip(&v0).unwrap(), b"");
 
         // Trailing non-LZIP bytes (including "LZI") succeed; trailing "LZIP" fails

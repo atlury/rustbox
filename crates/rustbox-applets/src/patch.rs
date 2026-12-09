@@ -270,9 +270,7 @@ fn quote_patch_name(name: &[u8], style: PatchQuotingStyle, locale: LocaleKind) -
 
 fn emit_patch_fatal(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": **** ");
-    msg.extend_from_slice(body);
+    push_bytes!(msg, prog, b": **** ", body);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
     2
@@ -571,14 +569,9 @@ fn write_patch_target_atomic(
 
 fn emit_patch_usage_err(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(body);
+    push_bytes!(msg, prog, b": ", body);
     msg.push(b'\n');
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": Try '");
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b" --help' for more information.\n");
+    push_bytes!(msg, prog, b": Try '", prog, b" --help' for more information.\n");
     emit_stderr(sys, &msg);
     2
 }
@@ -2913,11 +2906,7 @@ fn compute_backup_path(
         let s = origsuff.unwrap_or(b"");
         let split_pos = dest.iter().rposition(|&ch| ch == b'/').map_or(0, |idx| idx + 1);
         let mut out = Vec::with_capacity(p.len() + dest.len() + b.len() + s.len());
-        out.extend_from_slice(p);
-        out.extend_from_slice(&dest[..split_pos]);
-        out.extend_from_slice(b);
-        out.extend_from_slice(&dest[split_pos..]);
-        out.extend_from_slice(s);
+        push_bytes!(out, p, &dest[..split_pos], b, &dest[split_pos..], s);
         return Some(out);
     }
     match backup_type {
@@ -3203,10 +3192,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let needle = b"\nTry '";
             if let Some(pos) = err.stderr.windows(needle.len()).position(|w| w == needle) {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(&err.stderr[..=pos]);
-                msg.extend_from_slice(program_name);
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(&err.stderr[pos + 1..]);
+                push_bytes!(msg, &err.stderr[..=pos], program_name, b": ", &err.stderr[pos + 1..]);
                 emit_stderr(sys, &msg);
             } else {
                 emit_stderr(sys, &err.stderr);
@@ -3439,10 +3425,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(d) = dir {
         if let Err(e) = sys.chdir(&d) {
             let mut msg = Vec::new();
-            msg.extend_from_slice(program_name);
-            msg.extend_from_slice(b": Can't change to directory ");
-            msg.extend_from_slice(&quote_patch_name(&d, quoting_style, loc));
-            msg.extend_from_slice(b": ");
+            push_bytes!(msg,
+                program_name, b": Can't change to directory ",
+                &quote_patch_name(&d, quoting_style, loc), b": "
+            );
             append_strerror(&mut msg, e);
             msg.push(b'\n');
             emit_stderr(sys, &msg);
@@ -3460,10 +3446,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(d) => d,
                 Err(e) => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(program_name);
-                    msg.extend_from_slice(b": **** Can't open patch file ");
-                    msg.extend_from_slice(&quote_patch_name(&ip, quoting_style, loc));
-                    msg.extend_from_slice(b" : ");
+                    push_bytes!(msg,
+                        program_name, b": **** Can't open patch file ",
+                        &quote_patch_name(&ip, quoting_style, loc), b" : "
+                    );
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);
@@ -3476,10 +3462,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(d) => d,
             Err(e) => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.extend_from_slice(b": **** Can't open patch file ");
-                msg.extend_from_slice(&quote_patch_name(pp, quoting_style, loc));
-                msg.extend_from_slice(b" : ");
+                push_bytes!(msg,
+                    program_name, b": **** Can't open patch file ",
+                    &quote_patch_name(pp, quoting_style, loc), b" : "
+                );
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);
@@ -3524,11 +3510,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if verbosity != Verbosity::Silent {
                 let verb = if dry_run { "checking" } else { "patching" };
-                stdout_msg.extend_from_slice(format!("{verb} file ").as_bytes());
-                stdout_msg.extend_from_slice(&quote_patch_name(out_p, quoting_style, loc));
-                stdout_msg.extend_from_slice(b" (read from ");
-                stdout_msg.extend_from_slice(&quote_patch_name(orig, quoting_style, loc));
-                stdout_msg.extend_from_slice(b")\n");
+                push_bytes!(stdout_msg,
+                    format!("{verb} file ").as_bytes(),
+                    &quote_patch_name(out_p, quoting_style, loc), b" (read from ",
+                    &quote_patch_name(orig, quoting_style, loc), b")\n"
+                );
             }
         }
         if !stdout_msg.is_empty() {
@@ -4044,9 +4030,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         if fp.is_git_binary {
-            stdout_msg.extend_from_slice(b"File ");
-            stdout_msg.extend_from_slice(&qdest);
-            stdout_msg.extend_from_slice(b": git binary diffs are not supported.\n");
+            push_bytes!(stdout_msg, b"File ", &qdest, b": git binary diffs are not supported.\n");
             any_failed = true;
             continue;
         }
@@ -4056,9 +4040,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             && ((!out_to_stdout && canonicalize_rel_within_cwd(sys, &cwd, &dest).is_err())
                 || canonicalize_rel_within_cwd(sys, &cwd, &in_target).is_err())
         {
-            stdout_msg.extend_from_slice(b"Invalid file name ");
-            stdout_msg.extend_from_slice(&qdest);
-            stdout_msg.extend_from_slice(b" -- skipping patch\n");
+            push_bytes!(stdout_msg, b"Invalid file name ", &qdest, b" -- skipping patch\n");
             any_failed = true;
             continue;
         }
@@ -4072,9 +4054,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let in_is_symlink = matches!(in_lstat, Ok(st) if (st.mode & 0o170000) == 0o120000);
 
         if in_is_symlink && !is_git_symlink && !follow_symlinks {
-            stdout_msg.extend_from_slice(b"File ");
-            stdout_msg.extend_from_slice(&qin);
-            stdout_msg.extend_from_slice(b" is not a regular file -- refusing to patch\n");
+            push_bytes!(stdout_msg, b"File ", &qin, b" is not a regular file -- refusing to patch\n");
             let mut failed_hunks = fp.hunks.clone();
             if eff_reverse {
                 for h in &mut failed_hunks {
@@ -4119,9 +4099,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             && (st.mode & 0o170000) != 0o120000
             && sys.euidaccess(&in_target, 2).is_err()
         {
-            stdout_msg.extend_from_slice(b"File ");
-            stdout_msg.extend_from_slice(&qin);
-            stdout_msg.extend_from_slice(b" is read-only; ");
+            push_bytes!(stdout_msg, b"File ", &qin, b" is read-only; ");
             if read_only_behavior == ReadOnlyBehavior::Warn {
                 stdout_msg.extend_from_slice(b"trying to patch anyway\n");
             } else {
@@ -4229,9 +4207,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else {
                     "read"
                 };
-                stdout_msg.extend_from_slice(format!("({act_word} from ").as_bytes());
-                stdout_msg.extend_from_slice(&qsrc);
-                stdout_msg.extend_from_slice(b")\n");
+                push_bytes!(stdout_msg, format!("({act_word} from ").as_bytes(), &qsrc, b")\n");
             } else {
                 stdout_msg.push(b'\n');
             }
@@ -4538,9 +4514,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             mismatch = true;
             any_failed = true;
             if !quiet {
-                stdout_msg.extend_from_slice(b"Not deleting file ");
-                stdout_msg.extend_from_slice(&qdest);
-                stdout_msg.extend_from_slice(b" as content differs from patch\n");
+                push_bytes!(stdout_msg, b"Not deleting file ", &qdest, b" as content differs from patch\n");
             }
         }
 
@@ -4629,13 +4603,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             (st.mtime_sec, st.mtime_nsec) != old_ts.unwrap()
                         });
                     if time_mismatch {
-                        stdout_msg.extend_from_slice(b"Not setting time of file ");
-                        stdout_msg.extend_from_slice(&qdest);
-                        stdout_msg.extend_from_slice(b" (time mismatch)\n");
+                        push_bytes!(stdout_msg, b"Not setting time of file ", &qdest, b" (time mismatch)\n");
                     } else if !force && (mismatch || !failed_hunks.is_empty()) {
-                        stdout_msg.extend_from_slice(b"Not setting time of file ");
-                        stdout_msg.extend_from_slice(&qdest);
-                        stdout_msg.extend_from_slice(b" (contents mismatch)\n");
+                        push_bytes!(stdout_msg,
+                            b"Not setting time of file ", &qdest, b" (contents mismatch)\n"
+                        );
                     } else {
                         target_mtime = Some(nts);
                     }

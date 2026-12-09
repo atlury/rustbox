@@ -1089,9 +1089,7 @@ fn write_pt_backup(
         if !out.ends_with(b"/") {
             out.push(b'/');
         }
-        out.extend_from_slice(b"sfdisk-");
-        out.extend_from_slice(base);
-        out.extend_from_slice(b"-0x00000000.bak");
+        push_bytes!(out, b"sfdisk-", base, b"-0x00000000.bak");
         out
     };
     let out_fd = sys.open_create_mode(&dest, 0o600, true, false)?;
