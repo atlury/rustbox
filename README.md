@@ -30,8 +30,8 @@ python3 scripts/audit_applet_completeness.py
 RUSTFLAGS="-D warnings" cargo test --workspace --offline
 
 # 4. Build the freestanding multicall ELF (inside Linux x86_64)
-RUSTFLAGS="-C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \
-  cargo build --release --offline -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding
+RUSTFLAGS="-D warnings -C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \
+  cargo build --release --offline --target x86_64-unknown-linux-gnu -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding
 
 # 5. Executable POSIX.1-2024, specification denominator & QEMU Linux VM gates
 python3 scripts/run_vm_privileged_tests.py
