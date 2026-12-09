@@ -98,6 +98,9 @@ impl Default for UnixStdSys {
 
 impl Sys for UnixStdSys {
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    crate::linux_abi::linux_archive_fd_ops!();
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> {
         crate::linux_abi::dd_clear_direct(fd)
     }

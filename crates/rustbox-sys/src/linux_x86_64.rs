@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 
 use crate::linux_abi::{
-    SYS_RT_SIGACTION, read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
+    AT_SYMLINK_NOFOLLOW, SYS_RT_SIGACTION, read_from_fd, write_once, write_all_fd, RawPollFd, SYS_READ, SYS_WRITE, SYS_PPOLL, syscall5,
     read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
     decode_file_stat, SYS_FSTAT, SYS_FSYNC, SYS_FDATASYNC, F_GETFL, F_SETFL,
     cvt, openat_path, syscall1, syscall4, to_c_path,
@@ -52,7 +52,6 @@ const SYS_GETCWD: usize = 79;
 const SYS_CHDIR: usize = 80;
 const SYS_UNLINK: usize = 87;
 const SYS_FCHMOD: usize = 91;
-const SYS_FCHOWN: usize = 93;
 const SYS_GETEUID: usize = 107;
 const SYS_GETUID: usize = 102;
 const SYS_GETGID: usize = 104;
@@ -98,18 +97,13 @@ const SYS_EXIT_GROUP: usize = 231;
 const SYS_IOPRIO_SET: usize = 251;
 const SYS_IOPRIO_GET: usize = 252;
 use crate::linux_abi::SYS_OPENAT;
-const SYS_MKDIRAT: usize = 258;
 const SYS_MKNODAT: usize = 259;
-const SYS_FCHOWNAT: usize = 260;
 const SYS_NEWFSTATAT: usize = 262;
-const SYS_LINKAT: usize = 265;
-const SYS_SYMLINKAT: usize = 266;
 const SYS_READLINKAT: usize = 267;
 const SYS_FACCESSAT: usize = 269;
 const SYS_INOTIFY_ADD_WATCH: usize = 254;
 const SYS_INOTIFY_RM_WATCH: usize = 255;
 const SYS_UNSHARE: usize = 272;
-const SYS_UTIMENSAT: usize = 280;
 const SYS_ACCEPT4: usize = 288;
 const SYS_PIPE2: usize = 293;
 const SYS_INOTIFY_INIT1: usize = 294;
@@ -125,9 +119,7 @@ const SYS_PIDFD_OPEN: usize = 434;
 const SYS_FACCESSAT2: usize = 439;
 
 const AT_FDCWD: isize = -100;
-const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 const AT_EACCESS: usize = 0x200;
-const AT_SYMLINK_FOLLOW: usize = 0x400;
 const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
 const RENAME_NOREPLACE: usize = 1;
@@ -776,6 +768,7 @@ fn connect_raw(fd: i32, raw: &[u8], timeout_ms: u32) -> Result<(), i32> {
 }
 
 impl Sys for LinuxX86_64Sys {
+    crate::linux_abi::linux_archive_fd_ops!();
     fn openat_flags(
         &mut self,
         dirfd: i32,
@@ -1151,9 +1144,7 @@ impl Sys for LinuxX86_64Sys {
         Ok(())
     }
     fn mkdir(&mut self, path: &[u8], mode: u32) -> Result<(), i32> {
-        let c_path = to_c_path(path)?;
-        sys_cvt!(SYS_MKDIRAT, AT_FDCWD, c_path.as_ptr(), (mode & 0o7777))?;
-        Ok(())
+        self.mkdir_at(crate::AT_FDCWD, path, mode)
     }
     fn rmdir(&mut self, path: &[u8]) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
@@ -1184,46 +1175,6 @@ impl Sys for LinuxX86_64Sys {
     }
     fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
         write_all_fd(fd, data)
-    }
-    fn utimensat_path(
-        &mut self,
-        fd: Option<i32>,
-        path: Option<&[u8]>,
-        times: Option<[(i64, i64); 2]>,
-        no_deref: bool,
-    ) -> Result<(), i32> {
-        let dfd = fd.map(|f| f as isize as usize).unwrap_or(AT_FDCWD as usize);
-        let c_path = match path {
-            Some(p) => Some(to_c_path(p)?),
-            None => None,
-        };
-        let path_ptr = c_path
-            .as_ref()
-            .map(|c| c.as_ptr() as usize)
-            .unwrap_or(0);
-        let ts_buf = times.map(|[(as0, an0), (ms0, mn0)]| {
-            [
-                Timespec {
-                    tv_sec: as0,
-                    tv_nsec: an0,
-                },
-                Timespec {
-                    tv_sec: ms0,
-                    tv_nsec: mn0,
-                },
-            ]
-        });
-        let ts_ptr = ts_buf
-            .as_ref()
-            .map(|b| b.as_ptr() as usize)
-            .unwrap_or(0);
-        let flags = if path.is_some() && no_deref {
-            AT_SYMLINK_NOFOLLOW
-        } else {
-            0
-        };
-        sys_cvt!(SYS_UTIMENSAT, dfd, path_ptr, ts_ptr, flags)?;
-        Ok(())
     }
     fn clock_realtime_timespec(&self) -> Result<(i64, i64), i32> {
         clock_gettime_ts(0)
@@ -1476,17 +1427,10 @@ impl Sys for LinuxX86_64Sys {
         newpath: &[u8],
         follow_symlinks: bool,
     ) -> Result<(), i32> {
-        let old_c = to_c_path(oldpath)?;
-        let new_c = to_c_path(newpath)?;
-        let flags = if follow_symlinks { AT_SYMLINK_FOLLOW } else { 0 };
-        sys_cvt!(SYS_LINKAT, AT_FDCWD, old_c.as_ptr(), AT_FDCWD, new_c.as_ptr(), flags)
-        .map(|_| ())
+        self.link_at(crate::AT_FDCWD, oldpath, crate::AT_FDCWD, newpath, follow_symlinks)
     }
     fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
-        let tgt_c = to_c_path(target)?;
-        let link_c = to_c_path(linkpath)?;
-        sys_cvt!(SYS_SYMLINKAT, tgt_c.as_ptr(), AT_FDCWD, link_c.as_ptr())
-        .map(|_| ())
+        self.symlink_at(target, crate::AT_FDCWD, linkpath)
     }
     fn rename_noreplace(
         &mut self,
@@ -2115,20 +2059,6 @@ impl Sys for LinuxX86_64Sys {
     fn ficlone_fd(&mut self, dst_fd: i32, src_fd: i32) -> Result<(), i32> {
         const FICLONE: usize = 0x4004_9409;
         sys_cvt!(SYS_IOCTL, dst_fd as isize, FICLONE, src_fd as isize)?;
-        Ok(())
-    }
-    fn chown_path(
-        &mut self,
-        path: &[u8],
-        uid: Option<u32>,
-        gid: Option<u32>,
-        deref: bool,
-    ) -> Result<(), i32> {
-        let c_path = to_c_path(path)?;
-        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
-        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
-        let flags = if deref { 0 } else { AT_SYMLINK_NOFOLLOW };
-        sys_cvt!(SYS_FCHOWNAT, AT_FDCWD, c_path.as_ptr(), raw_uid, raw_gid, flags)?;
         Ok(())
     }
     fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32> {
@@ -4291,37 +4221,6 @@ impl Sys for LinuxX86_64Sys {
         let _ = sys_raw!(SYS_CLOSE, file_fd as isize);
         Ok(())
     }
-    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
-        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
-        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
-        sys_cvt!(SYS_FCHOWN, fd as isize, raw_uid, raw_gid)?;
-        Ok(())
-    }
-    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        sys_cvt!(SYS_MKDIRAT, dirfd as isize, c_name.as_ptr(), (mode & 0o7777))?;
-        Ok(())
-    }
-    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
-        let c_target = to_c_path(target)?;
-        let c_link = to_c_path(linkname)?;
-        sys_cvt!(SYS_SYMLINKAT, c_target.as_ptr(), dirfd as isize, c_link.as_ptr())?;
-        Ok(())
-    }
-    fn link_at(
-        &mut self,
-        olddirfd: i32,
-        oldname: &[u8],
-        newdirfd: i32,
-        newname: &[u8],
-        follow: bool,
-    ) -> Result<(), i32> {
-        let c_old = to_c_path(oldname)?;
-        let c_new = to_c_path(newname)?;
-        let flags = if follow { AT_SYMLINK_FOLLOW } else { 0 };
-        sys_cvt!(SYS_LINKAT, olddirfd as isize, c_old.as_ptr(), newdirfd as isize, c_new.as_ptr(), flags)?;
-        Ok(())
-    }
     fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> {
         const SYS_FLOCK: usize = 73;
         const LOCK_EX: usize = 2;
@@ -4351,21 +4250,6 @@ impl Sys for LinuxX86_64Sys {
         }
         self.getuid() != self.geteuid() || self.getgid() != self.getegid()
     }
-    fn fchown_at(
-        &mut self,
-        dirfd: i32,
-        name: &[u8],
-        uid: Option<u32>,
-        gid: Option<u32>,
-        follow: bool,
-    ) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        let raw_uid = uid.unwrap_or(u32::MAX) as usize;
-        let raw_gid = gid.unwrap_or(u32::MAX) as usize;
-        let flags = if follow { 0 } else { AT_SYMLINK_NOFOLLOW };
-        sys_cvt!(SYS_FCHOWNAT, dirfd as isize, c_name.as_ptr(), raw_uid, raw_gid, flags)?;
-        Ok(())
-    }
     fn rename_at(
         &mut self,
         olddirfd: i32,
@@ -4392,33 +4276,6 @@ impl Sys for LinuxX86_64Sys {
     ) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
         sys_cvt!(SYS_MKNODAT, dirfd as isize, c_name.as_ptr(), kind_and_mode, dev)?;
-        Ok(())
-    }
-    fn utimensat_at(
-        &mut self,
-        dirfd: i32,
-        name: &[u8],
-        times: Option<[(i64, i64); 2]>,
-        no_deref: bool,
-    ) -> Result<(), i32> {
-        let c_name = to_c_path(name)?;
-        let flags = if no_deref { AT_SYMLINK_NOFOLLOW } else { 0 };
-        let ts_buf: [Timespec; 2] = match times {
-            Some([(s0, ns0), (s1, ns1)]) => [
-                Timespec { tv_sec: s0, tv_nsec: ns0 },
-                Timespec { tv_sec: s1, tv_nsec: ns1 },
-            ],
-            None => [
-                Timespec { tv_sec: 0, tv_nsec: 0 },
-                Timespec { tv_sec: 0, tv_nsec: 0 },
-            ],
-        };
-        let ts_ptr = if times.is_some() {
-            ts_buf.as_ptr() as usize
-        } else {
-            0
-        };
-        sys_cvt!(SYS_UTIMENSAT, dirfd as isize, c_name.as_ptr(), ts_ptr, flags)?;
         Ok(())
     }
     fn setsid(&mut self) -> Result<i32, i32> {

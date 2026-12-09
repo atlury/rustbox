@@ -8,6 +8,67 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+// Linux UAPI numbers that differ between the two supported 64-bit targets.
+#[cfg(target_arch = "x86_64")]
+mod native {
+    pub(crate) const O_DIRECT: usize = 0o40000;
+    pub(crate) const O_DIRECTORY: usize = 0o200000;
+    pub(crate) const O_NOFOLLOW: usize = 0o400000;
+    pub(crate) const SYS_CLOSE: usize = 3;
+    pub(crate) const SYS_FADVISE64: usize = 221;
+    pub(crate) const SYS_FCHMODAT: usize = 268;
+    pub(crate) const SYS_FCHOWN: usize = 93;
+    pub(crate) const SYS_FCHOWNAT: usize = 260;
+    pub(crate) const SYS_FCNTL: usize = 72;
+    pub(crate) const SYS_FDATASYNC: usize = 75;
+    pub(crate) const SYS_FSTAT: usize = 5;
+    pub(crate) const SYS_FSYNC: usize = 74;
+    pub(crate) const SYS_FTRUNCATE: usize = 77;
+    pub(crate) const SYS_GETDENTS64: usize = 217;
+    pub(crate) const SYS_LINKAT: usize = 265;
+    pub(crate) const SYS_LSEEK: usize = 8;
+    pub(crate) const SYS_MKDIRAT: usize = 258;
+    pub(crate) const SYS_OPENAT: usize = 257;
+    pub(crate) const SYS_PPOLL: usize = 271;
+    pub(crate) const SYS_READ: usize = 0;
+    pub(crate) const SYS_RT_SIGACTION: usize = 13;
+    pub(crate) const SYS_SYMLINKAT: usize = 266;
+    pub(crate) const SYS_UNLINKAT: usize = 263;
+    pub(crate) const SYS_UTIMENSAT: usize = 280;
+    pub(crate) const SYS_WRITE: usize = 1;
+}
+
+#[cfg(target_arch = "aarch64")]
+mod native {
+    pub(crate) const O_DIRECT: usize = 0o200000;
+    pub(crate) const O_DIRECTORY: usize = 0o40000;
+    pub(crate) const O_NOFOLLOW: usize = 0o100000;
+    pub(crate) const SYS_CLOSE: usize = 57;
+    pub(crate) const SYS_FADVISE64: usize = 223;
+    pub(crate) const SYS_FCHMODAT: usize = 53;
+    pub(crate) const SYS_FCHOWN: usize = 55;
+    pub(crate) const SYS_FCHOWNAT: usize = 54;
+    pub(crate) const SYS_FCNTL: usize = 25;
+    pub(crate) const SYS_FDATASYNC: usize = 83;
+    pub(crate) const SYS_FSTAT: usize = 80;
+    pub(crate) const SYS_FSYNC: usize = 82;
+    pub(crate) const SYS_FTRUNCATE: usize = 46;
+    pub(crate) const SYS_GETDENTS64: usize = 61;
+    pub(crate) const SYS_LINKAT: usize = 37;
+    pub(crate) const SYS_LSEEK: usize = 62;
+    pub(crate) const SYS_MKDIRAT: usize = 34;
+    pub(crate) const SYS_OPENAT: usize = 56;
+    pub(crate) const SYS_PPOLL: usize = 73;
+    pub(crate) const SYS_READ: usize = 63;
+    pub(crate) const SYS_RT_SIGACTION: usize = 134;
+    pub(crate) const SYS_SYMLINKAT: usize = 36;
+    pub(crate) const SYS_UNLINKAT: usize = 35;
+    pub(crate) const SYS_UTIMENSAT: usize = 88;
+    pub(crate) const SYS_WRITE: usize = 64;
+}
+
+pub(super) use native::*;
+
 #[cfg(target_arch = "x86_64")]
 #[inline]
 pub(super) unsafe fn syscall1(nr: usize, a1: usize) -> isize {
@@ -56,6 +117,150 @@ pub(super) fn uname() -> Result<UtsName, i32> {
     Ok(UtsName::from_fields(fields))
 }
 
+pub(super) const AT_SYMLINK_FOLLOW: usize = 0x400;
+pub(super) const AT_SYMLINK_NOFOLLOW: usize = 0x100;
+
+// Both Linux backends operate on kernel-owned directory descriptors.
+macro_rules! linux_archive_fd_ops {
+    () => {
+        fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            let path = abi::to_c_path(name)?;
+            abi::cvt(unsafe {
+                abi::syscall3(
+                    abi::SYS_MKDIRAT,
+                    dirfd as usize,
+                    path.as_ptr() as usize,
+                    (mode & 0o7777) as usize,
+                )
+            })
+            .map(|_| ())
+        }
+        fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            let target = abi::to_c_path(target)?;
+            let name = abi::to_c_path(linkname)?;
+            abi::cvt(unsafe {
+                abi::syscall3(
+                    abi::SYS_SYMLINKAT,
+                    target.as_ptr() as usize,
+                    dirfd as usize,
+                    name.as_ptr() as usize,
+                )
+            })
+            .map(|_| ())
+        }
+        fn link_at(
+            &mut self,
+            olddirfd: i32,
+            oldname: &[u8],
+            newdirfd: i32,
+            newname: &[u8],
+            follow: bool,
+        ) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            let source = abi::to_c_path(oldname)?;
+            let dest = abi::to_c_path(newname)?;
+            let flags = if follow { abi::AT_SYMLINK_FOLLOW } else { 0 };
+            abi::cvt(unsafe {
+                abi::syscall5(
+                    abi::SYS_LINKAT,
+                    olddirfd as usize,
+                    source.as_ptr() as usize,
+                    newdirfd as usize,
+                    dest.as_ptr() as usize,
+                    flags,
+                )
+            })
+            .map(|_| ())
+        }
+        fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            abi::cvt(unsafe {
+                abi::syscall3(
+                    abi::SYS_FCHOWN,
+                    fd as usize,
+                    uid.unwrap_or(u32::MAX) as usize,
+                    gid.unwrap_or(u32::MAX) as usize,
+                )
+            })
+            .map(|_| ())
+        }
+        fn fchown_at(
+            &mut self,
+            dirfd: i32,
+            name: &[u8],
+            uid: Option<u32>,
+            gid: Option<u32>,
+            follow: bool,
+        ) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            let path = abi::to_c_path(name)?;
+            let flags = if follow { 0 } else { abi::AT_SYMLINK_NOFOLLOW };
+            abi::cvt(unsafe {
+                abi::syscall5(
+                    abi::SYS_FCHOWNAT,
+                    dirfd as usize,
+                    path.as_ptr() as usize,
+                    uid.unwrap_or(u32::MAX) as usize,
+                    gid.unwrap_or(u32::MAX) as usize,
+                    flags,
+                )
+            })
+            .map(|_| ())
+        }
+        fn chown_path(
+            &mut self,
+            path: &[u8],
+            uid: Option<u32>,
+            gid: Option<u32>,
+            deref: bool,
+        ) -> Result<(), i32> {
+            self.fchown_at($crate::AT_FDCWD, path, uid, gid, deref)
+        }
+        fn utimensat_path(
+            &mut self,
+            fd: Option<i32>,
+            path: Option<&[u8]>,
+            times: Option<[(i64, i64); 2]>,
+            no_deref: bool,
+        ) -> Result<(), i32> {
+            use $crate::linux_abi as abi;
+            let dirfd = fd.unwrap_or($crate::AT_FDCWD);
+            let name = path.map(abi::to_c_path).transpose()?;
+            let name_ptr = name.as_ref().map_or(0, |b| b.as_ptr() as usize);
+            // Both 64-bit ABIs use contiguous signed 64-bit seconds and nanoseconds.
+            let times = times.map(|[(a, an), (m, mn)]| [a, an, m, mn]);
+            let times_ptr = times.as_ref().map_or(0, |t| t.as_ptr() as usize);
+            let flags = if path.is_some() && no_deref {
+                abi::AT_SYMLINK_NOFOLLOW
+            } else {
+                0
+            };
+            abi::cvt(unsafe {
+                abi::syscall4(
+                    abi::SYS_UTIMENSAT,
+                    dirfd as usize,
+                    name_ptr,
+                    times_ptr,
+                    flags,
+                )
+            })
+            .map(|_| ())
+        }
+        fn utimensat_at(
+            &mut self,
+            dirfd: i32,
+            name: &[u8],
+            times: Option<[(i64, i64); 2]>,
+            no_deref: bool,
+        ) -> Result<(), i32> {
+            self.utimensat_path(Some(dirfd), Some(name), times, no_deref)
+        }
+    };
+}
+pub(super) use linux_archive_fd_ops;
+
 pub(super) const F_GETFL: usize = 3;
 pub(super) const F_SETFL: usize = 4;
 pub(super) const O_RDONLY: usize = 0;
@@ -68,33 +273,9 @@ pub(super) const O_TRUNC: usize = 0o1000;
 pub(super) const O_APPEND: usize = 0o2000;
 pub(super) const O_NONBLOCK: usize = 0o4000;
 pub(super) const O_DSYNC: usize = 0o10000;
-#[cfg(target_arch = "aarch64")]
-pub(super) const O_DIRECT: usize = 0o200000;
-#[cfg(target_arch = "x86_64")]
-pub(super) const O_DIRECT: usize = 0o40000;
-#[cfg(target_arch = "aarch64")]
-pub(super) const O_DIRECTORY: usize = 0o40000;
-#[cfg(target_arch = "x86_64")]
-pub(super) const O_DIRECTORY: usize = 0o200000;
-#[cfg(target_arch = "aarch64")]
-pub(super) const O_NOFOLLOW: usize = 0o100000;
-#[cfg(target_arch = "x86_64")]
-pub(super) const O_NOFOLLOW: usize = 0o400000;
 pub(super) const O_NOATIME: usize = 0o1000000;
 pub(super) const O_CLOEXEC: usize = 0o2000000;
 pub(super) const O_SYNC: usize = 0o4010000;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_OPENAT: usize = 257;
-#[cfg(target_arch = "aarch64")]
-pub(super) const SYS_OPENAT: usize = 56;
-#[cfg(target_arch = "x86_64")]
-const SYS_FCNTL: usize = 72;
-#[cfg(target_arch = "aarch64")]
-const SYS_FCNTL: usize = 25;
-#[cfg(target_arch = "x86_64")]
-const SYS_CLOSE: usize = 3;
-#[cfg(target_arch = "aarch64")]
-const SYS_CLOSE: usize = 57;
 
 #[cfg(target_arch = "x86_64")]
 #[inline]
@@ -230,7 +411,7 @@ pub(super) unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isi
 
 #[cfg(target_arch = "aarch64")]
 #[inline]
-unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
+pub(super) unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
     let ret: isize;
     unsafe {
         asm!("svc 0", in("x8") nr, inlateout("x0") a1 as isize => ret,
@@ -239,18 +420,6 @@ unsafe fn syscall3(nr: usize, a1: usize, a2: usize, a3: usize) -> isize {
     ret
 }
 
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_GETDENTS64: usize = 217;
-#[cfg(target_arch = "aarch64")]
-const SYS_GETDENTS64: usize = 61;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_UNLINKAT: usize = 263;
-#[cfg(target_arch = "aarch64")]
-const SYS_UNLINKAT: usize = 35;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_FCHMODAT: usize = 268;
-#[cfg(target_arch = "aarch64")]
-const SYS_FCHMODAT: usize = 53;
 pub(super) const AT_REMOVEDIR: usize = 0x200;
 
 pub(super) fn read_dir_entries_from_raw_fd(
@@ -339,19 +508,6 @@ pub(super) fn effective_access_at(dirfd: i32, name: &[u8], mode: u32) -> Result<
     .map(|_| ())
 }
 
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_READ: usize = 0;
-#[cfg(target_arch = "aarch64")]
-const SYS_READ: usize = 63;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_WRITE: usize = 1;
-#[cfg(target_arch = "aarch64")]
-const SYS_WRITE: usize = 64;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_PPOLL: usize = 271;
-#[cfg(target_arch = "aarch64")]
-const SYS_PPOLL: usize = 73;
-
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub(super) struct RawPollFd {
@@ -390,7 +546,14 @@ pub(super) unsafe fn syscall5(
 
 #[cfg(target_arch = "aarch64")]
 #[inline]
-unsafe fn syscall5(nr: usize, a1: usize, a2: usize, a3: usize, a4: usize, a5: usize) -> isize {
+pub(super) unsafe fn syscall5(
+    nr: usize,
+    a1: usize,
+    a2: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+) -> isize {
     let ret: isize;
     unsafe {
         asm!("svc 0", in("x8") nr, inlateout("x0") a1 as isize => ret,
@@ -456,31 +619,6 @@ pub(super) fn write_all_fd(fd: i32, data: &[u8]) -> Result<(), i32> {
     }
     Ok(())
 }
-
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_FSTAT: usize = 5;
-#[cfg(target_arch = "aarch64")]
-const SYS_FSTAT: usize = 80;
-#[cfg(target_arch = "x86_64")]
-const SYS_LSEEK: usize = 8;
-#[cfg(target_arch = "aarch64")]
-const SYS_LSEEK: usize = 62;
-#[cfg(target_arch = "x86_64")]
-const SYS_FTRUNCATE: usize = 77;
-#[cfg(target_arch = "aarch64")]
-const SYS_FTRUNCATE: usize = 46;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_FSYNC: usize = 74;
-#[cfg(target_arch = "aarch64")]
-const SYS_FSYNC: usize = 82;
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_FDATASYNC: usize = 75;
-#[cfg(target_arch = "aarch64")]
-const SYS_FDATASYNC: usize = 83;
-#[cfg(target_arch = "x86_64")]
-const SYS_FADVISE64: usize = 221;
-#[cfg(target_arch = "aarch64")]
-const SYS_FADVISE64: usize = 223;
 
 pub(super) fn decode_file_stat(st: &[u8; 144]) -> FileStat {
     let word = |i: usize| u32::from_ne_bytes(st[i..i + 4].try_into().unwrap());
@@ -586,11 +724,6 @@ pub(super) fn dd_clear_direct(fd: i32) -> Result<(), i32> {
     let flags = cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_GETFL, 0) })?;
     cvt(unsafe { syscall3(SYS_FCNTL, fd as usize, F_SETFL, flags & !O_DIRECT) }).map(|_| ())
 }
-
-#[cfg(target_arch = "x86_64")]
-pub(super) const SYS_RT_SIGACTION: usize = 13;
-#[cfg(target_arch = "aarch64")]
-const SYS_RT_SIGACTION: usize = 134;
 
 pub(super) fn set_signal_disposition(sig: usize, handler: usize) -> Result<(), i32> {
     // Kernel sigaction on these two ABIs is handler, flags, restorer, then an 8-byte mask.
