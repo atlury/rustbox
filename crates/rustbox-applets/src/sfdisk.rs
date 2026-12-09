@@ -237,8 +237,7 @@ fn read_disk_opt(
         Err(e) => {
             let mut err_ctx = b"cannot open ".to_vec();
             err_ctx.extend_from_slice(dev);
-            let msg = format_error(prog, Some(e), &err_ctx);
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), &err_ctx));
             return None;
         }
     };
@@ -1088,12 +1087,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
                 84 => cmd = SfdiskCmd::ListTypes,
@@ -1183,12 +1180,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     relocate_oper = arg.map(|a| a.to_vec());
                 }
                 104 => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 118 => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 89 | 268 | 269 => {
                     let msg = format!(
@@ -1228,8 +1223,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if cmd == SfdiskCmd::Dump || cmd == SfdiskCmd::Json {
         let Some(dev) = parsed.operands.first() else {
-            let msg = format!("{}: no disk device specified\n", String::from_utf8_lossy(prog));
-            let _ = emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("{}: no disk device specified\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         };
         let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
@@ -1367,8 +1361,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if cmd == SfdiskCmd::BackupPt {
         let Some(&dev) = parsed.operands.first() else {
-            let msg = format!("{}: no disk device specified\n", String::from_utf8_lossy(prog));
-            let _ = emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("{}: no disk device specified\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         };
         let Some((total, _pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
@@ -1403,8 +1396,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if pt.scheme == b"dos" {
                 let clean = new_id.strip_prefix(b"0x").or_else(|| new_id.strip_prefix(b"0X")).unwrap_or(new_id);
                 let Some(val) = core::str::from_utf8(clean).ok().and_then(|s| u32::from_str_radix(s, 16).ok()) else {
-                    let msg = format!("{}: invalid DOS disk identifier\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: invalid DOS disk identifier\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 if !no_act {
@@ -1428,8 +1420,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 0;
             } else if pt.scheme == b"gpt" {
                 let Some(guid) = parse_gpt_guid(new_id) else {
-                    let msg = format!("{}: invalid GPT disk GUID\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: invalid GPT disk GUID\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 if !no_act {
@@ -1449,8 +1440,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     let cl = sys.close_fd(fd);
                     if let Err(reason) = res {
-                        let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: {reason}\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     if cl.is_err() {
@@ -1506,16 +1496,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     SfdiskCmd::PartType => {
                         let Some(tg) = resolve_gpt_part_type_guid(new_val) else {
-                            let msg = format!("{}: failed to parse GPT partition type\n", String::from_utf8_lossy(prog));
-                            let _ = emit_stderr(sys, msg.as_bytes());
+                            emit_stderr(sys, format!("{}: failed to parse GPT partition type\n", String::from_utf8_lossy(prog)).as_bytes());
                             return 1;
                         };
                         parsed_guid = tg;
                     }
                     SfdiskCmd::PartUuid => {
                         let Some(ug) = parse_gpt_guid(new_val) else {
-                            let msg = format!("{}: failed to parse GPT partition UUID\n", String::from_utf8_lossy(prog));
-                            let _ = emit_stderr(sys, msg.as_bytes());
+                            emit_stderr(sys, format!("{}: failed to parse GPT partition UUID\n", String::from_utf8_lossy(prog)).as_bytes());
                             return 1;
                         };
                         parsed_guid = ug;
@@ -1568,8 +1556,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     let cl = sys.close_fd(fd);
                     if let Err(reason) = res {
-                        let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: {reason}\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     if cl.is_err() {
@@ -1581,8 +1568,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if cmd == SfdiskCmd::PartType && pt.scheme == b"dos" && (1..=4).contains(&pno) {
                 let s = core::str::from_utf8(new_val).unwrap_or("");
                 let Some(ty) = parse_dos_type_byte(s) else {
-                    let msg = format!("{}: failed to parse DOS partition type\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: failed to parse DOS partition type\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 if !no_act {
@@ -1657,8 +1643,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .and_then(|s| s.parse::<u32>().ok())
                     .filter(|&v| v > 0)
                 else {
-                    let msg = format!("{}: invalid partition number\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: invalid partition number\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 targets.push(nr);
@@ -1694,8 +1679,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 for nr in targets {
                     if !(1..=4).contains(&nr) {
                         let _ = sys.close_fd(fd);
-                        let msg = format!("{}: DOS partition {nr} out of range\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: DOS partition {nr} out of range\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     if pwrite_all_fd(sys, fd, 446 + ((nr as u64 - 1) * 16), &zero).is_err() {
@@ -1735,8 +1719,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 let cl = sys.close_fd(fd);
                 if let Err(reason) = res {
-                    let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: {reason}\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 }
                 if cl.is_err() {
@@ -1799,13 +1782,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .and_then(|s| s.parse::<u32>().ok())
                     .filter(|&v| v > 0)
                 else {
-                    let msg = format!("{}: invalid partition number\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: invalid partition number\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 if !pt.parts.iter().any(|p| p.nr == nr) {
-                    let msg = format!("{}: partition {nr} does not exist\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: partition {nr} does not exist\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 }
                 active_set.push(nr);
@@ -2069,8 +2050,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 1;
         };
         if pt.scheme != b"gpt" {
-            let msg = format!("{}: relocation is only supported on GPT labels\n", String::from_utf8_lossy(prog));
-            let _ = emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("{}: relocation is only supported on GPT labels\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         }
         let total_sectors = total_bytes / sector_size;
@@ -2135,8 +2115,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
         if new_last_usable < max_part_end || new_bak_hdr_lba >= total_sectors {
             let _ = sys.close_fd(fd);
-            let msg = format!("{}: cannot relocate GPT backup header: insufficient space\n", String::from_utf8_lossy(prog));
-            let _ = emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("{}: cannot relocate GPT backup header: insufficient space\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         }
         let ents_crc = crc32b_ieee(&ents);
@@ -2255,8 +2234,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             };
             if pt.scheme == b"gpt" {
                 let Some((dg, fu, lu, existing)) = load_existing_gpt_table(sys, dev, sector_size) else {
-                    let msg = format!("{}: failed to read existing GPT table\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: failed to read existing GPT table\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 label_name = String::from("gpt");
@@ -2275,8 +2253,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 created = true;
             } else if pt.scheme == b"dos" {
                 let Some((did, existing)) = load_existing_dos_table(sys, dev) else {
-                    let msg = format!("{}: failed to read existing DOS table\n", String::from_utf8_lossy(prog));
-                    let _ = emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: failed to read existing DOS table\n", String::from_utf8_lossy(prog)).as_bytes());
                     return 1;
                 };
                 label_name = String::from("dos");
@@ -2517,8 +2494,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 match (1..=max_slots).find(|cand| !gpt_parts.iter().any(|p| p.nr == *cand)) {
                     Some(slot) => slot,
                     None => {
-                        let msg = format!("{}: no free partition slots available\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: no free partition slots available\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                 }
@@ -2574,8 +2550,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
             if let Err(reason) = validate_gpt_parts(&gpt_parts, first_usable, last_usable) {
-                let msg = format!("{}: {reason}\n", String::from_utf8_lossy(prog));
-                let _ = emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{}: {reason}\n", String::from_utf8_lossy(prog)).as_bytes());
                 return 1;
             }
             let g = disk_guid.unwrap_or_else(|| pseudo_guid_from_seed(total_bytes ^ 0x5242_4750));

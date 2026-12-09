@@ -2957,8 +2957,7 @@ impl XargsRunner {
                 Some(124)
             }
             TimeoutOutcome::Exited { code: code @ (126 | 127), .. } => {
-                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0));
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0)).as_bytes());
                 Some(code)
             }
             TimeoutOutcome::Exited { .. } => {
@@ -2975,8 +2974,7 @@ impl XargsRunner {
             }
             TimeoutOutcome::ExecFailed(e) => {
                 let rc = if e == 2 { 127 } else { 126 };
-                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0));
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{}: cannot execute\n", String::from_utf8_lossy(cmd0)).as_bytes());
                 Some(rc)
             }
             TimeoutOutcome::ForkFailed(_) | TimeoutOutcome::WaitFailed(_) => {
@@ -3088,8 +3086,7 @@ impl XargsRunner {
             Err(38) => xargs_exec_one(sys, cmd, false, false, self.locale, &mut self.status),
             Err(e) => {
                 let rc = if e == 2 { 127 } else { 126 };
-                let msg = format!("{}: cannot execute\n", String::from_utf8_lossy(&cmd[0]));
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{}: cannot execute\n", String::from_utf8_lossy(&cmd[0])).as_bytes());
                 Some(rc)
             }
         }

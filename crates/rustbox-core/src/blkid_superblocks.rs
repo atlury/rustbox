@@ -790,53 +790,160 @@ where
         stop_now
     };
 
-    // 1. linux_raid_member
-    {
-        let id = IdInfo { name: b"linux_raid_member", usage: b"raid", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_linux_raid(size, hidden, &mut is_covered_by_pt, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
+    macro_rules! probe_if {
+        ($name:expr, $usage:expr, $minsz:expr, $tol:expr, |$id:ident| $blk:block) => {{
+            let $id = IdInfo { name: $name, usage: $usage, minsz: $minsz, tolerant: $tol };
+            if size >= $id.minsz && check_id_filter(&$id, safeprobe, usages_filter, types_filter) {
+                $blk
             }
-        }
+        }};
+        ($name:expr, $usage:expr, $minsz:expr, $tol:expr => $expr:expr) => {{
+            let id = IdInfo { name: $name, usage: $usage, minsz: $minsz, tolerant: $tol };
+            if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
+                if let Some(sb) = $expr {
+                    if push_res(&mut out, sb) { return out; }
+                }
+            }
+        }};
     }
+
+    // 1. linux_raid_member
+    probe_if!(b"linux_raid_member", b"raid", 0, false => probe_linux_raid(size, hidden, &mut is_covered_by_pt, &mut read_at));
 
     // 2. ddf_raid_member
-    {
-        let id = IdInfo { name: b"ddf_raid_member", usage: b"raid", minsz: 0x30000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_ddf(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"ddf_raid_member", b"raid", 0x30000, false => probe_ddf(size, hidden, &mut read_at));
 
     // 3. isw_raid_member
-    {
-        let id = IdInfo { name: b"isw_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(2)) * 0x200;
-            if !is_hidden(hidden, off, 32) {
-                let mut buf = [0u8; 32];
-                if read_buf(&mut read_at, off, &mut buf) == 32 && &buf[0..24] == b"Intel Raid ISM Cfg Sig. " {
-                    let mut tb = TagBuilder::default();
-                    let ver = trim_cstr_rtrim(&buf[24..30]);
-                    tb.set_version(ver);
-                    if push_res(&mut out, tb.finish(id.usage, id.name, off, buf.to_vec(), false)) {
-                        return out;
-                    }
+    probe_if!(b"isw_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(2)) * 0x200;
+        if !is_hidden(hidden, off, 32) {
+            let mut buf = [0u8; 32];
+            if read_buf(&mut read_at, off, &mut buf) == 32 && &buf[0..24] == b"Intel Raid ISM Cfg Sig. " {
+                let mut tb = TagBuilder::default();
+                let ver = trim_cstr_rtrim(&buf[24..30]);
+                tb.set_version(ver);
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, buf.to_vec(), false)) {
+                    return out;
                 }
             }
         }
-    }
+    });
 
     // 4. lsi_mega_raid_member
-    {
-        let id = IdInfo { name: b"lsi_mega_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(1)) * 0x200;
-            if !is_hidden(hidden, off, 6) {
-                let mut buf = [0u8; 6];
-                if read_buf(&mut read_at, off, &mut buf) == 6 && &buf == b"$XIDE$" {
+    probe_if!(b"lsi_mega_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(1)) * 0x200;
+        if !is_hidden(hidden, off, 6) {
+            let mut buf = [0u8; 6];
+            if read_buf(&mut read_at, off, &mut buf) == 6 && &buf == b"$XIDE$" {
+                let tb = TagBuilder::default();
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, buf.to_vec(), false)) {
+                    return out;
+                }
+            }
+        }
+    });
+
+    // 5. via_raid_member
+    probe_if!(b"via_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(1)) * 0x200;
+        if !is_hidden(hidden, off, 2) {
+            let mut buf = [0u8; 51];
+            if read_buf(&mut read_at, off, &mut buf) == 51 && u16_le(&buf, 0) == 0xAA55 && buf[2] <= 2 {
+                let cs = buf[..50].iter().fold(0u8, |acc, &x| acc.wrapping_add(x));
+                if cs == buf[50] {
+                    let mut tb = TagBuilder::default();
+                    tb.set_version(format!("{}", buf[2]).into_bytes());
+                    if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..2].to_vec(), false)) {
+                        return out;
+                    }
+                }
+            }
+        }
+    });
+
+    // 6. silicon_medley_raid_member
+    probe_if!(b"silicon_medley_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(1)) * 0x200;
+        let mag_off = off + 0x60;
+        if !is_hidden(hidden, mag_off, 4) {
+            let mut buf = [0u8; 0x140];
+            if read_buf(&mut read_at, off, &mut buf) == 0x140
+                && u32_le(&buf, 0x60) == 0x2F00_0000
+                && buf[0x116] < 8
+            {
+                let mut sum = 0i32;
+                for c in buf[..0x13E].chunks_exact(2) {
+                    sum = sum.wrapping_add(i32::from(u16_le(c, 0)));
+                }
+                let csum = ((-sum) & 0xFFFF) as u16;
+                if csum == u16_le(&buf, 0x13E) {
+                    let mut tb = TagBuilder::default();
+                    let min_ver = u16_le(&buf, 0x108);
+                    let maj_ver = u16_le(&buf, 0x10a);
+                    tb.set_version(format!("{maj_ver}.{min_ver}").into_bytes());
+                    if push_res(&mut out, tb.finish(id.usage, id.name, mag_off, buf[0x60..0x64].to_vec(), false)) {
+                        return out;
+                    }
+                }
+            }
+        }
+    });
+
+    // 7. nvidia_raid_member
+    probe_if!(b"nvidia_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(2)) * 0x200;
+        if !is_hidden(hidden, off, 8) {
+            let mut buf = [0u8; 120];
+            if read_buf(&mut read_at, off, &mut buf) == 120
+                && &buf[0..8] == b"NVIDIA  "
+                && u32_le(&buf, 8) == 30
+            {
+                let expected = u32_le(&buf, 12);
+                let mut csum = expected;
+                for c in buf.chunks_exact(4) {
+                    csum = csum.wrapping_add(u32_le(c, 0));
+                }
+                if csum == expected {
+                    let mut tb = TagBuilder::default();
+                    tb.set_version(format!("{}", u16_le(&buf, 16)).into_bytes());
+                    if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..8].to_vec(), false)) {
+                        return out;
+                    }
+                }
+            }
+        }
+    });
+
+    // 8. promise_fasttrack_raid_member
+    probe_if!(b"promise_fasttrack_raid_member", b"raid", 0x40000, false, |id| {
+        let nsectors = size >> 9;
+        for &sec in &[63u64, 255, 256, 16, 399, 591, 675, 735, 911, 974, 991, 951, 3087] {
+            if nsectors < sec {
+                break;
+            }
+            let off = (nsectors - sec) << 9;
+            if is_hidden(hidden, off, 24) {
+                continue;
+            }
+            let mut sig = [0u8; 24];
+            if read_buf(&mut read_at, off, &mut sig) == 24 && &sig == b"Promise Technology, Inc." {
+                let tb = TagBuilder::default();
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, sig.to_vec(), false)) {
+                    return out;
+                }
+                break;
+            }
+        }
+    });
+
+    // 9. hpt45x_raid_member
+    probe_if!(b"hpt45x_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(11)) * 0x200;
+        if !is_hidden(hidden, off, 4) {
+            let mut buf = [0u8; 4];
+            if read_buf(&mut read_at, off, &mut buf) == 4 {
+                let m = u32_le(&buf, 0);
+                if m == 0x5a7816f3 || m == 0x5a7816fd {
                     let tb = TagBuilder::default();
                     if push_res(&mut out, tb.finish(id.usage, id.name, off, buf.to_vec(), false)) {
                         return out;
@@ -844,132 +951,7 @@ where
                 }
             }
         }
-    }
-
-    // 5. via_raid_member
-    {
-        let id = IdInfo { name: b"via_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(1)) * 0x200;
-            if !is_hidden(hidden, off, 2) {
-                let mut buf = [0u8; 51];
-                if read_buf(&mut read_at, off, &mut buf) == 51 && u16_le(&buf, 0) == 0xAA55 && buf[2] <= 2 {
-                    let cs = buf[..50].iter().fold(0u8, |acc, &x| acc.wrapping_add(x));
-                    if cs == buf[50] {
-                        let mut tb = TagBuilder::default();
-                        tb.set_version(format!("{}", buf[2]).into_bytes());
-                        if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..2].to_vec(), false)) {
-                            return out;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 6. silicon_medley_raid_member
-    {
-        let id = IdInfo { name: b"silicon_medley_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(1)) * 0x200;
-            let mag_off = off + 0x60;
-            if !is_hidden(hidden, mag_off, 4) {
-                let mut buf = [0u8; 0x140];
-                if read_buf(&mut read_at, off, &mut buf) == 0x140
-                    && u32_le(&buf, 0x60) == 0x2F00_0000
-                    && buf[0x116] < 8
-                {
-                    let mut sum = 0i32;
-                    for c in buf[..0x13E].chunks_exact(2) {
-                        sum = sum.wrapping_add(i32::from(u16_le(c, 0)));
-                    }
-                    let csum = ((-sum) & 0xFFFF) as u16;
-                    if csum == u16_le(&buf, 0x13E) {
-                        let mut tb = TagBuilder::default();
-                        let min_ver = u16_le(&buf, 0x108);
-                        let maj_ver = u16_le(&buf, 0x10a);
-                        tb.set_version(format!("{maj_ver}.{min_ver}").into_bytes());
-                        if push_res(&mut out, tb.finish(id.usage, id.name, mag_off, buf[0x60..0x64].to_vec(), false)) {
-                            return out;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 7. nvidia_raid_member
-    {
-        let id = IdInfo { name: b"nvidia_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(2)) * 0x200;
-            if !is_hidden(hidden, off, 8) {
-                let mut buf = [0u8; 120];
-                if read_buf(&mut read_at, off, &mut buf) == 120
-                    && &buf[0..8] == b"NVIDIA  "
-                    && u32_le(&buf, 8) == 30
-                {
-                    let expected = u32_le(&buf, 12);
-                    let mut csum = expected;
-                    for c in buf.chunks_exact(4) {
-                        csum = csum.wrapping_add(u32_le(c, 0));
-                    }
-                    if csum == expected {
-                        let mut tb = TagBuilder::default();
-                        tb.set_version(format!("{}", u16_le(&buf, 16)).into_bytes());
-                        if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..8].to_vec(), false)) {
-                            return out;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // 8. promise_fasttrack_raid_member
-    {
-        let id = IdInfo { name: b"promise_fasttrack_raid_member", usage: b"raid", minsz: 0x40000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let nsectors = size >> 9;
-            for &sec in &[63u64, 255, 256, 16, 399, 591, 675, 735, 911, 974, 991, 951, 3087] {
-                if nsectors < sec {
-                    break;
-                }
-                let off = (nsectors - sec) << 9;
-                if is_hidden(hidden, off, 24) {
-                    continue;
-                }
-                let mut sig = [0u8; 24];
-                if read_buf(&mut read_at, off, &mut sig) == 24 && &sig == b"Promise Technology, Inc." {
-                    let tb = TagBuilder::default();
-                    if push_res(&mut out, tb.finish(id.usage, id.name, off, sig.to_vec(), false)) {
-                        return out;
-                    }
-                    break;
-                }
-            }
-        }
-    }
-
-    // 9. hpt45x_raid_member
-    {
-        let id = IdInfo { name: b"hpt45x_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(11)) * 0x200;
-            if !is_hidden(hidden, off, 4) {
-                let mut buf = [0u8; 4];
-                if read_buf(&mut read_at, off, &mut buf) == 4 {
-                    let m = u32_le(&buf, 0);
-                    if m == 0x5a7816f3 || m == 0x5a7816fd {
-                        let tb = TagBuilder::default();
-                        if push_res(&mut out, tb.finish(id.usage, id.name, off, buf.to_vec(), false)) {
-                            return out;
-                        }
-                    }
-                }
-            }
-        }
-    }
+    });
 
     // 10. hpt37x_raid_member
     {
@@ -991,73 +973,57 @@ where
     }
 
     // 11. adaptec_raid_member
-    {
-        let id = IdInfo { name: b"adaptec_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(1)) * 0x200;
-            if !is_hidden(hidden, off, 4) {
-                let mut buf = [0u8; 512];
-                if read_buf(&mut read_at, off, &mut buf) == 512
-                    && u32_be(&buf, 0) == 0x37FC_4D1E
-                    && u32_be(&buf, 256) == 0x4450_544D
-                {
+    probe_if!(b"adaptec_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(1)) * 0x200;
+        if !is_hidden(hidden, off, 4) {
+            let mut buf = [0u8; 512];
+            if read_buf(&mut read_at, off, &mut buf) == 512
+                && u32_be(&buf, 0) == 0x37FC_4D1E
+                && u32_be(&buf, 256) == 0x4450_544D
+            {
+                let mut tb = TagBuilder::default();
+                tb.set_version(format!("{}", buf[63]).into_bytes());
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..4].to_vec(), false)) {
+                    return out;
+                }
+            }
+        }
+    });
+
+    // 12. jmicron_raid_member
+    probe_if!(b"jmicron_raid_member", b"raid", 0x10000, false, |id| {
+        let off = ((size / 0x200).saturating_sub(1)) * 0x200;
+        if !is_hidden(hidden, off, 2) {
+            let mut buf = [0u8; 128];
+            if read_buf(&mut read_at, off, &mut buf) == 128
+                && &buf[0..2] == b"JM"
+                && buf[0x30] <= 5
+            {
+                let mut sum = 0u16;
+                for c in buf.chunks_exact(2) {
+                    sum = sum.wrapping_add(u16_le(c, 0));
+                }
+                if sum == 0 || sum == 1 {
+                    let ver = u16_le(&buf, 2);
                     let mut tb = TagBuilder::default();
-                    tb.set_version(format!("{}", buf[63]).into_bytes());
-                    if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..4].to_vec(), false)) {
+                    tb.set_version(format!("{}.{}", ver >> 8, ver & 0xff).into_bytes());
+                    if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..2].to_vec(), false)) {
                         return out;
                     }
                 }
             }
         }
-    }
-
-    // 12. jmicron_raid_member
-    {
-        let id = IdInfo { name: b"jmicron_raid_member", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            let off = ((size / 0x200).saturating_sub(1)) * 0x200;
-            if !is_hidden(hidden, off, 2) {
-                let mut buf = [0u8; 128];
-                if read_buf(&mut read_at, off, &mut buf) == 128
-                    && &buf[0..2] == b"JM"
-                    && buf[0x30] <= 5
-                {
-                    let mut sum = 0u16;
-                    for c in buf.chunks_exact(2) {
-                        sum = sum.wrapping_add(u16_le(c, 0));
-                    }
-                    if sum == 0 || sum == 1 {
-                        let ver = u16_le(&buf, 2);
-                        let mut tb = TagBuilder::default();
-                        tb.set_version(format!("{}.{}", ver >> 8, ver & 0xff).into_bytes());
-                        if push_res(&mut out, tb.finish(id.usage, id.name, off, buf[0..2].to_vec(), false)) {
-                            return out;
-                        }
-                    }
-                }
-            }
-        }
-    }
+    });
 
     // 13. bcache
-    {
-        let id = IdInfo { name: b"bcache", usage: b"other", minsz: 8192, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_bcache(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"bcache", b"other", 8192, false => probe_bcache(size, hidden, &mut read_at));
 
     // 14. bcachefs
-    {
-        let id = IdInfo { name: b"bcachefs", usage: b"filesystem", minsz: 256 * 512, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            for sb in probe_bcachefs(size, hidden, safeprobe, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
+    probe_if!(b"bcachefs", b"filesystem", 256 * 512, false, |id| {
+        for sb in probe_bcachefs(size, hidden, safeprobe, &mut read_at) {
+            if push_res(&mut out, sb) { return out; }
         }
-    }
+    });
 
     // 15. ceph_bluestore
     {
@@ -1074,14 +1040,7 @@ where
     }
 
     // 16. drbd
-    {
-        let id = IdInfo { name: b"drbd", usage: b"raid", minsz: 0x10000, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_drbd(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"drbd", b"raid", 0x10000, false => probe_drbd(size, hidden, &mut read_at));
 
     // 17. drbdmanage_control_volume
     {
@@ -1107,14 +1066,7 @@ where
     }
 
     // 18. LVM2_member & LVM1_member & DM_snapshot_cow & DM_verity_hash & DM_integrity
-    {
-        let id = IdInfo { name: b"LVM2_member", usage: b"raid", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_lvm2(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"LVM2_member", b"raid", 0, false => probe_lvm2(size, hidden, &mut read_at));
     {
         let id = IdInfo { name: b"LVM1_member", usage: b"raid", minsz: 0, tolerant: false };
         if check_id_filter(&id, safeprobe, usages_filter, types_filter) && !is_hidden(hidden, 0, 2) {
@@ -1134,14 +1086,7 @@ where
     }
 
     // 19. crypto_LUKS
-    {
-        let id = IdInfo { name: b"crypto_LUKS", usage: b"crypto", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_luks(size, hidden, safeprobe, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"crypto_LUKS", b"crypto", 0, false => probe_luks(size, hidden, safeprobe, &mut read_at));
 
     // 20. VMFS_volume_member
     {
@@ -1207,14 +1152,7 @@ where
     }
 
     // 23. BitLocker (must run before vfat!)
-    {
-        let id = IdInfo { name: b"BitLocker", usage: b"crypto", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_bitlocker(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"BitLocker", b"crypto", 0, false => probe_bitlocker(size, hidden, &mut read_at));
 
     // 24. cs_fvault2
     {
@@ -1244,50 +1182,15 @@ where
     }
 
     // 25. vfat
-    {
-        let id = IdInfo { name: b"vfat", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_vfat(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"vfat", b"filesystem", 0, false => probe_vfat(size, hidden, &mut read_at));
 
     // 26. swsuspend & 27. swap
-    {
-        let id = IdInfo { name: b"swsuspend", usage: b"other", minsz: 10 * 4096, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_swsuspend(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
-    {
-        let id = IdInfo { name: b"swap", usage: b"other", minsz: 10 * 4096, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_swap(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"swsuspend", b"other", 10 * 4096, false => probe_swsuspend(size, hidden, &mut read_at));
+    probe_if!(b"swap", b"other", 10 * 4096, false => probe_swap(size, hidden, &mut read_at));
 
     // 28. xfs & 29. xfs_external_log
-    {
-        let id = IdInfo { name: b"xfs", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_xfs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
-    {
-        let id = IdInfo { name: b"xfs_external_log", usage: b"other", minsz: 10 * 1024 * 1024, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_xfs_log(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"xfs", b"filesystem", 0, false => probe_xfs(size, hidden, &mut read_at));
+    probe_if!(b"xfs_external_log", b"other", 10 * 1024 * 1024, false => probe_xfs_log(size, hidden, &mut read_at));
 
     // 30-34. ext4dev, ext4, ext3, ext2, jbd
     if let Some(sb) = probe_ext_family(size, hidden, safeprobe, usages_filter, types_filter, &mut read_at) {
@@ -1295,14 +1198,7 @@ where
     }
 
     // 35. reiserfs & 36. reiser4
-    {
-        let id = IdInfo { name: b"reiserfs", usage: b"filesystem", minsz: 128 * 1024, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_reiserfs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"reiserfs", b"filesystem", 128 * 1024, false => probe_reiserfs(size, hidden, &mut read_at));
     {
         let id = IdInfo { name: b"reiser4", usage: b"filesystem", minsz: 128 * 1024, tolerant: false };
         if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) && !is_hidden(hidden, 65536, 7) {
@@ -1355,62 +1251,20 @@ where
     }
 
     // 38. udf (tolerant = true)
-    {
-        let id = IdInfo { name: b"udf", usage: b"filesystem", minsz: 0, tolerant: true };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_udf(size, hidden, session_offset, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"udf", b"filesystem", 0, true => probe_udf(size, hidden, session_offset, &mut read_at));
 
     // 39. iso9660 (tolerant = true)
-    {
-        let id = IdInfo { name: b"iso9660", usage: b"filesystem", minsz: 0, tolerant: true };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_iso9660(size, hidden, session_offset, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"iso9660", b"filesystem", 0, true => probe_iso9660(size, hidden, session_offset, &mut read_at));
 
     // 40. zfs_member
-    {
-        let id = IdInfo { name: b"zfs_member", usage: b"filesystem", minsz: 64 * 1024 * 1024, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_zfs(size, hidden, &mut is_covered_by_pt, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"zfs_member", b"filesystem", 64 * 1024 * 1024, false => probe_zfs(size, hidden, &mut is_covered_by_pt, &mut read_at));
 
     // 41. hfsplus & 42. hfs (tolerant = true)
-    {
-        let id = IdInfo { name: b"hfsplus", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_hfsplus(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
-    {
-        let id = IdInfo { name: b"hfs", usage: b"filesystem", minsz: 0, tolerant: true };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_hfs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"hfsplus", b"filesystem", 0, false => probe_hfsplus(size, hidden, &mut read_at));
+    probe_if!(b"hfs", b"filesystem", 0, true => probe_hfs(size, hidden, &mut read_at));
 
     // 43. ufs
-    {
-        let id = IdInfo { name: b"ufs", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_ufs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"ufs", b"filesystem", 0, false => probe_ufs(size, hidden, &mut read_at));
 
     // 44. hpfs
     {
@@ -1449,24 +1303,10 @@ where
     }
 
     // 45. ntfs
-    {
-        let id = IdInfo { name: b"ntfs", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_ntfs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"ntfs", b"filesystem", 0, false => probe_ntfs(size, hidden, &mut read_at));
 
     // 46. cramfs
-    {
-        let id = IdInfo { name: b"cramfs", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_cramfs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"cramfs", b"filesystem", 0, false => probe_cramfs(size, hidden, &mut read_at));
 
     // 47. romfs
     {
@@ -1524,14 +1364,7 @@ where
     }
 
     // 50. minix
-    {
-        let id = IdInfo { name: b"minix", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_minix(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"minix", b"filesystem", 0, false => probe_minix(size, hidden, &mut read_at));
 
     // 51. gfs & 52. gfs2
     if size >= 32 * 1024 * 1024 {
@@ -1602,36 +1435,33 @@ where
     }
 
     // 54. ocfs2
-    {
-        let id = IdInfo { name: b"ocfs2", usage: b"filesystem", minsz: 14000 * 1024, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            for kboff in [1u64, 2, 4, 8] {
-                let off = kboff * 1024;
-                if is_hidden(hidden, off, 6) {
-                    continue;
+    probe_if!(b"ocfs2", b"filesystem", 14000 * 1024, false, |id| {
+        for kboff in [1u64, 2, 4, 8] {
+            let off = kboff * 1024;
+            if is_hidden(hidden, off, 6) {
+                continue;
+            }
+            let mut sb = [0u8; 352];
+            if read_buf(&mut read_at, off, &mut sb) == 352 && &sb[0..6] == b"OCFSV2" {
+                let mut tb = TagBuilder::default();
+                tb.set_label(&sb[272..336]);
+                tb.set_uuid(&sb[336..352]);
+                let maj = u16_le(&sb, 192);
+                let min = u16_le(&sb, 194);
+                tb.set_version(format!("{maj}.{min}").into_bytes());
+                let bbits = u32_le(&sb, 248);
+                if bbits < 32 {
+                    let bsz = 1u64 << bbits;
+                    tb.set_fsblocksize(bsz);
+                    tb.set_block_size(bsz);
                 }
-                let mut sb = [0u8; 352];
-                if read_buf(&mut read_at, off, &mut sb) == 352 && &sb[0..6] == b"OCFSV2" {
-                    let mut tb = TagBuilder::default();
-                    tb.set_label(&sb[272..336]);
-                    tb.set_uuid(&sb[336..352]);
-                    let maj = u16_le(&sb, 192);
-                    let min = u16_le(&sb, 194);
-                    tb.set_version(format!("{maj}.{min}").into_bytes());
-                    let bbits = u32_le(&sb, 248);
-                    if bbits < 32 {
-                        let bsz = 1u64 << bbits;
-                        tb.set_fsblocksize(bsz);
-                        tb.set_block_size(bsz);
-                    }
-                    if push_res(&mut out, tb.finish(id.usage, id.name, off, b"OCFSV2".to_vec(), false)) {
-                        return out;
-                    }
-                    break;
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, b"OCFSV2".to_vec(), false)) {
+                    return out;
                 }
+                break;
             }
         }
-    }
+    });
 
     // 55. oracleasm
     {
@@ -1649,31 +1479,28 @@ where
     }
 
     // 56. vxfs
-    {
-        let id = IdInfo { name: b"vxfs", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            for (kboff, magic, is_le) in [(1u64, b"\xf5\xfc\x01\xa5".as_slice(), true), (8u64, b"\xa5\x01\xfc\xf5".as_slice(), false)] {
-                let off = kboff * 1024;
-                if is_hidden(hidden, off, 4) {
-                    continue;
+    probe_if!(b"vxfs", b"filesystem", 0, false, |id| {
+        for (kboff, magic, is_le) in [(1u64, b"\xf5\xfc\x01\xa5".as_slice(), true), (8u64, b"\xa5\x01\xfc\xf5".as_slice(), false)] {
+            let off = kboff * 1024;
+            if is_hidden(hidden, off, 4) {
+                continue;
+            }
+            let mut sb = [0u8; 44];
+            if read_buf(&mut read_at, off, &mut sb) == 44 && &sb[0..4] == magic {
+                let ver = if is_le { u32_le(&sb, 4) } else { u32_be(&sb, 4) };
+                let bsize = u64::from(if is_le { u32_le(&sb, 32) } else { u32_be(&sb, 32) });
+                let mut tb = TagBuilder::default();
+                tb.set_version(format!("{}", ver as i32).into_bytes());
+                tb.set_fsblocksize(bsize);
+                tb.set_block_size(bsize);
+                tb.set_endianness(is_le);
+                if push_res(&mut out, tb.finish(id.usage, id.name, off, magic.to_vec(), false)) {
+                    return out;
                 }
-                let mut sb = [0u8; 44];
-                if read_buf(&mut read_at, off, &mut sb) == 44 && &sb[0..4] == magic {
-                    let ver = if is_le { u32_le(&sb, 4) } else { u32_be(&sb, 4) };
-                    let bsize = u64::from(if is_le { u32_le(&sb, 32) } else { u32_be(&sb, 32) });
-                    let mut tb = TagBuilder::default();
-                    tb.set_version(format!("{}", ver as i32).into_bytes());
-                    tb.set_fsblocksize(bsize);
-                    tb.set_block_size(bsize);
-                    tb.set_endianness(is_le);
-                    if push_res(&mut out, tb.finish(id.usage, id.name, off, magic.to_vec(), false)) {
-                        return out;
-                    }
-                    break;
-                }
+                break;
             }
         }
-    }
+    });
 
     // 57. squashfs (v4+) & 58. squashfs3 (<= v3)
     {
@@ -1840,34 +1667,13 @@ where
     }
 
     // 64. befs
-    {
-        let id = IdInfo { name: b"befs", usage: b"filesystem", minsz: 1024 * 1440, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_befs(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"befs", b"filesystem", 1024 * 1440, false => probe_befs(size, hidden, &mut read_at));
 
     // 65. nilfs2
-    {
-        let id = IdInfo { name: b"nilfs2", usage: b"filesystem", minsz: 1024 * 1024, tolerant: false };
-        if size >= id.minsz && check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_nilfs2(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"nilfs2", b"filesystem", 1024 * 1024, false => probe_nilfs2(size, hidden, &mut read_at));
 
     // 66. exfat
-    {
-        let id = IdInfo { name: b"exfat", usage: b"filesystem", minsz: 0, tolerant: false };
-        if check_id_filter(&id, safeprobe, usages_filter, types_filter) {
-            if let Some(sb) = probe_exfat(size, hidden, &mut read_at) {
-                if push_res(&mut out, sb) { return out; }
-            }
-        }
-    }
+    probe_if!(b"exfat", b"filesystem", 0, false => probe_exfat(size, hidden, &mut read_at));
 
     // 67. f2fs
     {

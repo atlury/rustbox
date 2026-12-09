@@ -581,10 +581,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         precision: Some(0),
     };
 
-    let last = match scan_arg(operands[operands.len() - 1], program_name, locale, sys) {
-        Some(o) => o,
-        None => return 1,
-    };
+    let Some(last) = scan_arg(operands[operands.len() - 1], program_name, locale, sys) else { return 1; };
     if operands.len() >= 2 {
         first = match scan_arg(operands[0], program_name, locale, sys) {
             Some(o) => o,

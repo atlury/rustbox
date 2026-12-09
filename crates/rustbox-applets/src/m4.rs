@@ -3944,8 +3944,7 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> R
     let bytes = match data {
         Ok(b) => b,
         Err(_) => {
-            let msg = format!("m4: cannot open {}\n", String::from_utf8_lossy(path));
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("m4: cannot open {}\n", String::from_utf8_lossy(path)).as_bytes());
             return Err(1);
         }
     };
@@ -3999,8 +3998,7 @@ fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> R
         return Err(1);
     };
     if ver > 1 {
-        let msg = format!("m4: frozen file version {ver} greater than max supported of 1\n");
-        emit_stderr(sys, msg.as_bytes());
+        emit_stderr(sys, format!("m4: frozen file version {ver} greater than max supported of 1\n").as_bytes());
         return Err(63);
     }
     if ver < 1 || bytes.get(pos) != Some(&b'\n') {
@@ -4524,10 +4522,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             CliAction::File(f) => {
                 saw_file = true;
                 if f == b"-" {
-                    let data = match read_all_stdin(sys) {
-                        Ok(d) => d,
-                        Err(_) => return 1,
-                    };
+                    let Ok(data) = read_all_stdin(sys) else { return 1; };
                     state.push_file(b"stdin".to_vec(), data);
                     process_stream(&mut state, sys, &mut out);
                 } else {
@@ -4556,10 +4551,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     if !saw_file && state.exit_requested.is_none() {
-        let data = match read_all_stdin(sys) {
-            Ok(d) => d,
-            Err(_) => return 1,
-        };
+        let Ok(data) = read_all_stdin(sys) else { return 1; };
         state.push_file(b"stdin".to_vec(), data);
         process_stream(&mut state, sys, &mut out);
     }

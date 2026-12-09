@@ -4841,10 +4841,7 @@ fn run_zcmp_or_zdiff(
                 );
                 return 2;
             };
-            let raw = match sys.read_file(&f1) {
-                Ok(r) => r,
-                Err(_) => return 2,
-            };
+            let Ok(raw) = sys.read_file(&f1) else { return 2; };
             let dec = decode_gzip_container(&raw, 0, true, false, true, true, 0, &String::from_utf8_lossy(&f1), &prog);
             if dec.exit_code == ERROR {
                 if let Some(m) = dec.err_msg {

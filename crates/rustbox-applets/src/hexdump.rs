@@ -931,12 +931,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val as u8 {
                 b'b' => {
@@ -980,8 +978,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let data = match sys.read_file(path) {
                         Ok(d) => d,
                         Err(e) => {
-                            let msg = format_error(prog, Some(e), path);
-                            let _ = emit_stderr(sys, &msg);
+                            emit_stderr(sys, &format_error(prog, Some(e), path));
                             return 1;
                         }
                     };
@@ -1012,12 +1009,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 },
                 b'v' => no_squeezing = true,
                 b'h' => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 b'V' => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 _ => {}
             },
@@ -1134,8 +1129,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if parsed.operands.is_empty() {
         if let Err(e) = read_stream(sys, None, &mut rem_skip, &mut rem_limit, &mut data, &mut buf) {
-            let msg = format_error(prog, Some(e), b"stdin");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"stdin"));
             return 1;
         }
     } else {
@@ -1148,14 +1142,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let r = read_stream(sys, Some(fd), &mut rem_skip, &mut rem_limit, &mut data, &mut buf);
                     let _ = sys.close_fd(fd);
                     if let Err(e) = r {
-                        let msg = format_error(prog, Some(e), path);
-                        let _ = emit_stderr(sys, &msg);
+                        emit_stderr(sys, &format_error(prog, Some(e), path));
                         exit_code = 1;
                     }
                 }
                 Err(e) => {
-                    let msg = format_error(prog, Some(e), path);
-                    let _ = emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(prog, Some(e), path));
                     exit_code = 1;
                 }
             }

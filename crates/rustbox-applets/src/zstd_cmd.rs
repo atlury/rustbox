@@ -2588,14 +2588,8 @@ fn compress_literals(
         }
     } else {
         let h_log = fse_optimal_table_log(LIT_HUF_LOG, src_size, max_sym, 1).min(HUF_TABLELOG_MAX);
-        let ct = match huf_build_ctable(&count, max_sym, h_log) {
-            Ok(c) => c,
-            Err(_) => return no_compress_literals(src),
-        };
-        let hdr = match huf_write_ctable(&ct) {
-            Ok(h) => h,
-            Err(_) => return no_compress_literals(src),
-        };
+        let Ok(ct) = huf_build_ctable(&count, max_sym, h_log) else { return no_compress_literals(src); };
+        let Ok(hdr) = huf_write_ctable(&ct) else { return no_compress_literals(src); };
         if hdr.len() + 12 >= src_size {
             if repeat_usable {
                 let c = if single_stream {

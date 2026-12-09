@@ -1921,10 +1921,7 @@ impl Parser {
                 return;
             };
             let trailing_blank = alias_ends_with_unquoted_blank(val);
-            let mut sub_toks = match Lexer::new(val).tokenize_all() {
-                Ok(t) => t,
-                Err(_) => return,
-            };
+            let Ok(mut sub_toks) = Lexer::new(val).tokenize_all() else { return; };
             // Drop trailing Eof
             if matches!(sub_toks.last().map(|t| &t.kind), Some(TokKind::Eof)) {
                 sub_toks.pop();
@@ -4702,8 +4699,7 @@ fn run_sh_entry(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(0) => break,
                 Ok(n) => buf.extend_from_slice(&chunk[..n]),
                 Err(e) => {
-                    let msg = format_error(program_name, Some(e), b"read error");
-                    emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(program_name, Some(e), b"read error"));
                     return 128;
                 }
             }
@@ -4716,8 +4712,7 @@ fn run_sh_entry(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         match sys.read_file(cmd_file) {
             Ok(data) => data,
             Err(e) => {
-                let msg = format_error(program_name, Some(e), cmd_file);
-                emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(program_name, Some(e), cmd_file));
                 return if e == 2 { 127 } else { 126 };
             }
         }

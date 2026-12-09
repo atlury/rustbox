@@ -797,12 +797,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
                 97 => show_online = Some((true, true)),
@@ -828,12 +826,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 121 => physical = true,
                 72 => list_columns = true,
                 104 => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 86 => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 _ => {}
             },

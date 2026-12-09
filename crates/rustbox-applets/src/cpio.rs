@@ -1560,8 +1560,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             if !quiet {
                 let blocks = out.len().div_ceil(512);
-                let msg = format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" });
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
             }
             err_rc
         }
@@ -1898,8 +1897,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             if !quiet && !list_only && !to_stdout {
                 let blocks = archive_bytes.len().div_ceil(512);
-                let msg = format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" });
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
             }
             err_rc
         }
@@ -2161,8 +2159,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if !quiet {
                 let blocks = copied_bytes.div_ceil(512);
-                let msg = format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" });
-                emit_stderr(sys, msg.as_bytes());
+                emit_stderr(sys, format!("{blocks} {}\n", if blocks == 1 { "block" } else { "blocks" }).as_bytes());
             }
             let _ = short_program_name;
             err_rc

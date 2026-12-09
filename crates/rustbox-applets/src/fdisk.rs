@@ -3324,15 +3324,13 @@ fn open_disk_ctx(
     let fd = match fd_res {
         Ok(f) => f,
         Err(e) => {
-            let msg = format_error(&ctx.prog, Some(e), &[b"cannot open ", ctx.dev.as_slice()].concat());
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(&ctx.prog, Some(e), &[b"cannot open ", ctx.dev.as_slice()].concat()));
             return Err(1);
         }
     };
     if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
         let _ = sys.close_fd(fd);
-        let msg = format_error(&ctx.prog, Some(e), &[b"failed to lock ", ctx.dev.as_slice()].concat());
-        let _ = emit_stderr(sys, &msg);
+        emit_stderr(sys, &format_error(&ctx.prog, Some(e), &[b"failed to lock ", ctx.dev.as_slice()].concat()));
         return Err(1);
     }
     if rw && !ctx.readonly && crate::common::check_device_use(sys, &ctx.dev).is_in_use() {
@@ -3349,8 +3347,7 @@ fn open_disk_ctx(
     };
     if total_bytes < ctx.sector_size {
         let _ = sys.close_fd(fd);
-        let msg = format_error(&ctx.prog, Some(22), &[b"cannot open ", ctx.dev.as_slice()].concat());
-        let _ = emit_stderr(sys, &msg);
+        emit_stderr(sys, &format_error(&ctx.prog, Some(22), &[b"cannot open ", ctx.dev.as_slice()].concat()));
         return Err(1);
     }
 
@@ -3405,19 +3402,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
                 98 => match parse_ul_size_or_err(prog, arg.unwrap_or(b""), b"invalid sector size argument") {
                     Ok(v) if matches!(v, 512 | 1024 | 2048 | 4096) => sector_size = v,
                     Ok(_) => {
-                        let msg = format!("{}: invalid sector size argument\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: invalid sector size argument\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     Err(e) => {
@@ -3452,8 +3446,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         } else if a == b"sectors" {
                             use_cylinders = false;
                         } else {
-                            let msg = format!("{}: unsupported unit\n", String::from_utf8_lossy(prog));
-                            let _ = emit_stderr(sys, msg.as_bytes());
+                            emit_stderr(sys, format!("{}: unsupported unit\n", String::from_utf8_lossy(prog)).as_bytes());
                             return 1;
                         }
                     } else {
@@ -3463,8 +3456,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 67 => match parse_ul_size_or_err(prog, arg.unwrap_or(b""), b"invalid cylinders argument") {
                     Ok(v) if v >= 1 => user_cylinders = Some(v),
                     Ok(_) => {
-                        let msg = format!("{}: invalid cylinders argument\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: invalid cylinders argument\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     Err(e) => {
@@ -3475,8 +3467,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 72 => match parse_ul_size_or_err(prog, arg.unwrap_or(b""), b"invalid heads argument") {
                     Ok(v) if v >= 1 && v <= 255 => user_heads = Some(v),
                     Ok(_) => {
-                        let msg = format!("{}: invalid heads argument\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: invalid heads argument\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     Err(e) => {
@@ -3487,8 +3478,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 83 => match parse_ul_size_or_err(prog, arg.unwrap_or(b""), b"invalid sectors argument") {
                     Ok(v) if v >= 1 && v <= 63 => user_sectors = Some(v),
                     Ok(_) => {
-                        let msg = format!("{}: invalid sectors argument\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: invalid sectors argument\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                     Err(e) => {
@@ -3508,8 +3498,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 257 => match crate::common::parse_device_lock_mode(arg) {
                     Ok(m) => lock_mode = m,
                     Err(()) => {
-                        let msg = format!("{}: unsupported lock mode\n", String::from_utf8_lossy(prog));
-                        let _ = emit_stderr(sys, msg.as_bytes());
+                        emit_stderr(sys, format!("{}: unsupported lock mode\n", String::from_utf8_lossy(prog)).as_bytes());
                         return 1;
                     }
                 },
@@ -3536,12 +3525,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 104 => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 86 | 118 => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 _ => {}
             },
@@ -3563,8 +3550,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let fd = match sys.open_file_read(dev) {
                 Ok(f) => f,
                 Err(e) => {
-                    let msg = format_error(prog, Some(e), &[b"cannot open ", &dev[..]].concat());
-                    let _ = emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(prog, Some(e), &[b"cannot open ", &dev[..]].concat()));
                     return 1;
                 }
             };
@@ -3690,8 +3676,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut rc = ctx.run_interactive(sys);
     if let Some(fd) = ctx.fd {
         if let Err(e) = sys.close_fd(fd) {
-            let msg = format_error(prog, Some(e), b"close failed");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"close failed"));
             rc = 1;
         }
     }

@@ -117,12 +117,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
                 109 => flags = unshare_merge_clone(flags, CLONE_NEWNS),
@@ -155,8 +153,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 83 => match parse_ul_u64_or_err(prog, arg.unwrap_or(b""), b"failed to parse uid") {
                     Ok(u) if u <= u32::MAX as u64 => setuid_val = Some(u as u32),
                     Ok(_) => {
-                        let msg = format_error(prog, Some(34), b"failed to parse uid");
-                        let _ = emit_stderr(sys, &msg);
+                        emit_stderr(sys, &format_error(prog, Some(34), b"failed to parse uid"));
                         return 1;
                     }
                     Err(e) => {
@@ -167,8 +164,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 71 => match parse_ul_u64_or_err(prog, arg.unwrap_or(b""), b"failed to parse gid") {
                     Ok(g) if g <= u32::MAX as u64 => setgid_val = Some(g as u32),
                     Ok(_) => {
-                        let msg = format_error(prog, Some(34), b"failed to parse gid");
-                        let _ = emit_stderr(sys, &msg);
+                        emit_stderr(sys, &format_error(prog, Some(34), b"failed to parse gid"));
                         return 1;
                     }
                     Err(e) => {
@@ -200,12 +196,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 },
                 104 => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 86 => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 _ => {}
             },
@@ -217,8 +211,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if flags != 0 {
         if let Err(e) = sys.unshare_flags(flags as i32) {
-            let msg = format_error(prog, Some(e), b"unshare failed");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"unshare failed"));
             return 1;
         }
     }
@@ -228,8 +221,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if !setgroups_allow {
             if let Err(e) = write_proc_map(sys, b"/proc/self/setgroups", b"deny\n") {
                 if e != 2 {
-                    let msg = format_error(prog, Some(e), b"cannot write /proc/self/setgroups");
-                    let _ = emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(prog, Some(e), b"cannot write /proc/self/setgroups"));
                     return 1;
                 }
             } else {
@@ -241,13 +233,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let umap = format!("{target_uid} {real_euid} 1\n");
         let gmap = format!("{target_gid} {real_egid} 1\n");
         if let Err(e) = write_proc_map(sys, b"/proc/self/uid_map", umap.as_bytes()) {
-            let msg = format_error(prog, Some(e), b"cannot write /proc/self/uid_map");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"cannot write /proc/self/uid_map"));
             return 1;
         }
         if let Err(e) = write_proc_map(sys, b"/proc/self/gid_map", gmap.as_bytes()) {
-            let msg = format_error(prog, Some(e), b"cannot write /proc/self/gid_map");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"cannot write /proc/self/gid_map"));
             return 1;
         }
     }
@@ -256,8 +246,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let prop = propagation.unwrap_or(MS_REC | MS_PRIVATE);
         if prop != 0 {
             if let Err(e) = sys.mount_fs(Some(b"none"), b"/", None, prop, None) {
-                let msg = format_error(prog, Some(e), b"cannot change root filesystem propagation");
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(e), b"cannot change root filesystem propagation"));
                 return 1;
             }
         }
@@ -265,41 +254,35 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if let Some(ref rd) = root_dir {
         if let Err(e) = sys.chroot_dir(rd) {
-            let msg = format_error(prog, Some(e), b"cannot change root directory");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"cannot change root directory"));
             return 1;
         }
         if let Err(e) = sys.chdir(b"/") {
-            let msg = format_error(prog, Some(e), b"cannot change directory to /");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"cannot change directory to /"));
             return 1;
         }
     }
     if let Some(ref wd) = wd_dir {
         if let Err(e) = sys.chdir(wd) {
-            let msg = format_error(prog, Some(e), b"cannot change directory");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"cannot change directory"));
             return 1;
         }
     }
     if (setgid_val.is_some() || setuid_val.is_some()) && !denied_setgroups {
         if let Err(e) = sys.setgroups(&[]) {
-            let msg = format_error(prog, Some(e), b"setgroups failed");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"setgroups failed"));
             return 1;
         }
     }
     if let Some(g) = setgid_val {
         if let Err(e) = sys.setgid(g) {
-            let msg = format_error(prog, Some(e), b"setgid failed");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"setgid failed"));
             return 1;
         }
     }
     if let Some(u) = setuid_val {
         if let Err(e) = sys.setuid(u) {
-            let msg = format_error(prog, Some(e), b"setuid failed");
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), b"setuid failed"));
             return 1;
         }
     }
@@ -314,15 +297,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         match sys.fork_exec_wait_ns(cmd, &argv_owned, None) {
             Ok(rc) => rc,
             Err((_, err)) => {
-                let msg = format_error(prog, Some(err), cmd);
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(err), cmd));
                 if err == 2 { 127 } else { 126 }
             }
         }
     } else {
         let err = sys.execvp(cmd, &argv_owned);
-        let msg = format_error(prog, Some(err), cmd);
-        let _ = emit_stderr(sys, &msg);
+        emit_stderr(sys, &format_error(prog, Some(err), cmd));
         if err == 2 { 127 } else { 126 }
     }
 }

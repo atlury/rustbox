@@ -21740,8 +21740,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- l\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- l\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21761,8 +21760,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- E\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- E\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21784,8 +21782,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- F\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- F\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21805,8 +21802,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- v\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- v\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21835,8 +21831,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- f\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- f\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21856,8 +21851,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- i\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- i\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -21877,8 +21871,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     i += 1;
                     args[i]
                 } else {
-                    let msg = format!("{sp_str}: option requires an argument -- e\n{}", format_usage(&sp_str));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: option requires an argument -- e\n{}", format_usage(&sp_str)).as_bytes());
                     return 1;
                 }
             } else {
@@ -22087,8 +22080,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             },
             CliSrc::Include(inc) => {
                 if posix_mode || traditional_mode {
-                    let msg = format!("{sp_str}: error: `-i' / `--include' is a gawk extension\n");
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{sp_str}: error: `-i' / `--include' is a gawk extension\n").as_bytes());
                     return 1;
                 }
                 match resolve_awk_source(sys, inc) {

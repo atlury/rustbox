@@ -1342,10 +1342,7 @@ impl<'a> DdState<'a> {
                 .and_then(|v| v.checked_add(self.skip_bytes as i64));
             let offset0 = self.input_offset;
             let mut sb = self.skip_bytes;
-            let us_blocks = match self.skip_op(true, self.skip_records, self.ibs, &mut sb, sys) {
-                Ok(r) => r,
-                Err(_) => return 1,
-            };
+            let Ok(us_blocks) = self.skip_op(true, self.skip_records, self.ibs, &mut sb, sys) else { return 1; };
             self.skip_bytes = sb;
             let insufficient = us_blocks != 0
                 || (self.input_offset >= 0
@@ -1359,10 +1356,7 @@ impl<'a> DdState<'a> {
 
         if self.seek_records != 0 || self.seek_bytes != 0 {
             let mut bytes = self.seek_bytes;
-            let mut write_records = match self.skip_op(false, self.seek_records, self.obs, &mut bytes, sys) {
-                Ok(r) => r,
-                Err(_) => return 1,
-            };
+            let Ok(mut write_records) = self.skip_op(false, self.seek_records, self.obs, &mut bytes, sys) else { return 1; };
             if write_records != 0 || bytes != 0 {
                 self.alloc_obuf(sys).ok();
                 let zlen = if write_records != 0 { self.obs } else { bytes };

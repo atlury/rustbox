@@ -7806,10 +7806,7 @@ pub fn run_tar(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
             }
 
-            let maybe_buf = match sink.finish(sys) {
-                Ok(b) => b,
-                Err(_) => return 2,
-            };
+            let Ok(maybe_buf) = sink.finish(sys) else { return 2; };
 
             if let Some(raw_arch) = maybe_buf {
                 let comp_bytes = match compress_bytes(sys, prog, &opts, raw_arch) {

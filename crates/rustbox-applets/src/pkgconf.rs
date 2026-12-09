@@ -300,8 +300,7 @@ fn open_output_file(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
         Ok(fd) => Ok(fd),
         Err(errno) => {
             let path_str = String::from_utf8_lossy(path);
-            let msg = format!("unable to open {path_str}: error {errno}\n");
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("unable to open {path_str}: error {errno}\n").as_bytes());
             Err(1)
         }
     }
@@ -320,8 +319,7 @@ fn finish_output(sys: &mut dyn Sys, prog: &[u8], out_fd: Option<i32>, data: &[u8
             match res {
                 Ok(()) => 0,
                 Err(errno) => {
-                    let msg = format!("{}: write error: {errno}\n", String::from_utf8_lossy(prog));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("{}: write error: {errno}\n", String::from_utf8_lossy(prog)).as_bytes());
                     1
                 }
             }
@@ -1621,8 +1619,7 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                     match parse_maximum_traverse_depth(&s) {
                         Some(d) => max_depth = Some(d),
                         None => {
-                            let msg = format!("pkgconf: invalid maximum traverse depth: {s}\n");
-                            emit_stderr(sys, msg.as_bytes());
+                            emit_stderr(sys, format!("pkgconf: invalid maximum traverse depth: {s}\n").as_bytes());
                             return 1;
                         }
                     }
@@ -1745,8 +1742,7 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             match parse_maximum_traverse_depth(s.trim()) {
                 Some(d) => max_depth = Some(d),
                 None => {
-                    let msg = format!("pkgconf: invalid maximum traverse depth: {}\n", s.trim());
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("pkgconf: invalid maximum traverse depth: {}\n", s.trim()).as_bytes());
                     return 1;
                 }
             }
@@ -2482,8 +2478,7 @@ pub fn run_bomtool(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
             if let Some(fd) = out_fd {
                 let _ = sys.close_fd(fd);
             }
-            let msg = format!("Package '{missing}' not found\n");
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("Package '{missing}' not found\n").as_bytes());
             return 1;
         }
     };
@@ -3153,8 +3148,7 @@ pub fn run_pccritic(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
         };
 
         let Some((pkg, raw_opt)) = pkg_opt else {
-            let msg = format!("pccritic: could not load '{target}'\n");
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("pccritic: could not load '{target}'\n").as_bytes());
             exit_code = 1;
             continue;
         };
@@ -3165,8 +3159,7 @@ pub fn run_pccritic(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
         } else if let Some(ref raw) = raw_opt {
             critic_analyze_unparsable(raw)
         } else {
-            let msg = format!("pccritic: could not load '{target}'\n");
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("pccritic: could not load '{target}'\n").as_bytes());
             exit_code = 1;
             continue;
         };
@@ -3470,8 +3463,7 @@ pub fn run_spdxtool(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
             if let Some(fd) = out_fd {
                 let _ = sys.close_fd(fd);
             }
-            let msg = format!("Package '{missing}' not found\n");
-            emit_stderr(sys, msg.as_bytes());
+            emit_stderr(sys, format!("Package '{missing}' not found\n").as_bytes());
             return 1;
         }
     };

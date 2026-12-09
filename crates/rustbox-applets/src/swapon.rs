@@ -220,12 +220,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                let h = format_help(prog);
-                return emit_out(sys, prog, &h);
+                return emit_out(sys, prog, &format_help(prog));
             }
             OptEvent::Version => {
-                let v = format_ul_version(prog);
-                return emit_out(sys, prog, &v);
+                return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
                 97 => all = true,
@@ -256,8 +254,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     match parse_ul_s32_or_err(prog, arg.unwrap_or(b""), b"failed to parse priority") {
                         Ok(p) if (-1..=32767).contains(&p) => prio = Some(p),
                         Ok(_) => {
-                            let msg = format!("{}: priority out of range\n", String::from_utf8_lossy(prog));
-                            let _ = emit_stderr(sys, msg.as_bytes());
+                            emit_stderr(sys, format!("{}: priority out of range\n", String::from_utf8_lossy(prog)).as_bytes());
                             return 1;
                         }
                         Err(e) => {
@@ -289,8 +286,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         for part in cols.split(|&b| b == b',') {
                             let up = String::from_utf8_lossy(part).to_ascii_uppercase();
                             if !matches!(up.as_str(), "NAME" | "TYPE" | "SIZE" | "USED" | "PRIO" | "UUID" | "LABEL") {
-                                let msg = format!("{}: unknown column: {up}\n", String::from_utf8_lossy(prog));
-                                let _ = emit_stderr(sys, msg.as_bytes());
+                                emit_stderr(sys, format!("{}: unknown column: {up}\n", String::from_utf8_lossy(prog)).as_bytes());
                                 return 1;
                             }
                             show_cols.push(up);
@@ -312,12 +308,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 260 => raw = true,
                 261 => bytes = true,
                 104 => {
-                    let h = format_help(prog);
-                    return emit_out(sys, prog, &h);
+                    return emit_out(sys, prog, &format_help(prog));
                 }
                 86 => {
-                    let v = format_ul_version(prog);
-                    return emit_out(sys, prog, &v);
+                    return emit_out(sys, prog, &format_ul_version(prog));
                 }
                 _ => {}
             },
@@ -378,8 +372,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let fstab = match sys.read_file(&fstab_path) {
             Ok(data) => data,
             Err(e) => {
-                let msg = format_error(prog, Some(e), &fstab_path);
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(e), &fstab_path));
                 return 1;
             }
         };
@@ -408,8 +401,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if ifexists || eff_nofail {
                         continue;
                     }
-                    let msg = format_error(prog, Some(e), &ent.spec);
-                    let _ = emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(prog, Some(e), &ent.spec));
                     rc = 1;
                     continue;
                 }
@@ -424,8 +416,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Err(e) =
                     crate::mkswap::reinit_swap_header_if_pagesize_mismatch(sys, prog, &resolved, verbose)
                 {
-                    let msg = format_error(prog, Some(e), &resolved);
-                    let _ = emit_stderr(sys, &msg);
+                    emit_stderr(sys, &format_error(prog, Some(e), &resolved));
                     rc = 1;
                     continue;
                 }
@@ -434,8 +425,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if eff_nofail && matches!(e, 2 | 6 | 19) {
                     continue;
                 }
-                let msg = format_error(prog, Some(e), &resolved);
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(e), &resolved));
                 rc = 1;
             }
         }
@@ -450,8 +440,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if ifexists || cli_nofail {
                     continue;
                 }
-                let msg = format_error(prog, Some(e), &raw_spec);
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(e), &raw_spec));
                 rc = 1;
                 continue;
             }
@@ -463,8 +452,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if let Err(e) =
                 crate::mkswap::reinit_swap_header_if_pagesize_mismatch(sys, prog, &dev, verbose)
             {
-                let msg = format_error(prog, Some(e), &dev);
-                let _ = emit_stderr(sys, &msg);
+                emit_stderr(sys, &format_error(prog, Some(e), &dev));
                 rc = 1;
                 continue;
             }
@@ -473,8 +461,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if cli_nofail && matches!(e, 2 | 6 | 19) {
                 continue;
             }
-            let msg = format_error(prog, Some(e), &dev);
-            let _ = emit_stderr(sys, &msg);
+            emit_stderr(sys, &format_error(prog, Some(e), &dev));
             rc = 1;
         }
     }

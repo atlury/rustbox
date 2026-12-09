@@ -260,8 +260,7 @@ fn run_impl(
                     rc = 2;
                 } else if verbose > 0 && !quiet {
                     let label = if is_stdin { b"(stdin)".as_slice() } else { path };
-                    let msg = format!("  {}: ok\n", String::from_utf8_lossy(label));
-                    emit_stderr(sys, msg.as_bytes());
+                    emit_stderr(sys, format!("  {}: ok\n", String::from_utf8_lossy(label)).as_bytes());
                 }
                 continue;
             }
