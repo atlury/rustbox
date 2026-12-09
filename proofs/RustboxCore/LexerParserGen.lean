@@ -1,5 +1,18 @@
 namespace RustboxCore.LexerParserGen
 
+/-- Apply an explicit condition list to the active conditions of the enclosing rule block. -/
+def flexScope (active : List Nat) : List Nat → List Nat
+  | [] => active
+  | c :: cs => flexScope (if c ∈ active then active else active ++ [c]) cs
+
+theorem flexScope_mem (i : Nat) (active added : List Nat) :
+    i ∈ flexScope active added ↔ i ∈ active ∨ i ∈ added := by
+  induction added generalizing active with
+  | nil => simp [flexScope]
+  | cons c cs ih =>
+    simp only [flexScope, ih, List.mem_cons]
+    by_cases hc : c ∈ active <;> simp [hc] <;> grind
+
 def flexEquivClassId (raw nclasses : Nat) : Nat :=
   let c := min nclasses 256
   if c = 0 then 1
