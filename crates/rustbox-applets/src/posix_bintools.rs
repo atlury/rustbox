@@ -835,6 +835,11 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
     Ok(())
 }
 
+fn missing_ar_member(sys: &mut dyn Sys, program_name: &[u8], name: &[u8]) {
+    let msg = format!("no entry {} in archive", alloc::string::String::from_utf8_lossy(name));
+    emit_diag(sys, program_name, None, msg.as_bytes());
+}
+
 fn place_ar_members<'a>(
     members: &mut Vec<ArMember<'a>>,
     batch: Vec<ArMember<'a>>,
@@ -1023,78 +1028,44 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut exit_code = 0i32;
 
     match op {
-        ArOp::Table => {
+        ArOp::Table | ArOp::Print => {
+            let table = op == ArOp::Table;
             let mut out = Vec::new();
-            if file_operands.is_empty() {
-                for m in &archive.members {
+            let mut render = |member: &ArMember, name: &[u8]| {
+                if table {
                     if opts.verbose {
-                        out.extend_from_slice(&format_ar_verbose_line(m, m.name));
+                        out.extend_from_slice(&format_ar_verbose_line(member, name));
                     } else {
-                        push_bytes!(out, m.name, b'\n');
+                        push_bytes!(out, name, b'\n');
                     }
+                } else {
+                    if opts.verbose {
+                        push_bytes!(out, b"\n<", name, b">\n\n");
+                    }
+                    out.extend_from_slice(&member.data);
+                }
+            };
+            if file_operands.is_empty() {
+                for member in &archive.members {
+                    render(member, member.name);
                 }
             } else {
-                let mut matched = vec![false; archive.members.len()];
+                // Listing consumes successive matches. Printing always selects the first.
+                let mut matched = vec![false; if table { archive.members.len() } else { 0 }];
                 for &req in file_operands {
                     let needle = basename_bytes(req);
-                    if let Some((idx, m)) = archive
-                        .members
-                        .iter()
-                        .enumerate()
-                        .find(|(idx, m)| !matched[*idx] && m.name == needle)
+                    if let Some((i, member)) = archive.members.iter().enumerate()
+                        .find(|(i, m)| m.name == needle && !matched.get(*i).copied().unwrap_or(false))
                     {
-                        matched[idx] = true;
-                        if opts.verbose {
-                            out.extend_from_slice(&format_ar_verbose_line(m, req));
-                        } else {
-                            push_bytes!(out, req, b'\n');
-                        }
+                        if table { matched[i] = true; }
+                        render(member, req);
                     } else {
-                        let msg = format!(
-                            "no entry {} in archive",
-                            alloc::string::String::from_utf8_lossy(req)
-                        );
-                        emit_diag(sys, program_name, None, msg.as_bytes());
+                        missing_ar_member(sys, program_name, req);
                         exit_code = 1;
                     }
                 }
             }
-            if let Err(rc) = write_stdout_checked(sys, program_name, &out, 1) {
-                return rc;
-            }
-            return exit_code;
-        }
-        ArOp::Print => {
-            let mut out = Vec::new();
-            if file_operands.is_empty() {
-                for m in &archive.members {
-                    if opts.verbose {
-                        push_bytes!(out, b"\n<", m.name, b">\n\n");
-                    }
-                    out.extend_from_slice(&m.data);
-                }
-            } else {
-                for &req in file_operands {
-                    let needle = basename_bytes(req);
-                    if let Some(m) = archive.members.iter().find(|m| m.name == needle) {
-                        if opts.verbose {
-                            push_bytes!(out, b"\n<", req, b">\n\n");
-                        }
-                        out.extend_from_slice(&m.data);
-                    } else {
-                        let msg = format!(
-                            "no entry {} in archive",
-                            alloc::string::String::from_utf8_lossy(req)
-                        );
-                        emit_diag(sys, program_name, None, msg.as_bytes());
-                        exit_code = 1;
-                    }
-                }
-            }
-            if let Err(rc) = write_stdout_checked(sys, program_name, &out, 1) {
-                return rc;
-            }
-            return exit_code;
+            return write_stdout_checked(sys, program_name, &out, 1).err().unwrap_or(exit_code);
         }
         ArOp::Extract => {
             let max_name = sys.statfs_namelen(b".").unwrap_or(255);
@@ -1109,11 +1080,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if let Some(m) = archive.members.iter().find(|m| m.name == needle) {
                         to_extract.push((m, req));
                     } else {
-                        let msg = format!(
-                            "no entry {} in archive",
-                            alloc::string::String::from_utf8_lossy(req)
-                        );
-                        emit_diag(sys, program_name, None, msg.as_bytes());
+                        missing_ar_member(sys, program_name, req);
                         exit_code = 1;
                     }
                 }
@@ -1253,11 +1220,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 {
                     moved.push(archive.members.remove(idx));
                 } else {
-                    let msg = format!(
-                        "no entry {} in archive",
-                        alloc::string::String::from_utf8_lossy(req)
-                    );
-                    emit_diag(sys, program_name, None, msg.as_bytes());
+                    missing_ar_member(sys, program_name, req);
                     return 1;
                 }
             }
