@@ -2592,37 +2592,23 @@ fn eval_builtin(
                     b"Warning: recommend ==, not =, for equality operator",
                 );
             }
-            match err {
-                EvalErr::Ok => (format_radix_i32(v, radix, width), None),
-                other => {
-                    let expr_s = String::from_utf8_lossy(a0);
-                    let msg = match other {
-                        EvalErr::MissingRight => format!(
-                            "bad expression in eval (missing right parenthesis): {expr_s}"
-                        ),
-                        EvalErr::Syntax => format!("bad expression in eval: {expr_s}"),
-                        EvalErr::UnknownInput => {
-                            format!("bad expression in eval (bad input): {expr_s}")
-                        }
-                        EvalErr::ExcessInput => {
-                            format!("bad expression in eval (excess input): {expr_s}")
-                        }
-                        EvalErr::InvalidNumber => format!("invalid number in eval: {expr_s}"),
-                        EvalErr::InvalidOperator => {
-                            if state.warning_exit.is_none() {
-                                state.warning_exit = Some(1);
-                            }
-                            format!("invalid operator in eval: {expr_s}")
-                        }
-                        EvalErr::DivZero => format!("divide by zero in eval: {expr_s}"),
-                        EvalErr::ModZero => format!("modulo by zero in eval: {expr_s}"),
-                        EvalErr::NegExp => format!("negative exponent in eval: {expr_s}"),
-                        EvalErr::Ok => String::new(),
-                    };
-                    state.warn(sys, msg.as_bytes());
-                    (Vec::new(), None)
+            let prefix: &[u8] = match err {
+                EvalErr::Ok => return (format_radix_i32(v, radix, width), None),
+                EvalErr::MissingRight => b"bad expression in eval (missing right parenthesis): ",
+                EvalErr::Syntax => b"bad expression in eval: ",
+                EvalErr::UnknownInput => b"bad expression in eval (bad input): ",
+                EvalErr::ExcessInput => b"bad expression in eval (excess input): ",
+                EvalErr::InvalidNumber => b"invalid number in eval: ",
+                EvalErr::InvalidOperator => {
+                    state.warning_exit.get_or_insert(1);
+                    b"invalid operator in eval: "
                 }
-            }
+                EvalErr::DivZero => b"divide by zero in eval: ",
+                EvalErr::ModZero => b"modulo by zero in eval: ",
+                EvalErr::NegExp => b"negative exponent in eval: ",
+            };
+            state.warn(sys, &[prefix, a0].concat());
+            (Vec::new(), None)
         }
         Builtin::Substr => {
             if bad_argc_check(state, sys, call_name, args.len(), 2, Some(3)) {
@@ -4302,6 +4288,14 @@ divert`'dnl\n";
         assert_eq!(rc, 1);
         let err_s = String::from_utf8_lossy(&err);
         assert!(err_s.contains("recursion limit of 9 exceeded, use -L<N> to change it"));
+    }
+
+    #[test]
+    fn eval_diagnostic_preserves_expression_bytes() {
+        let (rc, out, err, _) = run_mock(&[b"-E"], b"eval(`\xff')\n", &[]);
+        assert_eq!(rc, 1);
+        assert_eq!(out, b"\n");
+        assert_eq!(err, b"m4:stdin:1: bad expression in eval (bad input): \xff\n");
     }
 
     #[test]
