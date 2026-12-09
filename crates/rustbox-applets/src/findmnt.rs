@@ -17,7 +17,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
-const SPECS: [OptSpec<'static>; 31] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::req("tab-file", b'F'),
     OptSpec::flag("mtab", b'm'),
     OptSpec::short_flag(b'k'),
@@ -49,9 +49,6 @@ const SPECS: [OptSpec<'static>; 31] = [
     OptSpec::flag("dfi", b'I'),
     OptSpec::flag("evaluate", b'e'),
     OptSpec::flag("json", b'J'),
-];
-
-const EXTRA_SPECS: [OptSpec<'static>; 19] = [
     OptSpec::flag("list", b'l'),
     OptSpec::flag("noheadings", b'n'),
     OptSpec::req("options", b'O'),
@@ -689,15 +686,12 @@ fn build_tree_order(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let mut all_specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
-    all_specs.extend_from_slice(&SPECS);
-    all_specs.extend_from_slice(&EXTRA_SPECS);
 
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         prog,
         args,
-        &all_specs,
+        SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         locale,
