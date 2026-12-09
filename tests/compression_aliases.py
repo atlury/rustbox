@@ -3,12 +3,27 @@
 import random
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 ENV = {"LC_ALL": "C", "PATH": "/usr/bin:/bin"}
 
 
 def check(binary):
+    # Fixed Huffman literals 144..151 use nine bits, shifting end-of-block
+    # across every bit position while the decoder looks ahead into the trailer.
+    members = []
+    plain = bytearray()
+    for n in range(1, 9):
+        payload = bytes(range(144, 144 + n))
+        encoder = zlib.compressobj(wbits=31, strategy=zlib.Z_FIXED)
+        members.append(encoder.compress(payload) + encoder.flush())
+        plain.extend(payload)
+    assert subprocess.check_output([binary, "gzip", "-dc"], input=b"".join(members), env=ENV) == plain
+    damaged = bytearray(members[4])
+    damaged[-8] ^= 1
+    assert subprocess.run([binary, "gzip", "-t"], input=damaged, capture_output=True, env=ENV).returncode == 1
+
     # A small deterministic round trip between the display alias and codec ratio limits.
     data = random.Random(24).randbytes(2048) * 600
     for codec, alias in [("gzip", "zcat"), ("bzip2", "bzcat"), ("xz", "xzcat"),

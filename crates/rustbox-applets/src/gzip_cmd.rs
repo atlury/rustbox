@@ -2088,6 +2088,7 @@ fn inflate_deflate_stream(
         }
     }
     flush_span(&win, flush_start, win_pos, &mut crc, br.cursor.total_read, sink)?;
+    br.align_byte();
     br.rewind_unused_bytes();
     Ok((crc, total_out))
 }
