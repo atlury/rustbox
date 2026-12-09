@@ -7,7 +7,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import stat
 import subprocess
 import sys
@@ -16,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ELF_PATH = ROOT / "work/tmp/candidate-elf/rustbox"
+RELEASE_SIZE_CEILING = 5_300_000
 MANIFEST_PATH = ROOT / "specs/applet-security-manifest.json"
 RELEASES_PATH = ROOT / "upstream/releases.json"
 COMPLETENESS_PATH = ROOT / "specs/applet-completeness.json"
@@ -77,6 +77,11 @@ def main() -> int:
 
     if not ELF_PATH.is_file():
         print(f"ERROR: Missing ELF artifact: {ELF_PATH}", file=sys.stderr)
+        return 1
+
+    elf_st = ELF_PATH.stat()
+    if elf_st.st_size >= RELEASE_SIZE_CEILING:
+        print(f"ERROR: ELF is {elf_st.st_size} bytes; release requires fewer than {RELEASE_SIZE_CEILING}.", file=sys.stderr)
         return 1
 
     git_rev = run_capture(["git", "rev-parse", "HEAD"])
@@ -175,7 +180,6 @@ def main() -> int:
         and no_interp_or_dynamic_phdr
     )
 
-    elf_st = os.stat(ELF_PATH)
     elf_mode_octal = oct(stat.S_IMODE(elf_st.st_mode))
     has_suid_or_sgid = (elf_st.st_mode & 0o6000) != 0
 

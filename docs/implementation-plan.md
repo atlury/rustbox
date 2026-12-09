@@ -1,6 +1,6 @@
 # Rustbox implementation and verification plan
 
-The target is one static Linux multicall that can build the Linux kernel, glibc, GCC and binutils and pass at least 99% of a published modern server and desktop workload corpus. The installed-size target is below 1,000,000 bytes for the complete stripped static executable. Bash and Make are external. Identify the seed compiler, assembler, linker, headers and libraries in each bootstrap recipe. Trace every executed program so that an accidental host utility cannot satisfy a Rustbox requirement.
+The target is one static Linux multicall that can build the Linux kernel, glibc, GCC and binutils and pass at least 99% of a published modern server and desktop workload corpus. The installed-size target is below 1,000,000 bytes for the complete stripped static executable. The interim release ceiling is 5,300,000 bytes. Bash and Make are external. Identify the seed compiler, assembler, linker, headers and libraries in each bootstrap recipe. Trace every executed program so that an accidental host utility cannot satisfy a Rustbox requirement.
 
 | Requirement | Implementation | Acceptance evidence |
 | --- | --- | --- |
@@ -37,5 +37,7 @@ The manifest supplies the queue of 190 applets. The separate `ginstall` dispatch
 | Fuzzing and race checks | Seed 20261209 produced 1,538 Linux `uname` comparisons against GNU 9.12. The combined `arch/uname` suite ran 2,038 cases. AFL++ ran each production parser for 25 s with mock I/O (5,857 and 5,799 executions respectively, zero saved crashes or hangs). Hosted ASan and Linux Memcheck passed the identity checks. UBSan covered a native C oracle. TLC passed the five existing correct configurations and caught all four buggy configurations, including coverage of the shared allocator in the correct set. |
 
 In the C locale, invalid short-option diagnostics escape nonprintable bytes. Darwin kernel identity checks use a clean environment. Valgrind 3.22 lacks support for the Linux Landlock and seccomp syscalls used here. Their enforcement is tested separately on the kernel. The four clean builds, server/desktop workload denominator and line-level implementation proofs remain open.
+
+With all 190 manifest applets enabled, compressing the embedded Bison and Flex templates at build time reduced the stripped x86-64 multicall to 4,837,904 bytes. The templates are decoded individually with the existing bounded zlib reader. The binary still contains about 3.45 MB of machine code.
 
 The compression regression checks five display aliases against their expansion-ratio limits. The Zstandard framed decoder still needs verification of its independent per-item size ceiling across all block types.
