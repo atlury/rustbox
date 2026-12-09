@@ -1486,7 +1486,7 @@ where
 }
 
 pub(crate) fn sort_dir_entries(entries: &mut [(Vec<u8>, u8)]) {
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    rustbox_core::sort_records_by(entries, |a, b| a.0.cmp(&b.0));
 }
 
 /// Expand directory operands recursively (sorted lexicographically) when `-r` is active.
