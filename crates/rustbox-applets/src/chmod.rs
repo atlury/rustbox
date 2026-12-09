@@ -271,14 +271,15 @@ fn apply_chmod_at(
             Err(38) => {
                 use_fallback_readdir = true;
             }
+            // Changing the mode can make an unreadable directory traversable.
+            Err(13) => {}
             Err(errno) => {
                 if !force_silent {
                     let mut msg = Vec::from(&b"cannot read directory "[..]);
                     msg.extend_from_slice(&quote_shell_escape_always(path, locale));
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 }
-                // Still attempt chmod on non-readable directory if permitted.
-                let _ = errno;
+                return false;
             }
         }
     }
@@ -399,159 +400,54 @@ fn apply_chmod_at(
             return ok;
         }
         ancestors.push(dev_ino);
-        if let Some(dfd) = pinned_dir_fd {
-            match sys.read_dir_fd(dfd) {
-                Ok(mut entries) => {
-                    crate::common::sort_dir_entries(&mut entries);
-                    for (name, _) in entries {
-                        if name == b"." || name == b".." {
-                            continue;
-                        }
-                        let mut child = path.to_vec();
-                        if !child.ends_with(b"/") {
-                            child.push(b'/');
-                        }
-                        child.extend_from_slice(&name);
-                        if !apply_chmod_at(
-                            Some(dfd),
-                            &name,
-                            &child,
-                            false,
-                            changes,
-                            ref_mode,
-                            umask_val,
-                            true,
-                            deref,
-                            no_deref,
-                            preserve_root,
-                            root_id,
-                            force_silent,
-                            diagnose_surprises,
-                            verbosity,
-                            ancestors,
-                            program_name,
-                            locale,
-                            sys,
-                        ) {
-                            ok = false;
-                        }
-                    }
-                }
-                Err(errno) => {
-                    if !force_silent {
-                        let mut msg = Vec::from(&b"cannot read directory "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    }
-                    ok = false;
-                }
-            }
-            let _ = sys.close_fd(dfd);
+        let entries = if let Some(dfd) = pinned_dir_fd {
+            sys.read_dir_fd(dfd)
         } else if use_fallback_readdir {
-            match sys.read_dir(path) {
-                Ok(mut entries) => {
-                    crate::common::sort_dir_entries(&mut entries);
-                    for (name, _) in entries {
-                        if name == b"." || name == b".." {
-                            continue;
-                        }
-                        let mut child = path.to_vec();
-                        if !child.ends_with(b"/") {
-                            child.push(b'/');
-                        }
-                        child.extend_from_slice(&name);
-                        if !apply_chmod_at(
-                            None,
-                            &child,
-                            &child,
-                            false,
-                            changes,
-                            ref_mode,
-                            umask_val,
-                            true,
-                            deref,
-                            no_deref,
-                            preserve_root,
-                            root_id,
-                            force_silent,
-                            diagnose_surprises,
-                            verbosity,
-                            ancestors,
-                            program_name,
-                            locale,
-                            sys,
-                        ) {
-                            ok = false;
-                        }
-                    }
-                }
-                Err(errno) => {
-                    if !force_silent {
-                        let mut msg = Vec::from(&b"cannot read directory "[..]);
-                        msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                        emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
-                    }
-                    ok = false;
-                }
-            }
+            sys.read_dir(path)
         } else {
-            // open_dir_at failed (e.g. EACCES on directory before chmod granted +r); retry once after chmod.
             let base_fd = parent_fd.unwrap_or(rustbox_sys::AT_FDCWD);
-            let nofollow_dir = !is_symlink || !follow_sym;
-            if let Ok(dfd) = sys.open_dir_at(base_fd, leaf, nofollow_dir) {
-                if let Ok(dst) = sys.fstat_fd(dfd) {
-                    if (dst.mode & 0o170000) == 0o040000
-                        && dst.dev == eff_stat.dev
-                        && dst.ino == eff_stat.ino
-                    {
-                        if let Ok(mut entries) = sys.read_dir_fd(dfd) {
-                            crate::common::sort_dir_entries(&mut entries);
-                            for (name, _) in entries {
-                                if name == b"." || name == b".." {
-                                    continue;
-                                }
-                                let mut child = path.to_vec();
-                                if !child.ends_with(b"/") {
-                                    child.push(b'/');
-                                }
-                                child.extend_from_slice(&name);
-                                if !apply_chmod_at(
-                                    Some(dfd),
-                                    &name,
-                                    &child,
-                                    false,
-                                    changes,
-                                    ref_mode,
-                                    umask_val,
-                                    true,
-                                    deref,
-                                    no_deref,
-                                    preserve_root,
-                                    root_id,
-                                    force_silent,
-                                    diagnose_surprises,
-                                    verbosity,
-                                    ancestors,
-                                    program_name,
-                                    locale,
-                                    sys,
-                                ) {
-                                    ok = false;
-                                }
-                            }
-                        } else {
-                            ok = false;
-                        }
-                    } else {
+            sys.open_dir_at(base_fd, leaf, !is_symlink || !follow_sym).and_then(|dfd| {
+                pinned_dir_fd = Some(dfd);
+                let dst = sys.fstat_fd(dfd)?;
+                if dst.mode & 0o170000 != 0o040000 || (dst.dev, dst.ino) != dev_ino {
+                    return Err(116); // ESTALE: the entry was replaced before reopening.
+                }
+                sys.read_dir_fd(dfd)
+            })
+        };
+        match entries {
+            Ok(mut entries) => {
+                crate::common::sort_dir_entries(&mut entries);
+                for (name, _) in entries {
+                    if name == b"." || name == b".." {
+                        continue;
+                    }
+                    let mut child = path.to_vec();
+                    if !child.ends_with(b"/") {
+                        child.push(b'/');
+                    }
+                    child.extend_from_slice(&name);
+                    let child_leaf = if pinned_dir_fd.is_some() { &name } else { &child };
+                    if !apply_chmod_at(
+                        pinned_dir_fd, child_leaf, &child, false, changes, ref_mode, umask_val,
+                        true, deref, no_deref, preserve_root, root_id, force_silent,
+                        diagnose_surprises, verbosity, ancestors, program_name, locale, sys,
+                    ) {
                         ok = false;
                     }
-                } else {
-                    ok = false;
                 }
-                let _ = sys.close_fd(dfd);
-            } else {
+            }
+            Err(errno) => {
+                if !force_silent {
+                    let mut msg = Vec::from(&b"cannot read directory "[..]);
+                    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
+                    emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
+                }
                 ok = false;
             }
+        }
+        if let Some(dfd) = pinned_dir_fd {
+            let _ = sys.close_fd(dfd);
         }
         ancestors.pop();
     } else if let Some(dfd) = pinned_dir_fd {
