@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx,
 };
@@ -11,36 +11,11 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 5] = [
-    OptSpec {
-        long: "ctty",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::None,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "fork",
-        short: Some(b'f'),
-        arg_kind: OptArgKind::None,
-        val: b'f' as i32,
-    },
-    OptSpec {
-        long: "wait",
-        short: Some(b'w'),
-        arg_kind: OptArgKind::None,
-        val: b'w' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("ctty", b'c'),
+    OptSpec::flag("fork", b'f'),
+    OptSpec::flag("wait", b'w'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -5,24 +5,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "logical",
-        short: Some(b'L'),
-        arg_kind: OptArgKind::None,
-        val: b'L' as i32,
-    },
-    OptSpec {
-        long: "physical",
-        short: Some(b'P'),
-        arg_kind: OptArgKind::None,
-        val: b'P' as i32,
-    },
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

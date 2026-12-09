@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     cpulist_create, cpulist_parse, cpumask_create, cpumask_parse, format_ul_errexec,
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_s32_or_err,
@@ -16,36 +16,11 @@ use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdou
 const PF_NO_SETAFFINITY: u64 = 0x0400_0000;
 
 const SPECS: [OptSpec<'static>; 5] = [
-    OptSpec {
-        long: "all-tasks",
-        short: Some(b'a'),
-        arg_kind: OptArgKind::None,
-        val: b'a' as i32,
-    },
-    OptSpec {
-        long: "pid",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "cpu-list",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::None,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("all-tasks", b'a'),
+    OptSpec::flag("pid", b'p'),
+    OptSpec::flag("cpu-list", b'c'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::format_error;
-use rustbox_core::getopt::{OptArgKind, OptSpec};
+use rustbox_core::getopt::{OptSpec};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::passwd::{
     lookup_group_by_gid, lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid,
@@ -20,20 +20,20 @@ pub const PRESERVE_ROOT_VAL: i32 = 259;
 pub const REFERENCE_VAL: i32 = 260;
 
 pub const CHOWN_CHGRP_SPECS: [OptSpec<'static>; 14] = [
-    OptSpec { long: "changes", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "silent", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "quiet", short: None, arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "dereference", short: None, arg_kind: OptArgKind::None, val: DEREF_VAL },
-    OptSpec { long: "no-dereference", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "from", short: None, arg_kind: OptArgKind::Required, val: FROM_VAL },
-    OptSpec { long: "no-preserve-root", short: None, arg_kind: OptArgKind::None, val: NO_PRESERVE_ROOT_VAL },
-    OptSpec { long: "preserve-root", short: None, arg_kind: OptArgKind::None, val: PRESERVE_ROOT_VAL },
-    OptSpec { long: "reference", short: None, arg_kind: OptArgKind::Required, val: REFERENCE_VAL },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
+    OptSpec::flag("changes", b'c'),
+    OptSpec::flag("silent", b'f'),
+    OptSpec::long_flag("quiet", b'f' as i32),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::long_flag("dereference", DEREF_VAL),
+    OptSpec::flag("no-dereference", b'h'),
+    OptSpec::long_req("from", FROM_VAL),
+    OptSpec::long_flag("no-preserve-root", NO_PRESERVE_ROOT_VAL),
+    OptSpec::long_flag("preserve-root", PRESERVE_ROOT_VAL),
+    OptSpec::long_req("reference", REFERENCE_VAL),
+    OptSpec::flag("recursive", b'R'),
+    OptSpec::short_flag(b'H'),
+    OptSpec::short_flag(b'L'),
+    OptSpec::short_flag(b'P'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

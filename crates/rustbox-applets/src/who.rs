@@ -22,22 +22,22 @@ use crate::common::{
 const LOOKUP_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 16] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "boot", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "count", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "dead", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "heading", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "login", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "lookup", short: None, arg_kind: OptArgKind::None, val: LOOKUP_VAL },
-    OptSpec { long: "message", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "mesg", short: None, arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "process", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "runlevel", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "short", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "time", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "users", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "writable", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("boot", b'b'),
+    OptSpec::flag("count", b'q'),
+    OptSpec::flag("dead", b'd'),
+    OptSpec::flag("heading", b'H'),
+    OptSpec::flag("login", b'l'),
+    OptSpec::long_flag("lookup", LOOKUP_VAL),
+    OptSpec::flag("message", b'T'),
+    OptSpec::long_flag("mesg", b'T' as i32),
+    OptSpec::flag("process", b'p'),
+    OptSpec::flag("runlevel", b'r'),
+    OptSpec::flag("short", b's'),
+    OptSpec::flag("time", b't'),
+    OptSpec::flag("users", b'u'),
+    OptSpec::new("writable", Some(b'w'), OptArgKind::None, b'T' as i32),
+    OptSpec::short_flag(b'm'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

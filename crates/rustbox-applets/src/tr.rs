@@ -14,21 +14,21 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "complement", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "delete", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "squeeze-repeats", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "truncate-set1", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "", short: None, arg_kind: OptArgKind::None, val: 0 },
+    OptSpec::flag("complement", b'c'),
+    OptSpec::new("", Some(b'C'), OptArgKind::None, b'c' as i32),
+    OptSpec::flag("delete", b'd'),
+    OptSpec::flag("squeeze-repeats", b's'),
+    OptSpec::flag("truncate-set1", b't'),
+    OptSpec::long_flag("", 0),
 ];
 
 const REAL_SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "complement", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "delete", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "squeeze-repeats", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "truncate-set1", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
+    OptSpec::short_flag(b'A'),
+    OptSpec::flag("complement", b'c'),
+    OptSpec::new("", Some(b'C'), OptArgKind::None, b'c' as i32),
+    OptSpec::flag("delete", b'd'),
+    OptSpec::flag("squeeze-repeats", b's'),
+    OptSpec::flag("truncate-set1", b't'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

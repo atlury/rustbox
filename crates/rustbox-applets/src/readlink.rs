@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_with_style;
 use rustbox_sys::Sys;
 
@@ -15,14 +15,14 @@ use crate::common::{
 };
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec { long: "canonicalize", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "canonicalize-existing", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "canonicalize-missing", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "no-newline", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "silent", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::flag("canonicalize", b'f'),
+    OptSpec::flag("canonicalize-existing", b'e'),
+    OptSpec::flag("canonicalize-missing", b'm'),
+    OptSpec::flag("no-newline", b'n'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::flag("silent", b's'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("zero", b'z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

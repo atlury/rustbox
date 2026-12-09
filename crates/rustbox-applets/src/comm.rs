@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_missing_operand, format_missing_operand_after, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_sys::Sys;
 
@@ -20,54 +20,14 @@ const OUTPUT_DELIM_VAL: i32 = 130;
 const TOTAL_VAL: i32 = 131;
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec {
-        long: "",
-        short: Some(b'1'),
-        arg_kind: OptArgKind::None,
-        val: b'1' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'2'),
-        arg_kind: OptArgKind::None,
-        val: b'2' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'3'),
-        arg_kind: OptArgKind::None,
-        val: b'3' as i32,
-    },
-    OptSpec {
-        long: "check-order",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: CHECK_ORDER_VAL,
-    },
-    OptSpec {
-        long: "nocheck-order",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: NOCHECK_ORDER_VAL,
-    },
-    OptSpec {
-        long: "output-delimiter",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: OUTPUT_DELIM_VAL,
-    },
-    OptSpec {
-        long: "total",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: TOTAL_VAL,
-    },
-    OptSpec {
-        long: "zero-terminated",
-        short: Some(b'z'),
-        arg_kind: OptArgKind::None,
-        val: b'z' as i32,
-    },
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::long_flag("check-order", CHECK_ORDER_VAL),
+    OptSpec::long_flag("nocheck-order", NOCHECK_ORDER_VAL),
+    OptSpec::long_req("output-delimiter", OUTPUT_DELIM_VAL),
+    OptSpec::long_flag("total", TOTAL_VAL),
+    OptSpec::flag("zero-terminated", b'z'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

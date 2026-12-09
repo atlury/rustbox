@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::numfmt_scale::{
@@ -38,23 +38,23 @@ const TO_VAL: i32 = 268;
 const TO_UNIT_VAL: i32 = 269;
 
 const SPECS: [OptSpec<'static>; 17] = [
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "-debug", short: None, arg_kind: OptArgKind::None, val: DEV_DEBUG_VAL },
-    OptSpec { long: "delimiter", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "field", short: None, arg_kind: OptArgKind::Required, val: FIELD_VAL },
-    OptSpec { long: "format", short: None, arg_kind: OptArgKind::Required, val: FORMAT_VAL },
-    OptSpec { long: "from", short: None, arg_kind: OptArgKind::Required, val: FROM_VAL },
-    OptSpec { long: "from-unit", short: None, arg_kind: OptArgKind::Required, val: FROM_UNIT_VAL },
-    OptSpec { long: "grouping", short: None, arg_kind: OptArgKind::None, val: GROUPING_VAL },
-    OptSpec { long: "header", short: None, arg_kind: OptArgKind::Optional, val: HEADER_VAL },
-    OptSpec { long: "invalid", short: None, arg_kind: OptArgKind::Required, val: INVALID_VAL },
-    OptSpec { long: "padding", short: None, arg_kind: OptArgKind::Required, val: PADDING_VAL },
-    OptSpec { long: "round", short: None, arg_kind: OptArgKind::Required, val: ROUND_VAL },
-    OptSpec { long: "suffix", short: None, arg_kind: OptArgKind::Required, val: SUFFIX_VAL },
-    OptSpec { long: "unit-separator", short: None, arg_kind: OptArgKind::Required, val: UNIT_SEP_VAL },
-    OptSpec { long: "to", short: None, arg_kind: OptArgKind::Required, val: TO_VAL },
-    OptSpec { long: "to-unit", short: None, arg_kind: OptArgKind::Required, val: TO_UNIT_VAL },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::long_flag("-debug", DEV_DEBUG_VAL),
+    OptSpec::req("delimiter", b'd'),
+    OptSpec::long_req("field", FIELD_VAL),
+    OptSpec::long_req("format", FORMAT_VAL),
+    OptSpec::long_req("from", FROM_VAL),
+    OptSpec::long_req("from-unit", FROM_UNIT_VAL),
+    OptSpec::long_flag("grouping", GROUPING_VAL),
+    OptSpec::long_opt("header", HEADER_VAL),
+    OptSpec::long_req("invalid", INVALID_VAL),
+    OptSpec::long_req("padding", PADDING_VAL),
+    OptSpec::long_req("round", ROUND_VAL),
+    OptSpec::long_req("suffix", SUFFIX_VAL),
+    OptSpec::long_req("unit-separator", UNIT_SEP_VAL),
+    OptSpec::long_req("to", TO_VAL),
+    OptSpec::long_req("to-unit", TO_UNIT_VAL),
+    OptSpec::flag("zero-terminated", b'z'),
 ];
 
 const SCALE_FROM_ENTRIES: [(&[u8], ScaleKind); 5] = [

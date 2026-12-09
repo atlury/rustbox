@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warn, format_ul_warnx, ul_size_to_human,
 };
@@ -111,19 +111,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_OUTPUT_ALL: i32 = 256;
     const OPT_SUMMARY: i32 = 257;
     const SPECS: [OptSpec<'static>; 13] = [
-        OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-        OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-        OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-        OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "output-all", short: None, arg_kind: OptArgKind::None, val: OPT_OUTPUT_ALL },
-        OptSpec { long: "pairs", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-        OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-        OptSpec { long: "sysroot", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-        OptSpec { long: "split", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-        OptSpec { long: "summary", short: None, arg_kind: OptArgKind::Optional, val: OPT_SUMMARY },
+        OptSpec::flag("all", b'a'),
+        OptSpec::flag("bytes", b'b'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("json", b'J'),
+        OptSpec::flag("noheadings", b'n'),
+        OptSpec::req("output", b'o'),
+        OptSpec::long_flag("output-all", OPT_OUTPUT_ALL),
+        OptSpec::flag("pairs", b'P'),
+        OptSpec::flag("raw", b'r'),
+        OptSpec::req("sysroot", b's'),
+        OptSpec::req("split", b'S'),
+        OptSpec::flag("version", b'V'),
+        OptSpec::long_opt("summary", OPT_SUMMARY),
     ];
 
     let parsed = match parse_getopt_long(

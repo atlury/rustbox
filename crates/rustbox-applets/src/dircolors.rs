@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     format_error, format_extra_operand, format_version,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::quote_shell_escape;
@@ -21,12 +21,12 @@ use crate::dircolors_db::G_LINES;
 const PRINT_LS_COLORS_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "bourne-shell", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "sh", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "csh", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "c-shell", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "print-database", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "print-ls-colors", short: None, arg_kind: OptArgKind::None, val: PRINT_LS_COLORS_VAL },
+    OptSpec::flag("bourne-shell", b'b'),
+    OptSpec::flag("sh", b'b'),
+    OptSpec::flag("csh", b'c'),
+    OptSpec::flag("c-shell", b'c'),
+    OptSpec::flag("print-database", b'p'),
+    OptSpec::long_flag("print-ls-colors", PRINT_LS_COLORS_VAL),
 ];
 
 const SLACK_AND_LS: &[(&[u8], &[u8])] = &[

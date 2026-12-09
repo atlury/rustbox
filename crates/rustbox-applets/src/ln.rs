@@ -25,21 +25,21 @@ use crate::copy_common::{
 const BACKUP_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 15] = [
-    OptSpec { long: "backup", short: None, arg_kind: OptArgKind::Optional, val: BACKUP_VAL },
-    OptSpec { long: "", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "directory", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-    OptSpec { long: "no-dereference", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "no-target-directory", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "interactive", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "suffix", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "target-directory", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "logical", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "relative", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "symbolic", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'F' as i32 },
+    OptSpec::long_opt("backup", BACKUP_VAL),
+    OptSpec::short_flag(b'b'),
+    OptSpec::flag("directory", b'F'),
+    OptSpec::flag("no-dereference", b'n'),
+    OptSpec::flag("no-target-directory", b'T'),
+    OptSpec::flag("force", b'f'),
+    OptSpec::flag("interactive", b'i'),
+    OptSpec::req("suffix", b'S'),
+    OptSpec::req("target-directory", b't'),
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
+    OptSpec::flag("relative", b'r'),
+    OptSpec::flag("symbolic", b's'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::new("", Some(b'd'), OptArgKind::None, b'F' as i32),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
     format_ul_warnx,
@@ -15,30 +15,10 @@ const S_IFMT: u32 = 0o170000;
 const S_IFDIR: u32 = 0o040000;
 
 const SPECS: [OptSpec<'static>; 4] = [
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "freeze",
-        short: Some(b'f'),
-        arg_kind: OptArgKind::None,
-        val: b'f' as i32,
-    },
-    OptSpec {
-        long: "unfreeze",
-        short: Some(b'u'),
-        arg_kind: OptArgKind::None,
-        val: b'u' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("freeze", b'f'),
+    OptSpec::flag("unfreeze", b'u'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warnx, ul_hex_enc_nibble,
 };
@@ -17,18 +17,8 @@ const S_IFMT: u32 = 0o170000;
 const S_IFBLK: u32 = 0o060000;
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("help", b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

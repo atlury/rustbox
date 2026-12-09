@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::Sys;
 
 use crate::common::{
@@ -18,18 +18,8 @@ const TTY_WRITE_ERROR: i32 = 3;
 const TTY_TTYNAME_FAILURE: i32 = 4;
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "silent",
-        short: Some(b's'),
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
-    OptSpec {
-        long: "quiet",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
+    OptSpec::flag("silent", b's'),
+    OptSpec::long_flag("quiet", b's' as i32),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

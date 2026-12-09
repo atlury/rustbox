@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_pid_or_err,
     parse_ul_size_or_err, scols_column_width,
@@ -153,29 +153,29 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_RAW: i32 = 257;
     const OPT_VERBOSE: i32 = 258;
     let specs = [
-        OptSpec { long: "pid", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
-        OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "noheadings", short: None, arg_kind: OptArgKind::None, val: OPT_NOHEADINGS },
-        OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: OPT_RAW },
-        OptSpec { long: "verbose", short: None, arg_kind: OptArgKind::None, val: OPT_VERBOSE },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-        OptSpec { long: "as", short: Some(b'v'), arg_kind: OptArgKind::Optional, val: b'v' as i32 },
-        OptSpec { long: "core", short: Some(b'c'), arg_kind: OptArgKind::Optional, val: b'c' as i32 },
-        OptSpec { long: "cpu", short: Some(b't'), arg_kind: OptArgKind::Optional, val: b't' as i32 },
-        OptSpec { long: "data", short: Some(b'd'), arg_kind: OptArgKind::Optional, val: b'd' as i32 },
-        OptSpec { long: "fsize", short: Some(b'f'), arg_kind: OptArgKind::Optional, val: b'f' as i32 },
-        OptSpec { long: "locks", short: Some(b'x'), arg_kind: OptArgKind::Optional, val: b'x' as i32 },
-        OptSpec { long: "memlock", short: Some(b'l'), arg_kind: OptArgKind::Optional, val: b'l' as i32 },
-        OptSpec { long: "msgqueue", short: Some(b'q'), arg_kind: OptArgKind::Optional, val: b'q' as i32 },
-        OptSpec { long: "nice", short: Some(b'e'), arg_kind: OptArgKind::Optional, val: b'e' as i32 },
-        OptSpec { long: "nofile", short: Some(b'n'), arg_kind: OptArgKind::Optional, val: b'n' as i32 },
-        OptSpec { long: "nproc", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: b'u' as i32 },
-        OptSpec { long: "rss", short: Some(b'm'), arg_kind: OptArgKind::Optional, val: b'm' as i32 },
-        OptSpec { long: "rtprio", short: Some(b'r'), arg_kind: OptArgKind::Optional, val: b'r' as i32 },
-        OptSpec { long: "rttime", short: Some(b'y'), arg_kind: OptArgKind::Optional, val: b'y' as i32 },
-        OptSpec { long: "sigpending", short: Some(b'i'), arg_kind: OptArgKind::Optional, val: b'i' as i32 },
-        OptSpec { long: "stack", short: Some(b's'), arg_kind: OptArgKind::Optional, val: b's' as i32 },
+        OptSpec::req("pid", b'p'),
+        OptSpec::req("output", b'o'),
+        OptSpec::long_flag("noheadings", OPT_NOHEADINGS),
+        OptSpec::long_flag("raw", OPT_RAW),
+        OptSpec::long_flag("verbose", OPT_VERBOSE),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
+        OptSpec::opt("as", b'v'),
+        OptSpec::opt("core", b'c'),
+        OptSpec::opt("cpu", b't'),
+        OptSpec::opt("data", b'd'),
+        OptSpec::opt("fsize", b'f'),
+        OptSpec::opt("locks", b'x'),
+        OptSpec::opt("memlock", b'l'),
+        OptSpec::opt("msgqueue", b'q'),
+        OptSpec::opt("nice", b'e'),
+        OptSpec::opt("nofile", b'n'),
+        OptSpec::opt("nproc", b'u'),
+        OptSpec::opt("rss", b'm'),
+        OptSpec::opt("rtprio", b'r'),
+        OptSpec::opt("rttime", b'y'),
+        OptSpec::opt("sigpending", b'i'),
+        OptSpec::opt("stack", b's'),
     ];
 
     let parsed = match parse_getopt_long(

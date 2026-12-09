@@ -18,17 +18,17 @@ const VERSION_SHORT_VAL: i32 = 257;
 const NIS_VAL: i32 = 258;
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "aliases", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "domain", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "file", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b'F' as i32 },
-    OptSpec { long: "fqdn", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "long", short: None, arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "ip-addresses", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "short", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "yp", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
-    OptSpec { long: "nis", short: None, arg_kind: OptArgKind::None, val: NIS_VAL },
-    OptSpec { long: "usage", short: None, arg_kind: OptArgKind::None, val: USAGE_VAL },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: VERSION_SHORT_VAL },
+    OptSpec::flag("aliases", b'a'),
+    OptSpec::flag("domain", b'd'),
+    OptSpec::req("file", b'F'),
+    OptSpec::flag("fqdn", b'f'),
+    OptSpec::long_flag("long", b'f' as i32),
+    OptSpec::flag("ip-addresses", b'i'),
+    OptSpec::flag("short", b's'),
+    OptSpec::flag("yp", b'y'),
+    OptSpec::long_flag("nis", NIS_VAL),
+    OptSpec::long_flag("usage", USAGE_VAL),
+    OptSpec::new("", Some(b'V'), OptArgKind::None, VERSION_SHORT_VAL),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

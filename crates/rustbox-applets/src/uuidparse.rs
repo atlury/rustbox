@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warnx, format_utc_iso_usec,
     scols_column_width, uuid_extract_unix_usec, uuid_parse, uuid_variant_code,
@@ -64,42 +64,12 @@ impl Col {
 }
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec {
-        long: "json",
-        short: Some(b'J'),
-        arg_kind: OptArgKind::None,
-        val: b'J' as i32,
-    },
-    OptSpec {
-        long: "noheadings",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::None,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "output",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::Required,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "raw",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::None,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("json", b'J'),
+    OptSpec::flag("noheadings", b'n'),
+    OptSpec::req("output", b'o'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("help", b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

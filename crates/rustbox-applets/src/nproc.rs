@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
@@ -16,18 +16,8 @@ const ALL_OPTION: i32 = 256;
 const IGNORE_OPTION: i32 = 257;
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "all",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: ALL_OPTION,
-    },
-    OptSpec {
-        long: "ignore",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: IGNORE_OPTION,
-    },
+    OptSpec::long_flag("all", ALL_OPTION),
+    OptSpec::long_req("ignore", IGNORE_OPTION),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

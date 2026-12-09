@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
@@ -19,17 +19,17 @@ use crate::common::{
 };
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "header-numbering", short: Some(b'h'), arg_kind: OptArgKind::Required, val: b'h' as i32 },
-    OptSpec { long: "body-numbering", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "footer-numbering", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "starting-line-number", short: Some(b'v'), arg_kind: OptArgKind::Required, val: b'v' as i32 },
-    OptSpec { long: "line-increment", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
-    OptSpec { long: "no-renumber", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "join-blank-lines", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "number-separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "number-width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "number-format", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "section-delimiter", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
+    OptSpec::req("header-numbering", b'h'),
+    OptSpec::req("body-numbering", b'b'),
+    OptSpec::req("footer-numbering", b'f'),
+    OptSpec::req("starting-line-number", b'v'),
+    OptSpec::req("line-increment", b'i'),
+    OptSpec::flag("no-renumber", b'p'),
+    OptSpec::req("join-blank-lines", b'l'),
+    OptSpec::req("number-separator", b's'),
+    OptSpec::req("number-width", b'w'),
+    OptSpec::req("number-format", b'n'),
+    OptSpec::req("section-delimiter", b'd'),
 ];
 
 #[derive(Clone)]

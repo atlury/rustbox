@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx,
     parse_ul_s32_or_err, parse_ul_u64_or_err,
@@ -24,108 +24,23 @@ const SCHED_RESET_ON_FORK: i32 = 0x4000_0000;
 const SCHED_FLAG_RESET_ON_FORK: u64 = 1;
 
 const SPECS: [OptSpec<'static>; 17] = [
-    OptSpec {
-        long: "all-tasks",
-        short: Some(b'a'),
-        arg_kind: OptArgKind::None,
-        val: b'a' as i32,
-    },
-    OptSpec {
-        long: "batch",
-        short: Some(b'b'),
-        arg_kind: OptArgKind::None,
-        val: b'b' as i32,
-    },
-    OptSpec {
-        long: "deadline",
-        short: Some(b'd'),
-        arg_kind: OptArgKind::None,
-        val: b'd' as i32,
-    },
-    OptSpec {
-        long: "ext",
-        short: Some(b'e'),
-        arg_kind: OptArgKind::None,
-        val: b'e' as i32,
-    },
-    OptSpec {
-        long: "fifo",
-        short: Some(b'f'),
-        arg_kind: OptArgKind::None,
-        val: b'f' as i32,
-    },
-    OptSpec {
-        long: "idle",
-        short: Some(b'i'),
-        arg_kind: OptArgKind::None,
-        val: b'i' as i32,
-    },
-    OptSpec {
-        long: "pid",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "max",
-        short: Some(b'm'),
-        arg_kind: OptArgKind::None,
-        val: b'm' as i32,
-    },
-    OptSpec {
-        long: "other",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::None,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "rr",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::None,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "sched-runtime",
-        short: Some(b'T'),
-        arg_kind: OptArgKind::Required,
-        val: b'T' as i32,
-    },
-    OptSpec {
-        long: "sched-period",
-        short: Some(b'P'),
-        arg_kind: OptArgKind::Required,
-        val: b'P' as i32,
-    },
-    OptSpec {
-        long: "sched-deadline",
-        short: Some(b'D'),
-        arg_kind: OptArgKind::Required,
-        val: b'D' as i32,
-    },
-    OptSpec {
-        long: "reset-on-fork",
-        short: Some(b'R'),
-        arg_kind: OptArgKind::None,
-        val: b'R' as i32,
-    },
-    OptSpec {
-        long: "verbose",
-        short: Some(b'v'),
-        arg_kind: OptArgKind::None,
-        val: b'v' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("all-tasks", b'a'),
+    OptSpec::flag("batch", b'b'),
+    OptSpec::flag("deadline", b'd'),
+    OptSpec::flag("ext", b'e'),
+    OptSpec::flag("fifo", b'f'),
+    OptSpec::flag("idle", b'i'),
+    OptSpec::flag("pid", b'p'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("max", b'm'),
+    OptSpec::flag("other", b'o'),
+    OptSpec::flag("rr", b'r'),
+    OptSpec::req("sched-runtime", b'T'),
+    OptSpec::req("sched-period", b'P'),
+    OptSpec::req("sched-deadline", b'D'),
+    OptSpec::flag("reset-on-fork", b'R'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

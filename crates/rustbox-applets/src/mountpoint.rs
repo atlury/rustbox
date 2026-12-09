@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx};
 use rustbox_sys::Sys;
@@ -15,48 +15,13 @@ const OPT_NOFOLLOW: i32 = 256;
 const OPT_SHOW: i32 = 257;
 
 const SPECS: [OptSpec<'static>; 7] = [
-    OptSpec {
-        long: "quiet",
-        short: Some(b'q'),
-        arg_kind: OptArgKind::None,
-        val: b'q' as i32,
-    },
-    OptSpec {
-        long: "nofollow",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: OPT_NOFOLLOW,
-    },
-    OptSpec {
-        long: "fs-devno",
-        short: Some(b'd'),
-        arg_kind: OptArgKind::None,
-        val: b'd' as i32,
-    },
-    OptSpec {
-        long: "devno",
-        short: Some(b'x'),
-        arg_kind: OptArgKind::None,
-        val: b'x' as i32,
-    },
-    OptSpec {
-        long: "show",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: OPT_SHOW,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::long_flag("nofollow", OPT_NOFOLLOW),
+    OptSpec::flag("fs-devno", b'd'),
+    OptSpec::flag("devno", b'x'),
+    OptSpec::long_flag("show", OPT_SHOW),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

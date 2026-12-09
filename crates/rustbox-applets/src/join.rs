@@ -8,7 +8,7 @@ use rustbox_core::diag::{
     format_extra_operand, format_error, format_missing_operand, format_missing_operand_after,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
@@ -23,19 +23,19 @@ const NOCHECK_ORDER_VAL: i32 = 257;
 const HEADER_VAL: i32 = 258;
 
 const SPECS: [OptSpec<'static>; 13] = [
-    OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "check-order", short: None, arg_kind: OptArgKind::None, val: CHECK_ORDER_VAL },
-    OptSpec { long: "nocheck-order", short: None, arg_kind: OptArgKind::None, val: NOCHECK_ORDER_VAL },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "header", short: None, arg_kind: OptArgKind::None, val: HEADER_VAL },
-    OptSpec { long: "", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
-    OptSpec { long: "", short: Some(b'e'), arg_kind: OptArgKind::Required, val: b'e' as i32 },
-    OptSpec { long: "", short: Some(b'j'), arg_kind: OptArgKind::Required, val: b'j' as i32 },
-    OptSpec { long: "", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::Required, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::Required, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::Required, val: b'2' as i32 },
+    OptSpec::flag("ignore-case", b'i'),
+    OptSpec::long_flag("check-order", CHECK_ORDER_VAL),
+    OptSpec::long_flag("nocheck-order", NOCHECK_ORDER_VAL),
+    OptSpec::flag("zero-terminated", b'z'),
+    OptSpec::long_flag("header", HEADER_VAL),
+    OptSpec::short_req(b'a'),
+    OptSpec::short_req(b'e'),
+    OptSpec::short_req(b'j'),
+    OptSpec::short_req(b'o'),
+    OptSpec::short_req(b't'),
+    OptSpec::short_req(b'v'),
+    OptSpec::short_req(b'1'),
+    OptSpec::short_req(b'2'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

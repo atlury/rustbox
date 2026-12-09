@@ -48,19 +48,19 @@ const INTERACTIVE_ENTRIES: [(&[u8], Interactive); 6] = [
 ];
 
 const SPECS: [OptSpec<'static>; 13] = [
-    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "interactive", short: None, arg_kind: OptArgKind::Optional, val: INTERACTIVE_VAL },
-    OptSpec { long: "one-file-system", short: None, arg_kind: OptArgKind::None, val: ONE_FILE_SYSTEM_VAL },
-    OptSpec { long: "no-preserve-root", short: None, arg_kind: OptArgKind::None, val: NO_PRESERVE_ROOT_VAL },
-    OptSpec { long: "preserve-root", short: None, arg_kind: OptArgKind::Optional, val: PRESERVE_ROOT_VAL },
-    OptSpec { long: "-presume-input-tty", short: None, arg_kind: OptArgKind::None, val: PRESUME_INPUT_TTY_VAL },
-    OptSpec { long: "recursive", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "dir", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "", short: Some(b'I'), arg_kind: OptArgKind::None, val: b'I' as i32 },
-    OptSpec { long: "", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "help", short: None, arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec::flag("force", b'f'),
+    OptSpec::long_opt("interactive", INTERACTIVE_VAL),
+    OptSpec::long_flag("one-file-system", ONE_FILE_SYSTEM_VAL),
+    OptSpec::long_flag("no-preserve-root", NO_PRESERVE_ROOT_VAL),
+    OptSpec::long_opt("preserve-root", PRESERVE_ROOT_VAL),
+    OptSpec::long_flag("-presume-input-tty", PRESUME_INPUT_TTY_VAL),
+    OptSpec::flag("recursive", b'r'),
+    OptSpec::flag("dir", b'd'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::short_flag(b'i'),
+    OptSpec::short_flag(b'I'),
+    OptSpec::new("", Some(b'R'), OptArgKind::None, b'r' as i32),
+    OptSpec::long_flag("help", b'h' as i32),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

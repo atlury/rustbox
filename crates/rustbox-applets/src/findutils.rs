@@ -8,7 +8,7 @@ use rustbox_core::dev_text_tools::{
     locate02_escape_hi, locate02_escape_lo, locate02_escape_unpack, locate02_is_single_byte,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
 use rustbox_core::passwd::{
@@ -3725,30 +3725,30 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 const DEFAULT_LOCATE_DB: &[u8] = b"/var/cache/locate/locatedb";
 
 const LOCATE_SPECS: [OptSpec<'static>; 24] = [
-    OptSpec { long: "database", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "existing", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "non-existing", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
-    OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "all", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "null", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "count", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "wholename", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "wholepath", short: None, arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "basename", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "print", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "stdio", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "mmap", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "limit", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "regex", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "regexp", short: None, arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "regextype", short: None, arg_kind: OptArgKind::Required, val: 256 },
-    OptSpec { long: "statistics", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
-    OptSpec { long: "follow", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "nofollow", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "max-database-age", short: None, arg_kind: OptArgKind::Required, val: 257 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec::req("database", b'd'),
+    OptSpec::flag("existing", b'e'),
+    OptSpec::flag("non-existing", b'E'),
+    OptSpec::flag("ignore-case", b'i'),
+    OptSpec::flag("all", b'A'),
+    OptSpec::flag("null", b'0'),
+    OptSpec::flag("count", b'c'),
+    OptSpec::flag("wholename", b'w'),
+    OptSpec::long_flag("wholepath", b'w' as i32),
+    OptSpec::flag("basename", b'b'),
+    OptSpec::flag("print", b'p'),
+    OptSpec::flag("stdio", b's'),
+    OptSpec::flag("mmap", b'm'),
+    OptSpec::req("limit", b'l'),
+    OptSpec::flag("regex", b'r'),
+    OptSpec::long_flag("regexp", b'r' as i32),
+    OptSpec::long_req("regextype", 256),
+    OptSpec::flag("statistics", b'S'),
+    OptSpec::flag("follow", b'L'),
+    OptSpec::flag("nofollow", b'P'),
+    OptSpec::short_flag(b'H'),
+    OptSpec::long_req("max-database-age", 257),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'v'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

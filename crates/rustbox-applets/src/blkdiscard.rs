@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_size_or_err,
 };
@@ -21,66 +21,16 @@ enum Action {
 }
 
 const SPECS: [OptSpec<'static>; 10] = [
-    OptSpec {
-        long: "force",
-        short: Some(b'f'),
-        arg_kind: OptArgKind::None,
-        val: b'f' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "length",
-        short: Some(b'l'),
-        arg_kind: OptArgKind::Required,
-        val: b'l' as i32,
-    },
-    OptSpec {
-        long: "offset",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::Required,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "quiet",
-        short: Some(b'q'),
-        arg_kind: OptArgKind::None,
-        val: b'q' as i32,
-    },
-    OptSpec {
-        long: "secure",
-        short: Some(b's'),
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
-    OptSpec {
-        long: "step",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::Required,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "verbose",
-        short: Some(b'v'),
-        arg_kind: OptArgKind::None,
-        val: b'v' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "zeroout",
-        short: Some(b'z'),
-        arg_kind: OptArgKind::None,
-        val: b'z' as i32,
-    },
+    OptSpec::flag("force", b'f'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::req("length", b'l'),
+    OptSpec::req("offset", b'o'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::flag("secure", b's'),
+    OptSpec::req("step", b'p'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("zeroout", b'z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

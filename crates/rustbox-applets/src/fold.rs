@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::mcel::{Mcel, scan_mcel};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
@@ -26,20 +26,20 @@ enum CountMode {
 }
 
 const SPECS: [OptSpec<'static>; 14] = [
-    OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "characters", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "spaces", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::Optional, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::Optional, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::Optional, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::Optional, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::Optional, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::Optional, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::Optional, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::Optional, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::Optional, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::Optional, val: b'9' as i32 },
+    OptSpec::flag("bytes", b'b'),
+    OptSpec::flag("characters", b'c'),
+    OptSpec::flag("spaces", b's'),
+    OptSpec::req("width", b'w'),
+    OptSpec::short_opt(b'0'),
+    OptSpec::short_opt(b'1'),
+    OptSpec::short_opt(b'2'),
+    OptSpec::short_opt(b'3'),
+    OptSpec::short_opt(b'4'),
+    OptSpec::short_opt(b'5'),
+    OptSpec::short_opt(b'6'),
+    OptSpec::short_opt(b'7'),
+    OptSpec::short_opt(b'8'),
+    OptSpec::short_opt(b'9'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

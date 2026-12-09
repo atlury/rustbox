@@ -6,7 +6,7 @@ use rustbox_core::argmatch::argmatch;
 use rustbox_core::diag::{
     append_try_help, format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::tz_datetime::{TzRule, load_tz_rule, parse_gnu_datetime};
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
@@ -21,34 +21,34 @@ const RESOLUTION_VAL: i32 = 257;
 const RFC3339_VAL: i32 = 258;
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "date", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "file", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "iso-8601", short: Some(b'I'), arg_kind: OptArgKind::Optional, val: b'I' as i32 },
-    OptSpec { long: "resolution", short: None, arg_kind: OptArgKind::None, val: RESOLUTION_VAL },
-    OptSpec { long: "rfc-email", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "rfc-2822", short: None, arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "rfc-3339", short: None, arg_kind: OptArgKind::Required, val: RFC3339_VAL },
-    OptSpec { long: "reference", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
-    OptSpec { long: "set", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "utc", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
+    OptSpec::req("date", b'd'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::req("file", b'f'),
+    OptSpec::opt("iso-8601", b'I'),
+    OptSpec::long_flag("resolution", RESOLUTION_VAL),
+    OptSpec::flag("rfc-email", b'R'),
+    OptSpec::long_flag("rfc-2822", b'R' as i32),
+    OptSpec::long_req("rfc-3339", RFC3339_VAL),
+    OptSpec::req("reference", b'r'),
+    OptSpec::req("set", b's'),
+    OptSpec::flag("utc", b'u'),
 ];
 
 const EXTRA_UTC_SPECS: [OptSpec<'static>; 14] = [
-    OptSpec { long: "date", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "file", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "iso-8601", short: Some(b'I'), arg_kind: OptArgKind::Optional, val: b'I' as i32 },
-    OptSpec { long: "resolution", short: None, arg_kind: OptArgKind::None, val: RESOLUTION_VAL },
-    OptSpec { long: "rfc-email", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "rfc-822", short: None, arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "rfc-2822", short: None, arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "rfc-3339", short: None, arg_kind: OptArgKind::Required, val: RFC3339_VAL },
-    OptSpec { long: "reference", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
-    OptSpec { long: "set", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "uct", short: None, arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "utc", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "universal", short: None, arg_kind: OptArgKind::None, val: b'u' as i32 },
+    OptSpec::req("date", b'd'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::req("file", b'f'),
+    OptSpec::opt("iso-8601", b'I'),
+    OptSpec::long_flag("resolution", RESOLUTION_VAL),
+    OptSpec::flag("rfc-email", b'R'),
+    OptSpec::long_flag("rfc-822", b'R' as i32),
+    OptSpec::long_flag("rfc-2822", b'R' as i32),
+    OptSpec::long_req("rfc-3339", RFC3339_VAL),
+    OptSpec::req("reference", b'r'),
+    OptSpec::req("set", b's'),
+    OptSpec::long_flag("uct", b'u' as i32),
+    OptSpec::flag("utc", b'u'),
+    OptSpec::long_flag("universal", b'u' as i32),
 ];
 
 const WEEKDAY_ABBR: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

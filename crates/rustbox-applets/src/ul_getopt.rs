@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_version, format_ul_warnx};
 use rustbox_sys::Sys;
 
@@ -45,78 +45,18 @@ struct Control {
 }
 
 const SPECS: [OptSpec<'static>; 12] = [
-    OptSpec {
-        long: "alternative",
-        short: Some(b'a'),
-        arg_kind: OptArgKind::None,
-        val: b'a' as i32,
-    },
-    OptSpec {
-        long: "options",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::Required,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "longoptions",
-        short: Some(b'l'),
-        arg_kind: OptArgKind::Required,
-        val: b'l' as i32,
-    },
-    OptSpec {
-        long: "name",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::Required,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "quiet",
-        short: Some(b'q'),
-        arg_kind: OptArgKind::None,
-        val: b'q' as i32,
-    },
-    OptSpec {
-        long: "quiet-output",
-        short: Some(b'Q'),
-        arg_kind: OptArgKind::None,
-        val: b'Q' as i32,
-    },
-    OptSpec {
-        long: "shell",
-        short: Some(b's'),
-        arg_kind: OptArgKind::Required,
-        val: b's' as i32,
-    },
-    OptSpec {
-        long: "test",
-        short: Some(b'T'),
-        arg_kind: OptArgKind::None,
-        val: b'T' as i32,
-    },
-    OptSpec {
-        long: "unquoted",
-        short: Some(b'u'),
-        arg_kind: OptArgKind::None,
-        val: b'u' as i32,
-    },
-    OptSpec {
-        long: "unknown",
-        short: Some(b'U'),
-        arg_kind: OptArgKind::None,
-        val: b'U' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("alternative", b'a'),
+    OptSpec::req("options", b'o'),
+    OptSpec::req("longoptions", b'l'),
+    OptSpec::req("name", b'n'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::flag("quiet-output", b'Q'),
+    OptSpec::req("shell", b's'),
+    OptSpec::flag("test", b'T'),
+    OptSpec::flag("unquoted", b'u'),
+    OptSpec::flag("unknown", b'U'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("help", b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

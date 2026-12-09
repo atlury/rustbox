@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::sum::{bsd_sum, format_bsd_line, format_sysv_line, sysv_sum};
 use rustbox_sys::Sys;
@@ -15,18 +15,8 @@ use crate::common::{
 };
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::None,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "sysv",
-        short: Some(b's'),
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
+    OptSpec::short_flag(b'r'),
+    OptSpec::flag("sysv", b's'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

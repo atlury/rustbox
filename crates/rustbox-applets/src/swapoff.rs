@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, uuid_unparse_lower,
 };
@@ -18,42 +18,12 @@ const SWAPOFF_EX_ALLERR: i32 = 32;
 const SWAPOFF_EX_SOMEOK: i32 = 64;
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec {
-        long: "all",
-        short: Some(b'a'),
-        arg_kind: OptArgKind::None,
-        val: b'a' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "verbose",
-        short: Some(b'v'),
-        arg_kind: OptArgKind::None,
-        val: b'v' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'L'),
-        arg_kind: OptArgKind::Required,
-        val: b'L' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'U'),
-        arg_kind: OptArgKind::Required,
-        val: b'U' as i32,
-    },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::short_req(b'L'),
+    OptSpec::short_req(b'U'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

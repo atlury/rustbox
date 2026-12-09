@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
     format_ul_warnx, parse_ul_u32_or_err, uuid_namespace_alias, uuid_parse, uuid_unparse_lower,
@@ -26,78 +26,18 @@ enum UuidType {
 }
 
 const SPECS: [OptSpec<'static>; 12] = [
-    OptSpec {
-        long: "random",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::None,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "time",
-        short: Some(b't'),
-        arg_kind: OptArgKind::None,
-        val: b't' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "namespace",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::Required,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "name",
-        short: Some(b'N'),
-        arg_kind: OptArgKind::Required,
-        val: b'N' as i32,
-    },
-    OptSpec {
-        long: "md5",
-        short: Some(b'm'),
-        arg_kind: OptArgKind::None,
-        val: b'm' as i32,
-    },
-    OptSpec {
-        long: "count",
-        short: Some(b'C'),
-        arg_kind: OptArgKind::Required,
-        val: b'C' as i32,
-    },
-    OptSpec {
-        long: "sha1",
-        short: Some(b's'),
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
-    OptSpec {
-        long: "time-v6",
-        short: Some(b'6'),
-        arg_kind: OptArgKind::None,
-        val: b'6' as i32,
-    },
-    OptSpec {
-        long: "time-v7",
-        short: Some(b'7'),
-        arg_kind: OptArgKind::None,
-        val: b'7' as i32,
-    },
-    OptSpec {
-        long: "hex",
-        short: Some(b'x'),
-        arg_kind: OptArgKind::None,
-        val: b'x' as i32,
-    },
+    OptSpec::flag("random", b'r'),
+    OptSpec::flag("time", b't'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::req("namespace", b'n'),
+    OptSpec::req("name", b'N'),
+    OptSpec::flag("md5", b'm'),
+    OptSpec::req("count", b'C'),
+    OptSpec::flag("sha1", b's'),
+    OptSpec::flag("time-v6", b'6'),
+    OptSpec::flag("time-v7", b'7'),
+    OptSpec::flag("hex", b'x'),
 ];
 
 fn opt_long_name(c: u8) -> &'static [u8] {

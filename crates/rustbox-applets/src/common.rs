@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_try_help, format_error};
-use rustbox_core::getopt::{OptArgKind, OptSpec};
+use rustbox_core::getopt::{OptSpec};
 use rustbox_core::locale::{LocaleKind, detect_locale};
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::mode::{MODE_RW_UGO, S_IRWXUGO, mode_adjust, mode_compile};
@@ -99,24 +99,9 @@ pub fn append_line(buf: &mut Vec<u8>, bytes: &[u8]) {
 }
 
 pub const MODE_AND_CONTEXT_SPECS: [OptSpec<'static>; 3] = [
-    OptSpec {
-        long: "mode",
-        short: Some(b'm'),
-        arg_kind: OptArgKind::Required,
-        val: b'm' as i32,
-    },
-    OptSpec {
-        long: "context",
-        short: None,
-        arg_kind: OptArgKind::Optional,
-        val: b'Z' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'Z'),
-        arg_kind: OptArgKind::None,
-        val: b'Z' as i32,
-    },
+    OptSpec::req("mode", b'm'),
+    OptSpec::long_opt("context", b'Z' as i32),
+    OptSpec::short_flag(b'Z'),
 ];
 
 pub const MODE_AND_CONTEXT_HELP: &[u8] = concat!(

@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::path::base_name;
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
@@ -17,54 +17,14 @@ const EEXIST: i32 = 17;
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec {
-        long: "directory",
-        short: Some(b'd'),
-        arg_kind: OptArgKind::None,
-        val: b'd' as i32,
-    },
-    OptSpec {
-        long: "quiet",
-        short: Some(b'q'),
-        arg_kind: OptArgKind::None,
-        val: b'q' as i32,
-    },
-    OptSpec {
-        long: "dry-run",
-        short: Some(b'u'),
-        arg_kind: OptArgKind::None,
-        val: b'u' as i32,
-    },
-    OptSpec {
-        long: "suffix",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: SUFFIX_VAL,
-    },
-    OptSpec {
-        long: "tmpdir",
-        short: None,
-        arg_kind: OptArgKind::Optional,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::Required,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b't'),
-        arg_kind: OptArgKind::None,
-        val: b't' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("directory", b'd'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::flag("dry-run", b'u'),
+    OptSpec::long_req("suffix", SUFFIX_VAL),
+    OptSpec::long_opt("tmpdir", b'p' as i32),
+    OptSpec::short_req(b'p'),
+    OptSpec::short_flag(b't'),
+    OptSpec::short_flag(b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

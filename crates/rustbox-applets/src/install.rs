@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{mode_adjust, mode_compile};
 use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name};
@@ -29,27 +29,27 @@ const PRESERVE_CTX_VAL: i32 = 259;
 const CONTEXT_VAL: i32 = 260;
 
 const SPECS: [OptSpec<'static>; 21] = [
-    OptSpec { long: "backup", short: None, arg_kind: OptArgKind::Optional, val: BACKUP_VAL },
-    OptSpec { long: "", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "compare", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'C' as i32 },
-    OptSpec { long: "directory", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "group", short: Some(b'g'), arg_kind: OptArgKind::Required, val: b'g' as i32 },
-    OptSpec { long: "mode", short: Some(b'm'), arg_kind: OptArgKind::Required, val: b'm' as i32 },
-    OptSpec { long: "owner", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "preserve-timestamps", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "strip", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "strip-program", short: None, arg_kind: OptArgKind::Required, val: STRIP_PROG_VAL },
-    OptSpec { long: "suffix", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "target-directory", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "no-target-directory", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "preserve-context", short: None, arg_kind: OptArgKind::None, val: PRESERVE_CTX_VAL },
-    OptSpec { long: "context", short: None, arg_kind: OptArgKind::Optional, val: CONTEXT_VAL },
-    OptSpec { long: "", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
-    OptSpec { long: "help", short: None, arg_kind: OptArgKind::None, val: -2 },
+    OptSpec::long_opt("backup", BACKUP_VAL),
+    OptSpec::short_flag(b'b'),
+    OptSpec::short_flag(b'c'),
+    OptSpec::flag("compare", b'C'),
+    OptSpec::flag("directory", b'd'),
+    OptSpec::short_flag(b'D'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::req("group", b'g'),
+    OptSpec::req("mode", b'm'),
+    OptSpec::req("owner", b'o'),
+    OptSpec::flag("preserve-timestamps", b'p'),
+    OptSpec::flag("strip", b's'),
+    OptSpec::long_req("strip-program", STRIP_PROG_VAL),
+    OptSpec::req("suffix", b'S'),
+    OptSpec::req("target-directory", b't'),
+    OptSpec::flag("no-target-directory", b'T'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::long_flag("preserve-context", PRESERVE_CTX_VAL),
+    OptSpec::long_opt("context", CONTEXT_VAL),
+    OptSpec::short_flag(b'Z'),
+    OptSpec::long_flag("help", -2),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

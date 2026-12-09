@@ -10,7 +10,7 @@ use rustbox_core::blkid_probe::{
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, parse_ul_size_or_err, scols_column_width, ul_size_to_human,
 };
@@ -20,27 +20,27 @@ use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdou
 use crate::sfdisk::{dos_type_name, fdisk_partname};
 
 const SPECS: [OptSpec<'static>; 21] = [
-    OptSpec { long: "sector-size", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "protect-boot", short: Some(b'B'), arg_kind: OptArgKind::None, val: b'B' as i32 },
-    OptSpec { long: "compatibility", short: Some(b'c'), arg_kind: OptArgKind::Optional, val: b'c' as i32 },
-    OptSpec { long: "color", short: Some(b'L'), arg_kind: OptArgKind::Optional, val: b'L' as i32 },
-    OptSpec { long: "list", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "list-details", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "noauto-pt", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "type", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "units", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: b'u' as i32 },
-    OptSpec { long: "getsz", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "bytes", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "lock", short: None, arg_kind: OptArgKind::Optional, val: 257 },
-    OptSpec { long: "wipe", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "wipe-partitions", short: Some(b'W'), arg_kind: OptArgKind::Required, val: b'W' as i32 },
-    OptSpec { long: "cylinders", short: Some(b'C'), arg_kind: OptArgKind::Required, val: b'C' as i32 },
-    OptSpec { long: "heads", short: Some(b'H'), arg_kind: OptArgKind::Required, val: b'H' as i32 },
-    OptSpec { long: "sectors", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec::req("sector-size", b'b'),
+    OptSpec::flag("protect-boot", b'B'),
+    OptSpec::opt("compatibility", b'c'),
+    OptSpec::opt("color", b'L'),
+    OptSpec::flag("list", b'l'),
+    OptSpec::flag("list-details", b'x'),
+    OptSpec::flag("noauto-pt", b'n'),
+    OptSpec::req("output", b'o'),
+    OptSpec::req("type", b't'),
+    OptSpec::opt("units", b'u'),
+    OptSpec::flag("getsz", b's'),
+    OptSpec::long_flag("bytes", 256),
+    OptSpec::long_opt("lock", 257),
+    OptSpec::req("wipe", b'w'),
+    OptSpec::req("wipe-partitions", b'W'),
+    OptSpec::req("cylinders", b'C'),
+    OptSpec::req("heads", b'H'),
+    OptSpec::req("sectors", b'S'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'v'),
 ];
 
 const BSD_DISKMAGIC: u32 = 0x8256_4557;

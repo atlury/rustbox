@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{QuotingStyle, quote_with_style};
 use rustbox_sys::Sys;
 
@@ -15,12 +15,7 @@ use crate::common::{
 
 const PRINTENV_FAILURE: i32 = 2;
 
-const SPECS: [OptSpec<'static>; 1] = [OptSpec {
-    long: "null",
-    short: Some(b'0'),
-    arg_kind: OptArgKind::None,
-    val: b'0' as i32,
-}];
+const SPECS: [OptSpec<'static>; 1] = [OptSpec::flag("null", b'0')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

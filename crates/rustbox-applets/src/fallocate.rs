@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warn, format_ul_warnx, ul_size_to_human,
 };
@@ -24,90 +24,20 @@ const SEEK_DATA: i32 = 3;
 const SEEK_HOLE: i32 = 4;
 
 const SPECS: [OptSpec<'static>; 14] = [
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "keep-size",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::None,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "punch-hole",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "collapse-range",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::None,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "dig-holes",
-        short: Some(b'd'),
-        arg_kind: OptArgKind::None,
-        val: b'd' as i32,
-    },
-    OptSpec {
-        long: "report-holes",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::None,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "insert-range",
-        short: Some(b'i'),
-        arg_kind: OptArgKind::None,
-        val: b'i' as i32,
-    },
-    OptSpec {
-        long: "zero-range",
-        short: Some(b'z'),
-        arg_kind: OptArgKind::None,
-        val: b'z' as i32,
-    },
-    OptSpec {
-        long: "write-zeroes",
-        short: Some(b'w'),
-        arg_kind: OptArgKind::None,
-        val: b'w' as i32,
-    },
-    OptSpec {
-        long: "offset",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::Required,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "length",
-        short: Some(b'l'),
-        arg_kind: OptArgKind::Required,
-        val: b'l' as i32,
-    },
-    OptSpec {
-        long: "posix",
-        short: Some(b'x'),
-        arg_kind: OptArgKind::None,
-        val: b'x' as i32,
-    },
-    OptSpec {
-        long: "verbose",
-        short: Some(b'v'),
-        arg_kind: OptArgKind::None,
-        val: b'v' as i32,
-    },
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
+    OptSpec::flag("keep-size", b'n'),
+    OptSpec::flag("punch-hole", b'p'),
+    OptSpec::flag("collapse-range", b'c'),
+    OptSpec::flag("dig-holes", b'd'),
+    OptSpec::flag("report-holes", b'r'),
+    OptSpec::flag("insert-range", b'i'),
+    OptSpec::flag("zero-range", b'z'),
+    OptSpec::flag("write-zeroes", b'w'),
+    OptSpec::req("offset", b'o'),
+    OptSpec::req("length", b'l'),
+    OptSpec::flag("posix", b'x'),
+    OptSpec::flag("verbose", b'v'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

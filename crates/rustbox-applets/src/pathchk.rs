@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_sys::Sys;
@@ -21,24 +21,9 @@ const XOPEN_NAME_MAX: usize = 255;
 const ENOENT: i32 = 2;
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec {
-        long: "",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'P'),
-        arg_kind: OptArgKind::None,
-        val: b'P' as i32,
-    },
-    OptSpec {
-        long: "portability",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: PORTABILITY_VAL,
-    },
+    OptSpec::short_flag(b'p'),
+    OptSpec::short_flag(b'P'),
+    OptSpec::long_flag("portability", PORTABILITY_VAL),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

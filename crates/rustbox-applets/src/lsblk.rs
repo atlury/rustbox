@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
@@ -17,49 +17,49 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 37] = [
-    OptSpec { long: "noempty", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "discard", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-    OptSpec { long: "dedup", short: Some(b'E'), arg_kind: OptArgKind::Required, val: b'E' as i32 },
-    OptSpec { long: "include", short: Some(b'I'), arg_kind: OptArgKind::Required, val: b'I' as i32 },
-    OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-    OptSpec { long: "merge", short: Some(b'M'), arg_kind: OptArgKind::None, val: b'M' as i32 },
-    OptSpec { long: "output-all", short: Some(b'O'), arg_kind: OptArgKind::None, val: b'O' as i32 },
-    OptSpec { long: "pairs", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "filter", short: Some(b'Q'), arg_kind: OptArgKind::Required, val: b'Q' as i32 },
-    OptSpec { long: "scsi", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
-    OptSpec { long: "nvme", short: Some(b'N'), arg_kind: OptArgKind::None, val: b'N' as i32 },
-    OptSpec { long: "virtio", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "tree", short: Some(b'T'), arg_kind: OptArgKind::Optional, val: b'T' as i32 },
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "nodeps", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "exclude", short: Some(b'e'), arg_kind: OptArgKind::Required, val: b'e' as i32 },
-    OptSpec { long: "fs", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "ascii", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "list", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "perms", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "paths", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "inverse", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "topology", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "sort", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
-    OptSpec { long: "shell", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
-    OptSpec { long: "zoned", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "sysroot", short: None, arg_kind: OptArgKind::Required, val: 256 },
-    OptSpec { long: "highlight", short: None, arg_kind: OptArgKind::Required, val: 257 },
-    OptSpec { long: "hyperlink", short: None, arg_kind: OptArgKind::Optional, val: 258 },
-    OptSpec { long: "ct-filter", short: None, arg_kind: OptArgKind::Required, val: 259 },
-    OptSpec { long: "ct", short: None, arg_kind: OptArgKind::Required, val: 260 },
-    OptSpec { long: "properties-by", short: None, arg_kind: OptArgKind::Required, val: 261 },
+    OptSpec::flag("noempty", b'A'),
+    OptSpec::flag("discard", b'D'),
+    OptSpec::req("dedup", b'E'),
+    OptSpec::req("include", b'I'),
+    OptSpec::flag("json", b'J'),
+    OptSpec::flag("merge", b'M'),
+    OptSpec::flag("output-all", b'O'),
+    OptSpec::flag("pairs", b'P'),
+    OptSpec::req("filter", b'Q'),
+    OptSpec::flag("scsi", b'S'),
+    OptSpec::flag("nvme", b'N'),
+    OptSpec::flag("virtio", b'v'),
+    OptSpec::opt("tree", b'T'),
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("bytes", b'b'),
+    OptSpec::flag("nodeps", b'd'),
+    OptSpec::req("exclude", b'e'),
+    OptSpec::flag("fs", b'f'),
+    OptSpec::flag("ascii", b'i'),
+    OptSpec::flag("list", b'l'),
+    OptSpec::flag("perms", b'm'),
+    OptSpec::flag("noheadings", b'n'),
+    OptSpec::req("output", b'o'),
+    OptSpec::flag("paths", b'p'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::flag("inverse", b's'),
+    OptSpec::flag("topology", b't'),
+    OptSpec::req("width", b'w'),
+    OptSpec::req("sort", b'x'),
+    OptSpec::flag("shell", b'y'),
+    OptSpec::flag("zoned", b'z'),
+    OptSpec::long_req("sysroot", 256),
+    OptSpec::long_req("highlight", 257),
+    OptSpec::long_opt("hyperlink", 258),
+    OptSpec::long_req("ct-filter", 259),
+    OptSpec::long_req("ct", 260),
+    OptSpec::long_req("properties-by", 261),
 ];
 
 const EXTRA_SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "list-columns", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("list-columns", b'H'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
 ];
 
 const LIST_COLUMNS_TEXT: &[u8] = b"        NAME <string>        device name

@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx, parse_ul_size_or_err,
     ul_size_to_human,
@@ -151,18 +151,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
     const OPT_QUIET_UNSUPP: i32 = 256;
     let specs = [
-        OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-        OptSpec { long: "fstab", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-        OptSpec { long: "listed-in", short: Some(b'I'), arg_kind: OptArgKind::Required, val: b'I' as i32 },
-        OptSpec { long: "dry-run", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-        OptSpec { long: "offset", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "length", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-        OptSpec { long: "minimum", short: Some(b'm'), arg_kind: OptArgKind::Required, val: b'm' as i32 },
-        OptSpec { long: "types", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-        OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-        OptSpec { long: "quiet-unsupported", short: None, arg_kind: OptArgKind::None, val: OPT_QUIET_UNSUPP },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+        OptSpec::flag("all", b'a'),
+        OptSpec::flag("fstab", b'A'),
+        OptSpec::req("listed-in", b'I'),
+        OptSpec::flag("dry-run", b'n'),
+        OptSpec::req("offset", b'o'),
+        OptSpec::req("length", b'l'),
+        OptSpec::req("minimum", b'm'),
+        OptSpec::req("types", b't'),
+        OptSpec::flag("verbose", b'v'),
+        OptSpec::long_flag("quiet-unsupported", OPT_QUIET_UNSUPP),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
     ];
 
     let parsed = match parse_getopt_long(

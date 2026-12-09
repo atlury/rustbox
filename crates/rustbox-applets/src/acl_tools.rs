@@ -11,7 +11,7 @@ use rustbox_core::acl_xattr::{
     mode_with_acl, sort_acl_entries, xquote_path,
 };
 use rustbox_core::diag::{append_strerror, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -62,45 +62,45 @@ Usage: setfacl [-bkndRLP] { -m|-M|-x|-X ... } file ...
   -h, --help              this help text\n";
 
 const GETFACL_SPECS: [OptSpec<'static>; 16] = [
-    OptSpec { long: "access", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "default", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "omit-header", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "all-effective", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "no-effective", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
-    OptSpec { long: "skip-base", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "logical", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "tabular", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "absolute-names", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "numeric", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "one-file-system", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec::flag("access", b'a'),
+    OptSpec::flag("default", b'd'),
+    OptSpec::flag("omit-header", b'c'),
+    OptSpec::flag("all-effective", b'e'),
+    OptSpec::flag("no-effective", b'E'),
+    OptSpec::flag("skip-base", b's'),
+    OptSpec::flag("recursive", b'R'),
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
+    OptSpec::flag("tabular", b't'),
+    OptSpec::flag("absolute-names", b'p'),
+    OptSpec::flag("numeric", b'n'),
+    OptSpec::long_flag("one-file-system", 256),
+    OptSpec::short_flag(b'v'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'h'),
 ];
 
 const SETFACL_SPECS: [OptSpec<'static>; 20] = [
-    OptSpec { long: "modify", short: Some(b'm'), arg_kind: OptArgKind::Required, val: b'm' as i32 },
-    OptSpec { long: "modify-file", short: Some(b'M'), arg_kind: OptArgKind::Required, val: b'M' as i32 },
-    OptSpec { long: "remove", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
-    OptSpec { long: "remove-file", short: Some(b'X'), arg_kind: OptArgKind::Required, val: b'X' as i32 },
-    OptSpec { long: "remove-all", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "remove-default", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
-    OptSpec { long: "set", short: None, arg_kind: OptArgKind::Required, val: 256 },
-    OptSpec { long: "set-file", short: None, arg_kind: OptArgKind::Required, val: 257 },
-    OptSpec { long: "mask", short: None, arg_kind: OptArgKind::None, val: 258 },
-    OptSpec { long: "no-mask", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "default", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "logical", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "restore", short: None, arg_kind: OptArgKind::Required, val: 259 },
-    OptSpec { long: "test", short: None, arg_kind: OptArgKind::None, val: 260 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'?'), arg_kind: OptArgKind::None, val: b'?' as i32 },
+    OptSpec::req("modify", b'm'),
+    OptSpec::req("modify-file", b'M'),
+    OptSpec::req("remove", b'x'),
+    OptSpec::req("remove-file", b'X'),
+    OptSpec::flag("remove-all", b'b'),
+    OptSpec::flag("remove-default", b'k'),
+    OptSpec::long_req("set", 256),
+    OptSpec::long_req("set-file", 257),
+    OptSpec::long_flag("mask", 258),
+    OptSpec::flag("no-mask", b'n'),
+    OptSpec::flag("default", b'd'),
+    OptSpec::flag("recursive", b'R'),
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
+    OptSpec::long_req("restore", 259),
+    OptSpec::long_flag("test", 260),
+    OptSpec::short_flag(b'v'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'?'),
 ];
 
 fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {

@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::quote_shell_escape;
@@ -20,27 +20,27 @@ use crate::common::{
 const GROUP_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 21] = [
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
-    OptSpec { long: "count", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "repeated", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "all-repeated", short: None, arg_kind: OptArgKind::Optional, val: b'D' as i32 },
-    OptSpec { long: "", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-    OptSpec { long: "group", short: None, arg_kind: OptArgKind::Optional, val: GROUP_VAL },
-    OptSpec { long: "ignore-case", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "unique", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "skip-fields", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "skip-chars", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "check-chars", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::short_flag(b'0'),
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::short_flag(b'4'),
+    OptSpec::short_flag(b'5'),
+    OptSpec::short_flag(b'6'),
+    OptSpec::short_flag(b'7'),
+    OptSpec::short_flag(b'8'),
+    OptSpec::short_flag(b'9'),
+    OptSpec::flag("count", b'c'),
+    OptSpec::flag("repeated", b'd'),
+    OptSpec::long_opt("all-repeated", b'D' as i32),
+    OptSpec::short_flag(b'D'),
+    OptSpec::long_opt("group", GROUP_VAL),
+    OptSpec::flag("ignore-case", b'i'),
+    OptSpec::flag("unique", b'u'),
+    OptSpec::req("skip-fields", b'f'),
+    OptSpec::req("skip-chars", b's'),
+    OptSpec::req("check-chars", b'w'),
+    OptSpec::flag("zero-terminated", b'z'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

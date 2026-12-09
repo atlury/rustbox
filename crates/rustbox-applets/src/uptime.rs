@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_with_style;
 use rustbox_core::utmp::{
@@ -18,12 +18,12 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "container", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "pretty", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "since", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("container", b'c'),
+    OptSpec::flag("pretty", b'p'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::flag("since", b's'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

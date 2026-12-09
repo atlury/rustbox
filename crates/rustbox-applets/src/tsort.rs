@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::tsort::tsort_bytes;
 use rustbox_sys::Sys;
@@ -14,12 +14,7 @@ use crate::common::{
     current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked,
 };
 
-const SPECS: [OptSpec<'static>; 1] = [OptSpec {
-    long: "",
-    short: Some(b'w'),
-    arg_kind: OptArgKind::None,
-    val: b'w' as i32,
-}];
+const SPECS: [OptSpec<'static>; 1] = [OptSpec::short_flag(b'w')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

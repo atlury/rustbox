@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex_icase};
@@ -19,24 +19,24 @@ use crate::common::{
 const FORMAT_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 18] = [
-    OptSpec { long: "auto-reference", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "traditional", short: Some(b'G'), arg_kind: OptArgKind::None, val: b'G' as i32 },
-    OptSpec { long: "flag-truncation", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b'F' as i32 },
-    OptSpec { long: "macro-name", short: Some(b'M'), arg_kind: OptArgKind::Required, val: b'M' as i32 },
-    OptSpec { long: "", short: Some(b'O'), arg_kind: OptArgKind::None, val: b'O' as i32 },
-    OptSpec { long: "right-side-refs", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "sentence-regexp", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "word-regexp", short: Some(b'W'), arg_kind: OptArgKind::Required, val: b'W' as i32 },
-    OptSpec { long: "break-file", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "ignore-case", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "gap-size", short: Some(b'g'), arg_kind: OptArgKind::Required, val: b'g' as i32 },
-    OptSpec { long: "ignore-file", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
-    OptSpec { long: "only-file", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "references", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "typeset-mode", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "format", short: None, arg_kind: OptArgKind::Required, val: FORMAT_VAL },
+    OptSpec::flag("auto-reference", b'A'),
+    OptSpec::flag("traditional", b'G'),
+    OptSpec::req("flag-truncation", b'F'),
+    OptSpec::req("macro-name", b'M'),
+    OptSpec::short_flag(b'O'),
+    OptSpec::flag("right-side-refs", b'R'),
+    OptSpec::req("sentence-regexp", b'S'),
+    OptSpec::short_flag(b'T'),
+    OptSpec::req("word-regexp", b'W'),
+    OptSpec::req("break-file", b'b'),
+    OptSpec::flag("ignore-case", b'f'),
+    OptSpec::req("gap-size", b'g'),
+    OptSpec::req("ignore-file", b'i'),
+    OptSpec::req("only-file", b'o'),
+    OptSpec::flag("references", b'r'),
+    OptSpec::flag("typeset-mode", b't'),
+    OptSpec::req("width", b'w'),
+    OptSpec::long_req("format", FORMAT_VAL),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

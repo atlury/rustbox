@@ -5,7 +5,7 @@ use rustbox_core::basenc_codec::{BasencMode, decode, encode_raw, wrap_encoded};
 use rustbox_core::diag::{
     append_try_help, format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_sys::Sys;
 
@@ -26,18 +26,18 @@ const BASE2LSBF_VAL: i32 = 263;
 const Z85_VAL: i32 = 264;
 
 const SPECS: [OptSpec<'static>; 12] = [
-    OptSpec { long: "base64", short: None, arg_kind: OptArgKind::None, val: BASE64_VAL },
-    OptSpec { long: "base64url", short: None, arg_kind: OptArgKind::None, val: BASE64URL_VAL },
-    OptSpec { long: "base58", short: None, arg_kind: OptArgKind::None, val: BASE58_VAL },
-    OptSpec { long: "base32", short: None, arg_kind: OptArgKind::None, val: BASE32_VAL },
-    OptSpec { long: "base32hex", short: None, arg_kind: OptArgKind::None, val: BASE32HEX_VAL },
-    OptSpec { long: "base16", short: None, arg_kind: OptArgKind::None, val: BASE16_VAL },
-    OptSpec { long: "base2msbf", short: None, arg_kind: OptArgKind::None, val: BASE2MSBF_VAL },
-    OptSpec { long: "base2lsbf", short: None, arg_kind: OptArgKind::None, val: BASE2LSBF_VAL },
-    OptSpec { long: "z85", short: None, arg_kind: OptArgKind::None, val: Z85_VAL },
-    OptSpec { long: "decode", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "ignore-garbage", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "wrap", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
+    OptSpec::long_flag("base64", BASE64_VAL),
+    OptSpec::long_flag("base64url", BASE64URL_VAL),
+    OptSpec::long_flag("base58", BASE58_VAL),
+    OptSpec::long_flag("base32", BASE32_VAL),
+    OptSpec::long_flag("base32hex", BASE32HEX_VAL),
+    OptSpec::long_flag("base16", BASE16_VAL),
+    OptSpec::long_flag("base2msbf", BASE2MSBF_VAL),
+    OptSpec::long_flag("base2lsbf", BASE2LSBF_VAL),
+    OptSpec::long_flag("z85", Z85_VAL),
+    OptSpec::flag("decode", b'd'),
+    OptSpec::flag("ignore-garbage", b'i'),
+    OptSpec::req("wrap", b'w'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

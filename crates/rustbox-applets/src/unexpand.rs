@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use rustbox_core::diag::{HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error, format_version};
 use rustbox_core::expand_tabs::TabStops;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::quote_shell_escape_colon;
@@ -18,20 +18,20 @@ use crate::expand::{emit_tab_error, eucjp_err_byte_width};
 const FIRST_ONLY_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 14] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "first-only", short: None, arg_kind: OptArgKind::None, val: FIRST_ONLY_VAL },
-    OptSpec { long: "tabs", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "", short: Some(b','), arg_kind: OptArgKind::None, val: b',' as i32 },
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::Optional, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::Optional, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::Optional, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::Optional, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::Optional, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::Optional, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::Optional, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::Optional, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::Optional, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::Optional, val: b'9' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::long_flag("first-only", FIRST_ONLY_VAL),
+    OptSpec::req("tabs", b't'),
+    OptSpec::short_flag(b','),
+    OptSpec::short_opt(b'0'),
+    OptSpec::short_opt(b'1'),
+    OptSpec::short_opt(b'2'),
+    OptSpec::short_opt(b'3'),
+    OptSpec::short_opt(b'4'),
+    OptSpec::short_opt(b'5'),
+    OptSpec::short_opt(b'6'),
+    OptSpec::short_opt(b'7'),
+    OptSpec::short_opt(b'8'),
+    OptSpec::short_opt(b'9'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

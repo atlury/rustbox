@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_exec_status,
     append_try_help, format_error, format_missing_operand, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::passwd::{
     lookup_group_by_name, lookup_passwd_by_name, lookup_passwd_by_uid,
@@ -26,9 +26,9 @@ const OPT_USERSPEC: i32 = 257;
 const OPT_SKIP_CHDIR: i32 = 258;
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "groups", short: None, arg_kind: OptArgKind::Required, val: OPT_GROUPS },
-    OptSpec { long: "userspec", short: None, arg_kind: OptArgKind::Required, val: OPT_USERSPEC },
-    OptSpec { long: "skip-chdir", short: None, arg_kind: OptArgKind::None, val: OPT_SKIP_CHDIR },
+    OptSpec::long_req("groups", OPT_GROUPS),
+    OptSpec::long_req("userspec", OPT_USERSPEC),
+    OptSpec::long_flag("skip-chdir", OPT_SKIP_CHDIR),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -12,7 +12,7 @@ use rustbox_core::digest::{
     decode_escaped_filename, decode_hex, encode_base64_std, md5, needs_filename_escape, sha1,
     sha3, sha224, sha256, sha384, sha512, sm3,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
 use rustbox_core::sum::{bsd_sum, sysv_sum};
 use rustbox_sys::Sys;
@@ -33,51 +33,51 @@ const STRICT_VAL: i32 = 263;
 const DEBUG_VAL: i32 = 264;
 
 const CKSUM_SPECS: [OptSpec<'static>; 17] = [
-    OptSpec { long: "algorithm", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
-    OptSpec { long: "base64", short: None, arg_kind: OptArgKind::None, val: BASE64_VAL },
-    OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "length", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: RAW_VAL },
-    OptSpec { long: "sysv", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "tag", short: None, arg_kind: OptArgKind::None, val: TAG_VAL },
-    OptSpec { long: "text", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "untagged", short: None, arg_kind: OptArgKind::None, val: UNTAGGED_VAL },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "ignore-missing", short: None, arg_kind: OptArgKind::None, val: IGNORE_MISSING_VAL },
-    OptSpec { long: "quiet", short: None, arg_kind: OptArgKind::None, val: QUIET_VAL },
-    OptSpec { long: "status", short: None, arg_kind: OptArgKind::None, val: STATUS_VAL },
-    OptSpec { long: "strict", short: None, arg_kind: OptArgKind::None, val: STRICT_VAL },
-    OptSpec { long: "warn", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
+    OptSpec::req("algorithm", b'a'),
+    OptSpec::long_flag("base64", BASE64_VAL),
+    OptSpec::flag("binary", b'b'),
+    OptSpec::flag("check", b'c'),
+    OptSpec::req("length", b'l'),
+    OptSpec::long_flag("raw", RAW_VAL),
+    OptSpec::flag("sysv", b's'),
+    OptSpec::long_flag("tag", TAG_VAL),
+    OptSpec::flag("text", b't'),
+    OptSpec::long_flag("untagged", UNTAGGED_VAL),
+    OptSpec::flag("zero", b'z'),
+    OptSpec::long_flag("ignore-missing", IGNORE_MISSING_VAL),
+    OptSpec::long_flag("quiet", QUIET_VAL),
+    OptSpec::long_flag("status", STATUS_VAL),
+    OptSpec::long_flag("strict", STRICT_VAL),
+    OptSpec::flag("warn", b'w'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
 ];
 
 const B2SUM_SPECS: [OptSpec<'static>; 12] = [
-    OptSpec { long: "algorithm", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
-    OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "length", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "tag", short: None, arg_kind: OptArgKind::None, val: TAG_VAL },
-    OptSpec { long: "text", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "ignore-missing", short: None, arg_kind: OptArgKind::None, val: IGNORE_MISSING_VAL },
-    OptSpec { long: "quiet", short: None, arg_kind: OptArgKind::None, val: QUIET_VAL },
-    OptSpec { long: "status", short: None, arg_kind: OptArgKind::None, val: STATUS_VAL },
-    OptSpec { long: "strict", short: None, arg_kind: OptArgKind::None, val: STRICT_VAL },
-    OptSpec { long: "warn", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
+    OptSpec::req("algorithm", b'a'),
+    OptSpec::flag("binary", b'b'),
+    OptSpec::flag("check", b'c'),
+    OptSpec::req("length", b'l'),
+    OptSpec::long_flag("tag", TAG_VAL),
+    OptSpec::flag("text", b't'),
+    OptSpec::flag("zero", b'z'),
+    OptSpec::long_flag("ignore-missing", IGNORE_MISSING_VAL),
+    OptSpec::long_flag("quiet", QUIET_VAL),
+    OptSpec::long_flag("status", STATUS_VAL),
+    OptSpec::long_flag("strict", STRICT_VAL),
+    OptSpec::flag("warn", b'w'),
 ];
 
 const FIXED_DIGEST_SPECS: [OptSpec<'static>; 10] = [
-    OptSpec { long: "binary", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "tag", short: None, arg_kind: OptArgKind::None, val: TAG_VAL },
-    OptSpec { long: "text", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "ignore-missing", short: None, arg_kind: OptArgKind::None, val: IGNORE_MISSING_VAL },
-    OptSpec { long: "quiet", short: None, arg_kind: OptArgKind::None, val: QUIET_VAL },
-    OptSpec { long: "status", short: None, arg_kind: OptArgKind::None, val: STATUS_VAL },
-    OptSpec { long: "strict", short: None, arg_kind: OptArgKind::None, val: STRICT_VAL },
-    OptSpec { long: "warn", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
+    OptSpec::flag("binary", b'b'),
+    OptSpec::flag("check", b'c'),
+    OptSpec::long_flag("tag", TAG_VAL),
+    OptSpec::flag("text", b't'),
+    OptSpec::flag("zero", b'z'),
+    OptSpec::long_flag("ignore-missing", IGNORE_MISSING_VAL),
+    OptSpec::long_flag("quiet", QUIET_VAL),
+    OptSpec::long_flag("status", STATUS_VAL),
+    OptSpec::long_flag("strict", STRICT_VAL),
+    OptSpec::flag("warn", b'w'),
 ];
 
 #[derive(Clone, Copy)]

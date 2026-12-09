@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
@@ -16,9 +16,9 @@ use crate::common::{
 };
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "before", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "regex", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
+    OptSpec::flag("before", b'b'),
+    OptSpec::flag("regex", b'r'),
+    OptSpec::req("separator", b's'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

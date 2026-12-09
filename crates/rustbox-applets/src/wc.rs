@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::wc_core::{WcCounts, count_wc_slice};
@@ -108,14 +108,14 @@ const TOTAL_ENTRIES: [(&[u8], TotalMode); 4] = [
 ];
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec { long: "bytes", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "chars", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "lines", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "files0-from", short: None, arg_kind: OptArgKind::Required, val: FILES0_FROM_VAL },
-    OptSpec { long: "max-line-length", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "words", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "total", short: None, arg_kind: OptArgKind::Required, val: TOTAL_VAL },
+    OptSpec::flag("bytes", b'c'),
+    OptSpec::flag("chars", b'm'),
+    OptSpec::flag("lines", b'l'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::long_req("files0-from", FILES0_FROM_VAL),
+    OptSpec::flag("max-line-length", b'L'),
+    OptSpec::flag("words", b'w'),
+    OptSpec::long_req("total", TOTAL_VAL),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

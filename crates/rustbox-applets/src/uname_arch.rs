@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     format_extra_operand, format_version,
 };
 use rustbox_core::getopt::{
-    GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long, parse_standard_options_scan_all,
+    GetoptMode, OptEvent, OptSpec, parse_getopt_long, parse_standard_options_scan_all,
 };
 use rustbox_sys::Sys;
 
@@ -24,18 +24,18 @@ const PRINT_HARDWARE_PLATFORM: u32 = 64;
 const PRINT_OPERATING_SYSTEM: u32 = 128;
 
 const UNAME_SPECS: [OptSpec<'static>; 12] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "all-labeled", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "kernel-name", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "sysname", short: None, arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "nodename", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "kernel-release", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "release", short: None, arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "kernel-version", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "machine", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "processor", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "hardware-platform", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "operating-system", short: Some(b'o'), arg_kind: OptArgKind::None, val: b'o' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("all-labeled", b'A'),
+    OptSpec::flag("kernel-name", b's'),
+    OptSpec::long_flag("sysname", b's' as i32),
+    OptSpec::flag("nodename", b'n'),
+    OptSpec::flag("kernel-release", b'r'),
+    OptSpec::long_flag("release", b'r' as i32),
+    OptSpec::flag("kernel-version", b'v'),
+    OptSpec::flag("machine", b'm'),
+    OptSpec::flag("processor", b'p'),
+    OptSpec::flag("hardware-platform", b'i'),
+    OptSpec::flag("operating-system", b'o'),
 ];
 
 fn arch_help_text(program_name: &[u8]) -> Vec<u8> {

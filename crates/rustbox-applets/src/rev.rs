@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::decode_utf8_char;
 use rustbox_core::util_linux::{format_ul_version, format_ul_warn};
@@ -11,24 +11,9 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, read_input_or_stdin, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec {
-        long: "zero",
-        short: Some(b'0'),
-        arg_kind: OptArgKind::None,
-        val: b'0' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("zero", b'0'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

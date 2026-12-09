@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, append_usage_builtin_warning, format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
@@ -18,12 +18,7 @@ const EXIT_ENOENT: i32 = 127;
 const MIN_ADJUSTMENT: i64 = -39;
 const MAX_ADJUSTMENT: i64 = 39;
 
-const SPECS: [OptSpec<'static>; 1] = [OptSpec {
-    long: "adjustment",
-    short: Some(b'n'),
-    arg_kind: OptArgKind::Required,
-    val: b'n' as i32,
-}];
+const SPECS: [OptSpec<'static>; 1] = [OptSpec::req("adjustment", b'n')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();

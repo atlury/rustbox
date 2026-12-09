@@ -4,28 +4,28 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_size_or_err};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 15] = [
-    OptSpec { long: "one-byte-octal", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "one-byte-hex", short: Some(b'X'), arg_kind: OptArgKind::None, val: b'X' as i32 },
-    OptSpec { long: "one-byte-char", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "canonical", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'C' as i32 },
-    OptSpec { long: "two-bytes-decimal", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "two-bytes-octal", short: Some(b'o'), arg_kind: OptArgKind::None, val: b'o' as i32 },
-    OptSpec { long: "two-bytes-hex", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "color", short: Some(b'L'), arg_kind: OptArgKind::Optional, val: b'L' as i32 },
-    OptSpec { long: "format", short: Some(b'e'), arg_kind: OptArgKind::Required, val: b'e' as i32 },
-    OptSpec { long: "format-file", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "length", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "skip", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "no-squeezing", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("one-byte-octal", b'b'),
+    OptSpec::flag("one-byte-hex", b'X'),
+    OptSpec::flag("one-byte-char", b'c'),
+    OptSpec::flag("canonical", b'C'),
+    OptSpec::flag("two-bytes-decimal", b'd'),
+    OptSpec::flag("two-bytes-octal", b'o'),
+    OptSpec::flag("two-bytes-hex", b'x'),
+    OptSpec::opt("color", b'L'),
+    OptSpec::req("format", b'e'),
+    OptSpec::req("format-file", b'f'),
+    OptSpec::req("length", b'n'),
+    OptSpec::req("skip", b's'),
+    OptSpec::flag("no-squeezing", b'v'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
 ];
 
 fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {

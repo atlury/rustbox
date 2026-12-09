@@ -4,24 +4,24 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_s32_or_err};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "silent", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "logical", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "no-pause", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "print-over", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "clean-print", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "exit-on-eof", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "squeeze", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "plain", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "lines", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("silent", b'd'),
+    OptSpec::flag("logical", b'f'),
+    OptSpec::flag("no-pause", b'l'),
+    OptSpec::flag("print-over", b'c'),
+    OptSpec::flag("clean-print", b'p'),
+    OptSpec::flag("exit-on-eof", b'e'),
+    OptSpec::flag("squeeze", b's'),
+    OptSpec::flag("plain", b'u'),
+    OptSpec::req("lines", b'n'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

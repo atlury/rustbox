@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     format_error, format_version_authors,
 };
 use rustbox_core::factor::{factorize, format_factors_line, parse_factor_decimal};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
 
@@ -30,18 +30,8 @@ const AUTHORS: &[Author] = &[
 const DEV_DEBUG_VAL: i32 = 128;
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec {
-        long: "exponents",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "-debug",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: DEV_DEBUG_VAL,
-    },
+    OptSpec::flag("exponents", b'h'),
+    OptSpec::long_flag("-debug", DEV_DEBUG_VAL),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

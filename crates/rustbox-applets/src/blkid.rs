@@ -8,7 +8,7 @@ use rustbox_core::blkid_probe::{
 use rustbox_core::blkid_superblocks::{
     blkid_encode_string, blkid_safe_print, blkid_safe_string,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_warnx, parse_ul_size_or_err};
 use rustbox_sys::Sys;
 
@@ -554,28 +554,28 @@ fn parse_filter_list(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let specs = [
-        OptSpec { long: "cache-file", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-        OptSpec { long: "no-encoding", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-        OptSpec { long: "garbage-collect", short: Some(b'g'), arg_kind: OptArgKind::None, val: b'g' as i32 },
-        OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "list-filesystems", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
-        OptSpec { long: "match-tag", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-        OptSpec { long: "match-token", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-        OptSpec { long: "list-one", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-        OptSpec { long: "label", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
-        OptSpec { long: "uuid", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
-        OptSpec { long: "probe", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-        OptSpec { long: "info", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-        OptSpec { long: "hint", short: Some(b'H'), arg_kind: OptArgKind::Required, val: b'H' as i32 },
-        OptSpec { long: "size", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-        OptSpec { long: "offset", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-        OptSpec { long: "usages", short: Some(b'u'), arg_kind: OptArgKind::Required, val: b'u' as i32 },
-        OptSpec { long: "match-types", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-        OptSpec { long: "no-part-details", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-        OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-        OptSpec { long: "", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
+        OptSpec::req("cache-file", b'c'),
+        OptSpec::flag("no-encoding", b'd'),
+        OptSpec::flag("garbage-collect", b'g'),
+        OptSpec::req("output", b'o'),
+        OptSpec::flag("list-filesystems", b'k'),
+        OptSpec::req("match-tag", b's'),
+        OptSpec::req("match-token", b't'),
+        OptSpec::flag("list-one", b'l'),
+        OptSpec::req("label", b'L'),
+        OptSpec::req("uuid", b'U'),
+        OptSpec::flag("probe", b'p'),
+        OptSpec::flag("info", b'i'),
+        OptSpec::req("hint", b'H'),
+        OptSpec::req("size", b'S'),
+        OptSpec::req("offset", b'O'),
+        OptSpec::req("usages", b'u'),
+        OptSpec::req("match-types", b'n'),
+        OptSpec::flag("no-part-details", b'D'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
+        OptSpec::short_flag(b'v'),
+        OptSpec::short_req(b'w'),
     ];
 
     let parsed = match parse_getopt_long(

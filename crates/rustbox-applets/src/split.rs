@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_extra_operand, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
@@ -35,32 +35,32 @@ const DEFAULT_IO_BLKSIZE: usize = 128 * 1024;
 const MAX_POS_I64: u64 = i64::MAX as u64;
 
 const SPECS: [OptSpec<'static>; 26] = [
-    OptSpec { long: "suffix-length", short: Some(b'a'), arg_kind: OptArgKind::Required, val: b'a' as i32 },
-    OptSpec { long: "additional-suffix", short: None, arg_kind: OptArgKind::Required, val: ADDITIONAL_SUFFIX_VAL },
-    OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "line-bytes", short: Some(b'C'), arg_kind: OptArgKind::Required, val: b'C' as i32 },
-    OptSpec { long: "", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "numeric-suffixes", short: None, arg_kind: OptArgKind::Optional, val: NUMERIC_SUFFIXES_VAL },
-    OptSpec { long: "", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "hex-suffixes", short: None, arg_kind: OptArgKind::Optional, val: HEX_SUFFIXES_VAL },
-    OptSpec { long: "elide-empty-files", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "filter", short: None, arg_kind: OptArgKind::Required, val: FILTER_VAL },
-    OptSpec { long: "lines", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "number", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "separator", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "unbuffered", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "-io-blksize", short: None, arg_kind: OptArgKind::Required, val: IO_BLKSIZE_VAL },
-    OptSpec { long: "verbose", short: None, arg_kind: OptArgKind::None, val: VERBOSE_VAL },
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
+    OptSpec::req("suffix-length", b'a'),
+    OptSpec::long_req("additional-suffix", ADDITIONAL_SUFFIX_VAL),
+    OptSpec::req("bytes", b'b'),
+    OptSpec::req("line-bytes", b'C'),
+    OptSpec::short_flag(b'd'),
+    OptSpec::long_opt("numeric-suffixes", NUMERIC_SUFFIXES_VAL),
+    OptSpec::short_flag(b'x'),
+    OptSpec::long_opt("hex-suffixes", HEX_SUFFIXES_VAL),
+    OptSpec::flag("elide-empty-files", b'e'),
+    OptSpec::long_req("filter", FILTER_VAL),
+    OptSpec::req("lines", b'l'),
+    OptSpec::req("number", b'n'),
+    OptSpec::req("separator", b't'),
+    OptSpec::flag("unbuffered", b'u'),
+    OptSpec::long_req("-io-blksize", IO_BLKSIZE_VAL),
+    OptSpec::long_flag("verbose", VERBOSE_VAL),
+    OptSpec::short_flag(b'0'),
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::short_flag(b'4'),
+    OptSpec::short_flag(b'5'),
+    OptSpec::short_flag(b'6'),
+    OptSpec::short_flag(b'7'),
+    OptSpec::short_flag(b'8'),
+    OptSpec::short_flag(b'9'),
 ];
 
 #[derive(Clone, Copy)]

@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{append_strerror, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     FstabEntry, decode_fstab_octal, mount_strip_magic, parse_fstab_entries,
 };
@@ -16,60 +16,55 @@ const MNT_EX_USAGE: i32 = 1;
 const MNT_EX_FAIL: i32 = 32;
 
 const SPECS_PART1: [OptSpec<'static>; 24] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "no-canonicalize", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "beneath", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "exclusive", short: None, arg_kind: OptArgKind::None, val: 257 },
-    OptSpec { long: "fake", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "fork", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-    OptSpec { long: "fstab", short: Some(b'T'), arg_kind: OptArgKind::Required, val: b'T' as i32 },
-    OptSpec { long: "internal-only", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "show-labels", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "map-groups", short: None, arg_kind: OptArgKind::Required, val: 258 },
-    OptSpec { long: "map-users", short: None, arg_kind: OptArgKind::Required, val: 259 },
-    OptSpec { long: "mkdir", short: Some(b'm'), arg_kind: OptArgKind::Optional, val: b'm' as i32 },
-    OptSpec { long: "no-mtab", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "options-mode", short: None, arg_kind: OptArgKind::Required, val: 260 },
-    OptSpec { long: "options-source", short: None, arg_kind: OptArgKind::Required, val: 261 },
-    OptSpec { long: "options-source-force", short: None, arg_kind: OptArgKind::None, val: 262 },
-    OptSpec { long: "onlyonce", short: None, arg_kind: OptArgKind::None, val: 263 },
-    OptSpec { long: "options", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "test-opts", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-    OptSpec { long: "ro", short: None, arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "read-only", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "types", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "source", short: None, arg_kind: OptArgKind::Required, val: 264 },
-    OptSpec { long: "target", short: None, arg_kind: OptArgKind::Required, val: 265 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("no-canonicalize", b'c'),
+    OptSpec::long_flag("beneath", 256),
+    OptSpec::long_flag("exclusive", 257),
+    OptSpec::flag("fake", b'f'),
+    OptSpec::flag("fork", b'F'),
+    OptSpec::req("fstab", b'T'),
+    OptSpec::flag("internal-only", b'i'),
+    OptSpec::flag("show-labels", b'l'),
+    OptSpec::long_req("map-groups", 258),
+    OptSpec::long_req("map-users", 259),
+    OptSpec::opt("mkdir", b'm'),
+    OptSpec::flag("no-mtab", b'n'),
+    OptSpec::long_req("options-mode", 260),
+    OptSpec::long_req("options-source", 261),
+    OptSpec::long_flag("options-source-force", 262),
+    OptSpec::long_flag("onlyonce", 263),
+    OptSpec::req("options", b'o'),
+    OptSpec::req("test-opts", b'O'),
+    OptSpec::long_flag("ro", b'r' as i32),
+    OptSpec::flag("read-only", b'r'),
+    OptSpec::req("types", b't'),
+    OptSpec::long_req("source", 264),
+    OptSpec::long_req("target", 265),
 ];
 
 const SPECS_PART2: [OptSpec<'static>; 19] = [
-    OptSpec { long: "target-prefix", short: None, arg_kind: OptArgKind::Required, val: 266 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "rw", short: None, arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "read-write", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "namespace", short: Some(b'N'), arg_kind: OptArgKind::Required, val: b'N' as i32 },
-    OptSpec { long: "label", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
-    OptSpec { long: "uuid", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
-    OptSpec { long: "bind", short: Some(b'B'), arg_kind: OptArgKind::None, val: b'B' as i32 },
-    OptSpec { long: "move", short: Some(b'M'), arg_kind: OptArgKind::None, val: b'M' as i32 },
-    OptSpec { long: "rbind", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "make-shared", short: None, arg_kind: OptArgKind::None, val: 267 },
-    OptSpec { long: "make-slave", short: None, arg_kind: OptArgKind::None, val: 268 },
-    OptSpec { long: "make-private", short: None, arg_kind: OptArgKind::None, val: 269 },
-    OptSpec { long: "make-unbindable", short: None, arg_kind: OptArgKind::None, val: 270 },
-    OptSpec { long: "make-rshared", short: None, arg_kind: OptArgKind::None, val: 271 },
-    OptSpec { long: "make-rslave", short: None, arg_kind: OptArgKind::None, val: 272 },
-    OptSpec { long: "make-rprivate", short: None, arg_kind: OptArgKind::None, val: 273 },
-    OptSpec { long: "make-runbindable", short: None, arg_kind: OptArgKind::None, val: 274 },
-    OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec::long_req("target-prefix", 266),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::long_flag("rw", b'w' as i32),
+    OptSpec::flag("read-write", b'w'),
+    OptSpec::req("namespace", b'N'),
+    OptSpec::req("label", b'L'),
+    OptSpec::req("uuid", b'U'),
+    OptSpec::flag("bind", b'B'),
+    OptSpec::flag("move", b'M'),
+    OptSpec::flag("rbind", b'R'),
+    OptSpec::long_flag("make-shared", 267),
+    OptSpec::long_flag("make-slave", 268),
+    OptSpec::long_flag("make-private", 269),
+    OptSpec::long_flag("make-unbindable", 270),
+    OptSpec::long_flag("make-rshared", 271),
+    OptSpec::long_flag("make-rslave", 272),
+    OptSpec::long_flag("make-rprivate", 273),
+    OptSpec::long_flag("make-runbindable", 274),
+    OptSpec::flag("help", b'h'),
 ];
 
-const VER_SPEC: [OptSpec<'static>; 1] = [OptSpec {
-    long: "version",
-    short: Some(b'V'),
-    arg_kind: OptArgKind::None,
-    val: b'V' as i32,
-}];
+const VER_SPEC: [OptSpec<'static>; 1] = [OptSpec::flag("version", b'V')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let prog = core::str::from_utf8(short_program_name(program_name)).unwrap_or("mount");

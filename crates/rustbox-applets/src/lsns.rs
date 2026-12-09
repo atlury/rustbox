@@ -5,29 +5,29 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_pid_or_err, scols_column_width};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 16] = [
-    OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-    OptSpec { long: "list", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "output-all", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "persistent", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "task", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
-    OptSpec { long: "filter", short: Some(b'Q'), arg_kind: OptArgKind::Required, val: b'Q' as i32 },
-    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "notruncate", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "nowrap", short: Some(b'W'), arg_kind: OptArgKind::None, val: b'W' as i32 },
-    OptSpec { long: "type", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "tree", short: Some(b'T'), arg_kind: OptArgKind::Optional, val: b'T' as i32 },
-    OptSpec { long: "list-columns", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("json", b'J'),
+    OptSpec::flag("list", b'l'),
+    OptSpec::flag("noheadings", b'n'),
+    OptSpec::req("output", b'o'),
+    OptSpec::long_flag("output-all", 256),
+    OptSpec::flag("persistent", b'P'),
+    OptSpec::req("task", b'p'),
+    OptSpec::req("filter", b'Q'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::flag("notruncate", b'u'),
+    OptSpec::flag("nowrap", b'W'),
+    OptSpec::req("type", b't'),
+    OptSpec::opt("tree", b'T'),
+    OptSpec::flag("list-columns", b'H'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
 ];
 
 const NS_TYPES: [&str; 8] = ["user", "mnt", "uts", "ipc", "pid", "cgroup", "net", "time"];

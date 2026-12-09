@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::passwd::{lookup_group_by_name, lookup_passwd_by_name};
 use rustbox_core::signal::operand2sig;
 use rustbox_core::util_linux::{
@@ -413,34 +413,34 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_SECCOMP: i32 = 279;
 
     let specs = [
-        OptSpec { long: "dump", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-        OptSpec { long: "nnp", short: None, arg_kind: OptArgKind::None, val: OPT_NNP },
-        OptSpec { long: "no-new-privs", short: None, arg_kind: OptArgKind::None, val: OPT_NNP },
-        OptSpec { long: "ambient-caps", short: None, arg_kind: OptArgKind::Required, val: OPT_AMB },
-        OptSpec { long: "inh-caps", short: None, arg_kind: OptArgKind::Required, val: OPT_INH },
-        OptSpec { long: "bounding-set", short: None, arg_kind: OptArgKind::Required, val: OPT_BND },
-        OptSpec { long: "ruid", short: None, arg_kind: OptArgKind::Required, val: OPT_RUID },
-        OptSpec { long: "euid", short: None, arg_kind: OptArgKind::Required, val: OPT_EUID },
-        OptSpec { long: "rgid", short: None, arg_kind: OptArgKind::Required, val: OPT_RGID },
-        OptSpec { long: "egid", short: None, arg_kind: OptArgKind::Required, val: OPT_EGID },
-        OptSpec { long: "reuid", short: None, arg_kind: OptArgKind::Required, val: OPT_REUID },
-        OptSpec { long: "regid", short: None, arg_kind: OptArgKind::Required, val: OPT_REGID },
-        OptSpec { long: "clear-groups", short: None, arg_kind: OptArgKind::None, val: OPT_CLR_GRP },
-        OptSpec { long: "keep-groups", short: None, arg_kind: OptArgKind::None, val: OPT_KEEP_GRP },
-        OptSpec { long: "init-groups", short: None, arg_kind: OptArgKind::None, val: OPT_INIT_GRP },
-        OptSpec { long: "list-caps", short: None, arg_kind: OptArgKind::None, val: OPT_LIST_CAPS },
-        OptSpec { long: "groups", short: None, arg_kind: OptArgKind::Required, val: OPT_GROUPS },
-        OptSpec { long: "securebits", short: None, arg_kind: OptArgKind::Required, val: OPT_SECBITS },
-        OptSpec { long: "pdeathsig", short: None, arg_kind: OptArgKind::Required, val: OPT_PDEATH },
-        OptSpec { long: "ptracer", short: None, arg_kind: OptArgKind::Required, val: OPT_PTRACER },
-        OptSpec { long: "selinux-label", short: None, arg_kind: OptArgKind::Required, val: OPT_SELINUX },
-        OptSpec { long: "apparmor-profile", short: None, arg_kind: OptArgKind::Required, val: OPT_APPARMOR },
-        OptSpec { long: "landlock-access", short: None, arg_kind: OptArgKind::Required, val: OPT_LAND_ACC },
-        OptSpec { long: "landlock-rule", short: None, arg_kind: OptArgKind::Required, val: OPT_LAND_RULE },
-        OptSpec { long: "seccomp-filter", short: None, arg_kind: OptArgKind::Required, val: OPT_SECCOMP },
-        OptSpec { long: "reset-env", short: None, arg_kind: OptArgKind::None, val: OPT_RESET_ENV },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+        OptSpec::flag("dump", b'd'),
+        OptSpec::long_flag("nnp", OPT_NNP),
+        OptSpec::long_flag("no-new-privs", OPT_NNP),
+        OptSpec::long_req("ambient-caps", OPT_AMB),
+        OptSpec::long_req("inh-caps", OPT_INH),
+        OptSpec::long_req("bounding-set", OPT_BND),
+        OptSpec::long_req("ruid", OPT_RUID),
+        OptSpec::long_req("euid", OPT_EUID),
+        OptSpec::long_req("rgid", OPT_RGID),
+        OptSpec::long_req("egid", OPT_EGID),
+        OptSpec::long_req("reuid", OPT_REUID),
+        OptSpec::long_req("regid", OPT_REGID),
+        OptSpec::long_flag("clear-groups", OPT_CLR_GRP),
+        OptSpec::long_flag("keep-groups", OPT_KEEP_GRP),
+        OptSpec::long_flag("init-groups", OPT_INIT_GRP),
+        OptSpec::long_flag("list-caps", OPT_LIST_CAPS),
+        OptSpec::long_req("groups", OPT_GROUPS),
+        OptSpec::long_req("securebits", OPT_SECBITS),
+        OptSpec::long_req("pdeathsig", OPT_PDEATH),
+        OptSpec::long_req("ptracer", OPT_PTRACER),
+        OptSpec::long_req("selinux-label", OPT_SELINUX),
+        OptSpec::long_req("apparmor-profile", OPT_APPARMOR),
+        OptSpec::long_req("landlock-access", OPT_LAND_ACC),
+        OptSpec::long_req("landlock-rule", OPT_LAND_RULE),
+        OptSpec::long_req("seccomp-filter", OPT_SECCOMP),
+        OptSpec::long_flag("reset-env", OPT_RESET_ENV),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
     ];
 
     let parsed = match parse_getopt_long(

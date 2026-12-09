@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mcel::scan_mcel;
 use rustbox_core::quote::{quote_locale, quote_shell_escape_colon};
@@ -18,17 +18,17 @@ use crate::common::{
 const COMPLEMENT_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "characters", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-    OptSpec { long: "complement", short: None, arg_kind: OptArgKind::None, val: COMPLEMENT_VAL },
-    OptSpec { long: "delimiter", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "fields", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b'F' as i32 },
-    OptSpec { long: "no-partial", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "output-delimiter", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-    OptSpec { long: "only-delimited", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "whitespace-delimited", short: Some(b'w'), arg_kind: OptArgKind::Optional, val: b'w' as i32 },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::req("bytes", b'b'),
+    OptSpec::req("characters", b'c'),
+    OptSpec::long_flag("complement", COMPLEMENT_VAL),
+    OptSpec::req("delimiter", b'd'),
+    OptSpec::req("fields", b'f'),
+    OptSpec::short_req(b'F'),
+    OptSpec::flag("no-partial", b'n'),
+    OptSpec::req("output-delimiter", b'O'),
+    OptSpec::flag("only-delimited", b's'),
+    OptSpec::opt("whitespace-delimited", b'w'),
+    OptSpec::flag("zero-terminated", b'z'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

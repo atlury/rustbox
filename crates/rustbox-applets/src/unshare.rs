@@ -4,50 +4,50 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_version, parse_ul_u64_or_err, unshare_merge_clone};
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 31] = [
-    OptSpec { long: "mount", short: Some(b'm'), arg_kind: OptArgKind::Optional, val: b'm' as i32 },
-    OptSpec { long: "uts", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: b'u' as i32 },
-    OptSpec { long: "ipc", short: Some(b'i'), arg_kind: OptArgKind::Optional, val: b'i' as i32 },
-    OptSpec { long: "net", short: Some(b'n'), arg_kind: OptArgKind::Optional, val: b'n' as i32 },
-    OptSpec { long: "pid", short: Some(b'p'), arg_kind: OptArgKind::Optional, val: b'p' as i32 },
-    OptSpec { long: "user", short: Some(b'U'), arg_kind: OptArgKind::Optional, val: b'U' as i32 },
-    OptSpec { long: "cgroup", short: Some(b'C'), arg_kind: OptArgKind::Optional, val: b'C' as i32 },
-    OptSpec { long: "time", short: Some(b'T'), arg_kind: OptArgKind::Optional, val: b'T' as i32 },
-    OptSpec { long: "mount-proc", short: None, arg_kind: OptArgKind::Optional, val: 256 },
-    OptSpec { long: "mount-binfmt", short: None, arg_kind: OptArgKind::Optional, val: 257 },
-    OptSpec { long: "load-interp", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "propagation", short: None, arg_kind: OptArgKind::Required, val: 258 },
-    OptSpec { long: "root", short: Some(b'R'), arg_kind: OptArgKind::Required, val: b'R' as i32 },
-    OptSpec { long: "wd", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "setuid", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "setgid", short: Some(b'G'), arg_kind: OptArgKind::Required, val: b'G' as i32 },
-    OptSpec { long: "map-user", short: None, arg_kind: OptArgKind::Required, val: 259 },
-    OptSpec { long: "map-group", short: None, arg_kind: OptArgKind::Required, val: 260 },
-    OptSpec { long: "map-root-user", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "map-current-user", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "map-auto", short: None, arg_kind: OptArgKind::None, val: 261 },
-    OptSpec { long: "map-subids", short: None, arg_kind: OptArgKind::None, val: 262 },
-    OptSpec { long: "map-users", short: None, arg_kind: OptArgKind::Required, val: 263 },
-    OptSpec { long: "map-groups", short: None, arg_kind: OptArgKind::Required, val: 264 },
-    OptSpec { long: "owner", short: None, arg_kind: OptArgKind::Required, val: 265 },
-    OptSpec { long: "fork", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "kill-child", short: None, arg_kind: OptArgKind::Optional, val: 266 },
-    OptSpec { long: "forward-signals", short: None, arg_kind: OptArgKind::None, val: 267 },
-    OptSpec { long: "setgroups", short: None, arg_kind: OptArgKind::Required, val: 268 },
-    OptSpec { long: "keep-caps", short: None, arg_kind: OptArgKind::None, val: 269 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec::opt("mount", b'm'),
+    OptSpec::opt("uts", b'u'),
+    OptSpec::opt("ipc", b'i'),
+    OptSpec::opt("net", b'n'),
+    OptSpec::opt("pid", b'p'),
+    OptSpec::opt("user", b'U'),
+    OptSpec::opt("cgroup", b'C'),
+    OptSpec::opt("time", b'T'),
+    OptSpec::long_opt("mount-proc", 256),
+    OptSpec::long_opt("mount-binfmt", 257),
+    OptSpec::req("load-interp", b'l'),
+    OptSpec::long_req("propagation", 258),
+    OptSpec::req("root", b'R'),
+    OptSpec::req("wd", b'w'),
+    OptSpec::req("setuid", b'S'),
+    OptSpec::req("setgid", b'G'),
+    OptSpec::long_req("map-user", 259),
+    OptSpec::long_req("map-group", 260),
+    OptSpec::flag("map-root-user", b'r'),
+    OptSpec::flag("map-current-user", b'c'),
+    OptSpec::long_flag("map-auto", 261),
+    OptSpec::long_flag("map-subids", 262),
+    OptSpec::long_req("map-users", 263),
+    OptSpec::long_req("map-groups", 264),
+    OptSpec::long_req("owner", 265),
+    OptSpec::flag("fork", b'f'),
+    OptSpec::long_opt("kill-child", 266),
+    OptSpec::long_flag("forward-signals", 267),
+    OptSpec::long_req("setgroups", 268),
+    OptSpec::long_flag("keep-caps", 269),
+    OptSpec::short_flag(b'h'),
 ];
 
 const EXTRA_SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "monotonic", short: None, arg_kind: OptArgKind::Required, val: 270 },
-    OptSpec { long: "boottime", short: None, arg_kind: OptArgKind::Required, val: 271 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::long_req("monotonic", 270),
+    OptSpec::long_req("boottime", 271),
+    OptSpec::short_flag(b'V'),
 ];
 
 const CLONE_NEWTIME: u32 = 0x0000_0080;

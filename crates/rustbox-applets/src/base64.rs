@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
 
@@ -22,24 +22,9 @@ pub(crate) enum BaseVariant {
 }
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec {
-        long: "decode",
-        short: Some(b'd'),
-        arg_kind: OptArgKind::None,
-        val: b'd' as i32,
-    },
-    OptSpec {
-        long: "ignore-garbage",
-        short: Some(b'i'),
-        arg_kind: OptArgKind::None,
-        val: b'i' as i32,
-    },
-    OptSpec {
-        long: "wrap",
-        short: Some(b'w'),
-        arg_kind: OptArgKind::Required,
-        val: b'w' as i32,
-    },
+    OptSpec::flag("decode", b'd'),
+    OptSpec::flag("ignore-garbage", b'i'),
+    OptSpec::req("wrap", b'w'),
 ];
 
 fn help_text(variant: BaseVariant, program_name: &[u8]) -> Vec<u8> {

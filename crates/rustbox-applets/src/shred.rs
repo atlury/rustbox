@@ -9,7 +9,7 @@ use rustbox_core::diag::{
     format_error, format_version,
 };
 use rustbox_core::expr_eval::{shred_periodic_bytes, shred_round_up};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::{base_name, dirname_bytes};
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
@@ -41,15 +41,15 @@ const REMOVE_ENTRIES: [(&[u8], RemoveMethod); 3] = [
 ];
 
 const SPECS: [OptSpec<'static>; 9] = [
-    OptSpec { long: "exact", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "iterations", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "size", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "random-source", short: None, arg_kind: OptArgKind::Required, val: RANDOM_SOURCE_VAL },
-    OptSpec { long: "remove", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: b'u' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
+    OptSpec::flag("exact", b'x'),
+    OptSpec::flag("force", b'f'),
+    OptSpec::req("iterations", b'n'),
+    OptSpec::req("size", b's'),
+    OptSpec::long_req("random-source", RANDOM_SOURCE_VAL),
+    OptSpec::opt("remove", b'u'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("zero", b'z'),
+    OptSpec::short_flag(b'u'),
 ];
 
 const PATTERNS: &[i32] = &[

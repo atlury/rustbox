@@ -32,22 +32,22 @@ const STRIP_SLASHES_VAL: i32 = 260;
 const UPDATE_VAL: i32 = 261;
 
 const SPECS: [OptSpec<'static>; 16] = [
-    OptSpec { long: "backup", short: None, arg_kind: OptArgKind::Optional, val: BACKUP_VAL },
-    OptSpec { long: "", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "exchange", short: None, arg_kind: OptArgKind::None, val: EXCHANGE_VAL },
-    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "interactive", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "no-clobber", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "no-copy", short: None, arg_kind: OptArgKind::None, val: NO_COPY_VAL },
-    OptSpec { long: "strip-trailing-slashes", short: None, arg_kind: OptArgKind::None, val: STRIP_SLASHES_VAL },
-    OptSpec { long: "suffix", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-    OptSpec { long: "target-directory", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "no-target-directory", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "update", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: UPDATE_VAL },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "context", short: None, arg_kind: OptArgKind::None, val: b'Z' as i32 },
-    OptSpec { long: "", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
+    OptSpec::long_opt("backup", BACKUP_VAL),
+    OptSpec::short_flag(b'b'),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::long_flag("exchange", EXCHANGE_VAL),
+    OptSpec::flag("force", b'f'),
+    OptSpec::flag("interactive", b'i'),
+    OptSpec::flag("no-clobber", b'n'),
+    OptSpec::long_flag("no-copy", NO_COPY_VAL),
+    OptSpec::long_flag("strip-trailing-slashes", STRIP_SLASHES_VAL),
+    OptSpec::req("suffix", b'S'),
+    OptSpec::req("target-directory", b't'),
+    OptSpec::flag("no-target-directory", b'T'),
+    OptSpec::new("update", Some(b'u'), OptArgKind::Optional, UPDATE_VAL),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::long_flag("context", b'Z' as i32),
+    OptSpec::short_flag(b'Z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

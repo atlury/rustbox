@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warn, format_ul_warnx,
     parse_ul_size_or_err,
@@ -197,30 +197,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_REMOVE: i32 = 262;
 
     let specs = [
-        OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-        OptSpec { long: "set-capacity", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-        OptSpec { long: "detach", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-        OptSpec { long: "detach-all", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-        OptSpec { long: "find", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-        OptSpec { long: "nooverlap", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "associated", short: Some(b'j'), arg_kind: OptArgKind::Required, val: b'j' as i32 },
-        OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-        OptSpec { long: "list", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-        OptSpec { long: "sector-size", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-        OptSpec { long: "noheadings", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-        OptSpec { long: "offset", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "output", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-        OptSpec { long: "output-all", short: None, arg_kind: OptArgKind::None, val: OPT_OUTPUT_ALL },
-        OptSpec { long: "sizelimit", short: None, arg_kind: OptArgKind::Required, val: OPT_SIZELIMIT },
-        OptSpec { long: "partscan", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-        OptSpec { long: "read-only", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-        OptSpec { long: "direct-io", short: None, arg_kind: OptArgKind::Optional, val: OPT_DIO },
-        OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: OPT_RAW },
-        OptSpec { long: "loop-ref", short: None, arg_kind: OptArgKind::Required, val: OPT_REF },
-        OptSpec { long: "show", short: None, arg_kind: OptArgKind::None, val: OPT_SHOW },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-        OptSpec { long: "remove", short: None, arg_kind: OptArgKind::None, val: OPT_REMOVE },
+        OptSpec::flag("all", b'a'),
+        OptSpec::flag("set-capacity", b'c'),
+        OptSpec::flag("detach", b'd'),
+        OptSpec::flag("detach-all", b'D'),
+        OptSpec::flag("find", b'f'),
+        OptSpec::flag("nooverlap", b'L'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::req("associated", b'j'),
+        OptSpec::flag("json", b'J'),
+        OptSpec::flag("list", b'l'),
+        OptSpec::req("sector-size", b'b'),
+        OptSpec::flag("noheadings", b'n'),
+        OptSpec::req("offset", b'o'),
+        OptSpec::req("output", b'O'),
+        OptSpec::long_flag("output-all", OPT_OUTPUT_ALL),
+        OptSpec::long_req("sizelimit", OPT_SIZELIMIT),
+        OptSpec::flag("partscan", b'P'),
+        OptSpec::flag("read-only", b'r'),
+        OptSpec::long_opt("direct-io", OPT_DIO),
+        OptSpec::long_flag("raw", OPT_RAW),
+        OptSpec::long_req("loop-ref", OPT_REF),
+        OptSpec::long_flag("show", OPT_SHOW),
+        OptSpec::flag("version", b'V'),
+        OptSpec::long_flag("remove", OPT_REMOVE),
     ];
 
     let parsed = match parse_getopt_long(

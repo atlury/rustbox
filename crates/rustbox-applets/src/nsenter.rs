@@ -2,7 +2,7 @@
 
 use alloc::format;
 use alloc::vec::Vec;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_exclusive_err, format_ul_version, format_ul_warn,
     format_ul_warnx, parse_ul_pid_str, parse_ul_s64_range_or_err, parse_ul_u64_or_err,
@@ -104,30 +104,30 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_USER_PARENT: i32 = 258;
 
     let specs = [
-        OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-        OptSpec { long: "target", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-        OptSpec { long: "mount", short: Some(b'm'), arg_kind: OptArgKind::Optional, val: b'm' as i32 },
-        OptSpec { long: "uts", short: Some(b'u'), arg_kind: OptArgKind::Optional, val: b'u' as i32 },
-        OptSpec { long: "ipc", short: Some(b'i'), arg_kind: OptArgKind::Optional, val: b'i' as i32 },
-        OptSpec { long: "net", short: Some(b'n'), arg_kind: OptArgKind::Optional, val: b'n' as i32 },
-        OptSpec { long: "net-socket", short: Some(b'N'), arg_kind: OptArgKind::Required, val: b'N' as i32 },
-        OptSpec { long: "pid", short: Some(b'p'), arg_kind: OptArgKind::Optional, val: b'p' as i32 },
-        OptSpec { long: "cgroup", short: Some(b'C'), arg_kind: OptArgKind::Optional, val: b'C' as i32 },
-        OptSpec { long: "user", short: Some(b'U'), arg_kind: OptArgKind::Optional, val: b'U' as i32 },
-        OptSpec { long: "user-parent", short: None, arg_kind: OptArgKind::None, val: OPT_USER_PARENT },
-        OptSpec { long: "time", short: Some(b'T'), arg_kind: OptArgKind::Optional, val: b'T' as i32 },
-        OptSpec { long: "setuid", short: Some(b'S'), arg_kind: OptArgKind::Required, val: b'S' as i32 },
-        OptSpec { long: "setgid", short: Some(b'G'), arg_kind: OptArgKind::Required, val: b'G' as i32 },
-        OptSpec { long: "preserve-credentials", short: None, arg_kind: OptArgKind::None, val: OPT_PRESERVE_CRED },
-        OptSpec { long: "keep-caps", short: None, arg_kind: OptArgKind::None, val: OPT_KEEPCAPS },
-        OptSpec { long: "root", short: Some(b'r'), arg_kind: OptArgKind::Optional, val: b'r' as i32 },
-        OptSpec { long: "wd", short: Some(b'w'), arg_kind: OptArgKind::Optional, val: b'w' as i32 },
-        OptSpec { long: "wdns", short: Some(b'W'), arg_kind: OptArgKind::Optional, val: b'W' as i32 },
-        OptSpec { long: "env", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-        OptSpec { long: "no-fork", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-        OptSpec { long: "join-cgroup", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+        OptSpec::flag("all", b'a'),
+        OptSpec::req("target", b't'),
+        OptSpec::opt("mount", b'm'),
+        OptSpec::opt("uts", b'u'),
+        OptSpec::opt("ipc", b'i'),
+        OptSpec::opt("net", b'n'),
+        OptSpec::req("net-socket", b'N'),
+        OptSpec::opt("pid", b'p'),
+        OptSpec::opt("cgroup", b'C'),
+        OptSpec::opt("user", b'U'),
+        OptSpec::long_flag("user-parent", OPT_USER_PARENT),
+        OptSpec::opt("time", b'T'),
+        OptSpec::req("setuid", b'S'),
+        OptSpec::req("setgid", b'G'),
+        OptSpec::long_flag("preserve-credentials", OPT_PRESERVE_CRED),
+        OptSpec::long_flag("keep-caps", OPT_KEEPCAPS),
+        OptSpec::opt("root", b'r'),
+        OptSpec::opt("wd", b'w'),
+        OptSpec::opt("wdns", b'W'),
+        OptSpec::flag("env", b'e'),
+        OptSpec::flag("no-fork", b'F'),
+        OptSpec::flag("join-cgroup", b'c'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
     ];
 
     let parsed = match parse_getopt_long(

@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::passwd::lookup_passwd_by_name;
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::utmp::{UTMP_USER_PROCESS, UtmpEntry, parse_utmp_records};
@@ -20,16 +20,16 @@ use crate::common::{
 const LOOKUP_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 10] = [
-    OptSpec { long: "lookup", short: None, arg_kind: OptArgKind::None, val: LOOKUP_VAL },
-    OptSpec { long: "", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
+    OptSpec::long_flag("lookup", LOOKUP_VAL),
+    OptSpec::short_flag(b'l'),
+    OptSpec::short_flag(b'b'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'p'),
+    OptSpec::short_flag(b's'),
+    OptSpec::short_flag(b'f'),
+    OptSpec::short_flag(b'w'),
+    OptSpec::short_flag(b'i'),
+    OptSpec::short_flag(b'q'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

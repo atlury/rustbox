@@ -26,108 +26,23 @@ const OPT_LENGTH: i32 = 130;
 const OPT_VERBOSE: i32 = 131;
 
 const SPECS: [OptSpec<'static>; 17] = [
-    OptSpec {
-        long: "shared",
-        short: Some(b's'),
-        arg_kind: OptArgKind::None,
-        val: b's' as i32,
-    },
-    OptSpec {
-        long: "exclusive",
-        short: Some(b'x'),
-        arg_kind: OptArgKind::None,
-        val: b'x' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'e'),
-        arg_kind: OptArgKind::None,
-        val: b'x' as i32,
-    },
-    OptSpec {
-        long: "unlock",
-        short: Some(b'u'),
-        arg_kind: OptArgKind::None,
-        val: b'u' as i32,
-    },
-    OptSpec {
-        long: "nb",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::None,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "nonblocking",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::None,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "timeout",
-        short: Some(b'w'),
-        arg_kind: OptArgKind::Required,
-        val: b'w' as i32,
-    },
-    OptSpec {
-        long: "wait",
-        short: Some(b'w'),
-        arg_kind: OptArgKind::Required,
-        val: b'w' as i32,
-    },
-    OptSpec {
-        long: "conflict-exit-code",
-        short: Some(b'E'),
-        arg_kind: OptArgKind::Required,
-        val: b'E' as i32,
-    },
-    OptSpec {
-        long: "close",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::None,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "command",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::Required,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "no-fork",
-        short: Some(b'F'),
-        arg_kind: OptArgKind::None,
-        val: b'F' as i32,
-    },
-    OptSpec {
-        long: "fcntl",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: OPT_FCNTL,
-    },
-    OptSpec {
-        long: "start",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: OPT_START,
-    },
-    OptSpec {
-        long: "length",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: OPT_LENGTH,
-    },
-    OptSpec {
-        long: "verbose",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: OPT_VERBOSE,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::flag("shared", b's'),
+    OptSpec::flag("exclusive", b'x'),
+    OptSpec::new("", Some(b'e'), OptArgKind::None, b'x' as i32),
+    OptSpec::flag("unlock", b'u'),
+    OptSpec::flag("nb", b'n'),
+    OptSpec::flag("nonblocking", b'n'),
+    OptSpec::req("timeout", b'w'),
+    OptSpec::req("wait", b'w'),
+    OptSpec::req("conflict-exit-code", b'E'),
+    OptSpec::flag("close", b'o'),
+    OptSpec::req("command", b'c'),
+    OptSpec::flag("no-fork", b'F'),
+    OptSpec::long_flag("fcntl", OPT_FCNTL),
+    OptSpec::long_req("start", OPT_START),
+    OptSpec::long_req("length", OPT_LENGTH),
+    OptSpec::long_flag("verbose", OPT_VERBOSE),
+    OptSpec::flag("version", b'V'),
 ];
 
 const SPECS_WITH_HELP: [OptSpec<'static>; 18] = [
@@ -148,12 +63,7 @@ const SPECS_WITH_HELP: [OptSpec<'static>; 18] = [
     SPECS[14],
     SPECS[15],
     SPECS[16],
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
+    OptSpec::flag("help", b'h'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

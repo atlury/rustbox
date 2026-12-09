@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_exec_status, append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::path::dirname_bytes;
 use rustbox_core::quote::quote_locale;
 use rustbox_core::size::{SizeError, parse_stdbuf_size};
@@ -28,42 +28,12 @@ const AUTHORS: &[Author] = &[Author {
 }];
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec {
-        long: "",
-        short: Some(b'i'),
-        arg_kind: OptArgKind::Required,
-        val: b'i' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::Required,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "",
-        short: Some(b'e'),
-        arg_kind: OptArgKind::Required,
-        val: b'e' as i32,
-    },
-    OptSpec {
-        long: "input",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: INPUT_LONG_VAL,
-    },
-    OptSpec {
-        long: "output",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: OUTPUT_LONG_VAL,
-    },
-    OptSpec {
-        long: "error",
-        short: None,
-        arg_kind: OptArgKind::Required,
-        val: ERROR_LONG_VAL,
-    },
+    OptSpec::short_req(b'i'),
+    OptSpec::short_req(b'o'),
+    OptSpec::short_req(b'e'),
+    OptSpec::long_req("input", INPUT_LONG_VAL),
+    OptSpec::long_req("output", OUTPUT_LONG_VAL),
+    OptSpec::long_req("error", ERROR_LONG_VAL),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     dmesg_kmsg_fac, dmesg_kmsg_pri, format_ul_version, parse_ul_s32_or_err,
 };
@@ -13,42 +13,42 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 26] = [
-    OptSpec { long: "clear", short: Some(b'C'), arg_kind: OptArgKind::None, val: b'C' as i32 },
-    OptSpec { long: "read-clear", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "console-off", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-    OptSpec { long: "console-on", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
-    OptSpec { long: "file", short: Some(b'F'), arg_kind: OptArgKind::Required, val: b'F' as i32 },
-    OptSpec { long: "kmsg-file", short: Some(b'K'), arg_kind: OptArgKind::Required, val: b'K' as i32 },
-    OptSpec { long: "facility", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "human", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-    OptSpec { long: "kernel", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
-    OptSpec { long: "color", short: Some(b'L'), arg_kind: OptArgKind::Optional, val: b'L' as i32 },
-    OptSpec { long: "level", short: Some(b'l'), arg_kind: OptArgKind::Required, val: b'l' as i32 },
-    OptSpec { long: "console-level", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "nopager", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "force-prefix", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "noescape", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "syslog", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
-    OptSpec { long: "buffer-size", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "userspace", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "follow", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
-    OptSpec { long: "follow-new", short: Some(b'W'), arg_kind: OptArgKind::None, val: b'W' as i32 },
-    OptSpec { long: "decode", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "show-delta", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "reltime", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
+    OptSpec::flag("clear", b'C'),
+    OptSpec::flag("read-clear", b'c'),
+    OptSpec::flag("console-off", b'D'),
+    OptSpec::flag("console-on", b'E'),
+    OptSpec::req("file", b'F'),
+    OptSpec::req("kmsg-file", b'K'),
+    OptSpec::req("facility", b'f'),
+    OptSpec::flag("human", b'H'),
+    OptSpec::flag("json", b'J'),
+    OptSpec::flag("kernel", b'k'),
+    OptSpec::opt("color", b'L'),
+    OptSpec::req("level", b'l'),
+    OptSpec::req("console-level", b'n'),
+    OptSpec::flag("nopager", b'P'),
+    OptSpec::flag("force-prefix", b'p'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::long_flag("noescape", 256),
+    OptSpec::flag("syslog", b'S'),
+    OptSpec::req("buffer-size", b's'),
+    OptSpec::flag("userspace", b'u'),
+    OptSpec::flag("follow", b'w'),
+    OptSpec::flag("follow-new", b'W'),
+    OptSpec::flag("decode", b'x'),
+    OptSpec::flag("show-delta", b'd'),
+    OptSpec::flag("reltime", b'e'),
+    OptSpec::flag("help", b'h'),
 ];
 
 // Split additional options cleanly.
 const EXTRA_SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "ctime", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "notime", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "time-format", short: None, arg_kind: OptArgKind::Required, val: 257 },
-    OptSpec { long: "since", short: None, arg_kind: OptArgKind::Required, val: 258 },
-    OptSpec { long: "until", short: None, arg_kind: OptArgKind::Required, val: 259 },
-    OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("ctime", b'T'),
+    OptSpec::flag("notime", b't'),
+    OptSpec::long_req("time-format", 257),
+    OptSpec::long_req("since", 258),
+    OptSpec::long_req("until", 259),
+    OptSpec::flag("version", b'V'),
 ];
 
 const LEVEL_NAMES: [&str; 8] = [

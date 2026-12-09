@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     format_error, format_extra_operand, format_missing_operand, format_version,
 };
 use rustbox_core::extfloat80::{ExtFloat80, FloatConv, FloatFormatSpec, format_extfloat, parse_f80};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_sys::Sys;
@@ -79,9 +79,9 @@ impl<'a, 'b> StdoutChunkWriter<'a, 'b> {
 }
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "format", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "separator", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "equal-width", short: Some(b'w'), arg_kind: OptArgKind::None, val: b'w' as i32 },
+    OptSpec::req("format", b'f'),
+    OptSpec::req("separator", b's'),
+    OptSpec::flag("equal-width", b'w'),
 ];
 
 #[derive(Clone, Copy)]

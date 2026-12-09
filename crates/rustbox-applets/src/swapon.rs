@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, parse_ul_s32_or_err, scols_column_width, swap_make_flags, ul_size_to_human,
 };
@@ -13,25 +13,25 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 19] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "discard", short: Some(b'd'), arg_kind: OptArgKind::Optional, val: b'd' as i32 },
-    OptSpec { long: "ifexists", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "fixpgsz", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "options", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "priority", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
-    OptSpec { long: "summary", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "fstab", short: Some(b'T'), arg_kind: OptArgKind::Required, val: b'T' as i32 },
-    OptSpec { long: "show", short: None, arg_kind: OptArgKind::Optional, val: 256 },
-    OptSpec { long: "output-all", short: None, arg_kind: OptArgKind::None, val: 257 },
-    OptSpec { long: "annotate", short: None, arg_kind: OptArgKind::Optional, val: 258 },
-    OptSpec { long: "noheadings", short: None, arg_kind: OptArgKind::None, val: 259 },
-    OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: 260 },
-    OptSpec { long: "bytes", short: None, arg_kind: OptArgKind::None, val: 261 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
-    OptSpec { long: "", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::opt("discard", b'd'),
+    OptSpec::flag("ifexists", b'e'),
+    OptSpec::flag("fixpgsz", b'f'),
+    OptSpec::req("options", b'o'),
+    OptSpec::req("priority", b'p'),
+    OptSpec::flag("summary", b's'),
+    OptSpec::req("fstab", b'T'),
+    OptSpec::long_opt("show", 256),
+    OptSpec::long_flag("output-all", 257),
+    OptSpec::long_opt("annotate", 258),
+    OptSpec::long_flag("noheadings", 259),
+    OptSpec::long_flag("raw", 260),
+    OptSpec::long_flag("bytes", 261),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::short_req(b'L'),
+    OptSpec::short_req(b'U'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
 ];
 
 const SWAP_FLAG_DISCARD: u32 = 0x10000;

@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::passwd::{
     lookup_group_by_gid, lookup_passwd_by_name, lookup_passwd_by_uid, user_groups_from_etc_group,
 };
@@ -16,14 +16,14 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec { long: "", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "context", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
-    OptSpec { long: "group", short: Some(b'g'), arg_kind: OptArgKind::None, val: b'g' as i32 },
-    OptSpec { long: "groups", short: Some(b'G'), arg_kind: OptArgKind::None, val: b'G' as i32 },
-    OptSpec { long: "name", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "real", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "user", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::short_flag(b'a'),
+    OptSpec::flag("context", b'Z'),
+    OptSpec::flag("group", b'g'),
+    OptSpec::flag("groups", b'G'),
+    OptSpec::flag("name", b'n'),
+    OptSpec::flag("real", b'r'),
+    OptSpec::flag("user", b'u'),
+    OptSpec::flag("zero", b'z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

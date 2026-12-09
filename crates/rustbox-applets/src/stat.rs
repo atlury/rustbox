@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_usage_builtin_warning, format_error, format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::passwd::{lookup_group_by_gid, lookup_passwd_by_uid};
@@ -26,12 +26,12 @@ const CACHED_VAL: i32 = 256;
 const PRINTF_VAL: i32 = 257;
 
 const SPECS: [OptSpec<'static>; 6] = [
-    OptSpec { long: "dereference", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "file-system", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "cached", short: None, arg_kind: OptArgKind::Required, val: CACHED_VAL },
-    OptSpec { long: "format", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-    OptSpec { long: "printf", short: None, arg_kind: OptArgKind::Required, val: PRINTF_VAL },
-    OptSpec { long: "terse", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
+    OptSpec::flag("dereference", b'L'),
+    OptSpec::flag("file-system", b'f'),
+    OptSpec::long_req("cached", CACHED_VAL),
+    OptSpec::req("format", b'c'),
+    OptSpec::long_req("printf", PRINTF_VAL),
+    OptSpec::flag("terse", b't'),
 ];
 
 const CACHED_ENTRIES: [(&[u8], u8); 3] = [

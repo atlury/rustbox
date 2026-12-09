@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     bitset_get, cpulist_create, cpulist_parse, cpumask_create, cpumask_parse, format_ul_version,
     scols_column_width, ul_size_to_human,
@@ -15,26 +15,26 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 20] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "online", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "bytes", short: Some(b'B'), arg_kind: OptArgKind::None, val: b'B' as i32 },
-    OptSpec { long: "caches", short: Some(b'C'), arg_kind: OptArgKind::Optional, val: b'C' as i32 },
-    OptSpec { long: "offline", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-    OptSpec { long: "extended", short: Some(b'e'), arg_kind: OptArgKind::Optional, val: b'e' as i32 },
-    OptSpec { long: "parse", short: Some(b'p'), arg_kind: OptArgKind::Optional, val: b'p' as i32 },
-    OptSpec { long: "raw", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "sysroot", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "hex", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
-    OptSpec { long: "annotate", short: None, arg_kind: OptArgKind::Optional, val: 256 },
-    OptSpec { long: "physical", short: Some(b'y'), arg_kind: OptArgKind::None, val: b'y' as i32 },
-    OptSpec { long: "hierarchic", short: None, arg_kind: OptArgKind::Optional, val: 257 },
-    OptSpec { long: "output-all", short: None, arg_kind: OptArgKind::None, val: 258 },
-    OptSpec { long: "arm-id", short: None, arg_kind: OptArgKind::Optional, val: 259 },
-    OptSpec { long: "arm-model", short: None, arg_kind: OptArgKind::Required, val: 260 },
-    OptSpec { long: "list-columns", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("online", b'b'),
+    OptSpec::flag("bytes", b'B'),
+    OptSpec::opt("caches", b'C'),
+    OptSpec::flag("offline", b'c'),
+    OptSpec::flag("json", b'J'),
+    OptSpec::opt("extended", b'e'),
+    OptSpec::opt("parse", b'p'),
+    OptSpec::flag("raw", b'r'),
+    OptSpec::req("sysroot", b's'),
+    OptSpec::flag("hex", b'x'),
+    OptSpec::long_opt("annotate", 256),
+    OptSpec::flag("physical", b'y'),
+    OptSpec::long_opt("hierarchic", 257),
+    OptSpec::long_flag("output-all", 258),
+    OptSpec::long_opt("arm-id", 259),
+    OptSpec::long_req("arm-model", 260),
+    OptSpec::flag("list-columns", b'H'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'V'),
 ];
 
 fn emit_out(sys: &mut dyn Sys, prog: &[u8], data: &[u8]) -> i32 {

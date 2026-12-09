@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::passwd::lookup_passwd_by_uid;
 use rustbox_core::util_linux::{FstabEntry, parse_fstab_entries};
 use rustbox_sys::Sys;
@@ -15,24 +15,24 @@ const MNT_EX_USAGE: i32 = 1;
 const MNT_EX_FAIL: i32 = 32;
 
 const SPECS: [OptSpec<'static>; 18] = [
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "all-targets", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "no-canonicalize", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "detach-loop", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "fake", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "internal-only", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "no-mtab", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "lazy", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "test-opts", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "read-only", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "types", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "namespace", short: Some(b'N'), arg_kind: OptArgKind::Required, val: b'N' as i32 },
-    OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("all-targets", b'A'),
+    OptSpec::flag("no-canonicalize", b'c'),
+    OptSpec::flag("detach-loop", b'd'),
+    OptSpec::long_flag("fake", 256),
+    OptSpec::flag("force", b'f'),
+    OptSpec::flag("internal-only", b'i'),
+    OptSpec::flag("no-mtab", b'n'),
+    OptSpec::flag("lazy", b'l'),
+    OptSpec::req("test-opts", b'O'),
+    OptSpec::flag("recursive", b'R'),
+    OptSpec::flag("read-only", b'r'),
+    OptSpec::req("types", b't'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::req("namespace", b'N'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

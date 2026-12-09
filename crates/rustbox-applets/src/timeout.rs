@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_locale;
 use rustbox_core::signal::{SIGTERM, sig2str};
@@ -24,11 +24,11 @@ const EXIT_CANNOT_INVOKE: i32 = 126;
 const EXIT_ENOENT: i32 = 127;
 
 const SPECS: [OptSpec<'static>; 5] = [
-    OptSpec { long: "foreground", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "kill-after", short: Some(b'k'), arg_kind: OptArgKind::Required, val: b'k' as i32 },
-    OptSpec { long: "preserve-status", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "signal", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec::flag("foreground", b'f'),
+    OptSpec::req("kill-after", b'k'),
+    OptSpec::flag("preserve-status", b'p'),
+    OptSpec::req("signal", b's'),
+    OptSpec::flag("verbose", b'v'),
 ];
 
 const AUTHORS: [Author; 1] = [Author {

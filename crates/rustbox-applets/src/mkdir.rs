@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::mode::{S_IRWXUGO, mode_adjust, mode_compile};
 use rustbox_core::quote::{quote_locale, quote_shell_escape_always};
 use rustbox_core::wc_core::mkdir_default_mode;
@@ -14,11 +14,11 @@ use rustbox_sys::Sys;
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 5] = [
-    OptSpec { long: "mode", short: Some(b'm'), arg_kind: OptArgKind::Required, val: b'm' as i32 },
-    OptSpec { long: "parents", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "context", short: None, arg_kind: OptArgKind::Optional, val: b'Z' as i32 },
-    OptSpec { long: "", short: Some(b'Z'), arg_kind: OptArgKind::None, val: b'Z' as i32 },
+    OptSpec::req("mode", b'm'),
+    OptSpec::flag("parents", b'p'),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::long_opt("context", b'Z' as i32),
+    OptSpec::short_flag(b'Z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

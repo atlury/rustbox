@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     format_error, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::relpath::cat_show_byte;
@@ -17,16 +17,16 @@ use crate::common::{
 };
 
 const SPECS: [OptSpec<'static>; 10] = [
-    OptSpec { long: "show-all", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "number-nonblank", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "show-ends", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
-    OptSpec { long: "number", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-    OptSpec { long: "squeeze-blank", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "show-tabs", short: Some(b'T'), arg_kind: OptArgKind::None, val: b'T' as i32 },
-    OptSpec { long: "", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "show-nonprinting", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec::flag("show-all", b'A'),
+    OptSpec::flag("number-nonblank", b'b'),
+    OptSpec::short_flag(b'e'),
+    OptSpec::flag("show-ends", b'E'),
+    OptSpec::flag("number", b'n'),
+    OptSpec::flag("squeeze-blank", b's'),
+    OptSpec::short_flag(b't'),
+    OptSpec::flag("show-tabs", b'T'),
+    OptSpec::short_flag(b'u'),
+    OptSpec::flag("show-nonprinting", b'v'),
 ];
 
 const AUTHORS: [Author; 2] = [

@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_try_help, format_ul_warn, format_ul_warnx, parse_ul_s32_or_err, parse_ul_size_or_err,
     parse_ul_u32_or_err, parse_ul_u64_or_err, ul_size_to_human,
@@ -116,21 +116,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_LOCK: i32 = 256;
     const OPT_VERBOSE: i32 = 257;
     const SPECS: [OptSpec<'static>; 15] = [
-        OptSpec { long: "check", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-        OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-        OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-        OptSpec { long: "pagesize", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
-        OptSpec { long: "label", short: Some(b'L'), arg_kind: OptArgKind::Required, val: b'L' as i32 },
-        OptSpec { long: "swapversion", short: Some(b'v'), arg_kind: OptArgKind::Required, val: b'v' as i32 },
-        OptSpec { long: "uuid", short: Some(b'U'), arg_kind: OptArgKind::Required, val: b'U' as i32 },
-        OptSpec { long: "endianness", short: Some(b'e'), arg_kind: OptArgKind::Required, val: b'e' as i32 },
-        OptSpec { long: "offset", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "size", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-        OptSpec { long: "file", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "lock", short: None, arg_kind: OptArgKind::Optional, val: OPT_LOCK },
-        OptSpec { long: "verbose", short: None, arg_kind: OptArgKind::None, val: OPT_VERBOSE },
+        OptSpec::flag("check", b'c'),
+        OptSpec::flag("force", b'f'),
+        OptSpec::flag("quiet", b'q'),
+        OptSpec::req("pagesize", b'p'),
+        OptSpec::req("label", b'L'),
+        OptSpec::req("swapversion", b'v'),
+        OptSpec::req("uuid", b'U'),
+        OptSpec::req("endianness", b'e'),
+        OptSpec::req("offset", b'o'),
+        OptSpec::req("size", b's'),
+        OptSpec::flag("file", b'F'),
+        OptSpec::flag("version", b'V'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::long_opt("lock", OPT_LOCK),
+        OptSpec::long_flag("verbose", OPT_VERBOSE),
     ];
 
     let parsed = match parse_getopt_long(

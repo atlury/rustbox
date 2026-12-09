@@ -20,6 +20,48 @@ pub struct OptSpec<'a> {
     pub val: i32,
 }
 
+impl<'a> OptSpec<'a> {
+    pub const fn new(long: &'a str, short: Option<u8>, arg_kind: OptArgKind, val: i32) -> Self {
+        Self { long, short, arg_kind, val }
+    }
+
+    pub const fn flag(long: &'a str, short: u8) -> Self {
+        Self { long, short: Some(short), arg_kind: OptArgKind::None, val: short as i32 }
+    }
+
+    pub const fn req(long: &'a str, short: u8) -> Self {
+        Self { long, short: Some(short), arg_kind: OptArgKind::Required, val: short as i32 }
+    }
+
+    pub const fn opt(long: &'a str, short: u8) -> Self {
+        Self { long, short: Some(short), arg_kind: OptArgKind::Optional, val: short as i32 }
+    }
+
+    pub const fn short_flag(short: u8) -> Self {
+        Self { long: "", short: Some(short), arg_kind: OptArgKind::None, val: short as i32 }
+    }
+
+    pub const fn short_req(short: u8) -> Self {
+        Self { long: "", short: Some(short), arg_kind: OptArgKind::Required, val: short as i32 }
+    }
+
+    pub const fn short_opt(short: u8) -> Self {
+        Self { long: "", short: Some(short), arg_kind: OptArgKind::Optional, val: short as i32 }
+    }
+
+    pub const fn long_flag(long: &'a str, val: i32) -> Self {
+        Self { long, short: None, arg_kind: OptArgKind::None, val }
+    }
+
+    pub const fn long_req(long: &'a str, val: i32) -> Self {
+        Self { long, short: None, arg_kind: OptArgKind::Required, val }
+    }
+
+    pub const fn long_opt(long: &'a str, val: i32) -> Self {
+        Self { long, short: None, arg_kind: OptArgKind::Optional, val }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GetoptMode {
     /// Equivalent to leading `'+'` in optstring (or POSIXLY_CORRECT): stop at first non-option.
@@ -339,24 +381,9 @@ mod tests {
     #[test]
     fn parses_short_bundled_and_long_options() {
         let specs = [
-            OptSpec {
-                long: "multiple",
-                short: Some(b'a'),
-                arg_kind: OptArgKind::None,
-                val: b'a' as i32,
-            },
-            OptSpec {
-                long: "suffix",
-                short: Some(b's'),
-                arg_kind: OptArgKind::Required,
-                val: b's' as i32,
-            },
-            OptSpec {
-                long: "zero",
-                short: Some(b'z'),
-                arg_kind: OptArgKind::None,
-                val: b'z' as i32,
-            },
+            OptSpec::flag("multiple", b'a'),
+            OptSpec::req("suffix", b's'),
+            OptSpec::flag("zero", b'z'),
         ];
         let args = [&b"-zs.c"[..], b"a.c", b"-x"];
         let parsed = parse_getopt_long(

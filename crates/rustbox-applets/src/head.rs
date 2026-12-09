@@ -20,22 +20,22 @@ const PRESUME_INPUT_PIPE_VAL: i32 = 256;
 const DEFAULT_NUMBER: u64 = 10;
 
 const SPECS: [OptSpec<'static>; 16] = [
-    OptSpec { long: "bytes", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-    OptSpec { long: "lines", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "-presume-input-pipe", short: None, arg_kind: OptArgKind::None, val: PRESUME_INPUT_PIPE_VAL },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "silent", short: None, arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
+    OptSpec::req("bytes", b'c'),
+    OptSpec::req("lines", b'n'),
+    OptSpec::long_flag("-presume-input-pipe", PRESUME_INPUT_PIPE_VAL),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::long_flag("silent", b'q' as i32),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("zero-terminated", b'z'),
+    OptSpec::short_flag(b'0'),
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::short_flag(b'4'),
+    OptSpec::short_flag(b'5'),
+    OptSpec::short_flag(b'6'),
+    OptSpec::short_flag(b'7'),
+    OptSpec::short_flag(b'8'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -485,16 +485,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let mut specs_vec = vec![
-        OptSpec { long: "bytes", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-        OptSpec { long: "lines", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-        OptSpec { long: "-presume-input-pipe", short: None, arg_kind: OptArgKind::None, val: PRESUME_INPUT_PIPE_VAL },
-        OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-        OptSpec { long: "silent", short: None, arg_kind: OptArgKind::None, val: b'q' as i32 },
-        OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-        OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+        OptSpec::req("bytes", b'c'),
+        OptSpec::req("lines", b'n'),
+        OptSpec::long_flag("-presume-input-pipe", PRESUME_INPUT_PIPE_VAL),
+        OptSpec::flag("quiet", b'q'),
+        OptSpec::long_flag("silent", b'q' as i32),
+        OptSpec::flag("verbose", b'v'),
+        OptSpec::flag("zero-terminated", b'z'),
     ];
     for d in b'0'..=b'9' {
-        specs_vec.push(OptSpec { long: "", short: Some(d), arg_kind: OptArgKind::None, val: d as i32 });
+        specs_vec.push(OptSpec::new("", Some(d), OptArgKind::None, d as i32));
     }
     let _ = &SPECS;
 

@@ -10,7 +10,7 @@ use rustbox_core::diag::{
     append_try_help, format_error, format_version_authors,
 };
 use rustbox_core::fnmatch_glob::fnmatch_noflags;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
@@ -33,34 +33,34 @@ const TIME_VAL: i32 = 262;
 const TIME_STYLE_VAL: i32 = 263;
 
 const SPECS: [OptSpec<'static>; 28] = [
-    OptSpec { long: "null", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "apparent-size", short: Some(b'A'), arg_kind: OptArgKind::None, val: b'A' as i32 },
-    OptSpec { long: "block-size", short: Some(b'B'), arg_kind: OptArgKind::Required, val: b'B' as i32 },
-    OptSpec { long: "bytes", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "total", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "-debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "dereference-args", short: Some(b'D'), arg_kind: OptArgKind::None, val: b'D' as i32 },
-    OptSpec { long: "max-depth", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "files0-from", short: None, arg_kind: OptArgKind::Required, val: FILES0_FROM_VAL },
-    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "human-readable", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "inodes", short: None, arg_kind: OptArgKind::None, val: INODES_VAL },
-    OptSpec { long: "", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
-    OptSpec { long: "dereference", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "count-links", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "no-dereference", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "separate-dirs", short: Some(b'S'), arg_kind: OptArgKind::None, val: b'S' as i32 },
-    OptSpec { long: "si", short: None, arg_kind: OptArgKind::None, val: SI_VAL },
-    OptSpec { long: "summarize", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "threshold", short: None, arg_kind: OptArgKind::Required, val: THRESHOLD_VAL },
-    OptSpec { long: "", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "time", short: None, arg_kind: OptArgKind::Optional, val: TIME_VAL },
-    OptSpec { long: "time-style", short: None, arg_kind: OptArgKind::Required, val: TIME_STYLE_VAL },
-    OptSpec { long: "exclude-from", short: Some(b'X'), arg_kind: OptArgKind::Required, val: b'X' as i32 },
-    OptSpec { long: "exclude", short: None, arg_kind: OptArgKind::Required, val: EXCLUDE_VAL },
-    OptSpec { long: "one-file-system", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
+    OptSpec::flag("null", b'0'),
+    OptSpec::flag("all", b'a'),
+    OptSpec::flag("apparent-size", b'A'),
+    OptSpec::req("block-size", b'B'),
+    OptSpec::flag("bytes", b'b'),
+    OptSpec::flag("total", b'c'),
+    OptSpec::long_flag("-debug", DEBUG_VAL),
+    OptSpec::flag("dereference-args", b'D'),
+    OptSpec::req("max-depth", b'd'),
+    OptSpec::long_req("files0-from", FILES0_FROM_VAL),
+    OptSpec::short_flag(b'H'),
+    OptSpec::flag("human-readable", b'h'),
+    OptSpec::long_flag("inodes", INODES_VAL),
+    OptSpec::short_flag(b'k'),
+    OptSpec::flag("dereference", b'L'),
+    OptSpec::flag("count-links", b'l'),
+    OptSpec::short_flag(b'm'),
+    OptSpec::flag("no-dereference", b'P'),
+    OptSpec::flag("separate-dirs", b'S'),
+    OptSpec::long_flag("si", SI_VAL),
+    OptSpec::flag("summarize", b's'),
+    OptSpec::long_req("threshold", THRESHOLD_VAL),
+    OptSpec::short_req(b't'),
+    OptSpec::long_opt("time", TIME_VAL),
+    OptSpec::long_req("time-style", TIME_STYLE_VAL),
+    OptSpec::req("exclude-from", b'X'),
+    OptSpec::long_req("exclude", EXCLUDE_VAL),
+    OptSpec::flag("one-file-system", b'x'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

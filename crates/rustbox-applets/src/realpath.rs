@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     format_error, format_missing_operand, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::{quote_shell_escape, quote_shell_escape_always, quote_with_style};
 use rustbox_core::relpath::{compute_relpath, path_prefix};
 use rustbox_sys::Sys;
@@ -19,17 +19,17 @@ const RELATIVE_TO_VAL: i32 = 256;
 const RELATIVE_BASE_VAL: i32 = 257;
 
 const SPECS: [OptSpec<'static>; 11] = [
-    OptSpec { long: "canonicalize", short: Some(b'E'), arg_kind: OptArgKind::None, val: b'E' as i32 },
-    OptSpec { long: "canonicalize-existing", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "canonicalize-missing", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "relative-to", short: None, arg_kind: OptArgKind::Required, val: RELATIVE_TO_VAL },
-    OptSpec { long: "relative-base", short: None, arg_kind: OptArgKind::Required, val: RELATIVE_BASE_VAL },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "strip", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "no-symlinks", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "zero", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "logical", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
+    OptSpec::flag("canonicalize", b'E'),
+    OptSpec::flag("canonicalize-existing", b'e'),
+    OptSpec::flag("canonicalize-missing", b'm'),
+    OptSpec::long_req("relative-to", RELATIVE_TO_VAL),
+    OptSpec::long_req("relative-base", RELATIVE_BASE_VAL),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::flag("strip", b's'),
+    OptSpec::flag("no-symlinks", b's'),
+    OptSpec::flag("zero", b'z'),
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
 ];
 
 const AUTHORS: [Author; 1] = [Author {

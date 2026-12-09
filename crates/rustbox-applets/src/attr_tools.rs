@@ -8,7 +8,7 @@ use rustbox_core::acl_xattr::{
     unquote_attr_text, xquote_path,
 };
 use rustbox_core::diag::{append_strerror, short_program_name};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::regex_bre::{RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
@@ -54,29 +54,29 @@ Usage: setfattr {-n name} [-v value] [-h] file...
       --help              this help text\n";
 
 const GETFATTR_SPECS: [OptSpec<'static>; 13] = [
-    OptSpec { long: "name", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "dump", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "encoding", short: Some(b'e'), arg_kind: OptArgKind::Required, val: b'e' as i32 },
-    OptSpec { long: "match", short: Some(b'm'), arg_kind: OptArgKind::Required, val: b'm' as i32 },
-    OptSpec { long: "only-values", short: None, arg_kind: OptArgKind::None, val: 256 },
-    OptSpec { long: "no-dereference", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "one-file-system", short: None, arg_kind: OptArgKind::None, val: 257 },
-    OptSpec { long: "absolute-names", short: None, arg_kind: OptArgKind::None, val: 258 },
-    OptSpec { long: "recursive", short: Some(b'R'), arg_kind: OptArgKind::None, val: b'R' as i32 },
-    OptSpec { long: "logical", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
-    OptSpec { long: "", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
+    OptSpec::req("name", b'n'),
+    OptSpec::flag("dump", b'd'),
+    OptSpec::req("encoding", b'e'),
+    OptSpec::req("match", b'm'),
+    OptSpec::long_flag("only-values", 256),
+    OptSpec::flag("no-dereference", b'h'),
+    OptSpec::long_flag("one-file-system", 257),
+    OptSpec::long_flag("absolute-names", 258),
+    OptSpec::flag("recursive", b'R'),
+    OptSpec::flag("logical", b'L'),
+    OptSpec::flag("physical", b'P'),
+    OptSpec::short_flag(b'V'),
+    OptSpec::short_flag(b'v'),
 ];
 
 const SETFATTR_SPECS: [OptSpec<'static>; 7] = [
-    OptSpec { long: "name", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "remove", short: Some(b'x'), arg_kind: OptArgKind::Required, val: b'x' as i32 },
-    OptSpec { long: "value", short: Some(b'v'), arg_kind: OptArgKind::Required, val: b'v' as i32 },
-    OptSpec { long: "no-dereference", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "physical", short: Some(b'P'), arg_kind: OptArgKind::None, val: b'P' as i32 },
-    OptSpec { long: "restore", short: None, arg_kind: OptArgKind::Required, val: 256 },
-    OptSpec { long: "raw", short: None, arg_kind: OptArgKind::None, val: 257 },
+    OptSpec::req("name", b'n'),
+    OptSpec::req("remove", b'x'),
+    OptSpec::req("value", b'v'),
+    OptSpec::flag("no-dereference", b'h'),
+    OptSpec::flag("physical", b'P'),
+    OptSpec::long_req("restore", 256),
+    OptSpec::long_flag("raw", 257),
 ];
 
 fn read_all_stdin(sys: &mut dyn Sys) -> Vec<u8> {

@@ -9,7 +9,7 @@ use rustbox_core::diag::{
     format_error, format_version,
 };
 use rustbox_core::extfloat80::{ExtFloat80, bf16_to_f32, dtoastr, f16_to_f32, ftoastr, ldtoastr, od_pad_at};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_sys::Sys;
@@ -64,30 +64,30 @@ const TRADITIONAL_VAL: i32 = 256;
 const ENDIAN_VAL: i32 = 257;
 
 const SPECS: [OptSpec<'static>; 24] = [
-    OptSpec { long: "skip-bytes", short: Some(b'j'), arg_kind: OptArgKind::Required, val: b'j' as i32 },
-    OptSpec { long: "address-radix", short: Some(b'A'), arg_kind: OptArgKind::Required, val: b'A' as i32 },
-    OptSpec { long: "read-bytes", short: Some(b'N'), arg_kind: OptArgKind::Required, val: b'N' as i32 },
-    OptSpec { long: "format", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-    OptSpec { long: "output-duplicates", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "strings", short: Some(b'S'), arg_kind: OptArgKind::Optional, val: b'S' as i32 },
-    OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Optional, val: b'w' as i32 },
-    OptSpec { long: "traditional", short: None, arg_kind: OptArgKind::None, val: TRADITIONAL_VAL },
-    OptSpec { long: "endian", short: None, arg_kind: OptArgKind::Required, val: ENDIAN_VAL },
-    OptSpec { long: "", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "", short: Some(b'b'), arg_kind: OptArgKind::None, val: b'b' as i32 },
-    OptSpec { long: "", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-    OptSpec { long: "", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'H'), arg_kind: OptArgKind::None, val: b'H' as i32 },
-    OptSpec { long: "", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "", short: Some(b'l'), arg_kind: OptArgKind::None, val: b'l' as i32 },
-    OptSpec { long: "", short: Some(b'L'), arg_kind: OptArgKind::None, val: b'L' as i32 },
-    OptSpec { long: "", short: Some(b'o'), arg_kind: OptArgKind::None, val: b'o' as i32 },
-    OptSpec { long: "", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "", short: Some(b'x'), arg_kind: OptArgKind::None, val: b'x' as i32 },
+    OptSpec::req("skip-bytes", b'j'),
+    OptSpec::req("address-radix", b'A'),
+    OptSpec::req("read-bytes", b'N'),
+    OptSpec::req("format", b't'),
+    OptSpec::flag("output-duplicates", b'v'),
+    OptSpec::opt("strings", b'S'),
+    OptSpec::opt("width", b'w'),
+    OptSpec::long_flag("traditional", TRADITIONAL_VAL),
+    OptSpec::long_req("endian", ENDIAN_VAL),
+    OptSpec::short_flag(b'a'),
+    OptSpec::short_flag(b'b'),
+    OptSpec::short_flag(b'c'),
+    OptSpec::short_flag(b'd'),
+    OptSpec::short_flag(b'e'),
+    OptSpec::short_flag(b'f'),
+    OptSpec::short_flag(b'F'),
+    OptSpec::short_flag(b'h'),
+    OptSpec::short_flag(b'H'),
+    OptSpec::short_flag(b'i'),
+    OptSpec::short_flag(b'l'),
+    OptSpec::short_flag(b'L'),
+    OptSpec::short_flag(b'o'),
+    OptSpec::short_flag(b's'),
+    OptSpec::short_flag(b'x'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

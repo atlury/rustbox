@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_errexec, format_ul_try_help, format_ul_version, format_ul_warn, format_ul_warnx,
     ioprio_class, ioprio_data, ioprio_value, parse_ul_s32_or_err,
@@ -23,54 +23,14 @@ const IOPRIO_WHO_USER: i32 = 3;
 const TO_PRIO: [&str; 4] = ["none", "realtime", "best-effort", "idle"];
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec {
-        long: "classdata",
-        short: Some(b'n'),
-        arg_kind: OptArgKind::Required,
-        val: b'n' as i32,
-    },
-    OptSpec {
-        long: "class",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::Required,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "help",
-        short: Some(b'h'),
-        arg_kind: OptArgKind::None,
-        val: b'h' as i32,
-    },
-    OptSpec {
-        long: "ignore",
-        short: Some(b't'),
-        arg_kind: OptArgKind::None,
-        val: b't' as i32,
-    },
-    OptSpec {
-        long: "pid",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::Required,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "pgid",
-        short: Some(b'P'),
-        arg_kind: OptArgKind::Required,
-        val: b'P' as i32,
-    },
-    OptSpec {
-        long: "uid",
-        short: Some(b'u'),
-        arg_kind: OptArgKind::Required,
-        val: b'u' as i32,
-    },
-    OptSpec {
-        long: "version",
-        short: Some(b'V'),
-        arg_kind: OptArgKind::None,
-        val: b'V' as i32,
-    },
+    OptSpec::req("classdata", b'n'),
+    OptSpec::req("class", b'c'),
+    OptSpec::flag("help", b'h'),
+    OptSpec::flag("ignore", b't'),
+    OptSpec::req("pid", b'p'),
+    OptSpec::req("pgid", b'P'),
+    OptSpec::req("uid", b'u'),
+    OptSpec::flag("version", b'V'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

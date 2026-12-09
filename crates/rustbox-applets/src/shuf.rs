@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_extra_operand, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape};
 use rustbox_core::randint::{RandintState, randperm_bound, randperm_new};
@@ -18,13 +18,13 @@ const RANDOM_SOURCE_VAL: i32 = 256;
 const RESERVOIR_MIN_INPUT: i64 = 8192 * 1024;
 
 const SPECS: [OptSpec<'static>; 7] = [
-    OptSpec { long: "echo", short: Some(b'e'), arg_kind: OptArgKind::None, val: b'e' as i32 },
-    OptSpec { long: "input-range", short: Some(b'i'), arg_kind: OptArgKind::Required, val: b'i' as i32 },
-    OptSpec { long: "head-count", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "output", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-    OptSpec { long: "random-source", short: None, arg_kind: OptArgKind::Required, val: RANDOM_SOURCE_VAL },
-    OptSpec { long: "repeat", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
+    OptSpec::flag("echo", b'e'),
+    OptSpec::req("input-range", b'i'),
+    OptSpec::req("head-count", b'n'),
+    OptSpec::req("output", b'o'),
+    OptSpec::long_req("random-source", RANDOM_SOURCE_VAL),
+    OptSpec::flag("repeat", b'r'),
+    OptSpec::flag("zero-terminated", b'z'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

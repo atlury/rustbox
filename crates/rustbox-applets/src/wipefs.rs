@@ -4,7 +4,7 @@ use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{probe_partition_table, probe_superblocks};
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
     format_ul_warnx, parse_ul_size_or_err,
@@ -152,20 +152,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     const OPT_LOCK: i32 = 256;
 
     let specs = [
-        OptSpec { long: "all", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-        OptSpec { long: "backup", short: Some(b'b'), arg_kind: OptArgKind::Optional, val: b'b' as i32 },
-        OptSpec { long: "force", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-        OptSpec { long: "noheadings", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-        OptSpec { long: "json", short: Some(b'J'), arg_kind: OptArgKind::None, val: b'J' as i32 },
-        OptSpec { long: "lock", short: None, arg_kind: OptArgKind::Optional, val: OPT_LOCK },
-        OptSpec { long: "no-act", short: Some(b'n'), arg_kind: OptArgKind::None, val: b'n' as i32 },
-        OptSpec { long: "offset", short: Some(b'o'), arg_kind: OptArgKind::Required, val: b'o' as i32 },
-        OptSpec { long: "output", short: Some(b'O'), arg_kind: OptArgKind::Required, val: b'O' as i32 },
-        OptSpec { long: "parsable", short: Some(b'p'), arg_kind: OptArgKind::None, val: b'p' as i32 },
-        OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-        OptSpec { long: "types", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
-        OptSpec { long: "help", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-        OptSpec { long: "version", short: Some(b'V'), arg_kind: OptArgKind::None, val: b'V' as i32 },
+        OptSpec::flag("all", b'a'),
+        OptSpec::opt("backup", b'b'),
+        OptSpec::flag("force", b'f'),
+        OptSpec::flag("noheadings", b'i'),
+        OptSpec::flag("json", b'J'),
+        OptSpec::long_opt("lock", OPT_LOCK),
+        OptSpec::flag("no-act", b'n'),
+        OptSpec::req("offset", b'o'),
+        OptSpec::req("output", b'O'),
+        OptSpec::flag("parsable", b'p'),
+        OptSpec::flag("quiet", b'q'),
+        OptSpec::req("types", b't'),
+        OptSpec::flag("help", b'h'),
+        OptSpec::flag("version", b'V'),
     ];
 
     let parsed = match parse_getopt_long(

@@ -5,7 +5,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_missing_operand, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_sys::{FileKind, Sys};
 
@@ -23,30 +23,10 @@ const EROFS: i32 = 30;
 const ENOTEMPTY: i32 = 39;
 
 const SPECS: [OptSpec<'static>; 4] = [
-    OptSpec {
-        long: "ignore-fail-on-non-empty",
-        short: None,
-        arg_kind: OptArgKind::None,
-        val: OPT_IGNORE_FAIL_ON_NON_EMPTY,
-    },
-    OptSpec {
-        long: "path",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "parents",
-        short: Some(b'p'),
-        arg_kind: OptArgKind::None,
-        val: b'p' as i32,
-    },
-    OptSpec {
-        long: "verbose",
-        short: Some(b'v'),
-        arg_kind: OptArgKind::None,
-        val: b'v' as i32,
-    },
+    OptSpec::long_flag("ignore-fail-on-non-empty", OPT_IGNORE_FAIL_ON_NON_EMPTY),
+    OptSpec::flag("path", b'p'),
+    OptSpec::flag("parents", b'p'),
+    OptSpec::flag("verbose", b'v'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

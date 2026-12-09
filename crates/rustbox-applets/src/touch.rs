@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::posixtm::{parse_posixtime, utc_year_from_epoch};
 use rustbox_core::quote::quote_locale;
@@ -39,15 +39,15 @@ const TIME_MAP: [(&[u8], u8); 5] = [
 ];
 
 const SPECS: [OptSpec<'static>; 9] = [
-    OptSpec { long: "time", short: None, arg_kind: OptArgKind::Required, val: OPT_TIME },
-    OptSpec { long: "no-create", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "date", short: Some(b'd'), arg_kind: OptArgKind::Required, val: b'd' as i32 },
-    OptSpec { long: "reference", short: Some(b'r'), arg_kind: OptArgKind::Required, val: b'r' as i32 },
-    OptSpec { long: "no-dereference", short: Some(b'h'), arg_kind: OptArgKind::None, val: b'h' as i32 },
-    OptSpec { long: "", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'm'), arg_kind: OptArgKind::None, val: b'm' as i32 },
-    OptSpec { long: "", short: Some(b't'), arg_kind: OptArgKind::Required, val: b't' as i32 },
+    OptSpec::long_req("time", OPT_TIME),
+    OptSpec::flag("no-create", b'c'),
+    OptSpec::req("date", b'd'),
+    OptSpec::req("reference", b'r'),
+    OptSpec::flag("no-dereference", b'h'),
+    OptSpec::short_flag(b'a'),
+    OptSpec::short_flag(b'f'),
+    OptSpec::short_flag(b'm'),
+    OptSpec::short_req(b't'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

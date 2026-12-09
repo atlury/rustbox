@@ -5,14 +5,14 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_quoteaf, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_sys::{SyncMode, SyncStep, Sys};
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
 
 const SPECS: [OptSpec<'static>; 2] = [
-    OptSpec { long: "data", short: Some(b'd'), arg_kind: OptArgKind::None, val: b'd' as i32 },
-    OptSpec { long: "file-system", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
+    OptSpec::flag("data", b'd'),
+    OptSpec::flag("file-system", b'f'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

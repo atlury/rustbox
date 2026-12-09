@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     Author, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info,
     append_try_help, format_error, format_quoteaf, format_version_authors,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_locale;
 use rustbox_core::size::{TruncateParseError, TruncateRelMode, parse_truncate_size};
 use rustbox_sys::{FileStat, Sys};
@@ -21,30 +21,10 @@ const AUTHORS: &[Author] = &[Author {
 }];
 
 const SPECS: [OptSpec<'static>; 4] = [
-    OptSpec {
-        long: "no-create",
-        short: Some(b'c'),
-        arg_kind: OptArgKind::None,
-        val: b'c' as i32,
-    },
-    OptSpec {
-        long: "io-blocks",
-        short: Some(b'o'),
-        arg_kind: OptArgKind::None,
-        val: b'o' as i32,
-    },
-    OptSpec {
-        long: "reference",
-        short: Some(b'r'),
-        arg_kind: OptArgKind::Required,
-        val: b'r' as i32,
-    },
-    OptSpec {
-        long: "size",
-        short: Some(b's'),
-        arg_kind: OptArgKind::Required,
-        val: b's' as i32,
-    },
+    OptSpec::flag("no-create", b'c'),
+    OptSpec::flag("io-blocks", b'o'),
+    OptSpec::req("reference", b'r'),
+    OptSpec::req("size", b's'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

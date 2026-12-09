@@ -8,7 +8,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
 use rustbox_core::size::parse_unsigned_with_suffix;
@@ -42,33 +42,33 @@ const DISABLE_INOTIFY_VAL: i32 = 260;
 const PRESUME_INPUT_PIPE_VAL: i32 = 261;
 
 const SPECS: [OptSpec<'static>; 27] = [
-    OptSpec { long: "bytes", short: Some(b'c'), arg_kind: OptArgKind::Required, val: b'c' as i32 },
-    OptSpec { long: "follow", short: None, arg_kind: OptArgKind::Optional, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'f'), arg_kind: OptArgKind::None, val: b'f' as i32 },
-    OptSpec { long: "", short: Some(b'F'), arg_kind: OptArgKind::None, val: b'F' as i32 },
-    OptSpec { long: "lines", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "silent", short: None, arg_kind: OptArgKind::None, val: b'q' as i32 },
-    OptSpec { long: "", short: Some(b'r'), arg_kind: OptArgKind::None, val: b'r' as i32 },
-    OptSpec { long: "retry", short: None, arg_kind: OptArgKind::None, val: RETRY_VAL },
-    OptSpec { long: "sleep-interval", short: Some(b's'), arg_kind: OptArgKind::Required, val: b's' as i32 },
-    OptSpec { long: "max-unchanged-stats", short: None, arg_kind: OptArgKind::Required, val: MAX_UNCHANGED_VAL },
-    OptSpec { long: "pid", short: None, arg_kind: OptArgKind::Required, val: PID_VAL },
-    OptSpec { long: "debug", short: None, arg_kind: OptArgKind::None, val: DEBUG_VAL },
-    OptSpec { long: "-disable-inotify", short: None, arg_kind: OptArgKind::None, val: DISABLE_INOTIFY_VAL },
-    OptSpec { long: "-presume-input-pipe", short: None, arg_kind: OptArgKind::None, val: PRESUME_INPUT_PIPE_VAL },
-    OptSpec { long: "verbose", short: Some(b'v'), arg_kind: OptArgKind::None, val: b'v' as i32 },
-    OptSpec { long: "zero-terminated", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
+    OptSpec::req("bytes", b'c'),
+    OptSpec::long_opt("follow", b'f' as i32),
+    OptSpec::short_flag(b'f'),
+    OptSpec::short_flag(b'F'),
+    OptSpec::req("lines", b'n'),
+    OptSpec::flag("quiet", b'q'),
+    OptSpec::long_flag("silent", b'q' as i32),
+    OptSpec::short_flag(b'r'),
+    OptSpec::long_flag("retry", RETRY_VAL),
+    OptSpec::req("sleep-interval", b's'),
+    OptSpec::long_req("max-unchanged-stats", MAX_UNCHANGED_VAL),
+    OptSpec::long_req("pid", PID_VAL),
+    OptSpec::long_flag("debug", DEBUG_VAL),
+    OptSpec::long_flag("-disable-inotify", DISABLE_INOTIFY_VAL),
+    OptSpec::long_flag("-presume-input-pipe", PRESUME_INPUT_PIPE_VAL),
+    OptSpec::flag("verbose", b'v'),
+    OptSpec::flag("zero-terminated", b'z'),
+    OptSpec::short_flag(b'0'),
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::short_flag(b'4'),
+    OptSpec::short_flag(b'5'),
+    OptSpec::short_flag(b'6'),
+    OptSpec::short_flag(b'7'),
+    OptSpec::short_flag(b'8'),
+    OptSpec::short_flag(b'9'),
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -7,7 +7,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, append_try_help,
     format_error, format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::quote::quote_shell_escape_always;
 use rustbox_sys::Sys;
@@ -47,23 +47,23 @@ const PUNCT_BONUS: i64 = 40 * 40;
 const LINE_CREDIT: i64 = 3 * 3;
 
 const SPECS: [OptSpec<'static>; 17] = [
-    OptSpec { long: "", short: Some(b'0'), arg_kind: OptArgKind::None, val: b'0' as i32 },
-    OptSpec { long: "", short: Some(b'1'), arg_kind: OptArgKind::None, val: b'1' as i32 },
-    OptSpec { long: "", short: Some(b'2'), arg_kind: OptArgKind::None, val: b'2' as i32 },
-    OptSpec { long: "", short: Some(b'3'), arg_kind: OptArgKind::None, val: b'3' as i32 },
-    OptSpec { long: "", short: Some(b'4'), arg_kind: OptArgKind::None, val: b'4' as i32 },
-    OptSpec { long: "", short: Some(b'5'), arg_kind: OptArgKind::None, val: b'5' as i32 },
-    OptSpec { long: "", short: Some(b'6'), arg_kind: OptArgKind::None, val: b'6' as i32 },
-    OptSpec { long: "", short: Some(b'7'), arg_kind: OptArgKind::None, val: b'7' as i32 },
-    OptSpec { long: "", short: Some(b'8'), arg_kind: OptArgKind::None, val: b'8' as i32 },
-    OptSpec { long: "", short: Some(b'9'), arg_kind: OptArgKind::None, val: b'9' as i32 },
-    OptSpec { long: "crown-margin", short: Some(b'c'), arg_kind: OptArgKind::None, val: b'c' as i32 },
-    OptSpec { long: "prefix", short: Some(b'p'), arg_kind: OptArgKind::Required, val: b'p' as i32 },
-    OptSpec { long: "split-only", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "tagged-paragraph", short: Some(b't'), arg_kind: OptArgKind::None, val: b't' as i32 },
-    OptSpec { long: "uniform-spacing", short: Some(b'u'), arg_kind: OptArgKind::None, val: b'u' as i32 },
-    OptSpec { long: "width", short: Some(b'w'), arg_kind: OptArgKind::Required, val: b'w' as i32 },
-    OptSpec { long: "goal", short: Some(b'g'), arg_kind: OptArgKind::Required, val: b'g' as i32 },
+    OptSpec::short_flag(b'0'),
+    OptSpec::short_flag(b'1'),
+    OptSpec::short_flag(b'2'),
+    OptSpec::short_flag(b'3'),
+    OptSpec::short_flag(b'4'),
+    OptSpec::short_flag(b'5'),
+    OptSpec::short_flag(b'6'),
+    OptSpec::short_flag(b'7'),
+    OptSpec::short_flag(b'8'),
+    OptSpec::short_flag(b'9'),
+    OptSpec::flag("crown-margin", b'c'),
+    OptSpec::req("prefix", b'p'),
+    OptSpec::flag("split-only", b's'),
+    OptSpec::flag("tagged-paragraph", b't'),
+    OptSpec::flag("uniform-spacing", b'u'),
+    OptSpec::req("width", b'w'),
+    OptSpec::req("goal", b'g'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

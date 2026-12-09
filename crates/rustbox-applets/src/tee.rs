@@ -6,7 +6,7 @@ use rustbox_core::diag::{
     HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION, append_ancillary_info, format_error,
     format_version,
 };
-use rustbox_core::getopt::{GetoptMode, OptArgKind, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::quote::quote_shell_escape;
 use rustbox_core::signal::{SIGINT, SIGPIPE};
 use rustbox_sys::Sys;
@@ -32,9 +32,9 @@ const OUTPUT_ERROR_MAP: [(&[u8], OutputError); 4] = [
 ];
 
 const SPECS: [OptSpec<'static>; 3] = [
-    OptSpec { long: "append", short: Some(b'a'), arg_kind: OptArgKind::None, val: b'a' as i32 },
-    OptSpec { long: "ignore-interrupts", short: Some(b'i'), arg_kind: OptArgKind::None, val: b'i' as i32 },
-    OptSpec { long: "output-error", short: Some(b'p'), arg_kind: OptArgKind::Optional, val: b'p' as i32 },
+    OptSpec::flag("append", b'a'),
+    OptSpec::flag("ignore-interrupts", b'i'),
+    OptSpec::opt("output-error", b'p'),
 ];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {

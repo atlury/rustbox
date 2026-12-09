@@ -18,14 +18,14 @@ use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdou
 const SUPPRESS_MATCHED_VAL: i32 = 256;
 
 const SPECS: [OptSpec<'static>; 8] = [
-    OptSpec { long: "digits", short: Some(b'n'), arg_kind: OptArgKind::Required, val: b'n' as i32 },
-    OptSpec { long: "quiet", short: Some(b'q'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "silent", short: Some(b's'), arg_kind: OptArgKind::None, val: b's' as i32 },
-    OptSpec { long: "keep-files", short: Some(b'k'), arg_kind: OptArgKind::None, val: b'k' as i32 },
-    OptSpec { long: "elide-empty-files", short: Some(b'z'), arg_kind: OptArgKind::None, val: b'z' as i32 },
-    OptSpec { long: "prefix", short: Some(b'f'), arg_kind: OptArgKind::Required, val: b'f' as i32 },
-    OptSpec { long: "suffix-format", short: Some(b'b'), arg_kind: OptArgKind::Required, val: b'b' as i32 },
-    OptSpec { long: "suppress-matched", short: None, arg_kind: OptArgKind::None, val: SUPPRESS_MATCHED_VAL },
+    OptSpec::req("digits", b'n'),
+    OptSpec::new("quiet", Some(b'q'), OptArgKind::None, b's' as i32),
+    OptSpec::flag("silent", b's'),
+    OptSpec::flag("keep-files", b'k'),
+    OptSpec::flag("elide-empty-files", b'z'),
+    OptSpec::req("prefix", b'f'),
+    OptSpec::req("suffix-format", b'b'),
+    OptSpec::long_flag("suppress-matched", SUPPRESS_MATCHED_VAL),
 ];
 
 struct Control {
