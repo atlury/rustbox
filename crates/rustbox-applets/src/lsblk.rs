@@ -153,6 +153,7 @@ struct BlkDev {
     kname: String,
     maj: u32,
     min: u32,
+    partition_number: u32,
     size_bytes: u64,
     ro: String,
     rm: String,
@@ -502,11 +503,12 @@ fn build_dev(
     sysroot: &[u8],
     rel: &str,
     kname: String,
-    is_part: bool,
-    parent_rel: Option<&str>,
+    partition: Option<(&str, u32)>,
     by_mm: &BTreeMap<(u32, u32), Vec<String>>,
     by_dev: &BTreeMap<String, Vec<String>>,
 ) -> BlkDev {
+    let is_part = partition.is_some();
+    let (parent_rel, partition_number) = partition.unzip();
     let maj_min = read_trimmed(sys, sysroot, &format!("{rel}/dev"));
     let (maj, min) = maj_min
         .split_once(':')
@@ -670,6 +672,7 @@ fn build_dev(
         kname,
         maj,
         min,
+        partition_number: partition_number.unwrap_or_default(),
         size_bytes,
         ro,
         rm,
@@ -899,7 +902,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     for dname in block_names {
         let rel = format!("/sys/block/{dname}");
-        let mut dev = build_dev(sys, &sysroot, &rel, dname.clone(), false, None, &by_mm, &by_dev);
+        let mut dev = build_dev(sys, &sysroot, &rel, dname.clone(), None, &by_mm, &by_dev);
         if !all && exclude_majors.contains(&dev.maj) {
             continue;
         }
@@ -921,7 +924,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
 
         let sub_names = dir_entry_names(sys, &sysroot, &rel);
-        let mut part_idxs: Vec<(u32, usize)> = Vec::new();
         for pname in sub_names {
             if !pname.starts_with(dname.as_str()) || pname == dname {
                 continue;
@@ -936,18 +938,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 &sysroot,
                 &prel,
                 pname.clone(),
-                true,
-                Some(&rel),
+                Some((&rel, pno)),
                 &by_mm,
                 &by_dev,
             );
             let pidx = all_devs.len();
             kname_to_idx.insert(pname, pidx);
-            part_idxs.push((pno, pidx));
+            dev.part_children.push(pidx);
             all_devs.push(pdev);
         }
-        part_idxs.sort_by_key(|&(pno, pi)| (all_devs[pi].maj, all_devs[pi].min, pno));
-        dev.part_children = part_idxs.into_iter().map(|(_, pi)| pi).collect();
+        sort_indices_by_key(&mut dev.part_children, |i| {
+            let part = &all_devs[i];
+            (part.maj, part.min, part.partition_number)
+        });
 
         let didx = all_devs.len();
         kname_to_idx.insert(dname, didx);
