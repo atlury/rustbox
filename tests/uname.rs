@@ -7,27 +7,28 @@
 use std::process::Command;
 
 #[test]
-fn uname_matches_the_running_kernel() {
-    for options in ["", "-s", "-n", "-r", "-v", "-m", "-snrvm"] {
-        let args = (!options.is_empty()).then_some(options);
+fn identity_applets_match_the_running_kernel() {
+    let uname_flags = ["", "-s", "-n", "-r", "-v", "-m", "-snrvm"];
+    let cases = uname_flags.map(|flag| ("uname", flag, flag));
+    for (applet, option, kernel_option) in cases.into_iter().chain([("arch", "", "-m")]) {
         let native = Command::new("/usr/bin/uname")
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
-            .args(args)
+            .args((!kernel_option.is_empty()).then_some(kernel_option))
             .output()
             .unwrap();
         let candidate = Command::new(env!("CARGO_BIN_EXE_rustbox"))
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
-            .arg("uname")
-            .args(args)
+            .arg(applet)
+            .args((!option.is_empty()).then_some(option))
             .output()
             .unwrap();
         assert!(
             native.status.success() && candidate.status.success(),
-            "{options}"
+            "{applet} {option}"
         );
-        assert_eq!(candidate.stdout, native.stdout, "{options}");
-        assert_eq!(candidate.stderr, native.stderr, "{options}");
+        assert_eq!(candidate.stdout, native.stdout, "{applet} {option}");
+        assert_eq!(candidate.stderr, native.stderr, "{applet} {option}");
     }
 }

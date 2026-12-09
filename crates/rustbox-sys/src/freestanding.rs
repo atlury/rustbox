@@ -9,19 +9,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr::null_mut;
 use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicUsize, Ordering};
 
-const SYS_CLOSE: usize = 3;
 const SYS_MMAP: usize = 9;
 const SYS_MUNMAP: usize = 11;
-const SYS_DUP2: usize = 33;
 const SYS_FCNTL: usize = 72;
 const SYS_EXIT_GROUP: usize = 231;
 const SYS_OPENAT: usize = 257;
 
 const AT_FDCWD_USIZE: usize = (-100isize) as usize;
 const F_GETFD: usize = 1;
-const O_RDONLY: usize = 0;
-const O_WRONLY: usize = 1;
-const O_RDWR: usize = 2;
+const O_PATH: usize = 0o10000000;
+const O_NOFOLLOW: usize = 0o400000;
 
 const PROT_READ_WRITE: usize = 3;
 const MAP_PRIVATE_ANON: usize = 0x22;
@@ -339,8 +336,8 @@ pub fn boot_page_size() -> usize {
     BOOT_PAGE_SIZE.load(Ordering::Acquire)
 }
 
-/// Ensure standard file descriptors 0, 1, and 2 are open before running any applet
-/// (mitigating fd-confusion attacks when invoked with closed stdio).
+/// Reserve closed standard descriptors before opening user files. An O_PATH
+/// descriptor occupies the slot while ordinary reads and writes still fail with EBADF.
 ///
 /// # Safety
 /// Must be called early in process startup before opening user files.
@@ -360,18 +357,20 @@ pub unsafe fn sanitize_stdio_fds() {
                 options(nostack),
             );
         }
-        if rc >= 0 || rc != -9 {
+        if rc >= 0 {
             continue;
         }
-        let mode = if target_fd == 0 { O_RDONLY } else { O_WRONLY };
-        let mut opened: isize;
+        if rc != -9 {
+            exit_group(127);
+        }
+        let opened: isize;
         unsafe {
             asm!(
                 "syscall",
                 in("rax") SYS_OPENAT,
                 in("rdi") AT_FDCWD_USIZE,
                 in("rsi") b"/dev/null\0".as_ptr() as usize,
-                in("rdx") O_RDWR,
+                in("rdx") O_PATH | O_NOFOLLOW,
                 in("r10") 0usize,
                 lateout("rax") opened,
                 out("rcx") _,
@@ -379,54 +378,9 @@ pub unsafe fn sanitize_stdio_fds() {
                 options(nostack),
             );
         }
-        if opened < 0 {
-            unsafe {
-                asm!(
-                    "syscall",
-                    in("rax") SYS_OPENAT,
-                    in("rdi") AT_FDCWD_USIZE,
-                    in("rsi") b"/dev/null\0".as_ptr() as usize,
-                    in("rdx") mode,
-                    in("r10") 0usize,
-                    lateout("rax") opened,
-                    out("rcx") _,
-                    out("r11") _,
-                    options(nostack),
-                );
-            }
-        }
-        if opened < 0 {
+        // Startup is single-threaded. openat must take the lowest free slot.
+        if opened != target_fd as isize {
             exit_group(127);
-        }
-        if (opened as usize) != target_fd {
-            let dup_rc: isize;
-            unsafe {
-                asm!(
-                    "syscall",
-                    in("rax") SYS_DUP2,
-                    in("rdi") opened as usize,
-                    in("rsi") target_fd,
-                    lateout("rax") dup_rc,
-                    out("rcx") _,
-                    out("r11") _,
-                    options(nostack),
-                );
-            }
-            let _close_rc: isize;
-            unsafe {
-                asm!(
-                    "syscall",
-                    in("rax") SYS_CLOSE,
-                    in("rdi") opened as usize,
-                    lateout("rax") _close_rc,
-                    out("rcx") _,
-                    out("r11") _,
-                    options(nostack),
-                );
-            }
-            if dup_rc < 0 {
-                exit_group(127);
-            }
         }
     }
 }

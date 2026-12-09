@@ -228,6 +228,30 @@ diff_probe(
     ),
 )
 
+# Each closed slot must be reserved before an applet can open a file there.
+for fd in range(3):
+    p = subprocess.run(
+        [ELF, "test", f"/proc/self/fd/{fd}", "-ef", "/dev/null"],
+        stdin=subprocess.DEVNULL, capture_output=True, preexec_fn=lambda: os.close(fd), timeout=15,
+    )
+    results["xsh_conformance"].append({
+        "id": f"xsh-reserved-stdio-{fd}", "applet": "test",
+        "passed": p.returncode == 0, "detail": f"fd={fd} rc={p.returncode}",
+    })
+
+# A closed standard stream must still report EBADF after freestanding startup.
+for app, args, fd in [("arch", [], 1), ("uname", ["-m"], 1), ("cat", ["-"], 0)]:
+    p = subprocess.run(
+        [ELF, app, *args], stdin=subprocess.DEVNULL, capture_output=True,
+        env={**os.environ, "LC_ALL": "C"}, preexec_fn=lambda: os.close(fd), timeout=15,
+    )
+    results["xsh_conformance"].append({
+        "id": f"xsh-closed-fd-{app}",
+        "applet": app,
+        "passed": p.returncode == 1 and p.stdout == b"" and b"Bad file descriptor" in p.stderr,
+        "detail": f"fd={fd} rc={p.returncode} stderr={p.stderr!r}",
+    })
+
 # --- 2. XSH write() /dev/full ENOSPC propagation ---
 for app, args, stdin_b in [
     ("echo", ["hello"], b""),
