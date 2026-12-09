@@ -259,8 +259,8 @@ enum NumRadix {
 }
 
 #[derive(Clone, Debug)]
-struct ElfSymbol {
-    name: Vec<u8>,
+struct ElfSymbol<'a> {
+    name: &'a [u8],
     st_info: u8,
     st_shndx: u32,
     st_value: u64,
@@ -290,7 +290,7 @@ fn parse_elf_with_header(data: &[u8], header: ElfHeader) -> Option<ElfObject> {
     })
 }
 
-fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<Vec<ElfSymbol>> {
+fn parse_elf_symbols<'a>(data: &'a [u8], obj: &ElfObject, symtab_idx: usize) -> Option<Vec<ElfSymbol<'a>>> {
     let symsec = obj.sections.get(symtab_idx)?;
     let symbytes = section_bytes(data, symsec)?;
     let strtab_idx = usize::try_from(symsec.sh_link).ok()?;
@@ -353,7 +353,7 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
         };
 
         let name = if st_name == 0 {
-            Vec::new()
+            &[][..]
         } else {
             let s = cstr_from_table(strbytes, usize::try_from(st_name).ok()?);
             if s.len() > 65536 {
@@ -363,7 +363,7 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
             if total_sym_name_bytes > max_sym_name_bytes {
                 return None;
             }
-            s.to_vec()
+            s
         };
 
         out.push(ElfSymbol {
@@ -379,11 +379,11 @@ fn parse_elf_symbols(data: &[u8], obj: &ElfObject, symtab_idx: usize) -> Option<
 }
 
 /// An ELF object requires an archive map even when it exports no symbols.
-fn append_ar_symbols(
-    data: &[u8],
+fn append_ar_symbols<'a>(
+    data: &'a [u8],
     obj: &ElfObject,
     member: usize,
-    entries: &mut Vec<(usize, Vec<u8>)>,
+    entries: &mut Vec<(usize, &'a [u8])>,
 ) -> Result<(), &'static [u8]> {
     if let Some(idx) = obj.sections.iter().position(|s| s.sh_type == SHT_SYMTAB) {
         let syms = parse_elf_symbols(data, obj, idx).ok_or(b"invalid ELF symbol table".as_slice())?;
@@ -1574,8 +1574,8 @@ impl Default for NmOpts {
 }
 
 #[derive(Clone)]
-struct NmEntry {
-    name: Vec<u8>,
+struct NmEntry<'a> {
+    name: &'a [u8],
     sym_char: u8,
     value: u64,
     size: u64,
