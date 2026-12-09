@@ -92,36 +92,37 @@ const DBG_L: u16 = 1 << 4;
 const DBG_F: u16 = 1 << 5;
 const DBG_P: u16 = 1 << 6;
 const DBG_I: u16 = 1 << 7;
+const DBG_C: u16 = 1 << 8;
+const DBG_X: u16 = 1 << 9;
 const DBG_DEFAULT: u16 = DBG_A | DBG_E | DBG_Q;
 
-fn apply_debug_flags(cur: u16, spec: &[u8], empty_val: u16) -> u16 {
-    if spec.is_empty() {
-        return empty_val;
+fn debug_mask(flags: &[u8]) -> Option<u16> {
+    if flags.is_empty() { return Some(DBG_DEFAULT); }
+    let mut mask = 0;
+    for b in flags {
+        mask |= match b {
+            b'a' => DBG_A,
+            b'e' => DBG_E,
+            b'q' => DBG_Q,
+            b't' => DBG_T,
+            b'l' => DBG_L,
+            b'f' => DBG_F,
+            b'p' => DBG_P,
+            b'i' => DBG_I,
+            b'c' => DBG_C,
+            b'x' => DBG_X,
+            b'V' => DBG_A | DBG_E | DBG_Q | DBG_T | DBG_L | DBG_F | DBG_P | DBG_I | DBG_C | DBG_X,
+            _ => return None,
+        };
     }
-    let (mode, flags) = match spec[0] {
-        b'+' => (1i8, &spec[1..]),
-        b'-' => (-1i8, &spec[1..]),
-        _ => (0i8, spec),
-    };
-    let mut mask = 0u16;
-    for &b in flags {
-        match b {
-            b'a' => mask |= DBG_A,
-            b'e' => mask |= DBG_E,
-            b'q' => mask |= DBG_Q,
-            b't' => mask |= DBG_T,
-            b'l' => mask |= DBG_L,
-            b'f' => mask |= DBG_F,
-            b'p' => mask |= DBG_P,
-            b'i' => mask |= DBG_I,
-            b'V' => mask |= DBG_A | DBG_E | DBG_Q | DBG_T | DBG_L | DBG_F | DBG_P | DBG_I,
-            _ => {}
-        }
-    }
-    match mode {
-        1 => cur | mask,
-        -1 => cur & !mask,
-        _ => mask,
+    Some(mask)
+}
+
+fn change_debug_flags(current: u16, spec: &[u8]) -> Option<u16> {
+    match spec.split_first() {
+        Some((b'+', rest)) => Some(current | debug_mask(rest)?),
+        Some((b'-', rest)) => Some(current & !debug_mask(rest)?),
+        _ => debug_mask(spec),
     }
 }
 
@@ -192,7 +193,8 @@ struct M4State {
     macros: BTreeMap<Vec<u8>, Vec<MacroValue>>,
     traced: BTreeSet<Vec<u8>>,
     debug_flags: u16,
-    trace_all: bool,
+    call_id: u64,
+    trace_buf: Vec<u8>,
     fatal_warnings: bool,
     fatal_warnings_stop: bool,
     suppress_warnings: bool,
@@ -249,9 +251,9 @@ impl M4State {
     }
 
     fn new(opts: &M4Options) -> Self {
-        let mut debug_flags = DBG_DEFAULT;
+        let mut debug_flags = 0;
         for spec in &opts.debug_specs {
-            debug_flags = apply_debug_flags(debug_flags, spec, DBG_DEFAULT);
+            debug_flags = change_debug_flags(debug_flags, spec).unwrap_or(debug_flags);
         }
         let regex_syntax = opts.regex_syntax.unwrap_or(RegexSyntax::GnuDefault);
         let word_regexp = opts.word_regexp.as_deref().and_then(|pat| {
@@ -272,7 +274,8 @@ impl M4State {
             macros: BTreeMap::new(),
             traced: BTreeSet::new(),
             debug_flags,
-            trace_all: (debug_flags & DBG_T) != 0,
+            call_id: 0,
+            trace_buf: Vec::new(),
             fatal_warnings: opts.fatal_warnings,
             fatal_warnings_stop: opts.fatal_warnings_stop,
             suppress_warnings: opts.suppress_warnings,
@@ -3081,10 +3084,13 @@ fn eval_builtin(
             }
             if args.is_empty() {
                 state.debug_flags = 0;
-                state.trace_all = false;
+            } else if let Some(flags) = change_debug_flags(state.debug_flags, a0) {
+                state.debug_flags = flags;
+                state.trace_buf.clear();
             } else {
-                state.debug_flags = apply_debug_flags(state.debug_flags, a0, DBG_DEFAULT);
-                state.trace_all = (state.debug_flags & DBG_T) != 0;
+                let mut msg = b"Debugmode: bad debug flags: `".to_vec();
+                push_bytes!(msg, a0, b'\'');
+                state.warn(sys, &msg);
             }
             (Vec::new(), None)
         }
@@ -3114,35 +3120,18 @@ fn eval_builtin(
         }
         Builtin::Traceon => {
             if args.is_empty() {
-                state.trace_all = true;
+                state.traced.extend(state.macros.keys().cloned());
             } else {
-                let mut had_nonempty = false;
-                for a in args {
-                    if !a.text().is_empty() {
-                        state.traced.insert(a.text().to_vec());
-                        had_nonempty = true;
-                    }
-                }
-                if !had_nonempty {
-                    state.trace_all = true;
-                }
+                state.traced.extend(args.iter().map(|arg| arg.text().to_vec()));
             }
             (Vec::new(), None)
         }
         Builtin::Traceoff => {
             if args.is_empty() {
-                state.trace_all = false;
-                state.debug_flags &= !DBG_T;
                 state.traced.clear();
             } else {
-                for a in args {
-                    if a.text().is_empty() {
-                        state.trace_all = false;
-                        state.debug_flags &= !DBG_T;
-                        state.traced.clear();
-                    } else {
-                        state.traced.remove(a.text());
-                    }
+                for arg in args {
+                    state.traced.remove(arg.text());
                 }
             }
             (Vec::new(), None)
@@ -3273,56 +3262,29 @@ fn push_trace_slice(tr: &mut Vec<u8>, data: &[u8], arglength: usize) {
     }
 }
 
-fn emit_trace(
-    state: &mut M4State,
-    sys: &mut dyn Sys,
-    depth: usize,
-    ident: &[u8],
-    args: Option<&[MacroValue]>,
-    expansion: Option<&[u8]>,
-) {
-    let mut tr = b"m4trace:".to_vec();
-    if (state.debug_flags & DBG_F) != 0 {
-        push_bytes!(tr, state.current_file().as_ref(), b':');
+impl M4State {
+    fn trace_header(&mut self, id: u64, file: &[u8], line: usize, name: &[u8]) {
+        let buf = &mut self.trace_buf;
+        buf.extend_from_slice(b"m4trace:");
+        if self.debug_flags & DBG_F != 0 { push_bytes!(buf, file, b':'); }
+        if self.debug_flags & DBG_L != 0 { buf.extend_from_slice(format!("{line}:").as_bytes()); }
+        buf.extend_from_slice(format!(" -{}- ", self.depth).as_bytes());
+        if self.debug_flags & DBG_X != 0 { buf.extend_from_slice(format!("id {id}: ").as_bytes()); }
+        buf.extend_from_slice(name);
     }
-    if (state.debug_flags & DBG_L) != 0 {
-        tr.extend_from_slice(format!("{}:", state.current_line()).as_bytes());
+
+    fn trace_text(&mut self, text: &[u8]) {
+        let quoted = self.debug_flags & DBG_Q != 0;
+        if quoted { self.trace_buf.extend_from_slice(&self.lquote); }
+        push_trace_slice(&mut self.trace_buf, text, self.arglength);
+        if quoted { self.trace_buf.extend_from_slice(&self.rquote); }
     }
-    push_bytes!(tr, format!(" -{depth}- ").as_bytes(), ident);
-    if let Some(av) = args {
-        if (state.debug_flags & DBG_A) != 0 {
-            tr.push(b'(');
-            for (idx, arg) in av.iter().enumerate() {
-                if idx > 0 {
-                    tr.extend_from_slice(b", ");
-                }
-                if let Some(bid) = arg.builtin() {
-                    push_bytes!(tr, b'<', bid.name(), b'>');
-                } else if (state.debug_flags & DBG_Q) != 0 {
-                    tr.extend_from_slice(&state.lquote);
-                    push_trace_slice(&mut tr, arg.text(), state.arglength);
-                    tr.extend_from_slice(&state.rquote);
-                } else {
-                    push_trace_slice(&mut tr, arg.text(), state.arglength);
-                }
-            }
-            tr.push(b')');
-        }
+
+    fn flush_trace(&mut self, sys: &mut dyn Sys) {
+        self.trace_buf.push(b'\n');
+        emit_debug(sys, &self.debug_file, &mut self.debug_buf, &self.trace_buf);
+        self.trace_buf.clear();
     }
-    if let Some(exp) = expansion {
-        if !exp.is_empty() && (state.debug_flags & DBG_E) != 0 {
-            tr.extend_from_slice(b" -> ");
-            if (state.debug_flags & DBG_Q) != 0 {
-                tr.extend_from_slice(&state.lquote);
-                push_trace_slice(&mut tr, exp, state.arglength);
-                tr.extend_from_slice(&state.rquote);
-            } else {
-                push_trace_slice(&mut tr, exp, state.arglength);
-            }
-        }
-    }
-    tr.push(b'\n');
-    emit_debug(sys, &state.debug_file, &mut state.debug_buf, &tr);
 }
 
 fn expand_macro_invocation(
@@ -3341,36 +3303,14 @@ fn expand_macro_invocation(
     let has_paren = state.peek_byte() == Some(b'(')
         && !state.starts_at(&state.bcom)
         && !state.starts_at(&state.lquote);
-    if matches!(def, MacroValue::Builtin(Builtin::Dnl)) && !has_paren {
-        if state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident) {
-            emit_trace(state, sys, state.depth + 1, ident, None, None);
-        }
-        eat_to_newline(state, sys);
+    if !has_paren && let MacroValue::Builtin(id) = def
+        && !matches!(id, Builtin::Dnl | Builtin::Divnum | Builtin::Divert | Builtin::Undivert |
+            Builtin::M4Exit | Builtin::Changequote | Builtin::Changecom | Builtin::Dumpdef |
+            Builtin::File | Builtin::Line | Builtin::Program | Builtin::Sysval | Builtin::Traceon |
+            Builtin::Traceoff | Builtin::Debugmode | Builtin::Debugfile)
+    {
+        state.emit_bytes_at(out, ident, &loc_open_file, loc_open_line);
         return;
-    }
-    if matches!(def, MacroValue::Builtin(_)) && !has_paren {
-        let needs_args = !matches!(
-            def,
-            MacroValue::Builtin(Builtin::Divnum)
-                | MacroValue::Builtin(Builtin::Divert)
-                | MacroValue::Builtin(Builtin::Undivert)
-                | MacroValue::Builtin(Builtin::M4Exit)
-                | MacroValue::Builtin(Builtin::Changequote)
-                | MacroValue::Builtin(Builtin::Changecom)
-                | MacroValue::Builtin(Builtin::Dumpdef)
-                | MacroValue::Builtin(Builtin::File)
-                | MacroValue::Builtin(Builtin::Line)
-                | MacroValue::Builtin(Builtin::Program)
-                | MacroValue::Builtin(Builtin::Sysval)
-                | MacroValue::Builtin(Builtin::Traceon)
-                | MacroValue::Builtin(Builtin::Traceoff)
-                | MacroValue::Builtin(Builtin::Debugmode)
-                | MacroValue::Builtin(Builtin::Debugfile)
-        );
-        if needs_args {
-            state.emit_bytes_at(out, ident, &loc_open_file, loc_open_line);
-            return;
-        }
     }
     state.depth += 1;
     if state.nesting_limit > 0 && state.depth > state.nesting_limit {
@@ -3387,6 +3327,14 @@ fn expand_macro_invocation(
         state.exit_requested = Some(1);
         state.depth -= 1;
         return;
+    }
+    state.call_id = state.call_id.wrapping_add(1);
+    let call_id = state.call_id;
+    let traced = state.debug_flags & DBG_T != 0 || state.traced.contains(ident);
+    if traced && state.debug_flags & DBG_C != 0 {
+        state.trace_header(call_id, &loc_open_file, loc_open_line, ident);
+        state.trace_buf.extend_from_slice(b" ...");
+        state.flush_trace(sys);
     }
     let groks = matches!(def, MacroValue::Builtin(bid) if builtin_groks_macro(bid));
     let args = if has_paren {
@@ -3407,65 +3355,45 @@ fn expand_macro_invocation(
     let saved_call = (state.call_file.take(), state.call_line.take());
     state.call_file = Some(loc_open_file.clone());
     state.call_line = Some(loc_open_line);
-    let is_traced =
-        state.trace_all || (state.debug_flags & DBG_T) != 0 || state.traced.contains(ident);
-    let trace_args = if has_paren {
-        Some(args.as_slice())
-    } else {
-        None
+    if traced {
+        state.trace_header(call_id, &loc_open_file, loc_open_line, ident);
+        if has_paren && state.debug_flags & DBG_A != 0 {
+            state.trace_buf.push(b'(');
+            for (i, arg) in args.iter().enumerate() {
+                if i != 0 { state.trace_buf.extend_from_slice(b", "); }
+                match arg {
+                    MacroValue::Builtin(id) => push_bytes!(state.trace_buf, b'<', id.name(), b'>'),
+                    MacroValue::Text(text) => state.trace_text(text),
+                }
+            }
+            state.trace_buf.push(b')');
+        }
+        if state.debug_flags & DBG_C != 0 {
+            state.trace_buf.extend_from_slice(b" -> ???");
+            state.flush_trace(sys);
+        }
+    }
+    state.pending_builtin_token = None;
+    let (expanded, include) = match def {
+        MacroValue::Builtin(id) => eval_builtin(state, sys, out, id, ident, &args, has_paren),
+        MacroValue::Text(body) => (subst_user_macro(state, &body, ident, &args), None),
     };
-    match def {
-        MacroValue::Builtin(id) => {
-            if id == Builtin::Dnl {
-                if is_traced {
-                    emit_trace(state, sys, state.depth, ident, trace_args, None);
-                }
-                eval_builtin(state, sys, out, id, ident, &args, has_paren);
-            } else {
-                state.pending_builtin_token = None;
-                let (rescan, file_inc) = eval_builtin(state, sys, out, id, ident, &args, has_paren);
-                let btok = state.pending_builtin_token.take();
-                let trace_exp = if rescan.is_empty() || btok.is_some() {
-                    None
-                } else {
-                    Some(rescan.as_slice())
-                };
-                if is_traced {
-                    emit_trace(state, sys, state.depth, ident, trace_args, trace_exp);
-                }
-                if state.exit_requested.is_none() {
-                    if let Some((path, data)) = file_inc {
-                        state.push_file(path, data);
-                    }
-                    if let Some(bid) = btok {
-                        state.push_builtin_token(bid, loc_open_file.clone(), loc_open_line);
-                    }
-                    if !rescan.is_empty() {
-                        state.push_text_at(rescan, loc_open_file, loc_open_line);
-                    }
-                }
+    let token = state.pending_builtin_token.take();
+    if state.exit_requested.is_none() {
+        if traced {
+            if state.debug_flags & DBG_C != 0 {
+                state.trace_header(call_id, &loc_open_file, loc_open_line, ident);
+                if has_paren { state.trace_buf.extend_from_slice(b"(...)"); }
             }
+            if state.debug_flags & DBG_E != 0 && token.is_none() && !expanded.is_empty() {
+                state.trace_buf.extend_from_slice(b" -> ");
+                state.trace_text(&expanded);
+            }
+            state.flush_trace(sys);
         }
-        MacroValue::Text(tmpl) => {
-            let expanded = subst_user_macro(state, &tmpl, ident, &args);
-            if is_traced {
-                emit_trace(
-                    state,
-                    sys,
-                    state.depth,
-                    ident,
-                    trace_args,
-                    if expanded.is_empty() {
-                        None
-                    } else {
-                        Some(expanded.as_slice())
-                    },
-                );
-            }
-            if !expanded.is_empty() && state.exit_requested.is_none() {
-                state.push_text_at(expanded, loc_open_file, loc_open_line);
-            }
-        }
+        if let Some((path, data)) = include { state.push_file(path, data); }
+        if let Some(id) = token { state.push_builtin_token(id, loc_open_file.clone(), loc_open_line); }
+        if !expanded.is_empty() { state.push_text_at(expanded, loc_open_file, loc_open_line); }
     }
     state.call_file = saved_call.0;
     state.call_line = saved_call.1;
@@ -3863,7 +3791,6 @@ enum CliAction {
     Undefine(Vec<u8>),
     Trace(Vec<u8>),
     Synclines,
-    DebugSpec(Vec<u8>),
     DebugFile(Option<Vec<u8>>),
     File(Vec<u8>),
 }
@@ -3905,6 +3832,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         program_name: prog.to_vec(),
         ..M4Options::default()
     };
+    let mut debug_flags = 0;
     let mut actions: Vec<CliAction> = Vec::new();
     let mut argv = args.iter().copied().skip(1);
     while let Some(arg) = argv.next() {
@@ -4023,7 +3951,14 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 }
                 Short(b's') => actions.push(CliAction::Synclines),
                 Short(b'Q') => opts.suppress_warnings = true,
-                Short(b'd') => actions.push(CliAction::DebugSpec(val.to_vec())),
+                Short(b'd') => {
+                    debug_flags = debug_mask(val).unwrap_or_else(|| {
+                        let mut msg = b"bad debug flags: `".to_vec();
+                        push_bytes!(msg, val, b'\'');
+                        emit_stderr(sys, &format_error(prog, None, &msg));
+                        0
+                    });
+                }
                 DebugFile | Short(b'o') => actions.push(CliAction::DebugFile(value.map(<[u8]>::to_vec))),
                 Short(b'D') => {
                     let (name, def) = val.iter().position(|&b| b == b'=')
@@ -4093,6 +4028,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
 
     let mut state = M4State::new(&opts);
+    state.debug_flags = debug_flags;
     state.direct_stdout = true;
     if let Some(ref rf) = opts.reload_state {
         if let Err(rc) = reload_frozen_state(&mut state, sys, rf) {
@@ -4118,10 +4054,6 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 state.traced.insert(t);
             }
             CliAction::Synclines => state.synclines = true,
-            CliAction::DebugSpec(sp) => {
-                state.debug_flags = apply_debug_flags(state.debug_flags, &sp, DBG_DEFAULT);
-                state.trace_all = (state.debug_flags & DBG_T) != 0;
-            }
             CliAction::DebugFile(opt_path) => {
                 state.flush_debug_file(sys);
                 match opt_path {
@@ -4240,6 +4172,18 @@ mod tests {
             let (rc, out, err, _) = run_mock(&[opts], input, &[]);
             assert_eq!((rc, out.as_slice(), err.as_slice()), (0, expect, &b""[..]));
         }
+    }
+
+    #[test]
+    fn trace_ids_include_untraced_calls_and_named_traces_survive_empty_traceoff() {
+        let (rc, out, err, _) = run_mock(&[b"-dcx", b"-tlen"], b"define(`F',`$1')F(len(`abc'))\n", &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"3\n");
+        assert_eq!(err, b"m4trace: -2- id 3: len ...\nm4trace: -2- id 3: len -> ???\nm4trace: -2- id 3: len(...)\n");
+        let (rc, out, err, _) = run_mock(&[], b"traceon()len(a)traceon(`len')len(a)traceoff()len(a)\n", &[]);
+        assert_eq!(rc, 0);
+        assert_eq!(out, b"111\n");
+        assert_eq!(err, b"m4trace: -1- len\nm4trace: -1- len\n");
     }
 
     #[test]
