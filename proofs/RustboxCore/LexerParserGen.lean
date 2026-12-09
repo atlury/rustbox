@@ -143,4 +143,16 @@ theorem bison_last_terminal (beforeTokens : List (Option Nat)) (prec trailing : 
       (some prec).filter (· != 0) := by
   simp [bisonDefaultPrec, List.findSome?_append]
 
+/-- In a group of canonical LR states with a common LR(0) core, looking up
+    each kernel by state number selects the same first match as keeping copies
+    of all kernels beside their state numbers. The lookup may also miss. -/
+theorem bison_kernel_lookup {K : Type} (kernel : Nat → K) (accept : K → Bool)
+    (ids : List Nat) :
+    ((ids.map fun i => (kernel i, i)).find? (fun p => accept p.1)).map Prod.snd =
+      ids.find? (fun i => accept (kernel i)) := by
+  induction ids with
+  | nil => rfl
+  | cons i ids ih =>
+    cases h : accept (kernel i) <;> simp only [List.map_cons, List.find?, h] <;> first | exact ih | rfl
+
 end RustboxCore.LexerParserGen
