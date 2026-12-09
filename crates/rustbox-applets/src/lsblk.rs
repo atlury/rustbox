@@ -18,7 +18,7 @@ use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct};
 
-const SPECS: [OptSpec<'static>; 37] = [
+const SPECS: &[OptSpec<'static>] = &[
     OptSpec::flag("noempty", b'A'),
     OptSpec::flag("discard", b'D'),
     OptSpec::req("dedup", b'E'),
@@ -56,9 +56,6 @@ const SPECS: [OptSpec<'static>; 37] = [
     OptSpec::long_req("ct-filter", 259),
     OptSpec::long_req("ct", 260),
     OptSpec::long_req("properties-by", 261),
-];
-
-const EXTRA_SPECS: [OptSpec<'static>; 3] = [
     OptSpec::flag("list-columns", b'H'),
     OptSpec::short_flag(b'h'),
     OptSpec::short_flag(b'V'),
@@ -713,15 +710,12 @@ fn build_dev(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let mut all_specs = Vec::with_capacity(SPECS.len() + EXTRA_SPECS.len());
-    all_specs.extend_from_slice(&SPECS);
-    all_specs.extend_from_slice(&EXTRA_SPECS);
 
     let locale = current_locale(sys);
     let parsed = match parse_getopt_long(
         prog,
         args,
-        &all_specs,
+        SPECS,
         GetoptMode::Permute,
         is_posixly_correct(sys),
         locale,
