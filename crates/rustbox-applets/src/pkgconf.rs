@@ -1064,8 +1064,7 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
     };
 
     if list_all || list_names {
-        let mut seen = BTreeSet::new();
-        let mut rows: Vec<(String, String)> = Vec::new();
+        let mut rows = BTreeMap::new();
         for dir in &search_dirs {
             let Ok(entries) = resolver.sys.read_dir(dir.as_bytes()) else {
                 continue;
@@ -1078,13 +1077,13 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                 let Some(stem) = fname.strip_suffix(".pc") else {
                     continue;
                 };
-                if seen.insert(stem.to_string()) {
+                if let alloc::collections::btree_map::Entry::Vacant(entry) = rows.entry(stem.to_string()) {
                     if resolver.budget.record_entry().is_err() {
                         emit_stderr(resolver.sys, b"pkgconf: entry budget exceeded\n");
                         return 1;
                     }
                     let full = format!("{}/{fname}", dir.trim_end_matches('/'));
-                    if let Ok(data) =
+                    let description = if let Ok(data) =
                         read_pc_file_bounded(resolver.sys, full.as_bytes(), resolver.max_file_bytes)
                     {
                         let Ok(pkg) = parse_pc_file(
@@ -1100,14 +1099,17 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                             emit_stderr(resolver.sys, b"pkgconf: .pc expansion budget exceeded\n");
                             return 1;
                         };
-                        rows.push((stem.to_string(), format!("{} - {}", pkg.name, pkg.description)));
-                    }
+                        Some(format!("{} - {}", pkg.name, pkg.description))
+                    } else {
+                        None
+                    };
+                    entry.insert(description);
                 }
             }
         }
-        rows.sort_by(|a, b| a.0.cmp(&b.0));
         let mut out = String::new();
         for (id, desc) in rows {
+            let Some(desc) = desc else { continue };
             if list_names {
                 out.push_str(&id);
                 out.push('\n');
