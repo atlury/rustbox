@@ -87,7 +87,7 @@ pub struct ElfPhdr {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ElfShdr {
+pub struct ElfShdr<'a> {
     pub sh_name: u32,
     pub sh_type: u32,
     pub sh_flags: u64,
@@ -98,7 +98,7 @@ pub struct ElfShdr {
     pub sh_info: u32,
     pub sh_addralign: u64,
     pub sh_entsize: u64,
-    pub name: Vec<u8>,
+    pub name: &'a [u8],
 }
 
 #[inline]
@@ -201,7 +201,7 @@ pub fn parse_elf_phdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) 
     }
 }
 
-pub fn parse_elf_shdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) -> Option<ElfShdr> {
+pub fn parse_elf_shdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) -> Option<ElfShdr<'_>> {
     if class.is_64() {
         if off.checked_add(64)? > b.len() {
             return None;
@@ -217,7 +217,7 @@ pub fn parse_elf_shdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) 
             sh_info: get_u32(b, off + 44, endian)?,
             sh_addralign: get_u64(b, off + 48, endian)?,
             sh_entsize: get_u64(b, off + 56, endian)?,
-            name: Vec::new(),
+            name: &[],
         })
     } else {
         if off.checked_add(40)? > b.len() {
@@ -234,7 +234,7 @@ pub fn parse_elf_shdr_at(b: &[u8], off: usize, class: ElfClass, endian: Endian) 
             sh_info: get_u32(b, off + 28, endian)?,
             sh_addralign: u64::from(get_u32(b, off + 32, endian)?),
             sh_entsize: u64::from(get_u32(b, off + 36, endian)?),
-            name: Vec::new(),
+            name: &[],
         })
     }
 }
@@ -295,7 +295,7 @@ fn parse_elf_sh_or_ph(b: &[u8], off: usize, need: usize) -> bool {
 
 /// Parse section headers (supporting ELF extended section numbering in `shdr[0]`) and
 /// optionally populate `sh.name` from `.shstrtab`. Returns `(sections, resolved_shstrndx)`.
-pub fn parse_elf_shdrs(b: &[u8], eh: &ElfHeader, strict: bool) -> Option<(Vec<ElfShdr>, usize)> {
+pub fn parse_elf_shdrs<'a>(b: &'a [u8], eh: &ElfHeader, strict: bool) -> Option<(Vec<ElfShdr<'a>>, usize)> {
     let mut shnum = usize::from(eh.e_shnum_raw);
     let mut shstrndx = usize::from(eh.e_shstrndx_raw);
     if eh.e_shoff == 0 {
@@ -368,7 +368,7 @@ pub fn parse_elf_shdrs(b: &[u8], eh: &ElfHeader, strict: bool) -> Option<(Vec<El
                         }
                         break;
                     }
-                    sec.name = s.to_vec();
+                    sec.name = s;
                 }
             }
         }

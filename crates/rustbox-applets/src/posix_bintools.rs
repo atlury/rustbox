@@ -235,18 +235,18 @@ struct ElfSymbol<'a> {
 }
 
 #[derive(Clone, Debug)]
-struct ElfObject {
+struct ElfObject<'a> {
     header: ElfHeader,
     shstrndx: usize,
     prog_headers: Vec<ElfProgHeader>,
-    sections: Vec<ElfSection>,
+    sections: Vec<ElfSection<'a>>,
 }
 
-fn parse_elf(data: &[u8]) -> Option<ElfObject> {
+fn parse_elf(data: &[u8]) -> Option<ElfObject<'_>> {
     parse_elf_with_header(data, parse_elf_header(data).ok()?)
 }
 
-fn parse_elf_with_header(data: &[u8], header: ElfHeader) -> Option<ElfObject> {
+fn parse_elf_with_header(data: &[u8], header: ElfHeader) -> Option<ElfObject<'_>> {
     let prog_headers = parse_elf_phdrs(data, &header, true)?;
     let (sections, shstrndx) = parse_elf_shdrs(data, &header, true)?;
     Some(ElfObject {
@@ -1545,7 +1545,7 @@ fn classify_elf_symbol<'a>(obj: &'a ElfObject, sym: &ElfSymbol<'_>) -> (u8, &'a 
     let section = obj.sections.get(sym.st_shndx as usize);
     if matches!(bind, STB_GNU_UNIQUE | STB_WEAK) {
         let ch = if bind == STB_GNU_UNIQUE { b'u' } else if stype == STT_OBJECT { b'V' } else { b'W' };
-        return (ch, section.map_or(&[], |s| s.name.as_slice()));
+        return (ch, section.map_or(&[], |s| s.name));
     }
 
     let is_global = bind != STB_LOCAL;
@@ -1565,7 +1565,7 @@ fn classify_elf_symbol<'a>(obj: &'a ElfObject, sym: &ElfSymbol<'_>) -> (u8, &'a 
     };
 
     if stype == STT_GNU_IFUNC {
-        return (b'i', &sec.name);
+        return (b'i', sec.name);
     }
 
     let ch = if sec.sh_type == SHT_NOBITS && (sec.sh_flags & SHF_ALLOC) != 0 {
@@ -1588,7 +1588,7 @@ fn classify_elf_symbol<'a>(obj: &'a ElfObject, sym: &ElfSymbol<'_>) -> (u8, &'a 
         b'n'
     };
 
-    (ch, &sec.name)
+    (ch, sec.name)
 }
 
 fn nm_radix_width(class: ElfClass, radix: NumRadix) -> usize {
@@ -2520,7 +2520,7 @@ fn strip_elf_bytes(data: &[u8], mode: StripMode) -> Result<Vec<u8>, &'static [u8
         if i == 0 || i == obj.shstrndx || sec.sh_type == SHT_NULL || sec.sh_flags & SHF_ALLOC != 0 {
             continue;
         }
-        if is_debug_section_name(&sec.name) || (mode == StripMode::All
+        if is_debug_section_name(sec.name) || (mode == StripMode::All
             && (matches!(sec.sh_type, SHT_SYMTAB | SHT_SYMTAB_SHNDX)
                 || (sec.sh_type == SHT_STRTAB && sec.name == b".strtab")))
         {
