@@ -1115,7 +1115,20 @@ fn push_final_debug(
     debug.push(format!("final: (Y-M-D) {ly:04}-{lm:02}-{ld:02} {lh:02}:{lmi:02}:{ls:02} (UTC{fin_s})").into_bytes());
 }
 
-pub fn parse_gnu_datetime(
+pub fn parse_gnu_datetime<F>(
+    input: &[u8],
+    now_sec: i64,
+    now_nsec: i64,
+    env_tz: &TzRule,
+    load_tz: &mut F,
+) -> Result<ParsedDateTime, Vec<Vec<u8>>>
+where
+    F: FnMut(&[u8]) -> Option<Vec<u8>>,
+{
+    parse_datetime(input, now_sec, now_nsec, env_tz, load_tz)
+}
+
+fn parse_datetime(
     input: &[u8],
     now_sec: i64,
     now_nsec: i64,
