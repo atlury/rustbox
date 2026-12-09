@@ -299,16 +299,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mut rows: Vec<NsRow> = ns_map.into_values().collect();
-    if collect_task {
-        rows.retain(|r| task_inos.contains(&r.ino));
-    }
-    rows.sort_by_key(|r| r.ino);
-
     let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
-    let table: Vec<Vec<String>> = rows
-        .iter()
-        .map(|r| cols.iter().map(|c| format_ns_cell(r, c)).collect())
+    let table: Vec<Vec<String>> = ns_map
+        .into_values()
+        .filter(|r| !collect_task || task_inos.contains(&r.ino))
+        .map(|r| cols.iter().map(|c| format_ns_cell(&r, c)).collect())
         .collect();
     let numeric: Vec<bool> = cols.iter().map(|c| is_json_number_col(c)).collect();
 
@@ -317,7 +312,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return emit_out(sys, prog, out.as_bytes());
     }
 
-    if rows.is_empty() && noheadings {
+    if table.is_empty() && noheadings {
         return 0;
     }
 
@@ -358,6 +353,22 @@ mod tests {
             },
         );
         sys
+    }
+
+    #[test]
+    fn task_filter_preserves_inode_and_type_order() {
+        let mut sys = setup_lsns_mock(None, None);
+        sys.dirs.push(b"/proc/200".to_vec());
+        for (path, ino) in [
+            (b"/proc/100/ns/mnt".as_slice(), 7),
+            (b"/proc/100/ns/ipc", 7),
+            (b"/proc/100/ns/net", 3),
+            (b"/proc/200/ns/user", 5),
+        ] {
+            sys.stats.insert(path.to_vec(), FileStat { ino, ..Default::default() });
+        }
+        assert_eq!(run(b"lsns", &[b"-p", b"100", b"-nro", b"NS,TYPE"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"3 net\n7 ipc\n7 mnt\n");
     }
 
     #[test]

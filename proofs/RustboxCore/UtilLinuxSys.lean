@@ -1,4 +1,5 @@
 import Std.Tactic.BVDecide
+import Init.Data.List.Sort.Lemmas
 
 namespace RustboxCore.UtilLinuxSys
 
@@ -54,5 +55,16 @@ theorem ctrlCaretChar_del :
     ctrlCaretChar 0x7f#8 = 0x3f#8 := by
   unfold ctrlCaretChar
   bv_decide
+
+/-- Filtering the ordered (inode, type) keys preserves the exact rows and tie order
+    of lsns's former stable sort by inode. -/
+theorem lsns_filtered_order {rows : List (Nat × String)} (keep : Nat × String → Bool)
+    (ordered : rows.Pairwise (fun a b => a.1 < b.1 ∨ (a.1 = b.1 ∧ a.2 ≤ b.2))) :
+    (rows.filter keep).mergeSort (fun a b => decide (a.1 ≤ b.1)) = rows.filter keep := by
+  apply List.mergeSort_of_pairwise
+  apply List.Pairwise.filter
+  exact ordered.imp (fun h => by
+    simp only [decide_eq_true_eq]
+    exact h.elim Nat.le_of_lt (fun tie => Nat.le_of_eq tie.1))
 
 end RustboxCore.UtilLinuxSys
