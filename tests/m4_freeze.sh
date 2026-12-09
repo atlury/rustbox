@@ -28,3 +28,13 @@ for code in 0 7; do
     cmp expected out
     cmp original state
 done
+for active in 0 1 45 -3 -2147483648; do
+    printf 'divert(1)one\ndivert(8)eight\ndivert(%s)' "$active" |
+        "$binary" m4 -F state >out 2>err
+    test ! -s out && test ! -s err
+    printf 'errprint(divnum)divert(0)' | "$binary" m4 -R state >out 2>err
+    printf '%s' "$active" >expected-err
+    cmp expected-err err
+    printf 'one\neight\n' >expected-body
+    cmp expected-body out
+done

@@ -187,6 +187,23 @@ theorem m4_include_search {Path Data : Type} (read : Path → Option Data)
       (read direct).orElse (fun _ => (cli.findSome? read).orElse (fun _ => env.findSome? read)) := by
   cases h : read direct <;> simp [List.findSome?_append, h]
 
+/-- Bytes already written and bytes still buffered after appending a frozen-record field. -/
+def m4FrozenAppend {α : Type} (limit : Nat) (written buf part : List α) : List α × List α :=
+  if part.length > limit - buf.length then
+    if part.length ≥ limit then (written ++ buf ++ part, [])
+    else (written ++ buf, part)
+  else (written, buf ++ part)
+
+theorem m4_frozen_append_preserves_bytes {α : Type} (limit : Nat) (written buf part : List α)
+    (bounded : buf.length ≤ limit) :
+    let next := m4FrozenAppend limit written buf part
+    next.1 ++ next.2 = written ++ buf ++ part ∧ next.2.length ≤ limit := by
+  unfold m4FrozenAppend
+  split
+  · split <;> simp_all <;> omega
+  · simp [List.append_assoc]
+    omega
+
 /-- A complete m4 dump skips empty stacks in an already name-ordered macro table. -/
 theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
     (table : List (Name × List Def))
