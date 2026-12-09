@@ -125,13 +125,9 @@ pub mod basename;
 #[cfg(feature = "fam-kernel-build")]
 pub mod bc_dc;
 #[cfg(feature = "fam-kernel-build")]
-pub(crate) mod bison_cex;
-#[cfg(feature = "fam-kernel-build")]
 pub mod bison_cmd;
 #[cfg(feature = "fam-kernel-build")]
 pub(crate) mod bison_diag;
-#[cfg(feature = "fam-kernel-build")]
-pub(crate) mod bison_ielr;
 #[cfg(feature = "fam-storage")]
 pub mod blkdiscard;
 #[cfg(feature = "fam-storage")]
@@ -405,8 +401,6 @@ pub mod uuidparse;
 pub mod wave27_catalog;
 #[cfg(any(feature = "fam-archives", feature = "fam-kernel-build"))]
 pub mod wave28_catalog;
-#[cfg(feature = "fam-file-magic")]
-pub mod wave30_catalog;
 #[cfg(feature = "fam-archives")]
 pub mod wave31_catalog;
 #[cfg(feature = "fam-kernel-build")]
@@ -660,6 +654,8 @@ pub static NATIVE_APPLETS: &[NativeApplet] = &[
     NativeApplet { name: "prlimit", run: prlimit::run, policy: AppletPolicy { canonical: "prlimit", family: "fam-namespaces-admin", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::RootOptional, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ProcessInspector, landlock: LandlockClass::NoneProcessControl, child: ChildClass::UnrestrictedReviewed, env: EnvClass::Sanitized, close_extra_fds: false, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 1048576, max_nesting: 32, max_entries: 4096, max_expansion_ratio: 1 } } },
     #[cfg(feature = "fam-coreutils")]
     NativeApplet { name: "pwd", run: pwd::run, policy: AppletPolicy { canonical: "pwd", family: "fam-coreutils", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::InProcessSafe, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
+    #[cfg(feature = "fam-kernel-build")]
+    NativeApplet { name: "ranlib", run: posix_bintools::run_ranlib, policy: AppletPolicy { canonical: "ar", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::ArchiveTool, landlock: LandlockClass::ArchiveExtract, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 268435456, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 1000 } } },
     #[cfg(feature = "fam-kernel-build")]
     NativeApplet { name: "readelf", run: readelf::run_readelf, policy: AppletPolicy { canonical: "readelf", family: "fam-kernel-build", maturity: MaturityClass::Releasable, privilege: PrivilegeClass::UnprivilegedOnly, execution: ExecutionClass::ExecSelf, syscall: SyscallClass::FilesystemReader, landlock: LandlockClass::ReadOnlyInputs, child: ChildClass::NoChild, env: EnvClass::Sanitized, close_extra_fds: true, cloexec_internal: true, limits: InputLimitsPolicy { max_item_bytes: 134217728, max_nesting: 256, max_entries: 1000000, max_expansion_ratio: 100 } } },
     #[cfg(feature = "fam-coreutils")]

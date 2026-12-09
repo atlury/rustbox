@@ -64,12 +64,9 @@ SHARED_HELPER_MODULES: dict[str, list[str]] = {
     "chown_common": ["fam-coreutils"],
     "copy_common": ["fam-coreutils"],
     "tar_inc": ["fam-archives"],
-    "bison_cex": ["fam-kernel-build"],
     "bison_diag": ["fam-kernel-build"],
-    "bison_ielr": ["fam-kernel-build"],
     "wave27_catalog": ["fam-kernel-build"],
     "wave28_catalog": ["fam-archives", "fam-kernel-build"],
-    "wave30_catalog": ["fam-file-magic"],
     "wave31_catalog": ["fam-archives"],
     "wave32_catalog": ["fam-kernel-build"],
     "wave32_data": ["fam-kernel-build"],
@@ -216,6 +213,7 @@ ALIAS_TO_CANONICAL: dict[str, str] = {
     "lzmadec": "xzdec",
     "md5sum": "cksum",
     "pkg-config": "pkgconf",
+    "ranlib": "ar",
     "sha1sum": "cksum",
     "sha224sum": "cksum",
     "sha256sum": "cksum",
@@ -288,7 +286,7 @@ FS_WRITER_APPLETS = {
 # Archive and compression writers/extractors
 ARCHIVE_APPLETS = {
     "ar", "bunzip2", "bzcat", "bzip2", "cpio", "gunzip", "gzexe", "gzip",
-    "lz4", "lz4c", "lzma", "rmt", "tar", "uncompress", "unlz4", "unlzma",
+    "lz4", "lz4c", "lzma", "ranlib", "rmt", "tar", "uncompress", "unlz4", "unlzma",
     "unxz", "unzstd", "xz", "zforce", "znew", "zstd", "zstdmt",
 }
 
@@ -1066,7 +1064,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
     for hm, hfams in shared.items():
         mod_fams.setdefault(hm, set()).update(hfams)
 
-    private_mods = {"bison_cex", "bison_diag", "bison_ielr", "tar_inc"}
+    private_mods = {"bison_diag", "tar_inc"}
 
     lines = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",

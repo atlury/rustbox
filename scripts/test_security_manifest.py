@@ -19,7 +19,7 @@ def main() -> int:
     # Positive: real repo manifest passes all structural + bijection checks
     errs = gm.validate_manifest(manifest, check_repo_bijection=True, check_release=False)
     assert not errs, f"Real manifest failed validation: {errs}"
-    assert len(manifest["applets"]) == 187, f"Expected 187 applets, got {len(manifest['applets'])}"
+    assert len(manifest["applets"]) == 188, f"Expected 188 applets, got {len(manifest['applets'])}"
 
     # Negative Rule 1: duplicate names rejected
     m1 = copy.deepcopy(manifest)

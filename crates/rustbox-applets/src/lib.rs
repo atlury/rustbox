@@ -76,14 +76,14 @@ mod tests {
         }
         #[cfg(feature = "profile-rustbox-target")]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 187);
+            assert_eq!(NATIVE_APPLETS.len(), 188);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
         }
 
         #[cfg(all(feature = "profile-kernel-builder", not(feature = "fam-storage")))]
         {
-            assert_eq!(NATIVE_APPLETS.len(), 149);
+            assert_eq!(NATIVE_APPLETS.len(), 150);
             assert!(find(b"sh").is_none());
             assert!(find(b"make").is_none());
             assert!(find(b"bison").is_some());

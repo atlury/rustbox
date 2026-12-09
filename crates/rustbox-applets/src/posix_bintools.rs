@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! POSIX.1-2024 binary utilities: `ar`, `nm`, `strings`, and `strip`.
+//! POSIX.1-2024 binary utilities: `ar`, `ranlib`, `nm`, `strings`, and `strip`.
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -846,6 +846,7 @@ struct ArOpts {
     no_symtab: bool,
     update_newer: bool,
     verbose: bool,
+    deterministic: bool,
 }
 
 impl Default for ArPosMode {
@@ -877,7 +878,9 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
         b'b' | b'i' => opts.pos_mode = ArPosMode::Before,
         b'c' => opts.create_quiet = true,
         b'C' => opts.no_overwrite = true,
-        b'l' => {}
+        b'l' | b'P' => {}
+        b'D' => opts.deterministic = true,
+        b'U' => opts.deterministic = false,
         b's' => opts.symtab = true,
         b'S' => opts.no_symtab = true,
         b'T' => opts.truncate_names = true,
@@ -1002,6 +1005,15 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if arg.starts_with(b"-") && arg.len() > 1 {
             if arg.starts_with(b"--") {
+                if arg == b"--plugin" {
+                    if i < args.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if arg.starts_with(b"--plugin=") {
+                    continue;
+                }
                 let msg = format!(
                     "unrecognized option '{}'",
                     alloc::string::String::from_utf8_lossy(arg)
@@ -1280,12 +1292,17 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 };
                 let st = sys.stat(req, true).unwrap_or_default();
-                let mode = if st.mode == 0 { 0o100644 } else { st.mode };
+                let raw_mode = if st.mode == 0 { 0o100644 } else { st.mode };
+                let (mtime, uid, gid, mode) = if opts.deterministic {
+                    (0, 0, 0, if raw_mode & 0o111 != 0 { 0o100755 } else { 0o100644 })
+                } else {
+                    (st.mtime_sec, st.uid, st.gid, raw_mode)
+                };
                 archive.members.push(ArMember {
                     name: basename_bytes(req).to_vec(),
-                    mtime: st.mtime_sec,
-                    uid: st.uid,
-                    gid: st.gid,
+                    mtime,
+                    uid,
+                    gid,
                     mode,
                     data,
                 });
@@ -1311,12 +1328,17 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 };
                 let st = sys.stat(req, true).unwrap_or_default();
-                let mode = if st.mode == 0 { 0o100644 } else { st.mode };
+                let raw_mode = if st.mode == 0 { 0o100644 } else { st.mode };
+                let (mtime, uid, gid, mode) = if opts.deterministic {
+                    (0, 0, 0, if raw_mode & 0o111 != 0 { 0o100755 } else { 0o100644 })
+                } else {
+                    (st.mtime_sec, st.uid, st.gid, raw_mode)
+                };
                 let member = ArMember {
                     name: basename_bytes(req).to_vec(),
-                    mtime: st.mtime_sec,
-                    uid: st.uid,
-                    gid: st.gid,
+                    mtime,
+                    uid,
+                    gid,
                     mode,
                     data,
                 };
@@ -1435,7 +1457,16 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         }
-        ArOp::SymtabOnly => {}
+        ArOp::SymtabOnly => {
+            if opts.deterministic {
+                for m in &mut archive.members {
+                    m.mtime = 0;
+                    m.uid = 0;
+                    m.gid = 0;
+                    m.mode = if m.mode & 0o111 != 0 { 0o100755 } else { 0o100644 };
+                }
+            }
+        }
     }
 
     let include_symtab = should_write_ar_symtab(&opts, &archive.members);
@@ -1456,6 +1487,103 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     exit_code
+}
+
+/// `ranlib` — generate an index to speed access to archives (`ar -s`).
+pub fn run_ranlib(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
+    let mut deterministic = false;
+    let mut archives: Vec<&[u8]> = Vec::new();
+    let mut saw_dashdash = false;
+    let mut i = 0usize;
+
+    while i < args.len() {
+        let arg = args[i];
+        i += 1;
+        if saw_dashdash {
+            archives.push(arg);
+            continue;
+        }
+        if arg == b"--" {
+            saw_dashdash = true;
+            continue;
+        }
+        if arg == b"--help" || arg == b"-h" || arg == b"-H" {
+            let msg = b"Usage: ranlib [-DhUtvV] [--plugin <name>] archive...\n";
+            return match write_stdout_checked(sys, program_name, msg, 1) {
+                Ok(()) => 0,
+                Err(rc) => rc,
+            };
+        }
+        if arg == b"--version" || arg == b"-v" || arg == b"-V" {
+            let msg = b"ranlib (rustbox) 1.0\n";
+            return match write_stdout_checked(sys, program_name, msg, 1) {
+                Ok(()) => 0,
+                Err(rc) => rc,
+            };
+        }
+        if arg == b"--plugin" {
+            if i < args.len() {
+                i += 1;
+            }
+            continue;
+        }
+        if arg.starts_with(b"--plugin=") {
+            continue;
+        }
+        if arg.starts_with(b"-") && arg.len() > 1 {
+            if arg.starts_with(b"--") {
+                let msg = format!(
+                    "unrecognized option '{}'",
+                    alloc::string::String::from_utf8_lossy(arg)
+                );
+                emit_diag(sys, program_name, None, msg.as_bytes());
+                return 1;
+            }
+            for &ch in &arg[1..] {
+                match ch {
+                    b'D' => deterministic = true,
+                    b'U' => deterministic = false,
+                    b't' => {}
+                    b'h' | b'H' => {
+                        let msg = b"Usage: ranlib [-DhUtvV] [--plugin <name>] archive...\n";
+                        return match write_stdout_checked(sys, program_name, msg, 1) {
+                            Ok(()) => 0,
+                            Err(rc) => rc,
+                        };
+                    }
+                    b'v' | b'V' => {
+                        let msg = b"ranlib (rustbox) 1.0\n";
+                        return match write_stdout_checked(sys, program_name, msg, 1) {
+                            Ok(()) => 0,
+                            Err(rc) => rc,
+                        };
+                    }
+                    other => {
+                        let msg = format!("invalid option -- '{}'", other as char);
+                        emit_diag(sys, program_name, None, msg.as_bytes());
+                        return 1;
+                    }
+                }
+            }
+        } else {
+            archives.push(arg);
+        }
+    }
+
+    if archives.is_empty() {
+        emit_diag(sys, program_name, None, b"missing archive operand");
+        return 1;
+    }
+
+    let flag: &[u8] = if deterministic { b"-sD" } else { b"-s" };
+    let mut rc = 0i32;
+    for arch in archives {
+        let r = run_ar(program_name, &[flag, arch], sys);
+        if r != 0 {
+            rc = r;
+        }
+    }
+    rc
 }
 
 // ============================================================================
@@ -1886,6 +2014,15 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if arg.starts_with(b"-") && arg.len() > 1 {
             if arg.starts_with(b"--") {
+                if arg == b"--plugin" {
+                    if i < args.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if arg.starts_with(b"--plugin=") {
+                    continue;
+                }
                 let msg = format!(
                     "unrecognized option '{}'",
                     alloc::string::String::from_utf8_lossy(arg)
@@ -2173,6 +2310,15 @@ pub fn run_strings(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
         }
         if arg.starts_with(b"-") && arg.len() > 1 {
             if arg.starts_with(b"--") {
+                if arg == b"--plugin" {
+                    if i < args.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if arg.starts_with(b"--plugin=") {
+                    continue;
+                }
                 let msg = format!(
                     "unrecognized option '{}'",
                     alloc::string::String::from_utf8_lossy(arg)
@@ -2682,6 +2828,15 @@ pub fn run_strip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         }
         if arg.starts_with(b"-") && arg.len() > 1 {
             if arg.starts_with(b"--") {
+                if arg == b"--plugin" {
+                    if i < args.len() {
+                        i += 1;
+                    }
+                    continue;
+                }
+                if arg.starts_with(b"--plugin=") {
+                    continue;
+                }
                 let msg = format!(
                     "unrecognized option '{}'",
                     alloc::string::String::from_utf8_lossy(arg)
@@ -3557,5 +3712,79 @@ mod tests {
         let mut s_out = Vec::new();
         scan_strings_data(&build_overlapping_elf(2), false, 4, None, &mut s_out);
         assert!(s_out.len() <= 300 * 1024, "strings scan must stay bounded: got {}", s_out.len());
+    }
+
+    #[test]
+    fn ranlib_rebuilds_symbol_index_and_supports_deterministic_flag() {
+        let mut obj = vec![0u8; 52];
+        obj[0..4].copy_from_slice(ELF_MAGIC);
+        obj[4] = ELFCLASS32;
+        obj[5] = ELFDATA2LSB;
+        obj[6] = 1;
+        obj[16..18].copy_from_slice(&1u16.to_le_bytes());
+        obj[18..20].copy_from_slice(&3u16.to_le_bytes());
+        obj[20..24].copy_from_slice(&1u32.to_le_bytes());
+        obj[40..42].copy_from_slice(&52u16.to_le_bytes());
+        obj[46..48].copy_from_slice(&40u16.to_le_bytes());
+        obj[48..50].copy_from_slice(&5u16.to_le_bytes());
+        obj[50..52].copy_from_slice(&4u16.to_le_bytes());
+        let text_off = obj.len() as u32;
+        obj.extend_from_slice(b"\xc3\x00\x00\x00");
+        let str_off = obj.len() as u32;
+        obj.extend_from_slice(b"\0exported_fn\0");
+        while obj.len() % 4 != 0 {
+            obj.push(0);
+        }
+        let sym_off = obj.len() as u32;
+        obj.extend_from_slice(&[0u8; 16]);
+        obj.extend_from_slice(&1u32.to_le_bytes());
+        obj.extend_from_slice(&0u32.to_le_bytes());
+        obj.extend_from_slice(&1u32.to_le_bytes());
+        obj.push((STB_GLOBAL << 4) | 2);
+        obj.push(0);
+        obj.extend_from_slice(&1u16.to_le_bytes());
+        let shstr = b"\0.text\0.symtab\0.strtab\0.shstrtab\0";
+        let shstr_off = obj.len() as u32;
+        obj.extend_from_slice(shstr);
+        while obj.len() % 4 != 0 {
+            obj.push(0);
+        }
+        let shoff = obj.len() as u32;
+        obj[32..36].copy_from_slice(&shoff.to_le_bytes());
+        let push_sh = |dst: &mut Vec<u8>, name: u32, ty: u32, flg: u32, off: u32, sz: u32, lnk: u32, esz: u32| {
+            dst.extend_from_slice(&name.to_le_bytes());
+            dst.extend_from_slice(&ty.to_le_bytes());
+            dst.extend_from_slice(&flg.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&off.to_le_bytes());
+            dst.extend_from_slice(&sz.to_le_bytes());
+            dst.extend_from_slice(&lnk.to_le_bytes());
+            dst.extend_from_slice(&0u32.to_le_bytes());
+            dst.extend_from_slice(&4u32.to_le_bytes());
+            dst.extend_from_slice(&esz.to_le_bytes());
+        };
+        push_sh(&mut obj, 0, 0, 0, 0, 0, 0, 0);
+        push_sh(&mut obj, 1, 1, 6, text_off, 1, 0, 0);
+        push_sh(&mut obj, 7, SHT_SYMTAB, 0, sym_off, 32, 3, 16);
+        push_sh(&mut obj, 15, SHT_STRTAB, 0, str_off, 13, 0, 0);
+        push_sh(&mut obj, 23, SHT_STRTAB, 0, shstr_off, shstr.len() as u32, 0, 0);
+
+        let mut sys = BintoolsTestSys::default();
+        sys.mock.files.insert(b"fn.o".to_vec(), obj);
+        // Create archive WITHOUT symbol table (`ar -rcS`)
+        assert_eq!(run_ar(b"ar", &[b"-rcS", b"libfn.a", b"fn.o"], &mut sys), 0);
+        let before = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
+        assert!(before.symtab.is_empty());
+
+        // Rebuild symbol table via `ranlib -D`
+        assert_eq!(
+            run_ranlib(b"ranlib", &[b"-D", b"--plugin", b"lto.so", b"libfn.a"], &mut sys),
+            0
+        );
+        let after = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
+        assert!(after.symtab.iter().any(|e| e.name.as_slice() == b"exported_fn"));
+        assert_eq!(after.members[0].mtime, 0);
+        assert_eq!(after.members[0].uid, 0);
+        assert_eq!(after.members[0].gid, 0);
     }
 }

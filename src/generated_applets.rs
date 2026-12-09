@@ -236,6 +236,8 @@ pub static APPLETS: &[Applet] = &[
     #[cfg(feature = "fam-coreutils")]
     native_applet!("pwd"),
     #[cfg(feature = "fam-kernel-build")]
+    native_applet!("ranlib"),
+    #[cfg(feature = "fam-kernel-build")]
     native_applet!("readelf"),
     #[cfg(feature = "fam-coreutils")]
     native_applet!("readlink"),

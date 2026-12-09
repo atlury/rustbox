@@ -188,13 +188,7 @@
     "tar_inc": [
       "fam-archives"
     ],
-    "bison_cex": [
-      "fam-kernel-build"
-    ],
     "bison_diag": [
-      "fam-kernel-build"
-    ],
-    "bison_ielr": [
       "fam-kernel-build"
     ],
     "wave27_catalog": [
@@ -203,9 +197,6 @@
     "wave28_catalog": [
       "fam-archives",
       "fam-kernel-build"
-    ],
-    "wave30_catalog": [
-      "fam-file-magic"
     ],
     "wave31_catalog": [
       "fam-archives"
@@ -5812,6 +5803,58 @@
       "tests": [
         "posix:conformance",
         "cargo:rustbox-applets"
+      ]
+    },
+    {
+      "name": "ranlib",
+      "canonical": "ar",
+      "module": "posix_bintools",
+      "entry": "posix_bintools::run_ranlib",
+      "family": "fam-kernel-build",
+      "profiles": [
+        "kernel-builder",
+        "rustbox-target",
+        "audit-all"
+      ],
+      "maturity": "releasable",
+      "privilege": "unprivileged-only",
+      "effects": [
+        "filesystem-read",
+        "filesystem-write"
+      ],
+      "execution": "exec-self",
+      "syscall_profile": "archive-tool",
+      "landlock_profile": "archive-extract",
+      "landlock_rationale": "Bounded extraction root + safe_fs symlink escape protection + seccomp archive-tool",
+      "child_policy": "no-child",
+      "environment_policy": "sanitized",
+      "fd_policy": {
+        "allowed_inherited": [
+          "stdin",
+          "stdout",
+          "stderr"
+        ],
+        "close_extra_fds": true,
+        "cloexec_internal": true
+      },
+      "input_limits": {
+        "max_item_bytes": 268435456,
+        "max_nesting": 256,
+        "max_entries": 1000000,
+        "max_expansion_ratio": 1000
+      },
+      "oracle": {
+        "package": "posix-2024",
+        "version": "IEEE-1003.1-2024",
+        "utility": "ranlib"
+      },
+      "tests": [
+        "cargo:tar",
+        "cargo:cpio",
+        "cargo:xz_cmd",
+        "cargo:zstd_cmd",
+        "audit:security-regressions",
+        "cfindings:F12"
       ]
     },
     {

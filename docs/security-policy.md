@@ -6,17 +6,17 @@
 ## Summary
 
 - **Policy version:** `phase-7-releasable`
-- **Total registered applets:** `187`
+- **Total registered applets:** `188`
 - **Dispatch aliases:** `1`
 
 ## Build Profiles
 
 | Profile | Release? | Families | Applet Count |
 | --- | --- | --- | ---: |
-| `kernel-builder` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic` | 149 |
+| `kernel-builder` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic` | 150 |
 | `modern-storage` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 142 |
-| `rustbox-target` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 187 |
-| `audit-all` | no (CI-only) | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 187 |
+| `rustbox-target` | yes | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 188 |
+| `audit-all` | no (CI-only) | `fam-coreutils`, `fam-pagers`, `fam-sys-util`, `fam-archives`, `fam-kernel-build`, `fam-file-magic`, `fam-storage`, `fam-acl-attr`, `fam-namespaces-admin` | 188 |
 
 ## Syscall Effect Classes
 
@@ -26,7 +26,7 @@
 | `filesystem-reader` | 70 |
 | `filesystem-writer` | 29 |
 | `build-tool` | 22 |
-| `archive-tool` | 19 |
+| `archive-tool` | 20 |
 | `process-inspector` | 10 |
 | `block-inspector` | 4 |
 | `block-mutator` | 11 |
@@ -191,6 +191,7 @@
 | `printf` | `printf` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-safe` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `prlimit` | `prlimit` | `fam-namespaces-admin` | `releasable` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `unrestricted-reviewed` | `sanitized` | `util-linux 2.42.4` |
 | `pwd` | `pwd` | `fam-coreutils` | `releasable` | `unprivileged-only` | `in-process-safe` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
+| `ranlib` | `ar` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `posix-2024 IEEE-1003.1-2024` |
 | `readelf` | `readelf` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `posix-2024 IEEE-1003.1-2024` |
 | `readlink` | `readlink` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `realpath` | `realpath` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |

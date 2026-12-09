@@ -31,18 +31,6 @@ pub(crate) enum Assoc {
     Precedence,
 }
 
-impl Assoc {
-    fn xml_name(self) -> &'static str {
-        match self {
-            Self::Right => "right",
-            Self::Left => "left",
-            Self::Non => "nonassoc",
-            Self::Precedence => "precedence",
-            Self::Undef => "undef",
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SymClass {
     Unknown,
@@ -6264,7 +6252,6 @@ struct Automaton {
     item_to_rule: Vec<usize>,
     rule_rhs_offsets: Vec<usize>,
     derives: Vec<Vec<usize>>,
-    nullable: Vec<bool>,
     states: Vec<LrState>,
     final_state: usize,
     n_sr_conflicts: usize,
@@ -6309,7 +6296,6 @@ pub(crate) struct LrState {
     pub consistent: bool,
     pub errs: Vec<usize>, // %nonassoc error token numbers
     pub solved_conflicts: String,
-    pub solved_conflicts_xml: String,
 }
 
 pub(crate) fn bitset_words(bits: usize) -> usize {
@@ -6962,7 +6948,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         consistent: false,
         errs: Vec::new(),
         solved_conflicts: String::new(),
-        solved_conflicts_xml: String::new(),
     });
 
     let mut q = 0usize;
@@ -7003,7 +6988,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                     consistent: false,
                     errs: Vec::new(),
                     solved_conflicts: String::new(),
-                    solved_conflicts_xml: String::new(),
                 });
                 sid
             };
@@ -7286,7 +7270,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                         consistent: false,
                         errs: Vec::new(),
                         solved_conflicts: String::new(),
-                        solved_conflicts_xml: String::new(),
                     });
                     sid
                 };
@@ -7310,8 +7293,8 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             q += 1;
         }
     } else {
-        // 6. LALR(1) lookahead computation (with optional IELR(1) splitting)
-        let (goto_map, goto_from, goto_to, goto_follows) = compute_lalr_lookaheads(
+        // 6. LALR(1) lookahead computation (`ielr` degrades cleanly to LALR(1))
+        let _ = compute_lalr_lookaheads(
             ntok,
             nnterms,
             ritem.as_slice(),
@@ -7321,58 +7304,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
             default_red_only_accept,
             &mut states,
         );
-        if lr_type == b"ielr" {
-            let rule_lhs: Vec<usize> = (0..nrules).map(|r| st.rules[r].lhs).collect();
-            let rule_prec: Vec<usize> = (0..nrules)
-                .map(|r| {
-                    st.rules[r]
-                        .prec_sym
-                        .map(|ps| st.contents[st.symbols[ps].content_id].prec)
-                        .unwrap_or(0)
-                })
-                .collect();
-            let rule_is_initial: Vec<bool> = (0..nrules).map(|r| st.rules[r].lhs == ntok).collect();
-            let mut tok_prec = vec![0usize; ntok];
-            let mut tok_assoc = vec![0u8; ntok];
-            for t in 0..ntok {
-                let cid = st.symbols[st.packed_syms[t]].content_id;
-                tok_prec[t] = st.contents[cid].prec;
-                tok_assoc[t] = match st.contents[cid].assoc {
-                    Assoc::Undef => 0,
-                    Assoc::Right => 1,
-                    Assoc::Left => 2,
-                    Assoc::Non => 3,
-                    Assoc::Precedence => 4,
-                };
-            }
-            let inp = crate::bison_ielr::IelrInput {
-                ntok,
-                ritem: &ritem,
-                rule_rhs_offsets: &rule_rhs_offsets,
-                rule_lhs: &rule_lhs,
-                rule_prec: &rule_prec,
-                rule_is_initial: &rule_is_initial,
-                tok_prec: &tok_prec,
-                tok_assoc: &tok_assoc,
-                derives: &derives,
-                nullable: &nullable,
-                lalr_goto_map: &goto_map,
-                lalr_goto_from: &goto_from,
-                lalr_goto_to: &goto_to,
-                lalr_goto_follows: &goto_follows,
-            };
-            crate::bison_ielr::run_ielr(&inp, &mut states);
-            let _ = compute_lalr_lookaheads(
-                ntok,
-                nnterms,
-                ritem.as_slice(),
-                &rule_rhs_offsets,
-                &derives,
-                &nullable,
-                default_red_only_accept,
-                &mut states,
-            );
-        }
     }
 
     let mut nstates = states.len();
@@ -7432,12 +7363,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                             states[s].solved_conflicts.push_str(&format!(
                                 "    Conflict between rule {r_idx} and token {ttag} resolved as reduce ({ttag} < {prec_tag}).\n"
                             ));
-                            if st.cfg.xml_flag {
-                                states[s].solved_conflicts_xml.push_str(&format!(
-                                    "        <resolution rule=\"{r_idx}\" symbol=\"{}\" type=\"reduce\">{} &lt; {}</resolution>\n",
-                                    xml_esc_str(ttag), xml_esc_str(ttag), xml_esc_str(&prec_tag)
-                                ));
-                            }
                             bs_reset(&mut shift_set, tok_num);
                             for tr in &mut states[s].transitions {
                                 if !tr.disabled && tr.sym == tok_num {
@@ -7454,12 +7379,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                             states[s].solved_conflicts.push_str(&format!(
                                 "    Conflict between rule {r_idx} and token {ttag} resolved as shift ({prec_tag} < {ttag}).\n"
                             ));
-                            if st.cfg.xml_flag {
-                                states[s].solved_conflicts_xml.push_str(&format!(
-                                    "        <resolution rule=\"{r_idx}\" symbol=\"{}\" type=\"shift\">{} &lt; {}</resolution>\n",
-                                    xml_esc_str(ttag), xml_esc_str(&prec_tag), xml_esc_str(ttag)
-                                ));
-                            }
                             bs_reset(&mut states[s].reductions.lookaheads[ri], tok_num);
                         } else {
                             if rp_num < st.assoc_used.len() {
@@ -7473,24 +7392,12 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                                     states[s].solved_conflicts.push_str(&format!(
                                         "    Conflict between rule {r_idx} and token {ttag} resolved as shift (%right {ttag}).\n"
                                     ));
-                                    if st.cfg.xml_flag {
-                                        states[s].solved_conflicts_xml.push_str(&format!(
-                                            "        <resolution rule=\"{r_idx}\" symbol=\"{}\" type=\"shift\">%right {}</resolution>\n",
-                                            xml_esc_str(ttag), xml_esc_str(ttag)
-                                        ));
-                                    }
                                     bs_reset(&mut states[s].reductions.lookaheads[ri], tok_num);
                                 }
                                 Assoc::Left => {
                                     states[s].solved_conflicts.push_str(&format!(
                                         "    Conflict between rule {r_idx} and token {ttag} resolved as reduce (%left {ttag}).\n"
                                     ));
-                                    if st.cfg.xml_flag {
-                                        states[s].solved_conflicts_xml.push_str(&format!(
-                                            "        <resolution rule=\"{r_idx}\" symbol=\"{}\" type=\"reduce\">%left {}</resolution>\n",
-                                            xml_esc_str(ttag), xml_esc_str(ttag)
-                                        ));
-                                    }
                                     bs_reset(&mut shift_set, tok_num);
                                     for tr in &mut states[s].transitions {
                                         if !tr.disabled && tr.sym == tok_num {
@@ -7502,12 +7409,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
                                     states[s].solved_conflicts.push_str(&format!(
                                         "    Conflict between rule {r_idx} and token {ttag} resolved as an error (%nonassoc {ttag}).\n"
                                     ));
-                                    if st.cfg.xml_flag {
-                                        states[s].solved_conflicts_xml.push_str(&format!(
-                                            "        <resolution rule=\"{r_idx}\" symbol=\"{}\" type=\"error\">%nonassoc {}</resolution>\n",
-                                            xml_esc_str(ttag), xml_esc_str(ttag)
-                                        ));
-                                    }
                                     bs_reset(&mut shift_set, tok_num);
                                     for tr in &mut states[s].transitions {
                                         if !tr.disabled && tr.sym == tok_num {
@@ -7907,7 +7808,6 @@ fn build_automaton(st: &mut BisonState, sys: &mut dyn Sys) -> Result<Automaton, 
         item_to_rule,
         rule_rhs_offsets,
         derives,
-        nullable,
         states,
         final_state,
         n_sr_conflicts,
@@ -9179,8 +9079,6 @@ fn render_verbose_output(
     st: &BisonState,
     auto: &Automaton,
     utf8: bool,
-    sys: &mut dyn Sys,
-    cex_opt: Option<&crate::bison_cex::CexContext<'_>>,
 ) -> Vec<u8> {
     let mut out = String::new();
     let dot_g = if utf8 { "•" } else { "." };
@@ -9580,21 +9478,6 @@ fn render_verbose_output(
             out.push('\n');
             out.push_str(&state.solved_conflicts);
         }
-        if st.cfg.report_cex {
-            if let Some(cex) = cex_opt {
-                let s_id = state.number;
-                let has_conf = auto.sr_conflict_states.iter().any(|&(id, _)| id == s_id)
-                    || auto.rr_conflict_states.iter().any(|&(id, _)| id == s_id);
-                if has_conf {
-                    let mut cex_str = String::new();
-                    cex.report_state(state, sys, None, "    ", Some(&mut cex_str));
-                    if !cex_str.is_empty() {
-                        out.push('\n');
-                        out.push_str(&cex_str);
-                    }
-                }
-            }
-        }
     }
     out.into_bytes()
 }
@@ -9660,573 +9543,6 @@ fn find_item_rule(auto: &Automaton, item_idx: usize) -> usize {
     auto.item_to_rule[item_idx]
 }
 
-fn escape_dot_label(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-fn state_closure_items(st: &BisonState, auto: &Automaton) -> Vec<Vec<usize>> {
-    let nw_rules = bitset_words(auto.nrules);
-    let mut derives = vec![Vec::new(); auto.nnterms];
-    for r in 0..auto.nrules {
-        derives[st.rules[r].lhs - st.ntokens].push(r);
-    }
-    let mut firsts = vec![vec![0u64; bitset_words(auto.nnterms)]; auto.nnterms];
-    for i in 0..auto.nnterms {
-        bs_set(&mut firsts[i], i);
-        for &r in &derives[i] {
-            let item = auto.ritem[auto.rule_rhs_offsets[r]];
-            if item >= 0 && (item as usize) >= st.ntokens {
-                bs_set(&mut firsts[i], (item as usize) - st.ntokens);
-            }
-        }
-    }
-    for j in 0..auto.nnterms {
-        for i in 0..auto.nnterms {
-            if bs_test(&firsts[i], j) {
-                let fj = firsts[j].clone();
-                bs_or(&mut firsts[i], &fj);
-            }
-        }
-    }
-    let mut fderives = vec![vec![0u64; nw_rules]; auto.nnterms];
-    for i in 0..auto.nnterms {
-        for j in 0..auto.nnterms {
-            if bs_test(&firsts[i], j) {
-                for &r in &derives[j] {
-                    bs_set(&mut fderives[i], r);
-                }
-            }
-        }
-    }
-    let mut item_mark = vec![0usize; auto.ritem.len()];
-    let mut mgen = 0usize;
-    let mut result = Vec::with_capacity(auto.states.len());
-    for state in &auto.states {
-        mgen += 1;
-        let mut ruleset = vec![0u64; nw_rules];
-        for &it in &state.items {
-            item_mark[it] = mgen;
-            let sym = auto.ritem[it];
-            if sym >= 0 && (sym as usize) >= st.ntokens {
-                bs_or(&mut ruleset, &fderives[(sym as usize) - st.ntokens]);
-            }
-        }
-        for (wi, &word) in ruleset.iter().enumerate() {
-            let mut w = word;
-            while w != 0 {
-                let b = w.trailing_zeros() as usize;
-                w &= w - 1;
-                let r = wi * 64 + b;
-                if r < auto.nrules {
-                    item_mark[auto.rule_rhs_offsets[r]] = mgen;
-                }
-            }
-        }
-        result.push(
-            item_mark
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, &m)| (m == mgen).then_some(idx))
-                .collect(),
-        );
-    }
-    result
-}
-
-fn render_dot_output(st: &BisonState, auto: &Automaton) -> Vec<u8> {
-    let mut out = String::new();
-    out.push_str("// Generated by GNU Bison 3.8.2.\n");
-    out.push_str("// Report bugs to <bug-bison@gnu.org>.\n");
-    out.push_str("// Home page: <https://www.gnu.org/software/bison/>.\n\n");
-    let gquoted = String::from_utf8_lossy(&c_escape_str(&st.grammar_file, false)).into_owned();
-    out.push_str(&format!("digraph {gquoted}\n{{\n"));
-    out.push_str("  node [fontname = courier, shape = box, colorscheme = paired6]\n");
-    out.push_str("  edge [fontname = courier]\n\n");
-
-    let sym_tag = |num: usize| -> String {
-        String::from_utf8_lossy(&st.symbols[st.packed_syms[num]].tag).into_owned()
-    };
-    let all_closed = if st.cfg.report_itemsets {
-        Some(state_closure_items(st, auto))
-    } else {
-        None
-    };
-
-    for state in &auto.states {
-        let mut label = format!("State {}\\n\\l", state.number);
-        let sitems = all_closed
-            .as_ref()
-            .map(|c| c[state.number].as_slice())
-            .unwrap_or(state.items.as_slice());
-        let mut prev_lhs: Option<usize> = None;
-        for &it in sitems {
-            let r = find_item_rule(auto, it);
-            let lhs = st.rules[r].lhs;
-            let lhs_tag = sym_tag(lhs);
-            if prev_lhs == Some(lhs) {
-                label.push_str(&format!("{r:3} {}| ", " ".repeat(lhs_tag.len())));
-            } else {
-                label.push_str(&format!("{r:3} {}: ", escape_dot_label(&lhs_tag)));
-            }
-            prev_lhs = Some(lhs);
-            let roff = auto.rule_rhs_offsets[r];
-            for idx in roff..it {
-                label.push_str(&format!("{} ", escape_dot_label(&sym_tag(auto.ritem[idx] as usize))));
-            }
-            label.push('\u{2022}');
-            if auto.ritem[roff] >= 0 {
-                let mut idx = it;
-                while auto.ritem[idx] >= 0 {
-                    label.push_str(&format!(" {}", escape_dot_label(&sym_tag(auto.ritem[idx] as usize))));
-                    idx += 1;
-                }
-            } else {
-                label.push_str(" %empty");
-            }
-            if st.cfg.report_lookaheads && auto.ritem[it] < 0 {
-                if let Some(ri) = state.reductions.rules.iter().position(|&rr| rr == r) {
-                    if let Some(la) = state.reductions.lookaheads.get(ri) {
-                        let mut la_tags = Vec::new();
-                        for t in 0..st.ntokens {
-                            if bs_test(la, t) {
-                                la_tags.push(escape_dot_label(&sym_tag(t)));
-                            }
-                        }
-                        label.push_str("  [");
-                        label.push_str(&la_tags.join(", "));
-                        label.push(']');
-                    }
-                }
-            }
-            label.push_str("\\l");
-        }
-        out.push_str(&format!("  {} [label=\"{label}\"]\n", state.number));
-
-        for tr in &state.transitions {
-            if !tr.disabled {
-                let style = if tr.sym < st.ntokens { "solid" } else { "dashed" };
-                let tname = escape_dot_label(&sym_tag(tr.sym));
-                if tr.sym == st.contents[st.symbols[st.errtoken_sym].content_id].number.unwrap()
-                    && sym_tag(tr.sym) == "error"
-                {
-                    out.push_str(&format!("  {} -> {} [style=dotted]\n", state.number, tr.target));
-                } else {
-                    out.push_str(&format!(
-                        "  {} -> {} [style={style} label=\"{tname}\"]\n",
-                        state.number, tr.target
-                    ));
-                }
-            }
-        }
-
-        // Reduction edges
-        let mut no_red = vec![false; st.ntokens];
-        for tr in &state.transitions {
-            if !tr.disabled && tr.sym < st.ntokens {
-                no_red[tr.sym] = true;
-            }
-        }
-        for &et in &state.errs {
-            no_red[et] = true;
-        }
-        let def_r = if auto.yydefact[state.number] != 0 {
-            Some((auto.yydefact[state.number] - 1) as usize)
-        } else {
-            None
-        };
-        for (ri, &r_num) in state.reductions.rules.iter().enumerate() {
-            let defaulted = def_r == Some(r_num);
-            let mut disabled_toks = Vec::new();
-            let mut enabled_toks = Vec::new();
-            if let Some(la) = state.reductions.lookaheads.get(ri) {
-                for tok_num in 0..st.ntokens {
-                    if bs_test(la, tok_num) {
-                        if no_red[tok_num] {
-                            disabled_toks.push(escape_dot_label(&sym_tag(tok_num)));
-                        } else {
-                            if !defaulted {
-                                enabled_toks.push(escape_dot_label(&sym_tag(tok_num)));
-                            }
-                            no_red[tok_num] = true;
-                        }
-                    }
-                }
-            }
-            for (enabled, toks_list) in [(false, disabled_toks), (true, enabled_toks)] {
-                let show = if enabled {
-                    !toks_list.is_empty() || defaulted
-                } else {
-                    !toks_list.is_empty()
-                };
-                if show {
-                    let ed = if enabled { "" } else { "d" };
-                    let lbl_part = if !toks_list.is_empty() {
-                        format!("label=\"[{}]\", ", toks_list.join(", "))
-                    } else {
-                        String::new()
-                    };
-                    out.push_str(&format!(
-                        "  {} -> \"{}R{r_num}{ed}\" [{lbl_part}style=solid]\n",
-                        state.number, state.number
-                    ));
-                    let r_lbl = if r_num == 0 {
-                        "Acc".to_string()
-                    } else {
-                        format!("R{r_num}")
-                    };
-                    let color = if !enabled {
-                        "5"
-                    } else if r_num == 0 {
-                        "1"
-                    } else {
-                        "3"
-                    };
-                    out.push_str(&format!(
-                        " \"{}R{r_num}{ed}\" [label=\"{r_lbl}\", fillcolor={color}, shape=diamond, style=filled]\n",
-                        state.number
-                    ));
-                }
-            }
-        }
-    }
-    out.push_str("}\n");
-    out.into_bytes()
-}
-
-fn xml_esc_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-fn render_xml_output(st: &BisonState, auto: &Automaton) -> Vec<u8> {
-    let mut out = String::new();
-    let sym_tag = |num: usize| -> String {
-        String::from_utf8_lossy(&st.symbols[st.packed_syms[num]].tag).into_owned()
-    };
-
-    out.push_str("<?xml version=\"1.0\"?>\n\n");
-    out.push_str("<bison-xml-report version=\"3.8.2\" bug-report=\"bug-bison@gnu.org\" url=\"https://www.gnu.org/software/bison/\">\n\n");
-    out.push_str(&format!(
-        "  <filename>{}</filename>\n",
-        xml_esc_str(&String::from_utf8_lossy(&st.grammar_file))
-    ));
-    out.push_str("\n  <grammar>\n");
-    if st.rules.is_empty() {
-        out.push_str("    <rules/>\n");
-    } else {
-        out.push_str("    <rules>\n");
-        for (r_idx, rule) in st.rules.iter().enumerate() {
-            let usefulness = if r_idx >= auto.nrules {
-                "useless-in-grammar"
-            } else if !auto.rule_useful_in_parser[r_idx] {
-                "useless-in-parser"
-            } else {
-                "useful"
-            };
-            out.push_str(&format!(
-                "      <rule number=\"{}\" usefulness=\"{usefulness}\"",
-                rule.number
-            ));
-            if let Some(ps) = rule.prec_sym {
-                let _ = ps;
-            }
-            out.push_str(">\n");
-            out.push_str(&format!(
-                "        <lhs>{}</lhs>\n",
-                String::from_utf8_lossy(&st.symbols[rule.lhs_sym].tag)
-            ));
-            out.push_str("        <rhs>\n");
-            if rule.rhs.is_empty() {
-                out.push_str("          <empty/>\n");
-            } else {
-                for &rs in &rule.rhs {
-                    out.push_str(&format!(
-                        "          <symbol>{}</symbol>\n",
-                        xml_esc_str(&String::from_utf8_lossy(&st.symbols[rs].tag))
-                    ));
-                }
-            }
-            out.push_str("        </rhs>\n");
-            out.push_str("      </rule>\n");
-        }
-        out.push_str("    </rules>\n");
-    }
-    out.push_str("    <terminals>\n");
-    let undef_num = st.contents[st.symbols[st.undeftoken_sym].content_id].number.unwrap();
-    for code in 0..st.token_translations.len() {
-        let tnum = st.token_translations[code];
-        if tnum != undef_num {
-            let s = st.packed_syms[tnum];
-            let cid = st.symbols[s].content_id;
-            let ty = st.contents[cid]
-                .type_name
-                .as_deref()
-                .map(|v| String::from_utf8_lossy(v).into_owned())
-                .unwrap_or_default();
-            let unused = auto.unused_tokens.contains(&tnum);
-            out.push_str(&format!(
-                "      <terminal symbol-number=\"{tnum}\" token-number=\"{code}\" name=\"{}\" type=\"{}\" usefulness=\"{}\"",
-                xml_esc_str(&sym_tag(tnum)),
-                xml_esc_str(&ty),
-                if unused { "unused-in-grammar" } else { "useful" }
-            ));
-            if st.contents[cid].prec != 0 {
-                out.push_str(&format!(" prec=\"{}\"", st.contents[cid].prec));
-            }
-            if st.contents[cid].assoc != Assoc::Undef {
-                out.push_str(&format!(" assoc=\"{}\"", st.contents[cid].assoc.xml_name()));
-            }
-            out.push_str("/>\n");
-        }
-    }
-    out.push_str("    </terminals>\n");
-    out.push_str("    <nonterminals>\n");
-    for v in st.ntokens..(st.nsyms + st.nuseless_nonterminals) {
-        let s = st.packed_syms[v];
-        let cid = st.symbols[s].content_id;
-        let ty = st.contents[cid]
-            .type_name
-            .as_deref()
-            .map(|x| String::from_utf8_lossy(x).into_owned())
-            .unwrap_or_default();
-        let useless = v >= st.nsyms;
-        out.push_str(&format!(
-            "      <nonterminal symbol-number=\"{v}\" name=\"{}\" type=\"{}\" usefulness=\"{}\"/>\n",
-            xml_esc_str(&sym_tag(v)),
-            xml_esc_str(&ty),
-            if useless { "useless-in-grammar" } else { "useful" }
-        ));
-    }
-    out.push_str("    </nonterminals>\n");
-    out.push_str("  </grammar>\n");
-
-    out.push_str("\n  <automaton>\n");
-    let mut item_mark = vec![0usize; auto.ritem.len()];
-    let mut mgen = 0usize;
-    let nw_rules = bitset_words(auto.nrules);
-    let mut derives = vec![Vec::new(); auto.nnterms];
-    for r in 0..auto.nrules {
-        derives[st.rules[r].lhs - st.ntokens].push(r);
-    }
-    let mut firsts = vec![vec![0u64; bitset_words(auto.nnterms)]; auto.nnterms];
-    for i in 0..auto.nnterms {
-        bs_set(&mut firsts[i], i);
-        for &r in &derives[i] {
-            let item = auto.ritem[auto.rule_rhs_offsets[r]];
-            if item >= 0 && (item as usize) >= st.ntokens {
-                bs_set(&mut firsts[i], (item as usize) - st.ntokens);
-            }
-        }
-    }
-    for j in 0..auto.nnterms {
-        for i in 0..auto.nnterms {
-            if bs_test(&firsts[i], j) {
-                let fj = firsts[j].clone();
-                bs_or(&mut firsts[i], &fj);
-            }
-        }
-    }
-    let mut fderives = vec![vec![0u64; nw_rules]; auto.nnterms];
-    for i in 0..auto.nnterms {
-        for j in 0..auto.nnterms {
-            if bs_test(&firsts[i], j) {
-                for &r in &derives[j] {
-                    bs_set(&mut fderives[i], r);
-                }
-            }
-        }
-    }
-
-    for state in &auto.states {
-        out.push_str(&format!("\n    <state number=\"{}\">\n", state.number));
-        mgen += 1;
-        let mut ruleset = vec![0u64; nw_rules];
-        for &it in &state.items {
-            item_mark[it] = mgen;
-            let sym = auto.ritem[it];
-            if sym >= 0 && (sym as usize) >= st.ntokens {
-                bs_or(&mut ruleset, &fderives[(sym as usize) - st.ntokens]);
-            }
-        }
-        for (wi, &word) in ruleset.iter().enumerate() {
-            let mut w = word;
-            while w != 0 {
-                let b = w.trailing_zeros() as usize;
-                w &= w - 1;
-                let r = wi * 64 + b;
-                if r < auto.nrules {
-                    item_mark[auto.rule_rhs_offsets[r]] = mgen;
-                }
-            }
-        }
-        let closed_items: Vec<usize> = item_mark
-            .iter()
-            .enumerate()
-            .filter_map(|(idx, &m)| (m == mgen).then_some(idx))
-            .collect();
-        if closed_items.is_empty() {
-            out.push_str("      <itemset/>\n");
-        } else {
-            out.push_str("      <itemset>\n");
-            for it in closed_items {
-                let r = find_item_rule(auto, it);
-                let dot = it - auto.rule_rhs_offsets[r];
-                if auto.ritem[it] < 0 {
-                    if let Some(ri) = state.reductions.rules.iter().position(|&rr| rr == r) {
-                        if let Some(la) = state.reductions.lookaheads.get(ri) {
-                            out.push_str(&format!("        <item rule-number=\"{r}\" dot=\"{dot}\">\n"));
-                            out.push_str("          <lookaheads>\n");
-                            for t in 0..st.ntokens {
-                                if bs_test(la, t) {
-                                    out.push_str(&format!(
-                                        "            <symbol>{}</symbol>\n",
-                                        xml_esc_str(&sym_tag(t))
-                                    ));
-                                }
-                            }
-                            out.push_str("          </lookaheads>\n");
-                            out.push_str("        </item>\n");
-                            continue;
-                        }
-                    }
-                }
-                out.push_str(&format!("        <item rule-number=\"{r}\" dot=\"{dot}\"/>\n"));
-            }
-            out.push_str("      </itemset>\n");
-        }
-
-        out.push_str("      <actions>\n");
-        let active_trans: Vec<&Transition> = state.transitions.iter().filter(|t| !t.disabled).collect();
-        if active_trans.is_empty() {
-            out.push_str("        <transitions/>\n");
-        } else {
-            out.push_str("        <transitions>\n");
-            for tr in active_trans.iter().filter(|t| t.sym < st.ntokens) {
-                out.push_str(&format!(
-                    "          <transition type=\"shift\" symbol=\"{}\" state=\"{}\"/>\n",
-                    xml_esc_str(&sym_tag(tr.sym)),
-                    tr.target
-                ));
-            }
-            for tr in active_trans.iter().filter(|t| t.sym >= st.ntokens) {
-                out.push_str(&format!(
-                    "          <transition type=\"goto\" symbol=\"{}\" state=\"{}\"/>\n",
-                    xml_esc_str(&sym_tag(tr.sym)),
-                    tr.target
-                ));
-            }
-            out.push_str("        </transitions>\n");
-        }
-        if state.errs.is_empty() {
-            out.push_str("        <errors/>\n");
-        } else {
-            out.push_str("        <errors>\n");
-            for &et in &state.errs {
-                out.push_str(&format!(
-                    "          <error symbol=\"{}\">nonassociative</error>\n",
-                    xml_esc_str(&sym_tag(et))
-                ));
-            }
-            out.push_str("        </errors>\n");
-        }
-        // Reductions XML
-        if state.reductions.rules.is_empty() {
-            out.push_str("        <reductions/>\n");
-        } else {
-            let def_r = if auto.yydefact[state.number] != 0 {
-                Some((auto.yydefact[state.number] - 1) as usize)
-            } else {
-                None
-            };
-            let mut no_red = vec![false; st.ntokens];
-            for tr in &state.transitions {
-                if !tr.disabled && tr.sym < st.ntokens {
-                    no_red[tr.sym] = true;
-                }
-            }
-            for &et in &state.errs {
-                no_red[et] = true;
-            }
-            out.push_str("        <reductions>\n");
-            if !state.reductions.lookaheads.is_empty() {
-                for tok_num in 0..st.ntokens {
-                    let mut defaulted = false;
-                    let mut count = no_red[tok_num];
-                    for (ri, &r_num) in state.reductions.rules.iter().enumerate() {
-                        if bs_test(&state.reductions.lookaheads[ri], tok_num) {
-                            let ttag = xml_esc_str(&sym_tag(tok_num));
-                            let rstr = if r_num == 0 {
-                                "accept".to_string()
-                            } else {
-                                format!("{r_num}")
-                            };
-                            if !count {
-                                if Some(r_num) != def_r {
-                                    out.push_str(&format!(
-                                        "          <reduction symbol=\"{ttag}\" rule=\"{rstr}\" enabled=\"true\"/>\n"
-                                    ));
-                                } else {
-                                    defaulted = true;
-                                }
-                                count = true;
-                            } else {
-                                if defaulted {
-                                    if let Some(dr) = def_r {
-                                        let drs = if dr == 0 { "accept".to_string() } else { format!("{dr}") };
-                                        out.push_str(&format!(
-                                            "          <reduction symbol=\"{ttag}\" rule=\"{drs}\" enabled=\"true\"/>\n"
-                                        ));
-                                    }
-                                    defaulted = false;
-                                }
-                                out.push_str(&format!(
-                                    "          <reduction symbol=\"{ttag}\" rule=\"{rstr}\" enabled=\"false\"/>\n"
-                                ));
-                            }
-                        }
-                    }
-                }
-            }
-            if let Some(dr) = def_r {
-                let drs = if dr == 0 { "accept".to_string() } else { format!("{dr}") };
-                out.push_str(&format!(
-                    "          <reduction symbol=\"$default\" rule=\"{drs}\" enabled=\"true\"/>\n"
-                ));
-            }
-            out.push_str("        </reductions>\n");
-        }
-        out.push_str("      </actions>\n");
-        if state.solved_conflicts_xml.is_empty() {
-            out.push_str("      <solved-conflicts/>\n");
-        } else {
-            out.push_str("      <solved-conflicts>\n");
-            out.push_str(&state.solved_conflicts_xml);
-            out.push_str("      </solved-conflicts>\n");
-        }
-        out.push_str("    </state>\n");
-    }
-    out.push_str("  </automaton>\n");
-    out.push_str("</bison-xml-report>\n");
-    out.into_bytes()
-}
-
 // ---------- CLI & Top-Level Entrypoints ----------
 
 fn write_target_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
@@ -10238,7 +9554,7 @@ fn write_target_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), 
 
 fn materialize_print_datadir(sys: &mut dyn Sys) -> Result<(), i32> {
     let _ = sys.mkdir(PRINT_DATADIR, 0o755);
-    for sub in [b"m4sugar".as_slice(), b"skeletons".as_slice(), b"xslt".as_slice()] {
+    for sub in [b"m4sugar".as_slice(), b"skeletons".as_slice()] {
         let mut p = PRINT_DATADIR.to_vec();
         push_bytes!(p, b'/', sub);
         let _ = sys.mkdir(&p, 0o755);
@@ -11000,23 +10316,6 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     };
     let mut unexpected_conflicts_warning: Option<DiagKind> = None;
     let warn_cex_enabled = st.diag.is_warn_enabled(WarnCat::Counterexamples);
-    let need_cex = st.cfg.report_cex || warn_cex_enabled;
-    let cex_ctx = if need_cex {
-        Some(crate::bison_cex::CexContext::new(
-            &st,
-            sys,
-            st.ntokens,
-            auto.nrules,
-            &auto.ritem,
-            &auto.rule_rhs_offsets,
-            &auto.derives,
-            &auto.nullable,
-            &auto.states,
-            st.diag.trace.cex,
-        ))
-    } else {
-        None
-    };
 
     {
         if let Some(exp) = eff_exp_sr {
@@ -11073,39 +10372,15 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 unexpected_conflicts_warning = Some(DiagKind::Warn(WarnCat::ConflictsRr));
             }
         }
-        if let Some(_prev_kind) = unexpected_conflicts_warning {
-            if warn_cex_enabled {
-                if let Some(ref cex) = cex_ctx {
-                    for (s_idx, state) in auto.states.iter().enumerate() {
-                        let has_conf = auto.sr_conflict_states.iter().any(|&(id, _)| id == s_idx)
-                            || auto.rr_conflict_states.iter().any(|&(id, _)| id == s_idx);
-                        if has_conf {
-                            cex.report_state(state, sys, Some(&mut st.diag), "", None);
-                        }
-                    }
-                }
-            } else {
-                st.diag.emit(
-                    sys,
-                    None,
-                    DiagKind::Note,
-                    true,
-                    false,
-                    b"rerun with option '-Wcounterexamples' to generate conflict counterexamples",
-                );
-            }
-        }
-        // Keep cex_ctx around for render_verbose_output (`--report=cex`)
-        if warn_cex_enabled && unexpected_conflicts_warning.is_none() {
-            if let Some(ref cex) = cex_ctx {
-                for (s_idx, state) in auto.states.iter().enumerate() {
-                    let has_conf = auto.sr_conflict_states.iter().any(|&(id, _)| id == s_idx)
-                        || auto.rr_conflict_states.iter().any(|&(id, _)| id == s_idx);
-                    if has_conf {
-                        cex.report_state(state, sys, Some(&mut st.diag), "", None);
-                    }
-                }
-            }
+        if unexpected_conflicts_warning.is_some() && !warn_cex_enabled {
+            st.diag.emit(
+                sys,
+                None,
+                DiagKind::Note,
+                true,
+                false,
+                b"rerun with option '-Wcounterexamples' to generate conflict counterexamples",
+            );
         }
     }
 
@@ -11180,7 +10455,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
 
     let names = compute_output_names(&st);
     let mut outputs = OutputRegistry::default();
-    let allow_graph = names
+    let _allow_graph = names
         .graph_file
         .as_ref()
         .is_some_and(|gf| outputs.check_and_register(gf, &st.grammar_file, &mut st.diag, sys));
@@ -11188,7 +10463,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         .html_file
         .as_ref()
         .is_some_and(|hf| outputs.check_and_register(hf, &st.grammar_file, &mut st.diag, sys));
-    let allow_xml = names
+    let _allow_xml = names
         .xml_file
         .as_ref()
         .is_some_and(|xf| outputs.check_and_register(xf, &st.grammar_file, &mut st.diag, sys));
@@ -11204,29 +10479,11 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         .unwrap_or(DEFAULT_DATADIR);
 
     let utf8 = is_utf8_locale(sys);
-    if !st.diag.has_complaint {
-        if allow_verbose {
-            if let Some(ref vf) = names.verbose_file {
-                let rep = render_verbose_output(&st, &auto, utf8, sys, cex_ctx.as_ref());
-                if write_target_file(sys, vf, &rep).is_err() {
-                    return 1;
-                }
-            }
-        }
-        if allow_graph {
-            if let Some(ref gf) = names.graph_file {
-                let dot = render_dot_output(&st, &auto);
-                if write_target_file(sys, gf, &dot).is_err() {
-                    return 1;
-                }
-            }
-        }
-        if allow_xml {
-            if let Some(ref xf) = names.xml_file {
-                let xml = render_xml_output(&st, &auto);
-                if write_target_file(sys, xf, &xml).is_err() {
-                    return 1;
-                }
+    if !st.diag.has_complaint && allow_verbose {
+        if let Some(ref vf) = names.verbose_file {
+            let rep = render_verbose_output(&st, &auto, utf8);
+            if write_target_file(sys, vf, &rep).is_err() {
+                return 1;
             }
         }
     }

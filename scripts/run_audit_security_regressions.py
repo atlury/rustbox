@@ -240,10 +240,10 @@ with tempfile.TemporaryDirectory(prefix="rb-audit-sec-") as td:
     p_ld_strip = run_rb("awk", ["BEGIN{print ENVIRON[\"LD_PRELOAD\"]}"], env={"LD_PRELOAD": "/tmp/evil.so"})
     p_list = subprocess.run([ELF, "--list"], capture_output=True, timeout=15)
     listed = [ln for ln in p_list.stdout.decode("utf-8", "replace").splitlines() if ln.strip()]
-    rec("S01", "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 187 applets",
+    rec("S01", "live ELF enforces RUSTBOX_EXEC_DEPTH<=64, strips LD_PRELOAD, has no setuid bits, and lists 188 applets",
         no_suid and p_depth_ok.returncode == 0 and p_depth_fail.returncode == 126 and p_depth_bad.returncode == 126
         and p_ld_strip.returncode == 0 and p_ld_strip.stdout.strip() == b""
-        and p_list.returncode == 0 and len(listed) == 187 and "sh" not in listed and "make" not in listed,
+        and p_list.returncode == 0 and len(listed) == 188 and "sh" not in listed and "make" not in listed,
         f"no_suid={no_suid} depth=({p_depth_ok.returncode},{p_depth_fail.returncode},{p_depth_bad.returncode}) ld={p_ld_strip.stdout!r} count={len(listed)}")
 
     # 13. Phase 3 removed sh/make fail closed when invoked
