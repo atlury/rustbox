@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_version, format_ul_warnx, format_utc_iso_usec,
-    scols_column_width, uuid_extract_unix_usec, uuid_parse, uuid_variant_code,
+    scols_render_table, uuid_extract_unix_usec, uuid_parse, uuid_variant_code,
     uuid_version_nibble,
 };
 use rustbox_sys::Sys;
@@ -341,44 +342,20 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         buf
     } else {
-        let mut widths = Vec::with_capacity(cols.len());
-        for (j, col) in cols.iter().enumerate() {
-            let wmax = rows
-                .iter()
-                .map(|r| r[j].as_deref().unwrap_or(b"").len())
-                .max()
-                .unwrap_or(0);
-            widths.push(scols_column_width(
-                wmax,
-                col.hdr().len(),
-                col.whint(),
-                no_headings,
-            ));
-        }
-        let mut buf = Vec::new();
-        if !no_headings {
-            for (j, col) in cols.iter().enumerate() {
-                let hdr = col.hdr();
-                buf.extend_from_slice(hdr);
-                if j + 1 < cols.len() {
-                    let pad = widths[j].saturating_sub(hdr.len()) + 1;
-                    buf.resize(buf.len() + pad, b' ');
-                }
-            }
-            buf.push(b'\n');
-        }
-        for row in &rows {
-            for (j, cell) in row.iter().enumerate() {
-                let bytes = cell.as_deref().unwrap_or(b"");
-                buf.extend_from_slice(bytes);
-                if j + 1 < cols.len() {
-                    let pad = widths[j].saturating_sub(bytes.len()) + 1;
-                    buf.resize(buf.len() + pad, b' ');
-                }
-            }
-            buf.push(b'\n');
-        }
-        buf
+        let headers: Vec<&str> = cols
+            .iter()
+            .map(|c| core::str::from_utf8(c.hdr()).unwrap_or(""))
+            .collect();
+        let whints: Vec<usize> = cols.iter().map(|c| c.whint()).collect();
+        let str_rows: Vec<Vec<String>> = rows
+            .iter()
+            .map(|r| {
+                r.iter()
+                    .map(|c| String::from_utf8_lossy(c.as_deref().unwrap_or(b"")).into_owned())
+                    .collect()
+            })
+            .collect();
+        scols_render_table(&headers, &[], &whints, &str_rows, no_headings, false).into_bytes()
     };
 
     if out.is_empty() {

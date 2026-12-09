@@ -18,6 +18,7 @@ pub mod compress_streams;
 pub mod dev_text_tools;
 pub mod diag;
 pub mod digest;
+pub mod disklabel;
 pub mod dns;
 pub mod e2fs_magic;
 pub mod echo;

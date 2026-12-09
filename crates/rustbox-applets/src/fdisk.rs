@@ -6,22 +6,30 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
     format_gpt_guid_upper, gpt_part_type_guid_by_seq, gpt_part_type_name, parse_gpt_guid,
-    probe_partition_table, probe_superblocks, resolve_gpt_part_type_guid,
+    resolve_gpt_part_type_guid,
 };
 use rustbox_core::byte_io::{
     read_u16_be, read_u16_le, read_u32_be, read_u32_le, read_u64_le, write_u16_be, write_u16_le,
     write_u32_be, write_u32_le, write_u64_le,
 };
 use rustbox_core::diag::{format_error, short_program_name};
-use rustbox_core::digest::crc32b_ieee;
+use rustbox_core::disklabel::{
+    GPT_DEFAULT_TYPE, GPT_HEADER_SIG, build_protective_mbr, check_gpt_header,
+    decode_gpt_utf16_name, dos_entry_is_used, dos_type_name, fdisk_partname, format_chs,
+    gpt_sync_headers, is_bsd_dos_type, is_extended_dos_type as is_extended_type, make_mbr_entry,
+    mbr_sync_chs,
+};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, parse_ul_size_or_err, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
-use crate::sfdisk::{dos_type_name, fdisk_partname};
+use crate::common::{
+    current_locale, emit_stderr, fsync_blk_or_img, is_posixly_correct,
+    pread_exact_fd as pread_exact, pwrite_all_fd as pwrite_all, wipe_range_signatures,
+    write_stdout_checked,
+};
 
 const SPECS: [OptSpec<'static>; 21] = [
     OptSpec::req("sector-size", b'b'),
@@ -62,9 +70,6 @@ const SUN_FLAG_RONLY: u16 = 0x10;
 const SUN_TAG_WHOLEDISK: u16 = 0x05;
 const SUN_TAG_LINUX_SWAP: u16 = 0x82;
 const SUN_TAG_LINUX_NATIVE: u16 = 0x83;
-
-const GPT_DEFAULT_TYPE: &str = "0FC63DAF-8483-4772-8E79-3D69D8477DE4";
-const GPT_HEADER_SIG: &[u8; 8] = b"EFI PART";
 
 const BSD_FSTYPES: &[(u8, &str)] = &[
     (0x00, "unused"),
@@ -113,88 +118,6 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
         "\nUsage:\n {p} [options] <disk>         change partition table\n {p} [options] -l [<disk>...] list partition table(s)\n\nDisplay or manipulate a disk partition table.\n\nOptions:\n -b, --sector-size <size>      physical and logical sector size\n -B, --protect-boot            don't erase bootbits when creating a new label\n -c, --compatibility[=<mode>]  mode is 'dos' or 'nondos' (default)\n -L, --color[=<when>]          colorize output (auto, always or never)\n                                 colors are enabled by default\n -l, --list                    display partitions and exit\n -x, --list-details            like --list but with more details\n -n, --noauto-pt               don't create default partition table on empty devices\n -o, --output <list>           output columns\n -t, --type <type>             recognize specified partition table type only\n -u, --units[=<unit>]          display units: 'cylinders' or 'sectors' (default)\n -s, --getsz                   display device size in 512-byte sectors [DEPRECATED]\n     --bytes                   print SIZE in bytes rather than in human readable format\n     --lock[=<mode>]           use exclusive device lock (yes, no or nonblock)\n -w, --wipe <mode>             wipe signatures (auto, always or never)\n -W, --wipe-partitions <mode>  wipe signatures from new partitions (auto, always or never)\n\n -C, --cylinders <number>      specify the number of cylinders\n -H, --heads <number>          specify the number of heads\n -S, --sectors <number>        specify the number of sectors per track\n\n -h, --help                    display this help\n -V, --version                 display version\n\nAvailable output columns:\n gpt: Device Start End Sectors Size Type Type-UUID Attrs Name UUID\n dos: Device Start End Sectors Cylinders Size Type Id Attrs Boot End-C/H/S\n      Start-C/H/S\n bsd: Slice Start End Sectors Cylinders Size Type Bsize Cpg Fsize\n sgi: Device Start End Sectors Cylinders Size Type Id Attrs\n sun: Device Start End Sectors Cylinders Size Type Id Flags\n\nFor more details see fdisk(8).\n"
     )
     .into_bytes()
-}
-
-fn pread_exact(sys: &mut dyn Sys, fd: i32, off: u64, dst: &mut [u8]) -> usize {
-    let mut got = 0usize;
-    while got < dst.len() {
-        match sys.pread_fd(fd, &mut dst[got..], (off + got as u64) as i64) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => got += n,
-        }
-    }
-    got
-}
-
-fn pwrite_all(sys: &mut dyn Sys, fd: i32, off: u64, data: &[u8]) -> Result<(), i32> {
-    let mut sent = 0usize;
-    while sent < data.len() {
-        let n = sys.pwrite_fd(fd, &data[sent..], (off + sent as u64) as i64)?;
-        if n == 0 {
-            return Err(5);
-        }
-        sent += n;
-    }
-    Ok(())
-}
-
-fn is_extended_type(t: u8) -> bool {
-    matches!(t, 0x05 | 0x0f | 0x85)
-}
-
-fn is_bsd_dos_type(t: u8) -> bool {
-    matches!(t, 0xa5 | 0xb5 | 0xa6 | 0xb6 | 0xa9 | 0xb9)
-}
-
-fn mbr_sync_chs(entry: &mut [u8], part_offset: u64, sectors: u64, heads: u64) {
-    let rel_start = u64::from(read_u32_le(entry, 8));
-    let nr = u64::from(read_u32_le(entry, 12));
-    if nr == 0 || sectors == 0 || heads == 0 {
-        return;
-    }
-    let spc = heads * sectors;
-    let mut start = part_offset.saturating_add(rel_start);
-    let mut stop = start.saturating_add(nr - 1);
-    if start / spc > 1023 {
-        start = spc * 1024 - 1;
-    }
-    if stop / spc > 1023 {
-        stop = spc * 1024 - 1;
-    }
-    let sc = start / spc;
-    let sh = (start / sectors) % heads;
-    let ss = (start % sectors) + 1;
-    let ec = stop / spc;
-    let eh = (stop / sectors) % heads;
-    let es = (stop % sectors) + 1;
-
-    entry[1] = sh as u8;
-    entry[2] = ((ss as u8) & 0x3f) | (((sc >> 2) as u8) & 0xc0);
-    entry[3] = (sc & 0xff) as u8;
-    entry[5] = eh as u8;
-    entry[6] = ((es as u8) & 0x3f) | (((ec >> 2) as u8) & 0xc0);
-    entry[7] = (ec & 0xff) as u8;
-}
-
-fn make_mbr_entry(boot: u8, sys_ind: u8, rel_start: u32, nr: u32, chs_off: u64, sectors: u64, heads: u64) -> [u8; 16] {
-    let mut e = [0u8; 16];
-    e[0] = boot;
-    e[4] = sys_ind;
-    write_u32_le(&mut e, 8, rel_start);
-    write_u32_le(&mut e, 12, nr);
-    mbr_sync_chs(&mut e, chs_off, sectors, heads);
-    e
-}
-
-fn format_chs(h_byte: u8, s_byte: u8, c_byte: u8) -> String {
-    let c = ((u32::from(s_byte) & 0xc0) << 2) | u32::from(c_byte);
-    let h = u32::from(h_byte);
-    let s = u32::from(s_byte & 0x3f);
-    format!("{c}/{h}/{s}")
-}
-
-fn dos_entry_is_used(e: &[u8]) -> bool {
-    e[4] != 0 || read_u32_le(e, 12) != 0
 }
 
 #[derive(Clone)]
@@ -341,36 +264,17 @@ impl GptLabel {
     }
 
     fn sync_headers(&mut self, total_sectors: u64, sector_size: u64) {
-        let arysz = self.num_entries * self.entry_size;
-        let entry_secs = (arysz as u64).div_ceil(sector_size);
-        let bak_hdr_lba = total_sectors.saturating_sub(1);
-        let bak_ent_lba = bak_hdr_lba.saturating_sub(entry_secs);
-
-        let ent_crc = crc32b_ieee(&self.ents[..arysz]);
-        write_u64_le(&mut self.pri_hdr, 24, 1);
-        write_u64_le(&mut self.pri_hdr, 32, bak_hdr_lba);
-        write_u64_le(&mut self.pri_hdr, 40, self.first_usable);
-        write_u64_le(&mut self.pri_hdr, 48, self.last_usable);
-        write_u64_le(&mut self.pri_hdr, 72, 2);
-        write_u32_le(&mut self.pri_hdr, 80, self.num_entries as u32);
-        write_u32_le(&mut self.pri_hdr, 84, self.entry_size as u32);
-        write_u32_le(&mut self.pri_hdr, 88, ent_crc);
-        write_u32_le(&mut self.pri_hdr, 16, 0);
-        let hsz = (read_u32_le(&self.pri_hdr, 12) as usize).clamp(92, self.pri_hdr.len());
-        let pcrc = crc32b_ieee(&self.pri_hdr[..hsz]);
-        write_u32_le(&mut self.pri_hdr, 16, pcrc);
-
-        if self.bak_hdr.len() != self.pri_hdr.len() {
-            self.bak_hdr = self.pri_hdr.clone();
-        } else {
-            self.bak_hdr[..hsz].copy_from_slice(&self.pri_hdr[..hsz]);
-        }
-        write_u64_le(&mut self.bak_hdr, 24, bak_hdr_lba);
-        write_u64_le(&mut self.bak_hdr, 32, 1);
-        write_u64_le(&mut self.bak_hdr, 72, bak_ent_lba);
-        write_u32_le(&mut self.bak_hdr, 16, 0);
-        let bcrc = crc32b_ieee(&self.bak_hdr[..hsz]);
-        write_u32_le(&mut self.bak_hdr, 16, bcrc);
+        gpt_sync_headers(
+            &mut self.pri_hdr,
+            &mut self.bak_hdr,
+            &self.ents,
+            self.num_entries,
+            self.entry_size,
+            self.first_usable,
+            self.last_usable,
+            total_sectors,
+            sector_size,
+        );
     }
 }
 
@@ -802,39 +706,6 @@ fn read_dos_label(sys: &mut dyn Sys, fd: i32, mbr: &[u8], sector_size: u64, tota
     }
 }
 
-fn check_gpt_header(hdr: &[u8], ents: &[u8], expected_lba: u64, sector_size: u64) -> Option<(usize, usize, u64, u64)> {
-    if hdr.len() < 92 || &hdr[0..8] != GPT_HEADER_SIG {
-        return None;
-    }
-    let hsz = read_u32_le(hdr, 12) as usize;
-    if hsz < 92 || hsz > hdr.len() {
-        return None;
-    }
-    if read_u64_le(hdr, 24) != expected_lba {
-        return None;
-    }
-    let stored_crc = read_u32_le(hdr, 16);
-    let mut copy = hdr[..hsz].to_vec();
-    write_u32_le(&mut copy, 16, 0);
-    if crc32b_ieee(&copy) != stored_crc {
-        return None;
-    }
-    let nents = read_u32_le(hdr, 80) as usize;
-    let esz = read_u32_le(hdr, 84) as usize;
-    if nents == 0 || (nents as u64) > rustbox_core::limits::MAX_PART_ENTRIES {
-        return None;
-    }
-    let arysz = rustbox_core::limits::checked_alloc_bytes(nents, esz, 16 * 1024 * 1024).ok()?;
-    if esz < 128 || arysz == 0 || ents.len() < arysz {
-        return None;
-    }
-    if crc32b_ieee(&ents[..arysz]) != read_u32_le(hdr, 88) {
-        return None;
-    }
-    let _ = sector_size;
-    Some((nents, esz, read_u64_le(hdr, 40), read_u64_le(hdr, 48)))
-}
-
 fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, total_bytes: u64) -> Option<GptLabel> {
     let total_sectors = total_bytes / sector_size;
     if total_sectors < 6 {
@@ -869,9 +740,7 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
                         rustbox_core::limits::try_alloc_zeroed(arysz, max_ary_bytes)
                     {
                         if pread_exact(sys, fd, elba * sector_size, &mut buf) == arysz {
-                            if let Some(meta) =
-                                check_gpt_header(&pri_hdr, &buf, 1, sector_size)
-                            {
+                            if let Some(meta) = check_gpt_header(&pri_hdr, &buf, 1) {
                                 pri_ents = buf;
                                 pri_ok = true;
                                 pri_meta = meta;
@@ -907,9 +776,7 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
                         rustbox_core::limits::try_alloc_zeroed(arysz, max_ary_bytes)
                     {
                         if pread_exact(sys, fd, elba * sector_size, &mut buf) == arysz {
-                            if let Some(meta) =
-                                check_gpt_header(&bak_hdr, &buf, bak_lba, sector_size)
-                            {
+                            if let Some(meta) = check_gpt_header(&bak_hdr, &buf, bak_lba) {
                                 bak_ents = buf;
                                 bak_ok = true;
                                 bak_meta = meta;
@@ -1329,11 +1196,7 @@ impl DiskCtx {
                         let mut pg = [0u8; 16];
                         pg.copy_from_slice(&e[16..32]);
                         let ustr = String::from_utf8_lossy(&format_gpt_guid_upper(&pg)).into_owned();
-                        let units: Vec<u16> = e[56..128]
-                            .chunks_exact(2)
-                            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                            .take_while(|&u| u != 0)
-                            .collect();
+                        let units = decode_gpt_utf16_name(e);
                         row.push(tstr);
                         row.push(ustr);
                         row.push(String::from_utf16_lossy(&units));
@@ -1531,22 +1394,7 @@ impl DiskCtx {
             return;
         }
         let ssz = self.sector_size as usize;
-        let mut pmbr = vec![0u8; 512];
-        let mut e = make_mbr_entry(
-            0,
-            0xee,
-            1,
-            (tot - 1).min(u64::from(u32::MAX)) as u32,
-            0,
-            self.sectors,
-            self.heads,
-        );
-        e[1] = 0x00;
-        e[2] = 0x02;
-        e[3] = 0x00;
-        pmbr[446..462].copy_from_slice(&e);
-        pmbr[510] = 0x55;
-        pmbr[511] = 0xaa;
+        let pmbr = build_protective_mbr(tot).to_vec();
 
         let mut hdr = vec![0u8; ssz];
         hdr[0..8].copy_from_slice(GPT_HEADER_SIG);
@@ -1681,62 +1529,9 @@ impl DiskCtx {
         range_len: u64,
         include_pt: bool,
     ) -> Result<(), i32> {
-        if range_len == 0 {
-            return Ok(());
-        }
-        let mut to_wipe: Vec<(u64, usize, Vec<u8>)> = Vec::new();
+        for (abs_off, kind) in
+            wipe_range_signatures(sys, fd, base_off, range_len, self.sector_size, include_pt)?
         {
-            let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
-                if off >= range_len {
-                    return 0;
-                }
-                let max_n = (range_len - off).min(buf.len() as u64) as usize;
-                pread_exact(sys, fd, base_off.saturating_add(off), &mut buf[..max_n])
-            };
-            for sb in probe_superblocks(range_len, &[], &mut read_at) {
-                if !sb.magic_bytes.is_empty()
-                    && sb.magic_offset.saturating_add(sb.magic_bytes.len() as u64) <= range_len
-                {
-                    to_wipe.push((
-                        base_off.saturating_add(sb.magic_offset),
-                        sb.magic_bytes.len(),
-                        sb.fs_type.to_vec(),
-                    ));
-                }
-            }
-            if include_pt {
-                let ssz = self.sector_size.max(512);
-                let mut hidden: Vec<(u64, u64)> = Vec::new();
-                for _ in 0..8 {
-                    let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
-                        read_at(off, buf)
-                    }) else {
-                        break;
-                    };
-                    if pt.magic_bytes.is_empty() {
-                        break;
-                    }
-                    hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
-                    if pt.magic_offset.saturating_add(pt.magic_bytes.len() as u64) <= range_len {
-                        to_wipe.push((
-                            base_off.saturating_add(pt.magic_offset),
-                            pt.magic_bytes.len(),
-                            pt.scheme.to_vec(),
-                        ));
-                    }
-                    if pt.scheme == b"gpt" && range_len >= ssz.saturating_mul(2) {
-                        let bak_rel = (range_len / ssz - 1).saturating_mul(ssz);
-                        let mut sig = [0u8; 8];
-                        if read_at(bak_rel, &mut sig) == 8 && &sig == GPT_HEADER_SIG {
-                            to_wipe.push((base_off.saturating_add(bak_rel), 8, b"gpt".to_vec()));
-                        }
-                    }
-                }
-            }
-        }
-        for (abs_off, len, kind) in to_wipe {
-            let zeros = vec![0u8; len];
-            pwrite_all(sys, fd, abs_off, &zeros)?;
             self.emit_info(
                 sys,
                 &format!(
@@ -1763,11 +1558,9 @@ impl DiskCtx {
                 pwrite_all(sys, fd, bsd.dos_part_start * self.sector_size, &bsd.buf)?;
                 bsd.changed = false;
             }
-            if let Err(e) = sys.fsync_fd(fd, false) {
-                if e != 22 && e != 38 {
-                    self.emit_warnx(sys, "fsync failed.");
-                    return Err(e);
-                }
+            if let Err(e) = fsync_blk_or_img(sys, fd) {
+                self.emit_warnx(sys, "fsync failed.");
+                return Err(e);
             }
             self.emit_info(sys, "The partition table has been altered.");
             return Ok(());
@@ -1845,11 +1638,9 @@ impl DiskCtx {
         } else {
             self.pending_part_wipes.clear();
         }
-        if let Err(e) = sys.fsync_fd(fd, false) {
-            if e != 22 && e != 38 {
-                self.emit_warnx(sys, "fsync failed.");
-                return Err(e);
-            }
+        if let Err(e) = fsync_blk_or_img(sys, fd) {
+            self.emit_warnx(sys, "fsync failed.");
+            return Err(e);
         }
         self.emit_info(sys, "The partition table has been altered.");
         if let Ok(st) = sys.fstat_fd(fd) {

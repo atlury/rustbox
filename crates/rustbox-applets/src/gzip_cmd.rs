@@ -8,9 +8,11 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use rustbox_core::diag::short_program_name;
+use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::Sys;
 
-use crate::wave31_catalog::{apply_prog_subst, lookup_wave31_doc, OverlaySys};
+use crate::common::read_all_stdin;
+use crate::wave31_catalog::{OverlaySys, emit_wave31_doc};
 
 const OK: i32 = 0;
 const ERROR: i32 = 1;
@@ -3330,19 +3332,6 @@ pub fn gzip_decompress_bytes(input: &[u8]) -> Result<Vec<u8>, ()> {
 
 // ---------- GNU Gzip 1.14 CLI Helpers ----------
 
-fn read_all_stdin(sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 65536];
-    loop {
-        match sys.read_stdin(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => out.extend_from_slice(&buf[..n]),
-            Err(e) => return Err(e),
-        }
-    }
-    Ok(out)
-}
-
 fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> Result<(), i32> {
     sys.write_stdout(data)?;
     sys.flush_stdout()
@@ -3357,22 +3346,9 @@ fn format_ratio(num: i64, den: i64) -> String {
 }
 
 fn format_month_day_time(secs: u32) -> String {
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let days = (secs / 86400) as i64;
-    let rem = secs % 86400;
-    let hour = rem / 3600;
-    let min = (rem % 3600) / 60;
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{} {:2} {:02}:{:02}", MONTHS[(m as usize) - 1], d, hour, min)
+    let (_, m, d, hour, min, _) = unix_to_ymd_hms_utc(i64::from(secs));
+    let mon = core::str::from_utf8(MONTH_ABBR[(m as usize).saturating_sub(1).min(11)]).unwrap_or("Jan");
+    format!("{mon} {d:2} {hour:02}:{min:02}")
 }
 
 fn get_gzip_suffix(name: &[u8], z_suffix: &[u8]) -> Option<usize> {
@@ -3425,26 +3401,12 @@ fn split_env_args(raw: &[u8]) -> Vec<Vec<u8>> {
 }
 
 fn emit_doc_or_fallback(sys: &mut dyn Sys, applet: &[u8], flag: &[u8], prog: &[u8]) -> Option<i32> {
-    if let Some((rc, full_prog, out, err)) = lookup_wave31_doc(applet, flag) {
-        let out_b = apply_prog_subst(&out, prog, full_prog);
-        let err_b = apply_prog_subst(&err, prog, full_prog);
-        if !out_b.is_empty() && write_all_stdout(sys, &out_b).is_err() {
-            let err_rc = if matches!(
-                applet,
-                b"zcmp" | b"zdiff" | b"zgrep" | b"zegrep" | b"zfgrep"
-            ) {
-                2
-            } else {
-                1
-            };
-            return Some(err_rc);
-        }
-        if !err_b.is_empty() {
-            let _ = sys.write_stderr(&err_b);
-        }
-        return Some(rc);
-    }
-    None
+    let err_rc = if matches!(applet, b"zcmp" | b"zdiff" | b"zgrep" | b"zegrep" | b"zfgrep") {
+        2
+    } else {
+        1
+    };
+    emit_wave31_doc(sys, applet, flag, prog, true, Some(err_rc))
 }
 
 fn is_zstd_magic4(hdr: &[u8]) -> bool {

@@ -5,7 +5,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_sys::Sys;
 
-use crate::wave31_catalog::{apply_prog_subst, lookup_wave31_doc, OverlaySys};
+use crate::common::{same_file_path, strip_mapped_suffix};
+use crate::wave31_catalog::{OverlaySys, emit_wave31_doc};
 
 const ZSTD_MAGIC: u32 = 0xFD2F_B528;
 const ZSTD_MAGIC_DICT: u32 = 0xEC30_A437;
@@ -4047,15 +4048,13 @@ fn render_list_row(
 // ---- IO Helpers ----
 
 fn read_all_fd(sys: &mut dyn Sys, fd: i32) -> Result<Vec<u8>, &'static str> {
+    if fd == 0 {
+        return crate::common::read_all_stdin(sys).map_err(|_| "read error");
+    }
     let mut data = Vec::new();
     let mut buf = [0u8; 32768];
     loop {
-        let res = if fd == 0 {
-            sys.read_stdin(&mut buf)
-        } else {
-            sys.read_fd(fd, &mut buf)
-        };
-        match res {
+        match sys.read_fd(fd, &mut buf) {
             Ok(0) => break,
             Ok(n) => data.extend_from_slice(&buf[..n]),
             Err(_) => return Err("read error"),
@@ -4144,18 +4143,6 @@ fn is_special_device_path(sys: &mut dyn Sys, path: &[u8]) -> bool {
     })
 }
 
-fn same_file_path(sys: &mut dyn Sys, a: &[u8], b: &[u8]) -> bool {
-    if a == b {
-        return true;
-    }
-    if let (Ok(sa), Ok(sb)) = (sys.stat(a, true), sys.stat(b, true)) {
-        if sa.ino != 0 && sa.dev == sb.dev && sa.ino == sb.ino {
-            return true;
-        }
-    }
-    false
-}
-
 fn ensure_parent_dirs(sys: &mut dyn Sys, path: &[u8]) {
     let mut i = 1usize;
     while i < path.len() {
@@ -4194,17 +4181,8 @@ fn has_compressed_ext(path: &[u8]) -> bool {
 }
 
 fn strip_zstd_suffix(path: &[u8]) -> Option<Vec<u8>> {
-    if let Some(s) = path.strip_suffix(b".zst") {
-        Some(s.to_vec())
-    } else if let Some(s) = path.strip_suffix(b".zstd") {
-        Some(s.to_vec())
-    } else if let Some(s) = path.strip_suffix(b".tzst") {
-        let mut out = s.to_vec();
-        out.extend_from_slice(b".tar");
-        Some(out)
-    } else {
-        None
-    }
+    const MAP: &[(&[u8], &[u8])] = &[(b".zst", b""), (b".zstd", b""), (b".tzst", b".tar")];
+    strip_mapped_suffix(path, MAP, false)
 }
 
 fn mirror_dest_path(dir: &[u8], inp: &[u8]) -> Result<Vec<u8>, &'static str> {
@@ -4630,16 +4608,7 @@ Options:
 }
 
 fn emit_zstd_doc(prog: &[u8], applet: &[u8], flag: &[u8], sys: &mut dyn Sys) -> Option<i32> {
-    if let Some((rc, full_prog, out, err)) = lookup_wave31_doc(applet, flag) {
-        let out_p = apply_prog_subst(&out, prog, full_prog);
-        let err_p = apply_prog_subst(&err, prog, full_prog);
-        if write_all_fd(sys, 1, &out_p).is_err() {
-            return Some(1);
-        }
-        let _ = write_all_fd(sys, 2, &err_p);
-        return Some(if rc == 0 { 0 } else { 1 });
-    }
-    None
+    emit_wave31_doc(sys, applet, flag, prog, false, Some(1)).map(|rc| if rc == 0 { 0 } else { 1 })
 }
 
 fn run_zstd_core(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

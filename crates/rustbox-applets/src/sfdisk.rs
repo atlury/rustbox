@@ -6,17 +6,25 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
     PartEntry, PartTable, format_gpt_guid_upper, gpt_part_type_name, parse_gpt_guid,
-    probe_partition_table, probe_superblocks, resolve_gpt_part_type_guid,
+    probe_partition_table, resolve_gpt_part_type_guid,
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
+use rustbox_core::disklabel::{
+    DOS_TYPES, build_protective_mbr, decode_gpt_utf16_name, dos_type_name,
+    encode_gpt_utf16_name as encode_utf16_name, fdisk_partname, format_gpt_attrs,
+    gpt_entry_array_sectors, gpt_sign_header, parse_dos_type_byte, parse_gpt_attrs,
+};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_version, mbr_part_bootable, parse_ul_size_or_err, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct};
+use crate::common::{
+    current_locale, emit_stderr, fsync_blk_or_img as fsync_checked, is_posixly_correct,
+    pread_exact_fd as read_fd_slice, pwrite_all_fd, reread_pt_if_blkdev, wipe_range_signatures,
+};
 
 const SPECS: [OptSpec<'static>; 44] = [
     OptSpec::flag("activate", b'A'),
@@ -65,116 +73,6 @@ const SPECS: [OptSpec<'static>; 44] = [
     OptSpec::short_flag(b'v'),
 ];
 
-const DOS_TYPES: [(&str, &str); 93] = [
-    (" 0", "Empty"),
-    (" 1", "FAT12"),
-    (" 2", "XENIX root"),
-    (" 3", "XENIX usr"),
-    (" 4", "FAT16 <32M"),
-    (" 5", "Extended"),
-    (" 6", "FAT16"),
-    (" 7", "HPFS/NTFS/exFAT"),
-    (" 8", "AIX"),
-    (" 9", "AIX bootable"),
-    (" a", "OS/2 Boot Manager"),
-    (" b", "W95 FAT32"),
-    (" c", "W95 FAT32 (LBA)"),
-    (" e", "W95 FAT16 (LBA)"),
-    (" f", "W95 Ext'd (LBA)"),
-    ("10", "OPUS"),
-    ("11", "Hidden FAT12"),
-    ("12", "Compaq diagnostics"),
-    ("14", "Hidden FAT16 <32M"),
-    ("16", "Hidden FAT16"),
-    ("17", "Hidden HPFS/NTFS"),
-    ("18", "AST SmartSleep"),
-    ("1b", "Hidden W95 FAT32"),
-    ("1c", "Hidden W95 FAT32 (LBA)"),
-    ("1e", "Hidden W95 FAT16 (LBA)"),
-    ("24", "NEC DOS"),
-    ("27", "Hidden NTFS WinRE"),
-    ("39", "Plan 9"),
-    ("3c", "PartitionMagic recovery"),
-    ("40", "Venix 80286"),
-    ("41", "PPC PReP Boot"),
-    ("42", "SFS"),
-    ("4d", "QNX4.x"),
-    ("4e", "QNX4.x 2nd part"),
-    ("4f", "QNX4.x 3rd part"),
-    ("50", "OnTrack DM"),
-    ("51", "OnTrack DM6 Aux1"),
-    ("52", "CP/M"),
-    ("53", "OnTrack DM6 Aux3"),
-    ("54", "OnTrackDM6"),
-    ("55", "EZ-Drive"),
-    ("56", "Golden Bow"),
-    ("5c", "Priam Edisk"),
-    ("61", "SpeedStor"),
-    ("63", "GNU HURD or SysV"),
-    ("64", "Novell Netware 286"),
-    ("65", "Novell Netware 386"),
-    ("70", "DiskSecure Multi-Boot"),
-    ("75", "PC/IX"),
-    ("80", "Old Minix"),
-    ("81", "Minix / old Linux"),
-    ("82", "Linux swap / Solaris"),
-    ("83", "Linux"),
-    ("84", "OS/2 hidden or Intel hibernation"),
-    ("85", "Linux extended"),
-    ("86", "NTFS volume set"),
-    ("87", "NTFS volume set"),
-    ("88", "Linux plaintext"),
-    ("8e", "Linux LVM"),
-    ("93", "Amoeba"),
-    ("94", "Amoeba BBT"),
-    ("9f", "BSD/OS"),
-    ("a0", "IBM Thinkpad hibernation"),
-    ("a5", "FreeBSD"),
-    ("a6", "OpenBSD"),
-    ("a7", "NeXTSTEP"),
-    ("a8", "Darwin UFS"),
-    ("a9", "NetBSD"),
-    ("ab", "Darwin boot"),
-    ("af", "HFS / HFS+"),
-    ("b7", "BSDI fs"),
-    ("b8", "BSDI swap"),
-    ("bb", "Boot Wizard hidden"),
-    ("bc", "Acronis FAT32 LBA"),
-    ("be", "Solaris boot"),
-    ("bf", "Solaris"),
-    ("c1", "DRDOS/sec (FAT-12)"),
-    ("c4", "DRDOS/sec (FAT-16 < 32M)"),
-    ("c6", "DRDOS/sec (FAT-16)"),
-    ("c7", "Syrinx"),
-    ("da", "Non-FS data"),
-    ("db", "CP/M / CTOS / ..."),
-    ("de", "Dell Utility"),
-    ("df", "BootIt"),
-    ("e1", "DOS access"),
-    ("e3", "DOS R/O"),
-    ("e4", "SpeedStor"),
-    ("ea", "Linux extended boot"),
-    ("eb", "BeOS fs"),
-    ("ee", "GPT"),
-    ("ef", "EFI (FAT-12/16/32)"),
-    ("f0", "Linux/PA-RISC boot"),
-    ("f1", "SpeedStor"),
-];
-
-const DOS_TYPES_TAIL: [(&str, &str); 5] = [
-    ("f4", "SpeedStor"),
-    ("f2", "DOS secondary"),
-    ("f8", "EBBR protective"),
-    ("fb", "VMware VMFS"),
-    ("fc", "VMware VMKCORE"),
-];
-
-const DOS_TYPES_END: [(&str, &str); 3] = [
-    ("fd", "Linux raid autodetect"),
-    ("fe", "LANstep"),
-    ("ff", "BBT"),
-];
-
 use crate::common::emit_out;
 
 fn format_help(prog: &[u8]) -> Vec<u8> {
@@ -183,46 +81,6 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
         "\nUsage:\n {p} [options] <dev> [[-N] <part>]\n {p} [options] <command>\n\nDisplay or manipulate a disk partition table.\n\nCommands:\n -A, --activate <dev> [<part> ...] list or set bootable (P)MBR partitions\n -d, --dump <dev>                  dump partition table (usable for later input)\n -J, --json <dev>                  dump partition table in JSON format\n -B, --backup-pt-sectors <dev>     binary partition table backup (see -b and -O)\n -g, --show-geometry [<dev> ...]   list geometry of all or specified devices\n -l, --list [<dev> ...]            list partitions of each device\n -F, --list-free [<dev> ...]       list unpartitioned free areas of each device\n -r, --reorder <dev>               fix partitions order (by start offset)\n -s, --show-size [<dev> ...]       list sizes of all or specified devices\n -T, --list-types                  print the recognized types (see -X)\n -V, --verify [<dev> ...]          test whether partitions seem correct\n     --delete <dev> [<part> ...]   delete all or specified partitions\n\n --part-label <dev> <part> [<str>] print or change partition label\n --part-type <dev> <part> [<type>] print or change partition type\n --part-uuid <dev> <part> [<uuid>] print or change partition uuid\n --part-attrs <dev> <part> [<str>] print or change partition attributes\n\n --discard-free <dev>              discard (trim) unpartitioned areas\n --disk-id <dev> [<str>]           print or change disk label ID (UUID)\n --relocate <oper> <dev>           move partition header\n\nArguments:\n <dev>                     device (usually disk) path\n <part>                    partition number\n <type>                    partition type, GUID for GPT, hex for MBR\n\nOptions:\n -a, --append              append partitions to existing partition table\n -b, --backup              backup partition table sectors (see -O)\n     --bytes               print SIZE in bytes rather than in human readable format\n     --move-data[=<typescript>] move partition data after relocation (requires -N)\n     --move-use-fsync      use fsync after each write when move data\n -f, --force               disable all consistency checking\n     --color[=<when>]      colorize output (auto, always or never)\n                             colors are enabled by default\n     --sector-size <size>  physical and logical sector size\n     --lock[=<mode>]       use exclusive device lock (yes, no or nonblock)\n -N, --partno <num>        specify partition number\n -n, --no-act              do everything except write to device\n     --no-reread           do not check whether the device is in use\n     --no-tell-kernel      do not tell kernel about changes\n -O, --backup-file <path>  override default backup file name\n -o, --output <list>       output columns\n -q, --quiet               suppress extra info messages\n -w, --wipe <mode>         wipe signatures (auto, always or never)\n -W, --wipe-partitions <mode>  wipe signatures from new partitions (auto, always or never)\n -X, --label <name>        specify label type (dos, gpt, ...)\n -Y, --label-nested <name> specify nested label type (dos, bsd)\n\n -G, --show-pt-geometry    deprecated, alias to --show-geometry\n -L, --Linux               deprecated, only for backward compatibility\n -u, --unit S              deprecated, only sector unit is supported\n\n -h, --help                display this help\n -v, --version             display version\n\nAvailable output columns:\n gpt: Device Start End Sectors Size Type Type-UUID Attrs Name UUID\n dos: Device Start End Sectors Cylinders Size Type Id Attrs Boot End-C/H/S\n      Start-C/H/S\n bsd: Slice Start End Sectors Cylinders Size Type Bsize Cpg Fsize\n sgi: Device Start End Sectors Cylinders Size Type Id Attrs\n sun: Device Start End Sectors Cylinders Size Type Id Flags\n\nFor more details see sfdisk(8).\n"
     )
     .into_bytes()
-}
-
-pub(crate) fn fdisk_partname(dev: &str, nr: u32) -> String {
-    if dev.as_bytes().last().is_some_and(u8::is_ascii_digit) {
-        format!("{dev}p{nr}")
-    } else {
-        format!("{dev}{nr}")
-    }
-}
-
-pub(crate) fn dos_type_name(id: u8) -> &'static str {
-    let key = if id < 16 {
-        format!(" {:x}", id)
-    } else {
-        format!("{id:02x}")
-    };
-    for &(code, name) in DOS_TYPES
-        .iter()
-        .chain(DOS_TYPES_TAIL.iter())
-        .chain(DOS_TYPES_END.iter())
-    {
-        if code == key {
-            return name;
-        }
-    }
-    "unknown"
-}
-
-fn read_fd_slice(sys: &mut dyn Sys, fd: i32, off: u64, dst: &mut [u8]) -> usize {
-    if sys.lseek_set(fd, off as i64).is_err() {
-        return 0;
-    }
-    let mut got = 0usize;
-    while got < dst.len() {
-        match sys.read_fd(fd, &mut dst[got..]) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => got += n,
-        }
-    }
-    got
 }
 
 fn read_disk_opt(
@@ -271,66 +129,6 @@ fn read_disk_info(
         let _ = emit_stderr(sys, msg.as_bytes());
         None
     }
-}
-
-fn format_gpt_attrs(attrs: u64) -> String {
-    if attrs == 0 {
-        return String::new();
-    }
-    let mut parts: Vec<String> = Vec::new();
-    if (attrs & (1u64 << 0)) != 0 {
-        parts.push(String::from("RequiredPartition"));
-    }
-    if (attrs & (1u64 << 1)) != 0 {
-        parts.push(String::from("NoBlockIOProtocol"));
-    }
-    if (attrs & (1u64 << 2)) != 0 {
-        parts.push(String::from("LegacyBIOSBootable"));
-    }
-    let mut guid_bits: Vec<String> = Vec::new();
-    for bit in 48..64u32 {
-        if (attrs & (1u64 << bit)) != 0 {
-            guid_bits.push(format!("{bit}"));
-        }
-    }
-    if !guid_bits.is_empty() {
-        parts.push(format!("GUID:{}", guid_bits.join(",")));
-    }
-    parts.join(" ")
-}
-
-fn parse_gpt_attrs(s: &str) -> Result<u64, String> {
-    let mut attrs = 0u64;
-    let mut p = s.trim();
-    while !p.is_empty() {
-        p = p.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
-        if p.is_empty() {
-            break;
-        }
-        let end = p
-            .find(|c: char| c == ',' || c.is_ascii_whitespace())
-            .unwrap_or(p.len());
-        let tok = &p[..end];
-        p = &p[end..];
-        let bit = if tok == "RequiredPartition" || tok == "RequiredPartiton" {
-            0
-        } else if tok == "NoBlockIOProtocol" {
-            1
-        } else if tok == "LegacyBIOSBootable" {
-            2
-        } else {
-            let num_s = tok.strip_prefix("GUID:").unwrap_or(tok);
-            let b = num_s
-                .parse::<u32>()
-                .map_err(|_| format!("unsupported GPT attribute bit '{tok}'"))?;
-            if !(48..64).contains(&b) {
-                return Err(format!("unsupported GPT attribute bit '{tok}'"));
-            }
-            b
-        };
-        attrs |= 1u64 << bit;
-    }
-    Ok(attrs)
 }
 
 fn render_scols_table(headers: &[&str], right: &[bool], rows: &[Vec<String>]) -> String {
@@ -571,10 +369,6 @@ struct PendingGptPart {
     name: Vec<u16>,
 }
 
-fn encode_utf16_name(name: &str) -> Vec<u16> {
-    name.encode_utf16().take(36).collect()
-}
-
 fn pseudo_guid_from_seed(seed: u64) -> [u8; 16] {
     let mut x = seed ^ 0x9e37_79b9_7f4a_7c15;
     let mut out = [0u8; 16];
@@ -586,10 +380,6 @@ fn pseudo_guid_from_seed(seed: u64) -> [u8; 16] {
     out[7] = (out[7] & 0x0f) | 0x40;
     out[8] = (out[8] & 0x3f) | 0x80;
     out
-}
-
-fn gpt_entry_array_sectors(sector_size: u64) -> u64 {
-    (128u64 * 128).div_ceil(sector_size.max(512))
 }
 
 fn validate_gpt_parts(
@@ -646,20 +436,7 @@ fn write_gpt_image(
     {
         return false;
     }
-    // Protective MBR at LBA 0
-    let mut pmbr = [0u8; 512];
-    pmbr[446 + 1] = 0x00;
-    pmbr[446 + 2] = 0x02;
-    pmbr[446 + 3] = 0x00;
-    pmbr[446 + 4] = 0xee;
-    pmbr[446 + 5] = 0xff;
-    pmbr[446 + 6] = 0xff;
-    pmbr[446 + 7] = 0xff;
-    pmbr[446 + 8..446 + 12].copy_from_slice(&1u32.to_le_bytes());
-    let pmbr_sz = (total_sectors - 1).min(u32::MAX as u64) as u32;
-    pmbr[446 + 12..446 + 16].copy_from_slice(&pmbr_sz.to_le_bytes());
-    pmbr[510] = 0x55;
-    pmbr[511] = 0xaa;
+    let pmbr = build_protective_mbr(total_sectors);
     if sys.pwrite_fd(fd, &pmbr, 0).is_err() {
         return false;
     }
@@ -699,9 +476,7 @@ fn write_gpt_image(
         h[72..80].copy_from_slice(&ent_lba.to_le_bytes());
         h[80..84].copy_from_slice(&128u32.to_le_bytes());
         h[84..88].copy_from_slice(&128u32.to_le_bytes());
-        h[88..92].copy_from_slice(&ents_crc.to_le_bytes());
-        let hcrc = crc32b_ieee(&h[0..92]);
-        h[16..20].copy_from_slice(&hcrc.to_le_bytes());
+        gpt_sign_header(&mut h, 92, ents_crc);
         h
     };
 
@@ -712,59 +487,7 @@ fn write_gpt_image(
         && sys.pwrite_fd(fd, &ents, (2 * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &ents, (bak_ent_lba * sector_size) as i64).is_ok()
         && sys.pwrite_fd(fd, &bak_hdr, (bak_hdr_lba * sector_size) as i64).is_ok();
-    if !ok {
-        return false;
-    }
-    if let Err(e) = sys.fsync_fd(fd, false) {
-        if e != 22 && e != 38 {
-            return false;
-        }
-    }
-    true
-}
-
-fn pwrite_all_fd(sys: &mut dyn Sys, fd: i32, off: u64, data: &[u8]) -> Result<(), i32> {
-    let mut sent = 0usize;
-    while sent < data.len() {
-        let n = sys.pwrite_fd(fd, &data[sent..], (off + sent as u64) as i64)?;
-        if n == 0 {
-            return Err(5);
-        }
-        sent += n;
-    }
-    Ok(())
-}
-
-fn fsync_checked(sys: &mut dyn Sys, fd: i32) -> Result<(), i32> {
-    match sys.fsync_fd(fd, false) {
-        Ok(()) | Err(22) | Err(38) => Ok(()),
-        Err(e) => Err(e),
-    }
-}
-
-fn reread_pt_if_blkdev(sys: &mut dyn Sys, fd: i32, skip: bool) {
-    if skip {
-        return;
-    }
-    if let Ok(st) = sys.fstat_fd(fd) {
-        if (st.mode & 0o170000) == 0o060000 {
-            let _ = sys.ioctl_val(fd, 0x125f, 0);
-            sys.sync_all();
-        }
-    }
-}
-
-fn parse_dos_type_byte(s: &str) -> Option<u8> {
-    match s.to_ascii_uppercase().as_str() {
-        "L" | "LINUX" => Some(0x83),
-        "S" | "SWAP" => Some(0x82),
-        "E" | "EXTENDED" => Some(0x05),
-        "U" | "UEFI" => Some(0xef),
-        _ => {
-            let hs = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")).unwrap_or(s);
-            u8::from_str_radix(hs, 16).ok().filter(|&b| b != 0)
-        }
-    }
+    ok && fsync_checked(sys, fd).is_ok()
 }
 
 fn modify_gpt_table<F>(
@@ -798,10 +521,7 @@ where
     edit(&mut pri_hdr[..hdr_sz], &mut ents, num_ent, ent_sz)?;
 
     let ents_crc = crc32b_ieee(&ents);
-    pri_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
-    pri_hdr[16..20].fill(0);
-    let pri_crc = crc32b_ieee(&pri_hdr[..hdr_sz]);
-    pri_hdr[16..20].copy_from_slice(&pri_crc.to_le_bytes());
+    gpt_sign_header(&mut pri_hdr, hdr_sz, ents_crc);
 
     if pwrite_all_fd(sys, fd, pri_ent_lba.saturating_mul(sector_size), &ents).is_err()
         || pwrite_all_fd(sys, fd, sector_size, &pri_hdr[..hdr_sz]).is_err()
@@ -821,10 +541,7 @@ where
             bak_hdr[40..48].copy_from_slice(&pri_hdr[40..48]);
             bak_hdr[48..56].copy_from_slice(&pri_hdr[48..56]);
             bak_hdr[56..72].copy_from_slice(&pri_hdr[56..72]);
-            bak_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
-            bak_hdr[16..20].fill(0);
-            let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
-            bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
+            gpt_sign_header(&mut bak_hdr, hdr_sz, ents_crc);
             if pwrite_all_fd(sys, fd, bak_off, &bak_hdr[..hdr_sz]).is_err() {
                 return Err("failed to write backup GPT header");
             }
@@ -889,14 +606,7 @@ fn load_existing_gpt_table(
         let start = u64::from_le_bytes(e[32..40].try_into().unwrap_or([0; 8]));
         let end = u64::from_le_bytes(e[40..48].try_into().unwrap_or([0; 8]));
         let attrs = u64::from_le_bytes(e[48..56].try_into().unwrap_or([0; 8]));
-        let mut name = Vec::new();
-        for ni in 0..36 {
-            let u = u16::from_le_bytes([e[56 + ni * 2], e[57 + ni * 2]]);
-            if u == 0 {
-                break;
-            }
-            name.push(u);
-        }
+        let name = decode_gpt_utf16_name(e);
         if end >= start {
             parts.push(PendingGptPart {
                 nr: (i + 1) as u32,
@@ -950,66 +660,6 @@ fn load_existing_dos_table(
         ));
     }
     Some((disk_id, parts))
-}
-
-fn wipe_range_signatures(
-    sys: &mut dyn Sys,
-    fd: i32,
-    base_off: u64,
-    range_len: u64,
-    sector_size: u64,
-    include_pt: bool,
-) -> Result<(), i32> {
-    if range_len == 0 {
-        return Ok(());
-    }
-    let mut to_wipe: Vec<(u64, usize)> = Vec::new();
-    {
-        let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
-            if off >= range_len {
-                return 0;
-            }
-            let max_n = (range_len - off).min(buf.len() as u64) as usize;
-            read_fd_slice(sys, fd, base_off.saturating_add(off), &mut buf[..max_n])
-        };
-        for sb in probe_superblocks(range_len, &[], &mut read_at) {
-            if !sb.magic_bytes.is_empty()
-                && sb.magic_offset.saturating_add(sb.magic_bytes.len() as u64) <= range_len
-            {
-                to_wipe.push((base_off.saturating_add(sb.magic_offset), sb.magic_bytes.len()));
-            }
-        }
-        if include_pt {
-            let ssz = sector_size.max(512);
-            let mut hidden: Vec<(u64, u64)> = Vec::new();
-            for _ in 0..8 {
-                let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
-                    read_at(off, buf)
-                }) else {
-                    break;
-                };
-                if pt.magic_bytes.is_empty() {
-                    break;
-                }
-                hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
-                if pt.magic_offset.saturating_add(pt.magic_bytes.len() as u64) <= range_len {
-                    to_wipe.push((base_off.saturating_add(pt.magic_offset), pt.magic_bytes.len()));
-                }
-                if pt.scheme == b"gpt" && range_len >= ssz.saturating_mul(2) {
-                    let bak_rel = (range_len / ssz - 1).saturating_mul(ssz);
-                    let mut sig = [0u8; 8];
-                    if read_at(bak_rel, &mut sig) == 8 && &sig == b"EFI PART" {
-                        to_wipe.push((base_off.saturating_add(bak_rel), 8));
-                    }
-                }
-            }
-        }
-    }
-    for (abs_off, len) in to_wipe {
-        let zeros = vec![0u8; len];
-        pwrite_all_fd(sys, fd, abs_off, &zeros)?;
-    }
-    Ok(())
 }
 
 fn write_pt_backup(
@@ -1209,11 +859,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if cmd == SfdiskCmd::ListTypes {
         let mut out = String::from("Id  Name\n\n");
-        for (id, name) in DOS_TYPES
-            .iter()
-            .chain(DOS_TYPES_TAIL.iter())
-            .chain(DOS_TYPES_END.iter())
-        {
+        for (id, name) in &DOS_TYPES {
             out.push_str(&format!("{id}  {name}\n"));
         }
         return emit_out(sys, prog, out.as_bytes());
@@ -2121,18 +1767,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let ents_crc = crc32b_ieee(&ents);
         pri_hdr[32..40].copy_from_slice(&new_bak_hdr_lba.to_le_bytes());
         pri_hdr[48..56].copy_from_slice(&new_last_usable.to_le_bytes());
-        pri_hdr[88..92].copy_from_slice(&ents_crc.to_le_bytes());
-        pri_hdr[16..20].fill(0);
-        let pri_crc = crc32b_ieee(&pri_hdr[..hdr_sz]);
-        pri_hdr[16..20].copy_from_slice(&pri_crc.to_le_bytes());
+        gpt_sign_header(&mut pri_hdr, hdr_sz, ents_crc);
 
         let mut bak_hdr = pri_hdr.clone();
         bak_hdr[24..32].copy_from_slice(&new_bak_hdr_lba.to_le_bytes());
         bak_hdr[32..40].copy_from_slice(&1u64.to_le_bytes());
         bak_hdr[72..80].copy_from_slice(&new_bak_ent_lba.to_le_bytes());
-        bak_hdr[16..20].fill(0);
-        let bak_crc = crc32b_ieee(&bak_hdr[..hdr_sz]);
-        bak_hdr[16..20].copy_from_slice(&bak_crc.to_le_bytes());
+        gpt_sign_header(&mut bak_hdr, hdr_sz, ents_crc);
 
         let mut ok = pwrite_all_fd(sys, fd, new_bak_ent_lba.saturating_mul(sector_size), &ents).is_ok()
             && pwrite_all_fd(sys, fd, new_bak_hdr_lba.saturating_mul(sector_size), &bak_hdr).is_ok()

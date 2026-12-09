@@ -8,7 +8,7 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     bitset_get, cpulist_create, cpulist_parse, cpumask_create, cpumask_parse, format_ul_version,
-    scols_column_width, ul_size_to_human,
+    scols_render_table, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -1363,8 +1363,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         .collect()
                 })
                 .collect();
-            let mut out = String::new();
             if raw {
+                let mut out = String::new();
                 out.push_str(&cols.join(" "));
                 out.push('\n');
                 for row in &table {
@@ -1373,42 +1373,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 return emit_out(sys, prog, out.as_bytes());
             }
-            let widths: Vec<usize> = (0..cols.len())
-                .map(|ci| {
-                    let wmax = table.iter().map(|r| r[ci].len()).max().unwrap_or(0);
-                    scols_column_width(wmax, cols[ci].len(), 0, false)
-                })
+            let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
+            let right: Vec<bool> = headers
+                .iter()
+                .map(|h| !matches!(*h, "NAME" | "TYPE"))
                 .collect();
-            for (ci, h) in cols.iter().enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
-                let right = !matches!(h.as_str(), "NAME" | "TYPE");
-                if ci + 1 == cols.len() && !right {
-                    out.push_str(h);
-                } else if right {
-                    out.push_str(&format!("{h:>w$}", w = widths[ci]));
-                } else {
-                    out.push_str(&format!("{h:<w$}", w = widths[ci]));
-                }
-            }
-            out.push('\n');
-            for row in &table {
-                for (ci, cell) in row.iter().enumerate() {
-                    if ci > 0 {
-                        out.push(' ');
-                    }
-                    let right = !matches!(cols[ci].as_str(), "NAME" | "TYPE");
-                    if ci + 1 == cols.len() && !right {
-                        out.push_str(cell);
-                    } else if right {
-                        out.push_str(&format!("{cell:>w$}", w = widths[ci]));
-                    } else {
-                        out.push_str(&format!("{cell:<w$}", w = widths[ci]));
-                    }
-                }
-                out.push('\n');
-            }
+            let out = scols_render_table(&headers, &right, &[], &table, false, false);
             emit_out(sys, prog, out.as_bytes())
         }
         OutputMode::Parse => {
@@ -1620,43 +1590,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .collect();
                 rows.push(row);
             }
-            let mut out = String::new();
-            let widths: Vec<usize> = (0..cols.len())
-                .map(|ci| {
-                    let wmax = rows.iter().map(|r| r[ci].len()).max().unwrap_or(0);
-                    scols_column_width(wmax, cols[ci].len(), 0, false)
-                })
-                .collect();
-            for (ci, h) in cols.iter().enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
-                let right = !matches!(h.as_str(), "ONLINE");
-                if ci + 1 == cols.len() && !right {
-                    out.push_str(h);
-                } else if right {
-                    out.push_str(&format!("{h:>w$}", w = widths[ci]));
-                } else {
-                    out.push_str(&format!("{h:<w$}", w = widths[ci]));
-                }
-            }
-            out.push('\n');
-            for row in &rows {
-                for (ci, cell) in row.iter().enumerate() {
-                    if ci > 0 {
-                        out.push(' ');
-                    }
-                    let right = !matches!(cols[ci].as_str(), "ONLINE");
-                    if ci + 1 == cols.len() && !right {
-                        out.push_str(cell);
-                    } else if right {
-                        out.push_str(&format!("{cell:>w$}", w = widths[ci]));
-                    } else {
-                        out.push_str(&format!("{cell:<w$}", w = widths[ci]));
-                    }
-                }
-                out.push('\n');
-            }
+            let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
+            let right: Vec<bool> = headers.iter().map(|h| *h != "ONLINE").collect();
+            let out = scols_render_table(&headers, &right, &[], &rows, false, false);
             emit_out(sys, prog, out.as_bytes())
         }
         OutputMode::Summary => {

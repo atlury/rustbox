@@ -12,7 +12,9 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{format_ul_try_help, format_ul_warnx, parse_ul_size_or_err};
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, is_posixly_correct, pread_exact_fd, write_stdout_checked,
+};
 
 const FS_TYPES: &[u8] = concat!(
     "crypto_LUKS\nlinux_raid_member\nddf_raid_member\nisw_raid_member\n",
@@ -101,18 +103,7 @@ fn usage(program_name: &[u8]) -> Vec<u8> {
 }
 
 fn read_device_slice(sys: &mut dyn Sys, fd: i32, base_offset: u64, off: u64, buf: &mut [u8]) -> usize {
-    if sys.lseek_set(fd, base_offset.saturating_add(off) as i64).is_err() {
-        return 0;
-    }
-    let mut got = 0usize;
-    while got < buf.len() {
-        match sys.read_fd(fd, &mut buf[got..]) {
-            Ok(0) => break,
-            Ok(n) => got += n,
-            Err(_) => break,
-        }
-    }
-    got
+    pread_exact_fd(sys, fd, base_offset.saturating_add(off), buf)
 }
 
 fn collect_tags(sb: &SuperblockSig, cache_only: bool) -> Vec<(Vec<u8>, Vec<u8>)> {

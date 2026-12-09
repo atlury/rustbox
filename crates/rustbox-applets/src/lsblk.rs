@@ -10,8 +10,8 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     decode_fstab_octal_lossy as unescape_octal, format_ul_try_help, format_ul_version,
-    format_ul_warnx, parse_mountinfo_records, scols_column_width, scols_escape_json,
-    scols_escape_pairs, scols_escape_raw, ul_size_to_human,
+    format_ul_warnx, parse_mountinfo_records, scols_escape_json, scols_render_pairs,
+    scols_render_table, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -1148,75 +1148,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let mut out = String::new();
-    if raw || pairs {
-        if raw && !noheadings {
-            out.push_str(&cols.join(" "));
-            out.push('\n');
-        }
-        for r in &flat {
-            if pairs {
-                let parts: Vec<String> = cols
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| format!("{c}=\"{}\"", scols_escape_pairs(&r[i])))
-                    .collect();
-                out.push_str(&parts.join(" "));
-            } else {
-                let esc: Vec<String> = r.iter().map(|v| scols_escape_raw(v)).collect();
-                out.push_str(&esc.join(" "));
-            }
-            out.push('\n');
-        }
+    let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
+    if pairs {
+        let out = scols_render_pairs(&headers, &flat);
         return emit_out(sys, prog, out.as_bytes());
     }
-
-    let widths: Vec<usize> = (0..cols.len())
-        .map(|ci| {
-            let wmax = flat.iter().map(|r| r[ci].chars().count()).max().unwrap_or(0);
-            scols_column_width(wmax, cols[ci].len(), 0, noheadings)
-        })
-        .collect();
-    if !noheadings {
-        for (ci, h) in cols.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_right_col(h);
-            if ci + 1 == cols.len() && !right {
-                out.push_str(h);
-            } else if right {
-                out.push_str(&format!("{h:>w$}", w = widths[ci]));
-            } else {
-                out.push_str(&format!("{h:<w$}", w = widths[ci]));
-            }
-        }
-        out.push('\n');
-    }
-    for row in &flat {
-        for (ci, cell) in row.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_right_col(&cols[ci]);
-            let char_len = cell.chars().count();
-            if ci + 1 == cols.len() && (!right || cell.is_empty()) {
-                out.push_str(cell);
-            } else if right {
-                let pad = widths[ci].saturating_sub(char_len);
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-                out.push_str(cell);
-            } else {
-                out.push_str(cell);
-                let pad = widths[ci].saturating_sub(char_len);
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-            }
-        }
-        out.push('\n');
-    }
+    let right: Vec<bool> = cols.iter().map(|c| is_right_col(c)).collect();
+    let out = scols_render_table(&headers, &right, &[], &flat, noheadings, raw);
     emit_out(sys, prog, out.as_bytes())
 }

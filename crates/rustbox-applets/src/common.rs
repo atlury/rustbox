@@ -1057,3 +1057,261 @@ pub(crate) fn collect_user_supp_gids(
         Err(_) => Err(()),
     }
 }
+
+/// Positional exact-or-EOF read on `fd` (`pread_fd` with `lseek_set + read_fd` fallback on `ENOSYS`).
+pub fn pread_exact_fd(sys: &mut dyn Sys, fd: i32, off: u64, dst: &mut [u8]) -> usize {
+    let mut got = 0usize;
+    while got < dst.len() {
+        let cur_off = (off + got as u64) as i64;
+        match sys.pread_fd(fd, &mut dst[got..], cur_off) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(38) => {
+                if sys.lseek_set(fd, cur_off).is_err() {
+                    break;
+                }
+                while got < dst.len() {
+                    match sys.read_fd(fd, &mut dst[got..]) {
+                        Ok(0) | Err(_) => return got,
+                        Ok(n) => got += n,
+                    }
+                }
+                break;
+            }
+            Err(_) => break,
+        }
+    }
+    got
+}
+
+/// Positional full write on `fd`.
+pub fn pwrite_all_fd(sys: &mut dyn Sys, fd: i32, off: u64, data: &[u8]) -> Result<(), i32> {
+    let mut sent = 0usize;
+    while sent < data.len() {
+        let n = sys.pwrite_fd(fd, &data[sent..], (off + sent as u64) as i64)?;
+        if n == 0 {
+            return Err(5);
+        }
+        sent += n;
+    }
+    Ok(())
+}
+
+/// Flush block device or regular disk image (`EINVAL`/`ENOSYS` tolerated for non-fsyncable fds).
+pub fn fsync_blk_or_img(sys: &mut dyn Sys, fd: i32) -> Result<(), i32> {
+    match sys.fsync_fd(fd, false) {
+        Ok(()) | Err(22) | Err(38) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Trigger `BLKRRPART` (`0x125f`) + `sync_all` when `fd` refers to a block device.
+pub fn reread_pt_if_blkdev(sys: &mut dyn Sys, fd: i32, skip: bool) {
+    if skip {
+        return;
+    }
+    if let Ok(st) = sys.fstat_fd(fd) {
+        if (st.mode & 0o170000) == 0o060000 {
+            let _ = sys.ioctl_val(fd, 0x125f, 0);
+            sys.sync_all();
+        }
+    }
+}
+
+/// Probe and zero filesystem superblocks (and optionally partition table headers, including
+/// backup GPT headers) inside `[base_off, base_off + range_len)`. Returns `(abs_off, kind)` pairs.
+pub fn wipe_range_signatures(
+    sys: &mut dyn Sys,
+    fd: i32,
+    base_off: u64,
+    range_len: u64,
+    sector_size: u64,
+    include_pt: bool,
+) -> Result<Vec<(u64, Vec<u8>)>, i32> {
+    use rustbox_core::blkid_probe::{probe_partition_table, probe_superblocks};
+    use rustbox_core::disklabel::GPT_HEADER_SIG;
+
+    if range_len == 0 {
+        return Ok(Vec::new());
+    }
+    let mut to_wipe: Vec<(u64, usize, Vec<u8>)> = Vec::new();
+    {
+        let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
+            if off >= range_len {
+                return 0;
+            }
+            let max_n = (range_len - off).min(buf.len() as u64) as usize;
+            pread_exact_fd(sys, fd, base_off.saturating_add(off), &mut buf[..max_n])
+        };
+        for sb in probe_superblocks(range_len, &[], &mut read_at) {
+            if !sb.magic_bytes.is_empty()
+                && sb.magic_offset.saturating_add(sb.magic_bytes.len() as u64) <= range_len
+            {
+                to_wipe.push((
+                    base_off.saturating_add(sb.magic_offset),
+                    sb.magic_bytes.len(),
+                    sb.fs_type.to_vec(),
+                ));
+            }
+        }
+        if include_pt {
+            let ssz = sector_size.max(512);
+            let mut hidden: Vec<(u64, u64)> = Vec::new();
+            for _ in 0..8 {
+                let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
+                    read_at(off, buf)
+                }) else {
+                    break;
+                };
+                if pt.magic_bytes.is_empty() {
+                    break;
+                }
+                hidden.push((pt.magic_offset, pt.magic_bytes.len() as u64));
+                if pt.magic_offset.saturating_add(pt.magic_bytes.len() as u64) <= range_len {
+                    to_wipe.push((
+                        base_off.saturating_add(pt.magic_offset),
+                        pt.magic_bytes.len(),
+                        pt.scheme.to_vec(),
+                    ));
+                }
+                if pt.scheme == b"gpt" && range_len >= ssz.saturating_mul(2) {
+                    let bak_rel = (range_len / ssz - 1).saturating_mul(ssz);
+                    let mut sig = [0u8; 8];
+                    if read_at(bak_rel, &mut sig) == 8 && &sig == GPT_HEADER_SIG {
+                        to_wipe.push((base_off.saturating_add(bak_rel), 8, b"gpt".to_vec()));
+                    }
+                }
+            }
+        }
+    }
+    let mut wiped = Vec::with_capacity(to_wipe.len());
+    for (abs_off, len, kind) in to_wipe {
+        let zeros = alloc::vec![0u8; len];
+        pwrite_all_fd(sys, fd, abs_off, &zeros)?;
+        wiped.push((abs_off, kind));
+    }
+    Ok(wiped)
+}
+
+/// True when `a` and `b` are byte-identical paths or resolve to the same `(dev, ino)` (`ino != 0`).
+pub fn same_file_path(sys: &dyn Sys, a: &[u8], b: &[u8]) -> bool {
+    if a == b {
+        return true;
+    }
+    if let (Ok(sa), Ok(sb)) = (sys.stat(a, true), sys.stat(b, true)) {
+        if sa.ino != 0 && sa.dev == sb.dev && sa.ino == sb.ino {
+            return true;
+        }
+    }
+    false
+}
+
+/// Strip the first matching `(suffix, replacement)` from `path` (e.g. `(".tbz2", ".tar")`).
+/// When `require_nonempty_stem` is true, refuses to strip a suffix that makes the basename empty.
+pub fn strip_mapped_suffix(
+    path: &[u8],
+    mappings: &[(&[u8], &[u8])],
+    require_nonempty_stem: bool,
+) -> Option<Vec<u8>> {
+    for &(suf, rep) in mappings {
+        if require_nonempty_stem {
+            if path.len() <= suf.len()
+                || path[path.len() - suf.len() - 1] == b'/'
+                || !path.ends_with(suf)
+            {
+                continue;
+            }
+        } else if !path.ends_with(suf) {
+            continue;
+        }
+        let stem = &path[..path.len() - suf.len()];
+        let mut out = Vec::with_capacity(stem.len() + rep.len());
+        out.extend_from_slice(stem);
+        out.extend_from_slice(rep);
+        return Some(out);
+    }
+    None
+}
+
+/// Atomically write `data` to `dest` via a private `0600` sibling temporary file + `fchmod`/`chmod`
+/// + `rename_noreplace` (`!force` refuses to clobber existing files).
+pub fn write_atomic_output_file(
+    sys: &mut dyn Sys,
+    dest: &[u8],
+    data: &[u8],
+    mode: u32,
+    force: bool,
+) -> Result<(), &'static str> {
+    use core::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+
+    if !force && sys.stat(dest, false).is_ok() {
+        return Err("destination file exists");
+    }
+    let slash_pos = dest.iter().rposition(|&b| b == b'/');
+    let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
+    let pid = sys.getpid();
+    let mut opened: Option<(Vec<u8>, i32)> = None;
+    for _ in 0..64 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let suffix = alloc::format!(".rb.tmp.{}.{}", pid, seq);
+        let mut tmp = Vec::with_capacity(dir_prefix.len() + suffix.len());
+        tmp.extend_from_slice(dir_prefix);
+        tmp.extend_from_slice(suffix.as_bytes());
+        match sys.open_create_mode(&tmp, 0o600, true, true) {
+            Ok(fd) => {
+                opened = Some((tmp, fd));
+                break;
+            }
+            Err(17) => continue,
+            Err(_) => return Err("cannot create temporary output"),
+        }
+    }
+    let (tmp_path, fd) = opened.ok_or("cannot create temporary output")?;
+
+    let mut off = 0usize;
+    while off < data.len() {
+        match sys.write_fd_partial(fd, &data[off..]) {
+            Ok(0) | Err(_) => {
+                let _ = sys.close_fd(fd);
+                let _ = sys.unlink(&tmp_path);
+                return Err("write error");
+            }
+            Ok(n) => off += n,
+        }
+    }
+
+    let mut need_path_chmod = false;
+    if let Err(e) = sys.fchmod_fd(fd, mode & 0o0777) {
+        if e == 38 {
+            need_path_chmod = true;
+        } else {
+            let _ = sys.close_fd(fd);
+            let _ = sys.unlink(&tmp_path);
+            return Err("cannot set permissions");
+        }
+    }
+
+    if sys.close_fd(fd).is_err() {
+        let _ = sys.unlink(&tmp_path);
+        return Err("close error");
+    }
+    if need_path_chmod {
+        let _ = sys.chmod_path(&tmp_path, mode & 0o0777);
+    }
+
+    if let Err(e) = sys.rename_noreplace(&tmp_path, dest, !force) {
+        if e == 22 || e == 38 {
+            if !force && sys.stat(dest, false).is_ok() {
+                let _ = sys.unlink(&tmp_path);
+                return Err("destination file exists");
+            }
+            if sys.rename_noreplace(&tmp_path, dest, false).is_ok() {
+                return Ok(());
+            }
+        }
+        let _ = sys.unlink(&tmp_path);
+        return Err("cannot rename temporary output");
+    }
+    Ok(())
+}

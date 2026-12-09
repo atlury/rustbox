@@ -10,8 +10,8 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warnx, matches_fstype_filter, parse_fstab_entries,
-    parse_mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_column_width,
-    scols_escape_json, scols_escape_pairs, scols_escape_raw, ul_size_to_human,
+    parse_mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_render_json_table,
+    scols_render_pairs, scols_render_table, scols_shellvar_name, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -312,27 +312,6 @@ fn match_mnt_options(optstr: &str, pattern: &str) -> bool {
         }
     }
     true
-}
-
-fn scols_shellvar_name(name: &str) -> String {
-    if name.is_empty() {
-        return String::new();
-    }
-    let mut out = String::with_capacity(name.len() + 4);
-    if !name.as_bytes()[0].is_ascii_alphabetic() {
-        out.push('_');
-    }
-    for &b in name.as_bytes() {
-        if b.is_ascii_alphanumeric() {
-            out.push(b as char);
-        } else {
-            out.push('_');
-        }
-    }
-    if name.ends_with('%') {
-        out.push_str("PCT");
-    }
-    out
 }
 
 fn hyperlink_wanted(prog: &[u8], arg: Option<&[u8]>, sys: &dyn Sys) -> Result<bool, Vec<u8>> {
@@ -1080,28 +1059,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     } else {
         cols.clone()
     };
-
-    if json {
-        let mut out = String::from("{\n   \"filesystems\": [\n");
-        for (ri, node) in ordered_nodes.iter().enumerate() {
-            let r = &rows[node.row_idx];
-            let sfs = sfs_cache[node.row_idx].as_ref();
-            if ri == 0 {
-                out.push_str("      {\n");
-            } else {
-                out.push_str(",{\n");
-            }
-            for (ci, col) in cols.iter().enumerate() {
-                let val = scols_escape_json(&format_mnt_cell(r, col, nofsroot, bytes, sfs));
-                let key = scols_escape_json(&disp_cols[ci].to_ascii_lowercase());
-                let comma = if ci + 1 < cols.len() { "," } else { "" };
-                out.push_str(&format!("         \"{key}\": \"{val}\"{comma}\n"));
-            }
-            out.push_str("      }");
-        }
-        out.push_str("\n   ]\n}\n");
-        return emit_out(sys, prog, out.as_bytes());
-    }
+    let headers: Vec<&str> = disp_cols.iter().map(String::as_str).collect();
 
     let table: Vec<Vec<String>> = ordered_nodes
         .iter()
@@ -1111,7 +1069,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             cols.iter()
                 .map(|c| {
                     let val = format_mnt_cell(r, c, nofsroot, bytes, sfs);
-                    if c == "TARGET" && !node.prefix.is_empty() {
+                    if !json && c == "TARGET" && !node.prefix.is_empty() {
                         format!("{}{}", node.prefix, val)
                     } else {
                         val
@@ -1120,76 +1078,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 .collect()
         })
         .collect();
-    let mut out = String::new();
-    if pairs || raw {
-        if raw && !noheadings {
-            out.push_str(&disp_cols.join(" "));
-            out.push('\n');
-        }
-        for row in &table {
-            if pairs {
-                let parts: Vec<String> = disp_cols
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| format!("{c}=\"{}\"", scols_escape_pairs(&row[i])))
-                    .collect();
-                out.push_str(&parts.join(" "));
-                out.push('\n');
-            } else {
-                let esc: Vec<String> = row.iter().map(|v| scols_escape_raw(v)).collect();
-                out.push_str(&esc.join(" "));
-                out.push('\n');
-            }
-        }
+
+    if json {
+        let out = scols_render_json_table("filesystems", &headers, &[], &table);
         return emit_out(sys, prog, out.as_bytes());
     }
-
-    let widths: Vec<usize> = (0..disp_cols.len())
-        .map(|ci| {
-            let wmax = table.iter().map(|r| r[ci].chars().count()).max().unwrap_or(0);
-            scols_column_width(wmax, disp_cols[ci].len(), 0, noheadings)
-        })
-        .collect();
-    if !noheadings {
-        for (ci, h) in disp_cols.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_right_col(&cols[ci]);
-            if ci + 1 == disp_cols.len() && !right {
-                out.push_str(h);
-            } else if right {
-                out.push_str(&format!("{h:>w$}", w = widths[ci]));
-            } else {
-                out.push_str(&format!("{h:<w$}", w = widths[ci]));
-            }
-        }
-        out.push('\n');
+    if pairs {
+        let out = scols_render_pairs(&headers, &table);
+        return emit_out(sys, prog, out.as_bytes());
     }
-    for row in &table {
-        for (ci, cell) in row.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let right = is_right_col(&cols[ci]);
-            let char_len = cell.chars().count();
-            if ci + 1 == cols.len() && !right {
-                out.push_str(cell);
-            } else if right {
-                let pad = widths[ci].saturating_sub(char_len);
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-                out.push_str(cell);
-            } else {
-                out.push_str(cell);
-                let pad = widths[ci].saturating_sub(char_len);
-                for _ in 0..pad {
-                    out.push(' ');
-                }
-            }
-        }
-        out.push('\n');
-    }
+    let right: Vec<bool> = cols.iter().map(|c| is_right_col(c)).collect();
+    let out = scols_render_table(&headers, &right, &[], &table, noheadings, raw);
     emit_out(sys, prog, out.as_bytes())
 }

@@ -3,11 +3,11 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering};
 use rustbox_sys::Sys;
 
+use crate::common::{strip_mapped_suffix, write_atomic_output_file};
+use crate::wave31_catalog::{OverlaySys, emit_wave31_doc};
 use rustbox_core::digest::sha256;
-use crate::wave31_catalog::{apply_prog_subst, lookup_wave31_doc, OverlaySys};
 
 const XZ_HEADER_MAGIC: &[u8; 6] = b"\xFD7zXZ\x00";
 const XZ_FOOTER_MAGIC: &[u8; 2] = b"YZ";
@@ -3515,116 +3515,24 @@ fn format_ratio(comp: u64, unc: u64) -> alloc::string::String {
 
 // ---- Sys IO Helpers ----
 
+#[inline]
 fn read_all_stdin(sys: &mut dyn Sys) -> Result<Vec<u8>, &'static str> {
-    let mut data = Vec::new();
-    let mut buf = [0u8; 32768];
-    loop {
-        match sys.read_stdin(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => data.extend_from_slice(&buf[..n]),
-            Err(_) => return Err("read error"),
-        }
-    }
-    Ok(data)
+    crate::common::read_all_stdin(sys).map_err(|_| "read error")
 }
 
+#[inline]
 fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> Result<(), &'static str> {
     sys.write_stdout(data).map_err(|_| "write error")
 }
 
+#[inline]
 fn write_all_stderr(sys: &mut dyn Sys, data: &[u8]) {
     let _ = sys.write_stderr(data);
 }
 
-static XZ_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
-
-fn write_xz_output_atomic(
-    sys: &mut dyn Sys,
-    dest: &[u8],
-    data: &[u8],
-    mode: u32,
-    force: bool,
-) -> Result<(), &'static str> {
-    if !force && sys.stat(dest, false).is_ok() {
-        return Err("destination file exists");
-    }
-    let slash_pos = dest.iter().rposition(|&b| b == b'/');
-    let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
-    let pid = sys.getpid();
-    let mut opened: Option<(Vec<u8>, i32)> = None;
-    for _ in 0..64 {
-        let seq = XZ_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let suffix = alloc::format!(".xz.tmp.{}.{}", pid, seq);
-        let mut tmp = Vec::with_capacity(dir_prefix.len() + suffix.len());
-        push_bytes!(tmp, dir_prefix, suffix.as_bytes());
-        match sys.open_create_mode(&tmp, 0o600, true, true) {
-            Ok(fd) => {
-                opened = Some((tmp, fd));
-                break;
-            }
-            Err(17) => continue,
-            Err(_) => return Err("cannot create temporary output"),
-        }
-    }
-    let (tmp_path, fd) = opened.ok_or("cannot create temporary output")?;
-
-    let mut off = 0usize;
-    while off < data.len() {
-        match sys.write_fd_partial(fd, &data[off..]) {
-            Ok(0) | Err(_) => {
-                let _ = sys.close_fd(fd);
-                let _ = sys.unlink(&tmp_path);
-                return Err("write error");
-            }
-            Ok(n) => off += n,
-        }
-    }
-
-    let mut need_path_chmod = false;
-    if let Err(e) = sys.fchmod_fd(fd, mode & 0o0777) {
-        if e == 38 {
-            need_path_chmod = true;
-        } else {
-            let _ = sys.close_fd(fd);
-            let _ = sys.unlink(&tmp_path);
-            return Err("cannot set permissions");
-        }
-    }
-
-    if sys.close_fd(fd).is_err() {
-        let _ = sys.unlink(&tmp_path);
-        return Err("close error");
-    }
-
-    if need_path_chmod {
-        let _ = sys.chmod_path(&tmp_path, mode & 0o0777);
-    }
-
-    if let Err(e) = sys.rename_noreplace(&tmp_path, dest, !force) {
-        if e == 22 || e == 38 {
-            if !force && sys.stat(dest, false).is_ok() {
-                let _ = sys.unlink(&tmp_path);
-                return Err("destination file exists");
-            }
-            if sys.rename_noreplace(&tmp_path, dest, false).is_ok() {
-                return Ok(());
-            }
-        }
-        let _ = sys.unlink(&tmp_path);
-        return Err("cannot rename temporary output");
-    }
-    Ok(())
-}
-
+#[inline]
 fn emit_doc(prog: &[u8], applet: &[u8], flag: &[u8], sys: &mut dyn Sys) -> Option<i32> {
-    if let Some((rc, full_prog, out, err)) = lookup_wave31_doc(applet, flag) {
-        let out_p = apply_prog_subst(&out, prog, full_prog);
-        let err_p = apply_prog_subst(&err, prog, full_prog);
-        let _ = sys.write_stdout(&out_p);
-        let _ = sys.write_stderr(&err_p);
-        return Some(rc);
-    }
-    None
+    emit_wave31_doc(sys, applet, flag, prog, false, None)
 }
 
 // ---- `xz` / `unxz` / `xzcat` / `lzma` / `unlzma` / `lzcat` ----
@@ -4406,29 +4314,21 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                 f => f,
             };
             let dest = if decompress {
-                let mut found: Option<Vec<u8>> = None;
-                if format != FormatMode::Raw {
-                    if let Some(s) = strip_file_suffix(inp, b".xz") {
-                        found = Some(s.to_vec());
-                    } else if let Some(s) = strip_file_suffix(inp, b".txz") {
-                        let mut v = s.to_vec();
-                        v.extend_from_slice(b".tar");
-                        found = Some(v);
-                    } else if let Some(s) = strip_file_suffix(inp, b".lzma") {
-                        found = Some(s.to_vec());
-                    } else if let Some(s) = strip_file_suffix(inp, b".tlz") {
-                        let mut v = s.to_vec();
-                        v.extend_from_slice(b".tar");
-                        found = Some(v);
-                    } else if let Some(s) = strip_file_suffix(inp, b".lz") {
-                        found = Some(s.to_vec());
-                    }
-                }
+                const XZ_DECOMP_MAP: &[(&[u8], &[u8])] = &[
+                    (b".xz", b""),
+                    (b".txz", b".tar"),
+                    (b".lzma", b""),
+                    (b".tlz", b".tar"),
+                    (b".lz", b""),
+                ];
+                let mut found = if format != FormatMode::Raw {
+                    strip_mapped_suffix(inp, XZ_DECOMP_MAP, true)
+                } else {
+                    None
+                };
                 if found.is_none() {
                     if let Some(ref suf) = custom_suffix {
-                        if let Some(s) = strip_file_suffix(inp, suf) {
-                            found = Some(s.to_vec());
-                        }
+                        found = strip_file_suffix(inp, suf).map(|s| s.to_vec());
                     }
                 }
                 match found {
@@ -4480,7 +4380,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                 v.extend_from_slice(suffix);
                 v
             };
-            if let Err(err_msg) = write_xz_output_atomic(sys, &dest, &out_data, src_mode, force) {
+            if let Err(err_msg) = write_atomic_output_file(sys, &dest, &out_data, src_mode, force) {
                 let mut msg = b"xz: ".to_vec();
                 push_bytes!(msg, &dest, b": ", err_msg.as_bytes());
                 msg.push(b'\n');
@@ -4754,19 +4654,20 @@ fn is_compressed_name(p: &[u8]) -> bool {
 }
 
 fn strip_compressed_suffix(p: &[u8]) -> Vec<u8> {
-    for suf in [b".xz".as_slice(), b".lzma", b".lz", b".gz", b".zst", b".lz4", b".bz2"] {
-        if let Some(base) = p.strip_suffix(suf) {
-            return base.to_vec();
-        }
-    }
-    for (suf, rep) in [(b".txz".as_slice(), b".tar".as_slice()), (b".tlz", b".tar"), (b".tgz", b".tar"), (b".tzst", b".tar")] {
-        if let Some(base) = p.strip_suffix(suf) {
-            let mut out = base.to_vec();
-            out.extend_from_slice(rep);
-            return out;
-        }
-    }
-    p.to_vec()
+    const MAP: &[(&[u8], &[u8])] = &[
+        (b".xz", b""),
+        (b".lzma", b""),
+        (b".lz", b""),
+        (b".gz", b""),
+        (b".zst", b""),
+        (b".lz4", b""),
+        (b".bz2", b""),
+        (b".txz", b".tar"),
+        (b".tlz", b".tar"),
+        (b".tgz", b".tar"),
+        (b".tzst", b".tar"),
+    ];
+    strip_mapped_suffix(p, MAP, false).unwrap_or_else(|| p.to_vec())
 }
 
 fn run_xz_diff_cmp(is_cmp: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {

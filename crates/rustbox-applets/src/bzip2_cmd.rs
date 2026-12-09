@@ -8,7 +8,10 @@ use rustbox_core::bzip2::{bzip2_compress, bzip2_decompress_with_budget};
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_sys::Sys;
 
-use crate::common::{emit_stderr, read_all_stdin, read_input_or_stdin, write_stdout_checked};
+use crate::common::{
+    emit_stderr, read_input_or_stdin, strip_mapped_suffix, write_atomic_output_file,
+    write_stdout_checked,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BzMode {
@@ -39,56 +42,16 @@ const BZIP2_VERSION: &[u8] = b"bzip2 (rustbox) 1.0.8\n\
 Copyright (C) 2026 Rustbox contributors\n\
 License GPLv3+: GNU GPL version 3 or later.\n";
 
-fn write_output_file(
-    sys: &mut dyn Sys,
-    path: &[u8],
-    data: &[u8],
-    force: bool,
-) -> Result<(), i32> {
-    if force {
-        let _ = sys.unlink(path);
-    } else if sys.lstat_kind(path).is_ok() {
-        return Err(17); // EEXIST
-    }
-    let fd = sys.open_create_mode(path, 0o644, true, !force)?;
-    let mut off = 0usize;
-    while off < data.len() {
-        match sys.write_fd_partial(fd, &data[off..]) {
-            Ok(0) => {
-                let _ = sys.close_fd(fd);
-                return Err(5); // EIO
-            }
-            Ok(n) => off += n,
-            Err(e) => {
-                let _ = sys.close_fd(fd);
-                return Err(e);
-            }
-        }
-    }
-    sys.close_fd(fd)
-}
-
 fn decompress_output_name(src: &[u8]) -> (Vec<u8>, bool) {
-    if let Some(stem) = src.strip_suffix(b".bz2") {
-        return (stem.to_vec(), false);
-    }
-    if let Some(stem) = src.strip_suffix(b".bz") {
-        return (stem.to_vec(), false);
-    }
-    if let Some(stem) = src.strip_suffix(b".tbz2") {
-        let mut out = stem.to_vec();
-        out.extend_from_slice(b".tar");
-        return (out, false);
-    }
-    if let Some(stem) = src.strip_suffix(b".tbz") {
-        let mut out = stem.to_vec();
-        out.extend_from_slice(b".tar");
-        return (out, false);
-    }
-    if let Some(stem) = src.strip_suffix(b".tz2") {
-        let mut out = stem.to_vec();
-        out.extend_from_slice(b".tar");
-        return (out, false);
+    const MAP: &[(&[u8], &[u8])] = &[
+        (b".bz2", b""),
+        (b".bz", b""),
+        (b".tbz2", b".tar"),
+        (b".tbz", b".tar"),
+        (b".tz2", b".tar"),
+    ];
+    if let Some(mapped) = strip_mapped_suffix(src, MAP, true) {
+        return (mapped, false);
     }
     let mut out = src.to_vec();
     out.extend_from_slice(b".out");
@@ -277,7 +240,12 @@ fn run_impl(
             continue;
         };
         let src_stat = sys.stat(path, false).ok();
-        if let Err(errno) = write_output_file(sys, &dst, &result_bytes, force) {
+        let src_mode = src_stat
+            .as_ref()
+            .filter(|st| (st.mode & 0o170000) != 0o120000)
+            .map_or(0o644, |st| st.mode & 0o777);
+        if let Err(err_msg) = write_atomic_output_file(sys, &dst, &result_bytes, src_mode, force) {
+            let errno = if err_msg == "destination file exists" { 17 } else { 5 };
             if !quiet {
                 emit_stderr(sys, &format_error(program_name, Some(errno), &dst));
             }
@@ -285,10 +253,6 @@ fn run_impl(
             continue;
         }
         if let Some(st) = src_stat {
-            let is_sym = (st.mode & 0o170000) == 0o120000;
-            if !is_sym {
-                let _ = sys.chmod_path(&dst, st.mode & 0o777);
-            }
             let _ = sys.utimensat_path(
                 None,
                 Some(&dst),
@@ -309,8 +273,6 @@ fn run_impl(
         }
     }
 
-    // Consume trailing stdin when invoked solely via `-h`/`-V`? Already exited early above.
-    let _ = read_all_stdin;
     rc
 }
 

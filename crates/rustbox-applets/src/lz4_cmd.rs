@@ -6,7 +6,8 @@ use alloc::vec::Vec;
 use rustbox_core::diag::short_program_name;
 use rustbox_sys::Sys;
 
-use crate::wave31_catalog::{apply_prog_subst, lookup_wave31_doc};
+use crate::common::{read_all_stdin, same_file_path};
+use crate::wave31_catalog::{apply_prog_subst, emit_wave31_doc, lookup_wave31_doc};
 
 #[inline]
 fn lz4_block_max_bytes(bsid: u8) -> u32 {
@@ -3482,19 +3483,6 @@ fn write_all_stdout(sys: &mut dyn Sys, data: &[u8]) -> bool {
     sys.write_stdout(data).is_ok() && sys.flush_stdout().is_ok()
 }
 
-fn read_stdin_all(sys: &mut dyn Sys) -> Result<Vec<u8>, i32> {
-    let mut out = Vec::new();
-    let mut buf = [0u8; 65536];
-    loop {
-        let n = sys.read_stdin(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-    }
-    Ok(out)
-}
-
 fn write_all_fd(sys: &mut dyn Sys, fd: i32, data: &[u8]) -> Result<(), i32> {
     let mut off = 0usize;
     while off < data.len() {
@@ -3558,19 +3546,7 @@ fn emit_doc_or_usage(
     prog: &[u8],
     flag: &[u8],
 ) -> i32 {
-    if let Some((rc, full_prog, out, err)) = lookup_wave31_doc(applet_key, flag) {
-        if !out.is_empty() {
-            let sub = apply_prog_subst(&out, prog, full_prog);
-            let _ = sys.write_stdout(&sub);
-            let _ = sys.flush_stdout();
-        }
-        if !err.is_empty() {
-            let sub = apply_prog_subst(&err, prog, full_prog);
-            let _ = sys.write_stderr(&sub);
-        }
-        return rc;
-    }
-    0
+    emit_wave31_doc(sys, applet_key, flag, prog, true, None).unwrap_or(0)
 }
 
 fn emit_badusage(sys: &mut dyn Sys, applet_key: &[u8], prog: &[u8], display_level: u32) -> i32 {
@@ -4062,7 +4038,7 @@ pub fn run_lz4(
                 let _ = sys.write_stderr(b"refusing to read from a console\n");
                 return 1;
             }
-            match read_stdin_all(sys) {
+            match read_all_stdin(sys) {
                 Ok(d) => Some(d),
                 Err(_) => return 27,
             }
@@ -4255,7 +4231,7 @@ pub fn run_lz4(
                         return 1;
                     }
                 }
-                match read_stdin_all(sys) {
+                match read_all_stdin(sys) {
                     Ok(d) => d,
                     Err(_) => return 1,
                 }
@@ -4580,13 +4556,9 @@ fn process_one_file(
     };
 
     if !to_stdout && !to_null {
-        if let Some(sb) = st_before {
-            if let Ok(dst_st) = sys.stat(out_path, true) {
-                if dst_st.dev == sb.dev && dst_st.ino == sb.ino {
-                    let _ = sys.write_stderr(b"Refusing to overwrite input file\n");
-                    return 1;
-                }
-            }
+        if st_before.is_some() && same_file_path(sys, in_path, out_path) {
+            let _ = sys.write_stderr(b"Refusing to overwrite input file\n");
+            return 1;
         }
         let exists = sys.stat(out_path, false).is_ok();
         if exists && !force_overwrite {

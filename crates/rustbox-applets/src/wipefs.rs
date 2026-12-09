@@ -11,7 +11,10 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
+use crate::common::{
+    current_locale, emit_stderr, fsync_blk_or_img, is_posixly_correct, pread_exact_fd,
+    write_stdout_checked,
+};
 
 #[derive(Clone)]
 struct WipeDesc {
@@ -73,18 +76,7 @@ fn scan_all_signatures(
     offsets_filter: &[u64],
 ) -> Vec<WipeDesc> {
     let mut read_at = |off: u64, buf: &mut [u8]| -> usize {
-        if sys.lseek_set(fd, off as i64).is_err() {
-            return 0;
-        }
-        let mut got = 0usize;
-        while got < buf.len() {
-            match sys.read_fd(fd, &mut buf[got..]) {
-                Ok(0) => break,
-                Ok(n) => got += n,
-                Err(_) => break,
-            }
-        }
-        got
+        pread_exact_fd(sys, fd, off, buf)
     };
 
     let mut descs = Vec::new();
@@ -446,15 +438,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = sys.close_fd(fd);
                         return 1;
                     }
-                    if let Err(e) = sys.fsync_fd(bfd, false) {
-                        if e != 38 && e != 22 {
-                            let mut msg = b"failed to sync backup file ".to_vec();
-                            msg.extend_from_slice(&bak_path);
-                            emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
-                            let _ = sys.close_fd(bfd);
-                            let _ = sys.close_fd(fd);
-                            return 1;
-                        }
+                    if let Err(e) = fsync_blk_or_img(sys, bfd) {
+                        let mut msg = b"failed to sync backup file ".to_vec();
+                        msg.extend_from_slice(&bak_path);
+                        emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
+                        let _ = sys.close_fd(bfd);
+                        let _ = sys.close_fd(fd);
+                        return 1;
                     }
                     if let Err(e) = sys.close_fd(bfd) {
                         let mut msg = b"failed to close backup file ".to_vec();
@@ -511,12 +501,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         if !noact {
-            if let Err(e) = sys.fsync_fd(fd, false) {
-                if e != 22 && e != 38 {
-                    let _ = sys.close_fd(fd);
-                    emit_stderr(sys, &format_ul_warn(program_name, b"fsync failed", e));
-                    return 1;
-                }
+            if let Err(e) = fsync_blk_or_img(sys, fd) {
+                let _ = sys.close_fd(fd);
+                emit_stderr(sys, &format_ul_warn(program_name, b"fsync failed", e));
+                return 1;
             }
         }
         if let Err(e) = sys.close_fd(fd) {

@@ -1175,6 +1175,50 @@ pub fn scols_escape_pairs_bytes(bytes: &[u8]) -> alloc::vec::Vec<u8> {
     out
 }
 
+/// Convert a column header into a shell-safe identifier for `--export` / `-y` (`scols_shellvar_name`).
+pub fn scols_shellvar_name(name: &str) -> alloc::string::String {
+    if name.is_empty() {
+        return alloc::string::String::new();
+    }
+    let mut out = alloc::string::String::with_capacity(name.len() + 4);
+    if !name.as_bytes()[0].is_ascii_alphabetic() {
+        out.push('_');
+    }
+    for &b in name.as_bytes() {
+        if b.is_ascii_alphanumeric() {
+            out.push(b as char);
+        } else {
+            out.push('_');
+        }
+    }
+    if name.ends_with('%') {
+        out.push_str("PCT");
+    }
+    out
+}
+
+/// Render rows in libsmartcols `--pairs` / `--export` `KEY="VALUE"` format.
+pub fn scols_render_pairs(
+    headers: &[&str],
+    rows: &[alloc::vec::Vec<alloc::string::String>],
+) -> alloc::string::String {
+    let mut out = alloc::string::String::new();
+    for row in rows {
+        for (ci, col) in headers.iter().enumerate() {
+            if ci > 0 {
+                out.push(' ');
+            }
+            let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
+            out.push_str(col);
+            out.push_str("=\"");
+            out.push_str(&scols_escape_pairs(val));
+            out.push('"');
+        }
+        out.push('\n');
+    }
+    out
+}
+
 /// Escape a UTF-8 string for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
 pub fn scols_escape_pairs(s: &str) -> alloc::string::String {
     let bytes = scols_escape_pairs_bytes(s.as_bytes());

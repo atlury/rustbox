@@ -2,48 +2,26 @@
 // Auto-captured exact Wave 31 CLI help/version templates.
 
 use alloc::vec::Vec;
+use rustbox_core::byte_io::{ByteCursor, Endian};
 use rustbox_core::diag::short_program_name;
 use rustbox_core::zlib_cramfs::zlib_decompress;
 
 static WAVE31_DOCS_BIN: &[u8] = include_bytes!("../assets/wave31_docs.bin");
 
-fn read_u16_le(data: &[u8], pos: &mut usize) -> Option<usize> {
-    let b: [u8; 2] = data.get(*pos..*pos + 2)?.try_into().ok()?;
-    *pos += 2;
-    Some(u16::from_le_bytes(b) as usize)
-}
-
-fn read_u32_le(data: &[u8], pos: &mut usize) -> Option<usize> {
-    let b: [u8; 4] = data.get(*pos..*pos + 4)?.try_into().ok()?;
-    *pos += 4;
-    Some(u32::from_le_bytes(b) as usize)
-}
-
-fn read_i32_le(data: &[u8], pos: &mut usize) -> Option<i32> {
-    let b: [u8; 4] = data.get(*pos..*pos + 4)?.try_into().ok()?;
-    *pos += 4;
-    Some(i32::from_le_bytes(b))
-}
-
 pub fn lookup_wave31_doc(applet_key: &[u8], flag: &[u8]) -> Option<(i32, bool, Vec<u8>, Vec<u8>)> {
-    let data = WAVE31_DOCS_BIN;
-    let mut pos = 0;
-    let count = read_u32_le(data, &mut pos)?;
+    let mut cur = ByteCursor::new(WAVE31_DOCS_BIN, Endian::Little);
+    let count = cur.u32()? as usize;
     for _ in 0..count {
-        let key_len = read_u16_le(data, &mut pos)?;
-        let key = data.get(pos..pos + key_len)?;
-        pos += key_len;
-        let rc = read_i32_le(data, &mut pos)?;
-        let full_prog = *data.get(pos)? != 0;
-        pos += 1;
-        let out_len = read_u32_le(data, &mut pos)?;
-        let out_zlen = read_u32_le(data, &mut pos)?;
-        let out_zlib = data.get(pos..pos + out_zlen)?;
-        pos += out_zlen;
-        let err_len = read_u32_le(data, &mut pos)?;
-        let err_zlen = read_u32_le(data, &mut pos)?;
-        let err_zlib = data.get(pos..pos + err_zlen)?;
-        pos += err_zlen;
+        let key_len = cur.u16()? as usize;
+        let key = cur.take(key_len)?;
+        let rc = cur.u32()? as i32;
+        let full_prog = cur.u8()? != 0;
+        let out_len = cur.u32()? as usize;
+        let out_zlen = cur.u32()? as usize;
+        let out_zlib = cur.take(out_zlen)?;
+        let err_len = cur.u32()? as usize;
+        let err_zlen = cur.u32()? as usize;
+        let err_zlib = cur.take(err_zlen)?;
         if key.len() == applet_key.len() + 1 + flag.len()
             && key.starts_with(applet_key)
             && key[applet_key.len()] == 0
@@ -80,6 +58,32 @@ pub fn apply_prog_subst(buf: &[u8], prog: &[u8], full_prog: bool) -> Vec<u8> {
         }
     }
     out
+}
+
+pub fn emit_wave31_doc(
+    sys: &mut dyn rustbox_sys::Sys,
+    applet_key: &[u8],
+    flag: &[u8],
+    prog: &[u8],
+    flush_out: bool,
+    write_err_rc: Option<i32>,
+) -> Option<i32> {
+    let (rc, full_prog, out, err) = lookup_wave31_doc(applet_key, flag)?;
+    if !out.is_empty() {
+        let out_p = apply_prog_subst(&out, prog, full_prog);
+        let ok = sys.write_stdout(&out_p).is_ok()
+            && (!flush_out || sys.flush_stdout().is_ok());
+        if !ok {
+            if let Some(err_rc) = write_err_rc {
+                return Some(err_rc);
+            }
+        }
+    }
+    if !err.is_empty() {
+        let err_p = apply_prog_subst(&err, prog, full_prog);
+        let _ = sys.write_stderr(&err_p);
+    }
+    Some(rc)
 }
 
 pub use rustbox_core::digest::{crc32_ieee_update, crc32b_ieee as crc32_ieee};
@@ -256,29 +260,26 @@ mod tests {
 
     #[test]
     fn packed_wave31_docs_roundtrip_all_entries() {
-        let data = WAVE31_DOCS_BIN;
-        let mut pos = 0;
-        let count = read_u32_le(data, &mut pos).expect("header count");
+        let mut cur = ByteCursor::new(WAVE31_DOCS_BIN, Endian::Little);
+        let count = cur.u32().expect("header count") as usize;
         assert_eq!(count, 146);
         for _ in 0..count {
-            let key_len = read_u16_le(data, &mut pos).unwrap();
-            let key = &data[pos..pos + key_len];
-            pos += key_len;
+            let key_len = cur.u16().unwrap() as usize;
+            let key = cur.take(key_len).unwrap();
             let sep = key.iter().position(|&b| b == 0).unwrap();
             let (app, flag) = (&key[..sep], &key[sep + 1..]);
-            let rc = read_i32_le(data, &mut pos).unwrap();
-            let full_prog = data[pos] != 0;
-            pos += 1;
-            let out_len = read_u32_le(data, &mut pos).unwrap();
-            let out_zlen = read_u32_le(data, &mut pos).unwrap();
-            pos += out_zlen;
-            let err_len = read_u32_le(data, &mut pos).unwrap();
-            let err_zlen = read_u32_le(data, &mut pos).unwrap();
-            pos += err_zlen;
+            let rc = cur.u32().unwrap() as i32;
+            let full_prog = cur.u8().unwrap() != 0;
+            let out_len = cur.u32().unwrap() as usize;
+            let out_zlen = cur.u32().unwrap() as usize;
+            let _ = cur.take(out_zlen).unwrap();
+            let err_len = cur.u32().unwrap() as usize;
+            let err_zlen = cur.u32().unwrap() as usize;
+            let _ = cur.take(err_zlen).unwrap();
             let (got_rc, got_fp, got_out, got_err) =
                 lookup_wave31_doc(app, flag).expect("lookup must succeed");
             assert_eq!((got_rc, got_fp, got_out.len(), got_err.len()), (rc, full_prog, out_len, err_len));
         }
-        assert_eq!(pos, data.len());
+        assert_eq!(cur.pos, cur.data.len());
     }
 }
