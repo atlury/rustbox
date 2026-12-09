@@ -475,3 +475,5 @@ def main : IO Unit := do
   for (off, size) in ([(8, 4), (8, 5), (0, limit - 61), (0, limit - 60), (limit, 0)] : List (Nat × Nat)) do
     let result := RustboxCore.Ar.nextMemberOffset limit off size
     IO.println s!"aroffset:{off}:{size}:{result.elim "none" toString}"
+  for xs in [[], [2], [4, 1, 3, 2, 0, 1], (List.range 96).reverse] do
+    IO.println s!"indexsort:{RustboxCore.IndexSort.sortIndices (· % 3) xs}"

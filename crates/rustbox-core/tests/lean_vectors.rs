@@ -772,6 +772,11 @@ fn lean4_proofs_are_sorry_free_and_match_rust_core_vectors() {
         expected.push(format!("aroffset:{offset}:{size}:{}", next.map_or_else(|| "none".into(), |n| n.to_string())));
     }
 
+    for mut indices in [vec![], vec![2], vec![4, 1, 3, 2, 0, 1], (0..96).rev().collect()] {
+        rustbox_core::sort_indices_by_key(&mut indices, |i| i % 3);
+        expected.push(format!("indexsort:{indices:?}"));
+    }
+
     let lean_lines: Vec<&str> = std::str::from_utf8(&output.stdout)
         .unwrap()
         .lines()
