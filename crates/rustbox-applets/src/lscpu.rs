@@ -7,7 +7,7 @@ use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     bitset_get, cpulist_create, cpulist_parse, cpumask_create, cpumask_parse, format_ul_version,
-    scols_render_table, ul_size_to_human,
+    scols_render_json_rows, scols_render_table, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -215,6 +215,31 @@ struct CacheEntry {
 
 fn sort_caches(caches: &mut [CacheEntry]) {
     caches.sort_by(|a, b| a.name.cmp(&b.name));
+}
+
+fn cache_column(groups: &[&[CacheEntry]], cpu: Option<usize>, sep: char, keep_empty: bool) -> String {
+    use core::fmt::Write;
+    let mut out = String::new();
+    for (i, group) in groups.iter().enumerate() {
+        let entry = match cpu {
+            Some(id) => group.iter().find(|c| bitset_get(&c.sharedmap, id)),
+            None => group.first(),
+        };
+        if entry.is_none() && !keep_empty {
+            continue;
+        }
+        if (keep_empty && i != 0) || !out.is_empty() {
+            out.push(sep);
+        }
+        if let Some(c) = entry {
+            if cpu.is_some() {
+                let _ = write!(out, "{}", c.id);
+            } else {
+                out.push_str(&c.name);
+            }
+        }
+    }
+    out
 }
 
 fn join_sys_path(sysroot: &[u8], rel: &str) -> Vec<u8> {
@@ -1113,7 +1138,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         size: sz,
                         ways: 0,
                         sets: 0,
-                        phy_line: 1,
+                        phy_line: 0,
                         coherency_line_size: coh,
                         sharedmap: map,
                     });
@@ -1252,6 +1277,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     match mode {
         OutputMode::Caches => {
+            let json = json && !raw;
             let table: Vec<Vec<String>> = cache_groups.iter()
                 .map(|group| {
                     let c = &group[0];
@@ -1259,6 +1285,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     cols.iter()
                         .map(|col| match col.as_str() {
                             "NAME" => c.name.clone(),
+                            "ONE-SIZE" if json && c.size == 0 => String::new(),
                             "ONE-SIZE" => {
                                 if bytes {
                                     format!("{}", c.size)
@@ -1267,6 +1294,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                         .into_owned()
                                 }
                             }
+                            "ALL-SIZE" if json && total == 0 => String::new(),
                             "ALL-SIZE" => {
                                 if bytes {
                                     format!("{total}")
@@ -1277,8 +1305,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             }
                             "WAYS" => if c.ways > 0 { format!("{}", c.ways) } else { String::new() },
                             "TYPE" => c.kind.clone(),
+                            "LEVEL" if json && c.level == 0 => String::new(),
                             "LEVEL" => format!("{}", c.level),
                             "SETS" => if c.sets > 0 { format!("{}", c.sets) } else { String::new() },
+                            "PHY-LINE" if json && c.phy_line == 0 => String::new(),
                             "PHY-LINE" => if c.phy_line > 0 { format!("{}", c.phy_line) } else { String::from("1") },
                             "COHERENCY-SIZE" => if c.coherency_line_size > 0 { format!("{}", c.coherency_line_size) } else { String::new() },
                             _ => String::new(),
@@ -1286,22 +1316,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         .collect()
                 })
                 .collect();
-            if raw {
-                let mut out = String::new();
-                out.push_str(&cols.join(" "));
-                out.push('\n');
-                for row in &table {
-                    out.push_str(&row.join(" "));
-                    out.push('\n');
-                }
+            let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
+            if json {
+                let numeric: Vec<bool> = headers.iter().map(|h| matches!(*h,
+                    "WAYS" | "LEVEL" | "SETS" | "PHY-LINE" | "COHERENCY-SIZE")).collect();
+                let out = scols_render_json_rows("caches", &headers, &numeric, &table, true);
                 return emit_out(sys, prog, out.as_bytes());
             }
-            let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
             let right: Vec<bool> = headers
                 .iter()
                 .map(|h| !matches!(*h, "NAME" | "TYPE"))
                 .collect();
-            let out = scols_render_table(&headers, &right, &[], &table, false, false);
+            let out = scols_render_table(&headers, &right, &[], &table, false, raw);
             emit_out(sys, prog, out.as_bytes())
         }
         OutputMode::Parse => {
@@ -1317,14 +1343,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if compatible && caches.is_empty() {
                         continue;
                     }
-                    let sep = if compatible { "," } else { ":" };
-                    let mut h = String::new();
-                    for (i, group) in cache_groups.iter().enumerate() {
-                        if i != 0 {
-                            h.push_str(sep);
-                        }
-                        h.push_str(&group[0].name);
-                    }
+                    let sep = if compatible { ',' } else { ':' };
+                    let h = cache_column(&cache_groups, None, sep, true);
                     if compatible && i != 0 {
                         hdr_parts.push(String::new());
                     }
@@ -1362,13 +1382,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if compatible && i != 0 {
                             row_parts.push(String::new());
                         }
-                        let mut cids: Vec<String> = Vec::new();
-                        for group in &cache_groups {
-                            let hit = group.iter().find(|ca| bitset_get(&ca.sharedmap, cpu.logical_id));
-                            cids.push(hit.map(|ca| format!("{}", ca.id)).unwrap_or_default());
-                        }
-                        let sep = if compatible { "," } else { ":" };
-                        row_parts.push(cids.join(sep));
+                        let sep = if compatible { ',' } else { ':' };
+                        row_parts.push(cache_column(&cache_groups, Some(cpu.logical_id), sep, true));
                     } else {
                         let cell = match c.as_str() {
                             "CPU" => format!("{}", cpu.logical_id),
@@ -1426,14 +1441,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_out(sys, prog, out.as_bytes())
         }
         OutputMode::Extended => {
+            let json = json && !raw;
             let (inc_on, inc_off) = show_online.unwrap_or((true, true));
             let mut rows: Vec<Vec<String>> = Vec::new();
             for cpu in &cpus {
                 if present_count != 0 && !bitset_get(present, cpu.logical_id) {
                     continue;
                 }
-                let is_on = !has_online_file || bitset_get(online, cpu.logical_id);
-                if (is_on && !inc_on) || (!is_on && !inc_off) {
+                let is_on = bitset_get(online, cpu.logical_id);
+                if has_online_file && ((is_on && !inc_on) || (!is_on && !inc_off)) {
                     continue;
                 }
                 let ct = cpu.type_idx.map(|ti| &cputypes[ti]);
@@ -1468,12 +1484,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 "-".into()
                             }
                         }
+                        "CACHE" => {
+                            let ids = cache_column(&cache_groups, Some(cpu.logical_id), ':', false);
+                            if ids.is_empty() { "-".into() } else { ids }
+                        }
+                        "ONLINE" if !has_online_file => "-".into(),
+                        "ONLINE" if json => String::from(if is_on { "true" } else { "false" }),
                         "ONLINE" => String::from(if is_on { "yes" } else { "no" }),
                         "MHZ" => {
-                            if cpu.mhz_cur > 0.0 {
+                            if cpu.mhz_cur > 0.0 && cpu.mhz_cur.is_finite() {
                                 format!("{:.4}", cpu.mhz_cur)
                             } else {
-                                cpu.mhz.clone()
+                                "-".into()
                             }
                         }
                         _ => String::new(),
@@ -1481,9 +1503,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     .collect();
                 rows.push(row);
             }
-            let headers: Vec<&str> = cols.iter().map(String::as_str).collect();
-            let right: Vec<bool> = headers.iter().map(|h| *h != "ONLINE").collect();
-            let out = scols_render_table(&headers, &right, &[], &rows, false, false);
+            let cache_header = cache_column(&cache_groups, None, ':', false);
+            let headers: Vec<&str> = cols.iter().map(|c| {
+                if c == "CACHE" && !cache_header.is_empty() { &cache_header } else { c }.as_str()
+            }).collect();
+            if json {
+                // libsmartcols prints a string column when any CPU lacks its numeric value.
+                let literal: Vec<bool> = cols.iter().enumerate().map(|(i, c)| {
+                    matches!(c.as_str(), "CPU" | "NODE" | "SOCKET" | "CORE" | "ONLINE" | "MHZ")
+                        && rows.iter().all(|row| row[i] != "-")
+                }).collect();
+                let out = scols_render_json_rows("cpus", &headers, &literal, &rows, false);
+                return emit_out(sys, prog, out.as_bytes());
+            }
+            let right: Vec<bool> = cols.iter().map(|c| c != "ONLINE" && c != "CACHE").collect();
+            let out = scols_render_table(&headers, &right, &[], &rows, false, raw);
             emit_out(sys, prog, out.as_bytes())
         }
         OutputMode::Summary => {

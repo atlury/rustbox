@@ -1179,6 +1179,17 @@ pub fn scols_render_json_table(
     numeric: &[bool],
     rows: &[alloc::vec::Vec<alloc::string::String>],
 ) -> alloc::string::String {
+    scols_render_json_rows(root_key, headers, numeric, rows, false)
+}
+
+/// Literal columns contain numbers or booleans formatted by the caller.
+pub fn scols_render_json_rows(
+    root_key: &str,
+    headers: &[&str],
+    literal_columns: &[bool],
+    rows: &[alloc::vec::Vec<alloc::string::String>],
+    null_empty: bool,
+) -> alloc::string::String {
     use core::fmt::Write;
     let esc_root = scols_escape_json(root_key);
     let esc_keys: alloc::vec::Vec<alloc::string::String> = headers
@@ -1191,8 +1202,13 @@ pub fn scols_render_json_table(
         for (ci, key) in esc_keys.iter().enumerate() {
             let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
             let comma = if ci + 1 < headers.len() { "," } else { "" };
-            if numeric.get(ci).copied().unwrap_or(false) {
-                let _ = writeln!(out, "         \"{key}\": {val}{comma}");
+            let literal = if null_empty && val.is_empty() {
+                Some("null")
+            } else {
+                literal_columns.get(ci).copied().unwrap_or(false).then_some(val)
+            };
+            if let Some(value) = literal {
+                let _ = writeln!(out, "         \"{key}\": {value}{comma}");
             } else {
                 let esc = scols_escape_json(val);
                 let _ = writeln!(out, "         \"{key}\": \"{esc}\"{comma}");
