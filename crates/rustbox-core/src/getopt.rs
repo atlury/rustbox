@@ -92,6 +92,10 @@ pub struct OptError {
 
 const HELP_VAL: i32 = -130;
 const VERSION_VAL: i32 = -131;
+const STANDARD_OPTIONS: [OptSpec<'static>; 2] = [
+    OptSpec::long_flag("help", HELP_VAL),
+    OptSpec::long_flag("version", VERSION_VAL),
+];
 
 fn append_char_for_error(out: &mut Vec<u8>, b: u8, locale: LocaleKind) {
     let printable = match locale {
@@ -136,17 +140,6 @@ pub fn parse_getopt_long<'a>(
     let mut operands: Vec<&'a [u8]> = Vec::new();
     let stop_at_first = mode == GetoptMode::StopAtFirstNonOpt || posixly_correct;
 
-    let mut all_specs: Vec<(&[u8], OptArgKind, i32)> = Vec::with_capacity(specs.len() + 2);
-    let mut i = 0;
-    while i < specs.len() {
-        if !specs[i].long.is_empty() {
-            all_specs.push((specs[i].long.as_bytes(), specs[i].arg_kind, specs[i].val));
-        }
-        i += 1;
-    }
-    all_specs.push((b"help", OptArgKind::None, HELP_VAL));
-    all_specs.push((b"version", OptArgKind::None, VERSION_VAL));
-
     let mut idx = 0;
     while idx < args.len() {
         let arg = args[idx];
@@ -187,47 +180,40 @@ pub fn parse_getopt_long<'a>(
                 None => (rest, None),
             };
 
-            // Exact match first, then prefix matches.
-            let mut exact_idx: Option<usize> = None;
-            let mut prefix_matches: Vec<usize> = Vec::new();
-            let mut s = 0;
-            while s < all_specs.len() {
-                let cand = all_specs[s].0;
-                if cand == name {
-                    exact_idx = Some(s);
+            let candidates = specs.iter().chain(&STANDARD_OPTIONS).filter(|opt| {
+                !opt.long.is_empty() && opt.long.as_bytes().starts_with(name)
+            });
+            let mut matched = None;
+            let mut ambiguous = false;
+            for opt in candidates.clone() {
+                if opt.long.len() == name.len() {
+                    matched = Some(opt);
+                    ambiguous = false;
                     break;
                 }
-                if cand.starts_with(name) {
-                    prefix_matches.push(s);
-                }
-                s += 1;
+                ambiguous = matched.is_some();
+                matched = Some(opt);
             }
-
-            let matched = if let Some(ei) = exact_idx {
-                ei
-            } else if prefix_matches.len() == 1 {
-                prefix_matches[0]
-            } else if prefix_matches.len() > 1 {
+            if ambiguous {
                 let mut body = Vec::from(&b"option '--"[..]);
                 body.extend_from_slice(name);
                 body.extend_from_slice(b"' is ambiguous; possibilities:");
-                let mut p = 0;
-                while p < prefix_matches.len() {
+                for opt in candidates {
                     body.extend_from_slice(b" '--");
-                    body.extend_from_slice(all_specs[prefix_matches[p]].0);
+                    body.extend_from_slice(opt.long.as_bytes());
                     body.push(b'\'');
-                    p += 1;
                 }
                 return Err(make_error(program_name, &body));
-            } else {
+            }
+            let Some(opt) = matched else {
                 let mut body = Vec::from(&b"unrecognized option '"[..]);
                 body.extend_from_slice(arg);
                 body.push(b'\'');
                 return Err(make_error(program_name, &body));
             };
-
-            let (matched_name, arg_kind, val) = all_specs[matched];
-            match arg_kind {
+            let matched_name = opt.long.as_bytes();
+            let val = opt.val;
+            match opt.arg_kind {
                 OptArgKind::None => {
                     if inline_val.is_some() {
                         let mut body = Vec::from(&b"option '--"[..]);
@@ -409,6 +395,20 @@ mod tests {
             ]
         );
         assert_eq!(parsed.operands, alloc::vec![&b"a.c"[..], b"-x"]);
+    }
+
+    #[test]
+    fn first_exact_long_option_wins_over_prefixes_and_defaults() {
+        let specs = [
+            OptSpec::short_flag(b'x'),
+            OptSpec::long_flag("helper", 10),
+            OptSpec::long_flag("helpful", 11),
+            OptSpec::long_flag("help", 12),
+        ];
+        let parse = |arg| parse_getopt_long(b"p", &[arg], &specs, GetoptMode::Permute, false, LocaleKind::Utf8);
+        assert_eq!(parse(b"--help").unwrap().events, [OptEvent::Option { val: 12, arg: None }]);
+        assert_eq!(parse(b"--he").unwrap_err().stderr,
+            b"p: option '--he' is ambiguous; possibilities: '--helper' '--helpful' '--help' '--help'\nTry 'p --help' for more information.\n");
     }
 
     #[test]
