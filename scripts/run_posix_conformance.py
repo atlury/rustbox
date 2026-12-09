@@ -75,7 +75,7 @@ def run_cmd(cmd, cwd=None, stdin_bytes=b"", env=None, stdout_to=None):
     )
     return p.returncode, p.stdout, p.stderr
 
-def diff_probe(results, group, probe_id, applet, args, stdin_bytes=b"", oracle_bin=None, setup_fn=None, check_fn=None):
+def diff_probe(results, group, probe_id, applet, args, stdin_bytes=b"", oracle_bin=None, setup_fn=None, check_fn=None, external_driver=None, tools=()):
     ok = False
     detail = ""
     with tempfile.TemporaryDirectory(prefix=f"rb-{probe_id}-") as td:
@@ -86,7 +86,16 @@ def diff_probe(results, group, probe_id, applet, args, stdin_bytes=b"", oracle_b
         if setup_fn:
             setup_fn(cand_dir)
             setup_fn(ora_dir)
-        c_rc, c_out, c_err = run_cmd([ELF, applet] + args, cwd=cand_dir, stdin_bytes=stdin_bytes)
+        command = [ELF, applet]
+        env = {}
+        if external_driver:
+            bindir = os.path.join(td, "bin")
+            os.mkdir(bindir)
+            for name in tools:
+                os.symlink(ELF, os.path.join(bindir, name))
+            command = [external_driver]
+            env["PATH"] = bindir
+        c_rc, c_out, c_err = run_cmd(command + args, cwd=cand_dir, stdin_bytes=stdin_bytes, env=env)
         o_res = None
         if oracle_bin and shutil.which(oracle_bin):
             o_res = run_cmd([shutil.which(oracle_bin)] + args, cwd=ora_dir, stdin_bytes=stdin_bytes)
@@ -101,7 +110,7 @@ def diff_probe(results, group, probe_id, applet, args, stdin_bytes=b"", oracle_b
             detail = f"cand_rc={c_rc}"
     results[group].append({
         "id": probe_id,
-        "applet": applet,
+        **({"external_driver": external_driver, "applets": list(tools)} if external_driver else {"applet": applet}),
         "passed": bool(ok),
         "detail": detail,
     })
@@ -552,10 +561,10 @@ diff_probe(
 diff_probe(
     results,
     "xcu_xrat_conformance",
-    "sh-posix-expansions-pipelines-heredoc-trap",
-    "sh",
+    "external-bash-expansions-pipelines-heredoc-trap",
+    "bash",
     [
-        "-c",
+        "--posix", "-e", "-o", "pipefail", "-c",
         (
             "x='pre-val-suf'; a=${x#pre-}; b=${a%-suf}; "
             "f() { echo \"$1:$((6*7))\"; }; "
@@ -565,12 +574,10 @@ diff_probe(
             "f \"$b\""
         ),
     ],
+    external_driver="/bin/bash", tools=("cat", "wc", "tr"),
     check_fn=lambda cd, cr, od, or_: (
         cr[0] == 0
-        and b"2\n" in cr[1]
-        and b"opt=argk\n" in cr[1]
-        and b"val:42\n" in cr[1]
-        and b"TRAP_OK\n" in cr[1],
+        and cr[1] == b"2\nopt=argk\nval:42\nTRAP_OK\n",
         f"rc={cr[0]} out={cr[1]!r} err={cr[2]!r}",
     ),
 )
@@ -583,10 +590,10 @@ def _setup_make(d):
 diff_probe(
     results,
     "xcu_xrat_conformance",
-    "make-dag-dependency-build",
+    "external-make-dag-dependency-build",
     "make",
     ["-s"],
-    setup_fn=_setup_make,
+    setup_fn=_setup_make, external_driver="/usr/bin/make", tools=("cp",),
     check_fn=lambda cd, cr, od, or_: (
         cr[0] == 0
         and os.path.exists(os.path.join(cd, "built.txt"))
