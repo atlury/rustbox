@@ -8632,17 +8632,14 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
     out.extend_from_slice(b"])\n\n");
 
     // b4_type_names
-    let mut grouped: BTreeMap<Option<Vec<u8>>, Vec<usize>> = BTreeMap::new();
-    for i in 0..st.nsyms {
-        let s = st.packed_syms[i];
-        let cid = st.symbols[s].content_id;
-        grouped
-            .entry(st.contents[cid].type_name.clone())
-            .or_default()
-            .push(i);
-    }
+    let type_name = |number: usize| {
+        let symbol = &st.symbols[st.packed_syms[number]];
+        st.contents[symbol.content_id].type_name.as_deref()
+    };
+    let mut numbers: Vec<usize> = (0..st.nsyms).collect();
+    sort_indices_by_key(&mut numbers, type_name);
     out.extend_from_slice(b"m4_define([b4_type_names],\n[");
-    for (gi, (_, nums)) in grouped.iter().enumerate() {
+    for (gi, nums) in numbers.chunk_by(|&a, &b| type_name(a) == type_name(b)).enumerate() {
         if gi > 0 {
             out.extend_from_slice(b",\n");
         }
