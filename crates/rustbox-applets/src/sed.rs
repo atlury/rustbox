@@ -140,6 +140,13 @@ enum ReplPart {
 }
 
 #[derive(Clone)]
+struct TranslitPair {
+    key: u32,
+    bytes: [u8; 4],
+    len: u8,
+}
+
+#[derive(Clone)]
 enum SedCmdKind {
     Noop,
     Delete,
@@ -180,7 +187,7 @@ enum SedCmdKind {
         write_file: Option<Vec<u8>>,
     },
     Translit([u8; 256]),
-    TranslitMb(Vec<(Vec<u8>, Vec<u8>)>),
+    TranslitMb(Vec<TranslitPair>),
     OpenBlock { end_pc: usize },
     CloseBlock,
 }
@@ -934,15 +941,16 @@ struct CompiledScript {
     kinds: Rc<Vec<SedCmdKind>>,
 }
 
-fn tokenize_utf8_bytes(bytes: &[u8]) -> Vec<Vec<u8>> {
-    let mut tokens = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let len = decode_utf8_char(&bytes[i..]).map_or(1, |(_, l)| l);
-        tokens.push(bytes[i..i + len].to_vec());
-        i += len;
-    }
-    tokens
+fn next_utf8_unit<'a>(bytes: &mut &'a [u8]) -> Option<(u32, &'a [u8])> {
+    let first = *bytes.first()?;
+    // Give undecodable bytes their own keys above the Unicode scalar range.
+    let (key, len) = match decode_utf8_char(bytes) {
+        Some((ch, len)) => (ch as u32, len),
+        None => (0x110000 + u32::from(first), 1),
+    };
+    let (unit, rest) = bytes.split_at(len);
+    *bytes = rest;
+    Some((key, unit))
 }
 
 struct CompileCtx<'a> {
@@ -1546,12 +1554,20 @@ fn parse_script_block(
                 let from = normalize_text_bytes(raw_from, true)?;
                 let to = normalize_text_bytes(raw_to, true)?;
                 let cmd_kind = if ctx.is_utf8 {
-                    let from_toks = tokenize_utf8_bytes(&from);
-                    let to_toks = tokenize_utf8_bytes(&to);
-                    if from_toks.len() != to_toks.len() {
-                        return Err((*pos, b"'y' command strings have different lengths"));
+                    let mut from = from.as_slice();
+                    let mut to = to.as_slice();
+                    let mut pairs = Vec::new();
+                    loop {
+                        match (next_utf8_unit(&mut from), next_utf8_unit(&mut to)) {
+                            (Some((key, _)), Some((_, dst))) => {
+                                let mut bytes = [0; 4];
+                                bytes[..dst.len()].copy_from_slice(dst);
+                                pairs.push(TranslitPair { key, bytes, len: dst.len() as u8 });
+                            }
+                            (None, None) => break,
+                            _ => return Err((*pos, b"'y' command strings have different lengths")),
+                        }
                     }
-                    let pairs = from_toks.into_iter().zip(to_toks).collect();
                     SedCmdKind::TranslitMb(pairs)
                 } else {
                     if from.len() != to.len() {
@@ -2582,16 +2598,13 @@ impl<'a> SedVm<'a> {
                     }
                     SedCmdKind::TranslitMb(pairs) => {
                         let mut new_pat = Vec::with_capacity(pat.len());
-                        let mut i = 0usize;
-                        while i < pat.len() {
-                            let clen = decode_utf8_char(&pat[i..]).map_or(1, |(_, l)| l);
-                            let tok = &pat[i..i + clen];
-                            if let Some((_, dst)) = pairs.iter().find(|(src, _)| src.as_slice() == tok) {
-                                new_pat.extend_from_slice(dst);
-                            } else {
-                                new_pat.extend_from_slice(tok);
-                            }
-                            i += clen;
+                        let mut input = pat.as_slice();
+                        while let Some((key, unit)) = next_utf8_unit(&mut input) {
+                            let mapped = match pairs.iter().find(|pair| pair.key == key) {
+                                Some(pair) => &pair.bytes[..usize::from(pair.len)],
+                                None => unit,
+                            };
+                            new_pat.extend_from_slice(mapped);
                         }
                         pat = new_pat;
                         pc += 1;
@@ -3512,6 +3525,21 @@ mod tests {
         sys.stdin = stdin_data.to_vec();
         let code = run(b"sed", args, &mut sys);
         (code, sys.stdout.clone(), sys.stderr.clone())
+    }
+
+    #[test]
+    fn transliteration_distinguishes_invalid_bytes_from_unicode_scalars() {
+        let mut sys = MockSys::default();
+        sys.env.push((b"LC_ALL".to_vec(), b"C.UTF-8".to_vec()));
+        // U+00FF, an invalid FF byte, U+10FFFF, an isolated continuation and NUL.
+        let units = b"\xc3\xbf\xff\xf4\x8f\xbf\xbf\x80\x00";
+        let mut script = b"y/".to_vec();
+        script.extend_from_slice(units);
+        script.extend_from_slice(b"/abcde/");
+        sys.stdin.extend_from_slice(units);
+        sys.stdin.push(b'\n');
+        assert_eq!(run(b"sed", &[&script], &mut sys), 0);
+        assert_eq!(sys.stdout, b"abcde\n");
     }
 
     #[test]
