@@ -182,7 +182,7 @@ def main() -> int:
         r"spawn_pty_session|enosys_exec)\s*\("
     )
     multi_applet_non_spawners = {
-        "locate", "updatedb", "rmt", "ar", "nm", "strings", "strip",
+        "locate", "updatedb", "rmt",
         ".", ":", "alias", "bg", "break", "cd", "colon", "continue", "dot",
         "exit", "export", "fc", "fg", "getopts", "hash", "jobs", "read",
         "readonly", "return", "set", "shift", "times", "trap", "type",
