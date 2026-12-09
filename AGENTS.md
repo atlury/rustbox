@@ -2,49 +2,50 @@
 
 ## Authority and scope
 
-- GNU Coreutils and util-linux release sources pinned in
-  `upstream/releases.json` are the primary semantic oracles.
-- Work through all Coreutils applets before beginning the util-linux tranche,
-  except for shared infrastructure needed by both.
+- Rustbox implements a **First-Principles Modern Linux Contract**: compact,
+  idiomatic, zero-`unsafe` safe-Rust engines covering 99% of daily Linux
+  administration plus the complete userland and build helpers needed to compile
+  the **Linux kernel, glibc, GCC, and binutils** and fetch sources over HTTPS
+  (`curl`, `wget`).
+- Prefer clean first-principles designs and shared engines over bug-for-bug
+  historical GNU museum parity, obsolete 1970s paper-printer/teletype applets,
+  wrapper-script bloat, or legacy non-UTF-8 multibyte encodings.
 - Rustbox is one multicall executable.  Do not introduce final per-applet
   executables or duplicate shared runtimes.
 - The final multicall must be a fully static, self-contained ELF with no
-  `DT_NEEDED` entries.  Canonical oracle builds may use host libraries, but
-  integrated utilities must not require package shared libraries at runtime.
-- Preserve raw Unix argument and filename bytes.  Do not insert UTF-8
-  assumptions into canonical byte-oriented paths.
-- Record raw-pointer and `unsafe` inventories during translation.  Their
-  removal and the final move to a Rustbox-owned `no_std` runtime are later,
-  separate behavior-preserving phases and do not block utility coverage.
+  `DT_NEEDED` entries.  Integrated utilities must not require package shared
+  libraries at runtime.
+- Support UTF-8 text and preserve raw Unix argument and filename bytes (`&[u8]`).
+  Never insert panicking UTF-8 assumptions into byte-oriented filesystem or CLI
+  paths.
+- Enforce `#![forbid(unsafe_code)]` with zero raw pointers and zero `unsafe`
+  tokens across `src/`, `crates/rustbox-core/src/`, and
+  `crates/rustbox-applets/src/`; quarantine OS syscall and freestanding entry
+  ABI boundaries strictly inside `crates/rustbox-sys/` and
+  `crates/rustbox-multicall-abi/`.
 
-## Transformation discipline
+## Engineering discipline
 
-- Never edit extracted canonical source.
-- Keep C normalization and C-to-Rust translation in separate commits.
-- A normalization commit must compile both stages and prove canonical C versus
-  normalized C equivalence before any Rust change.
-- Prefer deterministic tools: Clang tooling, Coccinelle semantic patches,
-  preprocessing, generated ABI adapters, and repeatable scripts.
-- Run multiple translation backends where practical.  Select the candidate
-  with the lowest repair score that clears every correctness gate.
-- Do not hand-repair generated Rust when a further deterministic C
-  normalization can eliminate the repair.
-- Preserve public symbol names and C ABI during incremental substitution.
-- Keep both implementations available until differential tests pass.
+- Build shared, reusable core engines in `crates/rustbox-core/` and keep
+  per-applet CLI surfaces thin and declarative.
+- Keep `safe_fs` descriptor-pinned confinement, `ResourceBudget` decompression
+  and archive amplification bounds, capability/UID privilege dropping, and
+  seccomp/Landlock sandboxing enforced on all applicable applets.
+- Preserve sorry-free Lean 4 formal proofs in `proofs/` and keep Rust core
+  test vectors synchronized with them.
+- Never edit extracted reference trees under `upstream/` if present.
 
 ## Correctness gates
 
-- Build canonical C, normalized C, and candidate Rust independently.
-- Run canonical upstream tests against canonical and Rustbox implementations.
-- Compare status, stdout, stderr, errno, signals, filesystem effects, metadata,
-  resource ownership, locale behavior, and timing-sensitive state where
-  applicable.
-- Run compiler warnings, Clang Static Analyzer, GCC `-fanalyzer`, Cppcheck,
-  sanitizers, and differential fuzzing in proportion to the utility surface.
-- Compilation is necessary but is never evidence of semantic equivalence by
-  itself.
-- Record every generated-code repair in the repair ledger.  Zero repair is the
-  preferred outcome.
+- Compile the entire workspace and freestanding target with `-D warnings`.
+- Verify status, stdout, stderr, errno, signals, filesystem effects, metadata,
+  and resource budgets across unit, POSIX, build-workflow, fuzz, and isolated
+  profile gates (`scripts/audit_safe_rust.py`,
+  `scripts/gen_security_manifest.py --validate --check-release`,
+  `scripts/test_security_manifest.py`, and
+  `scripts/verify_profile_isolation.py`).
+- Compilation is necessary but is never evidence of semantic correctness or
+  security enforcement by itself.
 
 ## Adversarial self-audit and falsification
 
