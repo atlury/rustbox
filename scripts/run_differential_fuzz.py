@@ -254,7 +254,10 @@ elif MODE == "gawk":
         "BEGIN{for(i=1;i<=5;i++) a[i]=i*i; delete a[3]; for(k in a) t+=a[k]; print t}",
         "BEGIN{printf \"%.0f %d\\n\", compl(15), and(compl(15), 255)}",
     ]
-    gawk_bin = "/work/build/gawk-5.4.0-hybrid/gawk" if os.path.exists("/work/build/gawk-5.4.0-hybrid/gawk") else (shutil.which("gawk") or "/usr/bin/awk")
+    built_gawk = "/work/build/gawk-5.4.0-hybrid/gawk"
+    gawk_bin = built_gawk if os.access(built_gawk, os.X_OK) else shutil.which("gawk")
+    if not gawk_bin or not run_bin([gawk_bin, "--version"]).stdout.startswith(b"GNU Awk "):
+        raise RuntimeError("GNU awk is required for the gawk differential suite")
     for idx in range(150):
         doc = ("\n".join(rng.choice(["10:alpha:foo", "25:beta:bar", "a:b:c", "0:zero", "42:end"]) for _ in range(rng.randint(1, 10))) + "\n").encode()
         prog = awk_progs[idx % len(awk_progs)]
