@@ -41,3 +41,19 @@ In the C locale, invalid short-option diagnostics escape nonprintable bytes. Dar
 With all 190 manifest applets enabled, compressing the embedded Bison and Flex templates at build time reduced the stripped x86-64 multicall to 4,837,904 bytes. The templates are decoded individually with the existing bounded zlib reader. The binary still contains about 3.45 MB of machine code.
 
 The compression regression checks five display aliases against their expansion-ratio limits. The Zstandard framed decoder still needs verification of its independent per-item size ceiling across all block types.
+
+### Full multicall size and compatibility checkpoint
+
+| Stripped x86-64 Linux musl release | Bytes |
+| --- | ---: |
+| Embedded templates compressed | 4,837,904 |
+| Omit DWARF unwind tables from the panic-abort ELF | 4,322,200 |
+| Share date, partition-table and filesystem-signature parsers | 4,139,048 |
+| Correct tar block padding and enable LLVM machine outlining | 4,007,208 |
+| Include timestamp, gzip, awk and shared storage-filter changes | 4,002,136 |
+
+A clean build of commit `5cc5d557` reproduced the final row byte for byte (SHA-256 `d8b178613f1ee50ade178f6090addf81de4da612b71d1fa52b27b51b8fe182e4`). The executable lists all 190 manifest applets and passed all 53 POSIX probes. Removing the unwind tables limits DWARF stack walking in the release. The release still has a non-executable stack, separate executable and writable segments, and no ELF interpreter or dynamic dependencies. The size target requires a further 3,002,137-byte reduction.
+
+Rustbox and GNU tar successfully read each other’s archives in 246 checks. The Lean model proves that signed fractional epoch normalization preserves the rounded value and yields nanoseconds in range. The Rust timestamp parser runs the corresponding vectors. Gzip list and test modes discard DEFLATE output while checking the checksum and expansion ratio. The legacy Unix compress decoder checks its expansion ratio after decoding, so its allocation bound remains open.
+
+The differential suite passed 2,656 of 2,846 checks. It also exercises `base32`, `basenc`, `mke2fs`, and `e2fsck`, all absent from the current dispatch table. Keep those cases in the denominator.
