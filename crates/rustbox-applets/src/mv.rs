@@ -132,8 +132,7 @@ fn copy_move_fallback(
                         );
                         if let Some(bkp) = bkp_note {
                             verbose_out.extend_from_slice(b" (backup: ");
-                            verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-                            verbose_out.push(b')');
+                            push_bytes!(verbose_out, &quote_shell_escape_always(bkp, locale), b')');
                         }
                         verbose_out.push(b'\n');
                     }
@@ -165,8 +164,7 @@ fn copy_move_fallback(
             }
             if verbose {
                 verbose_out.extend_from_slice(b"created directory ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                verbose_out.push(b'\n');
+                push_bytes!(verbose_out, &quote_shell_escape_always(dst, locale), b'\n');
             }
             let cur_mode = sys.stat(dst, false).map(|s| s.mode).unwrap_or(init_mode);
             let restore_u = (cur_mode & 0o700) != 0o700;
@@ -263,9 +261,7 @@ fn copy_move_fallback(
                     &quote_shell_escape_always(dst, locale)
                 );
                 if let Some(bkp) = bkp_note {
-                    verbose_out.extend_from_slice(b" (backup: ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-                    verbose_out.push(b')');
+                    push_bytes!(verbose_out, b" (backup: ", &quote_shell_escape_always(bkp, locale), b')');
                 }
                 verbose_out.push(b'\n');
             }
@@ -310,9 +306,7 @@ fn copy_move_fallback(
                     &quote_shell_escape_always(dst, locale)
                 );
                 if let Some(bkp) = bkp_note {
-                    verbose_out.extend_from_slice(b" (backup: ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-                    verbose_out.push(b')');
+                    push_bytes!(verbose_out, b" (backup: ", &quote_shell_escape_always(bkp, locale), b')');
                 }
                 verbose_out.push(b'\n');
             }
@@ -625,8 +619,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 if debug {
                     verbose_out.extend_from_slice(b"skipped ");
-                    verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
-                    verbose_out.push(b'\n');
+                    push_bytes!(verbose_out, &quote_shell_escape_always(dst_clean, locale), b'\n');
                 }
                 seen_links.insert(key, dst_clean.to_vec());
                 skipped_link_keys.insert(key);
@@ -637,8 +630,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 UpdateMode::None => {
                     if debug {
                         verbose_out.extend_from_slice(b"skipped ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
-                        verbose_out.push(b'\n');
+                        push_bytes!(verbose_out, &quote_shell_escape_always(dst_clean, locale), b'\n');
                     }
                     true
                 }
@@ -657,8 +649,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if need_prompt && !prompt_overwrite(dst_clean, dst_st, true, true, program_name, locale, sys) {
                         if debug {
                             verbose_out.extend_from_slice(b"skipped ");
-                            verbose_out.extend_from_slice(&quote_shell_escape_always(dst_clean, locale));
-                            verbose_out.push(b'\n');
+                            push_bytes!(verbose_out, &quote_shell_escape_always(dst_clean, locale), b'\n');
                         }
                         ok = false;
                         true
@@ -733,8 +724,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     continue;
                 } else if same_dir_entry(dst_clean, prev_dst, sys) {
                     let mut msg = Vec::from(&b"warning: source directory "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                    msg.extend_from_slice(b" specified more than once");
+                    push_bytes!(msg, &quote_shell_escape_always(src, locale), b" specified more than once");
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     continue;
                 }
@@ -781,8 +771,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     );
                     if let Some(ref bkp) = bkp_note {
                         verbose_out.extend_from_slice(b" (backup: ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-                        verbose_out.push(b')');
+                        push_bytes!(verbose_out, &quote_shell_escape_always(bkp, locale), b')');
                     }
                     verbose_out.push(b'\n');
                 }

@@ -57,8 +57,7 @@ enum SetItem {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... STRING1 [STRING2]\n",
@@ -78,8 +77,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nARRAYs are specified as strings of characters.  Most represent themselves.\n",
@@ -323,16 +321,14 @@ fn parse_set(
                                 b'0'..=b'9' => d - b'0',
                                 _ => {
                                     let mut msg = Vec::from(&b"invalid repeat count "[..]);
-                                    msg.extend_from_slice(&quote_locale(rep_s, locale));
-                                    msg.extend_from_slice(b" in [c*n] construct");
+                                    push_bytes!(msg, &quote_locale(rep_s, locale), b" in [c*n] construct");
                                     emit_stderr(sys, &format_error(program_name, None, &msg));
                                     return Err(1);
                                 }
                             };
                             if usize::from(digit) >= radix {
                                 let mut msg = Vec::from(&b"invalid repeat count "[..]);
-                                msg.extend_from_slice(&quote_locale(rep_s, locale));
-                                msg.extend_from_slice(b" in [c*n] construct");
+                                push_bytes!(msg, &quote_locale(rep_s, locale), b" in [c*n] construct");
                                 emit_stderr(sys, &format_error(program_name, None, &msg));
                                 return Err(1);
                             }

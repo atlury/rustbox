@@ -106,8 +106,7 @@ fn bytesearch_delim_ok(delim: &[u8], locale: LocaleKind) -> bool {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " OPTION... [FILE]...\n",
@@ -142,8 +141,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nUse one, and only one of -b, -c, -f or -F.  Each LIST is made up of one\n",
@@ -274,8 +272,7 @@ fn parse_range_list(
                     } else {
                         &b"field number "[..]
                     });
-                    msg.extend_from_slice(&quote_locale(bad_num, locale));
-                    msg.extend_from_slice(b" is too large");
+                    push_bytes!(msg, &quote_locale(bad_num, locale), b" is too large");
                     return Err(emit_cut_fatal(program_name, &msg, sys));
                 }
             }
@@ -1010,8 +1007,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             whitespace_trimmed = true;
                         } else {
                             let mut msg = Vec::from(&b"invalid argument "[..]);
-                            msg.extend_from_slice(&quote_locale(a, locale));
-                            msg.extend_from_slice(b" for '--whitespace-delimited'");
+                            push_bytes!(msg, &quote_locale(a, locale), b" for '--whitespace-delimited'");
                             return emit_cut_fatal(program_name, &msg, sys);
                         }
                     }

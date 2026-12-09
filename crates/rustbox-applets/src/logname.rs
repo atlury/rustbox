@@ -13,14 +13,12 @@ use crate::common::{append_line, current_locale, emit_stderr, is_posixly_correct
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         b" [OPTION]\n\
 Print the user's login name.\n\n",
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "logname");
     out
 }

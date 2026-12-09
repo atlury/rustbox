@@ -57,8 +57,7 @@ enum Section {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -79,8 +78,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nDefault options are: -bt -d'\\:' -fn -hn -i1 -l1 -n'rn' -s<TAB> -v1 -w6\n\n",
@@ -125,8 +123,7 @@ fn parse_style(
         },
         _ => {
             let mut msg = Vec::from(label);
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(&quote_locale(raw, locale));
+            push_bytes!(msg, b": ", &quote_locale(raw, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             None
         }
@@ -152,8 +149,7 @@ fn parse_i64_range(
         Some(v) if (min..=max).contains(&v) => Some(v),
         _ => {
             let mut msg = Vec::from(label);
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(&quote_locale(raw, locale));
+            push_bytes!(msg, b": ", &quote_locale(raw, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             None
         }
@@ -495,8 +491,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else {
                         out.extend_from_slice(&no_line_prefix);
                     }
-                    out.extend_from_slice(&line_body);
-                    out.push(b'\n');
+                    push_bytes!(out, &line_body, b'\n');
                 }
             }
 

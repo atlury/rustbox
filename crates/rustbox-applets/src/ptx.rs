@@ -102,8 +102,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "ptx");
     out
 }
@@ -271,9 +270,7 @@ fn compile_ptx_regex(
             raw_msg
         };
         let mut full = Vec::from(msg);
-        full.extend_from_slice(b" (for regexp ");
-        full.extend_from_slice(&quote_locale(pat, locale));
-        full.push(b')');
+        push_bytes!(full, b" (for regexp ", &quote_locale(pat, locale), b')');
         emit_stderr(sys, &format_error(program_name, None, &full));
         1
     })
@@ -522,8 +519,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         format = Some(OutputFormat::Tex);
                     } else {
                         let mut msg = Vec::from(&b"invalid argument "[..]);
-                        msg.extend_from_slice(&quote_locale(s, locale));
-                        msg.extend_from_slice(b" for '--format'");
+                        push_bytes!(msg, &quote_locale(s, locale), b" for '--format'");
                         let mut err = format_error(program_name, None, &msg);
                         append_try_help(&mut err, program_name);
                         emit_stderr(sys, &err);
@@ -938,9 +934,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         match out_fmt {
             OutputFormat::Roff => {
-                out.push(b'.');
-                out.extend_from_slice(macro_name);
-                out.extend_from_slice(b" \"");
+                push_bytes!(out, b'.', macro_name, b" \"");
                 if let Some((ts, te)) = fields.tail {
                     print_field(&mut out, buf, ts, te, out_fmt);
                 }
@@ -973,9 +967,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 out.push(b'\n');
             }
             OutputFormat::Tex => {
-                out.push(b'\\');
-                out.extend_from_slice(macro_name);
-                out.extend_from_slice(b" {");
+                push_bytes!(out, b'\\', macro_name, b" {");
                 if let Some((ts, te)) = fields.tail {
                     print_field(&mut out, buf, ts, te, out_fmt);
                 }

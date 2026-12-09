@@ -268,8 +268,7 @@ fn help_text(program_name: &[u8], pers: LsPersonality) -> Vec<u8> {
         LsPersonality::Vdir => "vdir",
     };
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -419,8 +418,7 @@ fn help_text(program_name: &[u8], pers: LsPersonality) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
@@ -1441,8 +1439,7 @@ fn normalize_logical_path(path: &[u8]) -> Vec<u8> {
         out.push(b'/');
     } else {
         for c in comps {
-            out.push(b'/');
-            out.extend_from_slice(c);
+            push_bytes!(out, b'/', c);
         }
     }
     out
@@ -1472,8 +1469,7 @@ fn canonicalize_can_missing(path: &[u8], cwd: &[u8], sys: &dyn Sys) -> Vec<u8> {
         let mut replaced = false;
         let parts: Vec<&[u8]> = norm.split(|&b| b == b'/').filter(|s| !s.is_empty()).collect();
         for (idx, part) in parts.iter().enumerate() {
-            prefix.push(b'/');
-            prefix.extend_from_slice(part);
+            push_bytes!(prefix, b'/', part);
             if let Ok(tgt) = sys.readlink(&prefix) {
                 let mut next = if tgt.starts_with(b"/") {
                     tgt
@@ -1483,8 +1479,7 @@ fn canonicalize_can_missing(path: &[u8], cwd: &[u8], sys: &dyn Sys) -> Vec<u8> {
                     join_path_bytes(parent, &tgt)
                 };
                 for rem in &parts[idx + 1..] {
-                    next.push(b'/');
-                    next.extend_from_slice(rem);
+                    push_bytes!(next, b'/', rem);
                 }
                 cur = next;
                 replaced = true;
@@ -1657,8 +1652,7 @@ fn write_rendered_name(
         if !esc_path.starts_with(b"/") {
             out.push(b'/');
         }
-        out.extend_from_slice(&esc_path);
-        out.extend_from_slice(b"\x1b\\");
+        push_bytes!(out, &esc_path, b"\x1b\\");
     }
     let start_pos = out.len();
     if outer_pair {
@@ -1750,8 +1744,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
         let tot_blocks = format_human_size(tot_bytes, cfg.block_opts, cfg.thousands_sep);
         cfg.emit_dired_indent(out);
         set_normal_color(out, &cfg.colors, &mut cfg.used_color);
-        out.extend_from_slice(b"total ");
-        out.extend_from_slice(&tot_blocks);
+        push_bytes!(out, b"total ", &tot_blocks);
         out.push(cfg.eol);
     }
 
@@ -1842,8 +1835,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
                 for _ in ino_strs[idx].len()..max_ino {
                     out.push(b' ');
                 }
-                out.extend_from_slice(&ino_strs[idx]);
-                out.push(b' ');
+                push_bytes!(out, &ino_strs[idx], b' ');
                 vis_col += max_ino + 1;
             }
             if cfg.show_size_blocks {
@@ -1851,8 +1843,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
                 for _ in bw..max_blk {
                     out.push(b' ');
                 }
-                out.extend_from_slice(&blk_strs[idx]);
-                out.push(b' ');
+                push_bytes!(out, &blk_strs[idx], b' ');
                 vis_col += max_blk + 1;
             }
             if e.stat_ok {
@@ -1877,8 +1868,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
             for _ in nlink_strs[idx].len()..max_nlink {
                 out.push(b' ');
             }
-            out.extend_from_slice(&nlink_strs[idx]);
-            out.push(b' ');
+            push_bytes!(out, &nlink_strs[idx], b' ');
             vis_col += max_nlink + 1;
 
             if !cfg.omit_owner {
@@ -1912,8 +1902,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
             for _ in sw..max_size {
                 out.push(b' ');
             }
-            out.extend_from_slice(&size_strs[idx]);
-            out.push(b' ');
+            push_bytes!(out, &size_strs[idx], b' ');
             vis_col += max_size + 1;
 
             let time_bytes = if e.stat_ok {
@@ -1923,8 +1912,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
                 b"            ?".to_vec()
             };
             vis_col += display_width(&time_bytes, cfg.locale) + 1;
-            out.extend_from_slice(&time_bytes);
-            out.push(b' ');
+            push_bytes!(out, &time_bytes, b' ');
 
             let _ = line_start;
             let (ref qn, oq) = quoted_names[idx];
@@ -2035,8 +2023,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
                     col += 1;
                 }
             }
-            out.extend_from_slice(&ino_strs[idx]);
-            out.push(b' ');
+            push_bytes!(out, &ino_strs[idx], b' ');
             col += ino_strs[idx].len() + 1;
         }
         if cfg.show_size_blocks {
@@ -2047,8 +2034,7 @@ fn render_entries(out: &mut Vec<u8>, entries: &[LsEntry], cfg: &mut LsConfig<'_>
                     col += 1;
                 }
             }
-            out.extend_from_slice(&blk_strs[idx]);
-            out.push(b' ');
+            push_bytes!(out, &blk_strs[idx], b' ');
             col += bw + 1;
         }
         let e = &entries[idx];
@@ -2543,8 +2529,7 @@ fn list_directory(
             if !esc.starts_with(b"/") {
                 out.push(b'/');
             }
-            out.extend_from_slice(&esc);
-            out.extend_from_slice(b"\x1b\\");
+            push_bytes!(out, &esc, b"\x1b\\");
         }
         let _ = oq;
         let hdr_start = out.len();
@@ -2638,7 +2623,7 @@ fn emit_time_style_invalid(
 ) {
     let mut msg = Vec::new();
     push_bytes!(msg,
-        if ambig { b"ambiguous argument " } else { b"invalid argument " },
+        if ambig { b"ambiguous argument ".as_slice() } else { b"invalid argument " },
         &quote_with_style(raw, QuotingStyle::Locale, locale), b" for 'time style'\n"
     );
     msg.extend_from_slice(
@@ -3395,8 +3380,7 @@ pub(crate) fn run_with_personality(
             out.push(b'\n');
         }
         out.extend_from_slice(b"//DIRED-OPTIONS// --quoting-style=");
-        out.extend_from_slice(quoting_style_name(cfg.quoting).as_bytes());
-        out.push(b'\n');
+        push_bytes!(out, quoting_style_name(cfg.quoting).as_bytes(), b'\n');
     }
 
     if !out.is_empty() {

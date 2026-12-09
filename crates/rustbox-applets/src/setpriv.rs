@@ -274,17 +274,13 @@ fn do_dump(sys: &mut dyn Sys, dumplevel: u32) -> Vec<u8> {
     };
 
     if dumplevel >= 2 {
-        out.extend_from_slice(b"Effective capabilities: ");
-        out.extend_from_slice(&fmt_mask(&eff));
-        out.push(b'\n');
-        out.extend_from_slice(b"Permitted capabilities: ");
-        out.extend_from_slice(&fmt_mask(&perm));
-        out.push(b'\n');
+        push_bytes!(out,
+            b"Effective capabilities: ", &fmt_mask(&eff), b'\n', b"Permitted capabilities: ",
+            &fmt_mask(&perm), b'\n'
+        );
     }
 
-    out.extend_from_slice(b"Inheritable capabilities: ");
-    out.extend_from_slice(&fmt_mask(&inh));
-    out.push(b'\n');
+    push_bytes!(out, b"Inheritable capabilities: ", &fmt_mask(&inh), b'\n');
 
     out.extend_from_slice(b"Ambient capabilities: ");
     let mut amb_s = Vec::new();
@@ -313,8 +309,7 @@ fn do_dump(sys: &mut dyn Sys, dumplevel: u32) -> Vec<u8> {
     } else if first {
         out.extend_from_slice(b"[none]\n");
     } else {
-        out.extend_from_slice(&amb_s);
-        out.push(b'\n');
+        push_bytes!(out, &amb_s, b'\n');
     }
 
     out.extend_from_slice(b"Capability bounding set: ");
@@ -769,8 +764,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut out = Vec::new();
         for c in 0..=max_cap {
             if let Some(name) = CAP_NAMES.get(c as usize) {
-                out.extend_from_slice(name.as_bytes());
-                out.push(b'\n');
+                push_bytes!(out, name.as_bytes(), b'\n');
             }
         }
         return crate::common::emit_stdout_exit(sys, program_name, &out, 1);

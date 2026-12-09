@@ -65,8 +65,7 @@ const SPECS: [OptSpec<'static>; 13] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -101,8 +100,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nBy default, rm does not remove directories.  Use the --recursive (-r or -R)\n",
@@ -162,8 +160,7 @@ fn normalize_rm_arg(arg: &[u8]) -> Vec<u8> {
         return b"/".to_vec();
     }
     let mut out = Vec::with_capacity(end + 1);
-    out.extend_from_slice(&arg[..end]);
-    out.push(b'/');
+    push_bytes!(out, &arg[..end], b'/');
     out
 }
 
@@ -225,11 +222,9 @@ fn prompt_remove(
         } else {
             b": remove ".as_slice()
         });
-        msg.extend_from_slice(ftype);
-        msg.push(b' ');
+        push_bytes!(msg, ftype, b' ');
     }
-    msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-    msg.extend_from_slice(b"? ");
+    push_bytes!(msg, &quote_shell_escape_always(path, locale), b"? ");
     emit_stderr(sys, &msg);
     read_yesno(sys)
 }
@@ -281,8 +276,7 @@ fn excise_entry(
                 } else {
                     &b"removed "[..]
                 });
-                line.extend_from_slice(&quote_shell_escape_always(display_path, locale));
-                line.push(b'\n');
+                push_bytes!(line, &quote_shell_escape_always(display_path, locale), b'\n');
                 let _ = write_stdout_checked(sys, program_name, &line, 1);
             }
             RmStatus::Ok

@@ -85,8 +85,7 @@ use crate::common::emit_out;
 
 fn emit_errno_msg(sys: &mut dyn Sys, prefix: &[u8], errno: i32) {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prefix);
-    msg.extend_from_slice(b": ");
+    push_bytes!(msg, prefix, b": ");
     append_strerror(&mut msg, errno);
     msg.push(b'\n');
     emit_stderr(sys, &msg);
@@ -141,8 +140,7 @@ pub fn run_attr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             args[i]
                         } else {
                             let mut err = Vec::new();
-                            err.extend_from_slice(prog);
-                            err.extend_from_slice(b": option requires an argument -- '");
+                            push_bytes!(err, prog, b": option requires an argument -- '");
                             err.push(ch);
                             err.extend_from_slice(b"'\nUnrecognized option: ?\n");
                             emit_stderr(sys, &err);
@@ -159,8 +157,7 @@ pub fn run_attr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     other => {
                         let mut err = Vec::new();
-                        err.extend_from_slice(prog);
-                        err.extend_from_slice(b": invalid option -- '");
+                        push_bytes!(err, prog, b": invalid option -- '");
                         err.push(other);
                         err.extend_from_slice(b"'\nUnrecognized option: ?\n");
                         emit_stderr(sys, &err);
@@ -189,8 +186,7 @@ pub fn run_attr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let filename = operands[0];
     let make_full = |short: &[u8]| -> Vec<u8> {
         let mut full = Vec::with_capacity(ns_prefix.len() + short.len());
-        full.extend_from_slice(ns_prefix);
-        full.extend_from_slice(short);
+        push_bytes!(full, ns_prefix, short);
         full
     };
 
@@ -220,8 +216,7 @@ pub fn run_attr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     String::from_utf8_lossy(filename)
                 )
                 .into_bytes();
-                out.extend_from_slice(&val);
-                out.push(b'\n');
+                push_bytes!(out, &val, b'\n');
                 return emit_out(sys, prog, &out);
             }
             0
@@ -308,8 +303,7 @@ pub fn run_attr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         .as_bytes(),
                     );
                 } else {
-                    out.extend_from_slice(short);
-                    out.push(b'\n');
+                    push_bytes!(out, short, b'\n');
                 }
             }
             emit_out(sys, prog, &out)
@@ -537,9 +531,7 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                     return;
                 }
                 if !*hdr {
-                    out_buf.extend_from_slice(b"# file: ");
-                    out_buf.extend_from_slice(&xquote_path(disp, b"\n\r"));
-                    out_buf.push(b'\n');
+                    push_bytes!(out_buf, b"# file: ", &xquote_path(disp, b"\n\r"), b'\n');
                     *hdr = true;
                 }
                 out_buf.extend_from_slice(&xquote_path(name, b"=\n\r"));
@@ -547,9 +539,7 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                     if val.is_empty() {
                         out_buf.push(b'\n');
                     } else {
-                        out_buf.push(b'=');
-                        out_buf.extend_from_slice(&encode_attr_val(val, opt_enc));
-                        out_buf.push(b'\n');
+                        push_bytes!(out_buf, b'=', &encode_attr_val(val, opt_enc), b'\n');
                     }
                 } else {
                     out_buf.push(b'\n');
@@ -562,14 +552,10 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                         if only_values {
                             out.extend_from_slice(&val);
                         } else {
-                            out.extend_from_slice(b"# file: ");
-                            out.extend_from_slice(&xquote_path(disp, b"\n\r"));
-                            out.push(b'\n');
+                            push_bytes!(out, b"# file: ", &xquote_path(disp, b"\n\r"), b'\n');
                             header_printed = true;
                             out.extend_from_slice(&xquote_path(name, b"=\n\r"));
-                            out.push(b'=');
-                            out.extend_from_slice(&encode_attr_val(&val, opt_enc));
-                            out.push(b'\n');
+                            push_bytes!(out, b'=', &encode_attr_val(&val, opt_enc), b'\n');
                         }
                     }
                     Err(e) => {
@@ -607,8 +593,7 @@ pub fn run_getfattr(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i
                                         } else {
                                             if !header_printed {
                                                 out.extend_from_slice(b"# file: ");
-                                                out.extend_from_slice(&xquote_path(disp, b"\n\r"));
-                                                out.push(b'\n');
+                                                push_bytes!(out, &xquote_path(disp, b"\n\r"), b'\n');
                                                 header_printed = true;
                                             }
                                             out.extend_from_slice(&xquote_path(&name, b"=\n\r"));

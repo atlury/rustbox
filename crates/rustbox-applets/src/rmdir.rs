@@ -31,8 +31,7 @@ const SPECS: [OptSpec<'static>; 4] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... DIRECTORY...\n",
@@ -47,8 +46,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "rmdir");
     out
 }
@@ -171,8 +169,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     strip_trailing_slashes(&mut stripped);
                     if sys.lstat_kind(&stripped) == Ok(FileKind::Symlink) {
                         let mut msg = Vec::from(&b"failed to remove "[..]);
-                        msg.extend_from_slice(&format_quoteaf(dir, locale));
-                        msg.extend_from_slice(b": Symbolic link not followed");
+                        push_bytes!(msg, &format_quoteaf(dir, locale), b": Symbolic link not followed");
                         emit_stderr(sys, &format_error(program_name, None, &msg));
                         custom_error = true;
                     }

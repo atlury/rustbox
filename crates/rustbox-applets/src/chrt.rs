@@ -150,8 +150,7 @@ fn show_sched_pid_info(
     if reset_on_fork {
         out.extend_from_slice(b"|SCHED_RESET_ON_FORK");
     }
-    out.push(b'\n');
-    out.extend_from_slice(format!("pid {pid}'s {state} scheduling priority: {prio}\n").as_bytes());
+    push_bytes!(out, b'\n', format!("pid {pid}'s {state} scheduling priority: {prio}\n").as_bytes());
     if runtime != 0 && supports_custom_slice(policy) {
         out.extend_from_slice(format!("pid {pid}'s {state} runtime parameter: {runtime}\n").as_bytes());
     }

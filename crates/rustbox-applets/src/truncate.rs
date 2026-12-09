@@ -29,8 +29,7 @@ const SPECS: [OptSpec<'static>; 4] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " OPTION... FILE...\n",
@@ -47,8 +46,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\n",
@@ -171,8 +169,7 @@ fn do_ftruncate(
 
     if let Err(errno) = sys.ftruncate_fd(fd, nsize) {
         let mut msg = Vec::from(&b"failed to truncate "[..]);
-        msg.extend_from_slice(&format_quoteaf(fname, locale));
-        msg.extend_from_slice(format!(" at {nsize} bytes").as_bytes());
+        push_bytes!(msg, &format_quoteaf(fname, locale), format!(" at {nsize} bytes").as_bytes());
         emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
         return false;
     }
@@ -344,8 +341,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(errno) => {
                 if !(no_create && errno == ENOENT) {
                     let mut msg = Vec::from(&b"cannot open "[..]);
-                    msg.extend_from_slice(&format_quoteaf(fname, locale));
-                    msg.extend_from_slice(b" for writing");
+                    push_bytes!(msg, &format_quoteaf(fname, locale), b" for writing");
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                     errors = true;
                 }

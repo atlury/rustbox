@@ -744,18 +744,14 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         record_just_created(&mut created_set, &dst_path, sys);
         if verbose {
             if removed_existing {
-                verbose_out.extend_from_slice(b"removed ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(&dst_path, locale));
-                verbose_out.push(b'\n');
+                push_bytes!(verbose_out, b"removed ", &quote_shell_escape_always(&dst_path, locale), b'\n');
             }
             push_bytes!(verbose_out,
                 &quote_shell_escape_always(src, locale), b" -> ",
                 &quote_shell_escape_always(&dst_path, locale)
             );
             if let Some(bkp) = bkp_note {
-                verbose_out.extend_from_slice(b" (backup: ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(&bkp, locale));
-                verbose_out.push(b')');
+                push_bytes!(verbose_out, b" (backup: ", &quote_shell_escape_always(&bkp, locale), b')');
             }
             verbose_out.push(b'\n');
             if let Err(code) = write_stdout_checked(sys, program_name, &verbose_out, 1) {

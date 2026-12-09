@@ -187,8 +187,7 @@ impl FlexOpts {
             return name.clone();
         }
         let mut s = b"lex.".to_vec();
-        s.extend_from_slice(&self.prefix);
-        s.extend_from_slice(if self.c_plus_plus { b".cc" } else { b".c" });
+        push_bytes!(s, &self.prefix, if self.c_plus_plus { b".cc".as_slice() } else { b".c" });
         s
     }
 
@@ -200,8 +199,7 @@ impl FlexOpts {
             b"lex.backup".to_vec()
         } else {
             let mut s = b"lex.".to_vec();
-            s.extend_from_slice(&self.prefix);
-            s.extend_from_slice(b".backup");
+            push_bytes!(s, &self.prefix, b".backup");
             s
         }
     }
@@ -557,8 +555,7 @@ fn parse_cli(args: &[&[u8]], opts: &mut FlexOpts, sys: &mut dyn Sys) -> Result<O
                         )
                         .as_bytes(),
                     );
-                    out.extend_from_slice(&opts.prog_short);
-                    out.extend_from_slice(b" --help\n");
+                    push_bytes!(out, &opts.prog_short, b" --help\n");
                     emit_stderr(sys, &out);
                     return Err(1);
                 }
@@ -1459,9 +1456,7 @@ fn expand_defs_depth(
                     if is_ident {
                         if let Some(def_val) = defs.get(inner) {
                             let sub = expand_defs_depth(def_val, defs, line, diag, depth + 1)?;
-                            out.push(b'(');
-                            out.extend_from_slice(&sub);
-                            out.push(b')');
+                            push_bytes!(out, b'(', &sub, b')');
                             i += end_off + 2;
                             continue;
                         } else {
@@ -5810,8 +5805,7 @@ fn run_flex_impl(
         let last_line = diag.last_line;
         if err {
             let mut out = Vec::new();
-            out.extend_from_slice(&infilename);
-            out.extend_from_slice(format!(":{}: fatal parse error\n", last_line).as_bytes());
+            push_bytes!(out, &infilename, format!(":{}: fatal parse error\n", last_line).as_bytes());
             emit_stderr(sys, &out);
             return 1;
         }

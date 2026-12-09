@@ -19,8 +19,7 @@ const S_IFCHR: u32 = 0o020000;
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION]... NAME TYPE [MAJOR MINOR]\n",
         "Create the special file NAME of the given TYPE.\n\n",

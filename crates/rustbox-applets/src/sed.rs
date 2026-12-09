@@ -1547,18 +1547,14 @@ impl SourceMap {
                 out.extend_from_slice(format!(": -e expression #1, char {err_pos}: ").as_bytes());
             }
         }
-        out.extend_from_slice(msg);
-        out.push(b'\n');
+        push_bytes!(out, msg, b'\n');
         out
     }
 }
 
 fn emit_usage(sys: &mut dyn Sys, prog: &[u8], to_stderr: bool) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(b"Usage: ");
-    msg.extend_from_slice(prog);
-    msg.push(b' ');
-    msg.extend_from_slice(SED_USAGE_TAIL);
+    push_bytes!(msg, b"Usage: ", prog, b' ', SED_USAGE_TAIL);
     if !to_stderr {
         msg.extend_from_slice(SED_HELP_EMAIL);
         if let Err(c) = write_stdout_checked(sys, prog, &msg, 4) {
@@ -1754,8 +1750,7 @@ fn scan_delimited_raw(
                 && nxt != b'\n'
                 && nxt != delim
             {
-                warnings.extend_from_slice(prog);
-                warnings.extend_from_slice(b": warning: using \"\\");
+                push_bytes!(warnings, prog, b": warning: using \"\\");
                 warnings.push(nxt);
                 warnings.extend_from_slice(b"\" in the 's' command is not portable\n");
             }
@@ -3311,8 +3306,7 @@ fn report_stdin_read_error(
     had_prior_data: bool,
 ) -> i32 {
     let mut msg = Vec::new();
-    msg.extend_from_slice(prog);
-    msg.extend_from_slice(b": read error on stdin");
+    push_bytes!(msg, prog, b": read error on stdin");
     if !had_prior_data {
         msg.extend_from_slice(b": ");
         append_strerror(&mut msg, errno);
@@ -4113,9 +4107,7 @@ fn debug_dump_program(kinds: &[SedCmdKind], out: &mut Vec<u8>) {
                 for _ in 0..indent {
                     out.extend_from_slice(b"  ");
                 }
-                out.push(b':');
-                out.extend_from_slice(lbl);
-                out.push(b'\n');
+                push_bytes!(out, b':', lbl, b'\n');
             }
             SedCmdKind::Noop => {}
             _ => {
@@ -4211,9 +4203,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Help => return emit_usage(sys, program_name, false),
             OptEvent::Version => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(SED_VERSION_TAIL);
+                push_bytes!(msg, program_name, b' ', SED_VERSION_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 4) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -4221,9 +4211,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Option { val, .. } if val == b'v' as i32 => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(SED_VERSION_TAIL);
+                push_bytes!(msg, program_name, b' ', SED_VERSION_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 4) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -4334,8 +4322,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         static SED_TMP_COUNTER: AtomicU64 = AtomicU64::new(1);
         if file_ops.is_empty() {
             let mut msg = Vec::new();
-            msg.extend_from_slice(program_name);
-            msg.extend_from_slice(b": no input files\n");
+            push_bytes!(msg, program_name, b": no input files\n");
             emit_stderr(sys, &msg);
             return 4;
         }
@@ -4424,8 +4411,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let seq = SED_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
                 let suf = format!(".sed.{}.{}", pid, seq);
                 let mut cand = Vec::with_capacity(dir_prefix.len() + suf.len());
-                cand.extend_from_slice(dir_prefix);
-                cand.extend_from_slice(suf.as_bytes());
+                push_bytes!(cand, dir_prefix, suf.as_bytes());
                 match sys.open_create_mode(&cand, 0o600, true, true) {
                     Ok(fd) => {
                         created_tmp = Some((cand, fd));

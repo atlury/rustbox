@@ -138,8 +138,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nDisplay values are in units of the first available SIZE from --block-size,\n",
@@ -353,8 +352,7 @@ fn push_grouped_digits(out: &mut Vec<u8>, digits: &[u8], sep: &[u8]) {
     let mut idx = if first == 0 { 3 } else { first };
     out.extend_from_slice(&digits[..idx]);
     while idx < digits.len() {
-        out.extend_from_slice(sep);
-        out.extend_from_slice(&digits[idx..idx + 3]);
+        push_bytes!(out, sep, &digits[idx..idx + 3]);
         idx += 3;
     }
 }
@@ -1070,8 +1068,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(r) => r,
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(ff, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(ff, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 close_orig_cwd(sys);
                 return 1;
@@ -1098,8 +1095,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if ff == b"-" && item == b"-" {
                 let mut msg = Vec::from(&b"when reading file names from standard input, no file name of "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(item, locale));
-                msg.extend_from_slice(b" allowed");
+                push_bytes!(msg, &quote_shell_escape_always(item, locale), b" allowed");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 *ok = false;
                 return;

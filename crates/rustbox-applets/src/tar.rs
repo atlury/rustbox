@@ -1500,11 +1500,7 @@ fn push_pax_record(buf: &mut Vec<u8>, k: &[u8], v: &[u8]) {
         let total = digits + body_len;
         let actual_digits = format!("{total}").len();
         if actual_digits == digits {
-            buf.extend_from_slice(format!("{total} ").as_bytes());
-            buf.extend_from_slice(k);
-            buf.push(b'=');
-            buf.extend_from_slice(v);
-            buf.push(b'\n');
+            push_bytes!(buf, format!("{total} ").as_bytes(), k, b'=', v, b'\n');
             break;
         }
         digits = actual_digits;
@@ -1622,8 +1618,7 @@ fn build_ustar_header_with_pax(
                     &[],
                     pax_cfg,
                 )?;
-                out.extend_from_slice(&lhdr);
-                out.extend_from_slice(&lpayload);
+                push_bytes!(out, &lhdr, &lpayload);
                 let padded = ustar_pad_blocks(lpayload.len());
                 if padded > lpayload.len() {
                     out.resize(out.len() + (padded - lpayload.len()), 0);
@@ -1648,8 +1643,7 @@ fn build_ustar_header_with_pax(
                     &[],
                     pax_cfg,
                 )?;
-                out.extend_from_slice(&khdr);
-                out.extend_from_slice(&kpayload);
+                push_bytes!(out, &khdr, &kpayload);
                 let padded = ustar_pad_blocks(kpayload.len());
                 if padded > kpayload.len() {
                     out.resize(out.len() + (padded - kpayload.len()), 0);
@@ -1699,8 +1693,7 @@ fn build_ustar_header_with_pax(
                     &[],
                     pax_cfg,
                 )?;
-                out.extend_from_slice(&xhdr);
-                out.extend_from_slice(&pax_recs);
+                push_bytes!(out, &xhdr, &pax_recs);
                 let padded = ustar_pad_blocks(pax_recs.len());
                 if padded > pax_recs.len() {
                     out.resize(out.len() + (padded - pax_recs.len()), 0);
@@ -1965,8 +1958,7 @@ fn build_gnu_sparse_headers_only(
             &[],
             pax_cfg,
         )?;
-        out.extend_from_slice(&lhdr);
-        out.extend_from_slice(&lpayload);
+        push_bytes!(out, &lhdr, &lpayload);
         let padded = ustar_pad_blocks(lpayload.len());
         if padded > lpayload.len() {
             out.resize(out.len() + (padded - lpayload.len()), 0);
@@ -2150,9 +2142,7 @@ fn emit_verbose_line(
         }
         let pad = (*ugswidth).saturating_sub(owner.len() + sz_str.len()).max(1);
         let (y, m, d, hh, mm, ss) = unix_to_ymd_hms_utc(mtime);
-        line.extend_from_slice(&perms);
-        line.push(b' ');
-        line.extend_from_slice(owner.as_bytes());
+        push_bytes!(line, &perms, b' ', owner.as_bytes());
         for _ in 0..pad {
             line.push(b' ');
         }
@@ -2166,16 +2156,13 @@ fn emit_verbose_line(
         if tf == b'V' {
             line.extend_from_slice(b"--Volume Header--");
         } else if tf == b'2' {
-            line.extend_from_slice(b" -> ");
-            line.extend_from_slice(&quote_with_style(linkname, opts.quoting_style, loc));
+            push_bytes!(line, b" -> ", &quote_with_style(linkname, opts.quoting_style, loc));
         } else if tf == b'1' {
-            line.extend_from_slice(b" link to ");
-            line.extend_from_slice(&quote_with_style(linkname, opts.quoting_style, loc));
+            push_bytes!(line, b" link to ", &quote_with_style(linkname, opts.quoting_style, loc));
         }
         line.push(b'\n');
     } else {
-        line.extend_from_slice(&quoted_name);
-        line.push(b'\n');
+        push_bytes!(line, &quoted_name, b'\n');
     }
     if opts.index_file.is_some() {
         idx_buf.extend_from_slice(&line);
@@ -2324,9 +2311,7 @@ fn execute_checkpoint_actions(
     let elapsed = now_sec - start_sec;
     if actions.is_empty() {
         let mut msg = prog.to_vec();
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(&expand_checkpoint_fmt(None, do_write, cp, elapsed));
-        msg.push(b'\n');
+        push_bytes!(msg, b": ", &expand_checkpoint_fmt(None, do_write, cp, elapsed), b'\n');
         emit_stderr(sys, &msg);
         return;
     }
@@ -2334,9 +2319,7 @@ fn execute_checkpoint_actions(
         match act {
             CheckpointAction::Echo(fmt) => {
                 let mut msg = prog.to_vec();
-                msg.extend_from_slice(b": ");
-                msg.extend_from_slice(&expand_checkpoint_fmt(fmt.as_deref(), do_write, cp, elapsed));
-                msg.push(b'\n');
+                push_bytes!(msg, b": ", &expand_checkpoint_fmt(fmt.as_deref(), do_write, cp, elapsed), b'\n');
                 emit_stderr(sys, &msg);
             }
             CheckpointAction::Dot => {
@@ -2359,11 +2342,9 @@ fn execute_checkpoint_actions(
             }
             CheckpointAction::Exec(cmd) => {
                 let mut sh_cmd = Vec::new();
-                sh_cmd.extend_from_slice(b"TAR_CHECKPOINT=");
-                sh_cmd.extend_from_slice(format!("{cp}").as_bytes());
+                push_bytes!(sh_cmd, b"TAR_CHECKPOINT=", format!("{cp}").as_bytes());
                 if !archive_name.is_empty() {
-                    sh_cmd.extend_from_slice(b" TAR_ARCHIVE=");
-                    sh_cmd.push(b'\'');
+                    push_bytes!(sh_cmd, b" TAR_ARCHIVE=", b'\'');
                     for &b in archive_name {
                         if b == b'\'' {
                             sh_cmd.extend_from_slice(b"'\\''");
@@ -2373,8 +2354,7 @@ fn execute_checkpoint_actions(
                     }
                     sh_cmd.push(b'\'');
                 }
-                sh_cmd.extend_from_slice(b" ; export TAR_CHECKPOINT TAR_ARCHIVE; ");
-                sh_cmd.extend_from_slice(cmd);
+                push_bytes!(sh_cmd, b" ; export TAR_CHECKPOINT TAR_ARCHIVE; ", cmd);
                 let _ = sys.fork_exec_stdio(
                     b"/bin/sh",
                     &[b"/bin/sh", b"-c", &sh_cmd],
@@ -5061,8 +5041,7 @@ impl ArchiveReaderState {
             };
             if !pfx.is_empty() && !matches!(typeflag, b'L' | b'K' | b'S' | b'x' | b'g' | b'V') {
                 let mut full = pfx.to_vec();
-                full.push(b'/');
-                full.extend_from_slice(&name);
+                push_bytes!(full, b'/', &name);
                 name = full;
             }
             let mode = parse_octal(&hdr[100..108]) as u32;
@@ -5542,8 +5521,7 @@ fn make_parent_dirs(
         cur_rel.extend_from_slice(part);
         let cur_fs = if rel_path.starts_with(b"/") {
             let mut abs = Vec::with_capacity(cur_rel.len() + 1);
-            abs.push(b'/');
-            abs.extend_from_slice(&cur_rel);
+            push_bytes!(abs, b'/', &cur_rel);
             abs
         } else {
             join_path(dest_root, &cur_rel)
@@ -10078,8 +10056,7 @@ fn split_raw_archive_members(data: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
         };
         if !pfx.is_empty() && !matches!(typeflag, b'L' | b'K' | b'S' | b'x' | b'g' | b'V') {
             let mut full = pfx.to_vec();
-            full.push(b'/');
-            full.extend_from_slice(&name);
+            push_bytes!(full, b'/', &name);
             name = full;
         }
         let mut size = parse_octal(&hdr[124..136]);

@@ -1539,8 +1539,7 @@ fn format_syncline(line: usize, mapped_file: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
     push_bytes!(out, b"]b4_syncline(", format!("{line}").as_bytes(), b", ");
     let c_q = c_escape_str(mapped_file, true);
-    out.extend_from_slice(&m4_quote_escaped(&c_q));
-    out.extend_from_slice(b")dnl\n[");
+    push_bytes!(out, &m4_quote_escaped(&c_q), b")dnl\n[");
     out
 }
 
@@ -2610,8 +2609,7 @@ impl<'a> GramScanner<'a> {
                         };
                         if let TokKind::InvalidPct(ref dname) = kind {
                             let mut msg = b"invalid directive: '%".to_vec();
-                            msg.extend_from_slice(dname);
-                            msg.push(b'\'');
+                            push_bytes!(msg, dname, b'\'');
                             self.err_at(start_b.clone(), end_b.clone(), msg);
                         } else if let Some(yacc_msg) = match kind {
                             TokKind::PercentNterm => Some(b"POSIX Yacc does not support %nterm".as_slice()),
@@ -2673,8 +2671,7 @@ impl<'a> GramScanner<'a> {
                             }
                             let eb = self.bound();
                             let mut msg = b"invalid identifier: '".to_vec();
-                            msg.extend_from_slice(&self.src[s..self.pos]);
-                            msg.push(b'\'');
+                            push_bytes!(msg, &self.src[s..self.pos], b'\'');
                             self.err_at(start_b, eb, msg);
                         } else {
                             let loc = Loc {
@@ -2719,8 +2716,7 @@ impl<'a> GramScanner<'a> {
                         }
                         let end_b = self.bound();
                         let mut msg = b"invalid identifier: '".to_vec();
-                        msg.extend_from_slice(&self.src[s..self.pos]);
-                        msg.push(b'\'');
+                        push_bytes!(msg, &self.src[s..self.pos], b'\'');
                         self.err_at(start_b, end_b, msg);
                     } else {
                         tokens.push(GramTok {
@@ -8824,15 +8820,12 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
             } else {
                 b"b4_case".as_slice()
             };
-            out.extend_from_slice(mac);
-            out.extend_from_slice(format!("({}, [", r + 1).as_bytes());
+            push_bytes!(out, mac, format!("({}, [", r + 1).as_bytes());
             if !st.cfg.no_lines_flag && rule.action_loc.start.line > 0 {
-                out.extend_from_slice(b"b4_syncline(");
-                out.extend_from_slice(format!("{}, ", rule.action_loc.start.line).as_bytes());
+                push_bytes!(out, b"b4_syncline(", format!("{}, ", rule.action_loc.start.line).as_bytes());
                 let mapped = st.map_file_name(&rule.action_loc.start.file);
                 let c_q = c_escape_str(&mapped, true);
-                out.extend_from_slice(&m4_quote_escaped(&c_q));
-                out.extend_from_slice(b")dnl\n");
+                push_bytes!(out, &m4_quote_escaped(&c_q), b")dnl\n");
             }
             out.push(b'[');
             out.resize(out.len() + rule.action_loc.start.column.saturating_sub(1), b' ');
@@ -8842,8 +8835,7 @@ fn build_muscles_m4_stream(st: &BisonState, auto: &Automaton) -> Vec<u8> {
                 out.extend_from_slice(b" %empty");
             } else {
                 for &rs in &rule.rhs {
-                    out.push(b' ');
-                    out.extend_from_slice(&m4_escape_bytes(&st.symbols[rs].tag));
+                    push_bytes!(out, b' ', &m4_escape_bytes(&st.symbols[rs].tag));
                 }
             }
             out.extend_from_slice(b"]])\n\n");
@@ -10248,14 +10240,12 @@ fn materialize_print_datadir(sys: &mut dyn Sys) -> Result<(), i32> {
     let _ = sys.mkdir(PRINT_DATADIR, 0o755);
     for sub in [b"m4sugar".as_slice(), b"skeletons".as_slice(), b"xslt".as_slice()] {
         let mut p = PRINT_DATADIR.to_vec();
-        p.push(b'/');
-        p.extend_from_slice(sub);
+        push_bytes!(p, b'/', sub);
         let _ = sys.mkdir(&p, 0o755);
     }
     for &(rel, content) in BISON_DATADIR_FILES {
         let mut p = PRINT_DATADIR.to_vec();
-        p.push(b'/');
-        p.extend_from_slice(rel);
+        push_bytes!(p, b'/', rel);
         write_target_file(sys, &p, content)?;
     }
     Ok(())
@@ -10669,8 +10659,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 b"--style" => {}
                 _ => {
                     let mut msg = b"unrecognized option '".to_vec();
-                    msg.extend_from_slice(a);
-                    msg.push(b'\'');
+                    push_bytes!(msg, a, b'\'');
                     return emit_cli_try_help(sys, eff_prog, &msg);
                 }
             }
@@ -10848,8 +10837,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     }
     if operands.len() > 1 {
         let mut msg = b"extra operand '".to_vec();
-        msg.extend_from_slice(&operands[1]);
-        msg.push(b'\'');
+        push_bytes!(msg, &operands[1], b'\'');
         return emit_cli_try_help(sys, eff_prog, &msg);
     }
 
@@ -11312,8 +11300,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         let mut bison_m4_name = datadir.to_vec();
         bison_m4_name.extend_from_slice(b"/skeletons/bison.m4");
         let mut skel_name = datadir.to_vec();
-        skel_name.extend_from_slice(b"/skeletons/");
-        skel_name.extend_from_slice(&names.skeleton);
+        push_bytes!(skel_name, b"/skeletons/", &names.skeleton);
 
         let inputs = vec![
             (m4sugar_name, m4sugar_bytes),

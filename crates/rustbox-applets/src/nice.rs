@@ -22,8 +22,7 @@ const SPECS: [OptSpec<'static>; 1] = [OptSpec::req("adjustment", b'n')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION] [COMMAND [ARG]...]\n",
         "Run COMMAND with an adjusted niceness, which affects process scheduling.\n",
@@ -33,8 +32,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "  -n, --adjustment=N\n",
         "         add integer N to the niceness (default 10)\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_usage_builtin_warning(&mut out, "nice");
     out.extend_from_slice(concat!(
         "\nExit status:\n",

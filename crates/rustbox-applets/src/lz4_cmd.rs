@@ -2083,8 +2083,7 @@ impl Lz4HcCtx {
         if continue_mode {
             // Retain up to 64 KB history in self.dict across linked blocks even if block is incompressible
             let mut combined = Vec::with_capacity(self.dict.len() + src.len());
-            combined.extend_from_slice(&self.dict);
-            combined.extend_from_slice(src);
+            push_bytes!(combined, &self.dict, src);
             let keep = combined.len().min(64 * 1024);
             self.dict = combined[combined.len() - keep..].to_vec();
             let next_dict_limit = self.dict_limit + src.len() as u32;
@@ -2332,15 +2331,13 @@ fn compress_lz4_frame(
             let comp = working.compress_block(blk, Some(cap), accel, linked, dict_ctx.as_ref());
             match comp {
                 Some(cbytes) if cbytes.len() < take => {
-                    out.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
-                    out.extend_from_slice(&cbytes);
+                    push_bytes!(out, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
                     if prefs.block_checksum {
                         out.extend_from_slice(&xxh32(&cbytes, 0).to_le_bytes());
                     }
                 }
                 _ => {
-                    out.extend_from_slice(&((take as u32) | 0x8000_0000).to_le_bytes());
-                    out.extend_from_slice(blk);
+                    push_bytes!(out, &((take as u32) | 0x8000_0000).to_le_bytes(), blk);
                     if prefs.block_checksum {
                         out.extend_from_slice(&xxh32(blk, 0).to_le_bytes());
                     }
@@ -2376,15 +2373,13 @@ fn compress_lz4_frame(
             let comp = working.compress_block(blk, Some(cap), linked, dict_ctx.as_ref());
             match comp {
                 Some(cbytes) if cbytes.len() < take => {
-                    out.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
-                    out.extend_from_slice(&cbytes);
+                    push_bytes!(out, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
                     if prefs.block_checksum {
                         out.extend_from_slice(&xxh32(&cbytes, 0).to_le_bytes());
                     }
                 }
                 _ => {
-                    out.extend_from_slice(&((take as u32) | 0x8000_0000).to_le_bytes());
-                    out.extend_from_slice(blk);
+                    push_bytes!(out, &((take as u32) | 0x8000_0000).to_le_bytes(), blk);
                     if prefs.block_checksum {
                         out.extend_from_slice(&xxh32(blk, 0).to_le_bytes());
                     }
@@ -2427,8 +2422,7 @@ fn compress_legacy(input: &[u8], clevel: i32) -> Vec<u8> {
             let mut ctx = Lz4HcCtx::new(clevel, false);
             ctx.compress_block(blk, None, false, None).unwrap()
         };
-        out.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
-        out.extend_from_slice(&cbytes);
+        push_bytes!(out, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
         off += take;
     }
     out
@@ -2941,8 +2935,7 @@ fn stream_compress(
                 ctx.compress_block(&blk_buf, None, false, None).unwrap()
             };
             let mut pkt = Vec::with_capacity(4 + cbytes.len());
-            pkt.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
-            pkt.extend_from_slice(&cbytes);
+            push_bytes!(pkt, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
             sink.write_all(sys, &pkt).map_err(|_| 49)?;
             total_out += pkt.len() as u64;
         }
@@ -3043,15 +3036,13 @@ fn stream_compress(
         pkt.clear();
         match comp {
             Some(cbytes) if cbytes.len() < take => {
-                pkt.extend_from_slice(&(cbytes.len() as u32).to_le_bytes());
-                pkt.extend_from_slice(&cbytes);
+                push_bytes!(pkt, &(cbytes.len() as u32).to_le_bytes(), &cbytes);
                 if prefs.block_checksum {
                     pkt.extend_from_slice(&xxh32(&cbytes, 0).to_le_bytes());
                 }
             }
             _ => {
-                pkt.extend_from_slice(&((take as u32) | 0x8000_0000).to_le_bytes());
-                pkt.extend_from_slice(blk);
+                push_bytes!(pkt, &((take as u32) | 0x8000_0000).to_le_bytes(), blk);
                 if prefs.block_checksum {
                     pkt.extend_from_slice(&xxh32(blk, 0).to_le_bytes());
                 }

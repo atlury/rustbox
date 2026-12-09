@@ -140,8 +140,7 @@ fn print_signals_list(sys: &dyn Sys) -> Vec<u8> {
     let mut lpos = 0usize;
     let mut push_tok = |tok: &str| {
         if !tty {
-            out.extend_from_slice(tok.as_bytes());
-            out.push(b'\n');
+            push_bytes!(out, tok.as_bytes(), b'\n');
         } else {
             if lpos > 0 && lpos + tok.len() >= width {
                 out.push(b'\n');
@@ -198,8 +197,7 @@ fn lookup_pids_by_name(sys: &dyn Sys, target: &[u8], all_users: bool) -> Vec<i32
             continue;
         };
         let mut comm_path = b"/proc/".to_vec();
-        comm_path.extend_from_slice(&name);
-        comm_path.extend_from_slice(b"/comm");
+        push_bytes!(comm_path, &name, b"/comm");
         let Ok(comm) = sys.read_file(&comm_path) else {
             continue;
         };
@@ -363,8 +361,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         let mut m = b"invalid option -- '".to_vec();
-        m.extend_from_slice(a);
-        m.push(b'\'');
+        push_bytes!(m, a, b'\'');
         let mut msg = format_ul_warnx(prog, &m);
         msg.extend_from_slice(&format_ul_try_help(prog));
         emit_stderr(sys, &msg);
@@ -540,8 +537,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let pids = lookup_pids_by_name(sys, t, all_users);
             if pids.is_empty() {
                 let mut m = b"cannot find process \"".to_vec();
-                m.extend_from_slice(t);
-                m.push(b'"');
+                push_bytes!(m, t, b'"');
                 emit_stderr(sys, &format_ul_warnx(prog, &m));
                 rc = 1;
                 continue;

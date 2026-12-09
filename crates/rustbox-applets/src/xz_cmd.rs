@@ -2011,8 +2011,7 @@ fn encode_lzma2_payload(input: &[u8], opt: LzmaOptions) -> Vec<u8> {
                 need_dict_reset = false;
                 let um1 = (piece - 1) as u16;
                 out.push(ctrl);
-                out.extend_from_slice(&um1.to_be_bytes());
-                out.extend_from_slice(&input[cur_s..cur_s + piece]);
+                push_bytes!(out, &um1.to_be_bytes(), &input[cur_s..cur_s + piece]);
                 cur_s += piece;
                 rem -= piece;
             }
@@ -2168,14 +2167,12 @@ fn encode_xz_stream(
     }
     let idx_crc = crc32(&idx);
     let idx_total = idx.len() + 4;
-    out.extend_from_slice(&idx);
-    out.extend_from_slice(&idx_crc.to_le_bytes());
+    push_bytes!(out, &idx, &idx_crc.to_le_bytes());
 
     // Stream Footer (12 bytes)
     let bwd = ((idx_total / 4) - 1) as u32;
     let mut f_body = Vec::with_capacity(6);
-    f_body.extend_from_slice(&bwd.to_le_bytes());
-    f_body.extend_from_slice(&flags);
+    push_bytes!(f_body, &bwd.to_le_bytes(), &flags);
     let f_crc = crc32(&f_body);
     push_bytes!(out, &f_crc.to_le_bytes(), &f_body, XZ_FOOTER_MAGIC);
     Ok(out)
@@ -3571,8 +3568,7 @@ fn write_xz_output_atomic(
         let seq = XZ_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
         let suffix = alloc::format!(".xz.tmp.{}.{}", pid, seq);
         let mut tmp = Vec::with_capacity(dir_prefix.len() + suffix.len());
-        tmp.extend_from_slice(dir_prefix);
-        tmp.extend_from_slice(suffix.as_bytes());
+        push_bytes!(tmp, dir_prefix, suffix.as_bytes());
         match sys.open_create_mode(&tmp, 0o600, true, true) {
             Ok(fd) => {
                 opened = Some((tmp, fd));
@@ -3729,8 +3725,7 @@ fn read_files_list(
             Ok(d) => d,
             Err(_) => {
                 let mut msg = b"xz: ".to_vec();
-                msg.extend_from_slice(p);
-                msg.extend_from_slice(b": No such file or directory\n");
+                push_bytes!(msg, p, b": No such file or directory\n");
                 write_all_stderr(sys, &msg);
                 return Err(());
             }
@@ -4264,8 +4259,7 @@ fn run_xz_cli(applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
                 Err(_) => {
                     if quiet < 2 {
                         let mut msg = b"xz: ".to_vec();
-                        msg.extend_from_slice(inp);
-                        msg.extend_from_slice(b": No such file or directory\n");
+                        push_bytes!(msg, inp, b": No such file or directory\n");
                         write_all_stderr(sys, &msg);
                     }
                     exit_code = 1;
@@ -4718,9 +4712,7 @@ pub fn run_lzmainfo(prog: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok((lc, lp, pb, dict_sz, unc)) => {
                 let mut out = Vec::new();
                 if !is_stdin {
-                    out.push(b'\n');
-                    out.extend_from_slice(f);
-                    out.push(b'\n');
+                    push_bytes!(out, b'\n', f, b'\n');
                 }
                 out.extend_from_slice(b"Uncompressed size:             ");
                 if let Some(u) = unc {
@@ -5011,8 +5003,7 @@ fn run_xz_grep_mode(mode: u8, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: &
             }
         } else {
             let mut msg = b"xz: ".to_vec();
-            msg.extend_from_slice(f);
-            msg.extend_from_slice(b": No such file or directory\n");
+            push_bytes!(msg, f, b": No such file or directory\n");
             write_all_stderr(sys, &msg);
             (Vec::new(), 2)
         };
@@ -5144,8 +5135,7 @@ fn run_xz_pager(is_less: bool, applet: &[u8], prog: &[u8], args: &[&[u8]], sys: 
                 continue;
             };
             let mut banner = b"------> ".to_vec();
-            banner.extend_from_slice(f);
-            banner.extend_from_slice(b" <------\n");
+            push_bytes!(banner, f, b" <------\n");
             let _ = write_all_stdout(sys, &banner);
             let dec = decompress_any_suffix(raw.clone()).unwrap_or(raw);
             if pager_is_cat {
@@ -5256,13 +5246,11 @@ mod tests {
         }
         let idx_crc = crc32(&idx);
         let idx_total = idx.len() + 4;
-        out.extend_from_slice(&idx);
-        out.extend_from_slice(&idx_crc.to_le_bytes());
+        push_bytes!(out, &idx, &idx_crc.to_le_bytes());
 
         let bwd = bad_bwd.unwrap_or(((idx_total / 4) - 1) as u32);
         let mut f_body = Vec::new();
-        f_body.extend_from_slice(&bwd.to_le_bytes());
-        f_body.extend_from_slice(&flags);
+        push_bytes!(f_body, &bwd.to_le_bytes(), &flags);
         push_bytes!(out, &crc32(&f_body).to_le_bytes(), &f_body, XZ_FOOTER_MAGIC);
         out.resize(out.len() + pad_bytes, 0);
         out

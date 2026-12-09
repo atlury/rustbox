@@ -36,8 +36,7 @@ const SPECS: [OptSpec<'static>; 10] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <device>\n\nDiscard the content of sectors on a device.\n\nOptions:\n -f, --force         disable all checking\n -l, --length <num>  length of bytes to discard from the offset\n -o, --offset <num>  offset in bytes to discard from\n -p, --step <num>    size of the discard iterations within the offset\n -q, --quiet         suppress warning messages\n -s, --secure        perform secure discard\n -v, --verbose       print aligned length and offset\n -z, --zeroout       zero-fill rather than discard\n\n -h, --help          display this help\n -V, --version       display version\n\nArguments:\n Values for <num> may be followed by a suffix: KiB, MiB,\n GiB, TiB, PiB, EiB, ZiB, or YiB (where the \"iB\" is optional).\n\nFor more details see blkdiscard(8).\n",
     );
@@ -168,8 +167,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Err(errno) => {
             let _ = sys.close_fd(fd);
             let mut msg = b"stat of ".to_vec();
-            msg.extend_from_slice(path);
-            msg.extend_from_slice(b" failed");
+            push_bytes!(msg, path, b" failed");
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return 1;
         }
@@ -187,8 +185,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Err((suffix, errno)) => {
             let _ = sys.close_fd(fd);
             let mut msg = path.to_vec();
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(suffix);
+            push_bytes!(msg, b": ", suffix);
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return 1;
         }

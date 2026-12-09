@@ -5675,8 +5675,7 @@ pub fn run_gzexe(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             );
             let _ = sys.write_stderr(format!("{f_s}:\t{ratio} -- replaced with stdout\n").as_bytes());
             let mut buf = Vec::with_capacity(GZEXE_HEADER.len() + comp.len());
-            buf.extend_from_slice(GZEXE_HEADER);
-            buf.extend_from_slice(&comp);
+            push_bytes!(buf, GZEXE_HEADER, &comp);
             buf
         } else {
             let skip = existing_skip.unwrap_or(44);

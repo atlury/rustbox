@@ -931,16 +931,14 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     for m in members {
         if needs_gnu_longname(&m.name) {
             let off = longnames.len();
-            longnames.extend_from_slice(&m.name);
-            longnames.extend_from_slice(b"/\n");
+            push_bytes!(longnames, &m.name, b"/\n");
             let mut tag = Vec::with_capacity(16);
             tag.push(b'/');
             push_u64_decimal(&mut tag, off as u64);
             hdr_names.push(tag);
         } else {
             let mut tag = Vec::with_capacity(16);
-            tag.extend_from_slice(&m.name);
-            tag.push(b'/');
+            push_bytes!(tag, &m.name, b'/');
             hdr_names.push(tag);
         }
     }
@@ -1173,8 +1171,7 @@ fn format_ar_verbose_line(m: &ArMember, display_name: &[u8]) -> Vec<u8> {
         year
     )
     .into_bytes();
-    line.extend_from_slice(display_name);
-    line.push(b'\n');
+    push_bytes!(line, display_name, b'\n');
     line
 }
 
@@ -1343,8 +1340,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     if opts.verbose {
                         out.extend_from_slice(&format_ar_verbose_line(m, &m.name));
                     } else {
-                        out.extend_from_slice(&m.name);
-                        out.push(b'\n');
+                        push_bytes!(out, &m.name, b'\n');
                     }
                 }
             } else {
@@ -1361,8 +1357,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         if opts.verbose {
                             out.extend_from_slice(&format_ar_verbose_line(m, req));
                         } else {
-                            out.extend_from_slice(req);
-                            out.push(b'\n');
+                            push_bytes!(out, req, b'\n');
                         }
                     } else {
                         let msg = format!(
@@ -1473,9 +1468,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ) {
                     Ok(()) => {
                         if opts.verbose {
-                            out.extend_from_slice(b"x - ");
-                            out.extend_from_slice(display_name);
-                            out.push(b'\n');
+                            push_bytes!(out, b"x - ", display_name, b'\n');
                         }
                     }
                     Err(errno) => {
@@ -1502,9 +1495,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 {
                     archive.members.remove(idx);
                     if opts.verbose {
-                        out.extend_from_slice(b"d - ");
-                        out.extend_from_slice(req);
-                        out.push(b'\n');
+                        push_bytes!(out, b"d - ", req, b'\n');
                     }
                 }
             }
@@ -1535,9 +1526,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     data,
                 });
                 if opts.verbose {
-                    out.extend_from_slice(b"a - ");
-                    out.extend_from_slice(req);
-                    out.push(b'\n');
+                    push_bytes!(out, b"a - ", req, b'\n');
                 }
             }
             if !out.is_empty() {
@@ -1577,15 +1566,11 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                     *existing = member;
                     if opts.verbose {
-                        out.extend_from_slice(b"r - ");
-                        out.extend_from_slice(req);
-                        out.push(b'\n');
+                        push_bytes!(out, b"r - ", req, b'\n');
                     }
                 } else {
                     if opts.verbose {
-                        out.extend_from_slice(b"a - ");
-                        out.extend_from_slice(req);
-                        out.push(b'\n');
+                        push_bytes!(out, b"a - ", req, b'\n');
                     }
                     to_insert.push(member);
                 }
@@ -1885,8 +1870,7 @@ fn format_nm_object(
     let Some(obj) = parse_elf(data) else {
         let mut msg = file_label.to_vec();
         if let Some(mem) = member_label {
-            msg.push(b':');
-            msg.extend_from_slice(mem);
+            push_bytes!(msg, b':', mem);
         }
         msg.extend_from_slice(b": file format not recognized");
         stderr_msgs.extend_from_slice(&format_error(program_name, None, &msg));
@@ -1902,8 +1886,7 @@ fn format_nm_object(
     let Some(sym_idx) = symtab_idx else {
         let mut msg = file_label.to_vec();
         if let Some(mem) = member_label {
-            msg.push(b':');
-            msg.extend_from_slice(mem);
+            push_bytes!(msg, b':', mem);
         }
         msg.extend_from_slice(b": no symbols");
         stderr_msgs.extend_from_slice(&format_error(program_name, None, &msg));
@@ -1954,8 +1937,7 @@ fn format_nm_object(
     if entries.is_empty() {
         let mut msg = file_label.to_vec();
         if let Some(mem) = member_label {
-            msg.push(b':');
-            msg.extend_from_slice(mem);
+            push_bytes!(msg, b':', mem);
         }
         msg.extend_from_slice(b": no symbols");
         stderr_msgs.extend_from_slice(&format_error(program_name, None, &msg));
@@ -1980,18 +1962,13 @@ fn format_nm_object(
     }
 
     if show_header && !opts.print_file_name && opts.format != NmFormat::Posix {
-        out.push(b'\n');
-        out.extend_from_slice(member_label.unwrap_or(file_label));
-        out.extend_from_slice(b":\n");
+        push_bytes!(out, b'\n', member_label.unwrap_or(file_label), b":\n");
     }
 
     if opts.format == NmFormat::Sysv {
-        out.extend_from_slice(b"\n\nSymbols from ");
-        out.extend_from_slice(file_label);
+        push_bytes!(out, b"\n\nSymbols from ", file_label);
         if let Some(mem) = member_label {
-            out.push(b'[');
-            out.extend_from_slice(mem);
-            out.push(b']');
+            push_bytes!(out, b'[', mem, b']');
         }
         out.extend_from_slice(b":\n\n");
         out.extend_from_slice(
@@ -2007,18 +1984,14 @@ fn format_nm_object(
                 NmFormat::Posix => {
                     out.extend_from_slice(file_label);
                     if let Some(mem) = member_label {
-                        out.push(b'[');
-                        out.extend_from_slice(mem);
-                        out.push(b']');
+                        push_bytes!(out, b'[', mem, b']');
                     }
                     out.extend_from_slice(b": ");
                 }
                 _ => {
-                    out.extend_from_slice(file_label);
-                    out.push(b':');
+                    push_bytes!(out, file_label, b':');
                     if let Some(mem) = member_label {
-                        out.extend_from_slice(mem);
-                        out.push(b':');
+                        push_bytes!(out, mem, b':');
                     }
                 }
             }
@@ -2035,13 +2008,10 @@ fn format_nm_object(
                 }
                 out.push(b' ');
                 out.push(e.sym_char);
-                out.push(b' ');
-                out.extend_from_slice(&e.name);
-                out.push(b'\n');
+                push_bytes!(out, b' ', &e.name, b'\n');
             }
             NmFormat::Posix => {
-                out.extend_from_slice(&e.name);
-                out.push(b' ');
+                push_bytes!(out, &e.name, b' ');
                 out.push(e.sym_char);
                 if !e.is_undefined {
                     out.push(b' ');
@@ -2064,9 +2034,7 @@ fn format_nm_object(
                 } else {
                     push_u64_padded(out, e.value, opts.radix, addr_width, b'0');
                 }
-                out.push(b'|');
-                out.push(b' ');
-                out.push(b' ');
+                push_bytes!(out, b'|', b' ', b' ');
                 out.push(e.sym_char);
                 out.extend_from_slice(b"  |");
                 let bstr = sysv_bind_str(e.bind);
@@ -2088,9 +2056,7 @@ fn format_nm_object(
                 } else {
                     push_u64_padded(out, e.size, opts.radix, addr_width, b'0');
                 }
-                out.extend_from_slice(b"|     |");
-                out.extend_from_slice(&e.section_name);
-                out.push(b'\n');
+                push_bytes!(out, b"|     |", &e.section_name, b'\n');
             }
         }
     }
@@ -2240,8 +2206,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         // or show symbol name in armap:
                         let _ = &mut off_to_name;
                         for ent in &ar.symtab {
-                            out.extend_from_slice(&ent.name);
-                            out.extend_from_slice(b" at offset ");
+                            push_bytes!(out, &ent.name, b" at offset ");
                             push_u64_decimal(&mut out, u64::from(ent.offset));
                             out.push(b'\n');
                         }
@@ -2263,8 +2228,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 Err(msg) => {
                     let mut full = path.to_vec();
-                    full.extend_from_slice(b": ");
-                    full.extend_from_slice(msg);
+                    push_bytes!(full, b": ", msg);
                     err_out.extend_from_slice(&format_error(program_name, None, &full));
                     exit_code = 1;
                 }
@@ -2327,8 +2291,7 @@ fn scan_strings_range(
                     }
                     out.push(b' ');
                 }
-                out.extend_from_slice(&slice[start..i]);
-                out.push(b'\n');
+                push_bytes!(out, &slice[start..i], b'\n');
             }
         } else {
             i += 1;
@@ -3018,8 +2981,7 @@ pub fn run_strip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 Ok(out) => out,
                 Err(msg) => {
                     let mut full = path.to_vec();
-                    full.extend_from_slice(b": ");
-                    full.extend_from_slice(msg);
+                    push_bytes!(full, b": ", msg);
                     emit_diag(sys, program_name, None, &full);
                     exit_code = 1;
                     continue;
@@ -3352,8 +3314,7 @@ mod tests {
         let fname = b"bsd_long_member_name.txt";
         let content = b"payload_here";
         let mut payload = Vec::new();
-        payload.extend_from_slice(fname);
-        payload.extend_from_slice(content);
+        push_bytes!(payload, fname, content);
         push_ar_header(&mut bsd_ar, b"#1/24", 100, 0, 0, 0o100644, payload.len());
         bsd_ar.extend_from_slice(&payload);
 
@@ -3523,8 +3484,7 @@ mod tests {
         sys.mock.stdout.clear();
         assert_eq!(run_ar(b"ar", &[b"-t", b"lib.a"], &mut sys), 0);
         let mut expected_list = b"c.txt\na.txt\n".to_vec();
-        expected_list.extend_from_slice(&raw_name);
-        expected_list.push(b'\n');
+        push_bytes!(expected_list, &raw_name, b'\n');
         assert_eq!(sys.mock.stdout, expected_list);
 
         // Extract with -C fails because a.txt already exists

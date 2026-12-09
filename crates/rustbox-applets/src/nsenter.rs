@@ -576,8 +576,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if slot.enabled && slot.fd >= 0 {
             if let Err(e) = sys.setns_fd(slot.fd, slot.nstype) {
                 let mut msg = b"reassociate to namespace '".to_vec();
-                msg.extend_from_slice(slot.proc_name);
-                msg.push(b'\'');
+                push_bytes!(msg, slot.proc_name, b'\'');
                 emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
                 return 1;
             }

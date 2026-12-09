@@ -92,8 +92,7 @@ enum HeaderMode {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -129,8 +128,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nNUM may have a multiplier suffix:\n",
@@ -1765,8 +1763,7 @@ fn tail_file(
             f.ino = 0;
         }
         let mut m = Vec::from(&b"cannot open "[..]);
-        m.extend_from_slice(&quote_shell_escape_always(&f.prettyname, out.locale));
-        m.extend_from_slice(b" for reading");
+        push_bytes!(m, &quote_shell_escape_always(&f.prettyname, out.locale), b" for reading");
         emit_stderr(sys, &format_error(program_name, Some(e), &m));
         return false;
     };
@@ -2102,8 +2099,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let found_hyphen = file_args.contains(&&b"-"[..]);
     if found_hyphen && follow_mode == FollowMode::Name {
         let mut m = Vec::from(&b"cannot follow "[..]);
-        m.extend_from_slice(&quote_shell_escape_always(b"-", locale));
-        m.extend_from_slice(b" by name");
+        push_bytes!(m, &quote_shell_escape_always(b"-", locale), b" by name");
         emit_stderr(sys, &format_error(program_name, None, &m));
         return 1;
     }

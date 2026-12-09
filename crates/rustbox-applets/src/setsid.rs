@@ -21,8 +21,7 @@ const SPECS: [OptSpec<'static>; 5] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <program> [<argument>...]\n\nRun a program in a new session.\n\nOptions:\n -c, --ctty     set the controlling terminal to the current one\n -f, --fork     always fork\n -w, --wait     wait program to exit, and use the same return\n -h, --help     display this help\n -V, --version  display version\n\nFor more details see setsid(1).\n",
     );

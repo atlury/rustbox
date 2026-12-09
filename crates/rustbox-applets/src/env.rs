@@ -44,8 +44,7 @@ const SPECS: [OptSpec<'static>; 18] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [-] [NAME=VALUE]... [COMMAND [ARG]...]\n",
@@ -327,15 +326,12 @@ fn expand_split_args(
                 let parts = split_string_args(rest, env_vars, program_name, locale, sys)?;
                 if seen_debug && !parts.is_empty() {
                     let mut msg = Vec::from(&b"split -S:  "[..]);
-                    msg.extend_from_slice(&quote_locale(rest, locale));
-                    msg.push(b'\n');
-                    msg.extend_from_slice(b" into:     ");
-                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
-                    msg.push(b'\n');
+                    push_bytes!(msg,
+                        &quote_locale(rest, locale), b'\n', b" into:     ",
+                        &quote_locale(&parts[0], locale), b'\n'
+                    );
                     for p in &parts[1..] {
-                        msg.extend_from_slice(b"     &     ");
-                        msg.extend_from_slice(&quote_locale(p, locale));
-                        msg.push(b'\n');
+                        push_bytes!(msg, b"     &     ", &quote_locale(p, locale), b'\n');
                     }
                     emit_stderr(sys, &msg);
                 }
@@ -352,15 +348,12 @@ fn expand_split_args(
                 let parts = split_string_args(val, env_vars, program_name, locale, sys)?;
                 if seen_debug && !parts.is_empty() {
                     let mut msg = Vec::from(&b"split -S:  "[..]);
-                    msg.extend_from_slice(&quote_locale(val, locale));
-                    msg.push(b'\n');
-                    msg.extend_from_slice(b" into:     ");
-                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
-                    msg.push(b'\n');
+                    push_bytes!(msg,
+                        &quote_locale(val, locale), b'\n', b" into:     ",
+                        &quote_locale(&parts[0], locale), b'\n'
+                    );
                     for p in &parts[1..] {
-                        msg.extend_from_slice(b"     &     ");
-                        msg.extend_from_slice(&quote_locale(p, locale));
-                        msg.push(b'\n');
+                        push_bytes!(msg, b"     &     ", &quote_locale(p, locale), b'\n');
                     }
                     emit_stderr(sys, &msg);
                 }
@@ -372,15 +365,12 @@ fn expand_split_args(
                 let parts = split_string_args(rest, env_vars, program_name, locale, sys)?;
                 if seen_debug && !parts.is_empty() {
                     let mut msg = Vec::from(&b"split -S:  "[..]);
-                    msg.extend_from_slice(&quote_locale(rest, locale));
-                    msg.push(b'\n');
-                    msg.extend_from_slice(b" into:     ");
-                    msg.extend_from_slice(&quote_locale(&parts[0], locale));
-                    msg.push(b'\n');
+                    push_bytes!(msg,
+                        &quote_locale(rest, locale), b'\n', b" into:     ",
+                        &quote_locale(&parts[0], locale), b'\n'
+                    );
                     for p in &parts[1..] {
-                        msg.extend_from_slice(b"     &     ");
-                        msg.extend_from_slice(&quote_locale(p, locale));
-                        msg.push(b'\n');
+                        push_bytes!(msg, b"     &     ", &quote_locale(p, locale), b'\n');
                     }
                     emit_stderr(sys, &msg);
                 }
@@ -497,8 +487,7 @@ fn read_env0_records(
 fn print_env_entry(out: &mut Vec<u8>, entry: &[u8], style: Option<QuotingStyle>, term: u8, locale: LocaleKind) {
     if let Some(st) = style {
         if let Some(eq) = entry.iter().position(|&b| b == b'=') {
-            out.extend_from_slice(&quote_with_style(&entry[..eq], st, locale));
-            out.push(b'=');
+            push_bytes!(out, &quote_with_style(&entry[..eq], st, locale), b'=');
             let val = &entry[eq + 1..];
             if !val.is_empty() {
                 out.extend_from_slice(&quote_with_style(val, st, locale));
@@ -735,8 +724,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         b"adding:    "
                     };
                     let mut m = Vec::from(prefix);
-                    m.extend_from_slice(&quote_locale(&rec, locale));
-                    m.push(b'\n');
+                    push_bytes!(m, &quote_locale(&rec, locale), b'\n');
                     emit_stderr(sys, &m);
                 }
                 env_entries.push(rec);
@@ -764,8 +752,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Some(eq) = rec.iter().position(|&b| b == b'=') {
                     if dev_debug {
                         let mut m = Vec::from(&b"setting:   "[..]);
-                        m.extend_from_slice(&quote_locale(&rec, locale));
-                        m.push(b'\n');
+                        push_bytes!(m, &quote_locale(&rec, locale), b'\n');
                         emit_stderr(sys, &m);
                     }
                     let name = &rec[..eq];
@@ -779,8 +766,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else {
                     if dev_debug {
                         let mut m = Vec::from(&b"adding:    "[..]);
-                        m.extend_from_slice(&quote_locale(&rec, locale));
-                        m.push(b'\n');
+                        push_bytes!(m, &quote_locale(&rec, locale), b'\n');
                         emit_stderr(sys, &m);
                     }
                     env_entries.push(rec);
@@ -793,14 +779,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         for u in unsets {
             if dev_debug {
                 let mut m = Vec::from(&b"unsetting: "[..]);
-                m.extend_from_slice(&quote_locale(u, locale));
-                m.push(b'\n');
+                push_bytes!(m, &quote_locale(u, locale), b'\n');
                 emit_stderr(sys, &m);
             }
             if u.is_empty() || u.contains(&b'=') {
                 let mut msg = Vec::from(&b"cannot unset "[..]);
-                msg.extend_from_slice(&quote_locale(u, locale));
-                msg.extend_from_slice(b": Invalid argument");
+                push_bytes!(msg, &quote_locale(u, locale), b": Invalid argument");
                 let mut err = format_error(program_name, None, &msg);
                 append_try_help(&mut err, program_name);
                 emit_stderr(sys, &err);
@@ -815,8 +799,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Some(eq) = op.iter().position(|&b| b == b'=') {
             if dev_debug {
                 let mut m = Vec::from(&b"setting:   "[..]);
-                m.extend_from_slice(&quote_locale(op, locale));
-                m.push(b'\n');
+                push_bytes!(m, &quote_locale(op, locale), b'\n');
                 emit_stderr(sys, &m);
             }
             set_raw_assignment(&mut env_entries, op, eq);
@@ -921,8 +904,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(dir) = chdir_target {
         if dev_debug {
             let mut m = Vec::from(&b"change dir: "[..]);
-            m.extend_from_slice(&quote_locale(dir, locale));
-            m.push(b'\n');
+            push_bytes!(m, &quote_locale(dir, locale), b'\n');
             emit_stderr(sys, &m);
         }
         if let Err(errno) = sys.chdir(dir) {
@@ -938,8 +920,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(a0) = argv0_override {
         if dev_debug {
             let mut m = Vec::from(&b"argv0:     "[..]);
-            m.extend_from_slice(&quote_locale(a0, locale));
-            m.push(b'\n');
+            push_bytes!(m, &quote_locale(a0, locale), b'\n');
             emit_stderr(sys, &m);
         }
         exec_argv.push(a0);
@@ -951,13 +932,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
     if dev_debug {
         let mut m = Vec::from(&b"executing: "[..]);
-        m.extend_from_slice(&quote_locale(cmd, locale));
-        m.push(b'\n');
+        push_bytes!(m, &quote_locale(cmd, locale), b'\n');
         emit_stderr(sys, &m);
         for (idx, &a) in exec_argv.iter().enumerate() {
             let mut am = Vec::from(format!("   arg[{idx}]= ").as_bytes());
-            am.extend_from_slice(&quote_locale(a, locale));
-            am.push(b'\n');
+            push_bytes!(am, &quote_locale(a, locale), b'\n');
             emit_stderr(sys, &am);
         }
     }
@@ -967,9 +946,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if let Some(parent_depth) = sys.env_var(crate::security_gate::EXEC_DEPTH_ENV) {
         let min_next = crate::security_gate::next_exec_depth_bytes(Some(&parent_depth));
         let mut entry = Vec::with_capacity(crate::security_gate::EXEC_DEPTH_ENV.len() + 1 + min_next.len());
-        entry.extend_from_slice(crate::security_gate::EXEC_DEPTH_ENV);
-        entry.push(b'=');
-        entry.extend_from_slice(&min_next);
+        push_bytes!(entry, crate::security_gate::EXEC_DEPTH_ENV, b'=', &min_next);
         set_raw_assignment(&mut env_entries, &entry, crate::security_gate::EXEC_DEPTH_ENV.len());
     }
     let env_refs: Vec<&[u8]> = env_entries.iter().map(Vec::as_slice).collect();

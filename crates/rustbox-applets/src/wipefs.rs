@@ -329,8 +329,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(fd) => fd,
                 Err(e) => {
                     let mut msg = b"error: ".to_vec();
-                    msg.extend_from_slice(dev);
-                    msg.extend_from_slice(b": probing initialization failed");
+                    push_bytes!(msg, dev, b": probing initialization failed");
                     emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
                     return 1;
                 }
@@ -382,8 +381,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(fd) => fd,
             Err(e) => {
                 let mut msg = b"error: ".to_vec();
-                msg.extend_from_slice(dev);
-                msg.extend_from_slice(b": probing initialization failed");
+                push_bytes!(msg, dev, b": probing initialization failed");
                 emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
                 return 1;
             }
@@ -391,8 +389,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if let Err(e) = crate::common::apply_device_lock(sys, fd, lock_mode) {
             let _ = sys.close_fd(fd);
             let mut msg = b"error: ".to_vec();
-            msg.extend_from_slice(dev);
-            msg.extend_from_slice(b": failed to lock device");
+            push_bytes!(msg, dev, b": failed to lock device");
             emit_stderr(sys, &format_ul_warn(program_name, &msg, e));
             return 1;
         }

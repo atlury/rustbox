@@ -147,6 +147,85 @@ pub fn append_line(buf: &mut Vec<u8>, bytes: &[u8]) {
     buf.push(b'\n');
 }
 
+/// Polymorphic byte-chunk helper powering `push_bytes!`.
+pub trait BytePiece {
+    fn push_to(self, out: &mut Vec<u8>);
+}
+
+pub trait PushBytesExt {
+    fn push_piece<P: BytePiece>(&mut self, piece: P);
+}
+
+impl PushBytesExt for Vec<u8> {
+    #[inline]
+    fn push_piece<P: BytePiece>(&mut self, piece: P) {
+        piece.push_to(self);
+    }
+}
+
+impl BytePiece for u8 {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.push(self);
+    }
+}
+
+impl BytePiece for &[u8] {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self);
+    }
+}
+
+impl BytePiece for &&[u8] {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self);
+    }
+}
+
+impl<const N: usize> BytePiece for &[u8; N] {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self);
+    }
+}
+
+impl<const N: usize> BytePiece for &&[u8; N] {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(*self);
+    }
+}
+
+impl BytePiece for &Vec<u8> {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self);
+    }
+}
+
+impl BytePiece for &&Vec<u8> {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self);
+    }
+}
+
+impl BytePiece for &str {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.as_bytes());
+    }
+}
+
+impl BytePiece for &alloc::string::String {
+    #[inline]
+    fn push_to(self, out: &mut Vec<u8>) {
+        out.extend_from_slice(self.as_bytes());
+    }
+}
+
 pub const MODE_AND_CONTEXT_SPECS: [OptSpec<'static>; 3] = [
     OptSpec::req("mode", b'm'),
     OptSpec::long_opt("context", b'Z' as i32),

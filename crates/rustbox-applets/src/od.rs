@@ -134,8 +134,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\n\nTraditional format specifications may be intermixed; they accumulate:\n",
@@ -1062,8 +1061,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             format_addr(&mut out, addr_radix, addr_base + str_start);
                             out.push(b' ');
                         }
-                        out.extend_from_slice(&cur_str);
-                        out.push(b'\n');
+                        push_bytes!(out, &cur_str, b'\n');
                         if out.len() >= 4096 {
                             if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {
                                 od_in.close(sys);
@@ -1082,8 +1080,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 format_addr(&mut out, addr_radix, addr_base + str_start);
                 out.push(b' ');
             }
-            out.extend_from_slice(&cur_str);
-            out.push(b'\n');
+            push_bytes!(out, &cur_str, b'\n');
         }
         od_in.close(sys);
         if !out.is_empty() {

@@ -43,8 +43,7 @@ const SPECS: [OptSpec<'static>; 14] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <filename>\n\nPreallocate space to, or deallocate space from a file.\n\nOptions:\n -c, --collapse-range remove a range from the file\n -d, --dig-holes      detect zeroes and replace with holes\n -i, --insert-range   insert a hole at range, shifting existing data\n -l, --length <num>   length for range operations, in bytes\n -n, --keep-size      maintain the apparent size of the file\n -o, --offset <num>   offset for range operations, in bytes\n -p, --punch-hole     replace a range with a hole (implies -n)\n -r, --report-holes   report file holes and data holes info\n -v, --verbose        verbose mode\n -w, --write-zeroes   write zeroes and ensure allocation of a range\n -x, --posix          use posix_fallocate(3) instead of fallocate(2)\n -z, --zero-range     zero and ensure allocation of a range\n\n -h, --help           display this help\n -V, --version        display version\n\nArguments:\n Values for <num> may be followed by a suffix: KiB, MiB,\n GiB, TiB, PiB, EiB, ZiB, or YiB (where the \"iB\" is optional).\n\nFor more details see fallocate(1).\n",
     );

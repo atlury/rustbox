@@ -285,8 +285,7 @@ fn emit_patch_write_fatal(
     loc: LocaleKind,
 ) -> i32 {
     let mut msg = b"Can't create file ".to_vec();
-    msg.extend_from_slice(&quote_patch_name(path, quoting_style, loc));
-    msg.extend_from_slice(b" : ");
+    push_bytes!(msg, &quote_patch_name(path, quoting_style, loc), b" : ");
     append_strerror(&mut msg, errno);
     emit_patch_fatal(sys, prog, &msg)
 }
@@ -499,8 +498,7 @@ fn write_patch_target_atomic(
             let seq = PATCH_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
             let suf = format!(".patch.tmp.{}.{}", pid, seq);
             let mut cand = Vec::with_capacity(dir_prefix.len() + suf.len());
-            cand.extend_from_slice(dir_prefix);
-            cand.extend_from_slice(suf.as_bytes());
+            push_bytes!(cand, dir_prefix, suf.as_bytes());
             match sys.open_create_mode(&cand, 0o600, true, true) {
                 Ok(fd) => {
                     opened = Some((cand, fd));
@@ -1997,8 +1995,7 @@ fn canonicalize_rel_within_cwd(sys: &dyn Sys, cwd: &[u8], path: &[u8]) -> Result
         stack.push(comp);
         let mut cur_abs = Vec::new();
         for s in &stack {
-            cur_abs.push(b'/');
-            cur_abs.extend_from_slice(s);
+            push_bytes!(cur_abs, b'/', s);
         }
         if cur_abs.is_empty() {
             cur_abs.push(b'/');
@@ -2954,13 +2951,11 @@ fn format_reject_file(
     });
     if eff == fp.kind && matches!(fp.kind, DiffKind::Unified | DiffKind::Context) {
         for hl in &fp.header_lines {
-            rej.extend_from_slice(hl);
-            rej.push(b'\n');
+            push_bytes!(rej, hl, b'\n');
         }
         for rh in failed_hunks {
             for rl in &rh.raw_lines {
-                rej.extend_from_slice(rl);
-                rej.push(b'\n');
+                push_bytes!(rej, rl, b'\n');
             }
         }
         return rej;
@@ -2969,16 +2964,10 @@ fn format_reject_file(
     let old_n = fp.old_name.as_deref().unwrap_or(target);
     let new_n = fp.new_name.as_deref().unwrap_or(target);
     if let Some(il) = fp.header_lines.iter().find(|l| l.starts_with(b"Index:")) {
-        rej.extend_from_slice(il);
-        rej.push(b'\n');
+        push_bytes!(rej, il, b'\n');
     }
     if eff == DiffKind::Unified {
-        rej.extend_from_slice(b"--- ");
-        rej.extend_from_slice(old_n);
-        rej.push(b'\n');
-        rej.extend_from_slice(b"+++ ");
-        rej.extend_from_slice(new_n);
-        rej.push(b'\n');
+        push_bytes!(rej, b"--- ", old_n, b'\n', b"+++ ", new_n, b'\n');
         for rh in failed_hunks {
             let func = extract_hunk_function(rh);
             let old_r = if rh.old_len == 1 {
@@ -2991,26 +2980,18 @@ fn format_reject_file(
             } else {
                 format!("{},{}", rh.new_start, rh.new_len)
             };
-            rej.extend_from_slice(format!("@@ -{old_r} +{new_r} @@").as_bytes());
-            rej.extend_from_slice(func);
-            rej.push(b'\n');
+            push_bytes!(rej, format!("@@ -{old_r} +{new_r} @@").as_bytes(), func, b'\n');
             let ops = diff_by(&rh.old_lines, &rh.new_lines, |a, b| a == b);
             for op in ops {
                 match op {
                     DiffOp::Equal(i, _) => {
-                        rej.push(b' ');
-                        rej.extend_from_slice(&rh.old_lines[i]);
-                        rej.push(b'\n');
+                        push_bytes!(rej, b' ', &rh.old_lines[i], b'\n');
                     }
                     DiffOp::Delete(i) => {
-                        rej.push(b'-');
-                        rej.extend_from_slice(&rh.old_lines[i]);
-                        rej.push(b'\n');
+                        push_bytes!(rej, b'-', &rh.old_lines[i], b'\n');
                     }
                     DiffOp::Insert(j) => {
-                        rej.push(b'+');
-                        rej.extend_from_slice(&rh.new_lines[j]);
-                        rej.push(b'\n');
+                        push_bytes!(rej, b'+', &rh.new_lines[j], b'\n');
                     }
                 }
             }
@@ -3019,17 +3000,10 @@ fn format_reject_file(
             }
         }
     } else {
-        rej.extend_from_slice(b"*** ");
-        rej.extend_from_slice(old_n);
-        rej.push(b'\n');
-        rej.extend_from_slice(b"--- ");
-        rej.extend_from_slice(new_n);
-        rej.push(b'\n');
+        push_bytes!(rej, b"*** ", old_n, b'\n', b"--- ", new_n, b'\n');
         for rh in failed_hunks {
             let func = extract_hunk_function(rh);
-            rej.extend_from_slice(b"***************");
-            rej.extend_from_slice(func);
-            rej.push(b'\n');
+            push_bytes!(rej, b"***************", func, b'\n');
             let o_end = if rh.old_len == 0 {
                 0
             } else {
@@ -3080,9 +3054,7 @@ fn format_reject_file(
             }
             if old_emitted.iter().any(|(t, _)| *t != b"  ") {
                 for (tag, oi) in &old_emitted {
-                    rej.extend_from_slice(tag);
-                    rej.extend_from_slice(&rh.old_lines[*oi]);
-                    rej.push(b'\n');
+                    push_bytes!(rej, tag, &rh.old_lines[*oi], b'\n');
                 }
                 if !rh.old_trailing_nl {
                     rej.extend_from_slice(b"\\ No newline at end of file\n");
@@ -3095,9 +3067,7 @@ fn format_reject_file(
             }
             if new_emitted.iter().any(|(t, _)| *t != b"  ") {
                 for (tag, ni) in &new_emitted {
-                    rej.extend_from_slice(tag);
-                    rej.extend_from_slice(&rh.new_lines[*ni]);
-                    rej.push(b'\n');
+                    push_bytes!(rej, tag, &rh.new_lines[*ni], b'\n');
                 }
                 if !rh.new_trailing_nl {
                     rej.extend_from_slice(b"\\ No newline at end of file\n");
@@ -3142,8 +3112,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(n) => n,
             Err(_) => {
                 let mut body = b"PATCH_GET value ".to_vec();
-                body.extend_from_slice(&quote_patch_name(&v, PatchQuotingStyle::Shell, loc));
-                body.extend_from_slice(b" is not a number");
+                push_bytes!(body, &quote_patch_name(&v, PatchQuotingStyle::Shell, loc), b" is not a number");
                 return emit_patch_fatal(sys, program_name, &body);
             }
         },
@@ -3220,8 +3189,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(v) => patch_get = v,
                     Err(_) => {
                         let mut body = b"get option value ".to_vec();
-                        body.extend_from_slice(&quote_patch_name(a, quoting_style, loc));
-                        body.extend_from_slice(b" is not a number");
+                        push_bytes!(body, &quote_patch_name(a, quoting_style, loc), b" is not a number");
                         return emit_patch_fatal(sys, program_name, &body);
                     }
                 }
@@ -3231,8 +3199,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(v) => debug_flags = v,
                     Err(_) => {
                         let mut body = b"debugging option ".to_vec();
-                        body.extend_from_slice(&quote_patch_name(a, quoting_style, loc));
-                        body.extend_from_slice(b" is not a number");
+                        push_bytes!(body, &quote_patch_name(a, quoting_style, loc), b" is not a number");
                         return emit_patch_fatal(sys, program_name, &body);
                     }
                 }
@@ -3368,10 +3335,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Help => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"Usage: ");
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(PATCH_HELP);
+                push_bytes!(msg, b"Usage: ", program_name, b' ', PATCH_HELP);
                 return match write_stdout_checked(sys, program_name, &msg, 2) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -3657,8 +3621,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     } else {
                         if !warned_invalid.iter().any(|w| w.as_slice() == cand) {
                             out.extend_from_slice(b"Ignoring potentially dangerous file name ");
-                            out.extend_from_slice(&quote_patch_name(cand, quoting_style, loc));
-                            out.push(b'\n');
+                            push_bytes!(out, &quote_patch_name(cand, quoting_style, loc), b'\n');
                             warned_invalid.push(cand.to_vec());
                         }
                         false
@@ -3864,8 +3827,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 format!("The next patch{rev_note} would {action} the file ")
                                     .as_bytes(),
                             );
-                            stdout_msg.extend_from_slice(&qn);
-                            stdout_msg.extend_from_slice(format!(",\nwhich {state}!").as_bytes());
+                            push_bytes!(stdout_msg, &qn, format!(",\nwhich {state}!").as_bytes());
                             if force {
                                 stdout_msg.extend_from_slice(b"  Applying it anyway.\n");
                                 if chosen_idx.is_none() {
@@ -3984,9 +3946,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if !fp.header_lines.is_empty() {
                 stdout_msg.extend_from_slice(b"The text leading up to this was:\n--------------------------\n");
                 for hl in &fp.header_lines {
-                    stdout_msg.push(b'|');
-                    stdout_msg.extend_from_slice(hl);
-                    stdout_msg.push(b'\n');
+                    push_bytes!(stdout_msg, b'|', hl, b'\n');
                 }
                 stdout_msg.extend_from_slice(b"--------------------------\n");
                 if !force && !batch {
@@ -4014,8 +3974,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             let _ = flush_info_msgs(sys, &stdout_msg);
             let mut msg = b"Can't create file ".to_vec();
-            msg.extend_from_slice(&qdest);
-            msg.extend_from_slice(b" : Invalid byte sequence");
+            push_bytes!(msg, &qdest, b" : Invalid byte sequence");
             return emit_patch_fatal(sys, program_name, &msg);
         }
 
@@ -4166,8 +4125,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             } else {
                 "file"
             };
-            stdout_msg.extend_from_slice(format!("{verb} {kind_label} ").as_bytes());
-            stdout_msg.extend_from_slice(&qdest);
+            push_bytes!(stdout_msg, format!("{verb} {kind_label} ").as_bytes(), &qdest);
             let renamed_or_copied = in_target != dest;
             let already_renamed = !renamed_or_copied && is_rename;
             if renamed_or_copied || already_renamed {
@@ -4524,8 +4482,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 let _ = flush_info_msgs(sys, &stdout_msg);
                 let mut msg = b"Can't rename file ab.XXXXXX to ".to_vec();
-                msg.extend_from_slice(&qdest);
-                msg.extend_from_slice(b" : Invalid byte sequence");
+                push_bytes!(msg, &qdest, b" : Invalid byte sequence");
                 return emit_patch_fatal(sys, program_name, &msg);
             }
 

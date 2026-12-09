@@ -21,8 +21,7 @@ const SPECS: [OptSpec<'static>; 2] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <newrootdir> <init> <args to init>\n\nSwitch to another filesystem as the root of the mount tree.\n\nOptions:\n -h, --help     display this help\n -V, --version  display version\n\nFor more details see switch_root(8).\n",
     );
@@ -41,8 +40,7 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
         Ok(s) => s,
         Err(errno) => {
             let mut msg = Vec::from(&b"stat of "[..]);
-            msg.extend_from_slice(newroot);
-            msg.extend_from_slice(b" failed");
+            push_bytes!(msg, newroot, b" failed");
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return Err(());
         }
@@ -50,8 +48,7 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
 
     for um in [b"/dev".as_slice(), b"/proc", b"/sys", b"/run"] {
         let mut newmount = Vec::with_capacity(newroot.len() + um.len());
-        newmount.extend_from_slice(newroot);
-        newmount.extend_from_slice(um);
+        push_bytes!(newmount, newroot, um);
 
         if let Ok(sb) = sys.stat(um, true) {
             if sb.dev == oldroot_stat.dev {
@@ -95,8 +92,7 @@ fn switchroot(program_name: &[u8], newroot: &[u8], sys: &mut dyn Sys) -> Result<
     if let Err(errno) = sys.mount_move(b".", b"/") {
         let _ = sys.close_fd(cfd);
         let mut msg = Vec::from(&b"failed to mount moving "[..]);
-        msg.extend_from_slice(newroot);
-        msg.extend_from_slice(b" to /");
+        push_bytes!(msg, newroot, b" to /");
         emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
         return Err(());
     }

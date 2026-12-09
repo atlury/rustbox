@@ -42,8 +42,7 @@ const CACHED_ENTRIES: [(&[u8], u8); 3] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... FILE...\n",
@@ -68,8 +67,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nThe MODE argument of --cached can be: always, never, or default.\n",
@@ -394,15 +392,13 @@ fn format_epoch_sec(
     let full_len = sign_bytes.len() + body.len();
     if full_len >= width {
         let mut out = Vec::with_capacity(full_len);
-        out.extend_from_slice(sign_bytes);
-        out.extend_from_slice(&body);
+        push_bytes!(out, sign_bytes, &body);
         return out;
     }
     let pad = width - full_len;
     let mut out = Vec::with_capacity(width);
     if left_align {
-        out.extend_from_slice(sign_bytes);
-        out.extend_from_slice(&body);
+        push_bytes!(out, sign_bytes, &body);
         out.resize(width, b' ');
     } else if zero_pad {
         out.extend_from_slice(sign_bytes);
@@ -410,8 +406,7 @@ fn format_epoch_sec(
         out.extend_from_slice(&body);
     } else {
         out.resize(pad, b' ');
-        out.extend_from_slice(sign_bytes);
-        out.extend_from_slice(&body);
+        push_bytes!(out, sign_bytes, &body);
     }
     out
 }
@@ -559,8 +554,7 @@ fn format_file_spec(
             (None, b'N') => {
                 let mut v = quoter.quote(path);
                 if let Some(tgt) = link_target {
-                    v.extend_from_slice(b" -> ");
-                    v.extend_from_slice(&quoter.quote(tgt));
+                    push_bytes!(v, b" -> ", &quoter.quote(tgt));
                 }
                 v
             }

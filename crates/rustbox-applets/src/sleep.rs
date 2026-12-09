@@ -22,8 +22,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "SUFFIX may be 's','m','h', or 'd', for seconds, minutes, hours, days.\n",
         "With multiple arguments, pause for the sum of their values.\n\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "sleep");
     out
 }

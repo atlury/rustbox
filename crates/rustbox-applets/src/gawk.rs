@@ -1799,9 +1799,7 @@ fn format_bigfloat_body(
                 body.extend_from_slice(&digits);
             } else {
                 let split = digits.len() - p;
-                body.extend_from_slice(&digits[..split]);
-                body.push(b'.');
-                body.extend_from_slice(&digits[split..]);
+                push_bytes!(body, &digits[..split], b'.', &digits[split..]);
             }
         }
         _ => {
@@ -1833,8 +1831,7 @@ fn format_bigfloat_body(
             if lower == b'e' {
                 body.push(digits[0]);
                 if sig > 1 || alt {
-                    body.push(b'.');
-                    body.extend_from_slice(&digits[1..]);
+                    push_bytes!(body, b'.', &digits[1..]);
                 }
                 body.push(if upper { b'E' } else { b'e' });
                 body.push(if exp10 < 0 { b'-' } else { b'+' });
@@ -1849,8 +1846,7 @@ fn format_bigfloat_body(
                     }
                     body.push(digits[0]);
                     if digits.len() > 1 || alt {
-                        body.push(b'.');
-                        body.extend_from_slice(&digits[1..]);
+                        push_bytes!(body, b'.', &digits[1..]);
                     }
                     body.push(if upper { b'E' } else { b'e' });
                     body.push(if exp10 < 0 { b'-' } else { b'+' });
@@ -1886,8 +1882,7 @@ fn format_bigfloat_body(
                         }
                         body.extend_from_slice(&digits[..int_len]);
                         if !frac.is_empty() || alt {
-                            body.push(b'.');
-                            body.extend_from_slice(frac);
+                            push_bytes!(body, b'.', frac);
                         }
                     }
                 }
@@ -3870,14 +3865,12 @@ fn merge_comments(c1: &mut Comment, c2: Option<Comment>) {
     );
     buf.extend_from_slice(&c1.text);
     if let Some(n1) = &c1.next {
-        buf.push(b'\n');
-        buf.extend_from_slice(&n1.text);
+        push_bytes!(buf, b'\n', &n1.text);
     }
     if let Some(c2) = c2 {
         buf.extend_from_slice(&c2.text);
         if let Some(n2) = &c2.next {
-            buf.push(b'\n');
-            buf.extend_from_slice(&n2.text);
+            push_bytes!(buf, b'\n', &n2.text);
         }
     }
     c1.kind = CommentKind::Block;
@@ -5396,8 +5389,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     w.clone()
                 } else {
                     let mut q = self.ctx.cur_ns.clone();
-                    q.extend_from_slice(b"::");
-                    q.extend_from_slice(&w);
+                    push_bytes!(q, b"::", &w);
                     q
                 };
                 Ok((ResolvedIdent { canonical, is_param, is_builtin, raw_name: w }, line, col))
@@ -5440,8 +5432,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                     sub.clone()
                 } else {
                     let mut q = ns;
-                    q.extend_from_slice(b"::");
-                    q.extend_from_slice(&sub);
+                    push_bytes!(q, b"::", &sub);
                     q
                 };
                 Ok((ResolvedIdent { canonical, is_param: false, is_builtin, raw_name: sub }, line, col))
@@ -5700,8 +5691,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                             let mut ebuf = Vec::new();
                             append_strerror(&mut ebuf, errno);
                             let mut msg = format!("{sp}: {sname}:{}: fatal: cannot open source file `{}' for reading: ", t.line, String::from_utf8_lossy(&inc_path)).into_bytes();
-                            msg.extend_from_slice(&ebuf);
-                            msg.push(b'\n');
+                            push_bytes!(msg, &ebuf, b'\n');
                             return Err(ParseErr { line: t.line, col: t.col, custom: None, at_eof: false, fatal_exit: Some(msg) });
                         }
                     }
@@ -9505,9 +9495,7 @@ fn format_float_body(
                 body.extend_from_slice(&digits);
             } else {
                 let split = digits.len() - p;
-                body.extend_from_slice(&digits[..split]);
-                body.push(b'.');
-                body.extend_from_slice(&digits[split..]);
+                push_bytes!(body, &digits[..split], b'.', &digits[split..]);
             }
         }
         b'e' => {
@@ -9515,8 +9503,7 @@ fn format_float_body(
             let (digits, exp10) = format_exp_digits(abs_v, p + 1);
             body.push(digits[0]);
             if p > 0 || alt {
-                body.push(b'.');
-                body.extend_from_slice(&digits[1..]);
+                push_bytes!(body, b'.', &digits[1..]);
             }
             body.push(if upper { b'E' } else { b'e' });
             body.push(if exp10 < 0 { b'-' } else { b'+' });
@@ -9534,8 +9521,7 @@ fn format_float_body(
                 }
                 body.push(digits[0]);
                 if digits.len() > 1 || alt {
-                    body.push(b'.');
-                    body.extend_from_slice(&digits[1..]);
+                    push_bytes!(body, b'.', &digits[1..]);
                 }
                 body.push(if upper { b'E' } else { b'e' });
                 body.push(if exp10 < 0 { b'-' } else { b'+' });
@@ -9575,8 +9561,7 @@ fn format_float_body(
                         }
                         body.extend_from_slice(&digits[..int_len]);
                         if !frac.is_empty() || alt {
-                            body.push(b'.');
-                            body.extend_from_slice(frac);
+                            push_bytes!(body, b'.', frac);
                         }
                     }
                 }
@@ -10060,8 +10045,7 @@ fn format_printf_opts(
         let emit_padded_cols = |dst: &mut Vec<u8>, prefix: &[u8], body: &[u8], body_cols: usize, zpad: bool| {
             let total = prefix.len() + body_cols;
             if left_align {
-                dst.extend_from_slice(prefix);
-                dst.extend_from_slice(body);
+                push_bytes!(dst, prefix, body);
                 for _ in total..width {
                     dst.push(b' ');
                 }
@@ -10075,8 +10059,7 @@ fn format_printf_opts(
                 for _ in total..width {
                     dst.push(b' ');
                 }
-                dst.extend_from_slice(prefix);
-                dst.extend_from_slice(body);
+                push_bytes!(dst, prefix, body);
             }
         };
         let emit_padded = |dst: &mut Vec<u8>, prefix: &[u8], body: &[u8], zpad: bool| {
@@ -11361,9 +11344,7 @@ impl<'a> Vm<'a> {
         if self.lint_mode {
             self.flush_stdout_buf();
             let mut out = self.loc_prefix().into_bytes();
-            out.extend_from_slice(b"warning: ");
-            out.extend_from_slice(msg);
-            out.push(b'\n');
+            push_bytes!(out, b"warning: ", msg, b'\n');
             emit_stderr(self.sys, &out);
         }
     }
@@ -11494,8 +11475,7 @@ impl<'a> Vm<'a> {
                 let ln = if self.cur_line > 0 { self.cur_line } else { 1 };
                 for w in rw {
                     let mut out = format!("{sp}: {sname}:{ln}: ").into_bytes();
-                    out.extend_from_slice(&w);
-                    out.push(b'\n');
+                    push_bytes!(out, &w, b'\n');
                     emit_stderr(self.sys, &out);
                 }
             }
@@ -11629,8 +11609,7 @@ impl<'a> Vm<'a> {
             return None;
         }
         let mut k = name.to_vec();
-        k.extend_from_slice(&self.subsep);
-        k.extend_from_slice(sub);
+        push_bytes!(k, &self.subsep, sub);
         if let SymSlot::Array(ref pmap) = *self.slots[SYM_PROCINFO].borrow() {
             pmap.get(&k)
         } else {
@@ -11643,8 +11622,7 @@ impl<'a> Vm<'a> {
             return false;
         }
         let mut k = name.to_vec();
-        k.extend_from_slice(&self.subsep);
-        k.extend_from_slice(sub);
+        push_bytes!(k, &self.subsep, sub);
         matches!(&*self.slots[SYM_PROCINFO].borrow(), SymSlot::Array(pmap) if pmap.contains_key(&k))
     }
 
@@ -11657,8 +11635,7 @@ impl<'a> Vm<'a> {
                 return true;
             }
             let mut k = name.to_vec();
-            k.extend_from_slice(&self.subsep);
-            k.extend_from_slice(b"NONFATAL");
+            push_bytes!(k, &self.subsep, b"NONFATAL");
             pmap.contains_key(&k)
         } else {
             false
@@ -11899,8 +11876,7 @@ impl<'a> Vm<'a> {
                     let lp = self.loc_prefix();
                     let kind = if is_inet { "socket" } else { "pipe" };
                     let mut msg = format!("{lp}fatal: can't open two way {kind} `{}' for input/output (", String::from_utf8_lossy(cmd)).into_bytes();
-                    msg.extend_from_slice(&ebuf);
-                    msg.extend_from_slice(b")\n");
+                    push_bytes!(msg, &ebuf, b")\n");
                     self.set_fatal(msg);
                 }
                 Err(())
@@ -11938,8 +11914,7 @@ impl<'a> Vm<'a> {
                     append_strerror(&mut ebuf, errno);
                     let lp = self.loc_prefix();
                     let mut msg = format!("{lp}fatal: can't open pipe `{}' for input (", String::from_utf8_lossy(cmd)).into_bytes();
-                    msg.extend_from_slice(&ebuf);
-                    msg.extend_from_slice(b")\n");
+                    push_bytes!(msg, &ebuf, b")\n");
                     self.set_fatal(msg);
                 }
                 Err(())
@@ -12339,11 +12314,9 @@ impl<'a> Vm<'a> {
                     } else if v.is_regex {
                         push_bytes!(line, b"@/", &v.s, b"/\n");
                     } else if v.has_str {
-                        line.extend_from_slice(&pp_string_bytes(&v.s, b'"'));
-                        line.push(b'\n');
+                        push_bytes!(line, &pp_string_bytes(&v.s, b'"'), b'\n');
                     } else if v.has_num {
-                        line.extend_from_slice(&v.as_str_rm(b"%.17g", rnd));
-                        line.push(b'\n');
+                        push_bytes!(line, &v.as_str_rm(b"%.17g", rnd), b'\n');
                     } else {
                         line.extend_from_slice(b"\"\"\n");
                     }
@@ -12536,8 +12509,7 @@ impl<'a> Vm<'a> {
                             let sp_str = String::from_utf8_lossy(&self.prog_name);
                             for (ln, w) in wtmp {
                                 let mut msg = format!("{sp_str}: cmd. line:{ln}: ").into_bytes();
-                                msg.extend_from_slice(&w);
-                                msg.push(b'\n');
+                                push_bytes!(msg, &w, b'\n');
                                 emit_stderr(self.sys, &msg);
                             }
                         }
@@ -12594,10 +12566,7 @@ impl<'a> Vm<'a> {
                                 let ft = dirent_type_char(dt, &full_p, self.sys);
                                 let ino_s = format!("{ino}").into_bytes();
                                 let mut rec = Vec::with_capacity(ino_s.len() + name.len() + 3);
-                                rec.extend_from_slice(&ino_s);
-                                rec.push(b'/');
-                                rec.extend_from_slice(&name);
-                                rec.push(b'/');
+                                push_bytes!(rec, &ino_s, b'/', &name, b'/');
                                 rec.push(ft);
                                 let ovr = if ovr_flag {
                                     Some([ino_s, name, vec![ft]])
@@ -12634,8 +12603,7 @@ impl<'a> Vm<'a> {
                             self.cur_src = prev_src;
                             self.cur_line = prev_ln;
                             let mut msg = format!("{lp}fatal: cannot open file `{}' for reading: ", String::from_utf8_lossy(&op)).into_bytes();
-                            msg.extend_from_slice(&ebuf2);
-                            msg.push(b'\n');
+                            push_bytes!(msg, &ebuf2, b'\n');
                             self.flush_stdout_buf();
                             emit_stderr(self.sys, &msg);
                             self.io_err = true;
@@ -12689,8 +12657,7 @@ impl<'a> Vm<'a> {
                     self.cur_src = prev_src;
                     self.cur_line = prev_ln;
                     let mut msg = format!("{lp}fatal: cannot open file `{}' for reading: ", String::from_utf8_lossy(&op)).into_bytes();
-                    msg.extend_from_slice(&ebuf);
-                    msg.push(b'\n');
+                    push_bytes!(msg, &ebuf, b'\n');
                     self.flush_stdout_buf();
                     emit_stderr(self.sys, &msg);
                     self.io_err = true;
@@ -12858,8 +12825,7 @@ impl<'a> Vm<'a> {
                 if i > 0 {
                     out.extend_from_slice(b", ");
                 }
-                out.extend_from_slice(b"from ");
-                out.extend_from_slice(orig);
+                push_bytes!(out, b"from ", orig);
             }
             out.push(b')');
             out
@@ -15386,12 +15352,10 @@ impl<'a> Vm<'a> {
                                     };
                                     map.insert_slice(&idx_str, Val::field_str_opts(s[*st..*en].to_vec(), pm, nd));
                                     let mut sk = idx_str.clone();
-                                    sk.extend_from_slice(&subsep);
-                                    sk.extend_from_slice(b"start");
+                                    push_bytes!(sk, &subsep, b"start");
                                     map.insert_slice(&sk, Val::num(sub_start as f64));
                                     let mut lk = idx_str;
-                                    lk.extend_from_slice(&subsep);
-                                    lk.extend_from_slice(b"length");
+                                    push_bytes!(lk, &subsep, b"length");
                                     map.insert_slice(&lk, Val::num(sub_len as f64));
                                 }
                             }
@@ -15679,8 +15643,7 @@ impl<'a> Vm<'a> {
                 }
                 if let Some(fmsg) = diag.fatal {
                     let mut full = self.loc_prefix().into_bytes();
-                    full.extend_from_slice(b"fatal: ");
-                    full.extend_from_slice(&fmsg);
+                    push_bytes!(full, b"fatal: ", &fmsg);
                     self.set_fatal(full);
                     return Val::uninit();
                 }
@@ -15714,9 +15677,7 @@ impl<'a> Vm<'a> {
                     vm.flush_stdout_buf();
                     let lp = vm.loc_prefix();
                     let mut out = lp.into_bytes();
-                    out.extend_from_slice(b"warning: ");
-                    out.extend_from_slice(msg);
-                    out.push(b'\n');
+                    push_bytes!(out, b"warning: ", msg, b'\n');
                     emit_stderr(vm.sys, &out);
                 };
                 if self.bignum {
@@ -16386,8 +16347,7 @@ impl<'a> Vm<'a> {
                         append_strerror(&mut ebuf, errno);
                         let lp = self.loc_prefix();
                         let mut msg = format!("{lp}fatal: can't redirect to `{}': ", String::from_utf8_lossy(&fname)).into_bytes();
-                        msg.extend_from_slice(&ebuf);
-                        msg.push(b'\n');
+                        push_bytes!(msg, &ebuf, b'\n');
                         self.set_fatal(msg);
                     }
                     return;
@@ -16667,8 +16627,7 @@ impl<'a> Vm<'a> {
                 }
                 if let Some(fmsg) = diag.fatal {
                     let mut full = self.loc_prefix().into_bytes();
-                    full.extend_from_slice(b"fatal: ");
-                    full.extend_from_slice(&fmsg);
+                    push_bytes!(full, b"fatal: ", &fmsg);
                     self.set_fatal(full);
                     return Flow::Exit(Some(2));
                 }
@@ -17135,8 +17094,7 @@ fn append_sub_repl(out: &mut Vec<u8>, repl: &[u8], matched: &[u8], posix_mode: b
                 out.extend_from_slice(b"\\\\");
                 i += 4;
             } else if repl[i..].starts_with(b"\\\\&") {
-                out.push(b'\\');
-                out.extend_from_slice(matched);
+                push_bytes!(out, b'\\', matched);
                 i += 3;
             } else if i + 1 < repl.len() && repl[i + 1] == b'&' {
                 out.push(b'&');
@@ -17427,8 +17385,7 @@ fn read_stdin_bytes(sys: &mut dyn Sys) -> Vec<u8> {
 }
 
 fn encode_pma_bytes(bytes: &[u8], out: &mut Vec<u8>) {
-    out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-    out.extend_from_slice(bytes);
+    push_bytes!(out, &(bytes.len() as u32).to_le_bytes(), bytes);
 }
 
 fn decode_pma_bytes<'b>(buf: &'b [u8], pos: &mut usize) -> Option<&'b [u8]> {
@@ -17571,8 +17528,7 @@ fn pma_encode_state(vm: &Vm<'_>) -> Vec<u8> {
         }
     }
     let mut out = Vec::new();
-    out.extend_from_slice(b"RBPMA1\0\0");
-    out.extend_from_slice(&(out_items.len() as u32).to_le_bytes());
+    push_bytes!(out, b"RBPMA1\0\0", &(out_items.len() as u32).to_le_bytes());
     for (name, kind, payload) in out_items {
         encode_pma_bytes(&name, &mut out);
         out.push(kind);
@@ -17672,9 +17628,7 @@ impl PpNode {
             return;
         }
         let mut p = Vec::with_capacity(self.text.len() + 2);
-        p.push(b'(');
-        p.extend_from_slice(&self.text);
-        p.push(b')');
+        push_bytes!(p, b'(', &self.text, b')');
         self.text = p;
     }
 }
@@ -17768,8 +17722,7 @@ impl<'a> PrettyPrinter<'a> {
         if !canonical.contains(&b':') {
             if self.cur_ns != b"awk" && !is_all_upper_ident(canonical) {
                 let mut buf = Vec::with_capacity(5 + canonical.len());
-                buf.extend_from_slice(b"awk::");
-                buf.extend_from_slice(canonical);
+                push_bytes!(buf, b"awk::", canonical);
                 return buf;
             }
             return canonical.to_vec();
@@ -17866,9 +17819,7 @@ impl<'a> PrettyPrinter<'a> {
                 cur.kind.prec_level() <= nxt.kind.prec_level() || nxt.kind.is_scalar()
             };
             if wrap {
-                out.push(b'(');
-                out.extend_from_slice(&cur.text);
-                out.push(b')');
+                push_bytes!(out, b'(', &cur.text, b')');
             } else {
                 out.extend_from_slice(&cur.text);
             }
@@ -17881,9 +17832,7 @@ impl<'a> PrettyPrinter<'a> {
                 && (Self::is_unary_minus_text(&last.text)
                     || (prev.kind.prec_level() >= last.kind.prec_level() && !last.kind.is_scalar()));
             if wrap {
-                out.push(b'(');
-                out.extend_from_slice(&last.text);
-                out.push(b')');
+                push_bytes!(out, b'(', &last.text, b')');
             } else {
                 out.extend_from_slice(&last.text);
             }
@@ -17899,8 +17848,7 @@ impl<'a> PrettyPrinter<'a> {
             Expr::Str(s) => PpNode { text: pp_string_bytes(s, b'"'), kind: PpKind::Push, comment: None },
             Expr::IntlStr(s) => {
                 let mut text = Vec::with_capacity(s.len() + 3);
-                text.push(b'_');
-                text.extend_from_slice(&pp_string_bytes(s, b'"'));
+                push_bytes!(text, b'_', &pp_string_bytes(s, b'"'));
                 PpNode { text, kind: PpKind::Push, comment: None }
             }
             Expr::Regex(_, raw_pp, _, _) => {
@@ -17908,8 +17856,7 @@ impl<'a> PrettyPrinter<'a> {
             }
             Expr::TypedRegex(_, raw_pp, _, _) => {
                 let mut text = Vec::with_capacity(raw_pp.len() + 3);
-                text.push(b'@');
-                text.extend_from_slice(&pp_string_bytes(raw_pp, b'/'));
+                push_bytes!(text, b'@', &pp_string_bytes(raw_pp, b'/'));
                 PpNode { text, kind: PpKind::Push, comment: None }
             }
             Expr::Var(sym) => {
@@ -17921,9 +17868,7 @@ impl<'a> PrettyPrinter<'a> {
                 let is_param = self.cur_params.contains(sym);
                 let mut text = self.adjust_namespace(self.syms.name(*sym), is_param);
                 for ks in steps {
-                    text.push(b'[');
-                    text.extend_from_slice(&self.pp_list_nodes(ks, None, b", "));
-                    text.push(b']');
+                    push_bytes!(text, b'[', &self.pp_list_nodes(ks, None, b", "), b']');
                 }
                 PpNode { text, kind: PpKind::Push, comment: None }
             }
@@ -18034,8 +17979,7 @@ impl<'a> PrettyPrinter<'a> {
             Expr::Getline { var, source } => {
                 let mut g = b"getline".to_vec();
                 if let Some(v) = var {
-                    g.push(b' ');
-                    g.extend_from_slice(&self.pp_expr(v).text);
+                    push_bytes!(g, b' ', &self.pp_expr(v).text);
                 }
                 let text = match source {
                     GetlineSource::Current => g,
@@ -18044,8 +17988,7 @@ impl<'a> PrettyPrinter<'a> {
                         if rn.kind.is_binary() {
                             rn.parenthesize();
                         }
-                        g.extend_from_slice(b" < ");
-                        g.extend_from_slice(&rn.text);
+                        push_bytes!(g, b" < ", &rn.text);
                         g
                     }
                     GetlineSource::Pipe(e) | GetlineSource::TwoWay(e) => {
@@ -18415,8 +18358,7 @@ impl<'a> PrettyPrinter<'a> {
                                 let rn = self.pp_expr(cr);
                                 let mut buf = Vec::with_capacity(vnm.len() * 2 + 4 + rn.text.len());
                                 push_bytes!(buf, &vnm, b" = ", &vnm);
-                                buf.push(b' ');
-                                buf.extend_from_slice(&rn.text);
+                                push_bytes!(buf, b' ', &rn.text);
                                 Some(buf)
                             } else {
                                 None
@@ -18948,9 +18890,7 @@ impl<'a> Vm<'a> {
         let end = (start_line + nlines.max(1) - 1).min(total);
         let mut out = Vec::new();
         for ln in start_line..=end {
-            out.extend_from_slice(format!("{ln:<8}").as_bytes());
-            out.extend_from_slice(lines[ln - 1]);
-            out.push(b'\n');
+            push_bytes!(out, format!("{ln:<8}").as_bytes(), lines[ln - 1], b'\n');
         }
         self.dbg_write_out(&out);
         Some(end)
@@ -18962,9 +18902,7 @@ impl<'a> Vm<'a> {
             b"uninitialized scalar".to_vec()
         } else if v.is_regex {
             let mut out = Vec::with_capacity(v.s.len() + 3);
-            out.extend_from_slice(b"@/");
-            out.extend_from_slice(&v.s);
-            out.push(b'/');
+            push_bytes!(out, b"@/", &v.s, b'/');
             out
         } else if v.has_str {
             pp_string_bytes(&v.s, b'"')
@@ -19369,8 +19307,7 @@ impl<'a> Vm<'a> {
                     self.dbg_print_array_recursive(&sub, &elem_lbl);
                 }
                 SymSlot::Untyped(_) => {
-                    out.extend_from_slice(&elem_lbl);
-                    out.extend_from_slice(b" = untyped element\n");
+                    push_bytes!(out, &elem_lbl, b" = untyped element\n");
                 }
                 SymSlot::Scalar(ref v) => {
                     push_bytes!(out, &elem_lbl, b" = ", &self.dbg_format_val_info(v));
@@ -19489,18 +19426,14 @@ impl<'a> Vm<'a> {
                             SymSlot::Scalar(v) => self.dbg_format_val_info(v),
                         };
                         let mut line = lbl;
-                        line.extend_from_slice(b" = ");
-                        line.extend_from_slice(&desc);
-                        line.push(b'\n');
+                        push_bytes!(line, b" = ", &desc, b'\n');
                         self.dbg_write_out(&line);
                     }
                 }
                 Ok((lbl, target)) => match self.dbg_read_target_watch_val(&target) {
                     Ok(wv) => {
                         let mut line = lbl;
-                        line.extend_from_slice(b" = ");
-                        line.extend_from_slice(&self.dbg_format_watch_val(false, &wv));
-                        line.push(b'\n');
+                        push_bytes!(line, b" = ", &self.dbg_format_watch_val(false, &wv), b'\n');
                         self.dbg_write_out(&line);
                     }
                     Err(()) => self.dbg_write_out(b"error: cannot print value\n"),
@@ -19858,8 +19791,7 @@ impl<'a> Vm<'a> {
                                 wp.num = d.next_bp_wp_num;
                                 d.next_bp_wp_num += 1;
                                 let mut msg = format!("Watchpoint {}: ", wp.num).into_bytes();
-                                msg.extend_from_slice(&wp.label);
-                                msg.push(b'\n');
+                                push_bytes!(msg, &wp.label, b'\n');
                                 d.watchpoints.push(wp);
                                 let _ = write_stdout_bytes_raw(self.sys, &msg);
                             }
@@ -20108,17 +20040,13 @@ impl<'a> Vm<'a> {
     fn ext_warn(&mut self, msg: &[u8]) {
         self.flush_stdout_buf();
         let mut out = self.loc_prefix().into_bytes();
-        out.extend_from_slice(b"warning: ");
-        out.extend_from_slice(msg);
-        out.push(b'\n');
+        push_bytes!(out, b"warning: ", msg, b'\n');
         emit_stderr(self.sys, &out);
     }
 
     fn ext_fatal(&mut self, msg: &[u8]) {
         let mut out = self.loc_prefix().into_bytes();
-        out.extend_from_slice(b"fatal: ");
-        out.extend_from_slice(msg);
-        out.push(b'\n');
+        push_bytes!(out, b"fatal: ", msg, b'\n');
         self.set_fatal(out);
     }
 
@@ -20251,8 +20179,7 @@ impl<'a> Vm<'a> {
         out.extend_from_slice(&(entries.len() as u32).to_be_bytes());
         let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
         for (k, sr) in entries {
-            out.extend_from_slice(&(k.len() as u32).to_be_bytes());
-            out.extend_from_slice(&k);
+            push_bytes!(out, &(k.len() as u32).to_be_bytes(), &k);
             let g = sr.borrow();
             match &*g {
                 SymSlot::Array(sub) => {
@@ -20260,24 +20187,20 @@ impl<'a> Vm<'a> {
                     self.rwarray_write_array(out, sub);
                 }
                 SymSlot::Untyped(_) => {
-                    out.extend_from_slice(&20u32.to_be_bytes());
-                    out.extend_from_slice(&0u32.to_be_bytes());
+                    push_bytes!(out, &20u32.to_be_bytes(), &0u32.to_be_bytes());
                 }
                 SymSlot::Scalar(v) => {
                     if v.is_uninit() {
-                        out.extend_from_slice(&20u32.to_be_bytes());
-                        out.extend_from_slice(&0u32.to_be_bytes());
+                        push_bytes!(out, &20u32.to_be_bytes(), &0u32.to_be_bytes());
                     } else if v.is_bool {
                         out.extend_from_slice(&8u32.to_be_bytes());
                         let bs: &[u8] = if v.is_true() { b"TRUE" } else { b"FALSE" };
-                        out.extend_from_slice(&(bs.len() as u32).to_be_bytes());
-                        out.extend_from_slice(bs);
+                        push_bytes!(out, &(bs.len() as u32).to_be_bytes(), bs);
                     } else if v.has_num && !v.has_str {
                         out.extend_from_slice(&2u32.to_be_bytes());
                         let mut s = v.as_str_rm(b"%.17g", rnd);
                         s.push(0);
-                        out.extend_from_slice(&(s.len() as u32).to_be_bytes());
-                        out.extend_from_slice(&s);
+                        push_bytes!(out, &(s.len() as u32).to_be_bytes(), &s);
                     } else {
                         let code: u32 = if v.is_regex {
                             6
@@ -20390,9 +20313,7 @@ impl<'a> Vm<'a> {
             out
         } else if v.is_regex || v.has_str {
             let mut out = Vec::with_capacity(v.s.len() + 2);
-            out.push(b'"');
-            out.extend_from_slice(&v.s);
-            out.push(b'"');
+            push_bytes!(out, b'"', &v.s, b'"');
             out
         } else {
             let rnd = if self.bignum { self.rnd_mode() } else { RndMode::NearestEven };
@@ -20631,8 +20552,7 @@ impl<'a> Vm<'a> {
                     return Val::num(0.0);
                 };
                 let mut out = Vec::from(b"awkrulz\n".as_slice());
-                out.extend_from_slice(&4u32.to_be_bytes());
-                out.extend_from_slice(&1u32.to_be_bytes());
+                push_bytes!(out, &4u32.to_be_bytes(), &1u32.to_be_bytes());
                 if let SymSlot::Array(ref arr) = *arr_slot.borrow() {
                     self.rwarray_write_array(&mut out, arr);
                 }
@@ -20654,8 +20574,7 @@ impl<'a> Vm<'a> {
                 let fname = self.eval(fname_e).as_str(&self.ofmt);
                 self.sync_builtins_to_symtab();
                 let mut out = Vec::from(b"awkrulz\n".as_slice());
-                out.extend_from_slice(&4u32.to_be_bytes());
-                out.extend_from_slice(&1u32.to_be_bytes());
+                push_bytes!(out, &4u32.to_be_bytes(), &1u32.to_be_bytes());
                 if let SymSlot::Array(ref arr) = *self.slots[SYM_SYMTAB].borrow() {
                     self.rwarray_write_array(&mut out, arr);
                 }
@@ -20786,8 +20705,7 @@ impl<'a> Vm<'a> {
                     self.emit_stdout_bytes(&ln);
                     if k == del_key {
                         let mut m = format!("dump_array_and_delete: marking element \"").into_bytes();
-                        m.extend_from_slice(&k);
-                        m.extend_from_slice(b"\" for deletion\n");
+                        push_bytes!(m, &k, b"\" for deletion\n");
                         self.emit_stdout_bytes(&m);
                     }
                 }
@@ -20867,15 +20785,13 @@ impl<'a> Vm<'a> {
                 };
                 let idx = arg_exprs.get(1).map(|e| self.eval(e).as_str(&self.ofmt)).unwrap_or_default();
                 let mut msg = b"test_array_elem: a[\"".to_vec();
-                msg.extend_from_slice(&idx);
-                msg.extend_from_slice(b"\"] = ");
+                push_bytes!(msg, &idx, b"\"] = ");
                 let mut sub = AwkArray::with_name_opts(b"subarray".to_vec(), self.bignum);
                 sub.insert_slice(b"hello", Val::str_bytes(b"world".to_vec()));
                 sub.insert_slice(b"answer", Val::num(42.0));
                 if let SymSlot::Array(ref mut a) = *slot.borrow_mut() {
                     let cur_v = a.get(&idx).unwrap_or_else(Val::uninit);
-                    msg.extend_from_slice(&self.ext_valrep(&cur_v));
-                    msg.push(b'\n');
+                    push_bytes!(msg, &self.ext_valrep(&cur_v), b'\n');
                     a.insert_slice(&idx, Val::num(42.0));
                     a.remove(b"5");
                     a.insert_slice(b"7", Val::str_bytes(b"seven".to_vec()));
@@ -22052,8 +21968,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     }
     for (ln, w) in cmd_warns {
         let mut msg = format!("{sp_str}: cmd. line:{ln}: ").into_bytes();
-        msg.extend_from_slice(&w);
-        msg.push(b'\n');
+        push_bytes!(msg, &w, b'\n');
         emit_stderr(sys, &msg);
     }
     if assign_err {
@@ -22235,8 +22150,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 for (w_sid, w_ln, w_msg) in program.lex_warns.drain(..) {
                     let ws = src_label_from(&src_names, w_sid);
                     let mut m = format!("{sp_str}: {ws}:{w_ln}: ").into_bytes();
-                    m.extend_from_slice(&w_msg);
-                    m.push(b'\n');
+                    push_bytes!(m, &w_msg, b'\n');
                     emit_stderr(sys, &m);
                 }
                 for item in program.top_items.drain(..) {
@@ -22257,15 +22171,11 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     .nth(le.line.saturating_sub(1))
                     .unwrap_or(b"");
                 let mut msg = format!("{sp_str}: {sname}:{}: ", le.line).into_bytes();
-                msg.extend_from_slice(src_line);
-                msg.push(b'\n');
-                msg.extend_from_slice(format!("{sp_str}: {sname}:{}: ", le.line).as_bytes());
+                push_bytes!(msg, src_line, b'\n', format!("{sp_str}: {sname}:{}: ", le.line).as_bytes());
                 for idx in 0..le.col {
                     msg.push(if src_line.get(idx) == Some(&b'\t') { b'\t' } else { b' ' });
                 }
-                msg.extend_from_slice(b"^ ");
-                msg.extend_from_slice(le.unterm.unwrap_or(b"syntax error"));
-                msg.push(b'\n');
+                push_bytes!(msg, b"^ ", le.unterm.unwrap_or(b"syntax error"), b'\n');
                 emit_stderr(sys, &msg);
                 return 1;
             }
@@ -22336,8 +22246,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             for (w_sid, w_ln, w_msg) in program.lex_warns.drain(..) {
                 let ws = src_label_from(&src_names, w_sid);
                 let mut m = format!("{sp_str}: {ws}:{w_ln}: ").into_bytes();
-                m.extend_from_slice(&w_msg);
-                m.push(b'\n');
+                push_bytes!(m, &w_msg, b'\n');
                 emit_stderr(sys, &m);
             }
             for item in program.top_items.drain(..) {
@@ -22382,9 +22291,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                         .map(|(idx, _)| idx + 1)
                         .unwrap_or(last_line);
                     let mut msg = format!("{sp_str}: {sname}:{err_ln}: ").into_bytes();
-                    msg.extend_from_slice(src_line);
-                    msg.push(b'\n');
-                    msg.extend_from_slice(format!("{sp_str}: {sname}:{err_ln}: ").as_bytes());
+                    push_bytes!(msg, src_line, b'\n', format!("{sp_str}: {sname}:{err_ln}: ").as_bytes());
                     let caret_col = if unit_src.ends_with(b"\n") { 0 } else { src_line.len() };
                     for idx in 0..caret_col {
                         msg.push(if src_line.get(idx) == Some(&b'\t') { b'\t' } else { b' ' });
@@ -22399,9 +22306,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 .nth(pe.line.saturating_sub(1))
                 .unwrap_or(b"");
             let mut msg = format!("{sp_str}: {sname}:{}: ", pe.line).into_bytes();
-            msg.extend_from_slice(src_line);
-            msg.push(b'\n');
-            msg.extend_from_slice(format!("{sp_str}: {sname}:{}: ", pe.line).as_bytes());
+            push_bytes!(msg, src_line, b'\n', format!("{sp_str}: {sname}:{}: ", pe.line).as_bytes());
             for idx in 0..pe.col {
                 msg.push(if src_line.get(idx) == Some(&b'\t') { b'\t' } else { b' ' });
             }
@@ -22443,9 +22348,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     push_bytes!(pot_out, b"#: ", clean, format!(":{ln}\n").as_bytes());
                 }
             }
-            pot_out.extend_from_slice(b"msgid ");
-            pot_out.extend_from_slice(&pp_string_fp_bytes(&msg1, b'"', true));
-            pot_out.push(b'\n');
+            push_bytes!(pot_out, b"msgid ", &pp_string_fp_bytes(&msg1, b'"', true), b'\n');
             if let Some(msg2) = msg2_opt {
                 push_bytes!(pot_out,
                     b"msgid_plural ", &pp_string_fp_bytes(&msg2, b'"', true),
@@ -22529,9 +22432,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             if !awklib.is_empty() {
                 for dir in awklib.split(|&b| b == b':') {
                     let mut cand = dir.to_vec();
-                    cand.push(b'/');
-                    cand.extend_from_slice(ext);
-                    cand.extend_from_slice(b".so");
+                    push_bytes!(cand, b'/', ext, b".so");
                     if sys.stat(&cand, true).is_ok() {
                         found = true;
                         break;
@@ -22540,8 +22441,7 @@ pub fn run_gawk(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
             }
             if !found {
                 let mut msg = format!("{sp_str}: cmd. line:1: error: cannot open shared library `").into_bytes();
-                msg.extend_from_slice(ext);
-                msg.extend_from_slice(b"' for reading: No such file or directory\n");
+                push_bytes!(msg, ext, b"' for reading: No such file or directory\n");
                 emit_stderr(sys, &msg);
                 return 1;
             }

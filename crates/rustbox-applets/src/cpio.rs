@@ -528,8 +528,7 @@ fn decode_cpio_stream(
             let prefix_part = trim_trailing_nuls_spaces(&hdr[345..500]);
             let mut full_name = Vec::new();
             if !prefix_part.is_empty() {
-                full_name.extend_from_slice(prefix_part);
-                full_name.push(b'/');
+                push_bytes!(full_name, prefix_part, b'/');
             }
             full_name.extend_from_slice(name_part);
             let perm = parse_oct_u64(&hdr[100..108]).unwrap_or(0o644) as u32;

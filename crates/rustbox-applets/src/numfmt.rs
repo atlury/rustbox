@@ -89,8 +89,7 @@ const INVALID_ENTRIES: [(&[u8], InvalidMode); 4] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [NUMBER]...\n",
@@ -143,8 +142,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nUNIT options:\n",
@@ -311,8 +309,7 @@ fn parse_field_ranges(
                         ne += 1;
                     }
                     let mut msg = Vec::from(&b"field number "[..]);
-                    msg.extend_from_slice(&quote_locale(&spec[ns..ne], locale));
-                    msg.extend_from_slice(b" is too large");
+                    push_bytes!(msg, &quote_locale(&spec[ns..ne], locale), b" is too large");
                     return Err(emit_numfmt_fatal(program_name, &msg, sys));
                 }
             }
@@ -737,12 +734,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut msg = Vec::new();
         match err {
             NumParseError::InvalidNumber => {
-                msg.extend_from_slice(b"invalid number: ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
+                push_bytes!(msg, b"invalid number: ", &quote_locale(raw, locale));
             }
             NumParseError::InvalidSuffix => {
-                msg.extend_from_slice(b"invalid suffix in input: ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
+                push_bytes!(msg, b"invalid suffix in input: ", &quote_locale(raw, locale));
             }
             NumParseError::ValidButForbiddenSuffix => {
                 push_bytes!(msg,
@@ -763,8 +758,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 );
             }
             NumParseError::Overflow => {
-                msg.extend_from_slice(b"value too large to be converted: ");
-                msg.extend_from_slice(&quote_locale(raw, locale));
+                push_bytes!(msg, b"value too large to be converted: ", &quote_locale(raw, locale));
             }
         }
         emit_stderr(sys, &format_error(program_name, None, &msg));

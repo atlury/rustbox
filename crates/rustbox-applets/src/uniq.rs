@@ -80,8 +80,7 @@ const GROUP_CANDS: &[(&[u8], GroupingMethod)] = &[
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [INPUT [OUTPUT]]\n",
@@ -116,8 +115,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nA field is a run of blanks (usually spaces and/or TABs), then non-blank\n",
@@ -144,8 +142,7 @@ fn parse_size_opt(
     let slice = &raw[i..];
     if slice.is_empty() || !slice.iter().all(|b| b.is_ascii_digit()) {
         let mut msg = Vec::from(raw);
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(err_msg);
+        push_bytes!(msg, b": ", err_msg);
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return None;
     }

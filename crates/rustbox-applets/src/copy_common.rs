@@ -262,8 +262,7 @@ pub fn copy_reg_bytes(
         Ok(d) => d,
         Err(errno) => {
             let mut msg = Vec::from(&b"cannot open "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            msg.extend_from_slice(b" for reading");
+            push_bytes!(msg, &quote_shell_escape_always(src, locale), b" for reading");
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             return Err(());
         }
@@ -400,16 +399,14 @@ pub fn copy_reg_stream(
             Ok(data) => (None, Some(data)),
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(src, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return Err(());
             }
         },
         Err(errno) => {
             let mut msg = Vec::from(&b"cannot open "[..]);
-            msg.extend_from_slice(&quote_shell_escape_always(src, locale));
-            msg.extend_from_slice(b" for reading");
+            push_bytes!(msg, &quote_shell_escape_always(src, locale), b" for reading");
             emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
             return Err(());
         }
@@ -459,8 +456,7 @@ pub fn copy_reg_stream(
                         Ok(()) => {
                             if params.verbose {
                                 verbose_lines.extend_from_slice(b"removed ");
-                                verbose_lines.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                                verbose_lines.push(b'\n');
+                                push_bytes!(verbose_lines, &quote_shell_escape_always(dst, locale), b'\n');
                             }
                             dst_errno = 2;
                         }
@@ -1109,7 +1105,7 @@ pub fn check_backup_not_src(
                 push_bytes!(msg,
                     &quote_shell_escape_always(dst, locale), b" might destroy source;  ",
                     &quote_shell_escape_always(src, locale),
-                    if move_mode { b" not moved" } else { b" not copied" }
+                    if move_mode { b" not moved".as_slice() } else { b" not copied" }
                 );
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 return false;

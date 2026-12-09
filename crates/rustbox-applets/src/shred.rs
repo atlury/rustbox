@@ -69,8 +69,7 @@ const PATTERNS: &[i32] = &[
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... FILE...\n",
@@ -100,8 +99,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nFILE will be skipped with a diagnostic message if it is a FIFO, socket, or\n",
@@ -450,8 +448,7 @@ fn wipename(
                         }
                         if verbose {
                             let mut msg = if first { qoldname.to_vec() } else { cur.clone() };
-                            msg.extend_from_slice(b": renamed to ");
-                            msg.extend_from_slice(&candidate);
+                            push_bytes!(msg, b": renamed to ", &candidate);
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             first = false;
                         }

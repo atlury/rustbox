@@ -4,8 +4,7 @@ use alloc::vec::Vec;
 
 pub fn render_flex_help(prog_name: &[u8], backing_name: &[u8], outfile_path: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(3200);
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(prog_name);
+    push_bytes!(out, b"Usage: ", prog_name);
     out.extend_from_slice(
         concat!(
             " [OPTIONS] [FILE]...\n",
@@ -86,22 +85,19 @@ pub fn render_flex_help(prog_name: &[u8], backing_name: &[u8], outfile_path: &[u
         )
         .as_bytes(),
     );
-    out.extend_from_slice(prog_name);
-    out.extend_from_slice(b" version\n");
+    push_bytes!(out, prog_name, b" version\n");
     out
 }
 
 pub fn render_flex_version(prog_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(prog_name.len() + 8);
-    out.extend_from_slice(prog_name);
-    out.extend_from_slice(b" 2.6.4\n");
+    push_bytes!(out, prog_name, b" 2.6.4\n");
     out
 }
 
 pub fn render_bison_help(prog_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(4200);
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(prog_name);
+    push_bytes!(out, b"Usage: ", prog_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... FILE\n",

@@ -405,7 +405,9 @@ fn execute_mount_call(
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut specs = Vec::with_capacity(SPECS_PART1.len() + SPECS_PART2.len() + VER_SPEC.len());
-    push_bytes!(specs, &SPECS_PART1, &SPECS_PART2, &VER_SPEC);
+    specs.extend_from_slice(&SPECS_PART1);
+    specs.extend_from_slice(&SPECS_PART2);
+    specs.extend_from_slice(&VER_SPEC);
 
     let locale = current_locale(sys);
     let parsed = parse_cli_or_ret!(
@@ -673,8 +675,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         const CLONE_NEWNS: i32 = 0x0002_0000;
         let ns_path: Vec<u8> = if ns_spec.iter().all(|b| b.is_ascii_digit()) && !ns_spec.is_empty() {
             let mut p = b"/proc/".to_vec();
-            p.extend_from_slice(ns_spec);
-            p.extend_from_slice(b"/ns/mnt");
+            push_bytes!(p, ns_spec, b"/ns/mnt");
             p
         } else {
             ns_spec.clone()
@@ -683,8 +684,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(fd) => fd,
             Err(e) => {
                 let mut msg = format!("{prog}: cannot open namespace ").into_bytes();
-                msg.extend_from_slice(&ns_path);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, &ns_path, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);
@@ -708,8 +708,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(data) => data,
             Err(e) => {
                 let mut msg = format!("{prog}: ").into_bytes();
-                msg.extend_from_slice(fstab_file);
-                msg.extend_from_slice(b": ");
+                push_bytes!(msg, fstab_file, b": ");
                 append_strerror(&mut msg, e);
                 msg.push(b'\n');
                 emit_stderr(sys, &msg);

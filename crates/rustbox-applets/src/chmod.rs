@@ -30,8 +30,7 @@ enum DerefMode {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... MODE[,MODE]... FILE...\n",
@@ -77,8 +76,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         b"\nEach MODE is of the form '[ugoa]*([-+=]([rwxXst]*|[ugo]))+|[-+=][0-7]+'.\n",
     );
@@ -230,8 +228,7 @@ fn apply_chmod_at(
                 );
             } else {
                 let mut msg = Vec::from(b"it is dangerous to operate recursively on ");
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                msg.extend_from_slice(b" (same as '/')");
+                push_bytes!(msg, &quote_shell_escape_always(path, locale), b" (same as '/')");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
             }
             emit_stderr(
@@ -635,8 +632,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ref_file = Some(args[idx]);
             } else {
                 let mut out = Vec::from(b"unrecognized option '");
-                out.extend_from_slice(a);
-                out.push(b'\'');
+                push_bytes!(out, a, b'\'');
                 let mut msg = format_error(program_name, None, &out);
                 append_try_help(&mut msg, program_name);
                 emit_stderr(sys, &msg);
@@ -648,8 +644,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if a.starts_with(b"-") && a.len() > 1 {
             if is_dash_mode(a) {
                 if let Some(m) = &mut mode_str {
-                    m.push(b',');
-                    m.extend_from_slice(a);
+                    push_bytes!(m, b',', a);
                 } else {
                     mode_str = Some(a.to_vec());
                 }

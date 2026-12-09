@@ -446,8 +446,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Err(e) => {
                 let _ = sys.close_fd(fd);
                 let mut m = Vec::from(&b"stat of "[..]);
-                m.extend_from_slice(path);
-                m.extend_from_slice(b" failed");
+                push_bytes!(m, path, b" failed");
                 emit_stderr(sys, &format_error(program_name, Some(e), &m));
                 return 1;
             }

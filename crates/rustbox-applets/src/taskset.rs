@@ -26,8 +26,7 @@ const SPECS: [OptSpec<'static>; 5] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"Usage: ", short);
     out.extend_from_slice(
         b" [options] [mask | cpu-list] [pid|cmd [args...]]\n\n\nShow or change the CPU affinity of a process.\n\nOptions:\n -a, --all-tasks         operate on all the tasks (threads) for a given pid\n -p, --pid               operate on existing given pid\n -c, --cpu-list          display and specify cpus in list format\n -h, --help              display this help\n -V, --version           display version\n\nThe default behavior is to run a new command:\n    ",
     );
@@ -105,8 +104,7 @@ fn print_affinity(
         (false, false) => format!("pid {disp_pid}'s current affinity mask: "),
     };
     let mut line = msg.into_bytes();
-    line.extend_from_slice(&rep);
-    line.push(b'\n');
+    push_bytes!(line, &rep, b'\n');
     write_stdout_checked(sys, program_name, &line, 1)
 }
 

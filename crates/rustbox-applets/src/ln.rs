@@ -94,8 +94,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nThe backup suffix is '~', unless set with --suffix or SIMPLE_BACKUP_SUFFIX.\n",
@@ -327,8 +326,7 @@ fn do_link(
             if verbose {
                 let mut line = Vec::new();
                 if let Some(bp) = &backup_path {
-                    line.extend_from_slice(&quote_shell_escape_always(bp, locale));
-                    line.extend_from_slice(b" ~ ");
+                    push_bytes!(line, &quote_shell_escape_always(bp, locale), b" ~ ");
                 }
                 push_bytes!(line,
                     &quote_shell_escape_always(dest, locale),
@@ -349,17 +347,14 @@ fn do_link(
             let mut msg = Vec::new();
             if symbolic_link {
                 if errno != 36 && !source.is_empty() {
-                    msg.extend_from_slice(b"failed to create symbolic link ");
-                    msg.extend_from_slice(&dq);
+                    push_bytes!(msg, b"failed to create symbolic link ", &dq);
                 } else {
                     push_bytes!(msg, b"failed to create symbolic link ", &dq, b" -> ", &sq);
                 }
             } else if errno == 31 {
-                msg.extend_from_slice(b"failed to create hard link to ");
-                msg.extend_from_slice(&sq);
+                push_bytes!(msg, b"failed to create hard link to ", &sq);
             } else if matches!(errno, 17 | 28 | 30 | 122) {
-                msg.extend_from_slice(b"failed to create hard link ");
-                msg.extend_from_slice(&dq);
+                push_bytes!(msg, b"failed to create hard link ", &dq);
             } else {
                 push_bytes!(msg, b"failed to create hard link ", &dq, b" => ", &sq);
             }
@@ -436,8 +431,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(st) if (st.mode & 0o170000) == 0o040000 => {}
                         Ok(_) => {
                             let mut msg = Vec::from(&b"target "[..]);
-                            msg.extend_from_slice(&quote_shell_escape_always(d, locale));
-                            msg.extend_from_slice(b" is not a directory");
+                            push_bytes!(msg, &quote_shell_escape_always(d, locale), b" is not a directory");
                             emit_stderr(sys, &format_error(program_name, None, &msg));
                             return 1;
                         }
@@ -521,8 +515,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             Ok(_) if files.len() > 2 => {
                 let mut msg = Vec::from(&b"target "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(last, locale));
-                msg.extend_from_slice(b" is not a directory");
+                push_bytes!(msg, &quote_shell_escape_always(last, locale), b" is not a directory");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 return 1;
             }

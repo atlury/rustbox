@@ -615,8 +615,7 @@ impl DiagState {
             if !open {
                 out.push(b'/');
             }
-            out.extend_from_slice(class);
-            out.push(b'>');
+            push_bytes!(out, class, b'>');
         }
     }
 
@@ -674,8 +673,7 @@ impl DiagState {
         out.extend_from_slice(b": ");
 
         self.style_tag(true, effective_style, &mut out);
-        out.extend_from_slice(prefix);
-        out.push(b':');
+        push_bytes!(out, prefix, b':');
         self.style_tag(false, effective_style, &mut out);
         out.push(b' ');
 
@@ -986,9 +984,7 @@ pub fn format_invalid_arg_msg(prog: &[u8], err: &ArgMatchErr, opt: &[u8], valid:
     if !valid.is_empty() {
         m.extend_from_slice(b"Valid arguments are:\n");
         for v in valid {
-            m.extend_from_slice(b"  - ");
-            m.extend_from_slice(v.as_bytes());
-            m.push(b'\n');
+            push_bytes!(m, b"  - ", v.as_bytes(), b'\n');
         }
     }
     push_bytes!(m, b"Try '", prog, b" --help' for more information.\n");

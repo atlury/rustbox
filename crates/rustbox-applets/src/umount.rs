@@ -106,8 +106,7 @@ fn normalize_bytes(raw: &[u8]) -> Vec<u8> {
     } else {
         let mut out = Vec::with_capacity(raw.len() + 1);
         for p in parts {
-            out.push(b'/');
-            out.extend_from_slice(p);
+            push_bytes!(out, b'/', p);
         }
         out
     }
@@ -468,8 +467,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         const CLONE_NEWNS: i32 = 0x0002_0000;
         let ns_path: Vec<u8> = if ns_spec.iter().all(|b| b.is_ascii_digit()) && !ns_spec.is_empty() {
             let mut p = b"/proc/".to_vec();
-            p.extend_from_slice(ns_spec);
-            p.extend_from_slice(b"/ns/mnt");
+            push_bytes!(p, ns_spec, b"/ns/mnt");
             p
         } else {
             ns_spec.clone()

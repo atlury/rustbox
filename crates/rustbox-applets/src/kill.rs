@@ -33,8 +33,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nSIGNAL may be a signal name like 'HUP', or a signal number like '1',\n",
@@ -137,8 +136,7 @@ fn list_signals(
     } else if operands.is_empty() {
         for sig in 0..=SIGNUM_BOUND {
             if let Some(name) = sig2str(sig) {
-                out.extend_from_slice(&name);
-                out.push(b'\n');
+                push_bytes!(out, &name, b'\n');
             }
         }
     } else {
@@ -149,8 +147,7 @@ fn list_signals(
             };
             if op.first().is_some_and(|b| b.is_ascii_digit()) {
                 if let Some(name) = sig2str(sig) {
-                    out.extend_from_slice(&name);
-                    out.push(b'\n');
+                    push_bytes!(out, &name, b'\n');
                 } else {
                     out.extend_from_slice(format!("{sig}\n").as_bytes());
                 }
@@ -248,8 +245,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else {
                     if cands.len() > 1 {
                         let mut body = Vec::from(&b"option '--"[..]);
-                        body.extend_from_slice(name);
-                        body.extend_from_slice(b"' is ambiguous");
+                        push_bytes!(body, name, b"' is ambiguous");
                         return emit_getopt_error(program_name, &body, sys);
                     }
                     None
@@ -257,15 +253,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             };
             let Some(m) = matched else {
                 let mut body = Vec::from(&b"unrecognized option '"[..]);
-                body.extend_from_slice(arg);
-                body.push(b'\'');
+                push_bytes!(body, arg, b'\'');
                 return emit_getopt_error(program_name, &body, sys);
             };
             let (lname, needs_arg, val) = long_specs[m];
             if !needs_arg && val_opt.is_some() {
                 let mut body = Vec::from(&b"option '--"[..]);
-                body.extend_from_slice(lname);
-                body.extend_from_slice(b"' doesn't allow an argument");
+                push_bytes!(body, lname, b"' doesn't allow an argument");
                 return emit_getopt_error(program_name, &body, sys);
             }
             if val == -130 {
@@ -290,8 +284,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     args[idx]
                 } else {
                     let mut body = Vec::from(&b"option '--"[..]);
-                    body.extend_from_slice(lname);
-                    body.extend_from_slice(b"' requires an argument");
+                    push_bytes!(body, lname, b"' requires an argument");
                     return emit_getopt_error(program_name, &body, sys);
                 };
                 if signum >= 0 {

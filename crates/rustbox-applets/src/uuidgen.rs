@@ -112,8 +112,7 @@ fn unhex(program_name: &[u8], value: &[u8], sys: &mut dyn Sys) -> Result<Vec<u8>
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options]\n\nCreate a new UUID value.\n\nOptions:\n -r, --random          generate random-based uuid\n -t, --time            generate time-based uuid\n -n, --namespace <ns>  generate hash-based uuid in this namespace\n                        available namespaces: @dns @url @oid @x500\n -N, --name <name>     generate hash-based uuid from this name\n -m, --md5             generate md5 hash\n -C, --count <num>     generate more uuids in loop\n -s, --sha1            generate sha1 hash\n -6, --time-v6         generate time-based v6 uuid\n -7, --time-v7         generate time-based v7 uuid\n -x, --hex             interpret name as hex string\n\n -h, --help          display this help\n -V, --version       display version\n\nFor more details see uuidgen(1).\n",
     );
@@ -291,8 +290,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Some(u) => u,
                         None => {
                             let mut msg = Vec::from(&b"unknown namespace alias: '"[..]);
-                            msg.extend_from_slice(ns_str);
-                            msg.push(b'\'');
+                            push_bytes!(msg, ns_str, b'\'');
                             emit_stderr(sys, &format_ul_warnx(program_name, &msg));
                             emit_stderr(sys, &format_ul_try_help(program_name));
                             return 1;
@@ -303,8 +301,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Some(u) => u,
                         None => {
                             let mut msg = Vec::from(&b"invalid uuid for namespace: '"[..]);
-                            msg.extend_from_slice(ns_str);
-                            msg.push(b'\'');
+                            push_bytes!(msg, ns_str, b'\'');
                             emit_stderr(sys, &format_ul_warnx(program_name, &msg));
                             emit_stderr(sys, &format_ul_try_help(program_name));
                             return 1;
@@ -318,8 +315,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
         };
-        out.extend_from_slice(&uuid_unparse_lower(&uu));
-        out.push(b'\n');
+        push_bytes!(out, &uuid_unparse_lower(&uu), b'\n');
     }
 
     crate::common::emit_stdout_exit(sys, program_name, &out, 1)

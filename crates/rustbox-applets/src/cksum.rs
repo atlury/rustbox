@@ -125,8 +125,7 @@ const ALG_ENTRIES: [(&[u8], DigestAlg); 14] = [
 
 fn help_text_cksum(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -169,8 +168,7 @@ fn help_text_cksum(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nDIGEST determines the digest algorithm and default output format:\n",
@@ -230,8 +228,7 @@ fn help_text_fixed_digest(program_name: &[u8], spec: FixedDigestSpec) -> Vec<u8>
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "When checking, the input should be a former output of this program,\n",
@@ -820,8 +817,7 @@ pub(crate) fn run_checksum_applet(
             m1.extend_from_slice(&quote_locale(rl, locale));
             emit_stderr(sys, &format_error(program_name, None, &m1));
             let mut m2 = Vec::from(&b"digest length for "[..]);
-            m2.extend_from_slice(&quote_locale(tag_name(alg), locale));
-            m2.extend_from_slice(b" must be 224, 256, 384, or 512");
+            push_bytes!(m2, &quote_locale(tag_name(alg), locale), b" must be 224, 256, 384, or 512");
             emit_stderr(sys, &format_error(program_name, None, &m2));
             return 1;
         }
@@ -832,8 +828,7 @@ pub(crate) fn run_checksum_applet(
             m1.extend_from_slice(&quote_locale(rl, locale));
             emit_stderr(sys, &format_error(program_name, None, &m1));
             let mut m2 = Vec::from(&b"maximum digest length for "[..]);
-            m2.extend_from_slice(&quote_locale(tag_name(alg), locale));
-            m2.extend_from_slice(b" is 512 bits");
+            push_bytes!(m2, &quote_locale(tag_name(alg), locale), b" is 512 bits");
             emit_stderr(sys, &format_error(program_name, None, &m2));
             return 1;
         }
@@ -1223,8 +1218,7 @@ pub(crate) fn run_checksum_applet(
                 _ => unreachable!(),
             }
             if !is_stdin {
-                out.push(b' ');
-                out.extend_from_slice(f);
+                push_bytes!(out, b' ', f);
             }
             out.push(delim);
             continue;

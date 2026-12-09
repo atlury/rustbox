@@ -172,56 +172,28 @@ fn append_udev_tag(out: &mut Vec<u8>, name: &[u8], val: &[u8]) {
             | b"VOLUME_SET_ID"
             | b"DATA_PREPARER_ID"
     ) {
-        out.extend_from_slice(b"ID_FS_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(&blkid_encode_string(val));
-        out.push(b'\n');
+        push_bytes!(out, b"ID_FS_", name, b'=', &blkid_encode_string(val), b'\n');
     } else if name == b"UUID" || name.starts_with(b"LABEL") || name == b"UUID_SUB" {
-        out.extend_from_slice(b"ID_FS_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(&blkid_safe_string(val));
-        out.push(b'\n');
+        push_bytes!(out, b"ID_FS_", name, b'=', &blkid_safe_string(val), b'\n');
 
         push_bytes!(out, b"ID_FS_", name, b"_ENC=", &blkid_encode_string(val));
         out.push(b'\n');
     } else if name == b"PTUUID" {
-        out.extend_from_slice(b"ID_PART_TABLE_UUID=");
-        out.extend_from_slice(val);
-        out.push(b'\n');
+        push_bytes!(out, b"ID_PART_TABLE_UUID=", val, b'\n');
     } else if name == b"PTTYPE" {
-        out.extend_from_slice(b"ID_PART_TABLE_TYPE=");
-        out.extend_from_slice(val);
-        out.push(b'\n');
+        push_bytes!(out, b"ID_PART_TABLE_TYPE=", val, b'\n');
     } else if name == b"PART_ENTRY_NAME" || name == b"PART_ENTRY_TYPE" {
-        out.extend_from_slice(b"ID_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(&blkid_encode_string(val));
-        out.push(b'\n');
+        push_bytes!(out, b"ID_", name, b'=', &blkid_encode_string(val), b'\n');
     } else if name.starts_with(b"PART_ENTRY_") {
-        out.extend_from_slice(b"ID_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(val);
-        out.push(b'\n');
+        push_bytes!(out, b"ID_", name, b'=', val, b'\n');
     } else if name.len() >= 15
         && (name.ends_with(b"_SECTOR_SIZE")
             || name.ends_with(b"_IO_SIZE")
             || name == b"ALIGNMENT_OFFSET")
     {
-        out.extend_from_slice(b"ID_IOLIMIT_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(val);
-        out.push(b'\n');
+        push_bytes!(out, b"ID_IOLIMIT_", name, b'=', val, b'\n');
     } else {
-        out.extend_from_slice(b"ID_FS_");
-        out.extend_from_slice(name);
-        out.push(b'=');
-        out.extend_from_slice(val);
-        out.push(b'\n');
+        push_bytes!(out, b"ID_FS_", name, b'=', val, b'\n');
     }
 }
 
@@ -243,18 +215,15 @@ fn format_output(
     for (idx, (dev, filtered)) in items.iter().enumerate() {
         match out_fmt {
             OutputFmt::Device => {
-                out.extend_from_slice(dev);
-                out.push(b'\n');
+                push_bytes!(out, dev, b'\n');
             }
             OutputFmt::Value => {
                 for (_, val) in filtered {
-                    out.extend_from_slice(val);
-                    out.push(b'\n');
+                    push_bytes!(out, val, b'\n');
                 }
             }
             OutputFmt::Full => {
-                out.extend_from_slice(dev);
-                out.push(b':');
+                push_bytes!(out, dev, b':');
                 for (k, val) in filtered {
                     out.push(b' ');
                     push_bytes!(out, k, b"=\"", &blkid_safe_print(val, raw_chars, b"\"\\"));
@@ -266,14 +235,9 @@ fn format_output(
                 if idx > 0 {
                     out.push(b'\n');
                 }
-                out.extend_from_slice(b"DEVNAME=");
-                out.extend_from_slice(dev);
-                out.push(b'\n');
+                push_bytes!(out, b"DEVNAME=", dev, b'\n');
                 for (k, val) in filtered {
-                    out.extend_from_slice(k);
-                    out.push(b'=');
-                    out.extend_from_slice(&blkid_safe_print(val, raw_chars, b" \\\"'$`<>"));
-                    out.push(b'\n');
+                    push_bytes!(out, k, b'=', &blkid_safe_print(val, raw_chars, b" \\\"'$`<>"), b'\n');
                 }
             }
             OutputFmt::Udev => {
@@ -462,14 +426,10 @@ fn format_cache_xml(entries: &[CacheEntry]) -> Vec<u8> {
             out.extend_from_slice(format!(" PRI=\"{}\"", e.pri).as_bytes());
         }
         for (k, v) in &e.tags {
-            out.push(b' ');
-            out.extend_from_slice(k);
-            out.push(b'=');
+            push_bytes!(out, b' ', k, b'=');
             push_cache_quoted(&mut out, v);
         }
-        out.push(b'>');
-        out.extend_from_slice(&e.devname);
-        out.extend_from_slice(b"</device>\n");
+        push_bytes!(out, b'>', &e.devname, b"</device>\n");
     }
     out
 }
@@ -596,8 +556,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             OptEvent::Version => {
                 let short = rustbox_core::diag::short_program_name(program_name);
                 let mut v = Vec::new();
-                v.extend_from_slice(short);
-                v.extend_from_slice(b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
+                push_bytes!(v, short, b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
                 return crate::common::emit_stdout_exit(sys, program_name, &v, 4);
             }
             OptEvent::Option { val, arg } => {
@@ -607,8 +566,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 } else if v == b'V' as i32 || v == b'v' as i32 {
                     let short = rustbox_core::diag::short_program_name(program_name);
                     let mut out = Vec::new();
-                    out.extend_from_slice(short);
-                    out.extend_from_slice(b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
+                    push_bytes!(out, short, b" from util-linux 2.42.4  (libblkid 2.42.4, 21-Sep-2026)\n");
                     return crate::common::emit_stdout_exit(sys, program_name, &out, 4);
                 } else if v == b'k' as i32 {
                     return crate::common::emit_stdout_exit(sys, program_name, FS_TYPES, 4);

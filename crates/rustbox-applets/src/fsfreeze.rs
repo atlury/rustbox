@@ -24,8 +24,7 @@ const SPECS: [OptSpec<'static>; 4] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <mountpoint>\n\nSuspend access to a filesystem.\n\nOptions:\n -f, --freeze      freeze the filesystem\n -u, --unfreeze    unfreeze the filesystem\n\n -h, --help        display this help\n -V, --version     display version\n\nFor more details see fsfreeze(8).\n",
     );
@@ -105,8 +104,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         Ok(fd) => fd,
         Err(errno) => {
             let mut msg = Vec::with_capacity(path.len() + 12);
-            msg.extend_from_slice(b"cannot open ");
-            msg.extend_from_slice(path);
+            push_bytes!(msg, b"cannot open ", path);
             emit_stderr(sys, &format_ul_warn(program_name, &msg, errno));
             return 1;
         }
@@ -126,8 +124,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if (st.mode & S_IFMT) != S_IFDIR {
         let _ = sys.close_fd(fd);
         let mut msg = Vec::with_capacity(path.len() + 20);
-        msg.extend_from_slice(path);
-        msg.extend_from_slice(b": is not a directory");
+        push_bytes!(msg, path, b": is not a directory");
         emit_stderr(sys, &format_ul_warnx(program_name, &msg));
         return 1;
     }

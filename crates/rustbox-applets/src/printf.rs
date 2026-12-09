@@ -26,8 +26,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nFORMAT controls the output as in C printf.  Interpreted sequences are:\n\n",
@@ -296,16 +295,14 @@ fn emit_cfcc_warning(
 ) {
     if !rem.is_empty() && !posix {
         let mut msg = Vec::from(&b"warning: "[..]);
-        msg.extend_from_slice(rem);
-        msg.extend_from_slice(b": character(s) following character constant have been ignored");
+        push_bytes!(msg, rem, b": character(s) following character constant have been ignored");
         emit_stderr(sys, &format_error(program_name, None, &msg));
     }
 }
 
 fn emit_numeric_err(raw: &[u8], msg: &[u8], program_name: &[u8], locale: LocaleKind, sys: &mut dyn Sys) {
     let mut full = quote_locale(raw, locale);
-    full.extend_from_slice(b": ");
-    full.extend_from_slice(msg);
+    push_bytes!(full, b": ", msg);
     emit_stderr(sys, &format_error(program_name, None, &full));
 }
 

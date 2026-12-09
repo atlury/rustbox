@@ -40,8 +40,7 @@ struct Control {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... FILE PATTERN...\n",
@@ -66,8 +65,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nEach PATTERN may be:\n",
@@ -543,8 +541,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(fd) => (fd, false),
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(input_path, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(input_path, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return 1;
             }
@@ -572,8 +569,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(r) => r,
                 Err(errmsg) => {
                     let mut msg = quote_locale(p, locale);
-                    msg.extend_from_slice(b": invalid regular expression: ");
-                    msg.extend_from_slice(errmsg);
+                    push_bytes!(msg, b": invalid regular expression: ", errmsg);
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     return 1;
                 }
@@ -622,8 +618,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             if val == last_line_val {
                 let mut msg = Vec::from(&b"warning: line number "[..]);
-                msg.extend_from_slice(&quote_locale(p, locale));
-                msg.extend_from_slice(b" is the same as preceding line number");
+                push_bytes!(msg, &quote_locale(p, locale), b" is the same as preceding line number");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
             }
             last_line_val = val;

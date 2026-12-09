@@ -19,8 +19,7 @@ const SPECS: [OptSpec<'static>; 1] = [OptSpec::flag("null", b'0')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION] [VARIABLE]...\n",
         "Print the values of the specified environment VARIABLE(s).\n",
@@ -28,8 +27,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "  -0, --null\n",
         "         end each output line with NUL, not newline\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_usage_builtin_warning(&mut out, "printenv");
     append_ancillary_info(&mut out, "printenv");
     out
@@ -65,8 +63,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let vars = sys.env_vars();
         for (name, val) in &vars {
             if let Some(qs) = qstyle {
-                out.extend_from_slice(&quote_with_style(name, qs, locale));
-                out.push(b'=');
+                push_bytes!(out, &quote_with_style(name, qs, locale), b'=');
                 if !val.is_empty()
                     || matches!(
                         qs,
@@ -76,9 +73,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     out.extend_from_slice(&quote_with_style(val, qs, locale));
                 }
             } else {
-                out.extend_from_slice(name);
-                out.push(b'=');
-                out.extend_from_slice(val);
+                push_bytes!(out, name, b'=', val);
             }
             out.push(term);
         }

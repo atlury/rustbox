@@ -18,8 +18,7 @@ const SPECS: [OptSpec<'static>; 1] = [OptSpec::short_flag(b'w')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION] [FILE]\n",
@@ -28,8 +27,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "tsort");
     out
 }
@@ -86,8 +84,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     let mut out = Vec::new();
     for line in &res.output_lines {
-        out.extend_from_slice(line);
-        out.push(b'\n');
+        push_bytes!(out, line, b'\n');
     }
     if !out.is_empty() {
         if let Err(code) = write_stdout_checked(sys, program_name, &out, 1) {

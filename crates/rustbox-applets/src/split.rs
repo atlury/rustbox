@@ -82,8 +82,7 @@ enum SplitWay {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE [PREFIX]]\n",
@@ -125,8 +124,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nThe SIZE argument is an integer and optional unit (example: 10K is 10*1024).\n",
@@ -388,8 +386,7 @@ impl<'a> OutState<'a> {
                 })?;
             if self.verbose {
                 let mut msg = Vec::from(&b"executing with FILE="[..]);
-                msg.extend_from_slice(&quote_locale(name, self.locale));
-                msg.push(b'\n');
+                push_bytes!(msg, &quote_locale(name, self.locale), b'\n');
                 write_stdout_checked(sys, self.program_name, &msg, 1)?;
             }
             Ok((fd, Some(pid)))
@@ -451,8 +448,7 @@ impl<'a> OutState<'a> {
             };
             if self.verbose {
                 let mut msg = Vec::from(&b"creating file "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(name, self.locale));
-                msg.push(b'\n');
+                push_bytes!(msg, &quote_shell_escape_always(name, self.locale), b'\n');
                 write_stdout_checked(sys, self.program_name, &msg, 1)?;
             }
             Ok((fd, None))
@@ -1440,8 +1436,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let s = arg.unwrap_or_default();
                     if s.contains(&b'/') {
                         let mut msg = Vec::from(&b"invalid suffix "[..]);
-                        msg.extend_from_slice(&quote_locale(s, locale));
-                        msg.extend_from_slice(b", contains directory separator");
+                        push_bytes!(msg, &quote_locale(s, locale), b", contains directory separator");
                         let mut err = format_error(program_name, None, &msg);
                         append_try_help(&mut err, program_name);
                         emit_stderr(sys, &err);
@@ -1680,8 +1675,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(fd) => (fd, true),
             Err(e) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(in_file, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(in_file, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(e), &msg));
                 return 1;
             }

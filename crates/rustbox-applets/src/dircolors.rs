@@ -86,8 +86,7 @@ enum ParseState {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]\n",
@@ -104,8 +103,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nIf FILE is specified, read it to determine which colors to use for which\n",
@@ -289,8 +287,7 @@ where
 
         if unrecognized && (state == ParseState::TermSure || state == ParseState::TermYes) {
             let mut msg = qfile;
-            msg.extend_from_slice(format!(":{line_number}: unrecognized keyword ").as_bytes());
-            msg.extend_from_slice(keywd);
+            push_bytes!(msg, format!(":{line_number}: unrecognized keyword ").as_bytes(), keywd);
             emit_stderr(sys, &format_error(program_name, None, &msg));
             ok = false;
         }
@@ -376,8 +373,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     if print_database {
         let mut out = Vec::with_capacity(6000);
         for &line in G_LINES {
-            out.extend_from_slice(line);
-            out.push(b'\n');
+            push_bytes!(out, line, b'\n');
         }
         return crate::common::emit_stdout_exit(sys, program_name, &out, 1);
     }

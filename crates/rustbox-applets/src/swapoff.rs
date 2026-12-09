@@ -29,8 +29,7 @@ const SPECS: [OptSpec<'static>; 6] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] [<spec>]\n\nDisable devices and files for paging and swapping.\n\nOptions:\n -a, --all              disable all swaps from /proc/swaps\n -v, --verbose          verbose mode\n\n -h, --help             display this help\n -V, --version          display version\n\nThe <spec> parameter:\n -L <label>             LABEL of device to be used\n -U <uuid>              UUID of device to be used\n LABEL=<label>          LABEL of device to be used\n UUID=<uuid>            UUID of device to be used\n <device>               name of device to be used\n <file>                 name of file to be used\n\nFor more details see swapoff(8).\n",
     );
@@ -197,8 +196,7 @@ fn do_swapoff(
 ) -> Result<i32, i32> {
     if verbose {
         let mut line = b"swapoff ".to_vec();
-        line.extend_from_slice(orig_special);
-        line.push(b'\n');
+        push_bytes!(line, orig_special, b'\n');
         let _ = write_stdout_checked(sys, program_name, &line, 1);
     }
 

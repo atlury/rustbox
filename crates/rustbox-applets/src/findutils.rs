@@ -1861,8 +1861,7 @@ fn format_ls_line(sys: &dyn Sys, ctx: &FindCtx, path: &[u8], st: &FileStat) -> V
     line.extend_from_slice(path);
     if (st.mode & 0o170000) == 0o120000 {
         if let Ok(tgt) = sys.readlink(path) {
-            line.extend_from_slice(b" -> ");
-            line.extend_from_slice(&tgt);
+            push_bytes!(line, b" -> ", &tgt);
         }
     }
     line.push(b'\n');
@@ -3242,15 +3241,13 @@ pub fn run_xargs(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
 
     fn parse_err(sys: &mut dyn Sys, opt: &[u8]) -> i32 {
         let mut msg = b"xargs: unrecognized option '".to_vec();
-        msg.extend_from_slice(opt);
-        msg.extend_from_slice(b"'\nTry 'xargs --help' for more information.\n");
+        push_bytes!(msg, opt, b"'\nTry 'xargs --help' for more information.\n");
         emit_stderr(sys, &msg);
         1
     }
     fn missing_arg(sys: &mut dyn Sys, opt: &[u8]) -> i32 {
         let mut msg = b"xargs: option '".to_vec();
-        msg.extend_from_slice(opt);
-        msg.extend_from_slice(b"' requires an argument\nTry 'xargs --help' for more information.\n");
+        push_bytes!(msg, opt, b"' requires an argument\nTry 'xargs --help' for more information.\n");
         emit_stderr(sys, &msg);
         1
     }
@@ -4106,9 +4103,7 @@ pub fn run_locate(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 Ok(r) => compiled_res.push(r),
                 Err(e) => {
                     let mut msg = prog.to_vec();
-                    msg.extend_from_slice(b": ");
-                    msg.extend_from_slice(e);
-                    msg.push(b'\n');
+                    push_bytes!(msg, b": ", e, b'\n');
                     emit_stderr(sys, &msg);
                     return 1;
                 }

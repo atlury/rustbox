@@ -86,8 +86,7 @@ const EXTRA_SPECS: [OptSpec<'static>; 37] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -165,8 +164,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "pr");
     out
 }
@@ -231,8 +229,7 @@ fn getoptnum(
         None => b"",
     };
     let mut msg = Vec::from(err_prefix);
-    msg.extend_from_slice(b": ");
-    msg.extend_from_slice(&quote_locale(s, locale));
+    push_bytes!(msg, b": ", &quote_locale(s, locale));
 
     if let Some(v) = parse_signed_i64(trimmed) {
         if v >= i64::from(min) && v <= i64::from(i32::MAX) {

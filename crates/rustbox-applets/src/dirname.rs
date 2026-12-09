@@ -17,8 +17,7 @@ const SPECS: [OptSpec<'static>; 1] = [OptSpec::flag("zero", b'z')];
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION] NAME...\n",
         "Output each NAME with its last non-slash component and trailing slashes\n",

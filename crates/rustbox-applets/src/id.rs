@@ -28,8 +28,7 @@ const SPECS: [OptSpec<'static>; 8] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [USER]...\n",
@@ -249,30 +248,22 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         } else {
             out.extend_from_slice(format!("uid={ruid}").as_bytes());
             if let Some(rec) = lookup_passwd_by_uid(&passwd_db, ruid) {
-                out.push(b'(');
-                out.extend_from_slice(rec.name);
-                out.push(b')');
+                push_bytes!(out, b'(', rec.name, b')');
             }
             out.extend_from_slice(format!(" gid={rgid}").as_bytes());
             if let Some(gname) = lookup_group_by_gid(&group_db, rgid) {
-                out.push(b'(');
-                out.extend_from_slice(gname);
-                out.push(b')');
+                push_bytes!(out, b'(', gname, b')');
             }
             if euid != ruid {
                 out.extend_from_slice(format!(" euid={euid}").as_bytes());
                 if let Some(rec) = lookup_passwd_by_uid(&passwd_db, euid) {
-                    out.push(b'(');
-                    out.extend_from_slice(rec.name);
-                    out.push(b')');
+                    push_bytes!(out, b'(', rec.name, b')');
                 }
             }
             if egid != rgid {
                 out.extend_from_slice(format!(" egid={egid}").as_bytes());
                 if let Some(gname) = lookup_group_by_gid(&group_db, egid) {
-                    out.push(b'(');
-                    out.extend_from_slice(gname);
-                    out.push(b')');
+                    push_bytes!(out, b'(', gname, b')');
                 }
             }
             let mut listed = alloc::vec![rgid];
@@ -291,9 +282,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 out.extend_from_slice(format!("{g}").as_bytes());
                 if let Some(gname) = lookup_group_by_gid(&group_db, g) {
-                    out.push(b'(');
-                    out.extend_from_slice(gname);
-                    out.push(b')');
+                    push_bytes!(out, b'(', gname, b')');
                 }
             }
             out.push(b'\n');

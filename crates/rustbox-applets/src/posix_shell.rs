@@ -194,8 +194,7 @@ fn check_standalone_help_version(
     }
     if first == b"--version" {
         let mut out = Vec::new();
-        out.extend_from_slice(name);
-        out.extend_from_slice(b" (rustbox POSIX.1-2024) 0.1.0\n");
+        push_bytes!(out, name, b" (rustbox POSIX.1-2024) 0.1.0\n");
         return Some(match write_stdout_checked(sys, program_name, &out, 1) {
             Ok(()) => 0,
             Err(rc) => rc,
@@ -1265,8 +1264,7 @@ impl<'a> Lexer<'a> {
                     found = true;
                     break;
                 }
-                body.extend_from_slice(line_slice);
-                body.push(b'\n');
+                push_bytes!(body, line_slice, b'\n');
             }
             if !found {
                 return Err(b"here-document delimited by end-of-file".to_vec());
@@ -3602,8 +3600,7 @@ fn expand_braced_param(
                 let assigned = expand_word_nosplit(mod_word, false, state, sys, ctx)?;
                 if let Err(err_msg) = state.set_var(param, assigned.clone()) {
                     let mut msg = param.to_vec();
-                    msg.extend_from_slice(b": ");
-                    msg.extend_from_slice(err_msg);
+                    push_bytes!(msg, b": ", err_msg);
                     state.diag_error(sys, &msg);
                     return Err(msg);
                 }
@@ -3632,8 +3629,7 @@ fn expand_braced_param(
                     expand_word_nosplit(mod_word, false, state, sys, ctx)?
                 };
                 let mut full = param.to_vec();
-                full.extend_from_slice(b": ");
-                full.extend_from_slice(&msg_text);
+                push_bytes!(full, b": ", &msg_text);
                 state.diag_error(sys, &full);
                 return Err(full);
             } else if param == b"@" {
@@ -5728,8 +5724,7 @@ fn exec_simple_command(
                     Err(_) => return state.fail_fatal(sys, 1, None),
                 };
                 let mut combined = aname;
-                combined.push(b'=');
-                combined.extend_from_slice(&val);
+                push_bytes!(combined, b'=', &val);
                 expanded_words.push(combined);
                 continue;
             }
@@ -5762,9 +5757,7 @@ fn exec_simple_command(
                 trace.push(b' ');
             }
             first = false;
-            trace.extend_from_slice(k);
-            trace.push(b'=');
-            trace.extend_from_slice(v);
+            push_bytes!(trace, k, b'=', v);
         }
         for w in &expanded_words {
             if !first {
@@ -6219,9 +6212,7 @@ fn builtin_alias(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i
     if args.is_empty() {
         for (k, v) in &state.aliases {
             let mut line = k.clone();
-            line.push(b'=');
-            line.extend_from_slice(&shell_quote_single(v));
-            line.push(b'\n');
+            push_bytes!(line, b'=', &shell_quote_single(v), b'\n');
             state.io.write_stdout_raw(sys, &line);
         }
         return 0;
@@ -6239,9 +6230,7 @@ fn builtin_alias(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i
             }
         } else if let Some(val) = state.aliases.get(arg) {
             let mut line = arg.to_vec();
-            line.push(b'=');
-            line.extend_from_slice(&shell_quote_single(val));
-            line.push(b'\n');
+            push_bytes!(line, b'=', &shell_quote_single(val), b'\n');
             state.io.write_stdout_raw(sys, &line);
         } else {
             state.diag_named(sys, arg, b"not found");
@@ -6583,55 +6572,43 @@ fn identify_command(
             if verbose {
                 push_bytes!(out, cmd, b" is aliased to `", aval, b"'\n");
             } else {
-                out.extend_from_slice(b"alias ");
-                out.extend_from_slice(cmd);
-                out.push(b'=');
-                out.extend_from_slice(&shell_quote_single(aval));
-                out.push(b'\n');
+                push_bytes!(out, b"alias ", cmd, b'=', &shell_quote_single(aval), b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             return 0;
         }
         if is_reserved_word(cmd) {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is a shell keyword\n");
+                push_bytes!(out, cmd, b" is a shell keyword\n");
             } else {
-                out.extend_from_slice(cmd);
-                out.push(b'\n');
+                push_bytes!(out, cmd, b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             return 0;
         }
         if state.functions.contains_key(cmd) {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is a function\n");
+                push_bytes!(out, cmd, b" is a function\n");
             } else {
-                out.extend_from_slice(cmd);
-                out.push(b'\n');
+                push_bytes!(out, cmd, b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             return 0;
         }
         if is_special_builtin(cmd) {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is a special shell builtin\n");
+                push_bytes!(out, cmd, b" is a special shell builtin\n");
             } else {
-                out.extend_from_slice(cmd);
-                out.push(b'\n');
+                push_bytes!(out, cmd, b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             return 0;
         }
         if is_regular_builtin(cmd) {
             if verbose {
-                out.extend_from_slice(cmd);
-                out.extend_from_slice(b" is a shell builtin\n");
+                push_bytes!(out, cmd, b" is a shell builtin\n");
             } else {
-                out.extend_from_slice(cmd);
-                out.push(b'\n');
+                push_bytes!(out, cmd, b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             return 0;
@@ -6644,8 +6621,7 @@ fn identify_command(
                 push_bytes!(out, cmd, b" is ", &p);
                 out.push(b'\n');
             } else {
-                out.extend_from_slice(&p);
-                out.push(b'\n');
+                push_bytes!(out, &p, b'\n');
             }
             state.io.write_stdout_raw(sys, &out);
             0
@@ -6870,11 +6846,9 @@ fn builtin_attr_var(
                 continue;
             }
             let mut line = kw.to_vec();
-            line.push(b' ');
-            line.extend_from_slice(name);
+            push_bytes!(line, b' ', name);
             if let Some(val) = &entry.value {
-                line.push(b'=');
-                line.extend_from_slice(&shell_quote_single(val));
+                push_bytes!(line, b'=', &shell_quote_single(val));
             }
             line.push(b'\n');
             state.io.write_stdout_raw(sys, &line);
@@ -6977,9 +6951,7 @@ fn builtin_set(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i32
         for (k, e) in &state.vars {
             if let Some(val) = &e.value {
                 let mut line = k.clone();
-                line.push(b'=');
-                line.extend_from_slice(&shell_quote_single(val));
-                line.push(b'\n');
+                push_bytes!(line, b'=', &shell_quote_single(val), b'\n');
                 state.io.write_stdout_raw(sys, &line);
             }
         }
@@ -7038,9 +7010,7 @@ fn builtin_set(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> i32
                                 }
                                 line.extend_from_slice(if on { b"on\n" } else { b"off\n" });
                             } else {
-                                line.extend_from_slice(if on { b"set -o " } else { b"set +o " });
-                                line.extend_from_slice(name);
-                                line.push(b'\n');
+                                push_bytes!(line, if on { b"set -o " } else { b"set +o " }, name, b'\n');
                             }
                             state.io.write_stdout_raw(sys, &line);
                         }
@@ -7516,9 +7486,7 @@ fn print_trap_line(sig: i32, act: &TrapAction, state: &ShellState, sys: &mut dyn
         TrapAction::Ignore => line.extend_from_slice(b"''"),
         TrapAction::Action(cmd) => line.extend_from_slice(&shell_quote_single(cmd)),
     }
-    line.push(b' ');
-    line.extend_from_slice(&format_trap_cond(sig));
-    line.push(b'\n');
+    push_bytes!(line, b' ', &format_trap_cond(sig), b'\n');
     state.io.write_stdout_raw(sys, &line);
 }
 
@@ -7674,9 +7642,7 @@ fn builtin_ulimit(args: &[&[u8]], state: &mut ShellState, sys: &mut dyn Sys) -> 
             if let Ok((s, h)) = sys.prlimit64_call(0, r.id, None) {
                 let v = if report_hard { h } else { s };
                 let mut line = r.label.to_vec();
-                line.extend_from_slice(b": ");
-                line.extend_from_slice(&format_ulimit_val(v, r.unit));
-                line.push(b'\n');
+                push_bytes!(line, b": ", &format_ulimit_val(v, r.unit), b'\n');
                 state.io.write_stdout_raw(sys, &line);
             }
         }

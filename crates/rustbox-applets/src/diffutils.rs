@@ -505,10 +505,7 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Help => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"Usage: ");
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(CMP_HELP_TAIL);
+                push_bytes!(msg, b"Usage: ", program_name, b' ', CMP_HELP_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 2) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -674,13 +671,9 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         for _ in 0..pad {
                             out.push(b' ');
                         }
-                        out.push(b' ');
-                        out.extend_from_slice(&ob);
-                        out.push(b' ');
-                        out.extend_from_slice(&format_cmp_byte_char(b));
+                        push_bytes!(out, b' ', &ob, b' ', &format_cmp_byte_char(b));
                     } else {
-                        out.push(b' ');
-                        out.extend_from_slice(&ob);
+                        push_bytes!(out, b' ', &ob);
                     }
                     out.push(b'\n');
                     if out.len() >= 32768 {
@@ -702,14 +695,7 @@ pub fn run_cmp(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let ob = format_octal_padded(b);
                         let ca = format_cmp_byte_char(a);
                         let cb = format_cmp_byte_char(b);
-                        msg.extend_from_slice(b" is ");
-                        msg.extend_from_slice(&oa);
-                        msg.push(b' ');
-                        msg.extend_from_slice(&ca);
-                        msg.push(b' ');
-                        msg.extend_from_slice(&ob);
-                        msg.push(b' ');
-                        msg.extend_from_slice(&cb);
+                        push_bytes!(msg, b" is ", &oa, b' ', &ca, b' ', &ob, b' ', &cb);
                     }
                     msg.push(b'\n');
                     cmp_close_fds(sys, fd1, fd2);
@@ -981,8 +967,7 @@ impl ColorPalette {
                 ColorCtx::Add => &self.ad,
                 ColorCtx::Delete => &self.de,
             };
-            out.extend_from_slice(code);
-            out.extend_from_slice(&self.rc);
+            push_bytes!(out, code, &self.rc);
         }
         *last = next;
     }
@@ -2569,13 +2554,10 @@ fn diff_file_pair(
 
     if !cfg.paginate {
         if let Some((pa, pb)) = recursive_header {
-            out.extend_from_slice(b"diff");
-            out.extend_from_slice(&cfg.switch_string);
-            out.push(b' ');
-            out.extend_from_slice(&quote_diff_filename(pa, cfg.locale));
-            out.push(b' ');
-            out.extend_from_slice(&quote_diff_filename(pb, cfg.locale));
-            out.push(b'\n');
+            push_bytes!(out,
+                b"diff", &cfg.switch_string, b' ', &quote_diff_filename(pa, cfg.locale), b' ',
+                &quote_diff_filename(pb, cfg.locale), b'\n'
+            );
         }
     }
 
@@ -2652,20 +2634,16 @@ fn diff_file_pair(
         }
         DiffFormat::Unified(ctx) => {
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
-            out.extend_from_slice(b"--- ");
-            out.extend_from_slice(&hdr_la);
+            push_bytes!(out, b"--- ", &hdr_la);
             if let Some((sec, nsec)) = mtime_a {
-                out.push(b'\t');
-                out.extend_from_slice(&format_unified_mtime(sec, nsec, &cfg.tz));
+                push_bytes!(out, b'\t', &format_unified_mtime(sec, nsec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
-            out.extend_from_slice(b"+++ ");
-            out.extend_from_slice(&hdr_lb);
+            push_bytes!(out, b"+++ ", &hdr_lb);
             if let Some((sec, nsec)) = mtime_b {
-                out.push(b'\t');
-                out.extend_from_slice(&format_unified_mtime(sec, nsec, &cfg.tz));
+                push_bytes!(out, b'\t', &format_unified_mtime(sec, nsec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
@@ -2809,20 +2787,16 @@ fn diff_file_pair(
         }
         DiffFormat::Context(ctx) => {
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
-            out.extend_from_slice(b"*** ");
-            out.extend_from_slice(&hdr_la);
+            push_bytes!(out, b"*** ", &hdr_la);
             if let Some((sec, _)) = mtime_a {
-                out.push(b'\t');
-                out.extend_from_slice(&format_context_mtime(sec, &cfg.tz));
+                push_bytes!(out, b'\t', &format_context_mtime(sec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
             pal.set(&mut out, &mut last_ctx, ColorCtx::Header, ce);
-            out.extend_from_slice(b"--- ");
-            out.extend_from_slice(&hdr_lb);
+            push_bytes!(out, b"--- ", &hdr_lb);
             if let Some((sec, _)) = mtime_b {
-                out.push(b'\t');
-                out.extend_from_slice(&format_context_mtime(sec, &cfg.tz));
+                push_bytes!(out, b'\t', &format_context_mtime(sec, &cfg.tz));
             }
             pal.set(&mut out, &mut last_ctx, ColorCtx::Reset, ce);
             out.push(b'\n');
@@ -3149,8 +3123,7 @@ fn diff_file_pair(
                                 in_insert = false;
                             }
                         } else {
-                            out.extend_from_slice(&line_buf);
-                            out.push(b'\n');
+                            push_bytes!(out, &line_buf, b'\n');
                         }
                     }
                     if in_insert {
@@ -3736,8 +3709,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(re) => function_regexes.push(re),
                     Err(err_msg) => {
                         let mut body = squote_diff(a, loc);
-                        body.extend_from_slice(b": ");
-                        body.extend_from_slice(err_msg);
+                        push_bytes!(body, b": ", err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -3747,8 +3719,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(re) => ignore_regexes.push(re),
                     Err(err_msg) => {
                         let mut body = squote_diff(a, loc);
-                        body.extend_from_slice(b": ");
-                        body.extend_from_slice(err_msg);
+                        push_bytes!(body, b": ", err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -3990,10 +3961,7 @@ pub fn run_diff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             OptEvent::Help => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"Usage: ");
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(DIFF_HELP_TAIL);
+                push_bytes!(msg, b"Usage: ", program_name, b' ', DIFF_HELP_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 2) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -4186,12 +4154,10 @@ fn build_switch_string(
                 k += 1;
             }
         }
-        out.push(b' ');
-        out.extend_from_slice(&quote_with_style(a, QuotingStyle::Shell, locale));
+        push_bytes!(out, b' ', &quote_with_style(a, QuotingStyle::Shell, locale));
         if take_next && i + 1 < args.len() {
             i += 1;
-            out.push(b' ');
-            out.extend_from_slice(&quote_with_style(args[i], QuotingStyle::Shell, locale));
+            push_bytes!(out, b' ', &quote_with_style(args[i], QuotingStyle::Shell, locale));
         }
         i += 1;
     }
@@ -4498,9 +4464,7 @@ fn compare_top_pair(
     let (st, mut file_out) = diff_file_pair(&d1, &d2, la, lb, mta_opt, mtb_opt, cfg, None);
     if cfg.paginate && !file_out.is_empty() {
         let mut hdr = b"diff ".to_vec();
-        hdr.extend_from_slice(p1);
-        hdr.push(b' ');
-        hdr.extend_from_slice(p2);
+        push_bytes!(hdr, p1, b' ', p2);
         file_out = paginate_with_pr(sys, &hdr, &file_out);
     }
     out.extend_from_slice(&file_out);
@@ -4763,8 +4727,7 @@ fn emit_ed_dot_lines(out: &mut Vec<u8>, lines: &[&[u8]]) -> bool {
             leading_dot = true;
             out.push(b'.');
         }
-        out.extend_from_slice(l);
-        out.push(b'\n');
+        push_bytes!(out, l, b'\n');
     }
     leading_dot
 }
@@ -4880,10 +4843,7 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             }
             OptEvent::Help => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"Usage: ");
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(DIFF3_HELP_TAIL);
+                push_bytes!(msg, b"Usage: ", program_name, b' ', DIFF3_HELP_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 2) {
                     Ok(()) => 0,
                     Err(c) => c,
@@ -5162,21 +5122,15 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     }
                 } else {
                     conflicts = true;
-                    out.extend_from_slice(b"<<<<<<< ");
-                    out.extend_from_slice(lbl_o);
-                    out.push(b'\n');
+                    push_bytes!(out, b"<<<<<<< ", lbl_o, b'\n');
                     for l in &o_lines[sp.o0..sp.o1] {
-                        out.extend_from_slice(l);
-                        out.push(b'\n');
+                        push_bytes!(out, l, b'\n');
                     }
                     out.extend_from_slice(b"=======\n");
                     for l in &y_lines[sp.y0..sp.y1] {
-                        out.extend_from_slice(l);
-                        out.push(b'\n');
+                        push_bytes!(out, l, b'\n');
                     }
-                    out.extend_from_slice(b">>>>>>> ");
-                    out.extend_from_slice(lbl_y);
-                    out.push(b'\n');
+                    push_bytes!(out, b">>>>>>> ", lbl_y, b'\n');
                 }
             } else if simple_only {
                 for (k, l) in m_lines[sp.m0..sp.m1].iter().enumerate() {
@@ -5187,30 +5141,21 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 }
             } else if flagging {
                 conflicts = true;
-                out.extend_from_slice(b"<<<<<<< ");
-                out.extend_from_slice(lbl_m);
-                out.push(b'\n');
+                push_bytes!(out, b"<<<<<<< ", lbl_m, b'\n');
                 for l in &m_lines[sp.m0..sp.m1] {
-                    out.extend_from_slice(l);
-                    out.push(b'\n');
+                    push_bytes!(out, l, b'\n');
                 }
                 if show_2nd {
-                    out.extend_from_slice(b"||||||| ");
-                    out.extend_from_slice(lbl_o);
-                    out.push(b'\n');
+                    push_bytes!(out, b"||||||| ", lbl_o, b'\n');
                     for l in &o_lines[sp.o0..sp.o1] {
-                        out.extend_from_slice(l);
-                        out.push(b'\n');
+                        push_bytes!(out, l, b'\n');
                     }
                 }
                 out.extend_from_slice(b"=======\n");
                 for l in &y_lines[sp.y0..sp.y1] {
-                    out.extend_from_slice(l);
-                    out.push(b'\n');
+                    push_bytes!(out, l, b'\n');
                 }
-                out.extend_from_slice(b">>>>>>> ");
-                out.extend_from_slice(lbl_y);
-                out.push(b'\n');
+                push_bytes!(out, b">>>>>>> ", lbl_y, b'\n');
             } else {
                 for (k, l) in y_lines[sp.y0..sp.y1].iter().enumerate() {
                     out.extend_from_slice(l);
@@ -5235,14 +5180,12 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 let mlen = sp.m1 - sp.m0;
                 let ylen = sp.y1 - sp.y0;
                 if ylen == 0 && mlen > 0 {
-                    out.extend_from_slice(&format_normal_range(sp.m0, mlen));
-                    out.extend_from_slice(b"d\n");
+                    push_bytes!(out, &format_normal_range(sp.m0, mlen), b"d\n");
                 } else {
                     if mlen == 0 {
                         out.extend_from_slice(format!("{}a\n", sp.m0).as_bytes());
                     } else {
-                        out.extend_from_slice(&format_normal_range(sp.m0, mlen));
-                        out.extend_from_slice(b"c\n");
+                        push_bytes!(out, &format_normal_range(sp.m0, mlen), b"c\n");
                     }
                     let ld = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
                     emit_ed_undot(&mut out, ld, sp.m0 + 1, ylen);
@@ -5256,14 +5199,10 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 let low0 = sp.m0 + 1;
                 out.extend_from_slice(format!("{high0}a\n=======\n").as_bytes());
                 let ld1 = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
-                out.extend_from_slice(b">>>>>>> ");
-                out.extend_from_slice(lbl_y);
-                out.push(b'\n');
+                push_bytes!(out, b">>>>>>> ", lbl_y, b'\n');
                 emit_ed_undot(&mut out, ld1, high0 + 2, (sp.o1 - sp.o0) + (sp.y1 - sp.y0) + 1);
 
-                out.extend_from_slice(format!("{}a\n<<<<<<< ", low0 - 1).as_bytes());
-                out.extend_from_slice(lbl_o);
-                out.push(b'\n');
+                push_bytes!(out, format!("{}a\n<<<<<<< ", low0 - 1).as_bytes(), lbl_o, b'\n');
                 let ld2 = emit_ed_dot_lines(&mut out, &o_lines[sp.o0..sp.o1]);
                 emit_ed_undot(&mut out, ld2, low0 + 1, sp.o1 - sp.o0);
             } else {
@@ -5277,34 +5216,26 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     out.extend_from_slice(format!("{high0}a\n").as_bytes());
                     let mut ld1 = false;
                     if show_2nd {
-                        out.extend_from_slice(b"||||||| ");
-                        out.extend_from_slice(lbl_o);
-                        out.push(b'\n');
+                        push_bytes!(out, b"||||||| ", lbl_o, b'\n');
                         ld1 = emit_ed_dot_lines(&mut out, &o_lines[sp.o0..sp.o1]);
                     }
                     out.extend_from_slice(b"=======\n");
                     ld1 |= emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
-                    out.extend_from_slice(b">>>>>>> ");
-                    out.extend_from_slice(lbl_y);
-                    out.push(b'\n');
+                    push_bytes!(out, b">>>>>>> ", lbl_y, b'\n');
                     emit_ed_undot(&mut out, ld1, high0 + 2, (sp.o1 - sp.o0) + (sp.y1 - sp.y0) + 1);
 
-                    out.extend_from_slice(format!("{}a\n<<<<<<< ", low0 - 1).as_bytes());
-                    out.extend_from_slice(lbl_m);
-                    out.push(b'\n');
+                    push_bytes!(out, format!("{}a\n<<<<<<< ", low0 - 1).as_bytes(), lbl_m, b'\n');
                     emit_ed_undot(&mut out, false, low0 + 1, sp.o1 - sp.o0);
                 } else {
                     let mlen = sp.m1 - sp.m0;
                     let ylen = sp.y1 - sp.y0;
                     if ylen == 0 && mlen > 0 {
-                        out.extend_from_slice(&format_normal_range(sp.m0, mlen));
-                        out.extend_from_slice(b"d\n");
+                        push_bytes!(out, &format_normal_range(sp.m0, mlen), b"d\n");
                     } else {
                         if mlen == 0 {
                             out.extend_from_slice(format!("{}a\n", sp.m0).as_bytes());
                         } else {
-                            out.extend_from_slice(&format_normal_range(sp.m0, mlen));
-                            out.extend_from_slice(b"c\n");
+                            push_bytes!(out, &format_normal_range(sp.m0, mlen), b"c\n");
                         }
                         let ld = emit_ed_dot_lines(&mut out, &y_lines[sp.y0..sp.y1]);
                         emit_ed_undot(&mut out, ld, sp.m0 + 1, ylen);
@@ -5344,13 +5275,10 @@ pub fn run_diff3(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             out.extend_from_slice(hdr);
             let emit_block = |out: &mut Vec<u8>, tag: &[u8], lines: &[&[u8]], has_nl: bool, s: usize, e: usize, with_lines: bool| {
                 let c = if e == s { b'a' } else { b'c' };
-                out.extend_from_slice(tag);
-                out.extend_from_slice(&fmt_seg(s, e, c));
-                out.push(b'\n');
+                push_bytes!(out, tag, &fmt_seg(s, e, c), b'\n');
                 if with_lines {
                     for (k, l) in lines[s..e].iter().enumerate() {
-                        out.extend_from_slice(line_prefix);
-                        out.extend_from_slice(l);
+                        push_bytes!(out, line_prefix, l);
                         if s + k + 1 < lines.len() || has_nl {
                             out.push(b'\n');
                         } else {
@@ -5470,8 +5398,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     Ok(re) => ignore_regexes.push(re),
                     Err(err_msg) => {
                         let mut body = squote_diff(a, loc);
-                        body.extend_from_slice(b": ");
-                        body.extend_from_slice(err_msg);
+                        push_bytes!(body, b": ", err_msg);
                         return emit_diff_fatal(sys, program_name, &body);
                     }
                 }
@@ -5505,10 +5432,7 @@ pub fn run_sdiff(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             }
             OptEvent::Help => {
                 let mut msg = Vec::new();
-                msg.extend_from_slice(b"Usage: ");
-                msg.extend_from_slice(program_name);
-                msg.push(b' ');
-                msg.extend_from_slice(SDIFF_HELP_TAIL);
+                push_bytes!(msg, b"Usage: ", program_name, b' ', SDIFF_HELP_TAIL);
                 return match write_stdout_checked(sys, program_name, &msg, 2) {
                     Ok(()) => 0,
                     Err(c) => c,

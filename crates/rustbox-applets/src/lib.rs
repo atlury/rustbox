@@ -6,7 +6,8 @@ extern crate alloc;
 
 macro_rules! push_bytes {
     ($buf:expr, $($part:expr),+ $(,)?) => {{
-        $( ($buf).extend_from_slice($part); )+
+        use $crate::common::PushBytesExt as _;
+        $( ($buf).push_piece($part); )+
     }};
 }
 

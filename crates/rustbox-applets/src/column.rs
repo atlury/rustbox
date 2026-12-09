@@ -460,8 +460,7 @@ fn render_columns(
     let max_vis = widths.iter().copied().max().unwrap_or(0);
     if termwidth > 0 && max_vis >= termwidth {
         for l in lines {
-            out.extend_from_slice(l);
-            out.push(b'\n');
+            push_bytes!(out, l, b'\n');
         }
         return out;
     }
@@ -1373,8 +1372,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         ColMode::Simple => {
             let mut out = Vec::new();
             for l in &raw_lines {
-                out.extend_from_slice(l);
-                out.push(b'\n');
+                push_bytes!(out, l, b'\n');
             }
             out
         }

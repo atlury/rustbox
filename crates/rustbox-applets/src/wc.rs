@@ -152,8 +152,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "wc");
     out
 }
@@ -317,8 +316,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 Ok(d) => d,
                 Err(errno) => {
                     let mut msg = Vec::from(&b"cannot open "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(f0, locale));
-                    msg.extend_from_slice(b" for reading");
+                    push_bytes!(msg, &quote_shell_escape_always(f0, locale), b" for reading");
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                     return 1;
                 }
@@ -338,8 +336,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let mut msg = Vec::from(
                         &b"when reading file names from standard input, no file name of "[..],
                     );
-                    msg.extend_from_slice(&quote_shell_escape_always(part, locale));
-                    msg.extend_from_slice(b" allowed");
+                    push_bytes!(msg, &quote_shell_escape_always(part, locale), b" allowed");
                     emit_stderr(sys, &format_error(program_name, None, &msg));
                     ok = false;
                     continue;
@@ -393,8 +390,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             Ok(r) => r,
             Err(errno) => {
                 let mut msg = Vec::from(&b"cannot open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(f0, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(f0, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return 1;
             }
@@ -411,8 +407,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let mut msg = Vec::from(
                     &b"when reading file names from standard input, no file name of "[..],
                 );
-                msg.extend_from_slice(&quote_shell_escape_always(part, locale));
-                msg.extend_from_slice(b" allowed");
+                push_bytes!(msg, &quote_shell_escape_always(part, locale), b" allowed");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
                 *ok = false;
                 return;

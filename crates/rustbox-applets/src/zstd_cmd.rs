@@ -1451,8 +1451,7 @@ fn huf_write_ctable(ct: &HufCTable) -> Result<Vec<u8>, &'static str> {
                         if h_size > 1 && (max_sym > 128 || h_size <= max_sym / 2) && h_size < 128 {
                             let mut out = Vec::with_capacity(1 + h_size);
                             out.push(h_size as u8);
-                            out.extend_from_slice(&nc);
-                            out.extend_from_slice(&fse_stream);
+                            push_bytes!(out, &nc, &fse_stream);
                             return Ok(out);
                         }
                     }
@@ -2645,8 +2644,7 @@ fn compress_literals(
                     return no_compress_literals(src);
                 };
                 let mut combined = Vec::with_capacity(hdr.len() + b_bytes.len());
-                combined.extend_from_slice(&hdr);
-                combined.extend_from_slice(&b_bytes);
+                push_bytes!(combined, &hdr, &b_bytes);
                 *next_huf = ct;
                 *next_valid = true;
                 (2u32, combined)
@@ -3373,13 +3371,11 @@ fn zstd_compress_with_config(
         } else if c_body.is_empty() || c_body.len() >= block_len {
             rep = saved_rep;
             let bh = last_block + ((block_len as u32) << 3);
-            out.extend_from_slice(&bh.to_le_bytes()[..3]);
-            out.extend_from_slice(block_slice);
+            push_bytes!(out, &bh.to_le_bytes()[..3], block_slice);
         } else {
             prev_ent = next_ent.clone();
             let bh = last_block + (2 << 1) + ((c_body.len() as u32) << 3);
-            out.extend_from_slice(&bh.to_le_bytes()[..3]);
-            out.extend_from_slice(&c_body);
+            push_bytes!(out, &bh.to_le_bytes()[..3], &c_body);
         }
 
         is_first_block = false;

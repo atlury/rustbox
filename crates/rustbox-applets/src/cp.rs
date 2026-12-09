@@ -215,8 +215,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nATTR_LIST is a comma-separated list of attributes. Attributes are 'mode' for\n",
@@ -701,9 +700,7 @@ fn copy_one(
                 state.seen_links.insert(key, dst.to_vec());
             }
             if opts.debug {
-                verbose_out.extend_from_slice(b"skipped ");
-                verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                verbose_out.push(b'\n');
+                push_bytes!(verbose_out, b"skipped ", &quote_shell_escape_always(dst, locale), b'\n');
             }
             return true;
         }
@@ -712,9 +709,7 @@ fn copy_one(
             match opts.update {
                 UpdateMode::None => {
                     if opts.debug {
-                        verbose_out.extend_from_slice(b"skipped ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        verbose_out.push(b'\n');
+                        push_bytes!(verbose_out, b"skipped ", &quote_shell_escape_always(dst, locale), b'\n');
                     }
                     return true;
                 }
@@ -738,8 +733,7 @@ fn copy_one(
                     {
                         if opts.debug {
                             verbose_out.extend_from_slice(b"skipped ");
-                            verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                            verbose_out.push(b'\n');
+                            push_bytes!(verbose_out, &quote_shell_escape_always(dst, locale), b'\n');
                         }
                         return false;
                     }
@@ -808,9 +802,7 @@ fn copy_one(
             match sys.unlink(dst) {
                 Ok(()) => {
                     if opts.verbose {
-                        verbose_out.extend_from_slice(b"removed ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        verbose_out.push(b'\n');
+                        push_bytes!(verbose_out, b"removed ", &quote_shell_escape_always(dst, locale), b'\n');
                     }
                     new_dst = true;
                 }
@@ -1128,9 +1120,7 @@ fn copy_one(
             match sys.unlink(dst) {
                 Ok(()) => {
                     if opts.verbose {
-                        verbose_out.extend_from_slice(b"removed ");
-                        verbose_out.extend_from_slice(&quote_shell_escape_always(dst, locale));
-                        verbose_out.push(b'\n');
+                        push_bytes!(verbose_out, b"removed ", &quote_shell_escape_always(dst, locale), b'\n');
                     }
                     link_res = sys.linkat_follow(src, dst, follow);
                 }
@@ -1351,9 +1341,7 @@ fn emit_verbose_line(
         &quote_shell_escape_always(src, locale), b" -> ", &quote_shell_escape_always(dst, locale)
     );
     if let Some(bkp) = backup {
-        out.extend_from_slice(b" (backup: ");
-        out.extend_from_slice(&quote_shell_escape_always(bkp, locale));
-        out.push(b')');
+        push_bytes!(out, b" (backup: ", &quote_shell_escape_always(bkp, locale), b')');
     }
     out.push(b'\n');
 }

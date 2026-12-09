@@ -2688,9 +2688,7 @@ impl ColorCfg {
         if !self.enabled || cap.is_empty() {
             return;
         }
-        out.extend_from_slice(b"\x1b[");
-        out.extend_from_slice(cap);
-        out.push(b'm');
+        push_bytes!(out, b"\x1b[", cap, b'm');
         if !self.no_el {
             out.extend_from_slice(b"\x1b[K");
         }
@@ -3096,8 +3094,7 @@ fn maybe_emit_sep(
 ) {
     if context_set && *prev_group_emitted && *gap_since_group {
         if let Some(sep) = sep_line {
-            out.extend_from_slice(sep);
-            out.push(b'\n');
+            push_bytes!(out, sep, b'\n');
         }
     }
     *gap_since_group = false;
@@ -3476,8 +3473,7 @@ fn run_with_preset(
 
     if mode == MatchMode::Perl && locale == LocaleKind::EucJp {
         let mut msg = Vec::new();
-        msg.extend_from_slice(program_name);
-        msg.extend_from_slice(b": -P supports only unibyte and UTF-8 locales\n");
+        push_bytes!(msg, program_name, b": -P supports only unibyte and UTF-8 locales\n");
         emit_stderr(sys, &msg);
         return 2;
     }
@@ -3521,20 +3517,16 @@ fn run_with_preset(
                     Ok(re) => compiled.push(Pattern::Regex(re)),
                     Err(err) => {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(program_name);
-                        msg.extend_from_slice(b": ");
+                        push_bytes!(msg, program_name, b": ");
                         if err == b"stack overflow" {
-                            msg.extend_from_slice(&err);
-                            msg.push(b'\n');
+                            push_bytes!(msg, &err, b'\n');
                             emit_stderr(sys, &msg);
                             return 2;
                         }
                         if let Some((ref fname, lineno)) = loc {
-                            msg.extend_from_slice(fname);
-                            msg.extend_from_slice(format!(":{lineno}: ").as_bytes());
+                            push_bytes!(msg, fname, format!(":{lineno}: ").as_bytes());
                         }
-                        msg.extend_from_slice(&err);
-                        msg.push(b'\n');
+                        push_bytes!(msg, &err, b'\n');
                         emit_stderr(sys, &msg);
                         compile_err = true;
                     }

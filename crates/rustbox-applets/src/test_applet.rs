@@ -51,8 +51,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nAn omitted EXPRESSION defaults to false.  Otherwise,\n",
@@ -429,8 +428,7 @@ impl<'a, 'b> TestEval<'a, 'b> {
             }
             if self.args[self.pos] != b")" {
                 let mut msg = quote_locale(b")", self.locale);
-                msg.extend_from_slice(b" expected, found ");
-                msg.extend_from_slice(&quote_locale(self.args[self.pos], self.locale));
+                push_bytes!(msg, b" expected, found ", &quote_locale(self.args[self.pos], self.locale));
                 return Err(self.syntax_err(&msg));
             }
             self.advance(false)?;

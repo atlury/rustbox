@@ -448,8 +448,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     } else {
         if st_opt.is_none() {
             let mut msg = b"stat of ".to_vec();
-            msg.extend_from_slice(devname);
-            msg.extend_from_slice(b" failed");
+            push_bytes!(msg, devname, b" failed");
             emit_stderr(sys, &format_ul_warn(program_name, &msg, 2));
             return 1;
         }

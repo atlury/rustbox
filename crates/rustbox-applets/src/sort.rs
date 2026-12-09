@@ -256,8 +256,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nKEYDEF is F[.C][OPTS][,F[.C][OPTS]] for start and stop position, where F is a\n",
@@ -287,8 +286,7 @@ fn is_blank(b: u8) -> bool {
 
 fn badfieldspec(program_name: &[u8], spec: &[u8], msgid: &[u8], locale: LocaleKind, sys: &mut dyn Sys) -> i32 {
     let mut msg = Vec::from(msgid);
-    msg.extend_from_slice(b": invalid field specification ");
-    msg.extend_from_slice(&quote_locale(spec, locale));
+    push_bytes!(msg, b": invalid field specification ", &quote_locale(spec, locale));
     emit_stderr(sys, &format_error(program_name, None, &msg));
     SORT_FAILURE
 }
@@ -325,8 +323,7 @@ fn parse_keydef_checked(
 ) -> Result<KeyField, i32> {
     let bad_count = |sys: &mut dyn Sys, msgid: &[u8], s: &[u8]| -> i32 {
         let mut msg = Vec::from(msgid);
-        msg.extend_from_slice(b": invalid count at start of ");
-        msg.extend_from_slice(&quote_locale(s, locale));
+        push_bytes!(msg, b": invalid count at start of ", &quote_locale(s, locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
         SORT_FAILURE
     };
@@ -1339,8 +1336,7 @@ fn emit_debug_warnings(
         );
     } else {
         let mut m = Vec::from(&b"text ordering performed using "[..]);
-        m.extend_from_slice(&quote_locale(&eff_bytes, env.locale));
-        m.extend_from_slice(b" sorting rules");
+        push_bytes!(m, &quote_locale(&eff_bytes, env.locale), b" sorting rules");
         emit_stderr(sys, &format_error(program_name, None, &m));
     }
 
@@ -1466,21 +1462,18 @@ fn emit_debug_warnings(
             number_locale_warned = true;
         } else if tab == Some(b'-') {
             let mut m = Vec::from(&b"field separator "[..]);
-            m.extend_from_slice(&quote_locale(b"-", env.locale));
-            m.extend_from_slice(b" is treated as a minus sign in numbers");
+            push_bytes!(m, &quote_locale(b"-", env.locale), b" is treated as a minus sign in numbers");
             emit_stderr(sys, &format_error(program_name, None, &m));
         } else if general_numeric_field_span && tab == Some(b'+') {
             let mut m = Vec::from(&b"field separator "[..]);
-            m.extend_from_slice(&quote_locale(b"+", env.locale));
-            m.extend_from_slice(b" is treated as a plus sign in numbers");
+            push_bytes!(m, &quote_locale(b"+", env.locale), b" is treated as a plus sign in numbers");
             emit_stderr(sys, &format_error(program_name, None, &m));
         }
     }
 
     if (basic_numeric_field || general_numeric_field) && !number_locale_warned {
         let mut m = Vec::from(&b"numbers use "[..]);
-        m.extend_from_slice(&quote_locale(&[env.dec_pt], env.locale));
-        m.extend_from_slice(b" as a decimal point in this locale");
+        push_bytes!(m, &quote_locale(&[env.dec_pt], env.locale), b" as a decimal point in this locale");
         emit_stderr(sys, &format_error(program_name, None, &m));
     }
 
@@ -1824,14 +1817,12 @@ fn parse_sort_args<'a>(
                 Ok(n) => n,
                 Err(true) => {
                     let mut m = Vec::from(&b"option '--"[..]);
-                    m.extend_from_slice(raw_name);
-                    m.extend_from_slice(b"' is ambiguous");
+                    push_bytes!(m, raw_name, b"' is ambiguous");
                     return Err(emit_usage_error(program_name, &m, sys));
                 }
                 Err(false) => {
                     let mut m = Vec::from(&b"unrecognized option '"[..]);
-                    m.extend_from_slice(arg);
-                    m.push(b'\'');
+                    push_bytes!(m, arg, b'\'');
                     return Err(emit_usage_error(program_name, &m, sys));
                 }
             };
@@ -1852,8 +1843,7 @@ fn parse_sort_args<'a>(
             );
             if !allows_arg && inline_val.is_some() {
                 let mut m = Vec::from(&b"option '--"[..]);
-                m.extend_from_slice(opt_name);
-                m.extend_from_slice(b"' doesn't allow an argument");
+                push_bytes!(m, opt_name, b"' doesn't allow an argument");
                 return Err(emit_usage_error(program_name, &m, sys));
             }
             let next_req = |name: &[u8], i: &mut usize, inline: Option<&'a [u8]>, sys: &mut dyn Sys| -> Result<&'a [u8], i32> {
@@ -1865,8 +1855,7 @@ fn parse_sort_args<'a>(
                     Ok(v)
                 } else {
                     let mut m = Vec::from(&b"option '--"[..]);
-                    m.extend_from_slice(name);
-                    m.extend_from_slice(b"' requires an argument");
+                    push_bytes!(m, name, b"' requires an argument");
                     Err(emit_usage_error(program_name, &m, sys))
                 }
             };
@@ -1964,8 +1953,7 @@ fn parse_sort_args<'a>(
                     }
                     if val > u128::from(max_nmerge) || val > u128::from(u32::MAX) {
                         let mut m = Vec::from(&b"--batch-size argument "[..]);
-                        m.extend_from_slice(&quote_locale(v, locale));
-                        m.extend_from_slice(b" too large");
+                        push_bytes!(m, &quote_locale(v, locale), b" too large");
                         emit_stderr(sys, &format_error(program_name, None, &m));
                         let m2 = format!("maximum --batch-size argument with current rlimit is {max_nmerge}");
                         emit_stderr(sys, &format_error(program_name, None, m2.as_bytes()));
@@ -2059,8 +2047,7 @@ fn parse_sort_args<'a>(
                 }
                 _ => {
                     let mut m = Vec::from(&b"unrecognized option '"[..]);
-                    m.extend_from_slice(arg);
-                    m.push(b'\'');
+                    push_bytes!(m, arg, b'\'');
                     return Err(emit_usage_error(program_name, &m, sys));
                 }
             }
@@ -2280,8 +2267,7 @@ fn reap_compressor(
         Err(e) => {
             let p = prog.unwrap_or(b"compress");
             let mut m = Vec::from(&b"waiting for "[..]);
-            m.extend_from_slice(&quote_shell_escape_always(p, locale));
-            m.extend_from_slice(b" [-d]");
+            push_bytes!(m, &quote_shell_escape_always(p, locale), b" [-d]");
             emit_stderr(sys, &format_error(program_name, Some(e), &m));
             Err(SORT_FAILURE)
         }
@@ -2577,8 +2563,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             stripped.ignore_blanks_end = false;
             stripped.reverse = false;
             let mut msg = Vec::from(&b"options '-"[..]);
-            msg.extend_from_slice(&stripped.to_short_opts());
-            msg.extend_from_slice(b"' are incompatible");
+            push_bytes!(msg, &stripped.to_short_opts(), b"' are incompatible");
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return SORT_FAILURE;
         }
@@ -2658,8 +2643,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 core::str::from_utf8(program_name).unwrap_or("sort")
             );
             let mut note = b"file operands cannot be combined with --files0-from\nTry '".to_vec();
-            note.extend_from_slice(program_name);
-            note.extend_from_slice(b" --help' for more information.\n");
+            push_bytes!(note, program_name, b" --help' for more information.\n");
             let _ = help_note;
             emit_stderr(sys, &note);
             return SORT_FAILURE;
@@ -2758,8 +2742,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             if bad {
                                 if !check_quiet {
                                     let mut msg = quote_shell_escape(f, locale);
-                                    msg.extend_from_slice(format!(":{line_no}: disorder: ").as_bytes());
-                                    msg.extend_from_slice(&line);
+                                    push_bytes!(msg, format!(":{line_no}: disorder: ").as_bytes(), &line);
                                     emit_stderr(sys, &format_error(program_name, None, &msg));
                                 }
                                 stream.finish(sys).ok();
@@ -2999,8 +2982,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     cleanup_temps(&temp_nodes, sys);
                     if comp_fail {
                         let mut m = Vec::from(&b"could not run compress program "[..]);
-                        m.extend_from_slice(&quote_shell_escape_always(&path, locale));
-                        m.extend_from_slice(b" -d");
+                        push_bytes!(m, &quote_shell_escape_always(&path, locale), b" -d");
                         emit_stderr(sys, &format_error(program_name, Some(e), &m));
                     } else if cfg.merge_only {
                         let _ = emit_open_failed(program_name, &path, e, locale, sys);

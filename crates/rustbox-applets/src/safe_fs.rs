@@ -447,8 +447,7 @@ pub fn record_utab_user_mount(
         if line.is_empty() || utab_line_matches_target(line, &enc_tgt) {
             continue;
         }
-        next_buf.extend_from_slice(line);
-        next_buf.push(b'\n');
+        push_bytes!(next_buf, line, b'\n');
     }
     push_bytes!(next_buf, b"SRC=", &enc_src, b" TARGET=", &enc_tgt, b" ROOT=/ OPTS=user=", &enc_usr);
     next_buf.push(b'\n');
@@ -488,8 +487,7 @@ pub fn remove_utab_target(sys: &mut dyn Sys, target: &[u8]) -> Result<(), i32> {
             found = true;
             continue;
         }
-        next_buf.extend_from_slice(line);
-        next_buf.push(b'\n');
+        push_bytes!(next_buf, line, b'\n');
     }
     if !found {
         return Ok(());
@@ -551,8 +549,7 @@ pub fn create_temp_excl_in_dir(
             rnd = mix.to_le_bytes();
         }
         let mut name = Vec::with_capacity(prefix.len() + 17);
-        name.extend_from_slice(prefix);
-        name.push(b'.');
+        push_bytes!(name, prefix, b'.');
         for &b in &rnd {
             name.push(HEX[(b >> 4) as usize]);
             name.push(HEX[(b & 0x0f) as usize]);
@@ -738,8 +735,7 @@ where
         }
         let mut rel = Vec::with_capacity(rel_prefix.len() + 1 + name.len());
         if !rel_prefix.is_empty() {
-            rel.extend_from_slice(rel_prefix);
-            rel.push(b'/');
+            push_bytes!(rel, rel_prefix, b'/');
         }
         rel.extend_from_slice(&name);
         if rustbox_core::limits::check_path_bounds(&rel).is_err() {

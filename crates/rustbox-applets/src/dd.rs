@@ -169,8 +169,7 @@ enum StatusLevel {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPERAND]...\n  or:  ",
@@ -207,8 +206,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "dd");
     out
 }
@@ -562,8 +560,7 @@ where
     for part in raw.split(|&b| b == b',') {
         let Some(bits) = lookup(part) else {
             let mut msg = Vec::from(err_label);
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(&quote_locale(part, locale));
+            push_bytes!(msg, b": ", &quote_locale(part, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             emit_stderr(sys, &format_usage_fail(program_name));
             return Err(1);

@@ -32,8 +32,7 @@ const SPECS: [OptSpec<'static>; 10] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [USER]...\n\n",
@@ -51,8 +50,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         b"\nA lightweight 'finger' program;  print user information.\nThe utmp file will be /var/run/utmp.\n",
     );
@@ -149,12 +147,10 @@ fn print_entry(
         push_left_padded(out, &idle, 6);
     }
 
-    out.push(b' ');
-    out.extend_from_slice(&format_utmp_time(ent.tv_sec, hard_time));
+    push_bytes!(out, b' ', &format_utmp_time(ent.tv_sec, hard_time));
 
     if include_where && !ent.host.is_empty() {
-        out.push(b' ');
-        out.extend_from_slice(&ent.host);
+        push_bytes!(out, b' ', &ent.host);
     }
 
     out.push(b'\n');
@@ -168,8 +164,7 @@ fn append_dotfile(home: &[u8], name: &[u8], header: &[u8], sys: &dyn Sys, out: &
     }
     full.extend_from_slice(name);
     if let Ok(bytes) = sys.read_file(&full) {
-        out.extend_from_slice(header);
-        out.extend_from_slice(&bytes);
+        push_bytes!(out, header, &bytes);
     }
 }
 
@@ -306,16 +301,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 continue;
             };
             let full = create_fullname(rec.gecos, rec.name);
-            out.push(b' ');
-            out.extend_from_slice(&full);
-            out.push(b'\n');
+            push_bytes!(out, b' ', &full, b'\n');
 
             if include_home_and_shell {
                 out.extend_from_slice(b"Directory: ");
                 push_left_padded(&mut out, rec.dir, 29);
-                out.extend_from_slice(b"Shell:  ");
-                out.extend_from_slice(rec.shell);
-                out.push(b'\n');
+                push_bytes!(out, b"Shell:  ", rec.shell, b'\n');
             }
             if include_project {
                 append_dotfile(rec.dir, b".project", b"Project: ", sys, &mut out);

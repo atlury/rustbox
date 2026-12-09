@@ -24,8 +24,7 @@ const SPECS: [OptSpec<'static>; 2] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] {LABEL,UUID,PARTUUID,PARTLABEL}=<value>\n\nFind a filesystem by label or UUID.\n\nOptions:\n -h, --help     display this help\n -V, --version  display version\n\nFor more details see findfs(8).\n",
     );
@@ -63,8 +62,7 @@ fn normalize_abs_path(path: &[u8]) -> Vec<u8> {
     }
     let mut out = Vec::with_capacity(path.len());
     for part in parts {
-        out.push(b'/');
-        out.extend_from_slice(part);
+        push_bytes!(out, b'/', part);
     }
     out
 }
@@ -73,9 +71,7 @@ fn resolve_udev_symlink(dir: &[u8], name: &[u8], sys: &dyn Sys) -> Option<Vec<u8
     let encoded = udev_encode_value(name);
     for candidate in [&encoded[..], name] {
         let mut path = Vec::with_capacity(dir.len() + 1 + candidate.len());
-        path.extend_from_slice(dir);
-        path.push(b'/');
-        path.extend_from_slice(candidate);
+        push_bytes!(path, dir, b'/', candidate);
         if let Ok(st) = sys.stat(&path, true) {
             if (st.mode & S_IFMT) == S_IFBLK {
                 if let Ok(target) = sys.readlink(&path) {
@@ -83,8 +79,7 @@ fn resolve_udev_symlink(dir: &[u8], name: &[u8], sys: &dyn Sys) -> Option<Vec<u8
                         return Some(normalize_abs_path(&target));
                     }
                     let mut joined = dir.to_vec();
-                    joined.push(b'/');
-                    joined.extend_from_slice(&target);
+                    push_bytes!(joined, b'/', &target);
                     return Some(normalize_abs_path(&joined));
                 }
                 return Some(path);
@@ -166,9 +161,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let target = parsed.operands.first().copied().unwrap_or(args[0]);
     let Some(mut dev) = evaluate_tag(target, sys) else {
         let mut msg = Vec::with_capacity(target.len() + 24);
-        msg.extend_from_slice(b"unable to resolve '");
-        msg.extend_from_slice(target);
-        msg.push(b'\'');
+        push_bytes!(msg, b"unable to resolve '", target, b'\'');
         emit_stderr(sys, &format_ul_warnx(program_name, &msg));
         return FINDFS_NOT_FOUND;
     };

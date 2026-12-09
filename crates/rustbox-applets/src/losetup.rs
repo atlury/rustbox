@@ -92,8 +92,7 @@ fn usage(program_name: &[u8]) -> Vec<u8> {
 
 fn read_sys_u64(sys: &dyn Sys, base: &[u8], file: &[u8]) -> u64 {
     let mut p = base.to_vec();
-    p.push(b'/');
-    p.extend_from_slice(file);
+    push_bytes!(p, b'/', file);
     sys.read_file(&p)
         .ok()
         .and_then(|v| {
@@ -105,8 +104,7 @@ fn read_sys_u64(sys: &dyn Sys, base: &[u8], file: &[u8]) -> u64 {
 
 fn read_sys_line(sys: &dyn Sys, base: &[u8], file: &[u8]) -> Vec<u8> {
     let mut p = base.to_vec();
-    p.push(b'/');
-    p.extend_from_slice(file);
+    push_bytes!(p, b'/', file);
     sys.read_file(&p)
         .map(|v| v.strip_suffix(b"\n").unwrap_or(&v).to_vec())
         .unwrap_or_default()
@@ -429,8 +427,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let file = parsed.operands[1];
         if let Err(msg_txt) = check_nooverlap(sys, file, false) {
             let mut msg = file.to_vec();
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(msg_txt);
+            push_bytes!(msg, b": ", msg_txt);
             emit_stderr(sys, &format_ul_warnx(program_name, &msg));
             return 1;
         }
@@ -525,8 +522,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     Ok(None) => {}
                     Err(msg_txt) => {
                         let mut msg = file.to_vec();
-                        msg.extend_from_slice(b": ");
-                        msg.extend_from_slice(msg_txt);
+                        push_bytes!(msg, b": ", msg_txt);
                         emit_stderr(sys, &format_ul_warnx(program_name, &msg));
                         return 1;
                     }

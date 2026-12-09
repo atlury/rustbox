@@ -20,8 +20,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "  -e     enable interpretation of backslash escapes\n",
         "  -E     disable interpretation of backslash escapes (default)\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(concat!(
         "\nIf -e is in effect, the following sequences are recognized:\n\n",
         "  \\\\      backslash\n",

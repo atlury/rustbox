@@ -169,8 +169,7 @@ struct MountEntry {
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -215,8 +214,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nDisplay values are in units of the first available SIZE from --block-size,\n",
@@ -549,8 +547,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         for part in list.split(|&b| b == b',') {
                             let Some(col) = DfCol::from_name(part) else {
                                 let mut msg = Vec::from(&b"option --output: field "[..]);
-                                msg.extend_from_slice(&quote_locale(part, locale));
-                                msg.extend_from_slice(b" unknown");
+                                push_bytes!(msg, &quote_locale(part, locale), b" unknown");
                                 let mut full = format_error(program_name, None, &msg);
                                 append_try_help(&mut full, program_name);
                                 emit_stderr(sys, &full);
@@ -558,8 +555,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             };
                             if v.contains(&col) {
                                 let mut msg = Vec::from(&b"option --output: field "[..]);
-                                msg.extend_from_slice(&quote_locale(part, locale));
-                                msg.extend_from_slice(b" used more than once");
+                                push_bytes!(msg, &quote_locale(part, locale), b" used more than once");
                                 let mut full = format_error(program_name, None, &msg);
                                 append_try_help(&mut full, program_name);
                                 emit_stderr(sys, &full);

@@ -70,8 +70,7 @@ fn lex_normalize_abs(raw: &[u8]) -> Vec<u8> {
     }
     let mut out = Vec::new();
     for c in comps {
-        out.push(b'/');
-        out.extend_from_slice(c);
+        push_bytes!(out, b'/', c);
     }
     out
 }
@@ -159,8 +158,7 @@ fn is_dir_stat(st: &FileStat) -> bool {
 fn replace_name_prefix(name: &mut Vec<u8>, pref: &[u8], repl: &[u8]) {
     if name.len() > pref.len() && name.starts_with(pref) && name[pref.len()] == b'/' {
         let mut updated = Vec::with_capacity(repl.len() + name.len() - pref.len());
-        updated.extend_from_slice(repl);
-        updated.extend_from_slice(&name[pref.len()..]);
+        push_bytes!(updated, repl, &name[pref.len()..]);
         *name = updated;
     }
 }
@@ -881,11 +879,9 @@ fn code_rename(buf: &mut Vec<u8>, from: &[u8], to: &[u8], absolute_names: bool) 
     } else {
         to
     };
-    buf.push(b'R');
-    buf.extend_from_slice(sf);
+    push_bytes!(buf, b'R', sf);
     buf.push(0);
-    buf.push(b'T');
-    buf.extend_from_slice(st);
+    push_bytes!(buf, b'T', st);
     buf.push(0);
 }
 
@@ -920,8 +916,7 @@ pub(crate) fn append_incremental_renames(db: &mut SnarDb, target_dir_idx: usize,
         }
         if let Some(prev_idx) = prev {
             let temp_parent = parent_dir_for_cycle(&db.dirs[idx].name);
-            out.push(b'X');
-            out.extend_from_slice(&temp_parent);
+            push_bytes!(out, b'X', &temp_parent);
             out.push(0);
             code_rename(&mut out, &db.dirs[idx].name, b"", absolute_names);
             let mut cur = idx;

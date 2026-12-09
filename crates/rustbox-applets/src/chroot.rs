@@ -33,8 +33,7 @@ const SPECS: [OptSpec<'static>; 3] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... NEWROOT [COMMAND [ARG]...]\n",
@@ -48,8 +47,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         b"\nIf no command is given, run '\"$SHELL\" -i' (default: '/bin/sh -i').\n",
     );
@@ -62,8 +60,7 @@ fn canonicalize_is_root(path: &[u8], sys: &dyn Sys) -> bool {
     let mut cur = if path.starts_with(b"/") {
         path.to_vec()
     } else if let Ok(mut cwd) = sys.getcwd() {
-        cwd.push(b'/');
-        cwd.extend_from_slice(path);
+        push_bytes!(cwd, b'/', path);
         cwd
     } else {
         return false;
@@ -100,16 +97,13 @@ fn canonicalize_is_root(path: &[u8], sys: &dyn Sys) -> bool {
                     stack.pop();
                     let mut base = Vec::new();
                     for seg in &stack {
-                        base.push(b'/');
-                        base.extend_from_slice(seg);
+                        push_bytes!(base, b'/', seg);
                     }
-                    base.push(b'/');
-                    base.extend_from_slice(&target);
+                    push_bytes!(base, b'/', &target);
                     base
                 };
                 for rem in &parts[idx + 1..] {
-                    rebuilt.push(b'/');
-                    rebuilt.extend_from_slice(rem);
+                    push_bytes!(rebuilt, b'/', rem);
                 }
                 cur = rebuilt;
                 symlink_hit = true;

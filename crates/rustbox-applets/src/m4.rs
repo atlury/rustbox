@@ -525,8 +525,7 @@ impl M4State {
 
     fn debug_msg(&mut self, sys: &mut dyn Sys, bytes: &[u8]) {
         let mut line = b"m4debug: ".to_vec();
-        line.extend_from_slice(bytes);
-        line.push(b'\n');
+        push_bytes!(line, bytes, b'\n');
         self.emit_debug(sys, &line);
     }
 
@@ -559,9 +558,7 @@ impl M4State {
             if self.output_current_line != tok_line as i32 {
                 emitted.extend_from_slice(format!("#line {tok_line}").as_bytes());
                 if self.output_current_line < 1 && !tok_file.is_empty() {
-                    emitted.extend_from_slice(b" \"");
-                    emitted.extend_from_slice(tok_file);
-                    emitted.push(b'"');
+                    push_bytes!(emitted, b" \"", tok_file, b'"');
                 }
                 emitted.push(b'\n');
                 self.output_current_line = tok_line as i32;
@@ -630,8 +627,7 @@ impl M4State {
     fn push_file(&mut self, file: Vec<u8>, bytes: Vec<u8>) {
         if (self.debug_flags & DBG_I) != 0 {
             let mut m = b"m4debug: input read from ".to_vec();
-            m.extend_from_slice(&file);
-            m.push(b'\n');
+            push_bytes!(m, &file, b'\n');
             self.pending_debug.push(m);
         }
         self.output_current_line = -1;
@@ -916,8 +912,7 @@ fn scan_quoted_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>>
         }
     }
     let mut msg = b"m4:".to_vec();
-    msg.extend_from_slice(&start_file);
-    msg.extend_from_slice(format!(":{start_line}: ERROR: end of file in string\n").as_bytes());
+    push_bytes!(msg, &start_file, format!(":{start_line}: ERROR: end of file in string\n").as_bytes());
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
     None
@@ -965,8 +960,7 @@ fn scan_comment_stream(state: &mut M4State, sys: &mut dyn Sys) -> Option<Vec<u8>
         }
     }
     let mut msg = b"m4:".to_vec();
-    msg.extend_from_slice(&start_file);
-    msg.extend_from_slice(format!(":{start_line}: ERROR: end of file in comment\n").as_bytes());
+    push_bytes!(msg, &start_file, format!(":{start_line}: ERROR: end of file in comment\n").as_bytes());
     emit_stderr(sys, &msg);
     state.exit_requested = Some(1);
     None
@@ -2508,8 +2502,7 @@ fn mkstemp_m4(
             Ok(fd) => {
                 let _ = sys.close_fd(fd);
                 let mut res = state.lquote.clone();
-                res.extend_from_slice(&tmpl);
-                res.extend_from_slice(&state.rquote);
+                push_bytes!(res, &tmpl, &state.rquote);
                 return res;
             }
             Err(17) => continue,
@@ -3145,8 +3138,7 @@ fn eval_builtin(
             list.sort_by(|x, y| x.0.cmp(&y.0));
             for (name, def) in list {
                 let mut line = Vec::new();
-                line.extend_from_slice(&name);
-                line.extend_from_slice(b":\t");
+                push_bytes!(line, &name, b":\t");
                 match def {
                     MacroDef::User(u) => {
                         if (state.debug_flags & DBG_Q) != 0 {
@@ -3156,9 +3148,7 @@ fn eval_builtin(
                         }
                     }
                     MacroDef::Builtin(bid) => {
-                        line.push(b'<');
-                        line.extend_from_slice(builtin_name_by_id(bid).unwrap_or(b"builtin"));
-                        line.push(b'>');
+                        push_bytes!(line, b'<', builtin_name_by_id(bid).unwrap_or(b"builtin"), b'>');
                     }
                 }
                 line.push(b'\n');
@@ -3281,8 +3271,7 @@ fn eval_builtin(
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             let mut out_v = state.lquote.clone();
-            out_v.extend_from_slice(state.current_file());
-            out_v.extend_from_slice(&state.rquote);
+            push_bytes!(out_v, state.current_file(), &state.rquote);
             (out_v, None)
         }
         B_LINE => {
@@ -3296,8 +3285,7 @@ fn eval_builtin(
                 let _ = bad_argc_check(state, sys, call_name, args.len(), 0, Some(0));
             }
             let mut out_v = state.lquote.clone();
-            out_v.extend_from_slice(&state.program_name);
-            out_v.extend_from_slice(&state.rquote);
+            push_bytes!(out_v, &state.program_name, &state.rquote);
             (out_v, None)
         }
         B_DEBUGMODE => {
@@ -3503,8 +3491,7 @@ fn eat_to_newline(state: &mut M4State, sys: &mut dyn Sys) {
 
 fn push_trace_slice(tr: &mut Vec<u8>, data: &[u8], arglength: usize) {
     if arglength > 0 && data.len() > arglength {
-        tr.extend_from_slice(&data[..arglength]);
-        tr.extend_from_slice(b"...");
+        push_bytes!(tr, &data[..arglength], b"...");
     } else {
         tr.extend_from_slice(data);
     }
@@ -3520,14 +3507,12 @@ fn emit_trace(
 ) {
     let mut tr = b"m4trace:".to_vec();
     if (state.debug_flags & DBG_F) != 0 {
-        tr.extend_from_slice(state.current_file());
-        tr.push(b':');
+        push_bytes!(tr, state.current_file(), b':');
     }
     if (state.debug_flags & DBG_L) != 0 {
         tr.extend_from_slice(format!("{}:", state.current_line()).as_bytes());
     }
-    tr.extend_from_slice(format!(" -{depth}- ").as_bytes());
-    tr.extend_from_slice(ident);
+    push_bytes!(tr, format!(" -{depth}- ").as_bytes(), ident);
     if let Some(av) = args {
         if (state.debug_flags & DBG_A) != 0 {
             tr.push(b'(');
@@ -3536,9 +3521,7 @@ fn emit_trace(
                     tr.extend_from_slice(b", ");
                 }
                 if let Some(bid) = arg.func {
-                    tr.push(b'<');
-                    tr.extend_from_slice(builtin_name_by_id(bid).unwrap_or(b"builtin"));
-                    tr.push(b'>');
+                    push_bytes!(tr, b'<', builtin_name_by_id(bid).unwrap_or(b"builtin"), b'>');
                 } else if (state.debug_flags & DBG_Q) != 0 {
                     tr.extend_from_slice(&state.lquote);
                     push_trace_slice(&mut tr, &arg.text, state.arglength);
@@ -3915,18 +3898,14 @@ fn produce_frozen_state(state: &M4State, sys: &mut dyn Sys, path: &[u8]) -> Resu
                     buf.extend_from_slice(
                         format!("T{},{}\n", name.len(), text.len()).as_bytes(),
                     );
-                    buf.extend_from_slice(name);
-                    buf.extend_from_slice(text);
-                    buf.push(b'\n');
+                    push_bytes!(buf, name, text, b'\n');
                 }
                 MacroDef::Builtin(bid) => {
                     if let Some(bname) = builtin_name_by_id(*bid) {
                         buf.extend_from_slice(
                             format!("F{},{}\n", name.len(), bname.len()).as_bytes(),
                         );
-                        buf.extend_from_slice(name);
-                        buf.extend_from_slice(bname);
-                        buf.push(b'\n');
+                        push_bytes!(buf, name, bname, b'\n');
                     }
                 }
             }
@@ -3934,9 +3913,7 @@ fn produce_frozen_state(state: &M4State, sys: &mut dyn Sys, path: &[u8]) -> Resu
     }
     for (&divnum, data) in &state.diversions {
         if divnum > 0 && !data.is_empty() {
-            buf.extend_from_slice(format!("D{divnum},{}\n", data.len()).as_bytes());
-            buf.extend_from_slice(data);
-            buf.push(b'\n');
+            push_bytes!(buf, format!("D{divnum},{}\n", data.len()).as_bytes(), data, b'\n');
         }
     }
     buf.extend_from_slice(b"# End of frozen state file\n");
@@ -4205,8 +4182,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
     };
     let missing_arg_short = |sys: &mut dyn Sys, ch: u8| -> i32 {
         let mut msg = Vec::new();
-        msg.extend_from_slice(prog);
-        msg.extend_from_slice(b": option requires an argument -- '");
+        push_bytes!(msg, prog, b": option requires an argument -- '");
         msg.push(ch);
         push_bytes!(msg, b"'\nTry `", prog, b" --help' for more information.\n");
         emit_stderr(sys, &msg);
@@ -4451,8 +4427,7 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     }
                     other => {
                         let mut msg = Vec::new();
-                        msg.extend_from_slice(prog);
-                        msg.extend_from_slice(b": invalid option -- '");
+                        push_bytes!(msg, prog, b": invalid option -- '");
                         msg.push(other);
                         push_bytes!(msg, b"'\nTry `", prog, b" --help' for more information.\n");
                         emit_stderr(sys, &msg);

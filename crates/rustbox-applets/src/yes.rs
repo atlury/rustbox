@@ -18,8 +18,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         b" OPTION\n\
 Repeatedly output a line with all specified STRING(s), or 'y'.\n\n",
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "yes");
     out
 }

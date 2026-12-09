@@ -40,8 +40,7 @@ const SPECS: [OptSpec<'static>; 16] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [ FILE | ARG1 ARG2 ]\n",
@@ -65,8 +64,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nIf FILE is not specified, use /var/run/utmp.  /var/log/wtmp as FILE is common.\n",
@@ -156,8 +154,7 @@ fn print_line(
     while row.last() == Some(&b' ') {
         row.pop();
     }
-    out.extend_from_slice(&row);
-    out.push(b'\n');
+    push_bytes!(out, &row, b'\n');
 }
 
 fn format_pid(pid: i32) -> Vec<u8> {
@@ -195,9 +192,7 @@ fn print_user(
         Vec::new()
     } else {
         let mut h = Vec::with_capacity(ent.host.len() + 2);
-        h.push(b'(');
-        h.extend_from_slice(&ent.host);
-        h.push(b')');
+        push_bytes!(h, b'(', &ent.host, b')');
         h
     };
     let pid = format_pid(ent.pid);

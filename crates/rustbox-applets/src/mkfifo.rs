@@ -14,8 +14,7 @@ use crate::common::{
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION]... NAME...\n",
         "Create named pipes (FIFOs) with the given NAMEs.\n\n",

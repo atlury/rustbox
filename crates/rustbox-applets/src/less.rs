@@ -159,8 +159,7 @@ pub fn run_less(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 Err(e) => {
                     let mut msg = Vec::new();
-                    msg.extend_from_slice(path);
-                    msg.extend_from_slice(b": ");
+                    push_bytes!(msg, path, b": ");
                     append_strerror(&mut msg, e);
                     msg.push(b'\n');
                     emit_stderr(sys, &msg);

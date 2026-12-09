@@ -19,8 +19,7 @@ const SPECS: [OptSpec<'static>; 3] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] [<file> ...]\n\nReverse lines characterwise.\n\nOptions:\n -0, --zero     use the NUL byte as line separator\n -h, --help     display this help\n -V, --version  display version\n\nFor more details see rev(1).\n",
     );

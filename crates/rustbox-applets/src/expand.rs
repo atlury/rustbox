@@ -33,8 +33,7 @@ const SPECS: [OptSpec<'static>; 12] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -55,8 +54,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "expand");
     out
 }
@@ -91,20 +89,16 @@ pub(crate) fn emit_tab_error(program_name: &[u8], err: TabParseError, locale: Lo
             msg.extend_from_slice(b"'+' specifier only allowed with the last value");
         }
         TabParseError::SlashNotAtStart(s) => {
-            msg.extend_from_slice(b"'/' specifier not at start of number: ");
-            msg.extend_from_slice(&quote_locale(&s, locale));
+            push_bytes!(msg, b"'/' specifier not at start of number: ", &quote_locale(&s, locale));
         }
         TabParseError::PlusNotAtStart(s) => {
-            msg.extend_from_slice(b"'+' specifier not at start of number: ");
-            msg.extend_from_slice(&quote_locale(&s, locale));
+            push_bytes!(msg, b"'+' specifier not at start of number: ", &quote_locale(&s, locale));
         }
         TabParseError::TooLarge(s) => {
-            msg.extend_from_slice(b"tab stop is too large ");
-            msg.extend_from_slice(&quote_locale(&s, locale));
+            push_bytes!(msg, b"tab stop is too large ", &quote_locale(&s, locale));
         }
         TabParseError::InvalidChars(s) => {
-            msg.extend_from_slice(b"tab size contains invalid character(s): ");
-            msg.extend_from_slice(&quote_locale(&s, locale));
+            push_bytes!(msg, b"tab size contains invalid character(s): ", &quote_locale(&s, locale));
         }
         TabParseError::ZeroTabSize => msg.extend_from_slice(b"tab size cannot be 0"),
         TabParseError::NotAscending => msg.extend_from_slice(b"tab sizes must be ascending"),

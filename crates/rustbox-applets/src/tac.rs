@@ -23,8 +23,7 @@ const SPECS: [OptSpec<'static>; 3] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -136,15 +135,13 @@ fn read_tac_input(
             Err(38) => {
                 return read_input_or_stdin(file, sys).map_err(|errno| {
                     let mut msg = Vec::from(&b"failed to open "[..]);
-                    msg.extend_from_slice(&quote_shell_escape_always(file, locale));
-                    msg.extend_from_slice(b" for reading");
+                    push_bytes!(msg, &quote_shell_escape_always(file, locale), b" for reading");
                     emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 });
             }
             Err(errno) => {
                 let mut msg = Vec::from(&b"failed to open "[..]);
-                msg.extend_from_slice(&quote_shell_escape_always(file, locale));
-                msg.extend_from_slice(b" for reading");
+                push_bytes!(msg, &quote_shell_escape_always(file, locale), b" for reading");
                 emit_stderr(sys, &format_error(program_name, Some(errno), &msg));
                 return Err(());
             }

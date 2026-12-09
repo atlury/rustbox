@@ -152,8 +152,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         ioclass = c;
                     } else {
                         let mut msg = Vec::from(&b"unknown scheduling class: '"[..]);
-                        msg.extend_from_slice(s);
-                        msg.push(b'\'');
+                        push_bytes!(msg, s, b'\'');
                         emit_stderr(sys, &format_ul_warnx(program_name, &msg));
                         return 1;
                     }

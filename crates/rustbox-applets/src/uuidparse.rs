@@ -75,8 +75,7 @@ const SPECS: [OptSpec<'static>; 6] = [
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let short = short_program_name(program_name);
     let mut out = Vec::new();
-    out.extend_from_slice(b"\nUsage:\n ");
-    out.extend_from_slice(short);
+    push_bytes!(out, b"\nUsage:\n ", short);
     out.extend_from_slice(
         b" [options] <uuid ...>\n\nOptions:\n -J, --json             use JSON output format\n -n, --noheadings       don't print headings\n -o, --output <list>    COLUMNS to display (see below)\n -r, --raw              use the raw output format\n -h, --help             display this help\n -V, --version          display version\n\nAvailable output columns:\n     UUID  unique identifier\n  VARIANT  variant name\n     TYPE  type name\n     TIME  timestamp\n\nFor more details see uuidparse(1).\n",
     );

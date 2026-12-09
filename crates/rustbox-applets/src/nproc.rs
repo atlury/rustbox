@@ -22,8 +22,7 @@ const SPECS: [OptSpec<'static>; 2] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(concat!(
         " [OPTION]...\n",
         "Print the number of processing units available to the current process,\n",
@@ -37,8 +36,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         "         if possible, exclude N processing units.\n",
         "         The result is guaranteed to be at least 1.\n",
     ).as_bytes());
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "nproc");
     out
 }

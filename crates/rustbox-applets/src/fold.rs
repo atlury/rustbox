@@ -43,8 +43,7 @@ const SPECS: [OptSpec<'static>; 14] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [FILE]...\n",
@@ -62,8 +61,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "fold");
     out
 }
@@ -278,8 +276,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 }
                             }
                             if break_end > 0 {
-                                out.extend_from_slice(&line_out[..break_end]);
-                                out.push(b'\n');
+                                push_bytes!(out, &line_out[..break_end], b'\n');
                                 line_out.drain(..break_end);
                                 col = 0;
                                 let mut re_i = 0usize;
@@ -296,8 +293,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 line_out.extend_from_slice(g_bytes);
                                 break;
                             }
-                            out.extend_from_slice(&line_out);
-                            out.push(b'\n');
+                            push_bytes!(out, &line_out, b'\n');
                             line_out.clear();
                             col = 0;
                             continue;

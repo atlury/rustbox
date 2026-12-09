@@ -1020,8 +1020,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(f) => f,
                         Err(_) => {
                             let mut msg = Vec::from(&b"invalid argument "[..]);
-                            msg.extend_from_slice(&quote_locale(raw, locale));
-                            msg.extend_from_slice(b" for '--iso-8601'");
+                            push_bytes!(msg, &quote_locale(raw, locale), b" for '--iso-8601'");
                             let mut err = format_error(program_name, None, &msg);
                             append_try_help(&mut err, program_name);
                             emit_stderr(sys, &err);
@@ -1036,8 +1035,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         Ok(f) => f,
                         Err(_) => {
                             let mut msg = Vec::from(&b"invalid argument "[..]);
-                            msg.extend_from_slice(&quote_locale(raw, locale));
-                            msg.extend_from_slice(b" for '--rfc-3339'");
+                            push_bytes!(msg, &quote_locale(raw, locale), b" for '--rfc-3339'");
                             let mut err = format_error(program_name, None, &msg);
                             append_try_help(&mut err, program_name);
                             emit_stderr(sys, &err);

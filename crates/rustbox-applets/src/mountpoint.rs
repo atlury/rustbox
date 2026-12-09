@@ -83,8 +83,7 @@ fn canonicalize_existing_path(path: &[u8], sys: &dyn Sys) -> Result<Vec<u8>, i32
                 }
                 continue;
             }
-            resolved.push(b'/');
-            resolved.extend_from_slice(part);
+            push_bytes!(resolved, b'/', part);
             if let Ok(target) = sys.readlink(&resolved) {
                 let mut next = if target.starts_with(b"/") {
                     target
@@ -101,8 +100,7 @@ fn canonicalize_existing_path(path: &[u8], sys: &dyn Sys) -> Result<Vec<u8>, i32
                     joined
                 };
                 for rem in &parts[idx + 1..] {
-                    next.push(b'/');
-                    next.extend_from_slice(rem);
+                    push_bytes!(next, b'/', rem);
                 }
                 abs = next;
                 expanded = true;

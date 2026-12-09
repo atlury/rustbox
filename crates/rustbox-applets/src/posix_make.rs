@@ -449,8 +449,7 @@ fn apply_macro_substitution(val: &[u8], lhs: &[u8], rhs: &[u8]) -> Vec<u8> {
                 out.extend_from_slice(word);
             }
         } else if word.ends_with(lhs) {
-            out.extend_from_slice(&word[..word.len() - lhs.len()]);
-            out.extend_from_slice(rhs);
+            push_bytes!(out, &word[..word.len() - lhs.len()], rhs);
         } else {
             out.extend_from_slice(word);
         }
@@ -822,8 +821,7 @@ fn tokenize_logical_lines(data: &[u8]) -> Vec<LogicalLine> {
                     buf.extend_from_slice(part);
                     in_comment = true;
                 } else if ends_with_odd_backslashes(part) && i + 1 < phys.len() {
-                    buf.extend_from_slice(&part[..part.len() - 1]);
-                    buf.push(b' ');
+                    push_bytes!(buf, &part[..part.len() - 1], b' ');
                     i += 1;
                     cur_line = trim_leading_blanks(phys[i]);
                     continue;
@@ -1075,8 +1073,7 @@ fn parse_makefile_bytes(
                             Err(errno) => {
                                 if !optional {
                                     let mut msg = Vec::from(&b"cannot open include file '"[..]);
-                                    msg.extend_from_slice(inc_path);
-                                    msg.push(b'\'');
+                                    push_bytes!(msg, inc_path, b'\'');
                                     emit_stderr(sys, &format_error(prog, Some(errno), &msg));
                                     return Err(2);
                                 }
@@ -1421,15 +1418,13 @@ impl<'a> BuildEngine<'a> {
                 let stem = &target[..target.len() - s1.len()];
                 for s2 in &self.db.suffixes {
                     let mut rule_name = Vec::with_capacity(s2.len() + s1.len());
-                    rule_name.extend_from_slice(s2);
-                    rule_name.extend_from_slice(s1);
+                    push_bytes!(rule_name, s2, s1);
                     if let Some(recipes) = self.db.inference_rules.get(&rule_name) {
                         if recipes.is_empty() {
                             continue;
                         }
                         let mut src = Vec::with_capacity(stem.len() + s2.len());
-                        src.extend_from_slice(stem);
-                        src.extend_from_slice(s2);
+                        push_bytes!(src, stem, s2);
                         if let Some((resolved, _)) = self.stat_path(&src) {
                             return Some((src, resolved, stem.to_vec(), recipes.clone()));
                         }
@@ -1447,8 +1442,7 @@ impl<'a> BuildEngine<'a> {
                     continue;
                 }
                 let mut src = Vec::with_capacity(target.len() + s2.len());
-                src.extend_from_slice(target);
-                src.extend_from_slice(s2);
+                push_bytes!(src, target, s2);
                 if let Some((resolved, _)) = self.stat_path(&src) {
                     return Some((src, resolved, target.to_vec(), recipes.clone()));
                 }
@@ -1475,8 +1469,7 @@ impl<'a> BuildEngine<'a> {
         }
         if self.visiting.iter().any(|v| v.as_slice() == target) {
             let mut msg = Vec::from(&b"circular dependency detected for '"[..]);
-            msg.extend_from_slice(target);
-            msg.push(b'\'');
+            push_bytes!(msg, target, b'\'');
             emit_stderr(self.sys, &format_error(self.prog, None, &msg));
             self.any_error = true;
             return Err(2);
@@ -1564,8 +1557,7 @@ impl<'a> BuildEngine<'a> {
             && !used_default
         {
             let mut msg = Vec::from(&b"*** No rule to make target '"[..]);
-            msg.extend_from_slice(target);
-            msg.push(b'\'');
+            push_bytes!(msg, target, b'\'');
             emit_stderr(self.sys, &format_error(self.prog, None, &msg));
             self.any_error = true;
             return Err(2);
@@ -1885,8 +1877,7 @@ impl<'a> BuildEngine<'a> {
             self.opts.silent || self.db.silent_all || self.db.silent_targets.contains(target);
         if !silent {
             let mut line = Vec::from(&b"touch "[..]);
-            line.extend_from_slice(target);
-            line.push(b'\n');
+            push_bytes!(line, target, b'\n');
             write_stdout_checked(self.sys, self.prog, &line, 2)?;
         }
         match self.sys.utimensat_path(None, Some(target), None, false) {
@@ -2326,8 +2317,7 @@ fn build_makeflags_value(opts: &MakeOptions, cli_assigns: &[(Vec<u8>, AssignOp, 
             if name == b"MAKEFLAGS" {
                 continue;
             }
-            out.push(b' ');
-            out.extend_from_slice(name);
+            push_bytes!(out, b' ', name);
             let op_bytes: &[u8] = match op {
                 AssignOp::Delayed => b"=",
                 AssignOp::Immediate => b":=",
@@ -2336,8 +2326,7 @@ fn build_makeflags_value(opts: &MakeOptions, cli_assigns: &[(Vec<u8>, AssignOp, 
                 AssignOp::Append => b"+=",
                 AssignOp::Shell => b"!=",
             };
-            out.extend_from_slice(op_bytes);
-            out.extend_from_slice(rhs);
+            push_bytes!(out, op_bytes, rhs);
         }
     }
     out
@@ -2372,14 +2361,13 @@ fn print_database(
     let mut out = Vec::new();
     out.extend_from_slice(b"# Macros\n");
     for (name, entry) in &macros.entries {
-        push_bytes!(out, name, if entry.immediate { b" := " } else { b" = " }, &entry.value);
+        push_bytes!(out, name, if entry.immediate { b" := ".as_slice() } else { b" = " }, &entry.value);
         out.push(b'\n');
     }
 
     out.extend_from_slice(b"\n# Suffixes\n.SUFFIXES:");
     for s in &db.suffixes {
-        out.push(b' ');
-        out.extend_from_slice(s);
+        push_bytes!(out, b' ', s);
     }
     out.push(b'\n');
 
@@ -2389,12 +2377,9 @@ fn print_database(
             if recipes.is_empty() {
                 continue;
             }
-            out.extend_from_slice(inf_name);
-            out.extend_from_slice(b":\n");
+            push_bytes!(out, inf_name, b":\n");
             for r in recipes {
-                out.push(b'\t');
-                out.extend_from_slice(r);
-                out.push(b'\n');
+                push_bytes!(out, b'\t', r, b'\n');
             }
         }
     }
@@ -2403,39 +2388,30 @@ fn print_database(
     if !db.phony_targets.is_empty() {
         out.extend_from_slice(b".PHONY:");
         for p in &db.phony_targets {
-            out.push(b' ');
-            out.extend_from_slice(p);
+            push_bytes!(out, b' ', p);
         }
         out.push(b'\n');
     }
     for name in &db.target_order {
         if let Some(rec) = db.targets.get(name) {
             if let Some(single) = &rec.single {
-                out.extend_from_slice(name);
-                out.push(b':');
+                push_bytes!(out, name, b':');
                 for p in &single.prereqs {
-                    out.push(b' ');
-                    out.extend_from_slice(p);
+                    push_bytes!(out, b' ', p);
                 }
                 out.push(b'\n');
                 for r in &single.recipes {
-                    out.push(b'\t');
-                    out.extend_from_slice(r);
-                    out.push(b'\n');
+                    push_bytes!(out, b'\t', r, b'\n');
                 }
             }
             for block in &rec.double_colon {
-                out.extend_from_slice(name);
-                out.extend_from_slice(b"::");
+                push_bytes!(out, name, b"::");
                 for p in &block.prereqs {
-                    out.push(b' ');
-                    out.extend_from_slice(p);
+                    push_bytes!(out, b' ', p);
                 }
                 out.push(b'\n');
                 for r in &block.recipes {
-                    out.push(b'\t');
-                    out.extend_from_slice(r);
-                    out.push(b'\n');
+                    push_bytes!(out, b'\t', r, b'\n');
                 }
             }
         }
@@ -2485,8 +2461,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         if !end_opts && arg.starts_with(b"--") {
             let mut msg = Vec::from(&b"unrecognized option '"[..]);
-            msg.extend_from_slice(arg);
-            msg.push(b'\'');
+            push_bytes!(msg, arg, b'\'');
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return 2;
         }

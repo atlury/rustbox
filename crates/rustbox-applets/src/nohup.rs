@@ -16,8 +16,7 @@ const EXIT_CANCELED: i32 = 125;
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " COMMAND [ARG]...\n",
@@ -33,8 +32,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nIf standard input is a terminal, redirect it from an unreadable file.\n",
@@ -45,8 +43,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(program_name);
-    out.extend_from_slice(b" COMMAND > FILE'.\n");
+    push_bytes!(out, program_name, b" COMMAND > FILE'.\n");
     append_usage_builtin_warning(&mut out, "nohup");
     out.extend_from_slice(
         concat!(

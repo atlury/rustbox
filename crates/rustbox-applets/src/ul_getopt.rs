@@ -161,9 +161,7 @@ fn match_long<'a>(longs: &'a [TargetLongOpt], name: &[u8]) -> Result<usize, Opti
 fn emit_target_err(ctl: &Control, body: &[u8], sys: &mut dyn Sys) {
     if !ctl.quiet_errors && !ctl.ignore_unknown {
         let mut msg = ctl.name.clone();
-        msg.extend_from_slice(b": ");
-        msg.extend_from_slice(body);
-        msg.push(b'\n');
+        push_bytes!(msg, b": ", body, b'\n');
         emit_stderr(sys, &msg);
     }
 }
@@ -236,8 +234,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut dyn Sys) -> i
                                     emit_target_err(ctl, msg.as_bytes(), sys);
                                 }
                             } else if !ctl.quiet_output {
-                                out.extend_from_slice(b" --");
-                                out.extend_from_slice(&lo.name);
+                                push_bytes!(out, b" --", &lo.name);
                             }
                         }
                         TargetArgKind::Required => {
@@ -251,8 +248,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut dyn Sys) -> i
                             };
                             if let Some(val) = val_opt {
                                 if !ctl.quiet_output {
-                                    out.extend_from_slice(b" --");
-                                    out.extend_from_slice(&lo.name);
+                                    push_bytes!(out, b" --", &lo.name);
                                     push_normalized(&mut out, ctl, val);
                                 }
                             } else {
@@ -266,8 +262,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut dyn Sys) -> i
                         }
                         TargetArgKind::Optional => {
                             if !ctl.quiet_output {
-                                out.extend_from_slice(b" --");
-                                out.extend_from_slice(&lo.name);
+                                push_bytes!(out, b" --", &lo.name);
                                 push_normalized(&mut out, ctl, inline.unwrap_or(b""));
                             }
                         }
@@ -279,9 +274,7 @@ fn generate_output(ctl: &Control, target_args: &[&[u8]], sys: &mut dyn Sys) -> i
                     exit_code = 1;
                     let mut msg = format!("option '{}' is ambiguous; possibilities:", String::from_utf8_lossy(arg)).into_bytes();
                     for cand in ambig {
-                        msg.extend_from_slice(b" '--");
-                        msg.extend_from_slice(cand);
-                        msg.push(b'\'');
+                        push_bytes!(msg, b" '--", cand, b'\'');
                     }
                     emit_target_err(ctl, &msg, sys);
                     idx += 1;

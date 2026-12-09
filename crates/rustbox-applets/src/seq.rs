@@ -110,8 +110,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     out.extend_from_slice(
         concat!(
             "\nIf FIRST or INCREMENT is omitted, it defaults to 1.  That is, an\n",
@@ -271,8 +270,7 @@ fn parse_seq_format(
     }
     if i >= raw.len() {
         let mut msg = Vec::from(&b"format "[..]);
-        msg.extend_from_slice(&quote_locale(raw, locale));
-        msg.extend_from_slice(b" has no % directive");
+        push_bytes!(msg, &quote_locale(raw, locale), b" has no % directive");
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return None;
     }
@@ -324,8 +322,7 @@ fn parse_seq_format(
     }
     if i >= raw.len() {
         let mut msg = Vec::from(&b"format "[..]);
-        msg.extend_from_slice(&quote_locale(raw, locale));
-        msg.extend_from_slice(b" ends in %");
+        push_bytes!(msg, &quote_locale(raw, locale), b" ends in %");
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return None;
     }
@@ -353,8 +350,7 @@ fn parse_seq_format(
                 continue;
             }
             let mut msg = Vec::from(&b"format "[..]);
-            msg.extend_from_slice(&quote_locale(raw, locale));
-            msg.extend_from_slice(b" has too many % directives");
+            push_bytes!(msg, &quote_locale(raw, locale), b" has too many % directives");
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return None;
         }

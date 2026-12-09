@@ -99,8 +99,7 @@ fn format_gid_display(gid: u32, group_db: &[u8]) -> Vec<u8> {
 
 pub fn format_owner_group(uid: u32, gid: u32, passwd_db: &[u8], group_db: &[u8]) -> Vec<u8> {
     let mut out = format_uid_display(uid, passwd_db);
-    out.push(b':');
-    out.extend_from_slice(&format_gid_display(gid, group_db));
+    push_bytes!(out, b':', &format_gid_display(gid, group_db));
     out
 }
 
@@ -221,9 +220,7 @@ fn join_opt_user_group(user: Option<&[u8]>, group: Option<&[u8]>) -> Option<Vec<
     match (user, group) {
         (Some(u), Some(g)) => {
             let mut v = Vec::with_capacity(u.len() + 1 + g.len());
-            v.extend_from_slice(u);
-            v.push(b':');
-            v.extend_from_slice(g);
+            push_bytes!(v, u, b':', g);
             Some(v)
         }
         (Some(u), None) => Some(u.to_vec()),
@@ -263,9 +260,7 @@ fn describe_change(
                 push_bytes!(msg, b"changed ", noun, b" of ", &qpath, b" from ", &os, b" to ", &ns);
                 msg.push(b'\n');
             } else {
-                msg.extend_from_slice(b"no change to ownership of ");
-                msg.extend_from_slice(&qpath);
-                msg.push(b'\n');
+                push_bytes!(msg, b"no change to ownership of ", &qpath, b'\n');
             }
         }
         ChangeStatus::Failed => {
@@ -273,16 +268,14 @@ fn describe_change(
             if let (Some(os), Some(ns)) = (old_spec, &spec) {
                 push_bytes!(msg, b" from ", &os, b" to ", ns);
             } else if let Some(ns) = &spec {
-                msg.extend_from_slice(b" to ");
-                msg.extend_from_slice(ns);
+                push_bytes!(msg, b" to ", ns);
             }
             msg.push(b'\n');
         }
         ChangeStatus::NoChangeRequested => {
             push_bytes!(msg, noun, b" of ", &qpath, b" retained");
             if let Some(os) = old_spec {
-                msg.extend_from_slice(b" as ");
-                msg.extend_from_slice(&os);
+                push_bytes!(msg, b" as ", &os);
             }
             msg.push(b'\n');
         }
@@ -316,8 +309,7 @@ pub fn parse_user_group_spec(
                 }
             }
             let mut msg = Vec::from(first_err);
-            msg.extend_from_slice(b": ");
-            msg.extend_from_slice(&quote_locale(spec, locale));
+            push_bytes!(msg, b": ", &quote_locale(spec, locale));
             emit_stderr(sys, &format_error(program_name, None, &msg));
             Err(1)
         }
@@ -512,8 +504,7 @@ fn apply_ownership_at(
                 );
             } else {
                 let mut msg = Vec::from(b"it is dangerous to operate recursively on ");
-                msg.extend_from_slice(&quote_shell_escape_always(path, locale));
-                msg.extend_from_slice(b" (same as '/')");
+                push_bytes!(msg, &quote_shell_escape_always(path, locale), b" (same as '/')");
                 emit_stderr(sys, &format_error(program_name, None, &msg));
             }
             emit_stderr(

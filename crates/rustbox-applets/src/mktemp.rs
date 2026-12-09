@@ -29,8 +29,7 @@ const SPECS: [OptSpec<'static>; 8] = [
 
 fn help_text(program_name: &[u8]) -> Vec<u8> {
     let mut out = Vec::new();
-    out.extend_from_slice(b"Usage: ");
-    out.extend_from_slice(program_name);
+    push_bytes!(out, b"Usage: ", program_name);
     out.extend_from_slice(
         concat!(
             " [OPTION]... [TEMPLATE]\n",
@@ -60,8 +59,7 @@ fn help_text(program_name: &[u8]) -> Vec<u8> {
         )
         .as_bytes(),
     );
-    out.extend_from_slice(HELP_OPTION_DESCRIPTION);
-    out.extend_from_slice(VERSION_OPTION_DESCRIPTION);
+    push_bytes!(out, HELP_OPTION_DESCRIPTION, VERSION_OPTION_DESCRIPTION);
     append_ancillary_info(&mut out, "mktemp");
     out
 }
@@ -161,8 +159,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let (template_only, full_template, suffix_len) = if let Some(sfx) = suffix_arg {
         if !raw_template.ends_with(b"X") {
             let mut msg = Vec::from(&b"with --suffix, template "[..]);
-            msg.extend_from_slice(&quote_locale(raw_template, locale));
-            msg.extend_from_slice(b" must end in X");
+            push_bytes!(msg, &quote_locale(raw_template, locale), b" must end in X");
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return 1;
         }
@@ -184,8 +181,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let suffix_slice = &full_template[full_template.len() - suffix_len..];
     if !suffix_slice.is_empty() && base_name(suffix_slice) != suffix_slice {
         let mut msg = Vec::from(&b"invalid suffix "[..]);
-        msg.extend_from_slice(&quote_locale(suffix_slice, locale));
-        msg.extend_from_slice(b", contains directory separator");
+        push_bytes!(msg, &quote_locale(suffix_slice, locale), b", contains directory separator");
         emit_stderr(sys, &format_error(program_name, None, &msg));
         return 1;
     }
@@ -223,8 +219,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         if deprecated_t && base_name(&full_template) != full_template.as_slice() {
             let mut msg = Vec::from(&b"invalid template, "[..]);
-            msg.extend_from_slice(&quote_locale(&full_template, locale));
-            msg.extend_from_slice(b", contains directory separator");
+            push_bytes!(msg, &quote_locale(&full_template, locale), b", contains directory separator");
             emit_stderr(sys, &format_error(program_name, None, &msg));
             return 1;
         }

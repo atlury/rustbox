@@ -74,8 +74,7 @@ fn trim_one(
         Err(e) => {
             let _ = sys.close_fd(fd);
             let mut m = b"stat of ".to_vec();
-            m.extend_from_slice(path);
-            m.extend_from_slice(b" failed");
+            push_bytes!(m, path, b" failed");
             emit_stderr(sys, &format_ul_warn(prog, &m, e));
             return Err(());
         }
