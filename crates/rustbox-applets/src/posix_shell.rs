@@ -654,7 +654,7 @@ impl ShellState {
 }
 
 // ============================================================================
-// 3. Virtual File Descriptor Table, Redirections, & ShellIoSys
+// 3. Virtual File Descriptor Table & Redirections
 // ============================================================================
 
 #[derive(Clone)]
@@ -699,10 +699,6 @@ impl IoTable {
         fds.insert(1, FdTarget::Inherit(1));
         fds.insert(2, FdTarget::Inherit(2));
         Self { fds }
-    }
-
-    fn get(&self, fd: i32) -> Option<&FdTarget> {
-        self.fds.get(&fd)
     }
 
     fn read_stdin_bytes(&self, sys: &mut dyn Sys, buf: &mut [u8]) -> Result<usize, i32> {
@@ -881,50 +877,6 @@ fn write_fallback_file(sys: &mut dyn Sys, path: &[u8], data: &[u8], append: bool
         }
         Err(e) => Err(e),
     }
-}
-
-struct ShellIoSys<'a> {
-    inner: &'a mut dyn Sys,
-    state: &'a ShellState,
-    temp_env: &'a [(Vec<u8>, Vec<u8>)],
-}
-
-impl<'a> rustbox_sys::SysOverride for ShellIoSys<'a> {
-    fn inner_sys(&self) -> &dyn Sys { &*self.inner }
-    fn inner_sys_mut(&mut self) -> &mut dyn Sys { &mut *self.inner }
-    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> {
-        self.state.io.write_fd_bytes(1, self.inner, data)
-    }
-    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> {
-        self.state.io.write_fd_bytes(2, self.inner, data)
-    }
-    fn flush_stdout(&mut self) -> Result<(), i32> {
-        if !self.state.io.stdout_is_captured() {
-            self.inner.flush_stdout()
-        } else {
-            Ok(())
-        }
-    }
-    fn is_tty(&self, fd: i32) -> bool {
-        match self.state.io.get(fd) {
-            Some(FdTarget::Inherit(real)) => self.inner.is_tty(*real),
-            _ => false,
-        }
-    }
-    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { self.state.exported_env_pairs(self.temp_env) }
-    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> {
-        for (k, v) in self.temp_env.iter().rev() {
-            if k.as_slice() == name {
-                return Some(v.clone());
-            }
-        }
-        self.state.get_var(name).map(|v| v.to_vec())
-    }
-    fn sync_all(&mut self) { self.inner.sync_all(); }
-    fn get_umask(&mut self) -> u32 { self.state.umask_val }
-    fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> { self.state.io.read_stdin_bytes(self.inner, buf) }
-    fn ignore_signal(&mut self, sig: i32) { self.inner.ignore_signal(sig); }
-    fn getpid(&self) -> i32 { self.state.shell_pid }
 }
 
 // ============================================================================
@@ -5947,13 +5899,6 @@ fn dispatch_command(
         if is_regular_builtin(cmd_name) {
             // Temporary assignments scoped to built-in invocation
             let saved_vars = save_vars_for_temp(state, temp_assigns);
-            let mut io_sys = ShellIoSys {
-                inner: sys,
-                state,
-                temp_env: temp_assigns,
-            };
-            // Clone state? No, built-ins like `cd`, `getopts`, `read`, `umask`, `alias` mutate `state`!
-            let _ = &mut io_sys;
             for (k, v) in temp_assigns {
                 if let Some(entry) = state.vars.get_mut(k) {
                     if !entry.readonly {
@@ -8668,12 +8613,10 @@ mod tests {
             ));
             2
         }
-        fn sync_all(&mut self) { self.mock.sync_all(); }
         fn close_fd(&mut self, fd: i32) -> Result<(), i32> {
             self.open_fds.remove(&fd);
             Ok(())
         }
-        fn ignore_signal(&mut self, sig: i32) { self.mock.ignore_signal(sig); }
         fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
             if !self.mock.files.contains_key(path) {
                 return Err(2);

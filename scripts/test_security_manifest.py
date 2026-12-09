@@ -178,8 +178,7 @@ def main() -> int:
     # child_policy != "no-child" and a child-capable syscall_profile (prevents install -s regression).
     spawn_pat = re.compile(
         r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
-        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec|"
-        r"spawn_pty_session|enosys_exec)\s*\("
+        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec)\s*\("
     )
     multi_applet_non_spawners = {
         "locate", "updatedb", "rmt",

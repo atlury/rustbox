@@ -973,26 +973,25 @@ pub trait Sys {
 
 /// Blanket-delegating wrapper trait: implement `inner_sys` / `inner_sys_mut` and
 /// override only the specific `Sys` methods you need to customize.
+///
+/// Note: `impl<T: SysOverride> Sys for T` only delegates required `Sys` methods
+/// (plus `fork_exec_stdio`) so that composite `Sys` defaults (`fstat_at`,
+/// `open_at_nofollow`, `write_fd_partial`, `utimensat_at`, etc.) route through
+/// `self`'s overrides and non-overridden defaults (`take_stderr_error`,
+/// `seccomp_apply_filter`, `landlock_apply`, etc.) inherit `Sys`'s safe defaults.
+#[allow(clippy::too_many_arguments)]
 pub trait SysOverride {
     fn inner_sys(&self) -> &dyn Sys;
     fn inner_sys_mut(&mut self) -> &mut dyn Sys;
-    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> { self.inner_sys_mut().write_stdout(data) }
-    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> { self.inner_sys_mut().write_stderr(data) }
-    fn flush_stdout(&mut self) -> Result<(), i32> { self.inner_sys_mut().flush_stdout() }
     fn is_tty(&self, fd: i32) -> bool { self.inner_sys().is_tty(fd) }
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> { self.inner_sys().read_file(path) }
-    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { self.inner_sys().env_vars() }
-    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> { self.inner_sys().env_var(name) }
     fn execvp(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 { self.inner_sys_mut().execvp(file, argv) }
     fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> { self.inner_sys().lstat_kind(path) }
-    fn sync_all(&mut self) { self.inner_sys_mut().sync_all() }
-    fn get_umask(&mut self) -> u32 { self.inner_sys_mut().get_umask() }
     fn read_stdin(&mut self, buf: &mut [u8]) -> Result<usize, i32> { self.inner_sys_mut().read_stdin(buf) }
     fn stat(&self, path: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> { self.inner_sys().stat(path, follow_symlinks) }
     fn fstat_fd(&self, fd: i32) -> Result<FileStat, i32> { self.inner_sys().fstat_fd(fd) }
     fn lseek_end(&self, fd: i32) -> Result<i64, i32> { self.inner_sys().lseek_end(fd) }
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().close_fd(fd) }
-    fn ignore_signal(&mut self, sig: i32) { self.inner_sys_mut().ignore_signal(sig) }
     fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> { self.inner_sys_mut().open_file_read(path) }
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> { self.inner_sys_mut().read_fd(fd, buf) }
     fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> { self.inner_sys_mut().open_write_target(path, append) }
@@ -1001,31 +1000,27 @@ pub trait SysOverride {
     fn chdir(&mut self, path: &[u8]) -> Result<(), i32> { self.inner_sys_mut().chdir(path) }
     fn lseek_cur(&self, fd: i32) -> Result<i64, i32> { self.inner_sys().lseek_cur(fd) }
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys().euidaccess(path, mode) }
-    fn open_create_mode(&mut self, path: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> { self.inner_sys_mut().open_create_mode(path, mode, trunc, excl) }
     fn open_file_rdwr(&mut self, path: &[u8]) -> Result<i32, i32> { self.inner_sys_mut().open_file_rdwr(path) }
     fn pread_fd(&mut self, fd: i32, buf: &mut [u8], offset: i64) -> Result<usize, i32> { self.inner_sys_mut().pread_fd(fd, buf, offset) }
     fn getpid(&self) -> i32 { self.inner_sys().getpid() }
     fn open_ro_flags(&mut self, path: &[u8], nonblock: bool) -> Result<i32, i32> { self.inner_sys_mut().open_ro_flags(path, nonblock) }
-    fn acquire_file_lock(&mut self, fd: i32, use_fcntl_ofd: bool, op: i32, nonblock: bool, start: i64, len: i64, timeout: Option<(i64, i64)>) -> Result<(), i32> { self.inner_sys_mut().acquire_file_lock(fd, use_fcntl_ofd, op, nonblock, start, len, timeout) }
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> { self.inner_sys().lseek_whence(fd, offset, whence) }
-    fn fork_exec_capture(&mut self, file: &[u8], argv: &[&[u8]], env_overrides: &[(&[u8], &[u8])], capture_stdout: bool, suppress_stderr: bool) -> Result<(i32, Vec<u8>), i32> { self.inner_sys_mut().fork_exec_capture(file, argv, env_overrides, capture_stdout, suppress_stderr) }
-    fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { self.inner_sys_mut().fork_exec_stdio(file, argv, env_exact, stdin_data, capture_stdout, capture_stderr, cwd) }
+    fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { let _ = (env_exact, stdin_data, capture_stderr, cwd); let (rc, out) = self.inner_sys_mut().fork_exec_capture(file, argv, &[], capture_stdout, false)?; Ok((rc, out, Vec::new())) }
 }
 
 #[allow(clippy::too_many_arguments)]
 impl<T: SysOverride> Sys for T {
-    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> { SysOverride::write_stdout(self, data) }
-    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> { SysOverride::write_stderr(self, data) }
-    fn take_stderr_error(&mut self) -> bool { self.inner_sys_mut().take_stderr_error() }
-    fn flush_stdout(&mut self) -> Result<(), i32> { SysOverride::flush_stdout(self) }
+    fn write_stdout(&mut self, data: &[u8]) -> Result<(), i32> { self.inner_sys_mut().write_stdout(data) }
+    fn write_stderr(&mut self, data: &[u8]) -> Result<(), i32> { self.inner_sys_mut().write_stderr(data) }
+    fn flush_stdout(&mut self) -> Result<(), i32> { self.inner_sys_mut().flush_stdout() }
     fn is_tty(&self, fd: i32) -> bool { SysOverride::is_tty(self, fd) }
     fn tty_name(&self, fd: i32) -> Result<Vec<u8>, i32> { self.inner_sys().tty_name(fd) }
     fn link(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> { self.inner_sys_mut().link(oldpath, newpath) }
     fn unlink(&mut self, path: &[u8]) -> Result<(), i32> { self.inner_sys_mut().unlink(path) }
     fn read_file(&self, path: &[u8]) -> Result<Vec<u8>, i32> { SysOverride::read_file(self, path) }
     fn geteuid(&self) -> u32 { self.inner_sys().geteuid() }
-    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { SysOverride::env_vars(self) }
-    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> { SysOverride::env_var(self, name) }
+    fn env_vars(&self) -> Vec<(Vec<u8>, Vec<u8>)> { self.inner_sys().env_vars() }
+    fn env_var(&self, name: &[u8]) -> Option<Vec<u8>> { self.inner_sys().env_var(name) }
     fn uname(&self) -> Result<UtsName, i32> { self.inner_sys().uname() }
     fn sethostname(&mut self, name: &[u8]) -> Result<(), i32> { self.inner_sys_mut().sethostname(name) }
     fn get_niceness(&self) -> Result<i32, i32> { self.inner_sys().get_niceness() }
@@ -1036,11 +1031,11 @@ impl<T: SysOverride> Sys for T {
     fn lstat_kind(&self, path: &[u8]) -> Result<FileKind, i32> { SysOverride::lstat_kind(self, path) }
     fn getcwd(&self) -> Result<Vec<u8>, i32> { self.inner_sys().getcwd() }
     fn nanosleep(&self, secs: u64, nsecs: u32) -> Result<(), i32> { self.inner_sys().nanosleep(secs, nsecs) }
-    fn sync_all(&mut self) { SysOverride::sync_all(self) }
+    fn sync_all(&mut self) { self.inner_sys_mut().sync_all() }
     fn sync_file(&mut self, path: &[u8], mode: SyncMode) -> Result<(), (SyncStep, i32)> { self.inner_sys_mut().sync_file(path, mode) }
     fn clock_realtime_sec(&self) -> Result<i64, i32> { self.inner_sys().clock_realtime_sec() }
     fn process_exists(&self, pid: i32) -> bool { self.inner_sys().process_exists(pid) }
-    fn get_umask(&mut self) -> u32 { SysOverride::get_umask(self) }
+    fn get_umask(&mut self) -> u32 { self.inner_sys_mut().get_umask() }
     fn mkfifo(&mut self, path: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys_mut().mkfifo(path, mode) }
     fn mknod(&mut self, path: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> { self.inner_sys_mut().mknod(path, kind_and_mode, dev) }
     fn lchmod(&mut self, path: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys_mut().lchmod(path, mode) }
@@ -1062,7 +1057,7 @@ impl<T: SysOverride> Sys for T {
     fn close_fd(&mut self, fd: i32) -> Result<(), i32> { SysOverride::close_fd(self, fd) }
     fn execvp_with_env(&mut self, file: &[u8], argv: &[&[u8]], env_overrides: &[(&[u8], &[u8])]) -> i32 { self.inner_sys_mut().execvp_with_env(file, argv, env_overrides) }
     fn kill_signal(&mut self, pid: i32, sig: i32) -> Result<(), i32> { self.inner_sys_mut().kill_signal(pid, sig) }
-    fn ignore_signal(&mut self, sig: i32) { SysOverride::ignore_signal(self, sig) }
+    fn ignore_signal(&mut self, sig: i32) { self.inner_sys_mut().ignore_signal(sig) }
     fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> { SysOverride::open_file_read(self, path) }
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> { SysOverride::read_fd(self, fd, buf) }
     fn open_write_target(&mut self, path: &[u8], append: bool) -> Result<i32, i32> { SysOverride::open_write_target(self, path, append) }
@@ -1096,11 +1091,8 @@ impl<T: SysOverride> Sys for T {
     fn dup2_fd(&mut self, oldfd: i32, newfd: i32) -> Result<(), i32> { self.inner_sys_mut().dup2_fd(oldfd, newfd) }
     fn cpu_avx_support(&self) -> (bool, bool) { self.inner_sys().cpu_avx_support() }
     fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> { self.inner_sys_mut().rename_exchange(oldpath, newpath) }
-    fn open_create_mode(&mut self, path: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> { SysOverride::open_create_mode(self, path, mode, trunc, excl) }
+    fn open_create_mode(&mut self, path: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> { self.inner_sys_mut().open_create_mode(path, mode, trunc, excl) }
     fn execvp_env_full(&mut self, file: &[u8], argv: &[&[u8]], env_exact: &[(&[u8], &[u8])], default_sigs: &[i32], ignore_sigs: &[i32], block_sigs: &[i32]) -> i32 { self.inner_sys_mut().execvp_env_full(file, argv, env_exact, default_sigs, ignore_sigs, block_sigs) }
-    fn env_raw_entries(&self) -> Vec<Vec<u8>> { self.inner_sys().env_raw_entries() }
-    fn execvp_raw_env(&mut self, file: &[u8], argv: &[&[u8]], env_raw: &[&[u8]]) -> i32 { self.inner_sys_mut().execvp_raw_env(file, argv, env_raw) }
-    fn env_apply_signals(&mut self, actions: &[(i32, u8)], block_sigs: &[i32], unblock_sigs: &[i32]) -> Result<Vec<(i32, bool, bool)>, (i32, i32, bool)> { self.inner_sys_mut().env_apply_signals(actions, block_sigs, unblock_sigs) }
     fn tcgetattr_fd(&self, fd: i32) -> Result<TermiosState, i32> { self.inner_sys().tcgetattr_fd(fd) }
     fn tcsetattr_fd(&mut self, fd: i32, drain: bool, state: &TermiosState) -> Result<(), i32> { self.inner_sys_mut().tcsetattr_fd(fd, drain, state) }
     fn tiocgwinsz_fd(&self, fd: i32) -> Result<(u16, u16), i32> { self.inner_sys().tiocgwinsz_fd(fd) }
@@ -1121,7 +1113,6 @@ impl<T: SysOverride> Sys for T {
     fn execv_direct(&mut self, file: &[u8], argv: &[&[u8]]) -> i32 { self.inner_sys_mut().execv_direct(file, argv) }
     fn access_exec(&self, path: &[u8]) -> Result<(), i32> { self.inner_sys().access_exec(path) }
     fn getpid(&self) -> i32 { SysOverride::getpid(self) }
-    fn getppid(&self) -> i32 { self.inner_sys().getppid() }
     fn sched_getaffinity_bytes(&self, pid: i32, mask: &mut [u8]) -> Result<usize, i32> { self.inner_sys().sched_getaffinity_bytes(pid, mask) }
     fn sched_setaffinity_bytes(&mut self, pid: i32, mask: &[u8]) -> Result<(), i32> { self.inner_sys_mut().sched_setaffinity_bytes(pid, mask) }
     fn sched_getattr_pid(&self, pid: i32) -> Result<SchedUclampAttr, i32> { self.inner_sys().sched_getattr_pid(pid) }
@@ -1138,7 +1129,7 @@ impl<T: SysOverride> Sys for T {
     fn blockdev_ioctl_typed(&mut self, fd: i32, ioc: u64, kind: u8, init_val: i64, noptr: bool) -> Result<u64, i32> { self.inner_sys_mut().blockdev_ioctl_typed(fd, ioc, kind, init_val, noptr) }
     fn blkdev_get_size_bytes(&self, fd: i32) -> Result<u64, i32> { self.inner_sys().blkdev_get_size_bytes(fd) }
     fn open_flock_file(&mut self, path: &[u8], mode_kind: u8) -> Result<(i32, u8), i32> { self.inner_sys_mut().open_flock_file(path, mode_kind) }
-    fn acquire_file_lock(&mut self, fd: i32, use_fcntl_ofd: bool, op: i32, nonblock: bool, start: i64, len: i64, timeout: Option<(i64, i64)>) -> Result<(), i32> { SysOverride::acquire_file_lock(self, fd, use_fcntl_ofd, op, nonblock, start, len, timeout) }
+    fn acquire_file_lock(&mut self, fd: i32, use_fcntl_ofd: bool, op: i32, nonblock: bool, start: i64, len: i64, timeout: Option<(i64, i64)>) -> Result<(), i32> { self.inner_sys_mut().acquire_file_lock(fd, use_fcntl_ofd, op, nonblock, start, len, timeout) }
     fn fork_exec_wait_flock(&mut self, close_fd: Option<i32>, cmd: &[u8], argv: &[&[u8]], program_name: &[u8]) -> Result<i32, i32> { self.inner_sys_mut().fork_exec_wait_flock(close_fd, cmd, argv, program_name) }
     fn page_size(&self) -> usize { self.inner_sys().page_size() }
     fn open_fallocate_file(&mut self, path: &[u8], create: bool) -> Result<i32, i32> { self.inner_sys_mut().open_fallocate_file(path, create) }
@@ -1167,7 +1158,6 @@ impl<T: SysOverride> Sys for T {
     fn capget_v3(&self, pid: i32) -> Result<[(u32, u32, u32); 2], i32> { self.inner_sys().capget_v3(pid) }
     fn capset_v3(&mut self, data: [(u32, u32, u32); 2]) -> Result<(), i32> { self.inner_sys_mut().capset_v3(data) }
     fn mount_fs(&mut self, source: Option<&[u8]>, target: &[u8], fstype: Option<&[u8]>, flags: u64, data: Option<&[u8]>) -> Result<(), i32> { self.inner_sys_mut().mount_fs(source, target, fstype, flags, data) }
-    fn mount_fs_pinned(&mut self, source: Option<&[u8]>, target_fd: i32, target_path: &[u8], fstype: Option<&[u8]>, flags: u64, data: Option<&[u8]>) -> Result<(), i32> { self.inner_sys_mut().mount_fs_pinned(source, target_fd, target_path, fstype, flags, data) }
     fn klogctl_read_buf(&mut self, syslog_type: i32, buf: &mut [u8]) -> Result<usize, i32> { self.inner_sys_mut().klogctl_read_buf(syslog_type, buf) }
     fn swapon_path(&mut self, path: &[u8], swapflags: i32) -> Result<(), i32> { self.inner_sys_mut().swapon_path(path, swapflags) }
     fn unshare_flags(&mut self, flags: i32) -> Result<(), i32> { self.inner_sys_mut().unshare_flags(flags) }
@@ -1175,82 +1165,8 @@ impl<T: SysOverride> Sys for T {
     fn xattr_get(&self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<Vec<u8>, i32> { self.inner_sys().xattr_get(path, name, follow_symlinks) }
     fn xattr_set(&mut self, path: &[u8], name: &[u8], value: &[u8], flags: i32, follow_symlinks: bool) -> Result<(), i32> { self.inner_sys_mut().xattr_set(path, name, value, flags, follow_symlinks) }
     fn xattr_remove(&mut self, path: &[u8], name: &[u8], follow_symlinks: bool) -> Result<(), i32> { self.inner_sys_mut().xattr_remove(path, name, follow_symlinks) }
-    fn fork_exec_capture(&mut self, file: &[u8], argv: &[&[u8]], env_overrides: &[(&[u8], &[u8])], capture_stdout: bool, suppress_stderr: bool) -> Result<(i32, Vec<u8>), i32> { SysOverride::fork_exec_capture(self, file, argv, env_overrides, capture_stdout, suppress_stderr) }
+    fn fork_exec_capture(&mut self, file: &[u8], argv: &[&[u8]], env_overrides: &[(&[u8], &[u8])], capture_stdout: bool, suppress_stderr: bool) -> Result<(i32, Vec<u8>), i32> { self.inner_sys_mut().fork_exec_capture(file, argv, env_overrides, capture_stdout, suppress_stderr) }
     fn fork_exec_stdio(&mut self, file: &[u8], argv: &[&[u8]], env_exact: Option<&[(&[u8], &[u8])]>, stdin_data: Option<&[u8]>, capture_stdout: bool, capture_stderr: bool, cwd: Option<&[u8]>) -> Result<(i32, Vec<u8>, Vec<u8>), i32> { SysOverride::fork_exec_stdio(self, file, argv, env_exact, stdin_data, capture_stdout, capture_stderr, cwd) }
-    fn pwrite_fd(&mut self, fd: i32, data: &[u8], offset: i64) -> Result<usize, i32> { self.inner_sys_mut().pwrite_fd(fd, data, offset) }
-    fn net_socket(&mut self, domain: i32, sock_type: i32, protocol: i32) -> Result<i32, i32> { self.inner_sys_mut().net_socket(domain, sock_type, protocol) }
-    fn net_set_reuseaddr(&mut self, fd: i32, enable: bool) -> Result<(), i32> { self.inner_sys_mut().net_set_reuseaddr(fd, enable) }
-    fn net_set_timeout_ms(&mut self, fd: i32, recv_ms: u32, send_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_set_timeout_ms(fd, recv_ms, send_ms) }
-    fn net_set_ttl_hops(&mut self, fd: i32, is_v6: bool, ttl: i32) -> Result<(), i32> { self.inner_sys_mut().net_set_ttl_hops(fd, is_v6, ttl) }
-    fn net_bind_v4(&mut self, fd: i32, addr: SockAddrIn4) -> Result<u16, i32> { self.inner_sys_mut().net_bind_v4(fd, addr) }
-    fn net_bind_v6(&mut self, fd: i32, addr: SockAddrIn6) -> Result<u16, i32> { self.inner_sys_mut().net_bind_v6(fd, addr) }
-    fn net_connect_v4(&mut self, fd: i32, addr: SockAddrIn4, timeout_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_connect_v4(fd, addr, timeout_ms) }
-    fn net_connect_v6(&mut self, fd: i32, addr: SockAddrIn6, timeout_ms: u32) -> Result<(), i32> { self.inner_sys_mut().net_connect_v6(fd, addr, timeout_ms) }
-    fn net_listen(&mut self, fd: i32, backlog: i32) -> Result<(), i32> { self.inner_sys_mut().net_listen(fd, backlog) }
-    fn net_accept(&mut self, fd: i32, timeout_ms: u32) -> Result<(i32, Vec<u8>, u16), i32> { self.inner_sys_mut().net_accept(fd, timeout_ms) }
-    fn net_sendto_v4(&mut self, fd: i32, buf: &[u8], flags: i32, addr: SockAddrIn4) -> Result<usize, i32> { self.inner_sys_mut().net_sendto_v4(fd, buf, flags, addr) }
-    fn net_sendto_v6(&mut self, fd: i32, buf: &[u8], flags: i32, addr: SockAddrIn6) -> Result<usize, i32> { self.inner_sys_mut().net_sendto_v6(fd, buf, flags, addr) }
-    fn net_recvfrom(&mut self, fd: i32, buf: &mut [u8], flags: i32, timeout_ms: u32) -> Result<(usize, Vec<u8>, u16), i32> { self.inner_sys_mut().net_recvfrom(fd, buf, flags, timeout_ms) }
-    fn net_poll_fds(&mut self, fds: &mut [(i32, i16, i16)], timeout_ms: i32) -> Result<usize, i32> { self.inner_sys_mut().net_poll_fds(fds, timeout_ms) }
-    fn net_shutdown(&mut self, fd: i32, how: i32) -> Result<(), i32> { self.inner_sys_mut().net_shutdown(fd, how) }
-    fn spawn_exec(&mut self, file: &[u8], argv: &[&[u8]], stdin_devnull: bool) -> Result<i32, i32> { self.inner_sys_mut().spawn_exec(file, argv, stdin_devnull) }
-    fn wait_any_child(&mut self, nohang: bool) -> Result<Option<(i32, TimeoutOutcome)>, i32> { self.inner_sys_mut().wait_any_child(nohang) }
-    fn ignore_sigpipe_checked(&mut self) -> bool { self.inner_sys_mut().ignore_sigpipe_checked() }
-    fn spawn_filter_pipe(&mut self, shell_cmd: &[u8], file_env: &[u8], default_sigpipe: bool) -> Result<(i32, i32), i32> { self.inner_sys_mut().spawn_filter_pipe(shell_cmd, file_env, default_sigpipe) }
-    fn wait_filter_child(&mut self, pid: i32) -> Result<(bool, i32), i32> { self.inner_sys_mut().wait_filter_child(pid) }
-    fn spawn_coprocess(&mut self, shell_cmd: &[u8], env_exact: Option<&[(&[u8], &[u8])]>, use_pty: bool, read_only_pipe: bool) -> Result<(i32, i32, i32), i32> { self.inner_sys_mut().spawn_coprocess(shell_cmd, env_exact, use_pty, read_only_pipe) }
-    fn wait_pid_status(&mut self, pid: i32, nohang: bool) -> Result<Option<i32>, i32> { self.inner_sys_mut().wait_pid_status(pid, nohang) }
-    fn dd_install_sigusr1(&mut self, enable_sigusr1: bool) { self.inner_sys_mut().dd_install_sigusr1(enable_sigusr1) }
-    fn dd_take_sigusr1(&mut self) -> u32 { self.inner_sys_mut().dd_take_sigusr1() }
-    fn open_dd_input_flags(&mut self, path: &[u8], flags: u32) -> Result<i32, i32> { self.inner_sys_mut().open_dd_input_flags(path, flags) }
-    fn open_dd_output_flags(&mut self, path: &[u8], flags: u32, try_rdwr: bool) -> Result<i32, i32> { self.inner_sys_mut().open_dd_output_flags(path, flags, try_rdwr) }
-    fn dd_set_fd_flags(&mut self, fd: i32, flags: u32) -> Result<(), i32> { self.inner_sys_mut().dd_set_fd_flags(fd, flags) }
-    fn dd_clear_direct(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().dd_clear_direct(fd) }
-    fn write_fd_partial(&mut self, fd: i32, data: &[u8]) -> Result<usize, i32> { self.inner_sys_mut().write_fd_partial(fd, data) }
-    fn get_nofile_cur(&self) -> u64 { self.inner_sys().get_nofile_cur() }
-    fn get_random_bytes(&self, buf: &mut [u8]) -> Result<(), i32> { self.inner_sys().get_random_bytes(buf) }
-    fn reset_sigchld_default(&mut self) { self.inner_sys_mut().reset_sigchld_default() }
-    fn create_sort_temp_file(&mut self, dir: &[u8]) -> Result<(i32, Vec<u8>), i32> { self.inner_sys_mut().create_sort_temp_file(dir) }
-    fn spawn_sort_compressor(&mut self, prog: &[u8], temp_fd: i32, decompress: bool) -> Result<(i32, i32), i32> { self.inner_sys_mut().spawn_sort_compressor(prog, temp_fd, decompress) }
-    fn inotify_init(&mut self) -> Result<i32, i32> { self.inner_sys_mut().inotify_init() }
-    fn inotify_add_watch(&mut self, fd: i32, path: &[u8], mask: u32) -> Result<i32, i32> { self.inner_sys_mut().inotify_add_watch(fd, path, mask) }
-    fn inotify_rm_watch(&mut self, fd: i32, wd: i32) -> Result<(), i32> { self.inner_sys_mut().inotify_rm_watch(fd, wd) }
-    fn inotify_read_events(&mut self, fd: i32) -> Result<Vec<InotifyEvent>, i32> { self.inner_sys_mut().inotify_read_events(fd) }
-    fn poll_tail(&mut self, inotify_fd: Option<i32>, monitor_stdout: bool, timeout_ms: i32) -> Result<(bool, bool), i32> { self.inner_sys_mut().poll_tail(inotify_fd, monitor_stdout, timeout_ms) }
-    fn open_tail_read(&mut self, path: &[u8], nonblocking: bool) -> Result<i32, i32> { self.inner_sys_mut().open_tail_read(path, nonblocking) }
-    fn open_dir_at(&mut self, dirfd: i32, name: &[u8], nofollow: bool) -> Result<i32, i32> { self.inner_sys_mut().open_dir_at(dirfd, name, nofollow) }
-    fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> { self.inner_sys_mut().read_dir_fd(fd) }
-    fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> { self.inner_sys().fstat_at(dirfd, name, follow_symlinks) }
-    fn unlink_at(&mut self, dirfd: i32, name: &[u8], remove_dir: bool) -> Result<(), i32> { self.inner_sys_mut().unlink_at(dirfd, name, remove_dir) }
-    fn euidaccess_at(&self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys().euidaccess_at(dirfd, name, mode) }
-    fn fchmod_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys_mut().fchmod_at(dirfd, name, mode) }
-    fn ficlone_fd(&mut self, dst_fd: i32, src_fd: i32) -> Result<(), i32> { self.inner_sys_mut().ficlone_fd(dst_fd, src_fd) }
-    fn fork_process(&mut self) -> Result<i32, i32> { self.inner_sys_mut().fork_process() }
-    fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> { self.inner_sys().read_dir_raw_with_ino(path) }
-    fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> { self.inner_sys().open_path_cloexec(path) }
-    fn landlock_apply(&mut self, handled_fs: u64, rules: &[(i32, u64)]) -> Result<(), (&'static [u8], i32)> { self.inner_sys_mut().landlock_apply(handled_fs, rules) }
-    fn seccomp_apply_filter(&mut self, bpf_insns: &[u8]) -> Result<(), (&'static [u8], i32)> { self.inner_sys_mut().seccomp_apply_filter(bpf_insns) }
-    fn loop_ctl_get_free(&mut self) -> Result<i32, i32> { self.inner_sys_mut().loop_ctl_get_free() }
-    fn loop_attach_file(&mut self, loop_path: &[u8], file_path: &[u8], read_only: bool, offset: u64, sizelimit: u64, block_size: u32, partscan: bool, autoclear: bool) -> Result<(), i32> { self.inner_sys_mut().loop_attach_file(loop_path, file_path, read_only, offset, sizelimit, block_size, partscan, autoclear) }
-    fn fchown_fd(&mut self, fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32> { self.inner_sys_mut().fchown_fd(fd, uid, gid) }
-    fn open_at_nofollow(&mut self, dirfd: i32, name: &[u8], write: bool) -> Result<i32, i32> { self.inner_sys_mut().open_at_nofollow(dirfd, name, write) }
-    fn open_create_at_nofollow(&mut self, dirfd: i32, name: &[u8], mode: u32, trunc: bool, excl: bool) -> Result<i32, i32> { self.inner_sys_mut().open_create_at_nofollow(dirfd, name, mode, trunc, excl) }
-    fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys_mut().mkdir_at(dirfd, name, mode) }
-    fn symlink_at(&mut self, target: &[u8], dirfd: i32, linkname: &[u8]) -> Result<(), i32> { self.inner_sys_mut().symlink_at(target, dirfd, linkname) }
-    fn link_at(&mut self, olddirfd: i32, oldname: &[u8], newdirfd: i32, newname: &[u8], follow: bool) -> Result<(), i32> { self.inner_sys_mut().link_at(olddirfd, oldname, newdirfd, newname, follow) }
-    fn flock_exclusive(&mut self, fd: i32) -> Result<(), i32> { self.inner_sys_mut().flock_exclusive(fd) }
-    fn pipe_cloexec(&mut self) -> Result<(i32, i32), i32> { self.inner_sys_mut().pipe_cloexec() }
-    fn exit_process(&mut self, status: i32) -> Result<(), i32> { self.inner_sys_mut().exit_process(status) }
-    fn is_at_secure(&self) -> bool { self.inner_sys().is_at_secure() }
-    fn fchown_at(&mut self, dirfd: i32, name: &[u8], uid: Option<u32>, gid: Option<u32>, follow: bool) -> Result<(), i32> { self.inner_sys_mut().fchown_at(dirfd, name, uid, gid, follow) }
-    fn rename_at(&mut self, olddirfd: i32, oldname: &[u8], newdirfd: i32, newname: &[u8]) -> Result<(), i32> { self.inner_sys_mut().rename_at(olddirfd, oldname, newdirfd, newname) }
-    fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> { self.inner_sys_mut().mkfifo_at(dirfd, name, mode) }
-    fn mknod_at(&mut self, dirfd: i32, name: &[u8], kind_and_mode: u32, dev: u64) -> Result<(), i32> { self.inner_sys_mut().mknod_at(dirfd, name, kind_and_mode, dev) }
-    fn utimensat_at(&mut self, dirfd: i32, name: &[u8], times: Option<[(i64, i64); 2]>, no_deref: bool) -> Result<(), i32> { self.inner_sys_mut().utimensat_at(dirfd, name, times, no_deref) }
-    fn setsid(&mut self) -> Result<i32, i32> { self.inner_sys_mut().setsid() }
-    fn replace_env_vars(&mut self, entries: Vec<(Vec<u8>, Vec<u8>)>) { self.inner_sys_mut().replace_env_vars(entries) }
-    fn close_fds_from(&mut self, min_fd: i32) -> Result<(), i32> { self.inner_sys_mut().close_fds_from(min_fd) }
-    fn openat2_resolve(&mut self, dirfd: i32, path: &[u8], dd_flags: u32, write: bool, rdwr: bool, mode: u32, resolve_flags: u64) -> Result<i32, i32> { self.inner_sys_mut().openat2_resolve(dirfd, path, dd_flags, write, rdwr, mode, resolve_flags) }
 }
 
 pub const AT_FDCWD: i32 = -100;
@@ -1261,9 +1177,6 @@ pub const RESOLVE_NO_SYMLINKS: u64 = 0x04;
 pub const RESOLVE_BENEATH: u64 = 0x08;
 pub const RESOLVE_IN_ROOT: u64 = 0x10;
 
-pub const LINUX_REBOOT_CMD_RESTART: u32 = 0x0123_4567;
-pub const LINUX_REBOOT_CMD_HALT: u32 = 0xcdef_0123;
-pub const LINUX_REBOOT_CMD_POWER_OFF: u32 = 0x4321_fedc;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub type OsSys = linux_x86_64::LinuxX86_64Sys;
@@ -1357,4 +1270,118 @@ pub fn promote_exit_on_stderr_error(applet: &[u8], code: i32, sys: &mut dyn Sys)
 pub fn reset_sigpipe() {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     linux_x86_64::reset_sigpipe();
+}
+
+#[cfg(test)]
+mod sys_override_tests {
+    use super::*;
+    use alloc::vec;
+
+    struct VirtualOverlayTestSys {
+        inner: mock::MockSys,
+        writes: Vec<(i32, Vec<u8>)>,
+        touched: Vec<Vec<u8>>,
+    }
+
+    impl VirtualOverlayTestSys {
+        fn new() -> Self {
+            Self {
+                inner: mock::MockSys::default(),
+                writes: Vec::new(),
+                touched: Vec::new(),
+            }
+        }
+    }
+
+    impl SysOverride for VirtualOverlayTestSys {
+        fn inner_sys(&self) -> &dyn Sys {
+            &self.inner
+        }
+        fn inner_sys_mut(&mut self) -> &mut dyn Sys {
+            &mut self.inner
+        }
+        fn stat(&self, path: &[u8], _follow_symlinks: bool) -> Result<FileStat, i32> {
+            if path == b"/virtual" {
+                return Ok(FileStat {
+                    ino: 999,
+                    mode: 0o100644,
+                    size: 42,
+                    ..FileStat::default()
+                });
+            }
+            self.inner.stat(path, _follow_symlinks)
+        }
+        fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
+            if path == b"/virtual" {
+                return Ok(());
+            }
+            self.inner.euidaccess(path, mode)
+        }
+        fn open_file_read(&mut self, path: &[u8]) -> Result<i32, i32> {
+            if path == b"/virtual" {
+                return Ok(90_001);
+            }
+            self.inner.open_file_read(path)
+        }
+        fn write_fd(&mut self, fd: i32, data: &[u8]) -> Result<(), i32> {
+            if fd == 90_001 {
+                self.writes.push((fd, data.to_vec()));
+                return Ok(());
+            }
+            self.inner.write_fd(fd, data)
+        }
+        fn utimensat_path(
+            &mut self,
+            fd: Option<i32>,
+            path: Option<&[u8]>,
+            times: Option<[(i64, i64); 2]>,
+            no_deref: bool,
+        ) -> Result<(), i32> {
+            if path == Some(b"/virtual".as_slice()) {
+                self.touched.push(b"/virtual".to_vec());
+                return Ok(());
+            }
+            self.inner.utimensat_path(fd, path, times, no_deref)
+        }
+    }
+
+    #[test]
+    fn sys_override_routes_composite_defaults_through_self() {
+        let mut sys = VirtualOverlayTestSys::new();
+
+        // Composite defaults on trait Sys must dispatch to VirtualOverlayTestSys overrides,
+        // NOT bypass them directly to self.inner.
+        let st = sys.fstat_at(AT_FDCWD, b"/virtual", true).expect("fstat_at must hit override");
+        assert_eq!(st.ino, 999);
+        assert_eq!(st.size, 42);
+
+        assert_eq!(sys.euidaccess_at(AT_FDCWD, b"/virtual", 4), Ok(()));
+        assert_eq!(sys.open_at_nofollow(AT_FDCWD, b"/virtual", false), Ok(90_001));
+        assert_eq!(sys.open_tail_read(b"/virtual", false), Ok(90_001));
+        assert_eq!(sys.write_fd_partial(90_001, b"abc"), Ok(3));
+        assert_eq!(sys.writes, vec![(90_001, b"abc".to_vec())]);
+        assert_eq!(sys.utimensat_at(AT_FDCWD, b"/virtual", None, false), Ok(()));
+        assert_eq!(sys.touched, vec![b"/virtual".to_vec()]);
+    }
+
+    #[test]
+    fn sys_override_inherits_safe_defaults_without_leaking_to_inner() {
+        let mut sys = VirtualOverlayTestSys::new();
+        sys.inner.env.push((b"KEEP".to_vec(), b"1".to_vec()));
+
+        // Non-overridden defaulted methods must inherit trait Sys defaults (ENOSYS / no-op / false)
+        // rather than forwarding into inner (which could leak virtual fds or mutate parent state).
+        assert!(!sys.take_stderr_error());
+        assert_eq!(sys.landlock_apply(1, &[]).unwrap_err().1, 38);
+        assert!(sys.inner.landlock_rules_applied.is_empty());
+
+        assert_eq!(sys.seccomp_apply_filter(&[0u8; 8]).unwrap_err().1, 38);
+        assert!(sys.inner.seccomp_filters_applied.is_empty());
+
+        assert_eq!(sys.close_fds_from(3), Err(38));
+        assert_eq!(sys.inner.closed_fds_from, None);
+
+        sys.replace_env_vars(vec![(b"CLOBBER".to_vec(), b"1".to_vec())]);
+        assert_eq!(sys.inner.env, vec![(b"KEEP".to_vec(), b"1".to_vec())]);
+    }
 }

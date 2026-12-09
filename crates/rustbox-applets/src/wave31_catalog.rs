@@ -234,19 +234,6 @@ impl<'a> rustbox_sys::SysOverride for OverlaySys<'a> {
         }
         self.inner.open_ro_flags(path, nonblock)
     }
-    fn acquire_file_lock(
-        &mut self,
-        fd: i32,
-        use_fcntl_ofd: bool,
-        op: i32,
-        nonblock: bool,
-        start: i64,
-        len: i64,
-        timeout: Option<(i64, i64)>,
-    ) -> Result<(), i32> {
-        self.inner
-            .acquire_file_lock(fd, use_fcntl_ofd, op, nonblock, start, len, timeout)
-    }
     fn lseek_whence(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
         if let Some((_, fi, pos)) = self.open_fds.iter().find(|(id, _, _)| *id == fd) {
             let len = self.files[*fi].1.len() as i64;
@@ -259,17 +246,6 @@ impl<'a> rustbox_sys::SysOverride for OverlaySys<'a> {
             return Ok((base + offset).max(0));
         }
         self.inner.lseek_whence(fd, offset, whence)
-    }
-    fn fork_exec_capture(
-        &mut self,
-        file: &[u8],
-        argv: &[&[u8]],
-        env_overrides: &[(&[u8], &[u8])],
-        capture_stdout: bool,
-        suppress_stderr: bool,
-    ) -> Result<(i32, Vec<u8>), i32> {
-        self.inner
-            .fork_exec_capture(file, argv, env_overrides, capture_stdout, suppress_stderr)
     }
 }
 

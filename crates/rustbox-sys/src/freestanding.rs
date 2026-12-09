@@ -431,10 +431,6 @@ pub unsafe fn sanitize_stdio_fds() {
     }
 }
 
-pub fn boot_envp_addr() -> u64 {
-    BOOT_ENVP.load(Ordering::Acquire) as usize as u64
-}
-
 #[inline]
 unsafe fn cstr_len(p: *const u8) -> usize {
     let mut n = 0usize;

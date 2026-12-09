@@ -25,7 +25,7 @@ TIER1_MODULES = {"flex_cmd", "file_cmd", "pkgconf", "attr_tools", "acl_tools", "
 
 REAL_SYS_OR_ENGINE_RE = re.compile(
     r"sys\.(?:read_|write_|open_|net_|netlink_|fs_ioc_|exec|kill_|setpriority_|tcget|tioc|uname|stat|fstat|pwrite|pread|link|unlink|chmod|chown|mkdir|rmdir)"
-    r"|ext2fs::|crypt_sha::|dns::|tls13::|utmp::|parse_|run_[a-z0-9_]+"
+    r"|ext2fs::|dns::|tls13::|utmp::|parse_|run_[a-z0-9_]+"
 )
 
 
