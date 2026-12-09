@@ -1,16 +1,6 @@
 # Rustbox
 
-Rustbox builds freestanding static Linux x86-64 executables from safe Rust applet engines. Each independent engine has one executable. Commands that share an engine have hard-linked names for the same small multicall. For example, `uname` and `arch` share kernel identity code. Each command enters through its manifest policy.
-
-Build all packaged engines with the pinned Rust toolchain and the `x86_64-unknown-linux-musl` target installed:
-
-```sh
-python3 scripts/build_standalone.py
-```
-
-The command prints a content-addressed directory beneath `target/engines/`. To build just the kernel identity engine, pass `uname`. Preserve hard links when copying or archiving the output. Names sharing an inode also share ownership, permissions, ACLs and file capabilities.
-
-The suite-wide `rustbox APPLET` executable remains a compatibility and differential-test target during migration. The seven verification requirements and the engine packaging rule are recorded in the [implementation plan](docs/implementation-plan.md).
+Rustbox is a single freestanding static Linux x86-64 multicall executable. Run `rustbox APPLET [ARGS...]` or install links under the applet names. Each applet uses the same shared runtime and enters through its manifest policy. The [implementation plan](docs/implementation-plan.md) tracks the seven engineering requirements.
 
 ## Repository Layout
 
@@ -18,7 +8,7 @@ The suite-wide `rustbox APPLET` executable remains a compatibility and different
 | :--- | :--- |
 | `src/` | Top-level multicall binary dispatcher and registry |
 | `crates/rustbox-core/` | `#![no_std]`, `#![forbid(unsafe_code)]` core parsers, compression, TLS 1.3, ext2/3/4, regex, and POSIX primitives |
-| `crates/rustbox-applets/` | `#![no_std]`, `#![forbid(unsafe_code)]` applet engines (`578` native applets) |
+| `crates/rustbox-applets/` | `#![no_std]`, `#![forbid(unsafe_code)]` applet engines (190 manifest applets) |
 | `crates/rustbox-sys/` | Quarantined `Sys` trait, raw `x86_64` Linux syscalls (`freestanding`), and host/mock backends |
 | `crates/rustbox-multicall-abi/` | Quarantined `#![no_main]` freestanding ELF entrypoint (`freestanding_main.rs` -> `rustbox-freestanding`) |
 | `proofs/` | Sorry-free Lean 4 specifications (`47` `.lean` files) and TLA+ TLC specs (`5` `.tla` modules in `proofs/tla/`) |
@@ -39,7 +29,7 @@ python3 scripts/audit_applet_completeness.py
 # 3. Host workspace unit tests (zero warnings)
 RUSTFLAGS="-D warnings" cargo test --workspace --offline
 
-# 4. Build the suite-wide compatibility ELF for differential tests (inside Linux x86_64)
+# 4. Build the freestanding multicall ELF (inside Linux x86_64)
 RUSTFLAGS="-C relocation-model=static -C panic=abort -C link-arg=-no-pie -C link-arg=-nostdlib -C link-arg=-static -C link-arg=-Wl,--gc-sections,--build-id=sha1" \
   cargo build --release --offline -p rustbox-multicall-abi --bin rustbox-freestanding --features freestanding
 

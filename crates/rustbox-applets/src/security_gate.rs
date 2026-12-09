@@ -965,29 +965,20 @@ pub fn enforce_and_dispatch(
         applet_name
     };
     let applet = crate::find(resolved)?;
-    Some(enforce_resolved(ctx, applet, program_name, args, sys))
-}
 
-pub(crate) fn enforce_resolved(
-    ctx: &DispatchContext<'_>,
-    applet: &crate::NativeApplet,
-    program_name: &[u8],
-    args: &[&[u8]],
-    sys: &mut dyn Sys,
-) -> i32 {
     // Phase 7 release gate: non-audit profiles allow ONLY `Releasable` applets (S-01).
     #[cfg(not(feature = "profile-audit-all"))]
     if applet.policy.maturity != MaturityClass::Releasable {
-        return emit_gate_error(
+        return Some(emit_gate_error(
             ctx.invoked,
             None,
             b"applet maturity is not releasable for this profile",
             sys,
-        );
+        ));
     }
 
     if let Err(rc) = check_exec_recursion_depth(ctx.invoked, sys) {
-        return rc;
+        return Some(rc);
     }
 
     let snapshot = CredentialSnapshot::capture(sys);
@@ -998,7 +989,7 @@ pub(crate) fn enforce_resolved(
             && is_elevated_allowed_applet(applet.policy.canonical.as_bytes());
         if !retain_elevation {
             if let Err(rc) = drop_elevated_privileges_permanently(ctx.invoked, &snapshot, sys) {
-                return rc;
+                return Some(rc);
             }
         }
     }
@@ -1013,14 +1004,14 @@ pub(crate) fn enforce_resolved(
         elevated,
         sys,
     ) {
-        return rc;
+        return Some(rc);
     }
 
     if let Err(rc) = apply_sandbox_profile(ctx.invoked, &applet.policy, args, sys) {
-        return rc;
+        return Some(rc);
     }
 
-    let effective_prog = if applet.name == "util-linux-kill"
+    let effective_prog = if resolved == b"util-linux-kill"
         && rustbox_core::diag::short_program_name(program_name) == b"util-linux-kill"
     {
         b"kill".as_slice()
@@ -1028,7 +1019,7 @@ pub(crate) fn enforce_resolved(
         program_name
     };
 
-    (applet.run)(effective_prog, args, sys)
+    Some((applet.run)(effective_prog, args, sys))
 }
 
 #[cfg(all(test, feature = "fam-coreutils"))]

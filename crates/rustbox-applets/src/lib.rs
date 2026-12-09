@@ -20,17 +20,6 @@ macro_rules! parse_cli_or_ret {
     };
 }
 
-// Emit policy-only data separately: a budget lookup must never retain every handler.
-macro_rules! applet_registry {
-    ($(#[$cfg:meta] NativeApplet { name: $name:literal, run: $run:path, policy: $policy:expr },)*) => {
-        pub static NATIVE_APPLETS: &[NativeApplet] = &[
-            $(#[$cfg] NativeApplet { name: $name, run: $run, policy: $policy },)*
-        ];
-        #[cfg(feature = "standalone")]
-        static POLICIES: &[(&str, AppletPolicy)] = &[$(#[$cfg] ($name, $policy),)*];
-    };
-}
-
 include!("generated_registry.rs");
 
 pub mod safe_fs;
@@ -43,55 +32,13 @@ pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
         .map(|idx| &NATIVE_APPLETS[idx])
 }
 
-/// Evaluated in each release entry point, copying only its selected manifest records.
-pub const fn standalone_entry(name: &str) -> NativeApplet {
-    let mut i = 0;
-    while i < NATIVE_APPLETS.len() {
-        if NATIVE_APPLETS[i].name.eq_ignore_ascii_case(name) {
-            return NATIVE_APPLETS[i];
-        }
-        i += 1;
-    }
-    panic!("standalone applet missing from the release manifest")
-}
-
-pub fn run_standalone(entries: &[NativeApplet], raw: &[alloc::vec::Vec<u8>], sys: &mut dyn Sys) -> i32 {
-    let argv0 = raw.first().map(alloc::vec::Vec::as_slice).unwrap_or_default();
-    let invoked = argv0.rsplit(|&b| b == b'/').next().unwrap_or_default();
-    let entry = match entries {
-        [only] => only,
-        _ => {
-            let Some(entry) = entries.iter().find(|a| a.name.as_bytes() == invoked) else {
-                if let Err(rc) = security_gate::enforce_non_applet_invocation(b"rustbox", sys) {
-                    return rc;
-                }
-                let _ = sys.write_stderr(b"unknown applet name for this executable\n");
-                return 127;
-            };
-            entry
-        }
-    };
-    let name = entry.name.as_bytes();
-    let args = raw.iter().skip(1).map(alloc::vec::Vec::as_slice).collect::<alloc::vec::Vec<_>>();
-    let ctx = security_gate::DispatchContext::direct_applet(name);
-    let program_name = if invoked == name { argv0 } else { name };
-    let rc = security_gate::enforce_resolved(&ctx, entry, program_name, &args, sys);
-    rustbox_sys::promote_exit_on_stderr_error(name, rc, sys)
-}
-
 pub fn policy_for(name: &[u8]) -> Option<&'static AppletPolicy> {
     let resolved = if name == b"ginstall" {
         b"install".as_slice()
     } else {
         name
     };
-    #[cfg(feature = "standalone")]
-    {
-        let i = POLICIES.binary_search_by(|a| a.0.as_bytes().cmp(resolved)).ok()?;
-        Some(&POLICIES[i].1)
-    }
-    #[cfg(not(feature = "standalone"))]
-    { find(resolved).map(|a| &a.policy) }
+    find(resolved).map(|a| &a.policy)
 }
 
 pub fn dispatch_with_context(

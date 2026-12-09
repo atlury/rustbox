@@ -12,7 +12,6 @@ rustbox-core = { path = "../rustbox-core" }
 rustbox-sys = { path = "../rustbox-sys" }
 
 [features]
-standalone = []
 default = ["profile-rustbox-target"]
 
 # Fine-grained family features (generated/validated against specs/applet-security-manifest.json)
