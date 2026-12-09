@@ -179,6 +179,14 @@ theorem m4_delimiter_step (delimiter chunk rest : List UInt8) :
       simpa only [List.prefix_iff_eq_append.mp first] using
         (List.prefix_self_append_iff.mpr remaining : chunk ++ delimiter.drop chunk.length <+: chunk ++ rest)
 
+/-- M4 checks the direct name, then the command-line directories, then M4PATH.
+    Searching the combined path preserves the first hit, even with duplicates. -/
+theorem m4_include_search {Path Data : Type} (read : Path → Option Data)
+    (direct : Path) (cli env : List Path) :
+    (direct :: (cli ++ env)).findSome? read =
+      (read direct).orElse (fun _ => (cli.findSome? read).orElse (fun _ => env.findSome? read)) := by
+  cases h : read direct <;> simp [List.findSome?_append, h]
+
 /-- A complete m4 dump skips empty stacks in an already name-ordered macro table. -/
 theorem m4_dump_table_order {Name Def : Type} (le : Name → Name → Bool)
     (table : List (Name × List Def))

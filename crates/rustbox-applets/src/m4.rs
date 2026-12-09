@@ -1768,32 +1768,31 @@ fn open_with_search(
     state: &mut M4State,
     req: &[u8],
 ) -> Result<(Vec<u8>, Vec<u8>), i32> {
-    match read_m4_path(sys, state, req) {
-        Ok(d) => Ok((req.to_vec(), d)),
-        Err(first_err) => {
-            if !req.starts_with(b"/") {
-                for dir in state.include_dirs.clone() {
-                    let mut p = dir;
-                    if !p.ends_with(b"/") {
-                        p.push(b'/');
-                    }
-                    p.extend_from_slice(req);
-                    if let Ok(d) = read_m4_path(sys, state, &p) {
-                        if (state.debug_flags & DBG_P) != 0 {
-                            let msg = format!(
-                                "path search for `{}' found `{}'",
-                                String::from_utf8_lossy(req),
-                                String::from_utf8_lossy(&p)
-                            );
-                            state.debug_msg(sys, msg.as_bytes());
-                        }
-                        return Ok((p, d));
-                    }
-                }
+    let first_err = match read_m4_path(sys, state, req) {
+        Ok(data) => return Ok((req.to_vec(), data)),
+        Err(err) => err,
+    };
+    if req.starts_with(b"/") || state.traditional || req.is_empty() {
+        return Err(first_err);
+    }
+    let mut path = Vec::new();
+    for dir in &state.include_dirs {
+        path.clear();
+        path.extend_from_slice(dir);
+        if !path.ends_with(b"/") {
+            path.push(b'/');
+        }
+        path.extend_from_slice(req);
+        if let Ok(data) = read_m4_path(sys, state, &path) {
+            if state.debug_flags & DBG_P != 0 {
+                let mut msg = Vec::new();
+                push_bytes!(msg, b"path search for `", req, b"' found `", &path, b'\'');
+                state.debug_msg(sys, &msg);
             }
-            Err(first_err)
+            return Ok((path, data));
         }
     }
+    Err(first_err)
 }
 
 fn errno_msg(err: i32) -> &'static [u8] {
@@ -3825,22 +3824,8 @@ fn produce_frozen_state(state: &M4State, sys: &mut dyn Sys, path: &[u8]) -> Resu
 }
 
 fn reload_frozen_state(state: &mut M4State, sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
-    let mut data = sys.read_file(path);
-    if data.is_err() && !path.starts_with(b"/") {
-        for dir in &state.include_dirs {
-            let mut cand = dir.clone();
-            if !cand.ends_with(b"/") {
-                cand.push(b'/');
-            }
-            cand.extend_from_slice(path);
-            if let Ok(d) = sys.read_file(&cand) {
-                data = Ok(d);
-                break;
-            }
-        }
-    }
-    let bytes = match data {
-        Ok(b) => b,
+    let bytes = match open_with_search(sys, state, path) {
+        Ok((_, bytes)) => bytes,
         Err(_) => {
             emit_stderr(sys, format!("m4: cannot open {}\n", String::from_utf8_lossy(path)).as_bytes());
             return Err(1);
@@ -4036,7 +4021,6 @@ enum CliAction {
     Undefine(Vec<u8>),
     Trace(Vec<u8>),
     Synclines,
-    IncludeDir(Vec<u8>),
     DebugSpec(Vec<u8>),
     DebugFile(Option<Vec<u8>>),
     File(Vec<u8>),
@@ -4205,7 +4189,11 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                     actions.push(CliAction::Define(name.to_vec(), def.to_vec()));
                 }
                 Short(b'U') => actions.push(CliAction::Undefine(val.to_vec())),
-                Short(b'I') => actions.push(CliAction::IncludeDir(val.to_vec())),
+                Short(b'I') => {
+                    if !opts.traditional {
+                        opts.include_dirs.push(if val.is_empty() { b".".to_vec() } else { val.to_vec() });
+                    }
+                }
                 Short(b'F') => opts.freeze_state = Some(val.to_vec()),
                 Short(b'R') => opts.reload_state = Some(val.to_vec()),
                 Short(b'W') => opts.word_regexp = Some(val.to_vec()),
@@ -4232,11 +4220,9 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         }
     }
 
-    if let Some(m4path) = sys.env_var(b"M4PATH") {
+    if !opts.traditional && let Some(m4path) = sys.env_var(b"M4PATH") {
         for dir in m4path.split(|&b| b == b':') {
-            if !dir.is_empty() {
-                opts.include_dirs.push(dir.to_vec());
-            }
+            opts.include_dirs.push(if dir.is_empty() { b".".to_vec() } else { dir.to_vec() });
         }
     }
 
@@ -4290,7 +4276,6 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
                 state.traced.insert(t);
             }
             CliAction::Synclines => state.synclines = true,
-            CliAction::IncludeDir(d) => state.include_dirs.push(d),
             CliAction::DebugSpec(sp) => {
                 state.debug_flags = apply_debug_flags(state.debug_flags, &sp, DBG_DEFAULT);
                 state.trace_all = (state.debug_flags & DBG_T) != 0;
@@ -4435,6 +4420,12 @@ mod tests {
 
     #[test]
     fn test_m4_frozen_file_and_undivert_search() {
+        let (rc, out, err, _) = run_mock(
+            &[b"main", b"-I", b"/first", b"-I", b"/second"], b"",
+            &[(b"/first/main", b"include(`part')"), (b"/first/part", b"one"), (b"/second/part", b"two")],
+        );
+        assert_eq!((rc, out.as_slice(), err.as_slice()), (0, &b"one"[..], &b""[..]));
+
         // 215.using_froz (-F and -R)
         let (_, _, _, fsys) = run_mock(
             &[b"-F", b"/tmp/in.m4f"],
