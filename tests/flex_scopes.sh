@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Compile and run a scanner with overlapping exclusive start conditions.
+# Compile and run a scanner with overlapping start conditions and literal hyphens.
 set -eu
 binary=$(realpath "${1:?Rustbox Linux executable required}")
 work=$(mktemp -d)
@@ -12,6 +12,7 @@ sed 's/^<A>{$/&   /' >scope.l <<'LEX'
 %%
 <A>{
 }
+<INITIAL>^arch:[a-zA-Z][a-zA-Z0-9:\-_]*$   ECHO;
     a         BEGIN(A);
     %{
     enum { reset = 0 };
@@ -35,6 +36,6 @@ grep -q '^scope.l:[0-9]*: warning, <A> specified twice$' warnings
 "$binary" flex -w -o scanner.c scope.l 2>warnings
 test ! -s warnings
 cc scanner.c -o scanner
-printf 'axyz!bxyz!xyz}\n' | ./scanner >out
-printf 'xyzxy-----\n' >expected
+printf 'arch:i386:x86-64\naxyz!bxyz!xyz}\n' | ./scanner >out
+printf 'arch:i386:x86-64\nxyzxy-----\n' >expected
 cmp expected out

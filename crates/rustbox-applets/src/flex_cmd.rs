@@ -1876,6 +1876,7 @@ impl<'a, 'b> AstParser<'a, 'b> {
                     }
                 }
             }
+            let range_separator = self.src[self.pos] == b'-';
             let ch = if self.src[self.pos] == b'\\' {
                 self.pos += 1;
                 parse_escaped_byte(self.src, &mut self.pos)
@@ -1884,7 +1885,7 @@ impl<'a, 'b> AstParser<'a, 'b> {
                 self.pos += 1;
                 c
             };
-            if ch == b'-'
+            if range_separator
                 && last_char.is_some()
                 && self.pos < self.src.len()
                 && self.src[self.pos] != b']'
