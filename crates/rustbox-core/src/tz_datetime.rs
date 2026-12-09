@@ -657,7 +657,7 @@ impl TzRule {
 
 pub fn load_tz_rule<F>(spec: &[u8], loader: &mut F) -> TzRule
 where
-    F: FnMut(&[u8]) -> Option<Vec<u8>>,
+    F: FnMut(&[u8]) -> Option<Vec<u8>> + ?Sized,
 {
     let mut loaded: Option<Vec<u8>> = None;
     for path in zoneinfo_candidate_paths(spec) {
@@ -1115,16 +1115,13 @@ fn push_final_debug(
     debug.push(format!("final: (Y-M-D) {ly:04}-{lm:02}-{ld:02} {lh:02}:{lmi:02}:{ls:02} (UTC{fin_s})").into_bytes());
 }
 
-pub fn parse_gnu_datetime<F>(
+pub fn parse_gnu_datetime(
     input: &[u8],
     now_sec: i64,
     now_nsec: i64,
     env_tz: &TzRule,
-    load_tz: &mut F,
-) -> Result<ParsedDateTime, Vec<Vec<u8>>>
-where
-    F: FnMut(&[u8]) -> Option<Vec<u8>>,
-{
+    load_tz: &mut dyn FnMut(&[u8]) -> Option<Vec<u8>>,
+) -> Result<ParsedDateTime, Vec<Vec<u8>>> {
     let mut debug: Vec<Vec<u8>> = Vec::new();
     let (inline_tz_opt, body_raw) = extract_leading_tz(input).map_err(|()| debug.clone())?;
     let active_tz = match inline_tz_opt.as_deref() {
