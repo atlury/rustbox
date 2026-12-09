@@ -3616,6 +3616,7 @@ impl<'a> AwkVm<'a> {
                     found = true;
                 }
                 if let Some(stdin_bytes) = self.out_pipes.remove(&key) {
+                    self.flush_buffered_stdout()?;
                     self.run_out_pipe(&key, &stdin_bytes);
                     found = true;
                 }
@@ -4082,17 +4083,24 @@ impl<'a> AwkVm<'a> {
         );
     }
 
-    fn flush_all_outputs(&mut self) -> Result<(), &str> {
+    fn flush_buffered_stdout(&mut self) -> Result<(), Flow> {
         if !self.stdout_buf.is_empty() {
             let buf = core::mem::take(&mut self.stdout_buf);
-            if let Err(errno) = self.sys.write_stdout(&buf).and_then(|()| self.sys.flush_stdout())
-                && self.fatal.is_none()
-            {
-                let mut message = b"write error: ".to_vec();
-                rustbox_core::diag::append_strerror(&mut message, errno);
-                self.fatal = Some(String::from_utf8_lossy(&message).into_owned());
+            if let Err(errno) = self.sys.write_stdout(&buf).and_then(|()| self.sys.flush_stdout()) {
+                self.out_pipes.clear();
+                if self.fatal.is_none() {
+                    let mut message = b"write error: ".to_vec();
+                    rustbox_core::diag::append_strerror(&mut message, errno);
+                    self.fatal = Some(String::from_utf8_lossy(&message).into_owned());
+                }
+                return Err(Flow::Exit(2));
             }
         }
+        Ok(())
+    }
+
+    fn flush_all_outputs(&mut self) -> Result<(), &str> {
+        let _ = self.flush_buffered_stdout();
         let files = core::mem::take(&mut self.out_files);
         for (path, (append, bytes)) in files {
             if let Err(e) = self.write_target_file(&path, append, &bytes)

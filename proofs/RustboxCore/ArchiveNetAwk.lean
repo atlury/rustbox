@@ -93,4 +93,25 @@ theorem awkSortLE_total (rank : α → Nat) (within : α → α → Prop)
     · exact Or.inr (Or.inr ⟨eq.symm, ba⟩)
   · exact Or.inr (Or.inl greater)
 
+/-- Model ordinary AWK output followed by the output of synchronously closed pipes. -/
+inductive AwkOutput where
+  | print (bytes : List UInt8)
+  | closePipe (childOutput : List UInt8)
+
+private def awkOutputStep (state : List UInt8 × List UInt8) :
+    AwkOutput → List UInt8 × List UInt8
+  | .print bytes => (state.1, state.2 ++ bytes)
+  | .closePipe bytes => (state.1 ++ state.2 ++ bytes, [])
+
+private def awkOutputBytes : AwkOutput → List UInt8
+  | .print bytes | .closePipe bytes => bytes
+
+theorem awkOutput_preserves_order (events : List AwkOutput) (written pending : List UInt8) :
+    let finalState := events.foldl awkOutputStep (written, pending)
+    finalState.1 ++ finalState.2 = written ++ pending ++ events.flatMap awkOutputBytes := by
+  induction events generalizing written pending with
+  | nil => simp
+  | cons event rest ih =>
+    cases event <;> simp [awkOutputStep, awkOutputBytes, List.foldl, ih, List.append_assoc]
+
 end RustboxCore.ArchiveNetAwk
