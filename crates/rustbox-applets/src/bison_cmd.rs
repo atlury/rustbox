@@ -7856,17 +7856,21 @@ fn compute_lalr_lookaheads(
     states: &mut [LrState],
 ) {
     let nw_tok = bitset_words(ntok);
-    for s in 0..states.len() {
-        let r_cnt = states[s].reductions.rules.len();
-        let has_shift = states[s].transitions.iter().any(|t| t.sym < ntok);
+    let mut first_lookahead = Vec::with_capacity(states.len());
+    let mut nlookaheads = 0;
+    for state in states.iter_mut() {
+        first_lookahead.push(nlookaheads);
+        let r_cnt = state.reductions.rules.len();
+        let has_shift = state.transitions.iter().any(|t| t.sym < ntok);
         let consistent = !(r_cnt > 1
             || (r_cnt == 1 && has_shift)
-            || (r_cnt == 1 && states[s].reductions.rules[0] != 0 && default_red_only_accept));
-        states[s].consistent = consistent;
+            || (r_cnt == 1 && state.reductions.rules[0] != 0 && default_red_only_accept));
+        state.consistent = consistent;
         if !consistent && r_cnt > 0 {
-            states[s].reductions.lookaheads = vec![vec![0u64; nw_tok]; r_cnt];
+            state.reductions.lookaheads = vec![vec![0u64; nw_tok]; r_cnt];
+            nlookaheads += r_cnt;
         } else {
-            states[s].reductions.lookaheads.clear();
+            state.reductions.lookaheads.clear();
         }
     }
 
@@ -7897,7 +7901,7 @@ fn compute_lalr_lookaheads(
     relation_digraph(&reads_adj, &mut goto_follows);
 
     let mut includes_adj = vec![Vec::new(); ngotos];
-    let mut lookback: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    let mut lookback = vec![Vec::new(); nlookaheads];
     for (g, &(src, dst)) in gotos.iter().enumerate() {
         let var = states[dst].accessing_symbol - ntok;
         for &r in &derives[var] {
@@ -7917,7 +7921,7 @@ fn compute_lalr_lookaheads(
             }
             if !states[cur].consistent {
                 if let Some(ri) = states[cur].reductions.rules.iter().position(|&rr| rr == r) {
-                    lookback.entry((cur, ri)).or_default().push(g);
+                    lookback[first_lookahead[cur] + ri].push(g);
                 }
             }
             let rhs_len = path.len() - 1;
@@ -7940,9 +7944,10 @@ fn compute_lalr_lookaheads(
     }
     relation_digraph(&includes_adj, &mut goto_follows);
 
-    for ((s, ri), gotos) in lookback {
+    let lookaheads = states.iter_mut().flat_map(|state| &mut state.reductions.lookaheads);
+    for (la, gotos) in lookaheads.zip(lookback) {
         for g in gotos {
-            bs_or(&mut states[s].reductions.lookaheads[ri], &goto_follows[g]);
+            bs_or(la, &goto_follows[g]);
         }
     }
 }

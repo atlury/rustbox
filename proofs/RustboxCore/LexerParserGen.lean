@@ -164,11 +164,20 @@ theorem bison_goto_order {Row Edge : Type} (pick : Row → Option Edge) (rows : 
   induction rows with
   | nil => rfl
   | cons row rest ih =>
-    cases h : pick row <;> simp [List.foldr, List.filterMap_cons, h, ih]
+    cases h : pick row <;> simp [List.foldr, h, ih]
 
 /-- One edge consumes one free position in its symbol's allocated range. -/
 theorem bison_goto_slot (base count free : Nat) (work : 0 < free) (fits : free ≤ count) :
     base ≤ base + free - 1 ∧ base + free - 1 < base + count ∧
     base + free - 1 = base + (free - 1) := by omega
+
+/-- Indexing from a state's first lookahead selects exactly its local
+    reduction row, including after any number of states with no lookaheads. -/
+theorem bison_lookahead_index {A : Type} (before after : List (List A)) (row : List A)
+    (i : Nat) (valid : i < row.length) :
+    ((before ++ row :: after).flatten)[before.flatten.length + i]? = row[i]? := by
+  rw [List.flatten_append, List.flatten_cons, List.getElem?_append_right (by omega)]
+  simp only [Nat.add_sub_cancel_left]
+  exact List.getElem?_append_left valid
 
 end RustboxCore.LexerParserGen
