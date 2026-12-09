@@ -8,7 +8,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::mode::{linux_major, linux_minor};
 use rustbox_core::numfmt_scale::display_width;
 use rustbox_core::quote::{quote_locale, quote_shell_escape, quote_shell_escape_always};
-use rustbox_core::size::{SizeError, parse_unsigned_with_suffix};
+use rustbox_core::size::{RoundedUnit, SizeError, autoscaled_size, parse_unsigned_with_suffix};
 use rustbox_core::util_linux::{
     decode_fstab_octal as unescape_mount_field, parse_mountinfo_records,
 };
@@ -352,29 +352,7 @@ fn format_scaled(val: u128, unit: u64, human_1024: bool, human_1000: bool) -> Ve
         let u = u128::from(unit.max(1));
         return format!("{}", val.div_ceil(u)).into_bytes();
     }
-    let base: u128 = if human_1000 { 1000 } else { 1024 };
-    let suffixes = if human_1000 {
-        b" kMGTPEZYRQ"
-    } else {
-        b" KMGTPEZYRQ"
-    };
-    let mut v = val;
-    let mut idx = 0usize;
-    while v >= base && idx + 1 < suffixes.len() {
-        v /= base;
-        idx += 1;
-    }
-    if idx == 0 {
-        format!("{val}").into_bytes()
-    } else {
-        let divisor = base.pow(idx as u32);
-        let tenths = (val * 10).div_ceil(divisor);
-        if tenths < 100 {
-            format!("{}.{}{}", tenths / 10, tenths % 10, char::from(suffixes[idx])).into_bytes()
-        } else {
-            format!("{}{}", tenths.div_ceil(10), char::from(suffixes[idx])).into_bytes()
-        }
-    }
+    autoscaled_size(val, human_1000, RoundedUnit::Keep, b"")
 }
 
 fn format_pct(used: u128, avail: u128) -> Vec<u8> {

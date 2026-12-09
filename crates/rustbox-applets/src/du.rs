@@ -11,7 +11,7 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::path::base_name;
 use rustbox_core::quote::{QuotingStyle, quote_locale, quote_shell_escape, quote_shell_escape_always, quote_with_style};
-use rustbox_core::size::{parse_unsigned_with_radix_and_suffix, parse_unsigned_with_suffix};
+use rustbox_core::size::{RoundedUnit, autoscaled_size, grouped_decimal, parse_unsigned_with_radix_and_suffix, parse_unsigned_with_suffix};
 use rustbox_core::tz_datetime::TzRule;
 use rustbox_core::util_linux::{
     decode_fstab_octal as unescape_mount_field, parse_mountinfo_records,
@@ -340,63 +340,13 @@ fn apply_block_spec(raw: &[u8], cfg: &mut DuCfg) -> Result<(), ()> {
     Ok(())
 }
 
-fn push_grouped_digits(out: &mut Vec<u8>, digits: &[u8], sep: &[u8]) {
-    if sep.is_empty() || digits.len() <= 3 {
-        out.extend_from_slice(digits);
-        return;
-    }
-    let first = digits.len() % 3;
-    let mut idx = if first == 0 { 3 } else { first };
-    out.extend_from_slice(&digits[..idx]);
-    while idx < digits.len() {
-        push_bytes!(out, sep, &digits[idx..idx + 3]);
-        idx += 3;
-    }
-}
-
 fn format_size(bytes_or_count: u128, cfg: &DuCfg) -> Vec<u8> {
+    let separator = if cfg.group_digits { cfg.thousands_sep.as_slice() } else { b"" };
     if cfg.human_1024 || cfg.human_1000 {
-        let base: u128 = if cfg.human_1000 { 1000 } else { 1024 };
-        let suffixes = if cfg.human_1000 { b" kMGTPEZYRQ" } else { b" KMGTPEZYRQ" };
-        let mut idx = 0usize;
-        let mut div = 1u128;
-        while bytes_or_count / div >= base && idx + 1 < suffixes.len() {
-            div *= base;
-            idx += 1;
-        }
-        if idx == 0 {
-            let s = format!("{bytes_or_count}");
-            if cfg.group_digits && !cfg.thousands_sep.is_empty() {
-                let mut out = Vec::new();
-                push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
-                return out;
-            }
-            return s.into_bytes();
-        }
-        let tenths = (bytes_or_count * 10).div_ceil(div);
-        if tenths < 100 {
-            return format!("{}.{}{}", tenths / 10, tenths % 10, char::from(suffixes[idx])).into_bytes();
-        }
-        let rounded = tenths.div_ceil(10);
-        let s = format!("{rounded}");
-        let mut out = Vec::new();
-        if cfg.group_digits && !cfg.thousands_sep.is_empty() {
-            push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
-        } else {
-            out.extend_from_slice(s.as_bytes());
-        }
-        out.push(suffixes[idx]);
-        return out;
+        return autoscaled_size(bytes_or_count, cfg.human_1000, RoundedUnit::Keep, separator);
     }
-    let u = u128::from(cfg.block_size.max(1));
-    let val = bytes_or_count.div_ceil(u);
-    let s = format!("{val}");
-    let mut out = Vec::new();
-    if cfg.group_digits && !cfg.thousands_sep.is_empty() {
-        push_grouped_digits(&mut out, s.as_bytes(), &cfg.thousands_sep);
-    } else {
-        out.extend_from_slice(s.as_bytes());
-    }
+    let blocks = bytes_or_count.div_ceil(u128::from(cfg.block_size.max(1)));
+    let mut out = grouped_decimal(blocks, separator);
     out.extend_from_slice(&cfg.unit_suffix);
     out
 }

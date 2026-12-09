@@ -17,6 +17,7 @@ use rustbox_core::passwd::{lookup_group_by_gid, lookup_passwd_by_uid};
 use rustbox_core::quote::{QuotingStyle, parse_quoting_style, quote_with_options, quote_with_style};
 use rustbox_core::tz_datetime::TzRule;
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
+use rustbox_core::size::{RoundedUnit, autoscaled_size, grouped_decimal};
 use rustbox_sys::{FileStat, Sys};
 
 use crate::common::{current_locale, emit_stderr, is_posixly_correct, write_stdout_checked};
@@ -580,55 +581,21 @@ fn parse_human_opts_spec(raw: &[u8]) -> Result<HumanOpts, ()> {
     })
 }
 
-fn format_uint_grouped(val: u64, grouping: bool, sep: &[u8]) -> Vec<u8> {
-    let raw = format!("{val}").into_bytes();
-    if !grouping || sep.is_empty() || raw.len() <= 3 {
-        return raw;
-    }
-    let mut out = Vec::with_capacity(raw.len() + (raw.len() / 3) * sep.len());
-    for (idx, &b) in raw.iter().enumerate() {
-        if idx > 0 && (raw.len() - idx) % 3 == 0 {
-            out.extend_from_slice(sep);
-        }
-        out.push(b);
-    }
-    out
-}
-
 fn format_human_size(bytes: u64, opts: HumanOpts, thousands_sep: &[u8]) -> Vec<u8> {
+    let separator = if opts.grouping { thousands_sep } else { b"" };
     if opts.autoscale {
-        let base: u128 = if opts.base_1000 { 1000 } else { 1024 };
-        let b128 = u128::from(bytes);
-        if b128 < base {
-            return format_uint_grouped(bytes, opts.grouping, thousands_sep);
+        let scaled = bytes >= if opts.base_1000 { 1000 } else { 1024 };
+        let mut out = autoscaled_size(
+            u128::from(bytes), opts.base_1000, RoundedUnit::Promote,
+            if scaled { b"" } else { separator },
+        );
+        if scaled && opts.base_1000 && opts.si_b_suffix {
+            out.push(b'B');
         }
-        let units = if opts.base_1000 { b"kMGTPEZYRQ" } else { b"KMGTPEZYRQ" };
-        let mut unit_val = base;
-        let mut idx = 1usize;
-        while idx < units.len() && b128 >= unit_val.saturating_mul(base) {
-            unit_val = unit_val.saturating_mul(base);
-            idx += 1;
-        }
-        let uch = units[idx - 1];
-        let tenths = b128.saturating_mul(10).div_ceil(unit_val);
-        let mut s = if tenths < 100 {
-            format!("{}.{}{}", tenths / 10, tenths % 10, char::from(uch))
-        } else {
-            let whole = b128.div_ceil(unit_val);
-            if whole >= base && idx < units.len() {
-                format!("1.0{}", char::from(units[idx]))
-            } else {
-                format!("{whole}{}", char::from(uch))
-            }
-        };
-        if opts.base_1000 && opts.si_b_suffix {
-            s.push('B');
-        }
-        return s.into_bytes();
+        return out;
     }
-    let bs = opts.block_size.max(1);
-    let scaled = bytes.div_ceil(bs);
-    let mut out = format_uint_grouped(scaled, opts.grouping, thousands_sep);
+    let blocks = bytes.div_ceil(opts.block_size.max(1));
+    let mut out = grouped_decimal(u128::from(blocks), separator);
     if let Some(u) = opts.unit_suffix {
         out.push(u);
         if opts.si_b_suffix {

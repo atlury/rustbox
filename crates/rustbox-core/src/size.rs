@@ -1,5 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::{format, vec::Vec};
+
+pub fn grouped_decimal(value: u128, separator: &[u8]) -> Vec<u8> {
+    let digits = format!("{value}").into_bytes();
+    if separator.is_empty() || digits.len() <= 3 {
+        return digits;
+    }
+    let mut out = Vec::new();
+    for (i, digit) in digits.iter().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.extend_from_slice(separator);
+        }
+        out.push(*digit);
+    }
+    out
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RoundedUnit {
+    Keep,
+    Promote,
+}
+
+/// Format a byte count rounded upward. At a unit boundary ls promotes a rounded
+/// result to the next unit, while df and du retain the original unit.
+pub fn autoscaled_size(value: u128, decimal: bool, rounding: RoundedUnit, separator: &[u8]) -> Vec<u8> {
+    let base: u128 = if decimal { 1000 } else { 1024 };
+    if value < base {
+        return grouped_decimal(value, separator);
+    }
+    let suffixes = if decimal { b"kMGTPEZYRQ" } else { b"KMGTPEZYRQ" };
+    let mut unit = base;
+    let mut idx = 0;
+    while idx + 1 < suffixes.len() && value / unit >= base {
+        unit *= base;
+        idx += 1;
+    }
+    let whole = value.div_ceil(unit);
+    if value / unit < 10 {
+        let tenth = ((value % unit) * 10).div_ceil(unit);
+        let tenths = (value / unit) * 10 + tenth;
+        if tenths < 100 {
+            return format!("{}.{}{}", tenths / 10, tenths % 10, char::from(suffixes[idx])).into_bytes();
+        }
+    }
+    if rounding == RoundedUnit::Promote && whole == base && idx + 1 < suffixes.len() {
+        return format!("1.0{}", char::from(suffixes[idx + 1])).into_bytes();
+    }
+    let mut out = grouped_decimal(whole, separator);
+    out.push(suffixes[idx]);
+    out
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SizeError {
     Invalid,
@@ -253,6 +306,19 @@ pub fn parse_truncate_size(bytes: &[u8]) -> Result<(i64, TruncateRelMode), Trunc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autoscaling_preserves_unit_boundaries_and_large_counts() {
+        use RoundedUnit::{Keep, Promote};
+        assert_eq!(autoscaled_size(999, true, Keep, b","), b"999");
+        assert_eq!(autoscaled_size(1000, true, Keep, b""), b"1.0k");
+        assert_eq!(autoscaled_size(1023, false, Keep, b","), b"1,023");
+        assert_eq!(autoscaled_size(1024, false, Keep, b""), b"1.0K");
+        assert_eq!(autoscaled_size(9_901, true, Keep, b""), b"10k");
+        assert_eq!(autoscaled_size(999_999, true, Keep, b","), b"1,000k");
+        assert_eq!(autoscaled_size(999_999, true, Promote, b""), b"1.0M");
+        assert_eq!(autoscaled_size(u128::MAX, true, Keep, b""), b"340282367Q");
+    }
 
     #[test]
     fn parses_stdbuf_and_truncate_sizes() {
