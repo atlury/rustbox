@@ -2,6 +2,7 @@
 
 //! POSIX.1-2024 binary utilities: `ar`, `ranlib`, `nm`, `strings`, and `strip`.
 
+use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::vec;
@@ -366,25 +367,25 @@ fn append_ar_symbols<'a>(
 // ============================================================================
 
 #[derive(Clone, Debug)]
-struct ArMember {
-    name: Vec<u8>,
+struct ArMember<'a> {
+    name: &'a [u8],
     mtime: i64,
     uid: u32,
     gid: u32,
     mode: u32,
-    data: Vec<u8>,
+    data: Cow<'a, [u8]>,
 }
 
 #[derive(Clone, Debug)]
-struct ArSymtabEntry {
+struct ArSymtabEntry<'a> {
     offset: u32,
-    name: Vec<u8>,
+    name: &'a [u8],
 }
 
 #[derive(Clone, Debug, Default)]
-struct ArArchive {
-    symtab: Vec<ArSymtabEntry>,
-    members: Vec<ArMember>,
+struct ArArchive<'a> {
+    symtab: Vec<ArSymtabEntry<'a>>,
+    members: Vec<ArMember<'a>>,
 }
 
 fn parse_ar_dec_field(field: &[u8]) -> Option<u64> {
@@ -403,7 +404,7 @@ fn parse_ar_oct_field(field: &[u8]) -> Option<u32> {
     parse_octal_u32(s)
 }
 
-fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry>> {
+fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry<'_>>> {
     if payload.len() < 4 {
         return None;
     }
@@ -424,7 +425,7 @@ fn parse_ar_symtab(payload: &[u8]) -> Option<Vec<ArSymtabEntry>> {
         let member_off = u32::from_be_bytes([off_bytes[0], off_bytes[1], off_bytes[2], off_bytes[3]]);
         let tail = payload.get(pos..)?;
         let nul = tail.iter().position(|&b| b == 0)?;
-        let name = tail[..nul].to_vec();
+        let name = &tail[..nul];
         pos = pos.checked_add(nul + 1)?;
         entries.push(ArSymtabEntry {
             offset: member_off,
@@ -450,7 +451,7 @@ fn decode_gnu_longname(table: &[u8], off: usize) -> Result<&[u8], &'static [u8]>
     Ok(name)
 }
 
-fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
+fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
     if data.len() < AR_MAGIC.len() {
         return Err(b"file format not recognized");
     }
@@ -582,12 +583,12 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive, &'static [u8]> {
             .map_err(|e| e.as_bytes())?;
 
         members.push(ArMember {
-            name: name_slice.to_vec(),
+            name: name_slice,
             mtime,
             uid,
             gid,
             mode,
-            data: data_slice.to_vec(),
+            data: Cow::Borrowed(data_slice),
         });
     }
 
@@ -634,16 +635,16 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     let mut longnames = Vec::new();
     let mut hdr_names: Vec<Vec<u8>> = Vec::with_capacity(members.len());
     for m in members {
-        if needs_gnu_longname(&m.name) {
+        if needs_gnu_longname(m.name) {
             let off = longnames.len();
-            push_bytes!(longnames, &m.name, b"/\n");
+            push_bytes!(longnames, m.name, b"/\n");
             let mut tag = Vec::with_capacity(16);
             tag.push(b'/');
             tag.extend_from_slice(NumRadix::Dec.digits(off as u64, &mut [0; 22]));
             hdr_names.push(tag);
         } else {
             let mut tag = Vec::with_capacity(16);
-            push_bytes!(tag, &m.name, b'/');
+            push_bytes!(tag, m.name, b'/');
             hdr_names.push(tag);
         }
     }
@@ -991,12 +992,13 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let archive_path = operands[op_idx];
     let file_operands = &operands[op_idx + 1..];
 
-    let mut archive = match sys.read_file(archive_path) {
-        Ok(bytes) => {
+    let archive_bytes = sys.read_file(archive_path);
+    let mut archive = match archive_bytes {
+        Ok(ref bytes) => {
             if bytes.is_empty() && matches!(op, ArOp::Replace | ArOp::QuickAppend) {
                 ArArchive::default()
             } else {
-                match parse_ar_archive(&bytes) {
+                match parse_ar_archive(bytes) {
                     Ok(ar) => ar,
                     Err(msg) => {
                         let full = format!(
@@ -1032,9 +1034,9 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if file_operands.is_empty() {
                 for m in &archive.members {
                     if opts.verbose {
-                        out.extend_from_slice(&format_ar_verbose_line(m, &m.name));
+                        out.extend_from_slice(&format_ar_verbose_line(m, m.name));
                     } else {
-                        push_bytes!(out, &m.name, b'\n');
+                        push_bytes!(out, m.name, b'\n');
                     }
                 }
             } else {
@@ -1045,7 +1047,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         .members
                         .iter()
                         .enumerate()
-                        .find(|(idx, m)| !matched[*idx] && m.name.as_slice() == needle)
+                        .find(|(idx, m)| !matched[*idx] && m.name == needle)
                     {
                         matched[idx] = true;
                         if opts.verbose {
@@ -1073,14 +1075,14 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             if file_operands.is_empty() {
                 for m in &archive.members {
                     if opts.verbose {
-                        push_bytes!(out, b"\n<", &m.name, b">\n\n");
+                        push_bytes!(out, b"\n<", m.name, b">\n\n");
                     }
                     out.extend_from_slice(&m.data);
                 }
             } else {
                 for &req in file_operands {
                     let needle = basename_bytes(req);
-                    if let Some(m) = archive.members.iter().find(|m| m.name.as_slice() == needle) {
+                    if let Some(m) = archive.members.iter().find(|m| m.name == needle) {
                         if opts.verbose {
                             push_bytes!(out, b"\n<", req, b">\n\n");
                         }
@@ -1105,12 +1107,12 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut to_extract: Vec<(&ArMember, &[u8])> = Vec::new();
             if file_operands.is_empty() {
                 for m in &archive.members {
-                    to_extract.push((m, m.name.as_slice()));
+                    to_extract.push((m, m.name));
                 }
             } else {
                 for &req in file_operands {
                     let needle = basename_bytes(req);
-                    if let Some(m) = archive.members.iter().find(|m| m.name.as_slice() == needle) {
+                    if let Some(m) = archive.members.iter().find(|m| m.name == needle) {
                         to_extract.push((m, req));
                     } else {
                         let msg = format!(
@@ -1125,7 +1127,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
             let mut out = Vec::new();
             for (m, display_name) in to_extract {
-                let mut target_name = m.name.clone();
+                let mut target_name = m.name;
                 if target_name.is_empty()
                     || target_name == b"."
                     || target_name == b".."
@@ -1137,7 +1139,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 if target_name.len() > max_name {
                     if opts.truncate_names {
-                        target_name.truncate(max_name);
+                        target_name = &target_name[..max_name];
                     } else {
                         emit_diag(sys, program_name, None, b"filename too long");
                         exit_code = 1;
@@ -1146,7 +1148,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 match write_all_file_mode(
                     sys,
-                    &target_name,
+                    target_name,
                     &m.data,
                     m.mode & 0o777,
                     opts.no_overwrite,
@@ -1157,7 +1159,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         }
                     }
                     Err(errno) => {
-                        emit_diag(sys, program_name, Some(errno), &target_name);
+                        emit_diag(sys, program_name, Some(errno), target_name);
                         exit_code = 1;
                     }
                 }
@@ -1176,7 +1178,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Some(idx) = archive
                     .members
                     .iter()
-                    .position(|m| m.name.as_slice() == needle)
+                    .position(|m| m.name == needle)
                 {
                     archive.members.remove(idx);
                     if opts.verbose {
@@ -1208,12 +1210,12 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     (st.mtime_sec, st.uid, st.gid, raw_mode)
                 };
                 archive.members.push(ArMember {
-                    name: basename_bytes(req).to_vec(),
+                    name: basename_bytes(req),
                     mtime,
                     uid,
                     gid,
                     mode,
-                    data,
+                    data: Cow::Owned(data),
                 });
                 if opts.verbose {
                     push_bytes!(out, b"a - ", req, b'\n');
@@ -1244,17 +1246,17 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     (st.mtime_sec, st.uid, st.gid, raw_mode)
                 };
                 let member = ArMember {
-                    name: basename_bytes(req).to_vec(),
+                    name: basename_bytes(req),
                     mtime,
                     uid,
                     gid,
                     mode,
-                    data,
+                    data: Cow::Owned(data),
                 };
                 if let Some(existing) = archive
                     .members
                     .iter_mut()
-                    .find(|m| m.name.as_slice() == member.name.as_slice())
+                    .find(|m| m.name == member.name)
                 {
                     if opts.update_newer && member.mtime < existing.mtime {
                         continue;
@@ -1278,7 +1280,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let Some(idx) = archive
                             .members
                             .iter()
-                            .position(|m| m.name.as_slice() == needle)
+                            .position(|m| m.name == needle)
                         else {
                             emit_diag(sys, program_name, None, b"position member not found");
                             return 1;
@@ -1293,7 +1295,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let Some(idx) = archive
                             .members
                             .iter()
-                            .position(|m| m.name.as_slice() == needle)
+                            .position(|m| m.name == needle)
                         else {
                             emit_diag(sys, program_name, None, b"position member not found");
                             return 1;
@@ -1320,7 +1322,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Some(idx) = archive
                     .members
                     .iter()
-                    .position(|m| m.name.as_slice() == needle)
+                    .position(|m| m.name == needle)
                 {
                     moved.push(archive.members.remove(idx));
                 } else {
@@ -1338,7 +1340,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let Some(idx) = archive
                         .members
                         .iter()
-                        .position(|m| m.name.as_slice() == needle)
+                        .position(|m| m.name == needle)
                     else {
                         emit_diag(sys, program_name, None, b"position member not found");
                         return 1;
@@ -1352,7 +1354,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let Some(idx) = archive
                         .members
                         .iter()
-                        .position(|m| m.name.as_slice() == needle)
+                        .position(|m| m.name == needle)
                     else {
                         emit_diag(sys, program_name, None, b"position member not found");
                         return 1;
@@ -1978,7 +1980,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                                 aborted_budget = true;
                                 break;
                             }
-                            push_bytes!(out, &ent.name, b" at offset ");
+                            push_bytes!(out, ent.name, b" at offset ");
                             out.extend_from_slice(NumRadix::Dec.digits(u64::from(ent.offset), &mut [0; 22]));
                             out.push(b'\n');
                         }
@@ -1989,7 +1991,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             if !format_nm_object(
                                 &m.data,
                                 path,
-                                Some(&m.name),
+                                Some(m.name),
                                 true,
                                 &opts,
                                 &mut out,
@@ -2752,7 +2754,7 @@ pub fn run_strip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     for m in &mut ar.members {
                         if is_elf_magic(&m.data) {
                             match strip_elf_bytes(&m.data, mode) {
-                                Ok(new_m) => m.data = new_m,
+                                Ok(new_m) => m.data = Cow::Owned(new_m),
                                 Err(msg) => {
                                     emit_diag(sys, program_name, None, msg);
                                     failed = true;
@@ -3125,7 +3127,7 @@ mod tests {
         let parsed = parse_ar_archive(&bsd_ar).unwrap();
         assert_eq!(parsed.members.len(), 1);
         assert_eq!(parsed.members[0].name, fname);
-        assert_eq!(parsed.members[0].data, content);
+        assert_eq!(parsed.members[0].data.as_ref(), content);
 
         sys.mock.files.insert(b"bsd.a".to_vec(), bsd_ar);
         assert_eq!(run_ar(b"ar", &[b"-p", b"bsd.a"], &mut sys), 0);
@@ -3619,6 +3621,7 @@ mod tests {
         assert_eq!(run_ar(b"ar", &[b"-rcS", b"libfn.a", b"fn.o"], &mut sys), 0);
         let before = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
         assert!(before.symtab.is_empty());
+        let original_mtime = before.members[0].mtime;
 
         // Rebuild symbol table via `ranlib -D`
         assert_eq!(
@@ -3626,8 +3629,8 @@ mod tests {
             0
         );
         let after = parse_ar_archive(sys.mock.files.get(b"libfn.a".as_slice()).unwrap()).unwrap();
-        assert!(after.symtab.iter().any(|e| e.name.as_slice() == b"exported_fn"));
-        assert_eq!(after.members[0].mtime, before.members[0].mtime);
+        assert!(after.symtab.iter().any(|e| e.name == b"exported_fn"));
+        assert_eq!(after.members[0].mtime, original_mtime);
         assert_eq!(after.members[0].uid, 42);
         assert_eq!(after.members[0].gid, 43);
     }
