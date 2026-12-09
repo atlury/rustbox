@@ -3638,6 +3638,9 @@ pub(crate) fn zstd_decompress_with_budget(
                         let mut s_of = ds.read_bits(of_dt.table_log)? as usize;
                         let mut s_ml = ds.read_bits(ml_dt.table_log)? as usize;
 
+                        let max_blk_out = (info.window_size as usize).min(128 * 1024).max(1);
+                        let mut block_produced = 0usize;
+                        let mut last_seq_budget_out = blk_out_before;
                         let mut lit_pos = 0usize;
                         for seq_idx in (0..nb_seq).rev() {
                             let e_of = of_dt.entries[s_of];
@@ -3650,6 +3653,14 @@ pub(crate) fn zstd_decompress_with_budget(
                             let match_len = (e_ml.base_val as usize) + ml_extra;
                             let ll_extra = ds.read_bits(e_ll.nb_add_bits as u32)? as usize;
                             let lit_len = (e_ll.base_val as usize) + ll_extra;
+
+                            block_produced = block_produced
+                                .checked_add(lit_len)
+                                .and_then(|v| v.checked_add(match_len))
+                                .ok_or("zstd block output size overflow")?;
+                            if block_produced > max_blk_out {
+                                return Err("zstd compressed block exceeds maximum 128 KiB block size");
+                            }
 
                             if seq_idx > 0 {
                                 ds.reload();
@@ -3710,21 +3721,35 @@ pub(crate) fn zstd_decompress_with_budget(
                                 };
                                 out.push(b);
                             }
+                            if out.len().saturating_sub(last_seq_budget_out) >= 65536 {
+                                let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                                last_budget_in = pos;
+                                let out_delta = out.len().saturating_sub(last_seq_budget_out) as u64;
+                                last_seq_budget_out = out.len();
+                                budget
+                                    .record_io_and_check_ratio(in_delta, out_delta)
+                                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                            }
                         }
                         if lit_pos < literals.len() {
+                            let rem_lit = literals.len() - lit_pos;
+                            block_produced = block_produced
+                                .checked_add(rem_lit)
+                                .ok_or("zstd block output size overflow")?;
+                            if block_produced > max_blk_out {
+                                return Err("zstd compressed block exceeds maximum 128 KiB block size");
+                            }
                             out.extend_from_slice(&literals[lit_pos..]);
                         }
+                        let in_delta = pos.saturating_sub(last_budget_in) as u64;
+                        last_budget_in = pos;
+                        let out_delta = out.len().saturating_sub(last_seq_budget_out) as u64;
+                        budget
+                            .record_io_and_check_ratio(in_delta, out_delta)
+                            .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
                     }
                 }
                 _ => return Err("reserved zstd block type"),
-            }
-            if btype == 2 {
-                let in_delta = pos.saturating_sub(last_budget_in) as u64;
-                last_budget_in = pos;
-                let out_delta = out.len().saturating_sub(blk_out_before) as u64;
-                budget
-                    .record_io_and_check_ratio(in_delta, out_delta)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             }
             if last_block {
                 break;

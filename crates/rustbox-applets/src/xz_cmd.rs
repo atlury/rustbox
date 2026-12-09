@@ -2570,6 +2570,7 @@ impl LzmaDecoderState {
         expected_unc: Option<usize>,
         allow_eopm: bool,
         out: &mut Vec<u8>,
+        mut budget: Option<&mut rustbox_core::limits::ResourceBudget>,
     ) -> Result<usize, &'static str> {
         let mut rd = RangeDecoder::new(src)?;
         let pos_mask = (1usize << self.pb) - 1;
@@ -2577,8 +2578,20 @@ impl LzmaDecoderState {
         let start_out = out.len();
         let target_unc = expected_unc.map(|e| start_out + e);
         let mut eopm_only = false;
+        let mut last_b_in = 0usize;
+        let mut last_b_out = start_out;
 
         loop {
+            if out.len().saturating_sub(last_b_out) >= 65536 {
+                if let Some(ref mut b) = budget {
+                    let in_d = rd.pos.saturating_sub(last_b_in) as u64;
+                    let out_d = out.len().saturating_sub(last_b_out) as u64;
+                    last_b_in = rd.pos;
+                    last_b_out = out.len();
+                    b.record_io_and_check_ratio(in_d, out_d)
+                        .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                }
+            }
             if rd.truncated {
                 return Err("truncated LZMA stream");
             }
@@ -2589,6 +2602,12 @@ impl LzmaDecoderState {
                         return Err("truncated LZMA stream");
                     }
                     if rd.is_finished() {
+                        if let Some(b) = budget {
+                            let in_d = rd.pos.saturating_sub(last_b_in) as u64;
+                            let out_d = out.len().saturating_sub(last_b_out) as u64;
+                            b.record_io_and_check_ratio(in_d, out_d)
+                                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                        }
                         return Ok(rd.pos);
                     }
                     if !allow_eopm {
@@ -2735,6 +2754,12 @@ impl LzmaDecoderState {
                     if !rd.is_finished() {
                         return Err("corrupted LZMA stream at EOPM");
                     }
+                    if let Some(b) = budget {
+                        let in_d = rd.pos.saturating_sub(last_b_in) as u64;
+                        let out_d = out.len().saturating_sub(last_b_out) as u64;
+                        b.record_io_and_check_ratio(in_d, out_d)
+                            .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                    }
                     return Ok(rd.pos);
                 }
                 if eopm_only {
@@ -2812,19 +2837,31 @@ fn is_auto_lzma_header(src: &[u8]) -> bool {
     true
 }
 
-fn decode_lzma_alone(src: &[u8]) -> Result<Vec<u8>, &'static str> {
+fn decode_lzma_alone_with_budget(
+    src: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     let (lc, lp, pb, dict_size, unc) = parse_lzma_alone_header(src)?;
     let mut dec = LzmaDecoderState::new(lc, lp, pb, dict_size as usize)?;
     let mut out = Vec::new();
     let expected = match unc {
-        Some(u) => Some(usize::try_from(u).map_err(|_| "uncompressed size overflow")?),
+        Some(u) => {
+            budget
+                .check_item_size(u)
+                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+            Some(usize::try_from(u).map_err(|_| "uncompressed size overflow")?)
+        }
         None => None,
     };
-    dec.decode_chunk(&src[13..], expected, true, &mut out)?;
+    dec.decode_chunk(&src[13..], expected, true, &mut out, Some(budget))?;
     Ok(out)
 }
 
-fn decode_lzip_with_ignore(src: &[u8], ignore_check: bool) -> Result<Vec<u8>, &'static str> {
+fn decode_lzip_with_budget(
+    src: &[u8],
+    ignore_check: bool,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     if src.len() < 18 || &src[0..4] != b"LZIP" {
         return Err("Not an lzip file");
     }
@@ -2851,7 +2888,7 @@ fn decode_lzip_with_ignore(src: &[u8], ignore_check: bool) -> Result<Vec<u8>, &'
         let dict_sz = (1usize << b2log) - ((fracnum as usize) << (b2log - 4));
         let mut dec = LzmaDecoderState::new(3, 0, 2, dict_sz)?;
         let member_out_start = out.len();
-        let used = dec.decode_chunk(&src[pos + 6..], None, true, &mut out)?;
+        let used = dec.decode_chunk(&src[pos + 6..], None, true, &mut out, Some(budget))?;
         let tr = pos + 6 + used;
         if tr + footer_size > src.len() {
             return Err("truncated lzip trailer");
@@ -2879,10 +2916,6 @@ fn decode_lzip_with_ignore(src: &[u8], ignore_check: bool) -> Result<Vec<u8>, &'
         pos = tr + footer_size;
     }
     Ok(out)
-}
-
-fn decode_lzip(src: &[u8]) -> Result<Vec<u8>, &'static str> {
-    decode_lzip_with_ignore(src, false)
 }
 
 // ---- `.xz` Multi-Stream Container Parser / Decoder ----
@@ -2930,16 +2963,6 @@ fn validate_nonlast_filter(fid: u64, props: &[u8]) -> Result<(), &'static str> {
         }
         _ => Err("Unsupported filter in xz block"),
     }
-}
-
-fn decode_xz_container(
-    src: &[u8],
-    ignore_check: bool,
-    collect_info: Option<&mut Vec<XzStreamInfo>>,
-    dst: Option<&mut Vec<u8>>,
-) -> Result<bool, &'static str> {
-    let mut budget = rustbox_core::limits::ResourceBudget::archive_default();
-    decode_xz_container_with_budget(src, ignore_check, collect_info, dst, &mut budget)
 }
 
 fn decode_xz_container_with_budget(
@@ -3436,7 +3459,7 @@ fn decode_lzma2_with_budget(
                 .record_io_and_check_ratio(in_delta, unc_sz as u64)
                 .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
             let before_out = out.len();
-            let used = dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), false, &mut out)?;
+            let used = dec.decode_chunk(&src[pos..pos + comp_sz], Some(unc_sz), false, &mut out, None)?;
             if used != comp_sz || out.len() != before_out + unc_sz {
                 return Err("LZMA2 chunk size mismatch");
             }
@@ -3474,15 +3497,18 @@ fn decode_lzma2_with_budget(
     Err("missing LZMA2 end marker")
 }
 
-pub(crate) fn xz_decompress_bytes(input: &[u8]) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn xz_decompress_bytes_with_budget(
+    input: &[u8],
+    budget: &mut rustbox_core::limits::ResourceBudget,
+) -> Result<Vec<u8>, &'static str> {
     if input.starts_with(XZ_HEADER_MAGIC) {
         let mut out = Vec::new();
-        decode_xz_container(input, false, None, Some(&mut out))?;
+        decode_xz_container_with_budget(input, false, None, Some(&mut out), budget)?;
         Ok(out)
     } else if input.starts_with(b"LZIP") {
-        decode_lzip(input)
+        decode_lzip_with_budget(input, false, budget)
     } else {
-        decode_lzma_alone(input)
+        decode_lzma_alone_with_budget(input, budget)
     }
 }
 
@@ -3505,28 +3531,13 @@ pub(crate) fn xz_decompress_with_budget(
             decode_xz_container_with_budget(input, ignore_check, None, Some(&mut out), budget)?;
             Ok(out)
         }
-        FormatMode::Lzma => {
-            let out = decode_lzma_alone(input)?;
-            budget
-                .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
-                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-            Ok(out)
-        }
-        FormatMode::Lzip => {
-            let out = decode_lzip_with_ignore(input, ignore_check)?;
-            budget
-                .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
-                .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-            Ok(out)
-        }
+        FormatMode::Lzma => decode_lzma_alone_with_budget(input, budget),
+        FormatMode::Lzip => decode_lzip_with_budget(input, ignore_check, budget),
         FormatMode::Raw => {
             if raw_lzma1 {
                 let mut dec = LzmaDecoderState::new(opt.lc, opt.lp, opt.pb, opt.dict_size as usize)?;
                 let mut out = Vec::new();
-                dec.decode_chunk(input, None, true, &mut out)?;
-                budget
-                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
+                dec.decode_chunk(input, None, true, &mut out, Some(budget))?;
                 Ok(out)
             } else {
                 let mut pos = 0usize;
@@ -3539,17 +3550,9 @@ pub(crate) fn xz_decompress_with_budget(
                 decode_xz_container_with_budget(input, ignore_check, None, Some(&mut out), budget)?;
                 Ok(out)
             } else if input.starts_with(b"LZIP") {
-                let out = decode_lzip_with_ignore(input, ignore_check)?;
-                budget
-                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                Ok(out)
+                decode_lzip_with_budget(input, ignore_check, budget)
             } else if is_auto_lzma_header(input) {
-                let out = decode_lzma_alone(input)?;
-                budget
-                    .record_io_and_check_ratio(input.len() as u64, out.len() as u64)
-                    .map_err(|_| "decompression expansion ratio exceeds safety limit")?;
-                Ok(out)
+                decode_lzma_alone_with_budget(input, budget)
             } else {
                 Err("File format not recognized")
             }

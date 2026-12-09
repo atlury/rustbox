@@ -581,6 +581,7 @@ struct BufferedReader<'a, T: HttpTransport> {
     transport: &'a mut T,
     buf: Vec<u8>,
     pos: usize,
+    wire_bytes: u64,
 }
 
 impl<'a, T: HttpTransport> BufferedReader<'a, T> {
@@ -589,10 +590,11 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
             transport,
             buf: Vec::with_capacity(8192),
             pos: 0,
+            wire_bytes: 0,
         }
     }
 
-    fn fill(&mut self) -> Result<usize, HttpError> {
+    fn fill(&mut self, budget: &mut ResourceBudget) -> Result<usize, HttpError> {
         if self.pos > 0 {
             self.buf.drain(..self.pos);
             self.pos = 0;
@@ -600,12 +602,23 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         let mut tmp = [0u8; 8192];
         let n = self.transport.read(&mut tmp)?;
         if n > 0 {
+            self.wire_bytes = self
+                .wire_bytes
+                .checked_add(n as u64)
+                .ok_or(HttpError::BudgetExceeded)?;
+            budget
+                .record_io_and_check_ratio(n as u64, n as u64)
+                .map_err(|_| HttpError::BudgetExceeded)?;
             self.buf.extend_from_slice(&tmp[..n]);
         }
         Ok(n)
     }
 
-    fn read_header_block(&mut self, max_bytes: usize) -> Result<Vec<u8>, HttpError> {
+    fn read_header_block(
+        &mut self,
+        max_bytes: usize,
+        budget: &mut ResourceBudget,
+    ) -> Result<Vec<u8>, HttpError> {
         loop {
             let avail = &self.buf[self.pos..];
             if let Some(rel) = avail.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -623,7 +636,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
             if avail.len() > max_bytes {
                 return Err(HttpError::BudgetExceeded);
             }
-            if self.fill()? == 0 {
+            if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
             }
             if self.buf.len() - self.pos > max_bytes {
@@ -632,7 +645,11 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         }
     }
 
-    fn read_crlf_line(&mut self, max_len: usize) -> Result<Vec<u8>, HttpError> {
+    fn read_crlf_line(
+        &mut self,
+        max_len: usize,
+        budget: &mut ResourceBudget,
+    ) -> Result<Vec<u8>, HttpError> {
         loop {
             let avail = &self.buf[self.pos..];
             if let Some(nl) = avail.iter().position(|&b| b == b'\n') {
@@ -650,7 +667,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
             if avail.len() > max_len {
                 return Err(HttpError::Protocol("chunk line exceeds maximum length"));
             }
-            if self.fill()? == 0 {
+            if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
             }
         }
@@ -660,7 +677,7 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
         &mut self,
         mut remaining: u64,
         total_out: &mut u64,
-        budget: &ResourceBudget,
+        budget: &mut ResourceBudget,
         sink: &mut F,
     ) -> Result<(), HttpError>
     where
@@ -682,16 +699,16 @@ impl<'a, T: HttpTransport> BufferedReader<'a, T> {
                 remaining -= take as u64;
                 continue;
             }
-            if self.fill()? == 0 {
+            if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
             }
         }
         Ok(())
     }
 
-    fn expect_crlf(&mut self) -> Result<(), HttpError> {
+    fn expect_crlf(&mut self, budget: &mut ResourceBudget) -> Result<(), HttpError> {
         while self.buf.len() - self.pos < 2 {
-            if self.fill()? == 0 {
+            if self.fill(budget)? == 0 {
                 return Err(HttpError::UnexpectedEof);
             }
         }
@@ -933,7 +950,7 @@ where
 
     let mut interim_seen = 0usize;
     let head = loop {
-        let block = reader.read_header_block(hdr_cap)?;
+        let block = reader.read_header_block(hdr_cap, budget)?;
         let parsed = parse_response_head(block, budget)?;
         if (100..200).contains(&parsed.status) && parsed.status != 101 {
             interim_seen += 1;
@@ -965,14 +982,22 @@ where
             reader.read_exact_to_sink(len, &mut total_body, budget, &mut sink)?;
         }
         BodyFraming::Chunked => {
+            let mut chunk_framing_overhead: u64 = 0;
             loop {
-                let sz_line = reader.read_crlf_line(MAX_CHUNK_LINE_BYTES)?;
+                let sz_line = reader.read_crlf_line(MAX_CHUNK_LINE_BYTES, budget)?;
+                chunk_framing_overhead =
+                    chunk_framing_overhead.saturating_add(sz_line.len() as u64 + 2);
+                if chunk_framing_overhead > total_body.saturating_add(16 * 1024) {
+                    return Err(HttpError::Protocol(
+                        "excessive HTTP chunked framing overhead",
+                    ));
+                }
                 let chunk_sz = parse_chunk_size_line(&sz_line)?;
                 if chunk_sz == 0 {
                     // Drain optional trailer fields until empty CRLF line
                     let mut trailer_bytes = 0usize;
                     loop {
-                        let tline = reader.read_crlf_line(MAX_CHUNK_LINE_BYTES)?;
+                        let tline = reader.read_crlf_line(MAX_CHUNK_LINE_BYTES, budget)?;
                         if tline.is_empty() {
                             break;
                         }
@@ -987,7 +1012,7 @@ where
                     return Err(HttpError::BudgetExceeded);
                 }
                 reader.read_exact_to_sink(chunk_sz, &mut total_body, budget, &mut sink)?;
-                reader.expect_crlf()?;
+                reader.expect_crlf(budget)?;
             }
         }
         BodyFraming::UntilEof => {
@@ -1004,7 +1029,7 @@ where
                     total_body = next_total;
                     reader.pos = reader.buf.len();
                 }
-                if reader.fill()? == 0 {
+                if reader.fill(budget)? == 0 {
                     break;
                 }
             }
@@ -1012,6 +1037,53 @@ where
     }
 
     Ok((head, total_body))
+}
+
+/// Strictly parse an RFC 9110 §14.4 `Content-Range: bytes <start>-<end>/<complete_or_star>`
+/// header value and return `<start>`, rejecting unsatisfied `bytes */...` or invalid bounds.
+pub fn parse_content_range_start(val: &[u8]) -> Option<u64> {
+    let mut s = val;
+    while let Some(&b) = s.first() {
+        if matches!(b, b' ' | b'\t') {
+            s = &s[1..];
+        } else {
+            break;
+        }
+    }
+    while let Some(&b) = s.last() {
+        if matches!(b, b' ' | b'\t') {
+            s = &s[..s.len() - 1];
+        } else {
+            break;
+        }
+    }
+    if s.len() < 7 || !s[..5].eq_ignore_ascii_case(b"bytes") || !matches!(s[5], b' ' | b'\t') {
+        return None;
+    }
+    let mut rest = &s[6..];
+    while let Some(&b) = rest.first() {
+        if matches!(b, b' ' | b'\t') {
+            rest = &rest[1..];
+        } else {
+            break;
+        }
+    }
+    let slash = rest.iter().position(|&b| b == b'/')?;
+    let range_spec = &rest[..slash];
+    let complete_spec = &rest[slash + 1..];
+    let dash = range_spec.iter().position(|&b| b == b'-')?;
+    let start = parse_u64_decimal_strict(&range_spec[..dash])?;
+    let end = parse_u64_decimal_strict(&range_spec[dash + 1..])?;
+    if start > end {
+        return None;
+    }
+    if complete_spec != b"*" {
+        let total = parse_u64_decimal_strict(complete_spec)?;
+        if end >= total {
+            return None;
+        }
+    }
+    Some(start)
 }
 
 /// Sanitize a URL path into a safe single-component local filename (no `/`, `\`, `..`, `.`,
@@ -1209,5 +1281,33 @@ mod tests {
         assert_eq!(sanitize_remote_filename(b"/%2e%2e", None), Err(HttpError::InvalidFilename));
         assert_eq!(sanitize_remote_filename(b"/a%2fb", None), Err(HttpError::InvalidFilename));
         assert_eq!(sanitize_remote_filename(b"/-rf", None), Err(HttpError::InvalidFilename));
+
+        assert_eq!(parse_content_range_start(b"bytes 6-10/11"), Some(6));
+        assert_eq!(parse_content_range_start(b"bytes 0-99/*"), Some(0));
+        assert_eq!(parse_content_range_start(b"bytes 10-5/11"), None);
+        assert_eq!(parse_content_range_start(b"bytes 0-11/11"), None);
+        assert_eq!(parse_content_range_start(b"bytes */11"), None);
+
+        // Reject 1028x chunk-extension framing amplification
+        let mut amp = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+        for _ in 0..24 {
+            amp.extend_from_slice(b"1;");
+            amp.extend_from_slice(&[b'a'; 900]);
+            amp.extend_from_slice(b"\r\nX\r\n");
+        }
+        amp.extend_from_slice(b"0\r\n\r\n");
+        let mut ta = SliceTransport { rx: amp, rx_pos: 0, tx: Vec::new(), chunk_read_limit: 4096 };
+        let mut amp_budget = ResourceBudget::new(1024 * 1024, 16, 128, 1);
+        assert!(matches!(
+            execute_http11_exchange(
+                &mut ta,
+                b"GET / HTTP/1.1\r\n\r\n",
+                false,
+                &mut amp_budget,
+                |_| Ok(BodyDisposition::Deliver),
+                |_| Ok(())
+            ),
+            Err(HttpError::Protocol(_))
+        ));
     }
 }

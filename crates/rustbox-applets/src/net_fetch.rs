@@ -13,8 +13,8 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::http_client::{
     BodyDisposition, HttpError, HttpResponseHead, HttpTransport, ParsedUrl, RedirectRelation,
     RequestSpec, Scheme, build_http11_request, execute_http11_exchange, is_sensitive_auth_header,
-    parse_and_validate_user_header, resolve_redirect_url, sanitize_remote_filename,
-    validate_method_token,
+    parse_and_validate_user_header, parse_content_range_start, resolve_redirect_url,
+    sanitize_remote_filename, validate_method_token,
 };
 use rustbox_core::limits::ResourceBudget;
 use rustbox_core::tls13::{Tls13ClientStream, TlsConfig, TlsError, TlsIo};
@@ -27,8 +27,8 @@ use crate::common::{
     current_locale, emit_stderr, finish_stdout, is_posixly_correct, write_stdout_checked,
 };
 use crate::safe_fs::{
-    STRICT_BENEATH_FLAGS, atomic_replace_in_dir, create_temp_excl_in_dir, open_beneath_nofollow,
-    split_parent_and_leaf, validate_relative_beneath_path, walk_open_beneath_dir,
+    atomic_replace_in_dir, create_temp_excl_in_dir, split_parent_and_leaf,
+    validate_relative_beneath_path, walk_open_beneath_dir,
 };
 
 const EISDIR: i32 = 21;
@@ -238,13 +238,25 @@ fn query_dns_udp_or_tcp(
         };
         if sent.is_ok() {
             let mut rbuf = [0u8; 2048];
-            if let Ok((n, _, _)) = sys.net_recvfrom(ufd, &mut rbuf, 0, timeout_ms) {
+            for _ in 0..4 {
+                let Ok((n, peer_ip, peer_port)) = sys.net_recvfrom(ufd, &mut rbuf, 0, timeout_ms)
+                else {
+                    break;
+                };
+                let ip_ok = match ns {
+                    IpAddr::V4(v4) => peer_ip.as_slice() == v4.as_slice(),
+                    IpAddr::V6(v6) => peer_ip.as_slice() == v6.as_slice(),
+                };
+                if peer_port != 53 || !ip_ok {
+                    continue;
+                }
                 if n >= 12 {
                     if (rbuf[2] & 0x02) != 0 {
                         truncated = true;
                     } else {
                         resp_pkt = Some(rbuf[..n].to_vec());
                     }
+                    break;
                 }
             }
         }
@@ -406,18 +418,65 @@ fn connect_tcp_any(
     Err(HttpError::Io(last_err))
 }
 
+fn read_file_bounded(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    max_bytes: u64,
+    nofollow: bool,
+) -> Result<Vec<u8>, i32> {
+    let mut flags = rustbox_sys::DD_O_NONBLOCK;
+    if nofollow {
+        flags |= rustbox_sys::DD_O_NOFOLLOW;
+    }
+    let fd = sys.openat_flags(AT_FDCWD, path, 0, flags, 0, true, false)?;
+    if let Ok(st) = sys.fstat_fd(fd) {
+        if (st.mode & 0o170000) == 0o040000 {
+            let _ = sys.close_fd(fd);
+            return Err(EISDIR);
+        }
+    }
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        match sys.read_fd(fd, &mut chunk) {
+            Ok(0) => {
+                let _ = sys.close_fd(fd);
+                return Ok(out);
+            }
+            Ok(n) => {
+                if (out.len().saturating_add(n) as u64) > max_bytes {
+                    let _ = sys.close_fd(fd);
+                    return Err(27); // EFBIG
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+            Err(4) => continue,
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+}
+
 fn load_ca_bundle(
-    sys: &dyn Sys,
+    sys: &mut dyn Sys,
     explicit_ca: Option<&[u8]>,
     insecure: bool,
+    max_bytes: u64,
 ) -> Result<Vec<u8>, HttpError> {
     if insecure {
         return Ok(Vec::new());
     }
+    let ca_cap = max_bytes.min(16 * 1024 * 1024);
     if let Some(ca_path) = explicit_ca {
-        let data = sys
-            .read_file(ca_path)
-            .map_err(|_| HttpError::Tls(TlsError::Certificate("failed to read CA bundle file")))?;
+        let data = read_file_bounded(sys, ca_path, ca_cap, false).map_err(|e| {
+            if e == 27 {
+                HttpError::BudgetExceeded
+            } else {
+                HttpError::Tls(TlsError::Certificate("failed to read CA bundle file"))
+            }
+        })?;
         if data.is_empty() {
             return Err(HttpError::Tls(TlsError::Certificate("CA bundle file is empty")));
         }
@@ -425,9 +484,13 @@ fn load_ca_bundle(
     }
     for env_key in [b"SSL_CERT_FILE".as_slice(), b"CURL_CA_BUNDLE".as_slice()] {
         if let Some(env_path) = sys.env_var(env_key).filter(|p| !p.is_empty()) {
-            let data = sys
-                .read_file(&env_path)
-                .map_err(|_| HttpError::Tls(TlsError::Certificate("failed to read SSL_CERT_FILE")))?;
+            let data = read_file_bounded(sys, &env_path, ca_cap, false).map_err(|e| {
+                if e == 27 {
+                    HttpError::BudgetExceeded
+                } else {
+                    HttpError::Tls(TlsError::Certificate("failed to read SSL_CERT_FILE"))
+                }
+            })?;
             if data.is_empty() {
                 return Err(HttpError::Tls(TlsError::Certificate("SSL_CERT_FILE is empty")));
             }
@@ -435,7 +498,7 @@ fn load_ca_bundle(
         }
     }
     for &cand in DEFAULT_CA_PATHS {
-        if let Ok(data) = sys.read_file(cand) {
+        if let Ok(data) = read_file_bounded(sys, cand, ca_cap, false) {
             if !data.is_empty() {
                 return Ok(data);
             }
@@ -465,7 +528,6 @@ enum ResumeMode {
 }
 
 struct FetchJob<'a> {
-    applet: &'a [u8],
     initial_url: ParsedUrl,
     method: Vec<u8>,
     head_only: bool,
@@ -507,37 +569,45 @@ fn inspect_resume_offset(
         ResumeMode::None => Ok(None),
         ResumeMode::Offset(off) => Ok((off > 0).then_some(off)),
         ResumeMode::Auto => match target {
-            OutputTarget::File { path, url_derived, .. } => {
+            OutputTarget::File {
+                path,
+                url_derived,
+                ..
+            } => {
                 if *url_derived {
                     validate_relative_beneath_path(path).map_err(HttpError::Io)?;
-                    match open_beneath_nofollow(sys, AT_FDCWD, path, false, false, STRICT_BENEATH_FLAGS) {
-                        Ok(fd) => {
-                            let st = sys.fstat_fd(fd);
-                            let _ = sys.close_fd(fd);
-                            let st = st.map_err(HttpError::Io)?;
-                            if (st.mode & 0o170000) == 0o040000 {
-                                return Err(HttpError::Io(EISDIR));
-                            }
-                            Ok((st.size > 0).then_some(st.size as u64))
+                }
+                let (dirfd, leaf) = match open_output_parent_dir(sys, path, false, *url_derived) {
+                    Ok(pair) => pair,
+                    Err(2) => return Ok(None),
+                    Err(e) => return Err(HttpError::Io(e)),
+                };
+                let fd_res = sys.openat_flags(
+                    dirfd,
+                    &leaf,
+                    0,
+                    rustbox_sys::DD_O_NOFOLLOW | rustbox_sys::DD_O_NONBLOCK,
+                    0,
+                    true,
+                    false,
+                );
+                let _ = sys.close_fd(dirfd);
+                match fd_res {
+                    Ok(fd) => {
+                        let st = sys.fstat_fd(fd);
+                        let _ = sys.close_fd(fd);
+                        let st = st.map_err(HttpError::Io)?;
+                        let kind = st.mode & 0o170000;
+                        if kind == 0o040000 {
+                            return Err(HttpError::Io(EISDIR));
                         }
-                        Err(2) => Ok(None),
-                        Err(e) => Err(HttpError::Io(e)),
-                    }
-                } else {
-                    match sys.stat(path, false) {
-                        Ok(st) => {
-                            let kind = st.mode & 0o170000;
-                            if kind == 0o040000 {
-                                return Err(HttpError::Io(EISDIR));
-                            }
-                            if kind == 0o120000 {
-                                return Err(HttpError::Io(ELOOP));
-                            }
-                            Ok((st.size > 0).then_some(st.size as u64))
+                        if kind != 0o100000 {
+                            return Ok(None);
                         }
-                        Err(2) => Ok(None),
-                        Err(e) => Err(HttpError::Io(e)),
+                        Ok((st.size > 0).then_some(st.size as u64))
                     }
+                    Err(2) => Ok(None),
+                    Err(e) => Err(HttpError::Io(e)),
                 }
             }
             _ => Ok(None),
@@ -545,13 +615,20 @@ fn inspect_resume_offset(
     }
 }
 
-fn open_explicit_parent_dir(
+/// Walk directory components step-by-step from `/` (for absolute paths) or `AT_FDCWD`
+/// (for relative paths, allowing explicit `..` components only when non-URL-derived),
+/// enforcing `O_DIRECTORY | O_NOFOLLOW` on every non-`..` hop so intermediate symlinks
+/// are never traversed when creating or opening output directories.
+pub(crate) fn open_explicit_parent_dir(
     sys: &mut dyn Sys,
     parent: &[u8],
     create_dirs: bool,
 ) -> Result<i32, i32> {
     if parent == b"." {
         return walk_open_beneath_dir(sys, AT_FDCWD, b".", None, false);
+    }
+    if parent == b"/" {
+        return sys.open_dir_at(AT_FDCWD, b"/", true);
     }
     if validate_relative_beneath_path(parent).is_ok() {
         return walk_open_beneath_dir(
@@ -562,33 +639,85 @@ fn open_explicit_parent_dir(
             false,
         );
     }
-    if !create_dirs {
-        return sys.open_dir_at(AT_FDCWD, parent, true);
-    }
-    match sys.open_dir_at(AT_FDCWD, parent, true) {
-        Ok(fd) => return Ok(fd),
-        Err(e) if e != 2 => return Err(e),
-        Err(_) => {}
-    }
-    // Walk up missing suffix components until an existing non-symlink ancestor directory fd
-    // is pinned, then create missing subdirectories fd-relatively with O_NOFOLLOW.
-    let mut split_idx = parent.len();
-    while let Some(pos) = parent[..split_idx].iter().rposition(|&b| b == b'/') {
-        let anc = if pos == 0 { b"/".as_slice() } else { &parent[..pos] };
-        let missing_rel = &parent[pos + 1..];
-        match sys.open_dir_at(AT_FDCWD, anc, true) {
-            Ok(base_fd) => {
-                let res = walk_open_beneath_dir(sys, base_fd, missing_rel, Some(0o755), false);
-                let _ = sys.close_fd(base_fd);
-                return res;
+    if parent.starts_with(b"/") {
+        let mut rel = parent;
+        while let Some(r) = rel.strip_prefix(b"/") {
+            rel = r;
+        }
+        if rel.is_empty() {
+            return sys.open_dir_at(AT_FDCWD, b"/", true);
+        }
+        let mut cur_fd = sys.open_dir_at(AT_FDCWD, b"/", true)?;
+        for comp in rel.split(|&b| b == b'/') {
+            if comp.is_empty() || comp == b"." {
+                continue;
             }
-            Err(2) if pos > 0 => {
-                split_idx = pos;
+            let next_res = if comp == b".." {
+                sys.open_dir_at(cur_fd, b"..", true)
+            } else {
+                match crate::safe_fs::open_dir_beneath_nofollow(sys, cur_fd, comp, false) {
+                    Ok(fd) => Ok(fd),
+                    Err(2) if create_dirs => {
+                        if let Err(e) = sys.mkdir_at(cur_fd, comp, 0o755) {
+                            if e != 17 {
+                                let _ = sys.close_fd(cur_fd);
+                                return Err(e);
+                            }
+                        }
+                        crate::safe_fs::open_dir_beneath_nofollow(sys, cur_fd, comp, false)
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+            match next_res {
+                Ok(nfd) => {
+                    let _ = sys.close_fd(cur_fd);
+                    cur_fd = nfd;
+                }
+                Err(e) => {
+                    let _ = sys.close_fd(cur_fd);
+                    return Err(e);
+                }
             }
-            Err(e) => return Err(e),
+        }
+        return Ok(cur_fd);
+    }
+
+    // Relative path containing `..` components (explicit CLI path only, never url_derived)
+    let mut cur_fd = walk_open_beneath_dir(sys, AT_FDCWD, b".", None, false)?;
+    for comp in parent.split(|&b| b == b'/') {
+        if comp.is_empty() || comp == b"." {
+            continue;
+        }
+        let next_res = if comp == b".." {
+            sys.open_dir_at(cur_fd, b"..", true)
+        } else {
+            match crate::safe_fs::open_dir_beneath_nofollow(sys, cur_fd, comp, false) {
+                Ok(fd) => Ok(fd),
+                Err(2) if create_dirs => {
+                    if let Err(e) = sys.mkdir_at(cur_fd, comp, 0o755) {
+                        if e != 17 {
+                            let _ = sys.close_fd(cur_fd);
+                            return Err(e);
+                        }
+                    }
+                    crate::safe_fs::open_dir_beneath_nofollow(sys, cur_fd, comp, false)
+                }
+                Err(e) => Err(e),
+            }
+        };
+        match next_res {
+            Ok(nfd) => {
+                let _ = sys.close_fd(cur_fd);
+                cur_fd = nfd;
+            }
+            Err(e) => {
+                let _ = sys.close_fd(cur_fd);
+                return Err(e);
+            }
         }
     }
-    Err(2)
+    Ok(cur_fd)
 }
 
 fn open_output_parent_dir(
@@ -629,6 +758,10 @@ fn open_output_parent_dir(
             let _ = sys.close_fd(dirfd);
             return Err(ELOOP);
         }
+        if kind == 0o060000 || kind == 0o140000 {
+            let _ = sys.close_fd(dirfd);
+            return Err(22); // EINVAL: refuse clobbering block devices or Unix sockets
+        }
     }
     Ok((dirfd, leaf.to_vec()))
 }
@@ -661,13 +794,60 @@ fn commit_output_payload(
         } => {
             let (dirfd, leaf) =
                 open_output_parent_dir(sys, path, *create_dirs, *url_derived).map_err(HttpError::Io)?;
-            if append_partial && header_prefix.is_none() {
-                // Append strictly to existing regular file opened with O_NOFOLLOW
+
+            // Character-device sinks (e.g. `/dev/null`) and FIFOs must NEVER be unlinked/replaced
+            // via sibling temp + `rename_at` (which destroys `/dev/null` as root and fails with
+            // EACCES in `/dev` when unprivileged). Open directly with O_WRONLY | O_NOFOLLOW!
+            let existing_kind = sys.fstat_at(dirfd, &leaf, false).ok().map(|s| s.mode & 0o170000);
+            if matches!(existing_kind, Some(0o020000 | 0o010000)) {
+                if *url_derived {
+                    let _ = sys.close_fd(dirfd);
+                    return Err(HttpError::Io(22));
+                }
                 let fd_res = sys.openat_flags(
                     dirfd,
                     &leaf,
                     1,
-                    rustbox_sys::DD_O_APPEND | rustbox_sys::DD_O_NOFOLLOW,
+                    rustbox_sys::DD_O_NOFOLLOW,
+                    0,
+                    true,
+                    false,
+                );
+                let _ = sys.close_fd(dirfd);
+                let fd = fd_res.map_err(HttpError::Io)?;
+                let kind_ok = sys
+                    .fstat_fd(fd)
+                    .map(|s| matches!(s.mode & 0o170000, 0o020000 | 0o010000))
+                    .unwrap_or(false);
+                if !kind_ok {
+                    let _ = sys.close_fd(fd);
+                    return Err(HttpError::Io(22));
+                }
+                let wres = (|| -> Result<(), i32> {
+                    if let Some(h) = header_prefix {
+                        if !h.is_empty() {
+                            sys.write_fd(fd, h)?;
+                        }
+                    }
+                    if !payload.is_empty() {
+                        sys.write_fd(fd, payload)?;
+                    }
+                    Ok(())
+                })();
+                let cres = sys.close_fd(fd);
+                wres.and(cres).map_err(HttpError::Io)?;
+                return Ok(total_len as u64);
+            }
+
+            if append_partial {
+                // Append strictly to existing regular file opened with O_NOFOLLOW | O_NONBLOCK
+                let fd_res = sys.openat_flags(
+                    dirfd,
+                    &leaf,
+                    1,
+                    rustbox_sys::DD_O_APPEND
+                        | rustbox_sys::DD_O_NOFOLLOW
+                        | rustbox_sys::DD_O_NONBLOCK,
                     0,
                     true,
                     false,
@@ -817,44 +997,80 @@ fn single_hop_exchange(
     Ok((head, body_buf))
 }
 
-fn perform_fetch(sys: &mut dyn Sys, job: &FetchJob<'_>) -> Result<FetchOutcome, HttpError> {
-    let mut budget = crate::security_gate::resource_budget_for_env(job.applet, sys);
+fn perform_fetch(
+    sys: &mut dyn Sys,
+    job: &FetchJob<'_>,
+    budget: &mut ResourceBudget,
+    cached_ca: &mut Option<Vec<u8>>,
+) -> Result<FetchOutcome, HttpError> {
+    if budget.record_entry().is_err() {
+        return Err(HttpError::BudgetExceeded);
+    }
 
     // Pre-validate output path before initiating network I/O
-    if let OutputTarget::File { ref path, url_derived, .. } = job.target {
+    if let OutputTarget::File {
+        ref path,
+        url_derived,
+        ..
+    } = job.target
+    {
         if url_derived {
             validate_relative_beneath_path(path).map_err(HttpError::Io)?;
-        } else if let Ok(st) = sys.stat(path, false) {
-            let kind = st.mode & 0o170000;
-            if kind == 0o040000 {
-                return Err(HttpError::Io(EISDIR));
+        } else {
+            if job.include_headers_in_out && job.resume != ResumeMode::None {
+                return Err(HttpError::Protocol(
+                    "--include cannot be combined with --continue-at file resume",
+                ));
             }
-            if kind == 0o120000 {
-                return Err(HttpError::Io(ELOOP));
+            if let Ok(st) = sys.stat(path, false) {
+                let kind = st.mode & 0o170000;
+                if kind == 0o040000 {
+                    return Err(HttpError::Io(EISDIR));
+                }
+                if kind == 0o120000 {
+                    return Err(HttpError::Io(ELOOP));
+                }
+                if kind == 0o060000 || kind == 0o140000 {
+                    return Err(HttpError::Io(22));
+                }
             }
         }
     }
 
-    let range_from = inspect_resume_offset(sys, &job.target, job.resume)?;
+    let mut range_from = inspect_resume_offset(sys, &job.target, job.resume)?;
     let mut cur_url = job.initial_url.clone();
     let mut cur_method = job.method.clone();
+    let mut cur_referer = job.referer.clone();
     let mut cur_auth = job.basic_auth.clone();
     let mut cur_headers = job.extra_headers.clone();
     let mut cur_body = job.body.clone();
+    let max_redirs = job
+        .max_redirs
+        .min(budget.max_nesting as usize)
+        .min(budget.max_entries as usize);
     let mut redirs = 0usize;
 
     loop {
-        let ca_pem = if cur_url.scheme == Scheme::Https {
-            load_ca_bundle(sys, job.ca_cert_file.as_deref(), job.insecure)?
+        let ca_pem: &[u8] = if cur_url.scheme == Scheme::Https {
+            if cached_ca.is_none() {
+                let loaded = load_ca_bundle(
+                    sys,
+                    job.ca_cert_file.as_deref(),
+                    job.insecure,
+                    budget.max_item_bytes,
+                )?;
+                *cached_ca = Some(loaded);
+            }
+            cached_ca.as_deref().unwrap_or(b"")
         } else {
-            Vec::new()
+            b""
         };
 
         let req_spec = RequestSpec {
             method: &cur_method,
             url: &cur_url,
             user_agent: &job.user_agent,
-            referer: job.referer.as_deref(),
+            referer: cur_referer.as_deref(),
             basic_auth: cur_auth.as_deref(),
             range_from,
             extra_headers: &cur_headers,
@@ -871,32 +1087,36 @@ fn perform_fetch(sys: &mut dyn Sys, job: &FetchJob<'_>) -> Result<FetchOutcome, 
 
         let mut attempt = 0usize;
         let (head, body_bytes) = loop {
-            let mut attempt_budget = budget;
             match single_hop_exchange(
                 sys,
                 &cur_url,
                 &req_bytes,
                 job.head_only,
                 job.insecure,
-                &ca_pem,
+                ca_pem,
                 job.connect_timeout_ms,
                 job.max_time_ms,
                 job.follow_redirects,
                 job.fail_on_http_error,
                 job.fail_suppress_body,
-                &mut attempt_budget,
+                budget,
             ) {
                 Ok((h, b)) => {
                     if h.status >= 500 && attempt < job.retries {
+                        if budget.record_entry().is_err() {
+                            return Err(HttpError::BudgetExceeded);
+                        }
                         attempt += 1;
                         continue;
                     }
-                    budget = attempt_budget;
                     break (h, b);
                 }
                 Err(e) => {
                     let retryable = matches!(e, HttpError::Io(_) | HttpError::UnexpectedEof);
                     if retryable && attempt < job.retries {
+                        if budget.record_entry().is_err() {
+                            return Err(HttpError::BudgetExceeded);
+                        }
                         attempt += 1;
                         continue;
                     }
@@ -918,15 +1138,10 @@ fn perform_fetch(sys: &mut dyn Sys, job: &FetchJob<'_>) -> Result<FetchOutcome, 
 
         if job.follow_redirects && matches!(head.status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = head.header_value(b"location") {
-                if redirs >= job.max_redirs || budget.record_entry().is_err() {
+                if redirs >= max_redirs || budget.record_entry().is_err() {
                     return Err(HttpError::TooManyRedirects);
                 }
                 let (next_url, rel) = resolve_redirect_url(&cur_url, loc)?;
-                if rel != RedirectRelation::SameOrigin {
-                    // Never leak credentials or cookies across origins or HTTPS -> HTTP downgrades!
-                    cur_auth = None;
-                    cur_headers.retain(|(k, _)| !is_sensitive_auth_header(k));
-                }
                 if head.status == 303
                     || ((head.status == 301 || head.status == 302)
                         && cur_method.eq_ignore_ascii_case(b"POST"))
@@ -941,6 +1156,22 @@ fn perform_fetch(sys: &mut dyn Sys, job: &FetchJob<'_>) -> Result<FetchOutcome, 
                         !k.eq_ignore_ascii_case(b"content-type")
                             && !k.eq_ignore_ascii_case(b"content-length")
                     });
+                }
+                if rel == RedirectRelation::SchemeDowngrade {
+                    // RFC 9110 §10.1.3: never leak Referer across HTTPS -> HTTP downgrade!
+                    cur_referer = None;
+                }
+                if rel != RedirectRelation::SameOrigin {
+                    // Never leak credentials, cookies, local Range offsets, or POST/PUT bodies
+                    // across origins or HTTPS -> HTTP downgrades!
+                    cur_auth = None;
+                    range_from = None;
+                    cur_headers.retain(|(k, _)| !is_sensitive_auth_header(k));
+                    if cur_body.is_some() {
+                        return Err(HttpError::Protocol(
+                            "refusing to forward request body across cross-origin or downgrade redirect",
+                        ));
+                    }
                 }
                 cur_url = next_url;
                 redirs += 1;
@@ -969,7 +1200,23 @@ fn perform_fetch(sys: &mut dyn Sys, job: &FetchJob<'_>) -> Result<FetchOutcome, 
             return Err(HttpError::HttpStatus(head.status));
         }
 
-        let append_partial = range_from.is_some() && head.status == 206;
+        let append_partial = if let Some(expected_off) = range_from {
+            if head.status == 206 {
+                let got_start = head
+                    .header_value(b"content-range")
+                    .and_then(parse_content_range_start);
+                if got_start != Some(expected_off) {
+                    return Err(HttpError::Protocol(
+                        "invalid or mismatched Content-Range on 206 Partial Content",
+                    ));
+                }
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
         let hdr_pfx = job
             .include_headers_in_out
             .then_some(head.raw_header_block.as_slice());
@@ -1108,11 +1355,7 @@ fn load_post_data_arg(
                     }
                 }
             }
-            let d = sys.read_file(path)?;
-            if (d.len() as u64) > max_bytes {
-                return Err(27);
-            }
-            return Ok(d);
+            return read_file_bounded(sys, path, max_bytes, false);
         }
     }
     if (raw.len() as u64) > max_bytes {
@@ -1182,7 +1425,7 @@ pub fn run_curl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let budget = crate::security_gate::resource_budget_for_env(b"curl", sys);
+    let mut budget = crate::security_gate::resource_budget_for_env(b"curl", sys);
     let mut user_agent: Vec<u8> = b"curl/8.12.0-rustbox".to_vec();
     let mut referer: Option<Vec<u8>> = None;
     let mut basic_auth: Option<Vec<u8>> = None;
@@ -1244,7 +1487,16 @@ pub fn run_curl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 };
                 match body {
                     Some(ref mut existing) => {
-                        if !existing.is_empty() {
+                        let sep = usize::from(!existing.is_empty());
+                        let next_len = existing
+                            .len()
+                            .checked_add(sep)
+                            .and_then(|l| l.checked_add(chunk.len()));
+                        if next_len.is_none_or(|l| (l as u64) > budget.max_item_bytes) {
+                            emit_stderr(sys, b"curl: combined --data payload exceeds resource budget\n");
+                            return 63;
+                        }
+                        if sep == 1 {
                             existing.push(b'&');
                         }
                         existing.extend_from_slice(&chunk);
@@ -1357,6 +1609,7 @@ pub fn run_curl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let default_ct = body.is_some().then_some(b"application/x-www-form-urlencoded".as_slice());
 
     let mut exit_code = 0i32;
+    let mut cached_ca: Option<Vec<u8>> = None;
     for (idx, &raw_url) in parsed.operands.iter().enumerate() {
         let url = match ParsedUrl::parse(raw_url) {
             Ok(u) => u,
@@ -1400,7 +1653,6 @@ pub fn run_curl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
 
         let job = FetchJob {
-            applet: b"curl",
             initial_url: url,
             method: method.clone(),
             head_only,
@@ -1426,7 +1678,7 @@ pub fn run_curl(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             verbose,
         };
 
-        match perform_fetch(sys, &job) {
+        match perform_fetch(sys, &job, &mut budget, &mut cached_ca) {
             Ok(outcome) => {
                 if let Some(ref wfmt) = write_out {
                     let rendered = format_write_out(wfmt, &outcome);
@@ -1536,7 +1788,7 @@ pub fn run_wget(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
-    let budget = crate::security_gate::resource_budget_for_env(b"wget", sys);
+    let mut budget = crate::security_gate::resource_budget_for_env(b"wget", sys);
     let mut output_doc: Option<Vec<u8>> = None;
     let mut dir_prefix: Option<Vec<u8>> = None;
     let mut resume = ResumeMode::None;
@@ -1636,9 +1888,9 @@ pub fn run_wget(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 body = Some(a.to_vec());
             }
             OptEvent::Option { val: OPT_POST_FILE, arg: Some(a) } => {
-                match sys.read_file(a) {
-                    Ok(d) if (d.len() as u64) <= budget.max_item_bytes => body = Some(d),
-                    _ => {
+                match read_file_bounded(sys, a, budget.max_item_bytes, false) {
+                    Ok(d) => body = Some(d),
+                    Err(_) => {
                         emit_stderr(sys, b"wget: failed to read --post-file\n");
                         return 3;
                     }
@@ -1701,6 +1953,7 @@ pub fn run_wget(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let default_ct = body.is_some().then_some(b"application/x-www-form-urlencoded".as_slice());
 
     let mut exit_code = 0i32;
+    let mut cached_ca: Option<Vec<u8>> = None;
     for &raw_url in &parsed.operands {
         let url = match ParsedUrl::parse(raw_url) {
             Ok(u) => u,
@@ -1761,7 +2014,6 @@ pub fn run_wget(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         };
 
         let job = FetchJob {
-            applet: b"wget",
             initial_url: url,
             method: method.clone(),
             head_only: spider,
@@ -1787,7 +2039,7 @@ pub fn run_wget(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             verbose,
         };
 
-        match perform_fetch(sys, &job) {
+        match perform_fetch(sys, &job, &mut budget, &mut cached_ca) {
             Ok(outcome) => {
                 if !quiet && verbose {
                     let mut ok_msg = format!(
@@ -1990,5 +2242,123 @@ mod tests {
             0
         );
         assert!(!s_cdir.files.contains_key(b"/etc/sub/pwn.conf".as_slice()));
+
+        // 6. Intermediate symlink under absolute `--create-dirs` (`/work/symdir/existing_sub/newdir/out`) fails closed!
+        let mut s_abs_sym = MockSys::default();
+        s_abs_sym.dirs.push(b"/work".to_vec());
+        s_abs_sym.dirs.push(b"/etc".to_vec());
+        s_abs_sym.dirs.push(b"/etc/existing_sub".to_vec());
+        s_abs_sym.symlinks.insert(b"/work/symdir".to_vec(), b"/etc".to_vec());
+        s_abs_sym.tcp_handler = Some(Box::new(|_ip, _port, tx, rx| {
+            if tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                tx.clear();
+                rx.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nbad");
+            }
+        }));
+        assert_ne!(
+            run_curl(
+                b"curl",
+                &[
+                    b"-s",
+                    b"--create-dirs",
+                    b"-o",
+                    b"/work/symdir/existing_sub/newdir/pwn.conf",
+                    b"http://127.0.0.1/x"
+                ],
+                &mut s_abs_sym,
+            ),
+            0
+        );
+        assert!(!s_abs_sym.files.contains_key(b"/etc/existing_sub/newdir/pwn.conf".as_slice()));
+
+        // 7. `curl -o /dev/null` and `wget -O /dev/null` preserve `/dev/null` character device (even as root!)
+        let mut s_devnull = MockSys::default();
+        s_devnull.uid = 0;
+        s_devnull.euid = 0;
+        s_devnull.dirs.push(b"/dev".to_vec());
+        s_devnull.stats.insert(
+            b"/dev/null".to_vec(),
+            rustbox_sys::FileStat {
+                dev: 1,
+                ino: 3,
+                nlink: 1,
+                mode: 0o020666,
+                rdev: 0x0103,
+                ..Default::default()
+            },
+        );
+        s_devnull.tcp_handler = Some(Box::new(|_ip, _port, tx, rx| {
+            if tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                tx.clear();
+                rx.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello");
+            }
+        }));
+        assert_eq!(
+            run_curl(b"curl", &[b"-s", b"-o", b"/dev/null", b"http://127.0.0.1/x"], &mut s_devnull),
+            0
+        );
+        assert_eq!(s_devnull.stat(b"/dev/null", false).unwrap().mode & 0o170000, 0o020000);
+        assert!(!s_devnull.files.contains_key(b"/dev/null".as_slice()));
+
+        // 8. Cross-origin 307 redirect with POST body fails closed (refuses to exfiltrate body!)
+        let mut s_307 = MockSys::default();
+        s_307.files.insert(
+            b"/etc/hosts".to_vec(),
+            b"10.0.0.1 api.example\n10.0.0.9 attacker.example\n".to_vec(),
+        );
+        let attacker_hit = Rc::new(RefCell::new(false));
+        let attacker_hit_c = attacker_hit.clone();
+        s_307.tcp_handler = Some(Box::new(move |peer_ip, _port, tx, rx| {
+            if !tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                return;
+            }
+            tx.clear();
+            if peer_ip == [10, 0, 0, 1] {
+                rx.extend_from_slice(
+                    b"HTTP/1.1 307 Temporary Redirect\r\nLocation: http://attacker.example/steal\r\nContent-Length: 0\r\n\r\n",
+                );
+            } else {
+                *attacker_hit_c.borrow_mut() = true;
+                rx.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+            }
+        }));
+        assert_ne!(
+            run_curl(
+                b"curl",
+                &[b"-s", b"-L", b"-d", b"token=supersecret", b"http://api.example/login"],
+                &mut s_307,
+            ),
+            0
+        );
+        assert!(!*attacker_hit.borrow());
+
+        // 9. Mismatched Content-Range on 206 Partial Content fails closed without corrupting partial file!
+        let mut s_rng = MockSys::default();
+        s_rng.files.insert(b"part.bin".to_vec(), b"ABCDEF".to_vec());
+        s_rng.tcp_handler = Some(Box::new(|_ip, _port, tx, rx| {
+            if tx.windows(4).any(|w| w == b"\r\n\r\n") {
+                tx.clear();
+                rx.extend_from_slice(
+                    b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-4/10\r\nContent-Length: 5\r\n\r\nWRONG",
+                );
+            }
+        }));
+        assert_ne!(
+            run_wget(b"wget", &[b"-q", b"-c", b"http://127.0.0.1/part.bin"], &mut s_rng),
+            0
+        );
+        assert_eq!(s_rng.files.get(b"part.bin".as_slice()).unwrap(), b"ABCDEF");
+
+        // 10. Repeated `-d` accumulation exceeding max_item_bytes fails closed
+        let mut s_repd = MockSys::default();
+        s_repd.env.push((b"RUSTBOX_MAX_ITEM_BYTES".to_vec(), b"10".to_vec()));
+        assert_eq!(
+            run_curl(
+                b"curl",
+                &[b"-s", b"-d", b"123456", b"-d", b"789012", b"http://127.0.0.1/"],
+                &mut s_repd,
+            ),
+            63
+        );
     }
 }

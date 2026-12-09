@@ -475,11 +475,7 @@ fn ensure_dir_all(sys: &mut dyn Sys, path: &[u8]) -> Result<(), i32> {
 }
 
 fn write_archive_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
-    let fd = match sys.open_create_at_nofollow(AT_FDCWD, path, 0o644, true, false) {
-        Ok(fd) => fd,
-        Err(38) => sys.open_create_mode(path, 0o644, true, false)?,
-        Err(e) => return Err(e),
-    };
+    let fd = sys.open_create_at_nofollow(AT_FDCWD, path, 0o644, true, false)?;
     let res = sys.write_fd(fd, data);
     let close_res = sys.close_fd(fd);
     res.and(close_res)
@@ -673,7 +669,7 @@ fn materialize_special_or_dir_at(
     sys: &mut dyn Sys,
     parent_dfd: i32,
     leaf: &[u8],
-    dst_path: &[u8],
+    _dst_path: &[u8],
     ftype: u32,
     perm: u32,
     rdev: u64,
@@ -709,22 +705,16 @@ fn materialize_special_or_dir_at(
             if unlink_before {
                 let _ = sys.unlink_at(parent_dfd, leaf, false);
             }
-            match sys.mkfifo_at(parent_dfd, leaf, perm & 0o0777) {
-                Err(38) => sys.mkfifo(dst_path, perm & 0o0777)?,
-                other => other?,
-            }
-            apply_nonreg_meta(sys, parent_dfd, leaf, dst_path, desired_owner, mtime_opt);
+            sys.mkfifo_at(parent_dfd, leaf, perm & 0o0777)?;
+            apply_nonreg_meta(sys, parent_dfd, leaf, desired_owner, mtime_opt);
             Ok(())
         }
         0o020000 | 0o060000 => {
             if unlink_before {
                 let _ = sys.unlink_at(parent_dfd, leaf, false);
             }
-            match sys.mknod_at(parent_dfd, leaf, ftype | (perm & 0o0777), rdev) {
-                Err(38) => sys.mknod(dst_path, ftype | (perm & 0o0777), rdev)?,
-                other => other?,
-            }
-            apply_nonreg_meta(sys, parent_dfd, leaf, dst_path, desired_owner, mtime_opt);
+            sys.mknod_at(parent_dfd, leaf, ftype | (perm & 0o0777), rdev)?;
+            apply_nonreg_meta(sys, parent_dfd, leaf, desired_owner, mtime_opt);
             Ok(())
         }
         _ => Err(22),
@@ -735,17 +725,14 @@ fn apply_nonreg_meta(
     sys: &mut dyn Sys,
     parent_dfd: i32,
     leaf: &[u8],
-    dst_path: &[u8],
     desired_owner: OwnerPair,
     mtime_opt: Option<(i64, i64)>,
 ) {
     if let Some((u, g)) = desired_owner {
-        let _ = cpio_chown_nofollow_at(sys, parent_dfd, leaf, dst_path, u, g);
+        let _ = cpio_chown_nofollow_at(sys, parent_dfd, leaf, u, g);
     }
     if let Some((sec, nsec)) = mtime_opt {
-        if sys.utimensat_at(parent_dfd, leaf, Some([(sec, nsec), (sec, nsec)]), true) == Err(38) {
-            let _ = sys.utimensat_path(None, Some(dst_path), Some([(sec, nsec), (sec, nsec)]), true);
-        }
+        let _ = sys.utimensat_at(parent_dfd, leaf, Some([(sec, nsec), (sec, nsec)]), true);
     }
 }
 
@@ -772,7 +759,7 @@ fn materialize_deferred_symlinks(
                         emit_stderr(sys, &format_error(program_name, Some(e), &dst_path));
                         *err_rc = 2;
                     } else if let Some((u, g)) = owner {
-                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, &dst_path, u, g);
+                        let _ = cpio_chown_nofollow_at(sys, parent_dfd, &leaf, u, g);
                     }
                 }
                 close_cpio_parent(sys, parent_dfd, parent_owns);
@@ -988,7 +975,6 @@ fn cpio_chown_nofollow_at(
     sys: &mut dyn Sys,
     parent_dfd: i32,
     leaf: &[u8],
-    full_path: &[u8],
     uid: Option<u32>,
     gid: Option<u32>,
 ) -> Result<(), i32> {
@@ -997,11 +983,7 @@ fn cpio_chown_nofollow_at(
     if u.is_none() && g.is_none() {
         return Ok(());
     }
-    match sys.fchown_at(parent_dfd, leaf, u, g, false) {
-        Ok(()) => Ok(()),
-        Err(38) => sys.chown_path(full_path, u, g, false),
-        Err(e) => Err(e),
-    }
+    sys.fchown_at(parent_dfd, leaf, u, g, false)
 }
 
 fn cpio_effective_owner(
@@ -1056,7 +1038,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut block_size: usize = 512;
     let mut verbose = false;
     let mut quiet = false;
-    let mut no_abs = false;
+    let mut no_abs = true;
     let mut to_stdout = false;
     let mut only_verify_crc = false;
     let mut reproducible = false;
@@ -1101,6 +1083,7 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 b"--verbose" => verbose = true,
                 b"--quiet" => quiet = true,
                 b"--no-absolute-filenames" => no_abs = true,
+                b"--absolute-filenames" => no_abs = false,
                 b"--to-stdout" => to_stdout = true,
                 b"--only-verify-crc" => only_verify_crc = true,
                 b"--reproducible" | b"--ignore-devno" | b"--renumber-inodes" => reproducible = true,
@@ -1570,10 +1553,10 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let ftype = ent.mode & 0o170000;
                 let desired_owner =
                     cpio_effective_owner(sys, forced_owner, preserve_owner, ent.uid, ent.gid);
-                let allow_special_bits = sys.geteuid() != 0
-                    || preserve_owner
-                    || forced_owner.0.is_some()
-                    || forced_owner.1.is_some();
+                let allow_special_bits = sys.geteuid() == 0
+                    && (preserve_owner
+                        || forced_owner.0.is_some()
+                        || forced_owner.1.is_some());
 
                 if ftype == 0o120000 {
                     deferred_symlinks.push((dst_path, ent.data.clone(), desired_owner));
@@ -1781,10 +1764,10 @@ pub fn run_cpio(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 let perm = st.mode & 0o7777;
                 let desired_owner =
                     cpio_effective_owner(sys, forced_owner, preserve_owner, st.uid, st.gid);
-                let allow_special_bits = sys.geteuid() != 0
-                    || preserve_owner
-                    || forced_owner.0.is_some()
-                    || forced_owner.1.is_some();
+                let allow_special_bits = sys.geteuid() == 0
+                    && (preserve_owner
+                        || forced_owner.0.is_some()
+                        || forced_owner.1.is_some());
 
                 if ftype == 0o120000 {
                     if let Ok(target) = sys.readlink(src) {
@@ -1962,5 +1945,40 @@ mod tests {
         assert_ne!(run_cpio(b"cpio", &[b"-i", b"-d", b"--quiet"], &mut dst_sys), 0);
         assert!(!dst_sys.files.contains_key(b"escape/pwn.txt".as_slice()));
         assert!(!dst_sys.files.contains_key(b"sub/pwn.txt".as_slice()));
+
+        // Negative test: unprivileged `cpio -i` strips untrusted SUID/SGID (0o6000) bits
+        // AND confines leading-`/` paths under CWD by default!
+        let mut suid_src = MockSys::default();
+        suid_src.dirs.push(b"/etc".to_vec());
+        suid_src.files.insert(b"/etc/suid_bin".to_vec(), b"ELF".to_vec());
+        suid_src.stats.insert(
+            b"/etc/suid_bin".to_vec(),
+            rustbox_sys::FileStat {
+                dev: 1,
+                ino: 77,
+                nlink: 1,
+                mode: 0o106755,
+                size: 3,
+                ..Default::default()
+            },
+        );
+        suid_src.stdin = b"/etc/suid_bin\n".to_vec();
+        assert_eq!(run_cpio(b"cpio", &[b"-o", b"-H", b"newc", b"--quiet"], &mut suid_src), 0);
+        let suid_cpio = suid_src.stdout;
+
+        let mut unpriv = MockSys::default();
+        unpriv.uid = 1000;
+        unpriv.euid = 1000;
+        unpriv.stdin = suid_cpio;
+        assert_eq!(run_cpio(b"cpio", &[b"-i", b"-d", b"--quiet"], &mut unpriv), 0);
+        // Must NOT write to absolute `/etc/suid_bin`
+        assert!(!unpriv.files.contains_key(b"/etc/suid_bin".as_slice()));
+        assert_eq!(unpriv.files.get(b"etc/suid_bin".as_slice()).unwrap(), b"ELF");
+        // Must NOT stamp SUID/SGID bits (`0o6000`) when unprivileged (`euid = 1000`)!
+        assert!(
+            unpriv.chmod_calls.iter().all(|(_, m)| (m & 0o7000) == 0),
+            "unprivileged cpio preserved special mode bits: {:?}",
+            unpriv.chmod_calls
+        );
     }
 }

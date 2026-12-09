@@ -824,10 +824,31 @@ impl DiagState {
                 }
                 let mut backup = file.clone();
                 backup.extend_from_slice(b"~");
-                let _ = sys.rename_noreplace(&file, &backup, false);
-                if let Ok(fd) = sys.open_create_mode(&file, 0o666, true, false) {
-                    let _ = sys.write_fd(fd, &out);
-                    let _ = sys.close_fd(fd);
+                let Ok((parent, leaf)) = crate::safe_fs::split_parent_and_leaf(&file) else {
+                    return;
+                };
+                if leaf.is_empty() || leaf == b"." || leaf == b".." {
+                    return;
+                }
+                let mut backup_leaf = leaf.to_vec();
+                backup_leaf.push(b'~');
+                let Ok(dir_fd) = crate::net_fetch::open_explicit_parent_dir(sys, parent, false) else {
+                    return;
+                };
+                let is_link = sys
+                    .fstat_at(dir_fd, leaf, false)
+                    .is_ok_and(|st| (st.mode & 0o170000) == 0o120000);
+                let backup_exists = sys.fstat_at(dir_fd, &backup_leaf, false).is_ok();
+                if is_link {
+                    let _ = sys.close_fd(dir_fd);
+                    return;
+                }
+                if !backup_exists {
+                    let _ = sys.rename_at(dir_fd, leaf, dir_fd, &backup_leaf);
+                }
+                let _ = sys.close_fd(dir_fd);
+                if crate::bison_cmd::write_bison_target_nofollow(sys, &file, &out).is_err() {
+                    return;
                 }
                 let mut msg = self.prog_name.clone();
                 push_bytes!(msg,

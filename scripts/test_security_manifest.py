@@ -167,6 +167,10 @@ def main() -> int:
         ("crates/rustbox-applets/src/fdisk.rs", "checked_alloc_bytes"),
         ("crates/rustbox-applets/src/sfdisk.rs", "checked_alloc_bytes"),
         ("crates/rustbox-applets/src/file_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/bison_cmd.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/pkgconf.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/bc_dc.rs", "resource_budget_for_env"),
+        ("crates/rustbox-applets/src/gawk.rs", "resource_budget_for_env"),
         ("crates/rustbox-applets/src/patch.rs", "resource_budget_for_env"),
         ("crates/rustbox-applets/src/column.rs", "resource_budget_for_env"),
         ("crates/rustbox-applets/src/split.rs", "resource_budget_for_env"),
@@ -179,12 +183,15 @@ def main() -> int:
         prod = (repo_root / rel_path).read_text(encoding="utf-8").split("#[cfg(test)]")[0]
         assert expected_sym in prod, f"N78 wiring missing in {rel_path}: {expected_sym}"
 
-    # Delta N80 Gate: Every standalone applet module that spawns child processes must declare
-    # child_policy != "no-child" and a child-capable syscall_profile (prevents install -s regression).
+    # Delta N80 Gate: Bidirectional check between child-spawn callsites and manifest child_policy:
+    # 1) Every standalone module that spawns children must declare child_policy != "no-child"
+    #    and a child-capable syscall_profile (prevents install -s regression).
+    # 2) Every module without child-spawn callsites must declare child_policy == "no-child"
+    #    (prevents over-privileged execve-capable sandboxes on in-process generators like bison/flex).
     spawn_pat = re.compile(
-        r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|fork_exec_capture|"
-        r"fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|spawn_exec|"
-        r"spawn_filter_pipe|spawn_sort_compressor)\s*\("
+        r"\b(execvp|execvp_with_env|execvp_env_full|execvp_raw_env|execv_direct|"
+        r"fork_exec_capture|fork_exec_stdio|fork_exec_wait_flock|fork_exec_wait_ns|"
+        r"spawn_exec|setsid_exec|run_with_timeout|spawn_filter_pipe|spawn_sort_compressor)\s*\("
     )
     multi_applet_non_spawners: set[str] = set()
     mod_map = {}
@@ -204,6 +211,11 @@ def main() -> int:
                 )
                 assert a["syscall_profile"] in {"build-tool", "archive-tool", "mount-admin", "process-inspector"}, (
                     f"N80 mismatch: {a['name']} ({mod}.rs) spawns children but has syscall_profile={a['syscall_profile']}"
+                )
+        else:
+            for a in entries:
+                assert a["child_policy"] == "no-child", (
+                    f"N80 over-privilege: {a['name']} ({mod}.rs) has zero child spawns but declares child_policy={a['child_policy']}"
                 )
 
     print("PASS: all 16 manifest, packaging, dispatch-gate, fresh-process, sandbox, safe_fs, limits/fuzz, and N80 spawn-consistency tests succeeded.")

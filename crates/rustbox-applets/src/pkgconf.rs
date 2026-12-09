@@ -2,7 +2,7 @@
 
 //! First-principles `pkgconf` / `pkg-config` `.pc` metadata parser and dependency resolver.
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use rustbox_core::diag::short_program_name;
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
+use rustbox_core::limits::ResourceBudget;
 use rustbox_sys::Sys;
 
 use crate::common::{current_locale, emit_out, emit_stderr, is_posixly_correct};
@@ -335,32 +336,28 @@ fn shell_split_flags(s: &str) -> Vec<String> {
     out
 }
 
-fn expand_vars(
+fn expand_vars_inner(
     raw: &str,
     local_vars: &[(String, String)],
     global_vars: &[(String, String)],
+    cache: &mut BTreeMap<String, String>,
+    visiting: &mut BTreeSet<String>,
     depth: usize,
-) -> String {
-    if depth > 32 {
-        return raw.to_string();
+    max_depth: usize,
+    max_bytes: usize,
+) -> Result<String, &'static str> {
+    if depth > max_depth {
+        return Err("variable expansion nesting limit exceeded");
     }
-    let lookup = |key: &str| -> Option<String> {
-        if let Some((_, v)) = global_vars.iter().rev().find(|(k, _)| k == key) {
-            return Some(v.clone());
-        }
-        local_vars
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| expand_vars(v, local_vars, global_vars, depth + 1))
-    };
-
-    let mut out = String::with_capacity(raw.len());
+    let mut out = String::with_capacity(raw.len().min(max_bytes));
     let bytes = raw.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] == b'$' {
             if i + 1 < bytes.len() && bytes[i + 1] == b'$' {
+                if out.len() + 1 > max_bytes {
+                    return Err("variable expansion size limit exceeded");
+                }
                 out.push('$');
                 i += 2;
                 continue;
@@ -369,7 +366,34 @@ fn expand_vars(
                 let close = if bytes[i + 1] == b'{' { b'}' } else { b')' };
                 if let Some(rel_end) = bytes[i + 2..].iter().position(|&b| b == close) {
                     let key = &raw[i + 2..i + 2 + rel_end];
-                    if let Some(val) = lookup(key) {
+                    let resolved = if let Some((_, v)) = global_vars.iter().rev().find(|(k, _)| k == key) {
+                        Some(v.clone())
+                    } else if let Some(cached) = cache.get(key) {
+                        Some(cached.clone())
+                    } else if let Some((_, v)) = local_vars.iter().rev().find(|(k, _)| k == key) {
+                        if !visiting.insert(key.to_string()) {
+                            return Err("cyclic variable expansion in .pc file");
+                        }
+                        let exp = expand_vars_inner(
+                            v,
+                            local_vars,
+                            global_vars,
+                            cache,
+                            visiting,
+                            depth + 1,
+                            max_depth,
+                            max_bytes,
+                        )?;
+                        visiting.remove(key);
+                        cache.insert(key.to_string(), exp.clone());
+                        Some(exp)
+                    } else {
+                        None
+                    };
+                    if let Some(val) = resolved {
+                        if out.len().saturating_add(val.len()) > max_bytes {
+                            return Err("variable expansion size limit exceeded");
+                        }
                         out.push_str(&val);
                     }
                     i += 3 + rel_end;
@@ -378,10 +402,66 @@ fn expand_vars(
             }
         }
         let ch = raw[i..].chars().next().unwrap_or('\0');
+        if out.len().saturating_add(ch.len_utf8()) > max_bytes {
+            return Err("variable expansion size limit exceeded");
+        }
         out.push(ch);
         i += ch.len_utf8();
     }
-    out
+    Ok(out)
+}
+
+fn expand_vars_bounded(
+    raw: &str,
+    local_vars: &[(String, String)],
+    global_vars: &[(String, String)],
+    cache: &mut BTreeMap<String, String>,
+    max_depth: usize,
+    max_bytes: usize,
+) -> Result<String, &'static str> {
+    let mut visiting = BTreeSet::new();
+    expand_vars_inner(
+        raw,
+        local_vars,
+        global_vars,
+        cache,
+        &mut visiting,
+        0,
+        max_depth,
+        max_bytes,
+    )
+}
+
+fn read_pc_file_bounded(sys: &mut dyn Sys, path: &[u8], max_bytes: usize) -> Result<Vec<u8>, i32> {
+    let fd = sys.openat_flags(
+        rustbox_sys::AT_FDCWD,
+        path,
+        0,
+        rustbox_sys::DD_O_NONBLOCK,
+        0,
+        true,
+        false,
+    )?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 16384];
+    loop {
+        match sys.read_fd(fd, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if out.len().saturating_add(n) > max_bytes {
+                    let _ = sys.close_fd(fd);
+                    return Err(27);
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+    let _ = sys.close_fd(fd);
+    Ok(out)
 }
 
 fn guess_relocated_prefix(pc_path: &str) -> Option<String> {
@@ -426,7 +506,9 @@ fn parse_pc_file(
     global_vars: &[(String, String)],
     define_prefix: bool,
     prefix_var: &str,
-) -> PcPackage {
+    max_depth: usize,
+    max_expand_bytes: usize,
+) -> Result<PcPackage, &'static str> {
     let text = String::from_utf8_lossy(data);
     let mut logical_lines = Vec::new();
     let mut cur = String::new();
@@ -527,8 +609,16 @@ fn parse_pc_file(
         }
     }
 
+    let mut var_cache = BTreeMap::new();
     for (key, raw_val) in raw_fields {
-        let val = expand_vars(&raw_val, &pkg.vars, global_vars, 0);
+        let val = expand_vars_bounded(
+            &raw_val,
+            &pkg.vars,
+            global_vars,
+            &mut var_cache,
+            max_depth,
+            max_expand_bytes,
+        )?;
         match key.as_str() {
             "name" => {
                 pkg.name = val;
@@ -567,7 +657,7 @@ fn parse_pc_file(
             },
         );
     }
-    pkg
+    Ok(pkg)
 }
 
 fn builtin_pkgconf_package(name: &str) -> PcPackage {
@@ -591,61 +681,85 @@ struct Resolver<'a> {
     prefix_var: String,
     no_uninstalled: bool,
     max_depth: usize,
+    max_file_bytes: usize,
+    max_expand_bytes: usize,
+    budget: &'a mut ResourceBudget,
     sys: &'a mut dyn Sys,
 }
 
 impl<'a> Resolver<'a> {
-    fn load_package(&mut self, query_name: &str) -> Option<PcPackage> {
+    fn load_package(&mut self, query_name: &str) -> Result<Option<PcPackage>, String> {
         if query_name.ends_with(".pc") || query_name.contains('/') {
-            let data = self.sys.read_file(query_name.as_bytes()).ok()?;
+            let Ok(data) = read_pc_file_bounded(self.sys, query_name.as_bytes(), self.max_file_bytes)
+            else {
+                return Ok(None);
+            };
             let stem = query_name
                 .rsplit('/')
                 .next()
                 .unwrap_or(query_name)
                 .strip_suffix(".pc")
                 .unwrap_or(query_name);
-            return Some(parse_pc_file(
+            let pkg = parse_pc_file(
                 stem,
                 Some(query_name),
                 &data,
                 &self.global_vars,
                 self.define_prefix,
                 &self.prefix_var,
-            ));
+                self.max_depth,
+                self.max_expand_bytes,
+            )
+            .map_err(|e| format!("{query_name}: {e}"))?;
+            return Ok(Some(pkg));
         }
 
         for dir in &self.search_dirs {
             let base = dir.trim_end_matches('/');
             if !self.no_uninstalled && !query_name.ends_with("-uninstalled") {
                 let uninst = format!("{base}/{query_name}-uninstalled.pc");
-                if let Ok(data) = self.sys.read_file(uninst.as_bytes()) {
-                    return Some(parse_pc_file(
+                if let Ok(data) =
+                    read_pc_file_bounded(self.sys, uninst.as_bytes(), self.max_file_bytes)
+                {
+                    let pkg = parse_pc_file(
                         query_name,
                         Some(&uninst),
                         &data,
                         &self.global_vars,
                         self.define_prefix,
                         &self.prefix_var,
-                    ));
+                        self.max_depth,
+                        self.max_expand_bytes,
+                    )
+                    .map_err(|e| format!("{uninst}: {e}"))?;
+                    return Ok(Some(pkg));
                 }
             }
             let cand = format!("{base}/{query_name}.pc");
-            if let Ok(data) = self.sys.read_file(cand.as_bytes()) {
-                return Some(parse_pc_file(
-                    query_name,
-                    Some(&cand),
-                    &data,
-                    &self.global_vars,
-                    self.define_prefix,
-                    &self.prefix_var,
-                ));
+            match read_pc_file_bounded(self.sys, cand.as_bytes(), self.max_file_bytes) {
+                Ok(data) => {
+                    let pkg = parse_pc_file(
+                        query_name,
+                        Some(&cand),
+                        &data,
+                        &self.global_vars,
+                        self.define_prefix,
+                        &self.prefix_var,
+                        self.max_depth,
+                        self.max_expand_bytes,
+                    )
+                    .map_err(|e| format!("{cand}: {e}"))?;
+                    return Ok(Some(pkg));
+                }
+                Err(27) => return Err(format!("{cand}: .pc file exceeds resource budget")),
+                Err(_) => {}
             }
         }
 
         if matches!(query_name, "pkg-config" | "pkgconf") {
-            return Some(builtin_pkgconf_package(query_name));
+            return Ok(Some(builtin_pkgconf_package(query_name)));
         }
-        None
+        Ok(None)
     }
 
     fn resolve_graph(
@@ -654,12 +768,36 @@ impl<'a> Resolver<'a> {
         include_private: bool,
         ignore_conflicts: bool,
     ) -> Result<Vec<PcPackage>, String> {
-        let mut order: Vec<PcPackage> = Vec::new();
+        let mut post_order: Vec<PcPackage> = Vec::new();
+        let mut visited: BTreeSet<String> = BTreeSet::new();
         let mut visiting: BTreeSet<String> = BTreeSet::new();
         for dep in roots {
-            self.visit(dep, 0, include_private, ignore_conflicts, &mut visiting, &mut order)?;
+            self.visit(
+                dep,
+                0,
+                include_private,
+                &mut visited,
+                &mut visiting,
+                &mut post_order,
+            )?;
         }
-        Ok(order)
+        post_order.reverse();
+        if !ignore_conflicts {
+            for pkg in &post_order {
+                for c in &pkg.conflicts {
+                    if let Some(existing) = post_order.iter().find(|p| p.id == c.name) {
+                        let hit = match c.op {
+                            Some((ref op, ref v)) => check_ver(&existing.version, op, v),
+                            None => true,
+                        };
+                        if hit {
+                            return Err(format!("Package '{}' conflicts with '{}'.", pkg.id, c.name));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(post_order)
     }
 
     fn visit(
@@ -667,12 +805,12 @@ impl<'a> Resolver<'a> {
         dep: &PcDep,
         depth: usize,
         include_private: bool,
-        ignore_conflicts: bool,
+        visited: &mut BTreeSet<String>,
         visiting: &mut BTreeSet<String>,
-        order: &mut Vec<PcPackage>,
+        post_order: &mut Vec<PcPackage>,
     ) -> Result<(), String> {
         let pkg = self
-            .load_package(&dep.name)
+            .load_package(&dep.name)?
             .ok_or_else(|| format!("Package '{}' was not found in the pkg-config search path.", dep.name))?;
         if let Some((ref op, ref want)) = dep.op {
             if !check_ver(&pkg.version, op, want) {
@@ -682,43 +820,32 @@ impl<'a> Resolver<'a> {
                 ));
             }
         }
-        if !ignore_conflicts {
-            for c in &pkg.conflicts {
-                if let Some(existing) = order.iter().find(|p| p.id == c.name) {
-                    let hit = match c.op {
-                        Some((ref op, ref v)) => check_ver(&existing.version, op, v),
-                        None => true,
-                    };
-                    if hit {
-                        return Err(format!("Package '{}' conflicts with '{}'.", pkg.id, c.name));
-                    }
-                }
-            }
-        }
-        if let Some(pos) = order.iter().position(|p| p.id == pkg.id) {
-            let item = order.remove(pos);
-            order.push(item);
+        if visited.contains(&pkg.id) {
             return Ok(());
         }
         if depth >= self.max_depth || !visiting.insert(pkg.id.clone()) {
             return Ok(());
         }
+        self.budget
+            .record_entry()
+            .map_err(|_| "package resolution entry budget exceeded".to_string())?;
         let mut children = pkg.requires.clone();
         if include_private {
             children.extend(pkg.requires_private.clone());
         }
-        order.push(pkg);
         for child in &children {
             self.visit(
                 child,
                 depth + 1,
                 include_private,
-                ignore_conflicts,
+                visited,
                 visiting,
-                order,
+                post_order,
             )?;
         }
-        visiting.remove(&dep.name);
+        visiting.remove(&pkg.id);
+        visited.insert(pkg.id.clone());
+        post_order.push(pkg);
         Ok(())
     }
 }
@@ -759,8 +886,10 @@ fn apply_sysroot_flag(flag: &str, sysroot: Option<&str>) -> String {
 
 pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let prog = short_program_name(program_name);
-    let budget = crate::security_gate::resource_budget_for_env(b"pkgconf", sys);
+    let mut budget = crate::security_gate::resource_budget_for_env(b"pkgconf", sys);
     let max_budget_depth = (budget.max_nesting as usize).max(1);
+    let max_file_bytes = (budget.max_item_bytes.min(4 * 1024 * 1024)) as usize;
+    let max_expand_bytes = (budget.max_item_bytes.min(1024 * 1024)) as usize;
 
     let posix = is_posixly_correct(sys);
     let locale = current_locale(sys);
@@ -928,6 +1057,9 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
         prefix_var,
         no_uninstalled,
         max_depth: max_depth.unwrap_or(max_budget_depth),
+        max_file_bytes,
+        max_expand_bytes,
+        budget: &mut budget,
         sys,
     };
 
@@ -947,16 +1079,27 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
                     continue;
                 };
                 if seen.insert(stem.to_string()) {
+                    if resolver.budget.record_entry().is_err() {
+                        emit_stderr(resolver.sys, b"pkgconf: entry budget exceeded\n");
+                        return 1;
+                    }
                     let full = format!("{}/{fname}", dir.trim_end_matches('/'));
-                    if let Ok(data) = resolver.sys.read_file(full.as_bytes()) {
-                        let pkg = parse_pc_file(
+                    if let Ok(data) =
+                        read_pc_file_bounded(resolver.sys, full.as_bytes(), resolver.max_file_bytes)
+                    {
+                        let Ok(pkg) = parse_pc_file(
                             stem,
                             Some(&full),
                             &data,
                             &resolver.global_vars,
                             resolver.define_prefix,
                             &resolver.prefix_var,
-                        );
+                            resolver.max_depth,
+                            resolver.max_expand_bytes,
+                        ) else {
+                            emit_stderr(resolver.sys, b"pkgconf: .pc expansion budget exceeded\n");
+                            return 1;
+                        };
                         rows.push((stem.to_string(), format!("{} - {}", pkg.name, pkg.description)));
                     }
                 }
@@ -1026,10 +1169,18 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
         let mut out = String::new();
         let mut rc = 0;
         for dep in &query_deps {
-            let Some(pkg) = resolver.load_package(&dep.name) else {
-                emit_err(resolver.sys, &format!("Package '{}' not found", dep.name));
-                rc = 1;
-                continue;
+            let pkg = match resolver.load_package(&dep.name) {
+                Ok(Some(p)) => p,
+                Ok(None) => {
+                    emit_err(resolver.sys, &format!("Package '{}' not found", dep.name));
+                    rc = 1;
+                    continue;
+                }
+                Err(msg) => {
+                    emit_err(resolver.sys, &msg);
+                    rc = 1;
+                    continue;
+                }
             };
             if pkg.raw_version.trim().chars().any(|c| c.is_ascii_whitespace()) {
                 out.push_str(&format!(
@@ -1049,9 +1200,16 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
 
     let mut direct_pkgs = Vec::with_capacity(query_deps.len());
     for dep in &query_deps {
-        let Some(pkg) = resolver.load_package(&dep.name) else {
-            emit_err(resolver.sys, &format!("Package '{}' not found", dep.name));
-            return 1;
+        let pkg = match resolver.load_package(&dep.name) {
+            Ok(Some(p)) => p,
+            Ok(None) => {
+                emit_err(resolver.sys, &format!("Package '{}' not found", dep.name));
+                return 1;
+            }
+            Err(msg) => {
+                emit_err(resolver.sys, &msg);
+                return 1;
+            }
         };
         if let Some((ref op, ref want)) = dep.op {
             if !check_ver(&pkg.version, op, want) {
@@ -1093,7 +1251,18 @@ pub fn run_pkgconf(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i3
         let mut vals = Vec::new();
         for pkg in &direct_pkgs {
             let raw = format!("${{{var_name}}}");
-            let v = expand_vars(&raw, &pkg.vars, &resolver.global_vars, 0);
+            let mut cache = BTreeMap::new();
+            let Ok(v) = expand_vars_bounded(
+                &raw,
+                &pkg.vars,
+                &resolver.global_vars,
+                &mut cache,
+                resolver.max_depth,
+                resolver.max_expand_bytes,
+            ) else {
+                emit_err(resolver.sys, "variable expansion limit exceeded");
+                return 1;
+            };
             if !v.is_empty() {
                 vals.push(v);
             }
@@ -1373,5 +1542,47 @@ Name: b\nDescription: b\nVersion: 1.0\n"
             0
         );
         assert_eq!(String::from_utf8_lossy(&sys.stdout), "/old/pfx_extra\n");
+    }
+
+    #[test]
+    fn pkgconf_diamond_static_link_order_and_billion_laughs_defense() {
+        let mut sys = MockSys::default();
+        // Diamond DAG: A -> C, B; C -> D; B -> C.
+        // Reverse-postorder topological sort must emit A, B, C, D so every static library precedes its deps!
+        sys.files.insert(
+            b"/pc/a.pc".to_vec(),
+            b"Name: a\nDescription: a\nVersion: 1\nRequires: c b\nLibs: -la\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/pc/b.pc".to_vec(),
+            b"Name: b\nDescription: b\nVersion: 1\nRequires: c\nLibs: -lb\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/pc/c.pc".to_vec(),
+            b"Name: c\nDescription: c\nVersion: 1\nRequires: d\nLibs: -lc\n".to_vec(),
+        );
+        sys.files.insert(
+            b"/pc/d.pc".to_vec(),
+            b"Name: d\nDescription: d\nVersion: 1\nLibs: -ld\n".to_vec(),
+        );
+        assert_eq!(
+            run_pkgconf(b"pkgconf", &[b"--with-path=/pc", b"--libs", b"--static", b"a"], &mut sys),
+            0
+        );
+        assert_eq!(String::from_utf8_lossy(&sys.stdout), "-la -lb -lc -ld\n");
+
+        // Billion-laughs .pc variable expansion must fail closed without exponential CPU/OOM
+        let mut bomb = String::from("v0=XXXXXXXXXXXXXXXX\n");
+        for i in 1..=16 {
+            bomb.push_str(&format!("v{i}=${{v{p}}}${{v{p}}}${{v{p}}}${{v{p}}}\n", p = i - 1));
+        }
+        bomb.push_str("Name: bomb\nDescription: ${v16}\nVersion: 1.0\nCflags: -I/opt/${v16}\n");
+        sys.files.insert(b"/pc/bomb.pc".to_vec(), bomb.into_bytes());
+        sys.stdout.clear();
+        sys.stderr.clear();
+        assert_eq!(
+            run_pkgconf(b"pkgconf", &[b"--with-path=/pc", b"--cflags", b"bomb"], &mut sys),
+            1
+        );
     }
 }

@@ -151,7 +151,12 @@ fn dec_rem(a: &BigDec, b: &BigDec, cur_scale: usize) -> Option<BigDec> {
     Some(dec_sub(a, &qb))
 }
 
-fn dec_pow(a: &BigDec, exp: i64, cur_scale: usize) -> Result<BigDec, &'static [u8]> {
+fn dec_pow(
+    a: &BigDec,
+    exp: i64,
+    cur_scale: usize,
+    max_num_bytes: usize,
+) -> Result<BigDec, &'static [u8]> {
     if exp == 0 {
         return Ok(BigDec::from_i64(1));
     }
@@ -167,7 +172,16 @@ fn dec_pow(a: &BigDec, exp: i64, cur_scale: usize) -> Result<BigDec, &'static [u
     if a.is_zero() {
         return Ok(BigDec::zero_with_scale(final_scale));
     }
-    let work_scale = if exp > 0 { final_scale } else { cur_scale + 4 };
+    if a.scale == 0
+        && a.mag.cmp_num(&BigUint::one()) == Ordering::Greater
+        && abs_e > (max_num_bytes as u64).saturating_mul(8)
+    {
+        return Err(b"Exponent too large");
+    }
+    let work_scale = if exp > 0 { final_scale } else { cur_scale.saturating_add(4) };
+    if work_scale > max_num_bytes.saturating_mul(2) {
+        return Err(b"Scale too large");
+    }
     let mut base = a.clone();
     let mut res = BigDec::from_i64(1);
     let mut e = abs_e;
@@ -175,17 +189,27 @@ fn dec_pow(a: &BigDec, exp: i64, cur_scale: usize) -> Result<BigDec, &'static [u
         if (e & 1) == 1 {
             let s = bc_mul_scale(res.scale, base.scale, work_scale);
             res = dec_mul(&res, &base, s);
+            if res.mag.byte_len() > max_num_bytes {
+                return Err(b"Number too large");
+            }
         }
         e >>= 1;
         if e > 0 {
             let s = bc_mul_scale(base.scale, base.scale, work_scale);
             base = dec_mul(&base, &base, s);
+            if base.mag.byte_len() > max_num_bytes {
+                return Err(b"Number too large");
+            }
         }
     }
     if exp < 0 {
         Ok(dec_div(&BigDec::from_i64(1), &res, cur_scale).unwrap())
     } else {
-        Ok(res.rescale(final_scale))
+        let out = res.rescale(final_scale);
+        if out.mag.byte_len() > max_num_bytes {
+            return Err(b"Number too large");
+        }
+        Ok(out)
     }
 }
 
@@ -653,6 +677,8 @@ struct BcParser<'a> {
     std_err: bool,
     sys: &'a mut dyn Sys,
     saw_std_error: bool,
+    depth: usize,
+    max_depth: usize,
 }
 
 impl<'a> BcParser<'a> {
@@ -780,6 +806,16 @@ impl<'a> BcParser<'a> {
     }
 
     fn parse_stmt(&mut self) -> Result<BcStmt, usize> {
+        if self.depth >= self.max_depth {
+            return Err(self.cur_line());
+        }
+        self.depth += 1;
+        let res = self.parse_stmt_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_stmt_inner(&mut self) -> Result<BcStmt, usize> {
         self.skip_nls();
         let Some(t) = self.peek().cloned() else { return Ok(BcStmt::Empty) };
         match t {
@@ -881,6 +917,16 @@ impl<'a> BcParser<'a> {
     }
 
     fn parse_expr(&mut self) -> Result<BcExpr, usize> {
+        if self.depth >= self.max_depth {
+            return Err(self.cur_line());
+        }
+        self.depth += 1;
+        let res = self.parse_expr_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_expr_inner(&mut self) -> Result<BcExpr, usize> {
         let mut l = self.parse_and()?;
         while self.peek() == Some(&BcTok::OrOr) {
             self.pos += 1;
@@ -960,8 +1006,14 @@ impl<'a> BcParser<'a> {
     fn parse_pow(&mut self) -> Result<BcExpr, usize> {
         let base = self.parse_unary()?;
         if self.peek() == Some(&BcTok::Caret) {
+            if self.depth >= self.max_depth {
+                return Err(self.cur_line());
+            }
             self.pos += 1;
-            Ok(BcExpr::Bin(b'^', Box::new(base), Box::new(self.parse_pow()?)))
+            self.depth += 1;
+            let rhs = self.parse_pow();
+            self.depth -= 1;
+            Ok(BcExpr::Bin(b'^', Box::new(base), Box::new(rhs?)))
         } else {
             Ok(base)
         }
@@ -970,8 +1022,14 @@ impl<'a> BcParser<'a> {
     fn parse_unary(&mut self) -> Result<BcExpr, usize> {
         match self.peek() {
             Some(BcTok::Minus) => {
+                if self.depth >= self.max_depth {
+                    return Err(self.cur_line());
+                }
                 self.pos += 1;
-                Ok(BcExpr::UnaryMinus(Box::new(self.parse_unary()?)))
+                self.depth += 1;
+                let inner = self.parse_unary();
+                self.depth -= 1;
+                Ok(BcExpr::UnaryMinus(Box::new(inner?)))
             }
             Some(BcTok::PlusPlus | BcTok::MinusMinus) => {
                 let inc = self.peek() == Some(&BcTok::PlusPlus);
@@ -1058,6 +1116,11 @@ struct BcVm<'a> {
     line_len: usize,
     std_only: bool,
     call_depth: usize,
+    eval_depth: usize,
+    max_depth: usize,
+    max_num_bytes: usize,
+    max_input_bytes: usize,
+    steps: u64,
 }
 
 impl<'a> BcVm<'a> {
@@ -1133,26 +1196,57 @@ impl<'a> BcVm<'a> {
     }
 
     fn eval_bin(&self, op: u8, l: BigDec, r: BigDec) -> Result<BigDec, &'static [u8]> {
-        match op {
-            b'+' => Ok(dec_add(&l, &r)),
-            b'-' => Ok(dec_sub(&l, &r)),
-            b'*' => Ok(dec_mul(&l, &r, bc_mul_scale(l.scale, r.scale, self.scale))),
-            b'/' => dec_div(&l, &r, self.scale).ok_or(b"Divide by zero"),
-            b'%' => dec_rem(&l, &r, self.scale).ok_or(b"Divide by zero"),
-            b'^' => dec_pow(&l, r.to_i64_trunc(), self.scale),
-            b'=' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Equal))),
-            b'!' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Equal))),
-            b'<' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Less))),
-            b'[' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Greater))),
-            b'>' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Greater))),
-            b']' => Ok(BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Less))),
-            b'&' => Ok(BigDec::from_i64(i64::from(!l.is_zero() && !r.is_zero()))),
-            b'|' => Ok(BigDec::from_i64(i64::from(!l.is_zero() || !r.is_zero()))),
-            _ => Ok(BigDec::zero()),
+        let res = match op {
+            b'+' => dec_add(&l, &r),
+            b'-' => dec_sub(&l, &r),
+            b'*' => {
+                if l.mag.byte_len().saturating_add(r.mag.byte_len()) > self.max_num_bytes.saturating_add(16) {
+                    return Err(b"Number too large");
+                }
+                dec_mul(&l, &r, bc_mul_scale(l.scale, r.scale, self.scale))
+            }
+            b'/' => dec_div(&l, &r, self.scale).ok_or(b"Divide by zero".as_slice())?,
+            b'%' => dec_rem(&l, &r, self.scale).ok_or(b"Divide by zero".as_slice())?,
+            b'^' => dec_pow(&l, r.to_i64_trunc(), self.scale, self.max_num_bytes)?,
+            b'=' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Equal)),
+            b'!' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Equal)),
+            b'<' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Less)),
+            b'[' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Greater)),
+            b'>' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) == Ordering::Greater)),
+            b']' => BigDec::from_i64(i64::from(dec_cmp(&l, &r) != Ordering::Less)),
+            b'&' => BigDec::from_i64(i64::from(!l.is_zero() && !r.is_zero())),
+            b'|' => BigDec::from_i64(i64::from(!l.is_zero() || !r.is_zero())),
+            _ => BigDec::zero(),
+        };
+        if res.mag.byte_len() > self.max_num_bytes {
+            return Err(b"Number too large");
         }
+        Ok(res)
+    }
+
+    fn tick(&mut self) -> Result<(), &'static [u8]> {
+        self.steps = self.steps.saturating_add(1);
+        if self.steps > 200_000_000 {
+            return Err(b"Execution step budget exceeded");
+        }
+        if self.out.len() > self.max_input_bytes {
+            return Err(b"Output size budget exceeded");
+        }
+        Ok(())
     }
 
     fn eval_expr(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
+        self.tick()?;
+        if self.eval_depth >= self.max_depth {
+            return Err(b"Expression nesting limit exceeded");
+        }
+        self.eval_depth += 1;
+        let res = self.eval_expr_inner(expr);
+        self.eval_depth -= 1;
+        res
+    }
+
+    fn eval_expr_inner(&mut self, expr: &BcExpr) -> Result<BigDec, &'static [u8]> {
         match expr {
             BcExpr::Paren(e) => self.eval_expr(e),
             BcExpr::Num(tok) => Ok(parse_radix_literal(tok, self.ibase)),
@@ -1229,7 +1323,54 @@ impl<'a> BcVm<'a> {
         }
     }
 
+    fn read_stdin_expr(&mut self) -> Result<BigDec, &'static [u8]> {
+        let mut line = Vec::new();
+        let mut byte = [0u8; 1];
+        loop {
+            match self.sys.read_stdin(&mut byte) {
+                Ok(0) => break,
+                Ok(_) => {
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                    if line.len() >= self.max_input_bytes {
+                        return Err(b"read() input exceeds budget");
+                    }
+                    line.push(byte[0]);
+                }
+                Err(_) => return Err(b"read() I/O error"),
+            }
+        }
+        let trimmed: &[u8] = match line.iter().position(|b| !b.is_ascii_whitespace()) {
+            Some(s) => &line[s..],
+            None => return Ok(BigDec::zero()),
+        };
+        let toks = lex_bc(trimmed).map_err(|_| b"read() syntax error".as_slice())?;
+        let expr = {
+            let mut parser = BcParser {
+                toks: &toks,
+                pos: 0,
+                warn_ext: false,
+                std_err: false,
+                sys: self.sys,
+                saw_std_error: false,
+                depth: 0,
+                max_depth: self.max_depth,
+            };
+            let e = parser.parse_expr().map_err(|_| b"read() syntax error".as_slice())?;
+            parser.skip_seps();
+            if parser.peek().is_some() {
+                return Err(b"read() trailing tokens");
+            }
+            e
+        };
+        self.eval_expr(&expr)
+    }
+
     fn call_func(&mut self, name: &[u8], eval_args: Vec<EvalArg>) -> Result<BigDec, &'static [u8]> {
+        if name == b"read" && eval_args.is_empty() {
+            return self.read_stdin_expr();
+        }
         if eval_args.len() == 1 && let EvalArg::Val(ref v) = eval_args[0] {
             match name {
                 b"sqrt" => return dec_sqrt(v, self.scale).ok_or(b"Square root of a negative number"),
@@ -1238,7 +1379,7 @@ impl<'a> BcVm<'a> {
                 _ => {}
             }
         }
-        if self.call_depth >= 256 {
+        if self.call_depth >= self.max_depth {
             return Err(b"Function call recursion limit exceeded");
         }
         let func = self.funcs.get(name).cloned().ok_or(b"Function not defined".as_slice())?;
@@ -1302,6 +1443,7 @@ impl<'a> BcVm<'a> {
     }
 
     fn exec_stmt(&mut self, stmt: &BcStmt) -> Result<Flow, &'static [u8]> {
+        self.tick()?;
         match stmt {
             BcStmt::Empty => Ok(Flow::None),
             BcStmt::Halt => Ok(Flow::Halt),
@@ -1411,6 +1553,94 @@ fn unescape_bc_str(s: &[u8]) -> Vec<u8> {
     out
 }
 
+fn read_bc_file_bounded(sys: &mut dyn Sys, path: &[u8], max_bytes: usize) -> Result<Vec<u8>, i32> {
+    let fd = sys.openat_flags(
+        rustbox_sys::AT_FDCWD,
+        path,
+        0,
+        rustbox_sys::DD_O_NONBLOCK,
+        0,
+        true,
+        false,
+    )?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 16384];
+    loop {
+        match sys.read_fd(fd, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if out.len().saturating_add(n) > max_bytes {
+                    let _ = sys.close_fd(fd);
+                    return Err(27);
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+    let _ = sys.close_fd(fd);
+    Ok(out)
+}
+
+fn run_bc_source_chunk(
+    vm: &mut BcVm<'_>,
+    src: &[u8],
+    warn_ext: bool,
+    std_err: bool,
+    had_error: &mut bool,
+) -> bool {
+    let toks = match lex_bc(src) {
+        Ok(t) => t,
+        Err(line) => {
+            emit_stderr(vm.sys, format!("(standard_in) {line}: syntax error\n").as_bytes());
+            *had_error = true;
+            return false;
+        }
+    };
+    let stmts = {
+        let mut parser = BcParser {
+            toks: &toks,
+            pos: 0,
+            warn_ext,
+            std_err,
+            sys: vm.sys,
+            saw_std_error: false,
+            depth: 0,
+            max_depth: vm.max_depth,
+        };
+        let res = parser.parse_top();
+        if parser.saw_std_error {
+            *had_error = true;
+            return false;
+        }
+        match res {
+            Ok(s) => s,
+            Err(line) => {
+                emit_stderr(vm.sys, format!("(standard_in) {line}: syntax error\n").as_bytes());
+                *had_error = true;
+                return false;
+            }
+        }
+    };
+    for st in stmts {
+        match vm.exec_stmt(&st) {
+            Ok(Flow::Halt) => return true,
+            Ok(_) => {}
+            Err(err) => {
+                let mut msg = b"Runtime error (func=(main), adr=3): ".to_vec();
+                push_bytes!(msg, err, b'\n');
+                emit_stderr(vm.sys, &msg);
+                *had_error = true;
+                return false;
+            }
+        }
+    }
+    false
+}
+
 pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut mathlib = false;
     let mut warn_ext = false;
@@ -1464,44 +1694,22 @@ pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         }
     }
 
-    let mut combined = Vec::new();
-    for f in files {
-        match sys.read_file(f) {
-            Ok(d) => push_bytes!(combined, &d, b'\n'),
-            Err(_) => return 1,
-        }
-    }
-    match read_all_stdin(sys) {
-        Ok(d) => combined.extend_from_slice(&d),
-        Err(_) => return 1,
-    }
-
-    let toks = match lex_bc(&combined) {
-        Ok(t) => t,
-        Err(line) => {
-            emit_stderr(sys, format!("(standard_in) {line}: syntax error\n").as_bytes());
-            return 0;
-        }
-    };
-    let stmts = {
-        let mut parser = BcParser { toks: &toks, pos: 0, warn_ext, std_err, sys, saw_std_error: false };
-        let res = parser.parse_top();
-        if parser.saw_std_error {
-            return 0;
-        }
-        match res {
-            Ok(s) => s,
-            Err(line) => {
-                emit_stderr(sys, format!("(standard_in) {line}: syntax error\n").as_bytes());
-                return 0;
-            }
-        }
-    };
+    let budget = crate::security_gate::resource_budget_for_env(b"bc", sys);
+    let max_depth = (budget.max_nesting as usize).clamp(4, 512);
+    let max_input_bytes = (budget.max_item_bytes.min(16 * 1024 * 1024)) as usize;
+    let max_num_bytes = (budget.max_item_bytes.min(1024 * 1024)).max(64) as usize;
 
     let lib_stmts = if mathlib {
         let lib_toks = lex_bc(BC_LIBMATH_B).unwrap_or_default();
         let mut parser = BcParser {
-            toks: &lib_toks, pos: 0, warn_ext: false, std_err: false, sys, saw_std_error: false,
+            toks: &lib_toks,
+            pos: 0,
+            warn_ext: false,
+            std_err: false,
+            sys,
+            saw_std_error: false,
+            depth: 0,
+            max_depth: max_depth.max(64),
         };
         parser.parse_top().unwrap_or_default()
     } else {
@@ -1528,29 +1736,66 @@ pub fn run_bc_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> 
         line_len,
         std_only: std_err,
         call_depth: 0,
+        eval_depth: 0,
+        max_depth,
+        max_num_bytes,
+        max_input_bytes,
+        steps: 0,
     };
     for st in lib_stmts {
-        if let Ok(Flow::Halt) = vm.exec_stmt(&st) { break; }
+        if let Ok(Flow::Halt) = vm.exec_stmt(&st) {
+            break;
+        }
     }
     vm.out.clear();
     vm.out_col = 0;
-    for st in stmts {
-        match vm.exec_stmt(&st) {
-            Ok(Flow::Halt) => break,
-            Ok(_) => {}
-            Err(err) => {
-                let mut msg = b"Runtime error (func=(main), adr=3): ".to_vec();
-                push_bytes!(msg, err, b'\n');
-                emit_stderr(vm.sys, &msg);
-                break;
+
+    let mut halted = false;
+    let mut ran_stdin_file = false;
+    let mut had_error = false;
+
+    for f in files {
+        let src = if f == b"-" {
+            ran_stdin_file = true;
+            match read_all_stdin(vm.sys) {
+                Ok(d) if d.len() <= max_input_bytes => d,
+                Ok(_) => {
+                    emit_stderr(vm.sys, b"bc: input exceeds resource budget\n");
+                    return 1;
+                }
+                Err(_) => return 1,
             }
+        } else {
+            match read_bc_file_bounded(vm.sys, f, max_input_bytes) {
+                Ok(d) => d,
+                Err(_) => return 1,
+            }
+        };
+        if run_bc_source_chunk(&mut vm, &src, warn_ext, std_err, &mut had_error) {
+            halted = true;
+            break;
         }
     }
+
+    if !halted && !ran_stdin_file {
+        let stdin_src = match read_all_stdin(vm.sys) {
+            Ok(d) if d.len() <= max_input_bytes => d,
+            Ok(_) => {
+                emit_stderr(vm.sys, b"bc: input exceeds resource budget\n");
+                return 1;
+            }
+            Err(_) => return 1,
+        };
+        if !stdin_src.is_empty() {
+            let _ = run_bc_source_chunk(&mut vm, &stdin_src, warn_ext, std_err, &mut had_error);
+        }
+    }
+
     let out = vm.out;
     if !out.is_empty() && let Err(c) = write_stdout_checked(sys, program_name, &out, 1) {
         return c;
     }
-    finish_stdout(sys, program_name, 0, 1)
+    finish_stdout(sys, program_name, if had_error { 1 } else { 0 }, 1)
 }
 
 #[cfg(test)]
@@ -1619,5 +1864,39 @@ quit
         let (rc4, out4, err4) = run_bc_script(&[b"-l"], lib);
         assert_eq!((rc4, err4.as_str()), (0, ""));
         assert_eq!(out4, "2.7182818284\n.7173560909\n3.14159265358979323844\n");
+    }
+
+    #[test]
+    fn test_bc_timeconst_read_and_resource_budgets() {
+        // Exact Linux Kbuild invocation pattern: `echo 250 | bc -q kernel/time/timeconst.bc`
+        let mut sys = MockSys::default();
+        sys.stdin = b"250\nGARBAGE_AFTER_QUIT_MUST_NOT_BE_PARSED\n".to_vec();
+        sys.files.insert(
+            b"timeconst.bc".to_vec(),
+            br#"scale=0
+define gcd(a, b) { auto t; while (b) { t = b; b = a % b; a = t; } return a; }
+define fmul(b, n, d) { return (2^b * n + d - 1) / d; }
+hz = read()
+if (hz == 0) { print "zero\n"; halt; }
+g = gcd(hz, 1000)
+fmul(32, 1000/g, hz/g)
+quit
+"#
+            .to_vec(),
+        );
+        assert_eq!(run_bc_applet(b"bc", &[b"-q", b"timeconst.bc"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"17179869184\n");
+        assert!(sys.stderr.is_empty());
+
+        // Huge exponentiation `2^1000000000` must fail closed immediately without OOM
+        let (rc_pow, _, err_pow) = run_bc_script(&[b"-q"], b"2^1000000000\n");
+        assert_eq!(rc_pow, 1);
+        assert!(err_pow.contains("too large"), "stderr={err_pow}");
+
+        // Deep nesting must obey RUSTBOX_MAX_NESTING
+        let mut nest_sys = MockSys::default();
+        nest_sys.env.push((b"RUSTBOX_MAX_NESTING".to_vec(), b"6".to_vec()));
+        nest_sys.stdin = b"((((((((((1))))))))))\n".to_vec();
+        assert_eq!(run_bc_applet(b"bc", &[b"-q"], &mut nest_sys), 1);
     }
 }

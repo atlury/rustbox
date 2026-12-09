@@ -799,20 +799,24 @@ fn parse_normal_hunk(
     }
     if op == b'c' {
         if probe >= raw.lines.len() {
+            *idx = probe;
             return Ok(None);
         }
         let sep = raw.lines[probe].0.strip_suffix(b"\r").unwrap_or(raw.lines[probe].0);
         if sep != b"---" {
+            *idx = probe.saturating_sub(1);
             return Ok(None);
         }
         probe += 1;
     }
     for _ in 0..new_count {
         if probe >= raw.lines.len() {
+            *idx = probe.saturating_sub(1);
             return Ok(None);
         }
         let (l, has_nl) = raw.lines[probe];
         let Some(body) = l.strip_prefix(b"> ").or_else(|| if l == b">" { Some(&b""[..]) } else { None }) else {
+            *idx = probe.saturating_sub(1);
             return Ok(None);
         };
         if has_nl && body.ends_with(b"\r") {
@@ -1410,13 +1414,15 @@ fn read_confined_file(
             Err(e) => return Err(e),
         }
     } else {
-        match sys.stat(path, false) {
-            Ok(st) if (st.mode & 0o170000) == 0o040000 => return Err(EISDIR),
-            Ok(st) if (st.mode & 0o170000) == 0o120000 => return Err(ELOOP),
-            Err(2) => return Ok((None, 0o644)),
-            _ => {}
-        }
-        match sys.open_file_read(path) {
+        match sys.openat_flags(
+            AT_FDCWD,
+            path,
+            0,
+            rustbox_sys::DD_O_NOFOLLOW | rustbox_sys::DD_O_NONBLOCK,
+            0,
+            true,
+            false,
+        ) {
             Ok(fd) => fd,
             Err(2) => return Ok((None, 0o644)),
             Err(e) => return Err(e),
@@ -1429,9 +1435,14 @@ fn read_confined_file(
             return Err(e);
         }
     };
-    if (st.mode & 0o170000) == 0o040000 {
+    let fkind = st.mode & 0o170000;
+    if fkind == 0o040000 {
         let _ = sys.close_fd(fd);
         return Err(EISDIR);
+    }
+    if fkind != 0o100000 && fkind != 0 {
+        let _ = sys.close_fd(fd);
+        return Err(22);
     }
     let mode = if (st.mode & 0o7777) != 0 { st.mode & 0o7777 } else { 0o644 };
     let mut buf = Vec::new();
@@ -1469,29 +1480,17 @@ fn open_parent_dir_for_write(
     if leaf.is_empty() || leaf == b"." || leaf == b".." {
         return Err(EISDIR);
     }
-    let dirfd = if header_derived || !parent.starts_with(b"/") {
+    let dirfd = if header_derived {
         if parent == b"." {
             walk_open_beneath_dir(sys, AT_FDCWD, b".", None, false)?
         } else {
             walk_open_beneath_dir(sys, AT_FDCWD, parent, Some(0o755), false)?
         }
     } else {
-        // Explicit CLI absolute path: ensure parent directories exist and open parent with O_NOFOLLOW
-        let mut cur = Vec::new();
-        for comp in parent.split(|&b| b == b'/') {
-            if comp.is_empty() {
-                continue;
-            }
-            cur.push(b'/');
-            cur.extend_from_slice(comp);
-            if sys.stat(&cur, false).is_err() {
-                let _ = sys.mkdir(&cur, 0o755);
-            }
-        }
-        sys.open_dir_at(AT_FDCWD, parent, true)?
+        crate::net_fetch::open_explicit_parent_dir(sys, parent, true)?
     };
 
-    // Fail closed if existing target leaf is a directory (F31) or symlink
+    // Fail closed if existing target leaf is a directory (F31), symlink, block device, or socket
     if let Ok(st) = sys.fstat_at(dirfd, leaf, false) {
         let kind = st.mode & 0o170000;
         if kind == 0o040000 {
@@ -1501,6 +1500,10 @@ fn open_parent_dir_for_write(
         if kind == 0o120000 {
             let _ = sys.close_fd(dirfd);
             return Err(ELOOP);
+        }
+        if kind == 0o060000 || kind == 0o140000 {
+            let _ = sys.close_fd(dirfd);
+            return Err(22);
         }
     }
     Ok((dirfd, leaf.to_vec()))
@@ -1514,6 +1517,28 @@ fn write_confined_atomic(
     header_derived: bool,
 ) -> Result<(), i32> {
     let (dirfd, leaf) = open_parent_dir_for_write(sys, path, header_derived)?;
+    let existing_kind = sys.fstat_at(dirfd, &leaf, false).ok().map(|s| s.mode & 0o170000);
+    if matches!(existing_kind, Some(0o020000 | 0o010000)) {
+        if header_derived {
+            let _ = sys.close_fd(dirfd);
+            return Err(22);
+        }
+        let fd_res = sys.openat_flags(dirfd, &leaf, 1, rustbox_sys::DD_O_NOFOLLOW, 0, true, false);
+        let _ = sys.close_fd(dirfd);
+        let fd = fd_res?;
+        let ok_kind = sys
+            .fstat_fd(fd)
+            .map(|s| matches!(s.mode & 0o170000, 0o020000 | 0o010000))
+            .unwrap_or(false);
+        if !ok_kind {
+            let _ = sys.close_fd(fd);
+            return Err(22);
+        }
+        let wres = if data.is_empty() { Ok(()) } else { sys.write_fd(fd, data) };
+        let cres = sys.close_fd(fd);
+        return wres.and(cres);
+    }
+
     let (tfd, tname) = match create_temp_excl_in_dir(sys, dirfd, b".patch.tmp", mode) {
         Ok(pair) => pair,
         Err(e) => {
@@ -1632,7 +1657,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     push_bytes!(body, a, b" is not a number");
                     return emit_fatal(sys, program_name, &body);
                 };
-                max_fuzz = n;
+                max_fuzz = n.min(64);
                 explicit_fuzz = true;
             }
             OptEvent::Option { val, .. } if val == b'l' as i32 => ignore_ws = true,

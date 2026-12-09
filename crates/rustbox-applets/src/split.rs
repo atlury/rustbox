@@ -143,6 +143,9 @@ impl<'a> SuffixGen<'a> {
         start_from: Option<&[u8]>,
     ) -> Result<Self, &'static [u8]> {
         let mut len = suffix_len.unwrap_or(2);
+        if len > 256 {
+            return Err(b"invalid suffix length");
+        }
         let auto_widen = suffix_len.is_none() && start_from.is_none();
         let mut digits = vec![0usize; len];
 
@@ -741,6 +744,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             SplitMode::ChunkBytes(n, k_opt) => {
+                if (n as u64) > budget.max_entries {
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, None, b"input exceeds maximum entry count limit"),
+                    );
+                    return Err(1);
+                }
                 let total = data.len();
                 let q = total / n;
                 let rem = total % n;
@@ -769,12 +779,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
             }
             SplitMode::ChunkLines(n, k_opt) => {
+                if (n as u64) > budget.max_entries {
+                    emit_stderr(
+                        sys,
+                        &format_error(program_name, None, b"input exceeds maximum entry count limit"),
+                    );
+                    return Err(1);
+                }
                 let recs = split_records(&data, sep_byte);
                 let total = data.len();
                 let mut rec_idx = 0usize;
                 let mut bytes_emitted = 0usize;
                 for idx in 1..=n {
-                    let target_end = (idx * total) / n;
+                    let target_end =
+                        usize::try_from((idx as u128).saturating_mul(total as u128) / (n as u128))
+                            .unwrap_or(total);
                     let mut buf = Vec::new();
                     while rec_idx < recs.len() && (idx == n || bytes_emitted < target_end) {
                         buf.extend_from_slice(recs[rec_idx]);

@@ -559,6 +559,11 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
             .checked_mul(512)
             .ok_or("archive block offset overflow")?;
 
+        // Every header block (including GNU L/K and PAX x/g extensions) counts toward entry budget
+        budget
+            .record_entry()
+            .map_err(|_| "input exceeds maximum entry count limit")?;
+
         if typeflag == b'L' || typeflag == b'K' {
             if pos.checked_add(padded).is_none_or(|end| end > input.len()) {
                 return Err("unexpected EOF in GNU long header");
@@ -581,20 +586,29 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
             }
             let target_map = if typeflag == b'g' { &mut global_pax } else { &mut next_pax };
             parse_pax_headers(&input[pos..pos + size_usize], target_map)?;
+            let map_bytes: u64 = target_map
+                .iter()
+                .map(|(k, v)| (k.len() + v.len()) as u64)
+                .sum();
+            budget
+                .check_item_size(map_bytes)
+                .map_err(|_| "input item exceeds maximum size limit")?;
+            if target_map.len() as u64 > budget.max_entries {
+                return Err("input exceeds maximum entry count limit");
+            }
             pos += padded;
             continue;
         }
 
-        budget
-            .record_entry()
-            .map_err(|_| "input exceeds maximum entry count limit")?;
+        let local_pax = core::mem::take(&mut next_pax);
+        let get_pax = |key: &[u8]| -> Option<&[u8]> {
+            local_pax
+                .get(key)
+                .or_else(|| global_pax.get(key))
+                .map(Vec::as_slice)
+        };
 
-        let mut merged_pax = global_pax.clone();
-        for (k, v) in core::mem::take(&mut next_pax) {
-            merged_pax.insert(k, v);
-        }
-
-        let effective_size = if let Some(ps) = merged_pax.get(b"size".as_slice()) {
+        let effective_size = if let Some(ps) = get_pax(b"size") {
             let sz = core::str::from_utf8(ps)
                 .ok()
                 .and_then(|s| s.trim().parse::<u64>().ok())
@@ -622,8 +636,8 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
 
         let name = if let Some(ln) = gnu_longname.take() {
             ln
-        } else if let Some(p) = merged_pax.remove(b"path".as_slice()) {
-            p
+        } else if let Some(p) = get_pax(b"path") {
+            p.to_vec()
         } else {
             let n_part = cstr_bytes(&hdr[0..100]);
             let is_ustar = &hdr[257..262] == b"ustar" && &hdr[257..265] != b"ustar  \0";
@@ -642,8 +656,8 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
 
         let linkname = if let Some(ll) = gnu_longlink.take() {
             ll
-        } else if let Some(lp) = merged_pax.remove(b"linkpath".as_slice()) {
-            lp
+        } else if let Some(lp) = get_pax(b"linkpath") {
+            lp.to_vec()
         } else {
             cstr_bytes(&hdr[157..257]).to_vec()
         };
@@ -653,27 +667,24 @@ fn decode_tar_stream(input: &[u8], budget: &mut ResourceBudget) -> Result<Vec<Ta
         }
 
         let mode = parse_tar_u64(&hdr[100..108]).unwrap_or(0o644) as u32;
-        let uid = merged_pax
-            .get(b"uid".as_slice())
+        let uid = get_pax(b"uid")
             .and_then(|v| core::str::from_utf8(v).ok()?.trim().parse::<u32>().ok())
             .unwrap_or_else(|| parse_tar_u64(&hdr[108..116]).unwrap_or(0) as u32);
-        let gid = merged_pax
-            .get(b"gid".as_slice())
+        let gid = get_pax(b"gid")
             .and_then(|v| core::str::from_utf8(v).ok()?.trim().parse::<u32>().ok())
             .unwrap_or_else(|| parse_tar_u64(&hdr[116..124]).unwrap_or(0) as u32);
-        let mtime = merged_pax
-            .get(b"mtime".as_slice())
+        let mtime = get_pax(b"mtime")
             .and_then(|v| {
                 let s = core::str::from_utf8(v).ok()?.trim();
                 let int_part = s.split('.').next().unwrap_or(s);
                 int_part.parse::<i64>().ok()
             })
             .unwrap_or_else(|| parse_tar_i64(&hdr[136..148]).unwrap_or(0));
-        let uname = merged_pax
-            .remove(b"uname".as_slice())
+        let uname = get_pax(b"uname")
+            .map(|v| v.to_vec())
             .unwrap_or_else(|| cstr_bytes(&hdr[265..297]).to_vec());
-        let gname = merged_pax
-            .remove(b"gname".as_slice())
+        let gname = get_pax(b"gname")
+            .map(|v| v.to_vec())
             .unwrap_or_else(|| cstr_bytes(&hdr[297..329]).to_vec());
         let devmajor = parse_tar_u64(&hdr[329..337]).unwrap_or(0) as u32;
         let devminor = parse_tar_u64(&hdr[337..345]).unwrap_or(0) as u32;
@@ -788,12 +799,7 @@ fn decompress_archive_bytes(
         CompressKind::Gzip => crate::gzip_cmd::gzip_decompress_with_budget(&raw, budget),
         CompressKind::Bzip2 => bzip2_decompress_with_budget(&raw, budget).map_err(ToString::to_string),
         CompressKind::Xz | CompressKind::Lzma => {
-            // Validate against budget via zstd/xz container decoder
-            let out = crate::xz_cmd::xz_decompress_bytes(&raw).map_err(ToString::to_string)?;
-            budget
-                .record_io_and_check_ratio(raw.len() as u64, out.len() as u64)
-                .map_err(|_| "decompression expansion ratio exceeds safety limit".to_string())?;
-            Ok(out)
+            crate::xz_cmd::xz_decompress_bytes_with_budget(&raw, budget).map_err(ToString::to_string)
         }
         CompressKind::Zstd => {
             crate::zstd_cmd::zstd_decompress_with_budget(&raw, None, false, None, budget)
@@ -1378,15 +1384,8 @@ fn parse_tar_cli_inner(
     missing_arg: &Cell<bool>,
 ) -> Result<(TarOpts, Option<i32>), i32> {
     let mut opts = TarOpts::default();
-    let mut args: Vec<Vec<u8>> = Vec::new();
-    if let Some(env_opts) = sys.env_var(b"TAR_OPTIONS") {
-        for tok in env_opts.split(u8::is_ascii_whitespace) {
-            if !tok.is_empty() {
-                args.push(tok.to_vec());
-            }
-        }
-    }
-    let env_prefix_count = args.len();
+    let mut args: Vec<Vec<u8>> = Vec::with_capacity(raw_args.len());
+    let env_prefix_count = 0usize;
     for &a in raw_args {
         args.push(a.to_vec());
     }
@@ -1835,10 +1834,6 @@ fn write_archive_dest(
         Some(path) => {
             let fd = match sys.open_create_at_nofollow(AT_FDCWD, path, 0o666, true, false) {
                 Ok(fd) => fd,
-                Err(38) => sys.open_create_mode(path, 0o666, true, false).map_err(|e| {
-                    emit_stderr(sys, &format_error(program_name, Some(e), path));
-                    2
-                })?,
                 Err(e) => {
                     emit_stderr(sys, &format_error(program_name, Some(e), path));
                     return Err(2);

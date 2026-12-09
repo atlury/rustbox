@@ -4,7 +4,7 @@
 //! Supports Linux kernel, glibc, GCC (`opt*.awk`), and binutils build scripts.
 
 use alloc::boxed::Box;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -359,7 +359,8 @@ fn format_num_with_fmt(n: f64, fmt_bytes: &[u8]) -> Vec<u8> {
     if n.abs() < 9_007_199_254_740_992.0 && n == trunc_f64(n) {
         return format!("{}", n as i64).into_bytes();
     }
-    format_awk_printf(fmt_bytes, &[Val::Num(n)], false, false)
+    format_awk_printf(fmt_bytes, &[Val::Num(n)], false, false, 65536)
+        .unwrap_or_else(|_| format!("{n}").into_bytes())
 }
 
 fn cmp_vals(a: &Val, b: &Val, convfmt: &[u8]) -> Ordering {
@@ -407,19 +408,34 @@ fn utf8_char_byte_span(bytes: &[u8], start_1based: usize, max_chars: usize, byte
     &bytes[offsets[off_c]..offsets[off_c + take_c]]
 }
 
-fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -> Vec<u8> {
-    let mut out = Vec::with_capacity(fmt.len() + 16);
+fn format_awk_printf(
+    fmt: &[u8],
+    args: &[Val],
+    non_dec: bool,
+    byte_mode: bool,
+    max_bytes: usize,
+) -> Result<Vec<u8>, &'static str> {
+    if fmt.len() > max_bytes {
+        return Err("printf format exceeds resource budget");
+    }
+    let mut out = Vec::with_capacity(fmt.len().min(4096) + 16);
     let mut i = 0usize;
     let mut arg_idx = 0usize;
     let get_arg = |idx: usize| -> Val { args.get(idx).cloned().unwrap_or(Val::Uninit) };
 
     while i < fmt.len() {
         if fmt[i] != b'%' {
+            if out.len() >= max_bytes {
+                return Err("printf output exceeds resource budget");
+            }
             out.push(fmt[i]);
             i += 1;
             continue;
         }
         if fmt.get(i + 1) == Some(&b'%') {
+            if out.len() >= max_bytes {
+                return Err("printf output exceeds resource budget");
+            }
             out.push(b'%');
             i += 2;
             continue;
@@ -527,6 +543,9 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
         }
         let spec_ch = fmt[i];
         i += 1;
+        if width.is_some_and(|w| w > max_bytes) || prec.is_some_and(|p| p > max_bytes) {
+            return Err("printf field width/precision exceeds resource budget");
+        }
         let val = if let Some(pa) = pos_arg {
             get_arg(pa)
         } else {
@@ -535,9 +554,17 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
             v
         };
 
-        let pad_field = |out: &mut Vec<u8>, prefix: &[u8], body: &[u8], zero_ok: bool, body_chars: usize| {
-            let total = prefix.len() + body_chars;
+        let pad_field = |out: &mut Vec<u8>, prefix: &[u8], body: &[u8], zero_ok: bool, body_chars: usize| -> Result<(), &'static str> {
+            let total = prefix.len().saturating_add(body_chars);
             let pad = width.unwrap_or(0).saturating_sub(total);
+            let add_bytes = prefix
+                .len()
+                .checked_add(body.len())
+                .and_then(|n| n.checked_add(pad))
+                .ok_or("printf output exceeds resource budget")?;
+            if out.len().saturating_add(add_bytes) > max_bytes {
+                return Err("printf output exceeds resource budget");
+            }
             if left {
                 out.extend_from_slice(prefix);
                 out.extend_from_slice(body);
@@ -551,6 +578,7 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                 out.extend_from_slice(prefix);
                 out.extend_from_slice(body);
             }
+            Ok(())
         };
 
         match spec_ch {
@@ -578,7 +606,7 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                     digits = z;
                 }
                 let pfx: &[u8] = if neg { b"-" } else if plus { b"+" } else if space { b" " } else { b"" };
-                pad_field(&mut out, pfx, &digits, prec.is_none(), digits.len());
+                pad_field(&mut out, pfx, &digits, prec.is_none(), digits.len())?;
             }
             b'u' | b'o' | b'x' | b'X' => {
                 let f = trunc_f64(val.to_f64(non_dec));
@@ -608,7 +636,7 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                 } else {
                     b""
                 };
-                pad_field(&mut out, pfx, &digits, prec.is_none(), digits.len());
+                pad_field(&mut out, pfx, &digits, prec.is_none(), digits.len())?;
             }
             b'f' | b'F' | b'e' | b'E' | b'g' | b'G' | b'a' | b'A' => {
                 let conv = match spec_ch {
@@ -629,7 +657,11 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                     prec,
                     dec_pt: b'.',
                 };
-                out.extend_from_slice(&format_extfloat(ExtFloat80::from_f64(val.to_f64(non_dec)), &fspec));
+                let formatted = format_extfloat(ExtFloat80::from_f64(val.to_f64(non_dec)), &fspec);
+                if out.len().saturating_add(formatted.len()) > max_bytes {
+                    return Err("printf output exceeds resource budget");
+                }
+                out.extend_from_slice(&formatted);
             }
             b'c' => {
                 let mut ch_bytes = Vec::with_capacity(4);
@@ -654,7 +686,7 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                     }
                     Val::Uninit => ch_bytes.push(0),
                 }
-                pad_field(&mut out, b"", &ch_bytes, false, 1);
+                pad_field(&mut out, b"", &ch_bytes, false, 1)?;
             }
             b's' => {
                 let s = val.to_bytes(b"%.6g");
@@ -663,15 +695,18 @@ fn format_awk_printf(fmt: &[u8], args: &[Val], non_dec: bool, byte_mode: bool) -
                     None => &s,
                 };
                 let nchars = utf8_char_count(sliced, byte_mode);
-                pad_field(&mut out, b"", sliced, false, nchars);
+                pad_field(&mut out, b"", sliced, false, nchars)?;
             }
             other => {
+                if out.len().saturating_add(2) > max_bytes {
+                    return Err("printf output exceeds resource budget");
+                }
                 out.push(b'%');
                 out.push(other);
             }
         }
     }
-    out
+    Ok(out)
 }
 
 // --- Escape processing & Regex compilation ---
@@ -1249,6 +1284,8 @@ struct Program {
 struct Parser<'a> {
     toks: &'a [(Tok, usize)],
     pos: usize,
+    depth: usize,
+    max_depth: usize,
 }
 
 impl<'a> Parser<'a> {
@@ -1407,6 +1444,16 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_stmt(&mut self) -> Result<Stmt, String> {
+        if self.depth >= self.max_depth {
+            return Err(format!("line {}: statement nesting limit exceeded", self.line()));
+        }
+        self.depth += 1;
+        let res = self.parse_stmt_inner();
+        self.depth -= 1;
+        res
+    }
+
+    fn parse_stmt_inner(&mut self) -> Result<Stmt, String> {
         self.skip_nls();
         let Some(t) = self.peek().cloned() else { return Ok(Stmt::Empty) };
         match t {
@@ -1687,7 +1734,13 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr(&mut self, allow_gt: bool, allow_in: bool) -> Result<Expr, String> {
-        self.parse_assign(allow_gt, allow_in)
+        if self.depth >= self.max_depth {
+            return Err(format!("line {}: expression nesting limit exceeded", self.line()));
+        }
+        self.depth += 1;
+        let res = self.parse_assign(allow_gt, allow_in);
+        self.depth -= 1;
+        res
     }
 
     fn parse_assign(&mut self, allow_gt: bool, allow_in: bool) -> Result<Expr, String> {
@@ -1765,7 +1818,12 @@ impl<'a> Parser<'a> {
     }
 
     fn try_parse_tuple_in(&self) -> Option<(Vec<Expr>, usize)> {
-        let mut sub = Parser { toks: self.toks, pos: self.pos + 1 };
+        let mut sub = Parser {
+            toks: self.toks,
+            pos: self.pos + 1,
+            depth: self.depth,
+            max_depth: self.max_depth,
+        };
         let mut keys = Vec::new();
         loop {
             sub.skip_nls();
@@ -1896,9 +1954,21 @@ impl<'a> Parser<'a> {
 
     fn parse_unary(&mut self) -> Result<Expr, String> {
         match self.peek() {
-            Some(Tok::Plus) => { self.pos += 1; Ok(Expr::Unary(b'+', Box::new(self.parse_unary()?))) }
-            Some(Tok::Minus) => { self.pos += 1; Ok(Expr::Unary(b'-', Box::new(self.parse_unary()?))) }
-            Some(Tok::Bang) => { self.pos += 1; Ok(Expr::Unary(b'!', Box::new(self.parse_unary()?))) }
+            Some(Tok::Plus | Tok::Minus | Tok::Bang) => {
+                if self.depth >= self.max_depth {
+                    return Err(format!("line {}: expression nesting limit exceeded", self.line()));
+                }
+                let op = match self.peek() {
+                    Some(Tok::Plus) => b'+',
+                    Some(Tok::Minus) => b'-',
+                    _ => b'!',
+                };
+                self.pos += 1;
+                self.depth += 1;
+                let inner = self.parse_unary();
+                self.depth -= 1;
+                Ok(Expr::Unary(op, Box::new(inner?)))
+            }
             _ => self.parse_pow(),
         }
     }
@@ -1943,9 +2013,14 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_dollar_expr(&mut self) -> Result<Expr, String> {
+        if self.depth >= self.max_depth {
+            return Err(format!("line {}: expression nesting limit exceeded", self.line()));
+        }
         self.pos += 1;
-        let inner = self.parse_dollar_arg()?;
-        let lval = Lval::Field(Box::new(inner));
+        self.depth += 1;
+        let inner = self.parse_dollar_arg();
+        self.depth -= 1;
+        let lval = Lval::Field(Box::new(inner?));
         if matches!(self.peek(), Some(Tok::PlusPlus | Tok::MinusMinus)) {
             let inc = self.peek() == Some(&Tok::PlusPlus);
             self.pos += 1;
@@ -2187,6 +2262,8 @@ struct AwkVm<'a> {
     byte_mode: bool,
     posix_mode: bool,
     non_dec_data: bool,
+    sandbox_mode: bool,
+    allowed_in_files: BTreeSet<Vec<u8>>,
     globals: BTreeMap<String, SymSlot>,
     arrays: Vec<BTreeMap<Vec<u8>, ArrayElem>>,
     frames: Vec<Frame>,
@@ -2206,7 +2283,9 @@ struct AwkVm<'a> {
     in_files: BTreeMap<Vec<u8>, InputBuffer>,
     in_pipes: BTreeMap<Vec<u8>, InputBuffer>,
     cur_input: Option<InputBuffer>,
+    eval_depth: usize,
     max_depth: usize,
+    max_item_bytes: usize,
     steps: u64,
     max_steps: u64,
     fatal: Option<String>,
@@ -2792,6 +2871,17 @@ impl<'a> AwkVm<'a> {
 
     fn eval_expr(&mut self, expr: &Expr) -> Result<Val, Flow> {
         self.tick()?;
+        if self.eval_depth >= self.max_depth {
+            self.fatal = Some("expression nesting limit exceeded".to_string());
+            return Err(Flow::Exit(2));
+        }
+        self.eval_depth += 1;
+        let res = self.eval_expr_inner(expr);
+        self.eval_depth -= 1;
+        res
+    }
+
+    fn eval_expr_inner(&mut self, expr: &Expr) -> Result<Val, Flow> {
         match expr {
             Expr::Num(n) => Ok(Val::Num(*n)),
             Expr::Str(s) => Ok(Val::Str(s.clone())),
@@ -2923,12 +3013,27 @@ impl<'a> AwkVm<'a> {
             }
             GetlineSrc::File(fe) => {
                 let path = self.eval_expr(fe)?.to_bytes(&conv);
+                if self.sandbox_mode && !self.allowed_in_files.contains(&path) {
+                    self.fatal = Some("opening new input file is not allowed in sandbox mode".to_string());
+                    return Err(Flow::Exit(2));
+                }
                 if !self.in_files.contains_key(&path) {
                     let data = if path == b"-" || path == b"/dev/stdin" {
-                        read_all_stdin(self.sys).unwrap_or_default()
+                        match read_all_stdin(self.sys) {
+                            Ok(d) if d.len() <= self.max_item_bytes => d,
+                            Ok(_) => {
+                                self.fatal = Some("input exceeds resource budget".to_string());
+                                return Err(Flow::Exit(2));
+                            }
+                            Err(_) => Vec::new(),
+                        }
                     } else {
-                        match self.sys.read_file(&path) {
+                        match read_awk_file_bounded(self.sys, &path, self.max_item_bytes) {
                             Ok(d) => d,
+                            Err(27) => {
+                                self.fatal = Some("input file exceeds resource budget".to_string());
+                                return Err(Flow::Exit(2));
+                            }
                             Err(errno) => {
                                 let _ = self.set_scalar("ERRNO", Val::Num(f64::from(errno)));
                                 return Ok(Val::Num(-1.0));
@@ -2943,6 +3048,10 @@ impl<'a> AwkVm<'a> {
                 r
             }
             GetlineSrc::Pipe(ce) => {
+                if self.sandbox_mode {
+                    self.fatal = Some("pipe getline is not allowed in sandbox mode".to_string());
+                    return Err(Flow::Exit(2));
+                }
                 let cmd = self.eval_expr(ce)?.to_bytes(&conv);
                 if !self.in_pipes.contains_key(&cmd) {
                     let env_pairs = self.environ_pairs();
@@ -2956,7 +3065,11 @@ impl<'a> AwkVm<'a> {
                         false,
                         None,
                     ) {
-                        Ok((_, out, _)) => out,
+                        Ok((_, out, _)) if out.len() <= self.max_item_bytes => out,
+                        Ok(_) => {
+                            self.fatal = Some("pipe output exceeds resource budget".to_string());
+                            return Err(Flow::Exit(2));
+                        }
                         Err(errno) => {
                             let _ = self.set_scalar("ERRNO", Val::Num(f64::from(errno)));
                             return Ok(Val::Num(-1.0));
@@ -3129,7 +3242,12 @@ impl<'a> AwkVm<'a> {
                     vals.push(self.eval_expr(a)?);
                 }
                 let bm = self.byte_mode || self.locale != LocaleKind::Utf8;
-                Ok(Val::Str(format_awk_printf(&fmt, &vals, self.non_dec_data, bm)))
+                let s = format_awk_printf(&fmt, &vals, self.non_dec_data, bm, self.max_item_bytes)
+                    .map_err(|m| {
+                        self.fatal = Some(m.to_string());
+                        Flow::Exit(2)
+                    })?;
+                Ok(Val::Str(s))
             }
             "split" => {
                 let s = self.eval_arg_bytes(args, 0)?;
@@ -3437,6 +3555,10 @@ impl<'a> AwkVm<'a> {
                 Ok(Val::Str(t.to_vec()))
             }
             "system" => {
+                if self.sandbox_mode {
+                    self.fatal = Some("'system' function is not allowed in sandbox mode".to_string());
+                    return Err(Flow::Exit(2));
+                }
                 self.flush_all_outputs();
                 let cmd = self.eval_arg_bytes(args, 0)?;
                 if cmd.is_empty() {
@@ -3453,7 +3575,13 @@ impl<'a> AwkVm<'a> {
                 let key = self.eval_arg_bytes(args, 0)?;
                 let mut found = false;
                 if let Some((append, bytes)) = self.out_files.remove(&key) {
-                    let _ = self.write_target_file(&key, append, &bytes);
+                    if let Err(e) = self.write_target_file(&key, append, &bytes) {
+                        self.fatal = Some(format!(
+                            "cannot open file `{}' for output (errno {e})",
+                            String::from_utf8_lossy(&key)
+                        ));
+                        return Err(Flow::Exit(2));
+                    }
                     found = true;
                 }
                 if let Some(stdin_bytes) = self.out_pipes.remove(&key) {
@@ -3636,7 +3764,11 @@ impl<'a> AwkVm<'a> {
                         vals.push(self.eval_expr(a)?);
                     }
                     let bm = self.byte_mode || self.locale != LocaleKind::Utf8;
-                    format_awk_printf(&fmt, &vals, self.non_dec_data, bm)
+                    format_awk_printf(&fmt, &vals, self.non_dec_data, bm, self.max_item_bytes)
+                        .map_err(|m| {
+                            self.fatal = Some(m.to_string());
+                            Flow::Exit(2)
+                        })?
                 } else {
                     let mut out = Vec::new();
                     if args.is_empty() {
@@ -3656,8 +3788,17 @@ impl<'a> AwkVm<'a> {
                     out
                 };
                 match redir {
-                    None => self.stdout_buf.extend_from_slice(&payload),
+                    None => {
+                        if self.stdout_buf.len().saturating_add(payload.len()) > self.max_item_bytes {
+                            self.flush_all_outputs();
+                        }
+                        self.stdout_buf.extend_from_slice(&payload);
+                    }
                     Some(Redir::Trunc(e) | Redir::Append(e)) => {
+                        if self.sandbox_mode {
+                            self.fatal = Some("redirection is not allowed in sandbox mode".to_string());
+                            return Err(Flow::Exit(2));
+                        }
                         let is_append = matches!(redir, Some(Redir::Append(_)));
                         let conv = self.convfmt();
                         let target = self.eval_expr(e)?.to_bytes(&conv);
@@ -3667,13 +3808,26 @@ impl<'a> AwkVm<'a> {
                             emit_stderr(self.sys, &payload);
                         } else if target != b"/dev/null" {
                             let entry = self.out_files.entry(target).or_insert_with(|| (is_append, Vec::new()));
+                            if entry.1.len().saturating_add(payload.len()) > self.max_item_bytes {
+                                self.fatal = Some("redirected output exceeds resource budget".to_string());
+                                return Err(Flow::Exit(2));
+                            }
                             entry.1.extend_from_slice(&payload);
                         }
                     }
                     Some(Redir::Pipe(e)) => {
+                        if self.sandbox_mode {
+                            self.fatal = Some("pipe redirection is not allowed in sandbox mode".to_string());
+                            return Err(Flow::Exit(2));
+                        }
                         let conv = self.convfmt();
                         let cmd = self.eval_expr(e)?.to_bytes(&conv);
-                        self.out_pipes.entry(cmd).or_default().extend_from_slice(&payload);
+                        let entry = self.out_pipes.entry(cmd).or_default();
+                        if entry.len().saturating_add(payload.len()) > self.max_item_bytes {
+                            self.fatal = Some("pipe buffer exceeds resource budget".to_string());
+                            return Err(Flow::Exit(2));
+                        }
+                        entry.extend_from_slice(&payload);
                     }
                 }
                 Ok(Flow::None)
@@ -3818,13 +3972,72 @@ impl<'a> AwkVm<'a> {
     }
 
     fn write_target_file(&mut self, path: &[u8], append: bool, data: &[u8]) -> Result<(), i32> {
-        let fd = self.sys.open_write_target(path, append)?;
+        let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(path)?;
+        if leaf.is_empty() || leaf == b"." || leaf == b".." {
+            return Err(21);
+        }
+        let dir_fd = crate::net_fetch::open_explicit_parent_dir(self.sys, parent, false)?;
+        if let Ok(st) = self.sys.fstat_at(dir_fd, leaf, false) {
+            let kind = st.mode & 0o170000;
+            if kind == 0o040000 {
+                let _ = self.sys.close_fd(dir_fd);
+                return Err(21);
+            }
+            if kind == 0o120000 {
+                let _ = self.sys.close_fd(dir_fd);
+                return Err(40);
+            }
+            if kind == 0o060000 || kind == 0o140000 {
+                let _ = self.sys.close_fd(dir_fd);
+                return Err(22);
+            }
+            if matches!(kind, 0o020000 | 0o010000) {
+                let fd = match self.sys.openat_flags(
+                    dir_fd,
+                    leaf,
+                    1,
+                    rustbox_sys::DD_O_NOFOLLOW,
+                    0,
+                    true,
+                    false,
+                ) {
+                    Ok(f) => f,
+                    Err(e) => {
+                        let _ = self.sys.close_fd(dir_fd);
+                        return Err(e);
+                    }
+                };
+                let _ = self.sys.close_fd(dir_fd);
+                let res = self.sys.write_fd(fd, data);
+                let _ = self.sys.close_fd(fd);
+                return res;
+            }
+        }
+        let flags = rustbox_sys::DD_O_CREAT
+            | rustbox_sys::DD_O_NOFOLLOW
+            | if append {
+                rustbox_sys::DD_O_APPEND
+            } else {
+                rustbox_sys::DD_O_TRUNC
+            };
+        let fd = match self.sys.openat_flags(dir_fd, leaf, 1, flags, 0o666, true, false) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = self.sys.close_fd(dir_fd);
+                return Err(e);
+            }
+        };
+        let _ = self.sys.close_fd(dir_fd);
         let res = self.sys.write_fd(fd, data);
         let _ = self.sys.close_fd(fd);
         res
     }
 
     fn run_out_pipe(&mut self, cmd: &[u8], stdin_bytes: &[u8]) {
+        if self.sandbox_mode {
+            self.fatal = Some("pipe redirection is not allowed in sandbox mode".to_string());
+            return;
+        }
         let env_pairs = self.environ_pairs();
         let refs: Vec<(&[u8], &[u8])> = env_pairs.iter().map(|(k, v)| (k.as_slice(), v.as_slice())).collect();
         let _ = self.sys.fork_exec_stdio(
@@ -3845,7 +4058,14 @@ impl<'a> AwkVm<'a> {
         }
         let files = core::mem::take(&mut self.out_files);
         for (path, (append, bytes)) in files {
-            let _ = self.write_target_file(&path, append, &bytes);
+            if let Err(e) = self.write_target_file(&path, append, &bytes)
+                && self.fatal.is_none()
+            {
+                self.fatal = Some(format!(
+                    "cannot open file `{}' for output (errno {e})",
+                    String::from_utf8_lossy(&path)
+                ));
+            }
         }
         let pipes = core::mem::take(&mut self.out_pipes);
         for (cmd, bytes) in pipes {
@@ -3998,10 +4218,44 @@ fn parse_var_assign(arg: &[u8]) -> Option<(String, Vec<u8>)> {
     ))
 }
 
+fn read_awk_file_bounded(sys: &mut dyn Sys, path: &[u8], max_bytes: usize) -> Result<Vec<u8>, i32> {
+    let fd = sys.openat_flags(
+        rustbox_sys::AT_FDCWD,
+        path,
+        0,
+        rustbox_sys::DD_O_NONBLOCK,
+        0,
+        true,
+        false,
+    )?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 16384];
+    loop {
+        match sys.read_fd(fd, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if out.len().saturating_add(n) > max_bytes {
+                    let _ = sys.close_fd(fd);
+                    return Err(27);
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
+    }
+    let _ = sys.close_fd(fd);
+    Ok(out)
+}
+
 fn load_sources_with_includes(
     sys: &mut dyn Sys,
     prog_files: &[Vec<u8>],
     inline_progs: &[Vec<u8>],
+    max_bytes: usize,
+    max_depth: usize,
 ) -> Result<Vec<(Tok, usize)>, String> {
     let mut all_toks = Vec::new();
     let mut seen_files = Vec::new();
@@ -4012,8 +4266,10 @@ fn load_sources_with_includes(
         out: &mut Vec<(Tok, usize)>,
         seen: &mut Vec<Vec<u8>>,
         depth: usize,
+        max_bytes: usize,
+        max_depth: usize,
     ) -> Result<(), String> {
-        if depth > 32 {
+        if depth > max_depth.min(32) {
             return Err("@include nesting too deep".to_string());
         }
         let toks = lex_awk(src)?;
@@ -4023,10 +4279,10 @@ fn load_sources_with_includes(
                 if let Some((Tok::Str(path), _)) = toks.get(i + 1) {
                     if !seen.contains(path) {
                         seen.push(path.clone());
-                        let data = sys.read_file(path).map_err(|e| {
+                        let data = read_awk_file_bounded(sys, path, max_bytes).map_err(|e| {
                             format!("can't open include file `{}' (errno {e})", String::from_utf8_lossy(path))
                         })?;
-                        append_src(sys, &data, out, seen, depth + 1)?;
+                        append_src(sys, &data, out, seen, depth + 1, max_bytes, max_depth)?;
                     }
                     i += 2;
                     if toks.get(i).is_some_and(|(t, _)| matches!(t, Tok::Newline | Tok::Semi)) {
@@ -4045,16 +4301,23 @@ fn load_sources_with_includes(
     for pf in prog_files {
         seen_files.push(pf.clone());
         let data = if pf == b"-" {
-            read_all_stdin(sys).unwrap_or_default()
+            let d = read_all_stdin(sys).unwrap_or_default();
+            if d.len() > max_bytes {
+                return Err("program input exceeds resource budget".to_string());
+            }
+            d
         } else {
-            sys.read_file(pf).map_err(|e| {
+            read_awk_file_bounded(sys, pf, max_bytes).map_err(|e| {
                 format!("can't open source file `{}' for reading (errno {e})", String::from_utf8_lossy(pf))
             })?
         };
-        append_src(sys, &data, &mut all_toks, &mut seen_files, 0)?;
+        append_src(sys, &data, &mut all_toks, &mut seen_files, 0, max_bytes, max_depth)?;
     }
     for ip in inline_progs {
-        append_src(sys, ip, &mut all_toks, &mut seen_files, 0)?;
+        if ip.len() > max_bytes {
+            return Err("inline program exceeds resource budget".to_string());
+        }
+        append_src(sys, ip, &mut all_toks, &mut seen_files, 0, max_bytes, max_depth)?;
     }
     Ok(all_toks)
 }
@@ -4067,6 +4330,7 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
     let mut posix_mode = false;
     let mut byte_mode = false;
     let mut non_dec_data = false;
+    let mut sandbox_mode = false;
 
     let mut i = 0usize;
     let mut end_opts = false;
@@ -4156,8 +4420,9 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
                 b"--posix" => posix_mode = true,
                 b"--characters-as-bytes" => byte_mode = true,
                 b"--non-decimal-data" => non_dec_data = true,
+                b"--sandbox" => sandbox_mode = true,
                 b"--traditional" | b"--re-interval" | b"--optimize" | b"--no-optimize"
-                | b"--sandbox" | b"--lint" | b"--lint-old" | b"--use-lc-numeric" | b"--bignum" => {}
+                | b"--lint" | b"--lint-old" | b"--use-lc-numeric" | b"--bignum" => {}
                 _ if a.starts_with(b"--lint=") => {}
                 _ => {
                     emit_stderr(sys, format!("awk: unrecognized option `{}'\n", String::from_utf8_lossy(a)).as_bytes());
@@ -4265,12 +4530,15 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
                         return finish_stdout(sys, program_name, 0, 1);
                     } else if wval == b"posix" {
                         posix_mode = true;
+                    } else if wval == b"sandbox" {
+                        sandbox_mode = true;
                     }
                 }
                 b'P' => { posix_mode = true; j += 1; }
                 b'b' => { byte_mode = true; j += 1; }
                 b'n' => { non_dec_data = true; j += 1; }
-                b'c' | b'r' | b'O' | b's' | b'S' | b'N' | b'M' | b't' => { j += 1; }
+                b'S' => { sandbox_mode = true; j += 1; }
+                b'c' | b'r' | b'O' | b's' | b'N' | b'M' | b't' => { j += 1; }
                 b'L' => { j = a.len(); }
                 _ => {
                     emit_stderr(sys, format!("awk: invalid option -- '{}'\n", ch as char).as_bytes());
@@ -4290,15 +4558,24 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         i += 1;
     }
 
+    let budget = crate::security_gate::resource_budget_for_env(b"awk", sys);
+    let max_depth = (budget.max_nesting as usize).clamp(4, 512);
+    let max_item_bytes = (budget.max_item_bytes.min(64 * 1024 * 1024)).max(256) as usize;
+
     let rem_args = &args[i..];
-    let toks = match load_sources_with_includes(sys, &prog_files, &inline_progs) {
+    let toks = match load_sources_with_includes(sys, &prog_files, &inline_progs, max_item_bytes, max_depth) {
         Ok(t) => t,
         Err(msg) => {
             emit_stderr(sys, format!("awk: {msg}\n").as_bytes());
             return 2;
         }
     };
-    let mut parser = Parser { toks: &toks, pos: 0 };
+    let mut parser = Parser {
+        toks: &toks,
+        pos: 0,
+        depth: 0,
+        max_depth,
+    };
     let program = match parser.parse_program() {
         Ok(p) => p,
         Err(msg) => {
@@ -4307,7 +4584,19 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         }
     };
 
-    let budget = crate::security_gate::resource_budget_for_env(b"awk", sys);
+    let mut allowed_in_files = BTreeSet::new();
+    let mut any_file_operand = false;
+    for &ra in rem_args {
+        if parse_var_assign(ra).is_none() {
+            any_file_operand = true;
+            allowed_in_files.insert(ra.to_vec());
+        }
+    }
+    if !any_file_operand || allowed_in_files.contains(b"-".as_slice()) {
+        allowed_in_files.insert(b"-".to_vec());
+        allowed_in_files.insert(b"/dev/stdin".to_vec());
+    }
+
     let locale = current_locale(sys);
     let mut vm = AwkVm {
         sys,
@@ -4316,6 +4605,8 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         byte_mode,
         posix_mode,
         non_dec_data,
+        sandbox_mode,
+        allowed_in_files,
         globals: BTreeMap::new(),
         arrays: Vec::new(),
         frames: Vec::new(),
@@ -4335,7 +4626,9 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
         in_files: BTreeMap::new(),
         in_pipes: BTreeMap::new(),
         cur_input: None,
-        max_depth: (budget.max_nesting as usize).clamp(32, 512),
+        eval_depth: 0,
+        max_depth,
+        max_item_bytes,
         steps: 0,
         max_steps: 200_000_000,
         fatal: None,
@@ -4434,6 +4727,11 @@ pub fn run_gawk_applet(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -
                 let _ = vm.set_scalar(&vname, make_strnum(vval, vm.non_dec_data));
                 continue;
             }
+            if vm.sandbox_mode && !vm.allowed_in_files.contains(&arg_bytes) {
+                vm.fatal = Some("cannot open new file via ARGV in sandbox mode".to_string());
+                exit_code = Some(2);
+                break;
+            }
             processed_any_file = true;
             if let Some(code) = run_one_input_file(
                 &mut vm,
@@ -4498,9 +4796,26 @@ fn run_one_input_file(
     let _ = vm.set_scalar("ERRNO", Val::Str(Vec::new()));
 
     let file_res = if fname == b"-" || fname == b"/dev/stdin" {
-        read_all_stdin(vm.sys)
+        match read_all_stdin(vm.sys) {
+            Ok(d) if d.len() <= vm.max_item_bytes => Ok(d),
+            Ok(_) => {
+                vm.fatal = Some("stdin exceeds resource budget".to_string());
+                return Some(2);
+            }
+            Err(e) => Err(e),
+        }
     } else {
-        vm.sys.read_file(fname)
+        match read_awk_file_bounded(vm.sys, fname, vm.max_item_bytes) {
+            Ok(d) => Ok(d),
+            Err(27) => {
+                vm.fatal = Some(format!(
+                    "input file `{}' exceeds resource budget",
+                    String::from_utf8_lossy(fname)
+                ));
+                return Some(2);
+            }
+            Err(e) => Err(e),
+        }
     };
 
     let data = match file_res {
@@ -4717,5 +5032,59 @@ mod tests {
         sys.files.insert(b"f2".to_vec(), b"10\n20\n".to_vec());
         let rc = run_gawk_applet(b"awk", &[b"FNR==1 { print FILENAME, $0; nextfile }", b"f1", b"f2"], &mut sys);
         assert_eq!((rc, sys.stdout.as_slice()), (0, b"f1 1\nf2 10\n".as_slice()));
+    }
+
+    #[test]
+    fn gawk_sandbox_mode_blocks_system_pipes_redirection_and_arbitrary_reads() {
+        let mut sys = MockSys::default();
+        assert_eq!(
+            run_gawk_applet(b"awk", &[b"--sandbox", b"BEGIN { system(\"id\") }"], &mut sys),
+            2
+        );
+        assert!(String::from_utf8_lossy(&sys.stderr).contains("sandbox"));
+
+        let mut sys2 = MockSys::default();
+        assert_eq!(
+            run_gawk_applet(b"awk", &[b"-S", b"BEGIN { print \"x\" > \"/tmp/out\" }"], &mut sys2),
+            2
+        );
+        assert!(!sys2.files.contains_key(b"/tmp/out".as_slice()));
+
+        let mut sys3 = MockSys::default();
+        sys3.files.insert(b"/etc/secret".to_vec(), b"topsecret\n".to_vec());
+        assert_eq!(
+            run_gawk_applet(
+                b"awk",
+                &[b"--sandbox", b"BEGIN { getline x < \"/etc/secret\"; print x }"],
+                &mut sys3
+            ),
+            2
+        );
+        assert!(sys3.stdout.is_empty());
+    }
+
+    #[test]
+    fn gawk_refuses_symlink_output_and_enforces_printf_and_nesting_budgets() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/victim".to_vec(), b"SAFE".to_vec());
+        sys.symlinks.insert(b"/tmp/link".to_vec(), b"/tmp/victim".to_vec());
+        assert_eq!(
+            run_gawk_applet(b"awk", &[b"BEGIN { print \"pwn\" > \"/tmp/link\" }"], &mut sys),
+            2
+        );
+        assert_eq!(sys.files.get(b"/tmp/victim".as_slice()).unwrap(), b"SAFE");
+
+        // Huge printf width must fail closed instead of allocating multi-GiB
+        let (rc, _, err) = run_awk(b"BEGIN { printf \"%99999999999s\", \"x\" }", b"", &[]);
+        assert_eq!(rc, 2);
+        assert!(String::from_utf8_lossy(&err).contains("budget"));
+
+        // Deep nesting must obey RUSTBOX_MAX_NESTING
+        let mut nsys = MockSys::default();
+        nsys.env.push((b"RUSTBOX_MAX_NESTING".to_vec(), b"6".to_vec()));
+        assert_ne!(
+            run_gawk_applet(b"awk", &[b"BEGIN { x = ((((((((((1)))))))))) }"], &mut nsys),
+            0
+        );
     }
 }

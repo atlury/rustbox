@@ -257,7 +257,7 @@ PURE_FILTER_APPLETS = {
 
 # Read-only filesystem readers / inspectors
 FS_READER_APPLETS = {
-    "[", "b2sum", "base32", "base64", "basenc", "cat", "cksum", "cmp", "column",
+    "[", "b2sum", "base32", "base64", "basenc", "bzcat", "cat", "cksum", "cmp", "column",
     "comm", "cut", "df", "diff", "diff3", "dir", "dircolors", "du", "egrep",
     "expand", "fgrep", "file", "fmt", "fold", "getfacl", "getfattr", "grep",
     "groups", "head", "hexdump", "hostid", "id", "join", "less", "lessecho",
@@ -276,26 +276,25 @@ FS_READER_APPLETS = {
 
 # Filesystem writers (ordinary non-root / optional-root path mutators)
 FS_WRITER_APPLETS = {
-    "attr", "chacl", "chgrp", "chmod", "chown", "cp", "csplit", "dd",
-    "fallocate", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
+    "attr", "bison", "chacl", "chgrp", "chmod", "chown", "cp", "csplit", "dd",
+    "fallocate", "flex", "flex++", "lex", "link", "ln", "mkdir", "mkfifo", "mknod", "mktemp",
     "mv", "patch", "rm", "rmdir", "setfacl", "setfattr", "shred", "sort",
     "split", "strip", "sync", "tac", "tee", "touch", "truncate", "unlink",
-    "updatedb",
+    "updatedb", "yacc",
 }
 
 # Archive and compression writers/extractors
 ARCHIVE_APPLETS = {
-    "ar", "bunzip2", "bzcat", "bzip2", "cpio", "gunzip", "gzexe", "gzip",
+    "ar", "bunzip2", "bzip2", "cpio", "gunzip", "gzexe", "gzip",
     "lz4", "lz4c", "lzma", "ranlib", "rmt", "tar", "uncompress", "unlz4", "unlzma",
     "unxz", "unzstd", "xz", "zforce", "znew", "zstd", "zstdmt",
 }
 
 # Build tools / interpreters / child-spawners
 BUILD_OR_EXEC_APPLETS = {
-    "awk", "bison", "env", "find", "flex", "flex++", "flock",
-    "gawk", "gawkbug", "install", "lex", "m4", "make", "nice", "nohup",
+    "awk", "env", "find", "flock",
+    "gawk", "gawkbug", "install", "m4", "make", "nice", "nohup",
     "sed", "setsid", "sh", "stdbuf", "timeout", "xargs",
-    "yacc",
 }
 
 # Process / system inspectors & control

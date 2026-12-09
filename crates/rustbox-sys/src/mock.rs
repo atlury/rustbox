@@ -178,15 +178,17 @@ impl MockSys {
         if path == b"/" || path == b"." || self.dirs.iter().any(|d| d.as_slice() == path) {
             return true;
         }
-        if path.starts_with(b"/proc/") {
-            let mut pref = path.to_vec();
-            if !pref.ends_with(b"/") {
-                pref.push(b'/');
-            }
-            return self.files.keys().any(|k| k.starts_with(&pref))
-                || self.stats.keys().any(|k| k.starts_with(&pref));
+        if self.files.contains_key(path) || self.symlinks.contains_key(path) {
+            return false;
         }
-        false
+        let mut pref = path.to_vec();
+        if !pref.ends_with(b"/") {
+            pref.push(b'/');
+        }
+        self.files.keys().any(|k| k.starts_with(&pref))
+            || self.stats.keys().any(|k| k.starts_with(&pref))
+            || self.symlinks.keys().any(|k| k.starts_with(&pref))
+            || self.dirs.iter().any(|d| d.starts_with(&pref))
     }
 
     fn seek_fd(&self, fd: i32, offset: i64, whence: i32) -> Result<i64, i32> {
@@ -262,17 +264,28 @@ impl Sys for MockSys {
                 append: false,
             }));
         }
-        if creat && excl && (self.files.contains_key(&path) || self.mock_dir_exists(&path)) {
+        if creat && excl
+            && (self.files.contains_key(&path)
+                || self.stats.contains_key(&path)
+                || self.mock_dir_exists(&path))
+        {
             return Err(17);
         }
         if self.mock_dir_exists(&path) && (creat || access != 0) {
             return Err(21);
         }
-        let open_path = if self.files.contains_key(&path) {
+        let special_kind = self.stats.get(&path).map(|s| s.mode & 0o170000);
+        let open_path = if self.files.contains_key(&path)
+            || matches!(special_kind, Some(0o020000 | 0o010000))
+        {
             path.clone()
         } else if !nofollow && self.symlinks.contains_key(&path) {
             let resolved = self.resolve_symlink_target(&path);
-            if !self.files.contains_key(&resolved) && !creat {
+            let r_special = self.stats.get(&resolved).map(|s| s.mode & 0o170000);
+            if !self.files.contains_key(&resolved)
+                && !matches!(r_special, Some(0o020000 | 0o010000))
+                && !creat
+            {
                 return Err(2);
             }
             resolved
@@ -284,7 +297,10 @@ impl Sys for MockSys {
         if creat && nofollow {
             self.chmod_calls.push((open_path.clone(), mode & !self.umask & 0o7777));
         }
-        if (trunc && access != 0) || !self.files.contains_key(&open_path) {
+        let open_special = self.stats.get(&open_path).map(|s| s.mode & 0o170000);
+        if !matches!(open_special, Some(0o020000))
+            && ((trunc && access != 0) || !self.files.contains_key(&open_path))
+        {
             self.files.insert(open_path.clone(), Vec::new());
         }
         Ok(self.alloc_fd(MockFdState {
@@ -751,6 +767,9 @@ impl Sys for MockSys {
     }
     fn ignore_signal(&mut self, _sig: i32) {}
     fn read_fd(&mut self, fd: i32, buf: &mut [u8]) -> Result<usize, i32> {
+        if fd == 0 {
+            return self.read_stdin(buf);
+        }
         if self.mock_sockets.contains_key(&fd) {
             if let Some(mut handler) = self.tcp_handler.take() {
                 if let Some(sock) = self.mock_sockets.get_mut(&fd) {
@@ -815,6 +834,9 @@ impl Sys for MockSys {
             }
             (state.path.clone(), state.offset.get(), state.append)
         };
+        if self.stats.get(&path).map(|s| s.mode & 0o170000) == Some(0o020000) {
+            return Ok(());
+        }
         let file = self.files.get_mut(&path).ok_or(9)?;
         let write_pos = if append { file.len() } else { pos };
         let end = write_pos.checked_add(data.len()).ok_or(22)?;
@@ -905,6 +927,7 @@ impl Sys for MockSys {
     ) -> Result<(), i32> {
         if noreplace
             && (self.files.contains_key(newpath)
+                || self.stats.contains_key(newpath)
                 || self.symlinks.contains_key(newpath)
                 || self.dirs.iter().any(|d| d.as_slice() == newpath))
         {
@@ -917,6 +940,7 @@ impl Sys for MockSys {
         }
         if let Some(data) = self.files.remove(oldpath) {
             self.symlinks.remove(newpath);
+            self.stats.remove(newpath);
             self.files.insert(newpath.to_vec(), data);
             if let Some(st) = self.stats.remove(oldpath) {
                 self.stats.insert(newpath.to_vec(), st);
@@ -924,6 +948,7 @@ impl Sys for MockSys {
             Ok(())
         } else if let Some(tgt) = self.symlinks.remove(oldpath) {
             self.files.remove(newpath);
+            self.stats.remove(newpath);
             self.symlinks.insert(newpath.to_vec(), tgt);
             if let Some(st) = self.stats.remove(oldpath) {
                 self.stats.insert(newpath.to_vec(), st);
@@ -1193,6 +1218,16 @@ impl Sys for MockSys {
         self.chmod_calls.push((path.clone(), mode & 0o7777));
         if let Some(st) = self.stats.get_mut(&path) {
             st.mode = (st.mode & !0o7777) | (mode & 0o7777);
+        } else if let Some(data) = self.files.get(&path) {
+            self.stats.insert(
+                path,
+                FileStat {
+                    mode: 0o100000 | (mode & 0o7777),
+                    size: data.len() as i64,
+                    nlink: 1,
+                    ..FileStat::default()
+                },
+            );
         }
         Ok(())
     }

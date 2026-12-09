@@ -23,10 +23,10 @@
 | Syscall Profile | Applet Count |
 | --- | ---: |
 | `pure-filter` | 13 |
-| `filesystem-reader` | 71 |
-| `filesystem-writer` | 31 |
-| `build-tool` | 19 |
-| `archive-tool` | 20 |
+| `filesystem-reader` | 72 |
+| `filesystem-writer` | 36 |
+| `build-tool` | 14 |
+| `archive-tool` | 19 |
 | `process-inspector` | 10 |
 | `block-inspector` | 4 |
 | `block-mutator` | 11 |
@@ -85,12 +85,12 @@
 | `base64` | `base64` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `basename` | `basename` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `bc` | `bc` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `bc 1.08.2` |
-| `bison` | `bison` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `bison 3.8.2` |
+| `bison` | `bison` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `bison 3.8.2` |
 | `blkdiscard` | `blkdiscard` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `blkid` | `blkid` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-inspector` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `blockdev` | `blockdev` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `bunzip2` | `bzip2` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `bzip2 pinned` |
-| `bzcat` | `bzip2` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `bzip2 pinned` |
+| `bzcat` | `bzip2` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `bzip2 pinned` |
 | `bzip2` | `bzip2` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `bzip2 pinned` |
 | `cat` | `cat` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `chacl` | `chacl` | `fam-acl-attr` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `acl 2.4.0` |
@@ -127,8 +127,8 @@
 | `find` | `find` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `findutils 4.10.0` |
 | `findfs` | `findfs` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-inspector` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
 | `findmnt` | `findmnt` | `fam-storage` | `releasable` | `unprivileged-only` | `exec-self` | `block-inspector` | `read-only-inputs` | `no-child` | `sanitized` | `util-linux 2.42.4` |
-| `flex` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `flex 2.6.4` |
-| `flex++` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `flex 2.6.4` |
+| `flex` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `flex 2.6.4` |
+| `flex++` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `flex 2.6.4` |
 | `flock` | `flock` | `fam-sys-util` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `unrestricted-reviewed` | `inherit` | `util-linux 2.42.4` |
 | `fold` | `fold` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `fsfreeze` | `fsfreeze` | `fam-storage` | `releasable` | `root-required` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
@@ -150,7 +150,7 @@
 | `join` | `join` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `kill` | `kill` | `fam-coreutils` | `releasable` | `root-optional` | `exec-self` | `process-inspector` | `none-process-control` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `less` | `less` | `fam-pagers` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `less 710` |
-| `lex` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `flex 2.6.4` |
+| `lex` | `flex` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `flex 2.6.4` |
 | `link` | `link` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `ln` | `ln` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `losetup` | `losetup` | `fam-storage` | `releasable` | `root-optional` | `exec-self` | `block-mutator` | `none-raw-block` | `no-child` | `sanitized` | `util-linux 2.42.4` |
@@ -260,7 +260,7 @@
 | `xz` | `xz` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `xz 5.8.4` |
 | `xzcat` | `xz` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `xz 5.8.4` |
 | `xzdec` | `xzdec` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `xz 5.8.4` |
-| `yacc` | `bison` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `build-tool` | `none-exec-children` | `fixed-child-list` | `sanitized` | `bison 3.8.2` |
+| `yacc` | `bison` | `fam-kernel-build` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-writer` | `write-targets` | `no-child` | `sanitized` | `bison 3.8.2` |
 | `yes` | `yes` | `fam-coreutils` | `releasable` | `unprivileged-only` | `exec-self` | `pure-filter` | `none-pure` | `no-child` | `sanitized` | `coreutils 9.12` |
 | `zcat` | `gzip` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `filesystem-reader` | `read-only-inputs` | `no-child` | `sanitized` | `gzip 1.14` |
 | `zstd` | `zstd` | `fam-archives` | `releasable` | `unprivileged-only` | `exec-self` | `archive-tool` | `archive-extract` | `no-child` | `sanitized` | `zstd 1.5.7` |

@@ -106,21 +106,7 @@ fn parse_dec_usize(s: &[u8]) -> Option<usize> {
     Some(v)
 }
 
-fn read_bounded_file(sys: &mut dyn Sys, path: &[u8], max_bytes: usize) -> Result<Vec<u8>, i32> {
-    if path == b"-" {
-        let mut out = Vec::new();
-        let mut chunk = [0u8; 16384];
-        while out.len() < max_bytes {
-            let want = (max_bytes - out.len()).min(chunk.len());
-            match sys.read_fd(0, &mut chunk[..want]) {
-                Ok(0) => break,
-                Ok(n) => out.extend_from_slice(&chunk[..n]),
-                Err(e) => return Err(e),
-            }
-        }
-        return Ok(out);
-    }
-    let fd = sys.open_file_read(path)?;
+fn read_fd_bounded(sys: &mut dyn Sys, fd: i32, max_bytes: usize) -> Result<Vec<u8>, i32> {
     let mut out = Vec::new();
     let mut chunk = [0u8; 16384];
     let mut err = None;
@@ -135,11 +121,37 @@ fn read_bounded_file(sys: &mut dyn Sys, path: &[u8], max_bytes: usize) -> Result
             }
         }
     }
-    let _ = sys.close_fd(fd);
     match err {
         Some(e) if out.is_empty() => Err(e),
         _ => Ok(out),
     }
+}
+
+fn read_list_file_bounded(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    max_bytes: usize,
+    follow_symlinks: bool,
+) -> Result<Vec<u8>, i32> {
+    if path == b"-" {
+        return read_fd_bounded(sys, 0, max_bytes);
+    }
+    let flags = rustbox_sys::DD_O_NONBLOCK
+        | if follow_symlinks {
+            0
+        } else {
+            rustbox_sys::DD_O_NOFOLLOW
+        };
+    let fd = sys.openat_flags(rustbox_sys::AT_FDCWD, path, 0, flags, 0, true, false)?;
+    if let Ok(st) = sys.fstat_fd(fd) {
+        if (st.mode & 0o170000) != 0o100000 {
+            let _ = sys.close_fd(fd);
+            return Err(22);
+        }
+    }
+    let res = read_fd_bounded(sys, fd, max_bytes);
+    let _ = sys.close_fd(fd);
+    res
 }
 
 fn elf_machine_name(e_machine: u16) -> &'static str {
@@ -359,7 +371,7 @@ fn is_valid_tar_header(buf: &[u8]) -> Option<&'static str> {
     }
 }
 
-fn try_gzip_peek(buf: &[u8], max_out: usize) -> Option<Vec<u8>> {
+fn try_gzip_peek(buf: &[u8], max_out: usize, budget: &mut ResourceBudget) -> Option<Vec<u8>> {
     if buf.len() < 10 || buf[0] != 0x1f || buf[1] != 0x8b || buf[2] != 0x08 {
         return None;
     }
@@ -384,7 +396,11 @@ fn try_gzip_peek(buf: &[u8], max_out: usize) -> Option<Vec<u8>> {
         pos = pos.saturating_add(2);
     }
     let stream = buf.get(pos..)?;
-    inflate_raw(stream, max_out.min(65536)).ok().map(|(v, _)| v)
+    let (v, consumed) = inflate_raw(stream, max_out.min(65536)).ok()?;
+    budget
+        .record_io_and_check_ratio(pos.saturating_add(consumed).max(1) as u64, v.len() as u64)
+        .ok()?;
+    Some(v)
 }
 
 fn validate_bounded_json(buf: &[u8], max_nesting: usize) -> bool {
@@ -646,7 +662,7 @@ fn classify_buffer(
     buf: &[u8],
     excl: u32,
     uncompress: bool,
-    budget: &ResourceBudget,
+    budget: &mut ResourceBudget,
 ) -> Classification {
     if buf.is_empty() {
         return Classification::binary("empty", "inode/x-empty");
@@ -737,7 +753,7 @@ fn classify_buffer(
         if buf.starts_with(b"\x1f\x8b\x08") {
             if uncompress {
                 let cap = (budget.max_item_bytes.min(65536)) as usize;
-                if let Some(inner) = try_gzip_peek(buf, cap) {
+                if let Some(inner) = try_gzip_peek(buf, cap, budget) {
                     let sub = classify_buffer(&inner, excl | EXCL_COMPRESS, false, budget);
                     return Classification::binary(
                         format!("{} (gzip compressed data)", sub.desc),
@@ -755,8 +771,7 @@ fn classify_buffer(
         }
         if buf.len() >= 4 && &buf[0..3] == b"BZh" && (b'1'..=b'9').contains(&buf[3]) {
             if uncompress {
-                let mut sub_budget = *budget;
-                if let Ok(inner) = bzip2_decompress_with_budget(buf, &mut sub_budget) {
+                if let Ok(inner) = bzip2_decompress_with_budget(buf, budget) {
                     let sub = classify_buffer(&inner, excl | EXCL_COMPRESS, false, budget);
                     return Classification::binary(
                         format!("{} (bzip2 compressed data)", sub.desc),
@@ -936,80 +951,121 @@ fn classify_buffer(
     Classification::binary("data", "application/octet-stream")
 }
 
-fn classify_fs_entry(
+fn classify_symlink_path(sys: &mut dyn Sys, path: &[u8]) -> Classification {
+    let target = sys
+        .readlink(path)
+        .map(|t| String::from_utf8_lossy(&t).into_owned())
+        .unwrap_or_default();
+    let broken = sys.stat(path, true).is_err();
+    let desc = if broken {
+        format!("broken symbolic link to {target}")
+    } else {
+        format!("symbolic link to {target}")
+    };
+    Classification::binary(desc, "inode/symlink")
+}
+
+fn classify_target(
     sys: &mut dyn Sys,
     path: &[u8],
     follow_symlinks: bool,
     special_files: bool,
     error_exit: bool,
-) -> Result<Option<Classification>, i32> {
+    eff_max: usize,
+    excl: u32,
+    uncompress: bool,
+    budget: &mut ResourceBudget,
+) -> Result<Classification, i32> {
     if path == b"-" {
-        return Ok(None);
-    }
-    if !follow_symlinks && sys.lstat_kind(path) == Ok(FileKind::Symlink) {
-        let target = sys
-            .readlink(path)
-            .map(|t| String::from_utf8_lossy(&t).into_owned())
-            .unwrap_or_default();
-        let broken = sys.stat(path, true).is_err();
-        let desc = if broken {
-            format!("broken symbolic link to {target}")
-        } else {
-            format!("symbolic link to {target}")
+        return match read_fd_bounded(sys, 0, eff_max) {
+            Ok(buf) => Ok(classify_buffer(&buf, excl, uncompress, budget)),
+            Err(e) if error_exit => Err(e),
+            Err(_) => Ok(Classification::binary("cannot open", "inode/x-empty")),
         };
-        return Ok(Some(Classification::binary(desc, "inode/symlink")));
-    }
-    if sys.lstat_kind(path) == Ok(FileKind::Dir) {
-        return Ok(Some(Classification::binary("directory", "inode/directory")));
     }
 
-    let st = match sys.stat(path, follow_symlinks) {
-        Ok(s) => s,
+    let flags = rustbox_sys::DD_O_NONBLOCK
+        | if follow_symlinks {
+            0
+        } else {
+            rustbox_sys::DD_O_NOFOLLOW
+        };
+    let fd = match sys.openat_flags(rustbox_sys::AT_FDCWD, path, 0, flags, 0, true, false) {
+        Ok(f) => f,
+        Err(40) if !follow_symlinks => return Ok(classify_symlink_path(sys, path)),
         Err(errno) => {
+            if !follow_symlinks && sys.lstat_kind(path) == Ok(FileKind::Symlink) {
+                return Ok(classify_symlink_path(sys, path));
+            }
             if follow_symlinks && sys.lstat_kind(path) == Ok(FileKind::Symlink) {
                 let target = sys
                     .readlink(path)
                     .map(|t| String::from_utf8_lossy(&t).into_owned())
                     .unwrap_or_default();
-                return Ok(Some(Classification::binary(
+                return Ok(Classification::binary(
                     format!("broken symbolic link to {target}"),
                     "inode/symlink",
-                )));
+                ));
+            }
+            if sys.lstat_kind(path) == Ok(FileKind::Dir) {
+                return Ok(Classification::binary("directory", "inode/directory"));
+            }
+            if let Ok(st) = sys.stat(path, follow_symlinks) {
+                match st.mode & 0o170000 {
+                    0o040000 => return Ok(Classification::binary("directory", "inode/directory")),
+                    0o010000 => return Ok(Classification::binary("fifo (named pipe)", "inode/fifo")),
+                    0o140000 => return Ok(Classification::binary("socket", "inode/socket")),
+                    0o060000 if !special_files => {
+                        return Ok(Classification::binary("block special", "inode/blockdevice"));
+                    }
+                    0o020000 if !special_files => {
+                        return Ok(Classification::binary("character special", "inode/chardevice"));
+                    }
+                    _ => {}
+                }
             }
             if error_exit {
                 return Err(errno);
             }
-            return Ok(Some(Classification::binary(
+            return Ok(Classification::binary(
                 "cannot open (No such file or directory)",
                 "inode/x-empty",
-            )));
+            ));
         }
     };
 
-    match st.mode & 0o170000 {
-        0o040000 => Ok(Some(Classification::binary("directory", "inode/directory"))),
-        0o120000 => {
-            let target = sys
-                .readlink(path)
-                .map(|t| String::from_utf8_lossy(&t).into_owned())
-                .unwrap_or_default();
-            let broken = sys.stat(path, true).is_err();
-            let desc = if broken {
-                format!("broken symbolic link to {target}")
-            } else {
-                format!("symbolic link to {target}")
-            };
-            Ok(Some(Classification::binary(desc, "inode/symlink")))
+    if let Ok(st) = sys.fstat_fd(fd) {
+        match st.mode & 0o170000 {
+            0o040000 => {
+                let _ = sys.close_fd(fd);
+                return Ok(Classification::binary("directory", "inode/directory"));
+            }
+            0o010000 => {
+                let _ = sys.close_fd(fd);
+                return Ok(Classification::binary("fifo (named pipe)", "inode/fifo"));
+            }
+            0o140000 => {
+                let _ = sys.close_fd(fd);
+                return Ok(Classification::binary("socket", "inode/socket"));
+            }
+            0o060000 if !special_files => {
+                let _ = sys.close_fd(fd);
+                return Ok(Classification::binary("block special", "inode/blockdevice"));
+            }
+            0o020000 if !special_files => {
+                let _ = sys.close_fd(fd);
+                return Ok(Classification::binary("character special", "inode/chardevice"));
+            }
+            _ => {}
         }
-        0o010000 => Ok(Some(Classification::binary("fifo (named pipe)", "inode/fifo"))),
-        0o140000 => Ok(Some(Classification::binary("socket", "inode/socket"))),
-        0o060000 if !special_files => {
-            Ok(Some(Classification::binary("block special", "inode/blockdevice")))
-        }
-        0o020000 if !special_files => {
-            Ok(Some(Classification::binary("character special", "inode/chardevice")))
-        }
-        _ => Ok(None),
+    }
+
+    let read_res = read_fd_bounded(sys, fd, eff_max);
+    let _ = sys.close_fd(fd);
+    match read_res {
+        Ok(buf) => Ok(classify_buffer(&buf, excl, uncompress, budget)),
+        Err(e) if error_exit => Err(e),
+        Err(_) => Ok(Classification::binary("cannot open", "inode/x-empty")),
     }
 }
 
@@ -1181,11 +1237,16 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         i += 1;
     }
 
-    let file_budget = crate::security_gate::resource_budget_for_env(b"file", sys);
+    let mut file_budget = crate::security_gate::resource_budget_for_env(b"file", sys);
     let eff_max = bytes_max.min(file_budget.max_item_bytes.min(usize::MAX as u64) as usize);
+    let max_out_bytes = (file_budget.max_item_bytes.min(64 * 1024 * 1024)) as usize;
+    if separator.len() > eff_max {
+        let _ = sys.write_fd(2, b"file: separator exceeds resource budget\n");
+        return 1;
+    }
 
     for lf in &files_from {
-        let Ok(list_bytes) = read_bounded_file(sys, lf, eff_max) else {
+        let Ok(list_bytes) = read_list_file_bounded(sys, lf, eff_max, follow_symlinks) else {
             let msg = format!("{}: cannot open '{}'\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(lf));
             let _ = sys.write_fd(2, msg.as_bytes());
             return 1;
@@ -1206,23 +1267,28 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         .iter()
         .map(|t| if t == b"-" { "/dev/stdin".len() } else { t.len() })
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(256);
     let mut exit_code = 0i32;
     let mut out = Vec::new();
 
     for target in &targets {
-        let cls = match classify_fs_entry(sys, target, follow_symlinks, special_files, error_exit) {
-            Ok(Some(c)) => c,
-            Ok(None) => match read_bounded_file(sys, target, eff_max) {
-                Ok(buf) => classify_buffer(&buf, excl, uncompress, &file_budget),
-                Err(_) if error_exit => {
-                    let msg = format!("{}: cannot open '{}'\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(target));
-                    let _ = sys.write_fd(2, msg.as_bytes());
-                    exit_code = 1;
-                    continue;
-                }
-                Err(_) => Classification::binary("cannot open", "inode/x-empty"),
-            },
+        if file_budget.record_entry().is_err() {
+            let _ = sys.write_fd(2, b"file: entry count exceeds resource budget\n");
+            return 1;
+        }
+        let cls = match classify_target(
+            sys,
+            target,
+            follow_symlinks,
+            special_files,
+            error_exit,
+            eff_max,
+            excl,
+            uncompress,
+            &mut file_budget,
+        ) {
+            Ok(c) => c,
             Err(_) => {
                 let msg = format!("{}: cannot open '{}'\n", String::from_utf8_lossy(prog), String::from_utf8_lossy(target));
                 let _ = sys.write_fd(2, msg.as_bytes());
@@ -1233,15 +1299,29 @@ pub fn run_file(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
         if !brief {
             let disp: &[u8] = if target == b"-" { b"/dev/stdin" } else { target };
+            let pad = if nopad || width < disp.len() { 0 } else { width - disp.len() };
+            let add_len = disp
+                .len()
+                .saturating_add(usize::from(nulsep))
+                .saturating_add(separator.len())
+                .saturating_add(pad)
+                .saturating_add(2);
+            if out.len().saturating_add(add_len) > max_out_bytes {
+                let _ = sys.write_fd(2, b"file: output exceeds resource budget\n");
+                return 1;
+            }
             out.extend_from_slice(disp);
             if nulsep {
                 out.push(0);
             }
             out.extend_from_slice(&separator);
-            let pad = if nopad || width < disp.len() { 0 } else { width - disp.len() };
             out.resize(out.len() + pad + 1, b' ');
         }
         let rendered = cls.render(mime_mode);
+        if out.len().saturating_add(rendered.len() + 1) > max_out_bytes {
+            let _ = sys.write_fd(2, b"file: output exceeds resource budget\n");
+            return 1;
+        }
         out.extend_from_slice(rendered.as_bytes());
         out.push(b'\n');
     }
@@ -1296,5 +1376,42 @@ mod tests {
         assert_eq!(run_file(b"file", &[b"-b", b"nest.json"], &mut lim_sys), 0);
         let lim_out = String::from_utf8_lossy(&lim_sys.stdout);
         assert!(!lim_out.contains("JSON"), "over-limit JSON must not classify as JSON: {lim_out}");
+    }
+
+    #[test]
+    fn file_single_open_nofollow_fifo_entry_budget_and_padding_cap() {
+        let mut sys = MockSys::default();
+        sys.files.insert(b"/tmp/real".to_vec(), b"hello\n".to_vec());
+        sys.symlinks.insert(b"/tmp/link".to_vec(), b"/tmp/real".to_vec());
+        let mut fifo_st = rustbox_sys::FileStat::default();
+        fifo_st.mode = 0o010644;
+        sys.stats.insert(b"/tmp/pipe".to_vec(), fifo_st);
+
+        assert_eq!(
+            run_file(b"file", &[b"-b", b"/tmp/link", b"/tmp/pipe"], &mut sys),
+            0
+        );
+        let out = String::from_utf8_lossy(&sys.stdout);
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines[0], "symbolic link to /tmp/real");
+        assert_eq!(lines[1], "fifo (named pipe)");
+
+        // Enforce RUSTBOX_MAX_ENTRIES across targets
+        let mut ent_sys = MockSys::default();
+        ent_sys.env.push((b"RUSTBOX_MAX_ENTRIES".to_vec(), b"2".to_vec()));
+        ent_sys.files.insert(b"a".to_vec(), b"x\n".to_vec());
+        ent_sys.files.insert(b"b".to_vec(), b"x\n".to_vec());
+        ent_sys.files.insert(b"c".to_vec(), b"x\n".to_vec());
+        assert_eq!(run_file(b"file", &[b"a", b"b", b"c"], &mut ent_sys), 1);
+
+        // Long filename alignment padding must be capped at 256 columns
+        let mut pad_sys = MockSys::default();
+        let long_name = vec![b'x'; 2000];
+        pad_sys.files.insert(long_name.clone(), b"hi\n".to_vec());
+        pad_sys.files.insert(b"s".to_vec(), b"hi\n".to_vec());
+        assert_eq!(run_file(b"file", &[&long_name, b"s"], &mut pad_sys), 0);
+        let pad_out = String::from_utf8_lossy(&pad_sys.stdout);
+        let second_line = pad_out.lines().nth(1).unwrap();
+        assert!(second_line.len() < 300, "excessive padding: len={}", second_line.len());
     }
 }

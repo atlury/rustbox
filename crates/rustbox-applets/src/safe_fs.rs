@@ -87,10 +87,15 @@ pub fn open_beneath_nofollow(
     {
         return Err(ELOOP);
     }
+    let ro_nonblock = if !write && !rdwr {
+        rustbox_sys::DD_O_NONBLOCK
+    } else {
+        0
+    };
     match sys.openat2_resolve(
         dirfd,
         relpath,
-        DD_O_NOFOLLOW,
+        DD_O_NOFOLLOW | ro_nonblock,
         write,
         rdwr,
         0,
@@ -136,7 +141,7 @@ pub fn open_beneath_nofollow(
                 return Err(EXDEV);
             }
             let access = if rdwr { 2 } else if write { 1 } else { 0 };
-            let fd_res = sys.openat_flags(parent_fd, leaf, access, DD_O_NOFOLLOW, 0, true, false);
+            let fd_res = sys.openat_flags(parent_fd, leaf, access, DD_O_NOFOLLOW | ro_nonblock, 0, true, false);
             if owned_parent {
                 let _ = sys.close_fd(parent_fd);
             }

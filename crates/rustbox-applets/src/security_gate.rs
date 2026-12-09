@@ -345,6 +345,7 @@ fn is_loader_or_runtime_inject_var(name: &[u8]) -> bool {
 
 fn is_secure_exec_blocked_var(name: &[u8]) -> bool {
     is_loader_or_runtime_inject_var(name)
+        || name.starts_with(b"PKG_CONFIG_")
         || matches!(
             name,
             b"IFS"
@@ -372,6 +373,10 @@ fn is_secure_exec_blocked_var(name: &[u8]) -> bool {
                 | b"LESSCLOSE"
                 | b"AWKPATH"
                 | b"AWKLIBPATH"
+                | b"TAR_OPTIONS"
+                | b"SSL_CERT_FILE"
+                | b"CURL_CA_BUNDLE"
+                | b"BISON_PKGDATADIR"
         )
 }
 
@@ -791,11 +796,57 @@ fn blkid_requests_cache_write(policy: &AppletPolicy, args: &[&[u8]]) -> bool {
     })
 }
 
-/// Map an immutable manifest `AppletPolicy` (plus invocation args for `blkid -w`)
+fn awk_requests_sandbox(policy: &AppletPolicy, args: &[&[u8]]) -> bool {
+    if policy.canonical != "awk" {
+        return false;
+    }
+    let mut i = 0usize;
+    while i < args.len() {
+        let a = args[i];
+        if a == b"--" || !a.starts_with(b"-") || a == b"-" {
+            break;
+        }
+        if a == b"--sandbox"
+            || a == b"-Wsandbox"
+            || (a == b"-W" && args.get(i + 1) == Some(&b"sandbox".as_slice()))
+        {
+            return true;
+        }
+        if !a.starts_with(b"--") {
+            let bytes = &a[1..];
+            for (k, &ch) in bytes.iter().enumerate() {
+                if ch == b'S' {
+                    return true;
+                }
+                if matches!(
+                    ch,
+                    b'F' | b'v' | b'f' | b'e' | b'W' | b'l' | b'o' | b'L' | b'D' | b'E'
+                ) {
+                    if k + 1 == bytes.len() {
+                        i += 1;
+                    }
+                    break;
+                }
+            }
+        } else if matches!(
+            a,
+            b"--field-separator" | b"--assign" | b"--file" | b"--source" | b"--load" | b"--exec"
+        ) {
+            i += 1;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Map an immutable manifest `AppletPolicy` (plus invocation args for `blkid -w` / `awk --sandbox`)
 /// to its generated `SandboxProfile`.
 pub fn sandbox_profile_for_args(policy: &AppletPolicy, args: &[&[u8]]) -> SandboxProfile {
     if matches!(policy.canonical, "less" | "more" | "stty") {
         return SandboxProfile::TerminalReader;
+    }
+    if awk_requests_sandbox(policy, args) {
+        return SandboxProfile::FilesystemReader;
     }
     if blkid_requests_cache_write(policy, args) {
         return SandboxProfile::FilesystemWriter;
@@ -832,6 +883,9 @@ fn is_degradable_sandbox_errno(errno: i32) -> bool {
 }
 
 fn landlock_mask_for(policy: &AppletPolicy, args: &[&[u8]]) -> Option<u64> {
+    if awk_requests_sandbox(policy, args) {
+        return Some(LANDLOCK_FS_WRITE_MUTATE_MASK);
+    }
     if policy.landlock != LandlockClass::ReadOnlyInputs {
         return None;
     }
@@ -865,8 +919,11 @@ pub fn apply_sandbox_profile(
     }
     // Seccomp/Landlock restrictions are inherited across execve; avoid restricting
     // unrestricted child-spawning wrappers (`sh`, `make`, `env`, `unshare`, `setpriv`, etc.)
-    // unless `RUSTBOX_SANDBOX=strict-all` is explicitly requested.
-    if policy.child == ChildClass::UnrestrictedReviewed && mode != SandboxMode::StrictAll {
+    // unless `RUSTBOX_SANDBOX=strict-all` (or `awk --sandbox` / `-S`) is explicitly requested.
+    if policy.child == ChildClass::UnrestrictedReviewed
+        && !awk_requests_sandbox(policy, args)
+        && mode != SandboxMode::StrictAll
+    {
         return Ok(());
     }
 

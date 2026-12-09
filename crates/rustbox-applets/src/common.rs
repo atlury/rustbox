@@ -1214,8 +1214,58 @@ pub fn write_atomic_output_file(
 ) -> Result<(), &'static str> {
     const HEX: &[u8; 16] = b"0123456789abcdef";
 
-    if !force && sys.stat(dest, false).is_ok() {
-        return Err("destination file exists");
+    if let Ok(st) = sys.stat(dest, false) {
+        if !force {
+            return Err("destination file exists");
+        }
+        let kind = st.mode & 0o170000;
+        if kind == 0o040000 {
+            return Err("destination is a directory");
+        }
+        if kind == 0o120000 {
+            return Err("refusing to overwrite symbolic link");
+        }
+        if kind == 0o060000 || kind == 0o140000 {
+            return Err("refusing to overwrite special device or socket");
+        }
+        if matches!(kind, 0o020000 | 0o010000) {
+            let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(dest)
+                .map_err(|_| "invalid destination path")?;
+            let dirfd = if parent == b"." {
+                rustbox_sys::AT_FDCWD
+            } else {
+                sys.open_dir_at(rustbox_sys::AT_FDCWD, parent, true)
+                    .map_err(|_| "cannot open destination directory")?
+            };
+            let fd_res =
+                sys.openat_flags(dirfd, leaf, 1, rustbox_sys::DD_O_NOFOLLOW, 0, true, false);
+            if dirfd != rustbox_sys::AT_FDCWD {
+                let _ = sys.close_fd(dirfd);
+            }
+            let fd = fd_res.map_err(|_| "cannot open character or FIFO sink")?;
+            let ok_kind = sys
+                .fstat_fd(fd)
+                .map(|s| matches!(s.mode & 0o170000, 0o020000 | 0o010000))
+                .unwrap_or(false);
+            if !ok_kind {
+                let _ = sys.close_fd(fd);
+                return Err("destination type changed unexpectedly");
+            }
+            let mut off = 0usize;
+            while off < data.len() {
+                match sys.write_fd_partial(fd, &data[off..]) {
+                    Ok(0) | Err(_) => {
+                        let _ = sys.close_fd(fd);
+                        return Err("write error");
+                    }
+                    Ok(n) => off += n,
+                }
+            }
+            if sys.close_fd(fd).is_err() {
+                return Err("close error");
+            }
+            return Ok(());
+        }
     }
     let slash_pos = dest.iter().rposition(|&b| b == b'/');
     let dir_prefix = slash_pos.map_or(&b""[..], |idx| &dest[..=idx]);
@@ -1443,16 +1493,37 @@ pub fn collect_compressor_paths(
     recursive: bool,
     force: bool,
 ) -> Vec<Vec<u8>> {
-    fn walk(sys: &mut dyn Sys, path: &[u8], force: bool, out: &mut Vec<Vec<u8>>, depth: usize) {
+    fn walk(
+        sys: &mut dyn Sys,
+        path: &[u8],
+        force: bool,
+        visited: &mut alloc::collections::BTreeSet<(u64, u64)>,
+        out: &mut Vec<Vec<u8>>,
+        depth: usize,
+    ) {
         if depth > 128 {
             return;
         }
-        if !force && sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Symlink) {
+        if sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Symlink) {
+            // Never recurse into symlinked directories even under `-f`; only allow a leaf
+            // non-directory symlink when `force` is explicitly set.
+            if force {
+                let target_is_dir = sys
+                    .stat(path, true)
+                    .is_ok_and(|st| (st.mode & 0o170000) == 0o040000);
+                if !target_is_dir {
+                    out.push(path.to_vec());
+                }
+            }
             return;
         }
-        let is_dir = sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Dir)
-            || sys.stat(path, true).is_ok_and(|st| (st.mode & 0o170000) == 0o040000);
+        let is_dir = sys.lstat_kind(path) == Ok(rustbox_sys::FileKind::Dir);
         if is_dir {
+            if let Ok(st) = sys.stat(path, false) {
+                if (st.dev != 0 || st.ino != 0) && !visited.insert((st.dev, st.ino)) {
+                    return;
+                }
+            }
             if let Ok(mut entries) = sys.read_dir(path) {
                 entries.sort_by(|a, b| a.0.cmp(&b.0));
                 for (name, _) in entries {
@@ -1464,7 +1535,7 @@ pub fn collect_compressor_paths(
                         child.push(b'/');
                     }
                     child.extend_from_slice(&name);
-                    walk(sys, &child, force, out, depth + 1);
+                    walk(sys, &child, force, visited, out, depth + 1);
                 }
             }
         } else {
@@ -1476,11 +1547,12 @@ pub fn collect_compressor_paths(
         return raw_inputs.to_vec();
     }
     let mut out = Vec::new();
+    let mut visited = alloc::collections::BTreeSet::new();
     for p in raw_inputs {
         if p == b"-" {
             out.push(p.clone());
         } else {
-            walk(sys, p, force, &mut out, 0);
+            walk(sys, p, force, &mut visited, &mut out, 0);
         }
     }
     out

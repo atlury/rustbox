@@ -52,6 +52,10 @@ impl BigUint {
         self.limbs.is_empty()
     }
 
+    pub fn byte_len(&self) -> usize {
+        self.limbs.len().saturating_mul(8)
+    }
+
     pub fn cmp_num(&self, other: &Self) -> Ordering {
         if self.limbs.len() != other.limbs.len() {
             return self.limbs.len().cmp(&other.limbs.len());

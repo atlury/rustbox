@@ -184,6 +184,7 @@ pub struct M4Options {
     pub traces: Vec<Vec<u8>>,
     pub virtual_root: Vec<u8>,
     pub virtual_files: &'static [(&'static [u8], &'static [u8])],
+    pub virtual_files_only: bool,
     pub disable_shell_builtins: bool,
     pub disable_file_builtins: bool,
 }
@@ -250,6 +251,7 @@ struct M4State {
     include_dirs: Vec<Vec<u8>>,
     virtual_root: Vec<u8>,
     virtual_files: &'static [(&'static [u8], &'static [u8])],
+    virtual_files_only: bool,
     lquote: Vec<u8>,
     rquote: Vec<u8>,
     bcom: Vec<u8>,
@@ -333,6 +335,7 @@ impl M4State {
             include_dirs: opts.include_dirs.clone(),
             virtual_root: opts.virtual_root.clone(),
             virtual_files: opts.virtual_files,
+            virtual_files_only: opts.virtual_files_only,
             lquote: b"`".to_vec(),
             rquote: b"'".to_vec(),
             bcom: b"#".to_vec(),
@@ -1835,6 +1838,9 @@ fn read_m4_path(sys: &mut dyn Sys, state: &M4State, path: &[u8]) -> Result<Vec<u
                 }
             }
         }
+    }
+    if state.virtual_files_only {
+        return Err(13);
     }
     sys.read_file(path)
 }

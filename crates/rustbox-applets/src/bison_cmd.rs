@@ -18,7 +18,7 @@ use crate::wave32_catalog::{BISON_VERSION, render_bison_help};
 use crate::wave32_data::BISON_DATADIR_FILES;
 
 const DEFAULT_DATADIR: &[u8] = b"/usr/share/bison";
-const PRINT_DATADIR: &[u8] = b"/var/tmp/rustbox-bison-datadir-3.8.2";
+const DEFAULT_MAX_TOKEN_CODE: i32 = 1_048_575;
 const ACTION_NUMBER_MINIMUM: i32 = i32::MIN;
 const BASE_MINIMUM: i32 = i32::MIN;
 
@@ -555,6 +555,7 @@ pub(crate) struct BisonState {
     nuseless_productions: usize,
     nterm_map: Vec<usize>,
     max_code: i32,
+    max_token_code: i32,
     token_translations: Vec<usize>,
     diags: Vec<QueuedDiag>,
 }
@@ -616,6 +617,7 @@ impl BisonState {
             nuseless_productions: 0,
             nterm_map: Vec::new(),
             max_code: 256,
+            max_token_code: DEFAULT_MAX_TOKEN_CODE,
             token_translations: Vec::new(),
             diags: Vec::new(),
         };
@@ -1034,13 +1036,15 @@ impl BisonState {
             }
             return;
         }
-        if code == i32::MAX {
+        if code < 0 || code >= self.max_token_code {
             if let Some(l) = loc {
                 let msg = format!(
                     "code of token {} too large",
                     String::from_utf8_lossy(&self.symbols[sym_idx].tag)
                 );
                 self.complain(l, msg.as_bytes());
+            } else {
+                self.complain(&Loc::default(), b"token code too large");
             }
             return;
         }
@@ -6117,6 +6121,10 @@ fn symbols_check_defined_and_pack(st: &mut BisonState) {
         let s = st.packed_syms[num];
         let cid = st.symbols[s].content_id;
         if let Some(c) = st.contents[cid].code {
+            if c < 0 || c > st.max_token_code {
+                st.complain(&st.symbols[s].loc.clone(), b"token code too large");
+                return;
+            }
             if c > max_c {
                 max_c = c;
             }
@@ -6136,7 +6144,11 @@ fn symbols_check_defined_and_pack(st: &mut BisonState) {
         let s = st.packed_syms[num];
         let cid = st.symbols[s].content_id;
         if st.contents[cid].code.is_none() {
-            max_c += 1;
+            let Some(next_c) = max_c.checked_add(1).filter(|&v| v <= st.max_token_code) else {
+                st.complain(&st.symbols[s].loc.clone(), b"token code too large");
+                return;
+            };
+            max_c = next_c;
             st.contents[cid].code = Some(max_c);
         }
         if let Some(c) = st.contents[cid].code {
@@ -6144,6 +6156,10 @@ fn symbols_check_defined_and_pack(st: &mut BisonState) {
                 max_c = c;
             }
         }
+    }
+    if max_c < 0 || max_c > st.max_token_code {
+        st.complain(&Loc::default(), b"token code too large");
+        return;
     }
     st.max_code = max_c;
 
@@ -9545,26 +9561,110 @@ fn find_item_rule(auto: &Automaton, item_idx: usize) -> usize {
 
 // ---------- CLI & Top-Level Entrypoints ----------
 
-fn write_target_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
-    let fd = sys.open_create_mode(path, 0o666, true, false)?;
+pub(crate) fn write_bison_target_nofollow(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    data: &[u8],
+) -> Result<(), i32> {
+    let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(path)?;
+    if leaf.is_empty() || leaf == b"." || leaf == b".." {
+        return Err(21);
+    }
+    let dir_fd = crate::net_fetch::open_explicit_parent_dir(sys, parent, false)?;
+    if let Ok(st) = sys.fstat_at(dir_fd, leaf, false) {
+        let kind = st.mode & 0o170000;
+        if kind == 0o040000 {
+            let _ = sys.close_fd(dir_fd);
+            return Err(21);
+        }
+        if kind == 0o120000 {
+            let _ = sys.close_fd(dir_fd);
+            return Err(40);
+        }
+        if kind == 0o060000 || kind == 0o140000 {
+            let _ = sys.close_fd(dir_fd);
+            return Err(22);
+        }
+        if matches!(kind, 0o020000 | 0o010000) {
+            let fd = match sys.openat_flags(
+                dir_fd,
+                leaf,
+                1,
+                rustbox_sys::DD_O_NOFOLLOW,
+                0,
+                true,
+                false,
+            ) {
+                Ok(f) => f,
+                Err(e) => {
+                    let _ = sys.close_fd(dir_fd);
+                    return Err(e);
+                }
+            };
+            let _ = sys.close_fd(dir_fd);
+            let ok_special = sys
+                .fstat_fd(fd)
+                .is_ok_and(|fst| matches!(fst.mode & 0o170000, 0o020000 | 0o010000));
+            if !ok_special {
+                let _ = sys.close_fd(fd);
+                return Err(22);
+            }
+            let res = sys.write_fd(fd, data);
+            let _ = sys.close_fd(fd);
+            return res;
+        }
+    }
+    let fd = match sys.open_create_at_nofollow(dir_fd, leaf, 0o666, true, false) {
+        Ok(f) => f,
+        Err(e) => {
+            let _ = sys.close_fd(dir_fd);
+            return Err(e);
+        }
+    };
+    let _ = sys.close_fd(dir_fd);
     let res = sys.write_fd(fd, data);
     let _ = sys.close_fd(fd);
     res
 }
 
-fn materialize_print_datadir(sys: &mut dyn Sys) -> Result<(), i32> {
-    let _ = sys.mkdir(PRINT_DATADIR, 0o755);
-    for sub in [b"m4sugar".as_slice(), b"skeletons".as_slice()] {
-        let mut p = PRINT_DATADIR.to_vec();
-        push_bytes!(p, b'/', sub);
-        let _ = sys.mkdir(&p, 0o755);
+fn write_target_file(sys: &mut dyn Sys, path: &[u8], data: &[u8]) -> Result<(), i32> {
+    write_bison_target_nofollow(sys, path, data)
+}
+
+fn read_bison_file_bounded(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    max_bytes: usize,
+) -> Result<Vec<u8>, i32> {
+    let fd = sys.openat_flags(
+        rustbox_sys::AT_FDCWD,
+        path,
+        0,
+        rustbox_sys::DD_O_NONBLOCK,
+        0,
+        true,
+        false,
+    )?;
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 16384];
+    loop {
+        match sys.read_fd(fd, &mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                if out.len().saturating_add(n) > max_bytes {
+                    let _ = sys.close_fd(fd);
+                    return Err(27);
+                }
+                out.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) => {
+                let _ = sys.close_fd(fd);
+                return Err(e);
+            }
+        }
     }
-    for &(rel, content) in BISON_DATADIR_FILES {
-        let mut p = PRINT_DATADIR.to_vec();
-        push_bytes!(p, b'/', rel);
-        write_target_file(sys, &p, content)?;
-    }
-    Ok(())
+    let _ = sys.close_fd(fd);
+    Ok(out)
 }
 
 fn emit_cli_try_help(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) -> i32 {
@@ -9713,8 +9813,12 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     return 0;
                 }
                 b"--print-datadir" => {
-                    let _ = materialize_print_datadir(sys);
-                    let mut out = PRINT_DATADIR.to_vec();
+                    let env_dd = sys.env_var(b"BISON_PKGDATADIR");
+                    let dd = env_dd
+                        .as_deref()
+                        .filter(|d| !d.is_empty())
+                        .unwrap_or(DEFAULT_DATADIR);
+                    let mut out = dd.to_vec();
                     out.push(b'\n');
                     if sys.write_stdout(&out).is_err() || sys.flush_stdout().is_err() {
                         return 1;
@@ -10161,15 +10265,25 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         emit_stderr(sys, b"bison (GNU Bison) 3.8.2\n");
     }
 
+    let budget = crate::security_gate::resource_budget_for_env(b"bison", sys);
+    let max_input_bytes = budget.max_item_bytes.min(usize::MAX as u64) as usize;
     let grammar_file = operands.remove(0);
     let src = if grammar_file == b"-" {
         match read_all_stdin(sys) {
-            Ok(d) => d,
+            Ok(d) if d.len() <= max_input_bytes => d,
+            Ok(_) => {
+                emit_stderr(sys, b"bison: input exceeds resource budget\n");
+                return 1;
+            }
             Err(_) => return 1,
         }
     } else {
-        match sys.read_file(&grammar_file) {
+        match read_bison_file_bounded(sys, &grammar_file, max_input_bytes) {
             Ok(d) => d,
+            Err(27) => {
+                emit_stderr(sys, b"bison: input exceeds resource budget\n");
+                return 1;
+            }
             Err(_) => {
                 let mut err = Vec::new();
                 push_bytes!(err, eff_prog, b": ", &grammar_file, b": cannot open\n");
@@ -10184,6 +10298,10 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     diag.register_source(&grammar_file, &src);
 
     let mut st = BisonState::new(cfg, diag, grammar_file.clone());
+    let max_trans_entries = (budget.max_item_bytes / (core::mem::size_of::<usize>() as u64))
+        .min((DEFAULT_MAX_TOKEN_CODE as u64) + 1)
+        .max(512) as i32;
+    st.max_token_code = max_trans_entries - 1;
     let mut scanner = GramScanner::new(&src, &grammar_file);
     let (tokens, epilogue) = scanner.scan_all();
     st.diags.extend(scanner.diags);
@@ -10495,14 +10613,14 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             emit_stderr(sys, &muscles_stream);
         }
 
-        let lookup_datadir = |rel: &[u8]| -> Option<Vec<u8>> {
+        let lookup_datadir = |sys: &mut dyn Sys, rel: &[u8]| -> Option<Vec<u8>> {
             let mut disk_path = datadir.to_vec();
             if !disk_path.ends_with(b"/") {
                 disk_path.push(b'/');
             }
             disk_path.extend_from_slice(rel);
             if env_datadir.is_some() {
-                if let Ok(bytes) = sys.read_file(&disk_path) {
+                if let Ok(bytes) = read_bison_file_bounded(sys, &disk_path, max_input_bytes) {
                     return Some(bytes);
                 }
             }
@@ -10511,42 +10629,86 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                     return Some(data.to_vec());
                 }
             }
-            sys.read_file(&disk_path).ok()
+            read_bison_file_bounded(sys, &disk_path, max_input_bytes).ok()
         };
 
-        let Some(m4sugar_bytes) = lookup_datadir(b"m4sugar/m4sugar.m4") else {
+        let Some(m4sugar_bytes) = lookup_datadir(sys, b"m4sugar/m4sugar.m4") else {
             return 1;
         };
-        let Some(bison_m4_bytes) = lookup_datadir(b"skeletons/bison.m4") else {
+        let Some(bison_m4_bytes) = lookup_datadir(sys, b"skeletons/bison.m4") else {
             return 1;
         };
         let skel_bytes = if names.skeleton.contains(&b'/') {
-            let resolved = if st.cfg.skeleton_from_grammar && !names.skeleton.starts_with(b"/") {
-                let dir_end = st
-                    .grammar_file
-                    .iter()
-                    .rposition(|&b| b == b'/')
-                    .map(|p| p + 1)
-                    .unwrap_or(0);
-                let mut p = st.grammar_file[..dir_end].to_vec();
-                p.extend_from_slice(&names.skeleton);
-                p
-            } else {
-                names.skeleton.clone()
-            };
-            match sys.read_file(&resolved) {
-                Ok(b) => b,
-                Err(_) => {
-                    let msg = format!("{}: cannot open", String::from_utf8_lossy(&resolved));
+            if st.cfg.skeleton_from_grammar {
+                if crate::safe_fs::validate_relative_beneath_path(&names.skeleton).is_err() {
+                    let msg = format!("{}: invalid skeleton path", String::from_utf8_lossy(&names.skeleton));
                     st.diag
                         .emit(sys, None, DiagKind::Fatal, false, false, msg.as_bytes());
                     return 1;
+                }
+                let gram_parent = st
+                    .grammar_file
+                    .iter()
+                    .rposition(|&b| b == b'/')
+                    .map(|p| if p == 0 { b"/".as_slice() } else { &st.grammar_file[..p] })
+                    .unwrap_or(b".");
+                let read_res = crate::net_fetch::open_explicit_parent_dir(sys, gram_parent, false)
+                    .and_then(|dfd| {
+                        let r = crate::safe_fs::open_beneath_nofollow(
+                            sys,
+                            dfd,
+                            &names.skeleton,
+                            false,
+                            false,
+                            crate::safe_fs::STRICT_BENEATH_FLAGS,
+                        );
+                        let _ = sys.close_fd(dfd);
+                        let fd = r?;
+                        let mut out = Vec::new();
+                        let mut chunk = [0u8; 16384];
+                        loop {
+                            match sys.read_fd(fd, &mut chunk) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    if out.len().saturating_add(n) > max_input_bytes {
+                                        let _ = sys.close_fd(fd);
+                                        return Err(27);
+                                    }
+                                    out.extend_from_slice(&chunk[..n]);
+                                }
+                                Err(e) => {
+                                    let _ = sys.close_fd(fd);
+                                    return Err(e);
+                                }
+                            }
+                        }
+                        let _ = sys.close_fd(fd);
+                        Ok(out)
+                    });
+                match read_res {
+                    Ok(b) => b,
+                    Err(_) => {
+                        let msg = format!("{}: cannot open", String::from_utf8_lossy(&names.skeleton));
+                        st.diag
+                            .emit(sys, None, DiagKind::Fatal, false, false, msg.as_bytes());
+                        return 1;
+                    }
+                }
+            } else {
+                match read_bison_file_bounded(sys, &names.skeleton, max_input_bytes) {
+                    Ok(b) => b,
+                    Err(_) => {
+                        let msg = format!("{}: cannot open", String::from_utf8_lossy(&names.skeleton));
+                        st.diag
+                            .emit(sys, None, DiagKind::Fatal, false, false, msg.as_bytes());
+                        return 1;
+                    }
                 }
             }
         } else {
             let mut rel = b"skeletons/".to_vec();
             rel.extend_from_slice(&names.skeleton);
-            match lookup_datadir(&rel) {
+            match lookup_datadir(sys, &rel) {
                 Some(b) => b,
                 None => return 1,
             }
@@ -10579,6 +10741,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
             traces: Vec::new(),
             virtual_root: datadir.to_vec(),
             virtual_files: BISON_DATADIR_FILES,
+            virtual_files_only: env_datadir.is_none(),
             disable_shell_builtins: true,
             ..M4Options::default()
         };
@@ -10640,5 +10803,50 @@ mod tests {
             0
         );
         assert!(sys.files.contains_key(b"/tmp/custom.c".as_slice()));
+    }
+
+    #[test]
+    fn bison_print_datadir_writes_nothing_and_output_refuses_symlinks() {
+        let mut sys = MockSys::default();
+        assert_eq!(run_bison(b"bison", &[b"--print-datadir"], &mut sys), 0);
+        assert_eq!(sys.stdout, b"/usr/share/bison\n");
+        assert!(sys.files.is_empty(), "--print-datadir must not write to /var/tmp");
+
+        let mut sym_sys = MockSys::default();
+        sym_sys.files.insert(b"/tmp/g.y".to_vec(), b"%%\ns: 'a';\n%%\n".to_vec());
+        sym_sys.files.insert(b"/tmp/victim.c".to_vec(), b"PRECIOUS".to_vec());
+        sym_sys.symlinks.insert(b"/tmp/out.c".to_vec(), b"/tmp/victim.c".to_vec());
+        assert_eq!(
+            run_bison(b"bison", &[b"-o", b"/tmp/out.c", b"/tmp/g.y"], &mut sym_sys),
+            1
+        );
+        assert_eq!(sym_sys.files.get(b"/tmp/victim.c".as_slice()).unwrap(), b"PRECIOUS");
+    }
+
+    #[test]
+    fn bison_rejects_huge_token_codes_and_untrusted_grammar_skeleton_traversal() {
+        let mut sys = MockSys::default();
+        sys.files.insert(
+            b"/tmp/overflow.y".to_vec(),
+            b"%token BIG 2147483646\n%token NEXT\n%%\ns: BIG | NEXT;\n%%\n".to_vec(),
+        );
+        assert_eq!(
+            run_bison(b"bison", &[b"-o", b"/tmp/overflow.c", b"/tmp/overflow.y"], &mut sys),
+            1
+        );
+        let err = String::from_utf8_lossy(&sys.stderr);
+        assert!(err.contains("too large"), "stderr={err}");
+
+        let mut skel_sys = MockSys::default();
+        skel_sys.files.insert(b"/etc/shadow".to_vec(), b"root:secret\n".to_vec());
+        skel_sys.files.insert(
+            b"/work/evil.y".to_vec(),
+            b"%skeleton \"/etc/shadow\"\n%%\ns: 'a';\n%%\n".to_vec(),
+        );
+        assert_eq!(
+            run_bison(b"bison", &[b"-o", b"/work/evil.c", b"/work/evil.y"], &mut skel_sys),
+            1
+        );
+        assert!(!skel_sys.files.contains_key(b"/work/evil.c".as_slice()));
     }
 }

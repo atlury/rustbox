@@ -2857,7 +2857,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let out_fd_res = cfg
                 .output_file
                 .as_deref()
-                .map(|op| sys.open_write_target(op, false));
+                .map(|op| open_sort_output_nofollow(sys, op));
             let fallthrough_emfile =
                 matches!(out_fd_res, Some(Err(EMFILE))) && opened_streams.len() > 2;
             if !fallthrough_emfile {
@@ -2975,6 +2975,46 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 }
 
+fn open_sort_output_nofollow(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
+    let (parent, leaf) = crate::safe_fs::split_parent_and_leaf(path)?;
+    if leaf.is_empty() || leaf == b"." || leaf == b".." {
+        return Err(21);
+    }
+    let dirfd = if parent == b"." {
+        rustbox_sys::AT_FDCWD
+    } else {
+        sys.open_dir_at(rustbox_sys::AT_FDCWD, parent, true)?
+    };
+    let close_dir = |sys: &mut dyn Sys| {
+        if dirfd != rustbox_sys::AT_FDCWD {
+            let _ = sys.close_fd(dirfd);
+        }
+    };
+    if let Ok(st) = sys.fstat_at(dirfd, leaf, false) {
+        let kind = st.mode & 0o170000;
+        if kind == 0o040000 {
+            close_dir(sys);
+            return Err(21);
+        }
+        if kind == 0o120000 {
+            close_dir(sys);
+            return Err(40);
+        }
+        if kind == 0o060000 || kind == 0o140000 {
+            close_dir(sys);
+            return Err(22);
+        }
+        if matches!(kind, 0o020000 | 0o010000) {
+            let fd = sys.openat_flags(dirfd, leaf, 1, rustbox_sys::DD_O_NOFOLLOW, 0, true, false);
+            close_dir(sys);
+            return fd;
+        }
+    }
+    let fd = sys.open_create_at_nofollow(dirfd, leaf, 0o666, true, false);
+    close_dir(sys);
+    fd
+}
+
 fn emit_lines_output(
     lines: &[Vec<u8>],
     delim: u8,
@@ -2985,7 +3025,7 @@ fn emit_lines_output(
     sys: &mut dyn Sys,
 ) -> i32 {
     let out_fd_opt = match cfg.output_file {
-        Some(ref out_path) => match sys.open_write_target(out_path, false) {
+        Some(ref out_path) => match open_sort_output_nofollow(sys, out_path) {
             Ok(fd) => Some((out_path.as_slice(), fd)),
             Err(errno) => return emit_open_failed(program_name, out_path, errno, env.locale, sys),
         },

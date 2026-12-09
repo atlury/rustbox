@@ -52,8 +52,11 @@ pub const SECCOMP_RET_ALLOW: u32 = 0x7FFF_0000;
 const SECCOMP_DATA_NR_OFF: u32 = 0;
 const SECCOMP_DATA_ARCH_OFF: u32 = 4;
 const SECCOMP_DATA_ARG0_LO_OFF: u32 = 16;
+const SECCOMP_DATA_ARG0_HI_OFF: u32 = 20;
 const SECCOMP_DATA_ARG1_LO_OFF: u32 = 24;
+const SECCOMP_DATA_ARG1_HI_OFF: u32 = 28;
 const SECCOMP_DATA_ARG2_LO_OFF: u32 = 32;
+const SECCOMP_DATA_ARG2_HI_OFF: u32 = 36;
 
 const SYS_IOCTL: u32 = 16;
 const SYS_SOCKET: u32 = 41;
@@ -525,33 +528,68 @@ fn emit_readonly_open_guards(insns: &mut Vec<SockFilter>) {
 }
 
 /// Emit a self-contained BPF sub-block for `NetworkClient` that allows `socket(domain, type, proto)`
-/// ONLY for `AF_INET` (2) / `AF_INET6` (10) and `SOCK_STREAM` (1) / `SOCK_DGRAM` (2)
-/// (with optional `SOCK_NONBLOCK` 0x800 and `SOCK_CLOEXEC` 0x80000), blocking `AF_UNIX`,
-/// `AF_NETLINK`, `AF_PACKET`, and `SOCK_RAW` with `EPERM`.
+/// ONLY for:
+/// - `domain` in `{AF_INET (2), AF_INET6 (10)}` (with `ARG0_HI == 0`)
+/// - `type` in `{SOCK_STREAM (1), SOCK_DGRAM (2)}` optionally OR'd with `SOCK_NONBLOCK (0x800)`
+///   and/or `SOCK_CLOEXEC (0x80000)` (with `ARG1_HI == 0`)
+/// - `protocol` in `{0, IPPROTO_TCP (6)}` for `SOCK_STREAM` and `{0, IPPROTO_UDP (17)}` for
+///   `SOCK_DGRAM` (with `ARG2_HI == 0`)
+/// blocking `AF_UNIX`, `AF_NETLINK`, `AF_PACKET`, `SOCK_RAW`, `IPPROTO_ICMP`/`IPPROTO_ICMPV6`,
+/// `IPPROTO_SCTP`, `IPPROTO_DCCP`, `IPPROTO_L2TP`, and `IPPROTO_UDPLITE` with `EPERM`.
 fn emit_network_socket_guard(insns: &mut Vec<SockFilter>) {
-    const ALLOWED_TYPES: [u32; 8] = [
-        1,
-        2,
-        1 | 0x80000,
-        2 | 0x80000,
-        1 | 0x800,
-        2 | 0x800,
-        1 | 0x80800,
-        2 | 0x80800,
-    ];
-    let k = ALLOWED_TYPES.len();
-    // Sub-block after initial JEQ: 3 (domain check) + 1 (LD arg1) + k (type checks) + 2 (DENY, ALLOW) = k + 6 = 14.
-    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, (k + 6) as u8, SYS_SOCKET));
+    const STREAM_TYPES: [u32; 4] = [1, 1 | 0x80000, 1 | 0x800, 1 | 0x80800];
+    const DGRAM_TYPES: [u32; 4] = [2, 2 | 0x80000, 2 | 0x800, 2 | 0x80800];
+    const STREAM_PROTO_IDX: usize = 19;
+    const DGRAM_PROTO_IDX: usize = 22;
+    const DENY_IDX: usize = 25;
+    const ALLOW_IDX: usize = 26;
+    const SUB_LEN: usize = 27;
+
+    let goto = |from: usize, to: usize| -> u8 { (to - from - 1) as u8 };
+
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, SUB_LEN as u8, SYS_SOCKET));
+    let base = insns.len();
+
+    // [0..5] Require upper 32 bits of args[0..2] == 0.
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG0_HI_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, goto(1, DENY_IDX), 0));
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG1_HI_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, goto(3, DENY_IDX), 0));
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG2_HI_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, goto(5, DENY_IDX), 0));
+
+    // [6..8] Require domain in {AF_INET (2), AF_INET6 (10)}.
     insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG0_LO_OFF));
-    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 1, 0, 2)); // AF_INET -> jump to LD arg1
-    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, (k + 1) as u8, 10)); // !AF_INET6 -> DENY
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 1, 0, 2));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, 0, goto(8, DENY_IDX), 10));
+
+    // [9..18] Dispatch on socket type to STREAM vs DGRAM protocol check.
     insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG1_LO_OFF));
-    for (i, &ty) in ALLOWED_TYPES.iter().enumerate() {
-        let jump_to_allow = (k - i) as u8;
-        insns.push(SockFilter::new(BPF_JMP_JEQ_K, jump_to_allow, 0, ty));
+    for (idx, &ty) in STREAM_TYPES.iter().enumerate() {
+        insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(10 + idx, STREAM_PROTO_IDX), 0, ty));
     }
+    for (idx, &ty) in DGRAM_TYPES.iter().enumerate() {
+        insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(14 + idx, DGRAM_PROTO_IDX), 0, ty));
+    }
+    insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM)); // [18]
+
+    // [19..21] SOCK_STREAM protocol in {0, IPPROTO_TCP (6)}.
+    debug_assert_eq!(insns.len() - base, STREAM_PROTO_IDX);
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG2_LO_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(20, ALLOW_IDX), 0, 0));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(21, ALLOW_IDX), goto(21, DENY_IDX), 6));
+
+    // [22..24] SOCK_DGRAM protocol in {0, IPPROTO_UDP (17)}.
+    debug_assert_eq!(insns.len() - base, DGRAM_PROTO_IDX);
+    insns.push(SockFilter::new(BPF_LD_W_ABS, 0, 0, SECCOMP_DATA_ARG2_LO_OFF));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(23, ALLOW_IDX), 0, 0));
+    insns.push(SockFilter::new(BPF_JMP_JEQ_K, goto(24, ALLOW_IDX), 0, 17));
+
+    // [25..26] Terminal DENY / ALLOW.
+    debug_assert_eq!(insns.len() - base, DENY_IDX);
     insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ERRNO_EPERM));
     insns.push(SockFilter::new(BPF_RET_K, 0, 0, SECCOMP_RET_ALLOW));
+    debug_assert_eq!(insns.len() - base, SUB_LEN);
 }
 
 /// Generate a classic Linux x86_64 Seccomp-BPF filter program as `Vec<SockFilter>`.
@@ -848,16 +886,26 @@ mod tests {
             assert_eq!(eval_seccomp_bpf(&ma, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);
         }
 
-        // NetworkClient (curl/wget): allows AF_INET/AF_INET6 STREAM/DGRAM + connect/sendto/recvfrom,
-        // blocks AF_UNIX/AF_NETLINK/AF_PACKET/SOCK_RAW, listen/accept/accept4, execve/fork, mount, TIOCSTI!
+        // NetworkClient (curl/wget): allows AF_INET/AF_INET6 STREAM(TCP/0) & DGRAM(UDP/0) + connect/sendto/recvfrom,
+        // blocks AF_UNIX/AF_NETLINK/AF_PACKET/SOCK_RAW, IPPROTO_ICMP/ICMPV6/SCTP/DCCP/L2TP, upper-32-bit smuggling,
+        // listen/accept/accept4, execve/fork, mount, TIOCSTI!
         let nc = build_seccomp_instructions(SandboxProfile::NetworkClient);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 1 | 0x80000, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 1 | 0x80000, 6 /* IPPROTO_TCP */, 0, 0, 0]), SECCOMP_RET_ALLOW);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [10, 2 | 0x80000, 0, 0, 0, 0]), SECCOMP_RET_ALLOW);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [10, 2 | 0x80800, 17 /* IPPROTO_UDP */, 0, 0, 0]), SECCOMP_RET_ALLOW);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_CONNECT, [0; 6]), SECCOMP_RET_ALLOW);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [1 /* AF_UNIX */, 1, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [16 /* AF_NETLINK */, 2, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [17 /* AF_PACKET */, 3, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2 /* AF_INET */, 3 /* SOCK_RAW */, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        // Block unprivileged ping sockets & exotic kernel transport protocols!
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 2, 1 /* IPPROTO_ICMP */, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [10, 2, 58 /* IPPROTO_ICMPV6 */, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 1, 132 /* IPPROTO_SCTP */, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 1, 17 /* TCP stream w/ UDP proto */, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2, 2, 6 /* UDP dgram w/ TCP proto */, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
+        assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_SOCKET, [2 | (1u64 << 32), 1, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, SYS_IOCTL, [0, TIOCSTI, 0, 0, 0, 0]), SECCOMP_RET_ERRNO_EPERM);
         for denied in [SYS_LISTEN, SYS_ACCEPT, SYS_ACCEPT4, SYS_FORK, SYS_EXECVE, SYS_MOUNT, SYS_UMOUNT2, SYS_UNSHARE, SYS_PTRACE, SYS_BPF] {
             assert_eq!(eval_seccomp_bpf(&nc, AUDIT_ARCH_X86_64, denied, [0; 6]), SECCOMP_RET_ERRNO_EPERM);

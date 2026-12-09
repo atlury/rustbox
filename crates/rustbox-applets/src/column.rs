@@ -471,15 +471,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let term_width = width_opt.unwrap_or_else(|| {
-        sys.tiocgwinsz_fd(1)
-            .ok()
-            .map(|(_, cols)| usize::from(cols))
-            .filter(|&c| c > 0)
-            .unwrap_or(80)
-    });
-
     let mut budget = crate::security_gate::resource_budget_for_env(b"column", sys);
+    if min_spaces.is_some_and(|sp| (sp as u64) > budget.max_item_bytes || sp > 65536)
+        || width_opt.is_some_and(|w| (w as u64) > budget.max_item_bytes)
+        || (out_sep.len() as u64) > budget.max_item_bytes
+    {
+        emit_stderr(
+            sys,
+            &format_ul_warnx(program_name, b"column width or spacing exceeds resource budget"),
+        );
+        return 1;
+    }
+    let term_width = width_opt
+        .unwrap_or_else(|| {
+            sys.tiocgwinsz_fd(1)
+                .ok()
+                .map(|(_, cols)| usize::from(cols))
+                .filter(|&c| c > 0)
+                .unwrap_or(80)
+        })
+        .min(1_048_576);
     let mut raw_input = Vec::new();
     let mut had_err = false;
 

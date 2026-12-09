@@ -2230,7 +2230,7 @@ impl Sys for LinuxX86_64Sys {
         while off < buf.len() {
             match sys_cvt!(SYS_GETRANDOM, buf[off..].as_mut_ptr(), buf.len() - off, 0) {
                 Ok(n) if n > 0 => off += n,
-                Ok(_) => break,
+                Ok(_) => return Err(5),
                 Err(EINTR) => continue,
                 Err(e) => return Err(e),
             }
