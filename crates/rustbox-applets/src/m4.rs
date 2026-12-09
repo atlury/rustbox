@@ -6,6 +6,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use rustbox_core::argmatch::{ArgMatchError, argmatch};
 use rustbox_core::regex_bre::{CompiledRegex, RegexSyntax, compile_regex};
 use rustbox_sys::Sys;
 
@@ -4041,19 +4042,35 @@ enum CliAction {
     File(Vec<u8>),
 }
 
-fn m4_take_req<'a>(
-    eq_val: Option<&'a [u8]>,
-    args: &[&'a [u8]],
-    idx: &mut usize,
-) -> Option<&'a [u8]> {
-    if let Some(v) = eq_val {
-        Some(v)
-    } else if *idx + 1 < args.len() {
-        *idx += 1;
-        Some(args[*idx])
-    } else {
-        None
-    }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum M4Option {
+    Short(u8),
+    DebugFile,
+    WarnSequence,
+    RegexSyntax,
+    Help,
+    Version,
+}
+
+use M4Option::{DebugFile, Help, RegexSyntax as RegexSyntaxOption, Short, Version, WarnSequence};
+
+const LONG_OPTIONS: &[(&[u8], M4Option)] = &[
+    (b"arglength", Short(b'l')), (b"debug", Short(b'd')), (b"define", Short(b'D')),
+    (b"error-output", Short(b'o')), (b"fatal-warnings", Short(b'E')),
+    (b"freeze-state", Short(b'F')), (b"gnu", Short(b'g')), (b"hashsize", Short(b'H')),
+    (b"include", Short(b'I')), (b"interactive", Short(b'i')), (b"nesting-limit", Short(b'L')),
+    (b"prefix-builtins", Short(b'P')), (b"quiet", Short(b'Q')), (b"reload-state", Short(b'R')),
+    (b"silent", Short(b'Q')), (b"synclines", Short(b's')), (b"trace", Short(b't')),
+    (b"traditional", Short(b'G')), (b"undefine", Short(b'U')), (b"word-regexp", Short(b'W')),
+    (b"debugfile", DebugFile), (b"diversions", Short(b'N')), (b"warn-macro-sequence", WarnSequence),
+    (b"help", Help), (b"version", Version),
+];
+
+fn option_error(sys: &mut dyn Sys, prog: &[u8], body: &[u8]) -> i32 {
+    let mut msg = Vec::new();
+    push_bytes!(msg, prog, b": ", body, b"\nTry `", prog, b" --help' for more information.\n");
+    emit_stderr(sys, &msg);
+    1
 }
 
 pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
@@ -4063,278 +4080,156 @@ pub fn run_m4(sys: &mut dyn Sys, args: &[&[u8]]) -> i32 {
         ..M4Options::default()
     };
     let mut actions: Vec<CliAction> = Vec::new();
-    let mut i = 1usize;
-    let mut end_opts = false;
-
-    let missing_arg_long = |sys: &mut dyn Sys, flag: &[u8]| -> i32 {
-        let mut msg = Vec::new();
-        push_bytes!(msg,
-            prog, b": option '", flag, b"' requires an argument\nTry `", prog,
-            b" --help' for more information.\n"
-        );
-        emit_stderr(sys, &msg);
-        1
-    };
-    let missing_arg_short = |sys: &mut dyn Sys, ch: u8| -> i32 {
-        let mut msg = Vec::new();
-        push_bytes!(msg, prog, b": option requires an argument -- '");
-        msg.push(ch);
-        push_bytes!(msg, b"'\nTry `", prog, b" --help' for more information.\n");
-        emit_stderr(sys, &msg);
-        1
-    };
-
-    while i < args.len() {
-        let a = args[i];
-        if !end_opts && a == b"--" {
-            end_opts = true;
-            i += 1;
+    let mut argv = args.iter().copied().skip(1);
+    while let Some(arg) = argv.next() {
+        if arg == b"--" {
+            actions.extend(argv.map(|file| CliAction::File(file.to_vec())));
+            break;
+        }
+        if !arg.starts_with(b"-") || arg.len() == 1 {
+            actions.push(CliAction::File(arg.to_vec()));
             continue;
         }
-        if !end_opts && a == b"--help" {
-            let text = String::from_utf8_lossy(M4_HELP).replacen(
-                "Usage: m4 ",
-                &format!("Usage: {} ", String::from_utf8_lossy(prog)),
-                1,
-            );
-            if let Err(c) = write_stdout_checked(sys, prog, text.as_bytes(), 1) {
-                return c;
-            }
-            return finish_stdout(sys, prog, 0, 1);
-        }
-        if !end_opts && a == b"--version" {
-            let eff_locale = sys
-                .env_var(b"LC_ALL")
-                .filter(|v| !v.is_empty())
-                .or_else(|| sys.env_var(b"LC_CTYPE").filter(|v| !v.is_empty()))
-                .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()))
-                .unwrap_or_default();
-            let eff_s = String::from_utf8_lossy(&eff_locale).to_ascii_lowercase();
-            let ver_owned = if eff_s.contains("utf-8") || eff_s.contains("utf8") {
-                String::from_utf8_lossy(M4_VERSION).replacen(
-                    "Rene' Seindal",
-                    "Ren\u{00e9} Seindal",
-                    1,
-                )
+
+        let mut letters = &arg[1..];
+        let mut long = letters.strip_prefix(b"-".as_slice());
+        while !letters.is_empty() {
+            let mut canonical = None;
+            let (option, attached) = if let Some(raw) = long.take() {
+                let (name, value) = raw.iter().position(|&b| b == b'=')
+                    .map_or((raw, None), |i| (&raw[..i], Some(&raw[i + 1..])));
+                // Preserve exact Rustbox extensions without changing GNU prefix resolution.
+                let resolved = match name {
+                    b"batch" => Ok(Short(b'b')),
+                    b"regexp-syntax" => Ok(RegexSyntaxOption),
+                    _ => argmatch(name, LONG_OPTIONS),
+                };
+                let option = match resolved {
+                    Ok(option) => option,
+                    Err(err) => {
+                        let mut body = Vec::new();
+                        if err == ArgMatchError::Ambiguous {
+                            push_bytes!(body, b"option '", arg, b"' is ambiguous; possibilities:");
+                            for &(candidate, _) in LONG_OPTIONS {
+                                if candidate.starts_with(name) {
+                                    push_bytes!(body, b" '--", candidate, b'\'');
+                                }
+                            }
+                        } else {
+                            push_bytes!(body, b"unrecognized option '", arg, b'\'');
+                        }
+                        return option_error(sys, prog, &body);
+                    }
+                };
+                canonical = Some(name);
+                letters = &[];
+                (option, value)
             } else {
-                String::from_utf8_lossy(M4_VERSION).into_owned()
+                let ch = letters[0];
+                letters = &letters[1..];
+                (Short(ch), None)
             };
-            if let Err(c) = write_stdout_checked(sys, prog, ver_owned.as_bytes(), 1) {
-                return c;
+
+            let required = matches!(option, RegexSyntaxOption | Short(b'D' | b'U' | b'I' | b'F' |
+                b'R' | b'W' | b'N' | b't' | b'l' | b'L' | b'o' | b'H' | b'B' | b'S' | b'T'));
+            let optional = matches!(option, Short(b'd') | DebugFile | WarnSequence);
+            let mut value = attached;
+            if (required || optional) && !letters.is_empty() {
+                value = Some(letters);
+                letters = &[];
             }
-            return finish_stdout(sys, prog, 0, 1);
-        }
-        if !end_opts && a.starts_with(b"--") {
-            let (flag, eq_val) = match a.iter().position(|&b| b == b'=') {
-                Some(p) => (&a[..p], Some(&a[p + 1..])),
-                None => (a, None),
-            };
-            match flag {
-                b"--prefix-builtins" => opts.prefix_builtins = true,
-                b"--gnu" => opts.traditional = false,
-                b"--traditional" => opts.traditional = true,
-                b"--fatal-warnings" => {
-                    if !opts.fatal_warnings {
-                        opts.fatal_warnings = true;
+            if required && value.is_none() {
+                value = argv.next();
+            }
+            if (required && value.is_none()) || (!required && !optional && value.is_some()) {
+                let mut body = Vec::new();
+                if let Some(name) = canonical {
+                    let full = LONG_OPTIONS.iter().find(|(key, opt)| *opt == option && key.starts_with(name))
+                        .map_or(name, |&(key, _)| key);
+                    push_bytes!(body, b"option '--", full);
+                    body.extend_from_slice(if required { b"' requires an argument" } else { b"' doesn't allow an argument" });
+                } else if let Short(ch) = option {
+                    push_bytes!(body, b"option requires an argument -- '", ch, b'\'');
+                }
+                return option_error(sys, prog, &body);
+            }
+            let val = value.unwrap_or_default();
+            match option {
+                Help => {
+                    let text = String::from_utf8_lossy(M4_HELP).replacen(
+                        "Usage: m4 ",
+                        &format!("Usage: {} ", String::from_utf8_lossy(prog)),
+                        1,
+                    );
+                    if let Err(c) = write_stdout_checked(sys, prog, text.as_bytes(), 1) {
+                        return c;
+                    }
+                    return finish_stdout(sys, prog, 0, 1);
+                }
+                Version => {
+                    let eff_locale = sys
+                        .env_var(b"LC_ALL")
+                        .filter(|v| !v.is_empty())
+                        .or_else(|| sys.env_var(b"LC_CTYPE").filter(|v| !v.is_empty()))
+                        .or_else(|| sys.env_var(b"LANG").filter(|v| !v.is_empty()))
+                        .unwrap_or_default();
+                    let eff_s = String::from_utf8_lossy(&eff_locale).to_ascii_lowercase();
+                    let ver_owned = if eff_s.contains("utf-8") || eff_s.contains("utf8") {
+                        String::from_utf8_lossy(M4_VERSION).replacen(
+                            "Rene' Seindal",
+                            "Ren\u{00e9} Seindal",
+                            1,
+                        )
                     } else {
-                        opts.fatal_warnings_stop = true;
+                        String::from_utf8_lossy(M4_VERSION).into_owned()
+                    };
+                    if let Err(c) = write_stdout_checked(sys, prog, ver_owned.as_bytes(), 1) {
+                        return c;
                     }
+                    return finish_stdout(sys, prog, 0, 1);
                 }
-                b"--synclines" => actions.push(CliAction::Synclines),
-                b"--quiet" | b"--silent" => opts.suppress_warnings = true,
-                b"--interactive" | b"--batch" => {}
-                b"--debug" => {
-                    actions.push(CliAction::DebugSpec(eq_val.unwrap_or(b"").to_vec()));
+                Short(b'P') => opts.prefix_builtins = true,
+                Short(b'g') => opts.traditional = false,
+                Short(b'G') => opts.traditional = true,
+                Short(b'E') => {
+                    opts.fatal_warnings_stop = opts.fatal_warnings;
+                    opts.fatal_warnings = true;
                 }
-                b"--debugfile" => {
-                    actions.push(CliAction::DebugFile(eq_val.map(|v| v.to_vec())));
+                Short(b's') => actions.push(CliAction::Synclines),
+                Short(b'Q') => opts.suppress_warnings = true,
+                Short(b'd') => actions.push(CliAction::DebugSpec(val.to_vec())),
+                DebugFile | Short(b'o') => actions.push(CliAction::DebugFile(value.map(<[u8]>::to_vec))),
+                Short(b'D') => {
+                    let (name, def) = val.iter().position(|&b| b == b'=')
+                        .map_or((val, &b""[..]), |i| (&val[..i], &val[i + 1..]));
+                    actions.push(CliAction::Define(name.to_vec(), def.to_vec()));
                 }
-                b"--error-output" => {
-                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    actions.push(CliAction::DebugFile(Some(v.to_vec())));
-                }
-                b"--arglength" => {
-                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    let n = parse_m4_i32(v).unwrap_or(0);
-                    opts.arglength = if n > 0 { n as usize } else { 0 };
-                }
-                b"--nesting-limit" => {
-                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    let n = parse_m4_i32(v).unwrap_or(0);
-                    opts.nesting_limit = Some(if n > 0 { n as usize } else { 0 });
-                }
-                b"--hashsize" | b"--diversions" => {
-                    if m4_take_req(eq_val, args, &mut i).is_none() {
-                        return missing_arg_long(sys, flag);
-                    }
-                }
-                b"--trace" => {
-                    let Some(v) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    actions.push(CliAction::Trace(v.to_vec()));
-                }
-                b"--define" => {
-                    let Some(spec) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    if let Some(eq) = spec.iter().position(|&c| c == b'=') {
-                        actions.push(CliAction::Define(
-                            spec[..eq].to_vec(),
-                            spec[eq + 1..].to_vec(),
-                        ));
-                    } else {
-                        actions.push(CliAction::Define(spec.to_vec(), Vec::new()));
-                    }
-                }
-                b"--undefine" => {
-                    let Some(spec) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    actions.push(CliAction::Undefine(spec.to_vec()));
-                }
-                b"--include" => {
-                    let Some(dir) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    actions.push(CliAction::IncludeDir(dir.to_vec()));
-                }
-                b"--freeze-state" => {
-                    let Some(f) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    opts.freeze_state = Some(f.to_vec());
-                }
-                b"--reload-state" => {
-                    let Some(f) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    opts.reload_state = Some(f.to_vec());
-                }
-                b"--word-regexp" => {
-                    let Some(re) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    opts.word_regexp = Some(re.to_vec());
-                }
-                b"--warn-macro-sequence" => {
-                    let re = eq_val.unwrap_or(DEFAULT_MACRO_SEQUENCE);
-                    opts.warn_macro_sequence = Some(re.to_vec());
-                }
-                b"--regexp-syntax" => {
-                    let Some(syn) = m4_take_req(eq_val, args, &mut i) else {
-                        return missing_arg_long(sys, flag);
-                    };
-                    let Some(parsed_syn) = parse_m4_regex_syntax(syn) else {
-                        let msg = format!(
-                            "{}: unknown regexp syntax '{}'\n",
-                            String::from_utf8_lossy(prog),
-                            String::from_utf8_lossy(syn)
-                        );
+                Short(b'U') => actions.push(CliAction::Undefine(val.to_vec())),
+                Short(b'I') => actions.push(CliAction::IncludeDir(val.to_vec())),
+                Short(b'F') => opts.freeze_state = Some(val.to_vec()),
+                Short(b'R') => opts.reload_state = Some(val.to_vec()),
+                Short(b'W') => opts.word_regexp = Some(val.to_vec()),
+                Short(b't') => actions.push(CliAction::Trace(val.to_vec())),
+                Short(b'l') => opts.arglength = parse_m4_i32(val).unwrap_or(0).max(0) as usize,
+                Short(b'L') => opts.nesting_limit = Some(parse_m4_i32(val).unwrap_or(0).max(0) as usize),
+                WarnSequence => opts.warn_macro_sequence = Some(value.unwrap_or(DEFAULT_MACRO_SEQUENCE).to_vec()),
+                RegexSyntaxOption => {
+                    let Some(syntax) = parse_m4_regex_syntax(val) else {
+                        let msg = format!("{}: unknown regexp syntax '{}'\n",
+                            String::from_utf8_lossy(prog), String::from_utf8_lossy(val));
                         emit_stderr(sys, msg.as_bytes());
                         return 1;
                     };
-                    opts.regex_syntax = Some(parsed_syn);
+                    opts.regex_syntax = Some(syntax);
                 }
-                _ => {
-                    let mut msg = Vec::new();
-                    push_bytes!(msg,
-                        prog, b": unrecognized option '", a, b"'\nTry `", prog,
-                        b" --help' for more information.\n"
-                    );
-                    emit_stderr(sys, &msg);
-                    return 1;
+                Short(b'i' | b'e' | b'b' | b'N' | b'H' | b'B' | b'S' | b'T') => {}
+                Short(ch) => {
+                    let mut body = Vec::new();
+                    push_bytes!(body, b"invalid option -- '", ch, b'\'');
+                    return option_error(sys, prog, &body);
                 }
             }
-            i += 1;
-            continue;
         }
-        if !end_opts && a.len() > 1 && a[0] == b'-' {
-            let mut k = 1usize;
-            while k < a.len() {
-                let ch = a[k];
-                match ch {
-                    b'P' => opts.prefix_builtins = true,
-                    b'g' => opts.traditional = false,
-                    b'G' => opts.traditional = true,
-                    b'E' => {
-                        if !opts.fatal_warnings {
-                            opts.fatal_warnings = true;
-                        } else {
-                            opts.fatal_warnings_stop = true;
-                        }
-                    }
-                    b's' => actions.push(CliAction::Synclines),
-                    b'Q' => opts.suppress_warnings = true,
-                    b'i' | b'e' | b'b' => {}
-                    b'd' => {
-                        let spec = if k + 1 < a.len() { &a[k + 1..] } else { b"" };
-                        actions.push(CliAction::DebugSpec(spec.to_vec()));
-                        break;
-                    }
-                    b'D' | b'U' | b'I' | b'F' | b'R' | b'W' | b'N' | b't' | b'l' | b'L'
-                    | b'o' | b'H' | b'B' | b'S' | b'T' => {
-                        let val = if k + 1 < a.len() {
-                            &a[k + 1..]
-                        } else if i + 1 < args.len() {
-                            i += 1;
-                            args[i]
-                        } else {
-                            return missing_arg_short(sys, ch);
-                        };
-                        match ch {
-                            b'D' => {
-                                if let Some(eq) = val.iter().position(|&c| c == b'=') {
-                                    actions.push(CliAction::Define(
-                                        val[..eq].to_vec(),
-                                        val[eq + 1..].to_vec(),
-                                    ));
-                                } else {
-                                    actions.push(CliAction::Define(val.to_vec(), Vec::new()));
-                                }
-                            }
-                            b'U' => actions.push(CliAction::Undefine(val.to_vec())),
-                            b'I' => actions.push(CliAction::IncludeDir(val.to_vec())),
-                            b'F' => opts.freeze_state = Some(val.to_vec()),
-                            b'R' => opts.reload_state = Some(val.to_vec()),
-                            b'W' => opts.word_regexp = Some(val.to_vec()),
-                            b't' => actions.push(CliAction::Trace(val.to_vec())),
-                            b'l' => {
-                                let n = parse_m4_i32(val).unwrap_or(0);
-                                opts.arglength = if n > 0 { n as usize } else { 0 };
-                            }
-                            b'L' => {
-                                let n = parse_m4_i32(val).unwrap_or(0);
-                                opts.nesting_limit = Some(if n > 0 { n as usize } else { 0 });
-                            }
-                            b'o' => {
-                                actions.push(CliAction::DebugFile(Some(val.to_vec())));
-                            }
-                            _ => {}
-                        }
-                        break;
-                    }
-                    other => {
-                        let mut msg = Vec::new();
-                        push_bytes!(msg, prog, b": invalid option -- '");
-                        msg.push(other);
-                        push_bytes!(msg, b"'\nTry `", prog, b" --help' for more information.\n");
-                        emit_stderr(sys, &msg);
-                        return 1;
-                    }
-                }
-                k += 1;
-            }
-        } else {
-            actions.push(CliAction::File(a.to_vec()));
-        }
-        i += 1;
     }
 
     if let Some(m4path) = sys.env_var(b"M4PATH") {
