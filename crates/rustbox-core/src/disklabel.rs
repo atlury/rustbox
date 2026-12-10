@@ -7,7 +7,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::byte_io::{read_u32_le, read_u64_le, write_u32_le, write_u64_le};
-use crate::digest::crc32b_ieee;
+use crate::digest::{crc32_ieee_update, crc32b_ieee};
 use crate::limits::{MAX_PART_ENTRIES, checked_alloc_bytes};
 
 pub const GPT_HEADER_SIG: &[u8; 8] = b"EFI PART";
@@ -294,9 +294,9 @@ pub fn gpt_sync_headers(
     gpt_sign_header(bak_hdr, hsz, ent_crc);
 }
 
-pub fn check_gpt_header(
+/// Validate the header and bound the entry geometry before reading the array.
+pub fn gpt_header_geometry(
     hdr: &[u8],
-    ents: &[u8],
     expected_lba: u64,
 ) -> Option<(usize, usize, u64, u64)> {
     if hdr.len() < 92 || &hdr[0..8] != GPT_HEADER_SIG {
@@ -307,9 +307,8 @@ pub fn check_gpt_header(
         return None;
     }
     let stored_crc = read_u32_le(hdr, 16);
-    let mut copy = hdr[..hsz].to_vec();
-    write_u32_le(&mut copy, 16, 0);
-    if crc32b_ieee(&copy) != stored_crc {
+    let prefix_crc = crc32_ieee_update(crc32b_ieee(&hdr[..16]), &[0; 4]);
+    if crc32_ieee_update(prefix_crc, &hdr[20..hsz]) != stored_crc {
         return None;
     }
     let nents = read_u32_le(hdr, 80) as usize;
@@ -318,13 +317,20 @@ pub fn check_gpt_header(
         return None;
     }
     let arysz = checked_alloc_bytes(nents, esz, 16 * 1024 * 1024).ok()?;
-    if esz < 128 || arysz == 0 || ents.len() < arysz {
-        return None;
-    }
-    if crc32b_ieee(&ents[..arysz]) != read_u32_le(hdr, 88) {
+    if esz < 128 || arysz == 0 {
         return None;
     }
     Some((nents, esz, read_u64_le(hdr, 40), read_u64_le(hdr, 48)))
+}
+
+pub fn check_gpt_header(
+    hdr: &[u8],
+    ents: &[u8],
+    expected_lba: u64,
+) -> Option<(usize, usize, u64, u64)> {
+    let meta = gpt_header_geometry(hdr, expected_lba)?;
+    let data = ents.get(..meta.0 * meta.1)?;
+    (crc32b_ieee(data) == read_u32_le(hdr, 88)).then_some(meta)
 }
 
 pub fn format_gpt_attrs(attrs: u64) -> String {

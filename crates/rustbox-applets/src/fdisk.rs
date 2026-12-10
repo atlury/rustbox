@@ -14,7 +14,7 @@ use rustbox_core::byte_io::{
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::disklabel::{
-    GPT_DEFAULT_TYPE, GPT_HEADER_SIG, build_protective_mbr, check_gpt_header,
+    GPT_DEFAULT_TYPE, GPT_HEADER_SIG, build_protective_mbr, gpt_header_geometry,
     decode_gpt_utf16_name, dos_entry_is_used, dos_type_name, fdisk_partname, format_chs,
     gpt_sync_headers, is_bsd_dos_type, is_extended_dos_type as is_extended_type, make_mbr_entry,
     mbr_sync_chs,
@@ -715,33 +715,42 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
     let budget = crate::security_gate::resource_budget_for_env(b"fdisk", sys);
     let max_entries = budget.max_entries.min(rustbox_core::limits::MAX_PART_ENTRIES) as usize;
     let max_bytes = budget.max_item_bytes.min(16 * 1024 * 1024) as usize;
-    let mut read_copy = |lba: u64, header: &mut [u8]| {
-        if pread_exact(sys, fd, lba * sector_size, header) != ssz || &header[..8] != GPT_HEADER_SIG {
+    let mut read_copy = |lba: u64, header: &mut [u8], retain_entries: bool| {
+        if pread_exact(sys, fd, lba * sector_size, header) != ssz {
             return None;
         }
-        let count = read_u32_le(header, 80) as usize;
-        let stride = read_u32_le(header, 84) as usize;
-        if count == 0 || count > max_entries || !(128..=1024).contains(&stride) {
+        let meta = gpt_header_geometry(header, lba)?;
+        let (count, stride, _, _) = meta;
+        let len = count * stride;
+        if count > max_entries || stride > 1024 || len > max_bytes {
             return None;
         }
-        let len = rustbox_core::limits::checked_alloc_bytes(count, stride, max_bytes).ok()?;
         let offset = read_u64_le(header, 72).checked_mul(sector_size)?;
         if offset.checked_add(len as u64)? > total_bytes {
             return None;
         }
-        let mut entries = rustbox_core::limits::try_alloc_zeroed(len, max_bytes).ok()?;
-        if pread_exact(sys, fd, offset, &mut entries) != len {
+        // With a usable primary, only the checksum of the backup array is needed.
+        let buffer_len = if retain_entries { len } else { len.min(32 * 1024) };
+        let mut entries = rustbox_core::limits::try_alloc_zeroed(buffer_len, max_bytes).ok()?;
+        let mut crc = 0;
+        for start in (0..len).step_by(buffer_len) {
+            let block = &mut entries[..buffer_len.min(len - start)];
+            if pread_exact(sys, fd, offset + start as u64, block) != block.len() {
+                return None;
+            }
+            crc = rustbox_core::digest::crc32_ieee_update(crc, block);
+        }
+        if crc != read_u32_le(header, 88) {
             return None;
         }
-        let meta = check_gpt_header(header, &entries, lba)?;
         Some((entries, meta))
     };
 
     let bak_lba = total_sectors - 1;
     let mut pri_hdr = vec![0; ssz];
     let mut bak_hdr = vec![0; ssz];
-    let primary = read_copy(1, &mut pri_hdr);
-    let backup = read_copy(bak_lba, &mut bak_hdr);
+    let primary = read_copy(1, &mut pri_hdr, true);
+    let backup = read_copy(bak_lba, &mut bak_hdr, primary.is_none());
     let needs_sync = primary.is_none() || backup.is_none();
     let (ents, meta) = match primary {
         Some(copy) => copy,

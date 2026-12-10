@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check sfdisk partition scanning and reordering on regular-file images."""
+"""Check partition scanning, reordering and GPT copy recovery on regular-file images."""
 import json
 import os
 import struct
@@ -99,3 +99,19 @@ with tempfile.TemporaryDirectory() as directory:
     assert b"gpt" in wipe.stdout and b"dos" in wipe.stdout, wipe.stdout
     blkid = subprocess.run([binary, "blkid", "-p", path], capture_output=True, check=True)
     assert b'PTTYPE="gpt"' in blkid.stdout, blkid.stdout
+
+    # Both the occupied slot and the damaged byte lie beyond the first 32 KiB.
+    count, stride, sectors = 1025, 128, 4096
+    records = bytearray(count * stride)
+    records[-stride:] = entry(0, 2048, stride)
+    healthy = disk(stride, records, sectors)
+    for header_lba in (1, sectors - 1):
+        table_lba = struct.unpack_from("<Q", healthy, header_lba * sector + 72)[0]
+        damaged = bytearray(healthy)
+        damaged[table_lba * sector + len(records) - 1] ^= 1
+        path.write_bytes(damaged)
+        listing = subprocess.run([binary, "fdisk", "-l", path], check=True, capture_output=True)
+        assert (str(path) + str(count)).encode() in listing.stdout
+        assert path.read_bytes() == damaged
+        subprocess.run([binary, "fdisk", path], input=b"w\n", check=True, capture_output=True)
+        assert path.read_bytes() == healthy
