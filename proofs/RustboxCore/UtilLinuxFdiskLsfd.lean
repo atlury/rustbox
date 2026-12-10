@@ -2,6 +2,26 @@ import Std.Tactic.BVDecide
 
 namespace RustboxCore.UtilLinuxFdiskLsfd
 
+/-- A GPT scan reads whole slots. The last block can be smaller than the buffer. -/
+theorem gpt_chunk_bounds (stride first count : Nat)
+    (hs : 128 ≤ stride) (hu : stride ≤ 512) (hf : first < count) :
+    let slots := min (count - first) (4096 / stride)
+    first < first + slots ∧ first + slots ≤ count ∧ slots * stride ≤ 4096 := by
+  dsimp
+  have cap : 0 < 4096 / stride := Nat.div_pos (by omega) (by omega)
+  have bytes := Nat.mul_le_mul_right stride (Nat.min_le_right (count - first) (4096 / stride))
+  have fit := Nat.div_mul_le_self 4096 stride
+  omega
+
+theorem gpt_chunk_slot (slot capacity count : Nat) (hs : slot < count) (hc : 0 < capacity) :
+    let first := capacity * (slot / capacity)
+    let index := slot % capacity
+    first + index = slot ∧ index < min (count - first) capacity := by
+  dsimp
+  have rebuild := Nat.div_add_mod slot capacity
+  have within := Nat.mod_lt slot hc
+  omega
+
 /-- Extract major device number from a 64-bit Linux `dev_t`. -/
 def linuxMajor (dev : BitVec 64) : BitVec 32 :=
   (((dev >>> 8) &&& 0xfff#64) ||| ((dev >>> 32) &&& 0xfffff000#64)).truncate 32
