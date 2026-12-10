@@ -1842,7 +1842,7 @@ impl DiskCtx {
         let grain = self.grain_sectors();
         let free_sectors = if let Some((rlow, rhigh)) = self.dos_disk_limits(false) {
             let mut used = self.dos_ranges_used(false);
-            used.sort_by_key(|r| r.0);
+            used.sort_unstable();
             let mut first = rlow;
             let mut has_gap = false;
             for (ps, pe) in used {
@@ -2193,7 +2193,7 @@ impl DiskCtx {
                 .collect();
             let sorted_already = items.windows(2).all(|w| w[0].0 <= w[1].0);
             if !sorted_already {
-                items.sort_by_key(|it| it.0);
+                rustbox_core::sort_records_by(&mut items, |a, b| a.0.cmp(&b.0));
                 let ext_off = dos.ext_offset;
                 let mut rebuilt = Vec::with_capacity(items.len());
                 for (idx, &(abs_st, nr, boot, ty)) in items.iter().enumerate() {
@@ -2258,7 +2258,7 @@ impl DiskCtx {
                 used.push(gpt.entry_lbas(i));
             }
         }
-        used.sort_by_key(|u| u.0);
+        used.sort_unstable();
         let mut segs = Vec::new();
         let mut cur = gpt.first_usable;
         for (us, ue) in used {
