@@ -47,35 +47,19 @@ fn cut_range_contains(lo: u64, hi: u64, pos: u64) -> bool {
 }
 
 fn normalize_ranges(mut ranges: Vec<Range>, complement: bool) -> Vec<Range> {
-    for r in &mut ranges {
-        if r.hi == 0 {
-            r.hi = u64::MAX;
-        }
-    }
-    ranges.sort_by_key(|r| (r.lo, r.hi));
-    let mut merged: Vec<Range> = Vec::with_capacity(ranges.len());
-    for r in ranges {
-        if let Some(last) = merged.last_mut() {
-            let touches = if complement {
-                r.lo <= last.hi.saturating_add(1)
-            } else {
-                r.lo <= last.hi
-            };
-            if touches {
-                if r.hi > last.hi {
-                    last.hi = r.hi;
-                }
-                continue;
-            }
-        }
-        merged.push(r);
-    }
+    ranges.sort_unstable_by_key(|r| r.lo);
+    ranges.dedup_by(|next, prev| {
+        let limit = if complement { prev.hi.saturating_add(1) } else { prev.hi };
+        if next.lo > limit { return false; }
+        prev.hi = prev.hi.max(next.hi);
+        true
+    });
     if !complement {
-        return merged;
+        return ranges;
     }
     let mut comp = Vec::new();
     let mut next_lo = 1u64;
-    for r in merged {
+    for r in ranges {
         if next_lo < r.lo {
             comp.push(Range { lo: next_lo, hi: r.lo - 1 });
         }

@@ -82,4 +82,14 @@ theorem cutRangeContains_singleton (n : Nat) (h : 1 ≤ n) :
     cutRangeContains n n n = true := by
   simp [cutRangeContains, h]
 
+/-- Joining two ordered, overlapping or adjacent intervals preserves membership.
+    Open ends have already been normalized to the largest machine position. -/
+theorem cut_merge_contains (lo hi next last pos : Nat)
+    (ordered : lo ≤ next) (touch : next ≤ hi + 1) (hiPos : 0 < hi) (lastPos : 0 < last) :
+    cutRangeContains lo (max hi last) pos =
+      (cutRangeContains lo hi pos || cutRangeContains next last pos) := by
+  apply Bool.eq_iff_iff.mpr
+  simp [cutRangeContains, Nat.ne_of_gt hiPos, Nat.ne_of_gt lastPos]
+  omega
+
 end RustboxCore.BasencCut
