@@ -10,6 +10,7 @@ use lilytub_lalr::{Action, Grammar};
 struct Spec {
     prologue: String,
     union: Option<String>,
+    locations: bool,
     types: BTreeMap<String, String>,
     names: Vec<(String, Option<i32>)>,
     precedence: String,
@@ -20,6 +21,8 @@ struct Spec {
 struct Rule {
     lhs: String,
     rhs: Vec<String>,
+    // A synthetic empty rule sees the preceding symbols of its enclosing rule.
+    prefix: Option<Vec<String>>,
     action: Option<String>,
     precedence: Option<String>,
 }
@@ -71,6 +74,7 @@ impl Spec {
             }
             let directive = token(&mut s)?;
             match directive {
+                "%locations" => self.locations = true,
                 "%union" => self.union = Some(token(&mut s)?.into()),
                 "%start" => self.start = Some(token(&mut s)?.into()),
                 "%destructor" => {
@@ -135,10 +139,14 @@ impl Spec {
             if token(&mut s)? != ":" {
                 return Err(format!("expected ':' after {lhs}"));
             }
+            if self.start.is_none() {
+                self.start = Some(lhs.into());
+            }
             loop {
                 let mut rule = Rule {
                     lhs: lhs.into(),
                     rhs: Vec::new(),
+                    prefix: None,
                     action: None,
                     precedence: None,
                 };
@@ -158,14 +166,20 @@ impl Spec {
                     if t == "%empty" {
                         continue;
                     }
+                    if let Some(code) = rule.action.take() {
+                        let name = format!("@rustbox.{}", self.rules.len());
+                        self.rules.push(Rule {
+                            lhs: name.clone(),
+                            rhs: Vec::new(),
+                            prefix: Some(rule.rhs.clone()),
+                            action: Some(code),
+                            precedence: None,
+                        });
+                        rule.rhs.push(name);
+                    }
                     if t.starts_with('{') {
-                        if rule.action.replace(t.into()).is_some() {
-                            return Err("multiple actions require a midrule production".into());
-                        }
+                        rule.action = Some(t.into());
                     } else {
-                        if rule.action.is_some() {
-                            return Err("midrule action requires a separate production".into());
-                        }
                         rule.rhs.push(t.into())
                     }
                 };
@@ -204,15 +218,21 @@ impl Spec {
         }
         text
     }
-    fn action(&self, mut s: &str, rule: &Rule) -> Result<String, String> {
+    fn action(&self, mut s: &str, rule: &Rule, destructor: bool) -> Result<String, String> {
         let mut out = String::new();
+        let mut required_history = None;
         while !s.is_empty() {
             if let Some(n) = quoted(s)? {
                 out += &s[..n];
                 s = &s[n..];
                 continue;
             }
-            if !s.starts_with('$') {
+            let location = self.locations
+                && s.starts_with('@')
+                && s.as_bytes()
+                    .get(1)
+                    .is_some_and(|c| *c == b'$' || *c == b'-' || c.is_ascii_digit());
+            if !location && !s.starts_with('$') {
                 let c = s.chars().next().unwrap();
                 out.push(c);
                 s = &s[c.len_utf8()..];
@@ -227,24 +247,56 @@ impl Spec {
             }
             let sym = if let Some(rest) = s.strip_prefix('$') {
                 s = rest;
-                out += "yyval";
+                out += if location { "yyloc" } else { "yyval" };
                 &rule.lhs
             } else {
+                if destructor {
+                    return Err("destructors can only reference the discarded symbol".into());
+                }
+                let negative = s.starts_with('-');
+                if negative {
+                    s = &s[1..];
+                }
                 let n = s.bytes().take_while(u8::is_ascii_digit).count();
                 let pos = s[..n]
                     .parse::<usize>()
                     .map_err(|_| "bad semantic reference")?;
                 s = &s[n..];
-                let sym = pos
-                    .checked_sub(1)
-                    .and_then(|i| rule.rhs.get(i))
-                    .ok_or("semantic reference outside rule")?;
-                write!(out, "stack[top-{}].value", rule.rhs.len() - pos).unwrap();
+                let rhs = rule.prefix.as_ref().unwrap_or(&rule.rhs);
+                let (distance, sym) = if negative || pos == 0 {
+                    if !location && self.union.is_some() && ty.is_none() {
+                        return Err("reference before rule requires a value type".into());
+                    }
+                    let distance = rhs
+                        .len()
+                        .checked_add(pos)
+                        .ok_or("semantic reference too large")?;
+                    required_history = Some(required_history.unwrap_or(0).max(distance));
+                    (distance, "")
+                } else {
+                    let symbol = rhs.get(pos - 1).ok_or("semantic reference outside rule")?;
+                    (rhs.len() - pos, symbol.as_str())
+                };
+                write!(
+                    out,
+                    "stack[top-{}].{}",
+                    distance,
+                    if location { "loc" } else { "value" }
+                )
+                .unwrap();
                 sym
             };
+            if location {
+                continue;
+            }
             if let Some(tag) = ty.or_else(|| self.types.get(sym).map(String::as_str)) {
                 write!(out, ".{tag}").unwrap()
             }
+        }
+        if let Some(distance) = required_history.filter(|d| *d != 0) {
+            return Ok(format!(
+                "if(top<{distance}){{yyerror(\"semantic reference before parser stack\");goto cleanup;}} {out}"
+            ));
         }
         Ok(out)
     }
@@ -299,6 +351,9 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
         writeln!(hdr, "typedef union YYSTYPE {body} YYSTYPE;").unwrap()
     } else {
         hdr += "#ifndef YYSTYPE\ntypedef int YYSTYPE;\n#endif\n"
+    }
+    if spec.locations {
+        hdr += "#if !defined YYLTYPE && !defined YYLTYPE_IS_DECLARED\ntypedef struct YYLTYPE { int first_line, first_column, last_line, last_column; } YYLTYPE;\n#define YYLTYPE_IS_DECLARED 1\n#define YYLTYPE_IS_TRIVIAL 1\n#endif\nextern YYLTYPE yylloc;\n";
     }
     hdr += "extern YYSTYPE yylval;\nint yyparse(void);\n#endif\n";
     let mut c = spec.prologue.clone();
@@ -367,7 +422,10 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
     ints(&mut c, "yydef", defaults);
     ints(&mut c, "yylen", grammar.rules.iter().map(|r| r.rhs.len()));
     ints(&mut c, "yylhs", grammar.rules.iter().map(|r| r.lhs));
-    c += "struct yyframe {int state,symbol; YYSTYPE value;};\nstatic void yydestroy(int sym, YYSTYPE yyval) {switch(sym){\n";
+    writeln!(c, "#define YYLOCATIONS {}", u8::from(spec.locations)).unwrap();
+    c += "struct yyframe {int state,symbol; YYSTYPE value;\n#if YYLOCATIONS\n YYLTYPE loc;\n#endif\n};\n";
+    c += "#if YYLOCATIONS\n#define YYLOC_ARG(x) , x\n#else\n#define YYLOC_ARG(x)\n#endif\n";
+    c += "static void yydestroy(int sym, YYSTYPE yyval YYLOC_ARG(YYLTYPE yyloc)) {switch(sym){\n";
     for (name, code) in &spec.destruct {
         let sym = if let Some(i) = grammar.terminals.iter().position(|s| s == name) {
             i
@@ -382,10 +440,11 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
         let rule = Rule {
             lhs: name.clone(),
             rhs: Vec::new(),
+            prefix: None,
             precedence: None,
             action: None,
         };
-        writeln!(c, "case {sym}: {} break;", spec.action(code, &rule)?).unwrap()
+        writeln!(c, "case {sym}: {} break;", spec.action(code, &rule, true)?).unwrap()
     }
     c += "}}\n";
     writeln!(c, "#define YYNTOKENS {}", grammar.terminals.len()).unwrap();
@@ -395,7 +454,7 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
     c += before;
     for (i, r) in spec.rules.iter().enumerate() {
         if let Some(act) = &r.action {
-            writeln!(c, "case {}: {} break;", i + 1, spec.action(act, r)?).unwrap()
+            writeln!(c, "case {}: {} break;", i + 1, spec.action(act, r, false)?).unwrap()
         }
     }
     c += after;

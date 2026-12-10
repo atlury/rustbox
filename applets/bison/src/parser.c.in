@@ -4,6 +4,23 @@
 #else
 #define YYTRACE(...) ((void)0)
 #endif
+#if YYLOCATIONS
+#if defined YYLTYPE_IS_TRIVIAL && YYLTYPE_IS_TRIVIAL
+YYLTYPE yylloc = {1, 1, 1, 1};
+#else
+YYLTYPE yylloc;
+#endif
+#define YYRHSLOC(rhs, k) ((rhs)[k].loc)
+#ifndef YYLLOC_DEFAULT
+#define YYLLOC_DEFAULT(cur, rhs, n) do { \
+    (cur).first_line = (n) ? YYRHSLOC(rhs,1).first_line : YYRHSLOC(rhs,0).last_line; \
+    (cur).first_column = (n) ? YYRHSLOC(rhs,1).first_column : YYRHSLOC(rhs,0).last_column; \
+    (cur).last_line = YYRHSLOC(rhs,n).last_line; \
+    (cur).last_column = YYRHSLOC(rhs,n).last_column; \
+} while (0)
+#endif
+#endif
+#define YYERROR do { ++yynerrs; top -= yylen[rule]; goto yyrecover; } while (0)
 static int yylookup(const struct yyentry *entries, const int *offsets,
                     int state, int key, int fallback) {
   for (int i = offsets[state]; i < offsets[state + 1]; ++i)
@@ -20,6 +37,9 @@ int yyparse(void) {
     yyerror("memory exhausted");
     return 2;
   }
+#if YYLOCATIONS
+  stack[0].loc = yylloc;
+#endif
   for (;;) {
     int state = stack[top].state, action = yydef[state], to;
     YYTRACE("Entering state %d\n", state);
@@ -32,7 +52,10 @@ int yyparse(void) {
     }
     if (action > 0) {
       YYTRACE("Shifting token %d\n", tok);
-      next = (struct yyframe){action - 1, tok, yylval};
+      next = (struct yyframe){.state=action-1, .symbol=tok, .value=yylval};
+#if YYLOCATIONS
+      next.loc = yylloc;
+#endif
       tok = -1;
       if (recovering)
         --recovering;
@@ -46,17 +69,22 @@ int yyparse(void) {
       if (recovering == 3) {
         if (tok == 0)
           goto cleanup;
-        yydestroy(tok, yylval);
+        yydestroy(tok, yylval YYLOC_ARG(yylloc));
         tok = -1;
       }
+      goto yyrecover;
+    yyrecover:
       recovering = 3;
       while ((to = yylookup(yyact, yyaoff, stack[top].state, 1, 0)) <= 0) {
         if (!top)
           goto cleanup;
-        yydestroy(stack[top].symbol, stack[top].value);
+        yydestroy(stack[top].symbol, stack[top].value YYLOC_ARG(stack[top].loc));
         --top;
       }
-      next = (struct yyframe){to - 1, 1, yylval};
+      next = (struct yyframe){.state=to-1, .symbol=1, .value=yylval};
+#if YYLOCATIONS
+      next.loc = yylloc;
+#endif
       goto push;
     }
     int rule = -action - 1;
@@ -68,13 +96,20 @@ int yyparse(void) {
     YYSTYPE yyval = {0};
     if (yylen[rule])
       yyval = stack[top + 1 - yylen[rule]].value;
+#if YYLOCATIONS
+    YYLTYPE yyloc = {0};
+    YYLLOC_DEFAULT(yyloc, stack + top - yylen[rule], yylen[rule]);
+#endif
     switch (rule) { /* YY_RULE_ACTIONS */ }
     top -= yylen[rule];
     int lhs = yylhs[rule];
     to = yylookup(yygoto, yygoff, stack[top].state, lhs, -1);
     if (to < 0)
       goto cleanup;
-    next = (struct yyframe){to, lhs + YYNTOKENS, yyval};
+    next = (struct yyframe){.state=to, .symbol=lhs+YYNTOKENS, .value=yyval};
+#if YYLOCATIONS
+    next.loc=yyloc;
+#endif
   push:
     if (top + 1 == cap) {
       if (cap > SIZE_MAX / 2 / sizeof(*stack))
@@ -92,9 +127,9 @@ exhausted:
   result = 2;
 cleanup:
   if (tok >= 0)
-    yydestroy(tok, yylval);
+    yydestroy(tok, yylval YYLOC_ARG(yylloc));
   while (top) {
-    yydestroy(stack[top].symbol, stack[top].value);
+    yydestroy(stack[top].symbol, stack[top].value YYLOC_ARG(stack[top].loc));
     --top;
   }
   free(stack);
