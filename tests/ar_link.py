@@ -69,6 +69,17 @@ def check(binary):
             os.unlink("thin.a")
         assert results[0] == results[1], flags
 
+    Path("kernel").mkdir()
+    os.link(public, "kernel/api.o")
+    run([binary, "ar", "cDPrST", "kernel/built-in.a", "kernel/api.o"])
+    run([binary, "ar", "cDPrST", "vmlinux.a", "kernel/built-in.a", local])
+    os.unlink("kernel/built-in.a")
+    run([binary, "ar", "mPiT", "kernel/api.o", "vmlinux.a"])
+    assert run(["ar", "t", "vmlinux.a"]).splitlines() == [b"kernel/api.o", os.fsencode(local)]
+    run(["ld", "-r", "--whole-archive", "vmlinux.a", "--no-whole-archive", "-o", "vmlinux.o"])
+    run(["cc", "caller.o", "vmlinux.o", "-o", "linked"])
+    run(["./linked"])
+
 
 if __name__ == "__main__":
     binary = str(Path(sys.argv[1]).resolve(strict=True))
