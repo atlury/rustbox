@@ -43,32 +43,44 @@ impl<T, V> Dfa<T, V> {
         T: Ord,
         V: Differentiable<T> + Normalize + Ord + Clone,
     {
+        Self::from_derivatives_bounded(initial, u32::MAX)
+            .expect("DFA state indices must fit in u32")
+    }
+
+    /// Stops before adding a state beyond the caller's construction budget.
+    pub fn from_derivatives_bounded(initial: Vec<V>, limit: u32) -> Option<(Dfa<T, V>, BTreeMap<V, u32>)>
+    where
+        T: Ord,
+        V: Differentiable<T> + Normalize + Ord + Clone,
+    {
         fn index<V: Ord + Clone>(
-            &mut (ref mut indices, ref mut next): &mut (BTreeMap<V, u32>, VecDeque<V>),
+            (indices, next): &mut (BTreeMap<V, u32>, VecDeque<V>),
             re: V,
-        ) -> u32 {
-            let next_index = indices.len() as u32;
-            *indices
-                .entry(re.clone()) // FIXME: unnecessary allocation
-                .or_insert_with(|| {
-                    next.push_back(re);
-                    next_index
-                })
+            limit: u32,
+        ) -> Option<u32> {
+            if let Some(&id) = indices.get(&re) {
+                return Some(id);
+            }
+            let id = u32::try_from(indices.len()).ok()?;
+            if id >= limit { return None; }
+            indices.insert(re.clone(), id);
+            next.push_back(re);
+            Some(id)
         }
 
         let mut result = Dfa { states: Vec::new() };
         let mut worklist = (BTreeMap::new(), VecDeque::new());
 
         for r in initial {
-            index(&mut worklist, r.normalize());
+            index(&mut worklist, r.normalize(), limit)?;
         }
 
         while let Some(re) = worklist.1.pop_front() {
             let d = re.derivative();
             let mut by_char = BTreeMap::new();
-            let default = index(&mut worklist, d.rest.normalize());
+            let default = index(&mut worklist, d.rest.normalize(), limit)?;
             for (chars, dre) in d.d {
-                let ix = index(&mut worklist, dre.normalize());
+                let ix = index(&mut worklist, dre.normalize(), limit)?;
                 // no point putting entries that are equal to the default
                 if ix != default {
                     for ch in chars {
@@ -83,7 +95,7 @@ impl<T, V> Dfa<T, V> {
             });
         }
 
-        (result, worklist.0)
+        Some((result, worklist.0))
     }
 
     /// Apply a function to each state's value.
