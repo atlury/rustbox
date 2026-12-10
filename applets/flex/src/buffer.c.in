@@ -9,11 +9,16 @@ YY_BUFFER_STATE yy_create_buffer(FILE *, int);
 void yy_delete_buffer(YY_BUFFER_STATE);
 void yy_switch_to_buffer(YY_BUFFER_STATE);
 void yyrestart(FILE *);
+void yypush_buffer_state(YY_BUFFER_STATE);
+void yypop_buffer_state(void);
+struct yysaved { YY_BUFFER_STATE buffer; struct yysaved *previous; };
+static struct yysaved *yy_saved;
+static int yy_match_bol;
 static YY_BUFFER_STATE yy_current;
 static int yy_buffer_switched;
 #define YY_CURRENT_BUFFER yy_current
 FILE *yyin, *yyout;
-int yylineno = 1, yyleng;
+int yylineno = 1, yyleng, yy_flex_debug;
 char *yytext;
 static size_t yytext_cap;
 static int yy_mode;
@@ -68,8 +73,28 @@ void yy_switch_to_buffer(YY_BUFFER_STATE b) {
     yyin = b->file;
 }
 void yyrestart(FILE *f) {
+  if (!yy_current) yy_switch_to_buffer(yy_create_buffer(f, YY_BUF_SIZE));
+  else { yy_current->file=f; yy_current->count=0; yy_current->bol=1; yyin=f; }
+}
+void yypush_buffer_state(YY_BUFFER_STATE b) {
+  if (!b) return;
+  if (yy_current) {
+    struct yysaved *saved=malloc(sizeof(*saved));
+    if (!saved) yyfatal("out of memory");
+    *saved=(struct yysaved){yy_current, yy_saved};
+    yy_saved=saved;
+  }
+  yy_switch_to_buffer(b);
+}
+void yypop_buffer_state(void) {
+  if (!yy_current) return;
   yy_delete_buffer(yy_current);
-  yy_switch_to_buffer(yy_create_buffer(f, YY_BUF_SIZE));
+  if (yy_saved) {
+    struct yysaved *saved=yy_saved;
+    yy_saved=saved->previous;
+    yy_switch_to_buffer(saved->buffer);
+    free(saved);
+  }
 }
 static int yyget(void) {
   if (yy_current->count)

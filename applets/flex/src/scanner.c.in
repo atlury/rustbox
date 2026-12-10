@@ -2,6 +2,7 @@
     if(!yyout)yyout=stdout;
     if(!yy_current)yy_switch_to_buffer(yy_create_buffer(yyin,YY_BUF_SIZE));
     for(;;) {
+        yy_match_bol=yy_current->bol;
         unsigned state=yystart[2*yy_mode+yy_current->bol], rule=0;
         size_t n=0, accepted=0;
         int b;
@@ -33,5 +34,7 @@
         yytext=yygrow(yytext,&yytext_cap,n+1);yytext[n]=0;yyleng=(int)n;
         if(n)yy_current->bol=yytext[n-1]=='\n';
         if(YY_TRACK_LINES)for(size_t i=0;i<n;++i)if(yytext[i]=='\n')++yylineno;
+        if(yy_flex_debug)fprintf(stderr,"scanner rule %u, %d bytes\n",rule,yyleng);
+        if(n){ YY_USER_ACTION }
         if(!rule){ECHO;continue;}
         switch(rule){

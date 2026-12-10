@@ -129,6 +129,40 @@ impl Parser<'_> {
             vec![],
         ))
     }
+    fn repeat_count(&mut self) -> Result<usize, String> {
+        let digits = self.s.iter().take_while(|c| c.is_ascii_digit()).count();
+        let count = core::str::from_utf8(&self.s[..digits])
+            .ok()
+            .and_then(|s| s.parse::<usize>().ok())
+            .filter(|n| *n <= 65535)
+            .ok_or("invalid scanner repetition count")?;
+        self.s = &self.s[digits..];
+        Ok(count)
+    }
+    fn repeat(&mut self, r: R) -> Result<R, String> {
+        let min = self.repeat_count()?;
+        let max = if self.eat(b',') {
+            if self.s.first() == Some(&b'}') {
+                None
+            } else {
+                Some(self.repeat_count()?)
+            }
+        } else {
+            Some(min)
+        };
+        if !self.eat(b'}') || max.is_some_and(|n| n < min) || (min == 0 && max.unwrap_or(0) == 0) {
+            return Err("invalid scanner repetition range".into());
+        }
+        let mut parts = vec![r.clone(); min];
+        match max {
+            Some(n) if n > min => {
+                parts.extend(vec![Regex::Alt(vec![], vec![Regex::Empty, r]); n - min])
+            }
+            None => parts.push(Regex::Kleene(Box::new(r))),
+            _ => {}
+        }
+        Ok(Regex::Cat(parts))
+    }
     fn group(&mut self) -> Result<R, String> {
         if self.depth >= 128 {
             return Err("scanner pattern nesting exceeds 128".into());
@@ -186,12 +220,33 @@ impl Parser<'_> {
                     }
                     _ => byte(c),
                 };
-                if self.eat(b'*') {
-                    r = Regex::Kleene(Box::new(r))
-                } else if self.eat(b'+') {
-                    r = plus(r)
-                } else if self.eat(b'?') {
-                    r = Regex::Alt(vec![], vec![Regex::Empty, r])
+                // A run of ?, +, and * has one of three cardinalities.
+                // Fold it before cloning the operand, including after {m,n}.
+                loop {
+                    if self.s.first() == Some(&b'{')
+                        && self.s.get(1).is_some_and(u8::is_ascii_digit)
+                    {
+                        self.pop()?;
+                        r = self.repeat(r)?;
+                    } else {
+                        let count = self
+                            .s
+                            .iter()
+                            .take_while(|c| matches!(c, b'?' | b'+' | b'*'))
+                            .count();
+                        if count == 0 {
+                            break;
+                        }
+                        let ops = &self.s[..count];
+                        self.s = &self.s[count..];
+                        r = if ops.iter().all(|&op| op == b'+') {
+                            plus(r)
+                        } else if ops.iter().all(|&op| op == b'?') {
+                            Regex::Alt(vec![], vec![Regex::Empty, r])
+                        } else {
+                            Regex::Kleene(Box::new(r))
+                        };
+                    }
                 }
                 parts.push(r);
             }

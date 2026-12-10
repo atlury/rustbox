@@ -22,6 +22,8 @@ struct Spec<'a> {
     tail: &'a str,
     nodefault: bool,
     noyywrap: bool,
+    noinput: bool,
+    nounput: bool,
     lines: bool,
 }
 fn line(s: &str) -> (&str, &str) {
@@ -66,6 +68,8 @@ impl<'a> Spec<'a> {
             tail: "",
             nodefault: false,
             noyywrap: false,
+            noinput: false,
+            nounput: false,
             lines: false,
         };
         loop {
@@ -98,6 +102,8 @@ impl<'a> Spec<'a> {
             if let Some(opts) = t.strip_prefix("%option ") {
                 for o in opts.split_ascii_whitespace() {
                     match o {
+                        "noinput" => spec.noinput = true,
+                        "nounput" => spec.nounput = true,
                         "noyywrap" => spec.noyywrap = true,
                         "nodefault" => spec.nodefault = true,
                         "yylineno" => spec.lines = true,
@@ -343,8 +349,15 @@ impl<'a> Spec<'a> {
             u8::from(self.nodefault)
         )
         .unwrap();
-        c += "static inline int input(void){int c=yyget();if(c==EOF)return 0;if(YY_TRACK_LINES && c=='\\n')++yylineno;yy_current->bol=c=='\\n';return c;}\nstatic inline void unput(int c){yyput((unsigned char)c);if(YY_TRACK_LINES && c=='\\n')--yylineno;}\n";
-        c += "#ifndef YY_DECL\n#define YY_DECL int yylex(void)\n#endif\nYY_DECL {\n";
+        if !self.noinput {
+            c += "static inline int input(void){int c=yyget();if(c==EOF)return 0;if(YY_TRACK_LINES && c=='\\n')++yylineno;yy_current->bol=c=='\\n';return c;}\n";
+        }
+        if !self.nounput {
+            c += "static inline void unput(int c){yyput((unsigned char)c);if(YY_TRACK_LINES && c=='\\n')--yylineno;}\n";
+        }
+        c += "#ifndef YY_USER_ACTION\n#define YY_USER_ACTION\n#endif\n";
+        c += "static inline void yyless(int keep){if(keep<0 || keep>yyleng)yyfatal(\"invalid yyless length\"); while(yyleng>keep){unsigned char c=yytext[--yyleng]; yyput(c); if(YY_TRACK_LINES && c=='\\n')--yylineno;} yytext[keep]=0; yy_current->bol=keep?yytext[keep-1]=='\\n':yy_match_bol;}\n";
+        c += "#ifndef YY_DECL\nint yylex(void);\n#define YY_DECL int yylex(void)\n#endif\nYY_DECL {\n";
         c += &self.local;
         c += include_str!("scanner.c.in");
         for (i, r) in self.rules.iter().enumerate() {
