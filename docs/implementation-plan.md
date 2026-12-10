@@ -185,6 +185,13 @@ The compression regression checks five display aliases against their expansion-r
 | Pack the two findmnt help pages in the full profile | 3,792,952 |
 | Share fstab and mountinfo line decoders across callers | 3,791,048 |
 | Stream typed findmnt JSON and share byte-preserving column renderers | 3,790,168 |
+| Store GPT partition type identifiers in 16 bytes and share UUID formatting | 3,782,856 |
+
+At `d1bc3593` the installed x86_64 release is **3,782,856 bytes**, down 7,312 bytes. AArch64 is **4,196,616 bytes**, down 6,656 bytes. Clean builds reproduced both stripped static executables, each listing all 190 manifest names. The remaining reductions to reach 999,999 bytes are 2,782,857 and 3,196,617 bytes respectively.
+
+On both architectures, real fdisk commands wrote all 184 numbered GPT types to temporary disk images. Both partition arrays matched independently encoded GUIDs and the complete images matched the previous release. Tests also covered the seven short and long sfdisk aliases, custom GUIDs, invalid operands and unknown-type display. On native AArch64, median listing time across 12 interleaved runs per binary fell from 6.22 to 5.12 ms for fdisk on 2,048 partitions and from 1.03 to 0.87 ms for sfdisk on 256. On the 2,048-partition image, both sfdisk releases silently listed just 256 entries. The configured sfdisk limit is 4,096. Complete bounded probing above 256 remains open.
+
+Lean proved that converting the three mixed-endian GPT fields twice restores every byte. AFL++ compared GUID parsing and formatting with a UBSan-instrumented libuuid oracle driver for 4,110 executions with zero saved crashes or hangs. Valgrind reported zero errors for the fdisk listing. All 272 workspace tests, 255 hosted ASan tests, 53 POSIX probes and four isolation profiles passed. TLC returned the expected outcomes for all 15 existing configurations. The broad differential result remained 2,656 of 2,846, with the 190 failures in four utilities outside the manifest.
 
 At `c74e588a` clean builds reproduced both stripped static executables byte for byte. Both list all 190 manifest names. The installed x86_64 executable is **3,790,168 bytes**, down 880 bytes from `4f10f3aa`. AArch64 is **4,203,272 bytes**, down 240 bytes, and still uses Rust std with static musl. Reaching 999,999 bytes requires another 2,790,169 and 3,203,273 bytes respectively.
 
