@@ -167,8 +167,8 @@ pub(super) fn renameat2(old_dir: i32, old: &[u8], new_dir: i32, new: &[u8], flag
 // Both Linux backends operate on kernel-owned directory descriptors.
 macro_rules! linux_archive_fd_ops {
     () => {
-        fn rename_at(&mut self, old_dir: i32, old: &[u8], new_dir: i32, new: &[u8]) -> Result<(), i32> {
-            $crate::linux_abi::renameat2(old_dir, old, new_dir, new, 0)
+        fn rename_noreplace_at(&mut self, old_dir: i32, old: &[u8], new_dir: i32, new: &[u8], noreplace: bool) -> Result<(), i32> {
+            $crate::linux_abi::renameat2(old_dir, old, new_dir, new, usize::from(noreplace))
         }
         fn rename_noreplace(&mut self, old: &[u8], new: &[u8], noreplace: bool) -> Result<(), i32> {
             $crate::linux_abi::renameat2($crate::AT_FDCWD, old, $crate::AT_FDCWD, new, usize::from(noreplace))

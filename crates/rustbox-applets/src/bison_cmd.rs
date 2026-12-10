@@ -9591,17 +9591,24 @@ fn read_bison_file_bounded(
     read_bison_fd_bounded(sys, Some(fd), max_bytes)
 }
 
-fn bison_file_error(sys: &mut dyn Sys, prog: &[u8], action: &[u8], path: &[u8], errno: i32) -> i32 {
+pub(super) fn bison_file_error(sys: &mut dyn Sys, prog: &[u8], action: &[u8], path: &[u8], errno: i32) -> i32 {
     let mut msg = action.to_vec();
     msg.extend_from_slice(&crate::bison_diag::shell_quote(path));
     emit_stderr(sys, &rustbox_core::diag::format_error(prog, Some(errno), &msg));
     1
 }
 
-fn open_bison_input(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
+pub(super) fn open_bison_input(sys: &mut dyn Sys, path: &[u8]) -> Result<i32, i32> {
     sys.openat_flags(
         rustbox_sys::AT_FDCWD, path, 0, rustbox_sys::DD_O_NONBLOCK, 0, true, false,
     )
+}
+
+pub(super) fn read_bison_source(
+    sys: &mut dyn Sys, fd: Option<i32>, max_bytes: usize,
+) -> Result<(Vec<u8>, Result<(u64, u64), i32>), i32> {
+    let id = sys.fstat_fd(fd.unwrap_or(0)).map(|s| (s.dev, s.ino));
+    read_bison_fd_bounded(sys, fd, max_bytes).map(|bytes| (bytes, id))
 }
 
 // None denotes inherited stdin. Only descriptors opened by Bison are closed.
@@ -10233,10 +10240,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     } else {
         open_bison_input(sys, &grammar_file).map(Some)
     };
-    let (src, grammar_identity) = match input.and_then(|fd| {
-        let id = sys.fstat_fd(fd.unwrap_or(0)).map(|s| (s.dev, s.ino));
-        read_bison_fd_bounded(sys, fd, max_input_bytes).map(|data| (data, id))
-    }) {
+    let (src, grammar_identity) = match input.and_then(|fd| read_bison_source(sys, fd, max_input_bytes)) {
         Ok(grammar) => grammar,
         Err(27) => {
             emit_stderr(sys, b"bison: input exceeds resource budget\n");
@@ -10274,11 +10278,11 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     st.diags.extend(scanner.tok_diags.into_iter().map(|(_, d)| d));
     st.flush_diags(sys);
     if st.exit_mismatch {
-        st.diag.finalize_fixits(sys);
+        st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
         return 63;
     }
     if st.diag.has_complaint {
-        st.diag.finalize_fixits(sys);
+        st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
         return 1;
     }
 
@@ -10288,7 +10292,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     };
     st.flush_diags(sys);
     if st.diag.has_complaint {
-        st.diag.finalize_fixits(sys);
+        st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
         return 1;
     }
 
@@ -10526,7 +10530,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
     }
 
     if st.diag.features.syntax_only {
-        st.diag.finalize_fixits(sys);
+        st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
         return if st.diag.has_error() { 1 } else { 0 };
     }
 
@@ -10730,18 +10734,18 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                 }
             }
         } else {
-            st.diag.finalize_fixits(sys);
+            st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
             return 1;
         }
         if m4_code != 0 {
-            st.diag.finalize_fixits(sys);
+            st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
             return 1;
         }
     } else if !st.cfg.no_parser_flag && st.cfg.spec_outfile.as_deref() == Some(&st.grammar_file) {
         let _ = outputs.check_and_register(&names.parser_file, &st.grammar_file, &mut st.diag, sys);
     }
 
-    st.diag.finalize_fixits(sys);
+    st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);
     if st.diag.has_error() { 1 } else { 0 }
 }
 

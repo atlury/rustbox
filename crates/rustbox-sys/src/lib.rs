@@ -957,8 +957,18 @@ pub trait Sys {
         newdirfd: i32,
         newname: &[u8],
     ) -> Result<(), i32> {
+        self.rename_noreplace_at(olddirfd, oldname, newdirfd, newname, false)
+    }
+    fn rename_noreplace_at(
+        &mut self,
+        olddirfd: i32,
+        oldname: &[u8],
+        newdirfd: i32,
+        newname: &[u8],
+        noreplace: bool,
+    ) -> Result<(), i32> {
         if olddirfd == AT_FDCWD && newdirfd == AT_FDCWD {
-            return self.rename_noreplace(oldname, newname, false);
+            return self.rename_noreplace(oldname, newname, noreplace);
         }
         Err(38)
     }

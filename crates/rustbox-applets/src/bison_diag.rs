@@ -9,6 +9,53 @@ use rustbox_sys::Sys;
 
 use crate::common::emit_stderr;
 
+fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], identity: (u64, u64)) -> Result<(), i32> {
+    use crate::safe_fs::{create_temp_excl_in_dir, split_parent_and_leaf};
+    use rustbox_sys::{DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK};
+    let (parent, leaf) = split_parent_and_leaf(path)?;
+    let dir = crate::net_fetch::open_explicit_parent_dir(sys, parent, false)?;
+    let result = (|| {
+        let source = sys.fstat_at(dir, leaf, false)?;
+        if (source.dev, source.ino) != identity { return Err(116); }
+        if source.mode & 0o170000 != 0o100000 { return Err(22); }
+        let mut backup = leaf.to_vec();
+        backup.push(b'~');
+        match sys.fstat_at(dir, &backup, false) {
+            Err(2) => {
+                // Prepare the complete replacement before moving the input to its backup.
+                let (fd, temp) = create_temp_excl_in_dir(sys, dir, b".bison", source.mode & 0o777)?;
+                let publish = sys.write_fd(fd, data).and_then(|()| sys.fsync_fd(fd, false))
+                    .and(sys.close_fd(fd)).and_then(|()| {
+                        sys.rename_noreplace_at(dir, leaf, dir, &backup, true)?;
+                        if let Err(errno) = sys.rename_noreplace_at(dir, &temp, dir, leaf, true) {
+                            let _ = sys.rename_noreplace_at(dir, &backup, dir, leaf, true);
+                            return Err(errno);
+                        }
+                        Ok(())
+                    });
+                if publish.is_err() { let _ = sys.unlink_at(dir, &temp, false); }
+                publish
+            }
+            Ok(st) if st.mode & 0o170000 == 0o100000
+                && (st.dev, st.ino) != (source.dev, source.ino) => {
+                // A prior backup exists. Retain the live inode, its links and its metadata.
+                let fd = sys.openat_flags(dir, leaf, 1, DD_O_NOFOLLOW | DD_O_NONBLOCK | DD_O_NOCTTY,
+                    0, true, true)?;
+                let result = (|| {
+                    let opened = sys.fstat_fd(fd)?;
+                    if (opened.dev, opened.ino) != (source.dev, source.ino) { return Err(116); }
+                    sys.ftruncate_fd(fd, 0)?;
+                    sys.write_fd(fd, data)
+                })();
+                result.and(sys.close_fd(fd))
+            }
+            Ok(_) => Err(17),
+            Err(errno) => Err(errno),
+        }
+    })();
+    result.and(sys.close_fd(dir))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Boundary {
     pub file: Vec<u8>,
@@ -738,7 +785,7 @@ impl DiagState {
         emit_stderr(sys, &out);
     }
 
-    pub fn finalize_fixits(&mut self, sys: &mut dyn Sys) {
+    pub fn finalize_fixits(&mut self, sys: &mut dyn Sys, grammar_id: Result<(u64, u64), i32>, max_bytes: usize) {
         if self.fixits.is_empty() {
             return;
         }
@@ -749,111 +796,110 @@ impl DiagState {
                 (start.line, start.byte)
             });
             let file = &self.fixits[order[0]].loc.start.file;
-            if let Ok(orig) = sys.read_file(file) {
-                let mut out = Vec::with_capacity(orig.len() + 64);
-                let mut pos = 0usize;
-                let mut line = 1usize;
-                let mut byte_col = 1usize;
-                for i in order {
-                    let f = &self.fixits[i];
-                    if &f.loc.start.file != file || f.loc.start.line == 0 {
-                        continue;
-                    }
-                    while pos < orig.len() && line < f.loc.start.line {
-                        let b = orig[pos];
-                        out.push(b);
-                        pos += 1;
-                        if b == b'\n' {
-                            line += 1;
-                            byte_col = 1;
-                        }
-                    }
-                    let mut need_eol = false;
-                    while byte_col < f.loc.start.byte {
-                        if pos >= orig.len() {
-                            break;
-                        }
-                        let b = orig[pos];
-                        pos += 1;
-                        byte_col += 1;
-                        if b == b'\n' {
-                            need_eol = true;
-                            line += 1;
-                            byte_col = 1;
-                            out.push(b' ');
-                            break;
-                        }
-                        out.push(b);
-                    }
-                    while need_eol && byte_col < f.loc.start.byte {
-                        out.push(b' ');
-                        byte_col += 1;
-                    }
-                    out.extend_from_slice(&f.fix);
-                    if need_eol {
-                        out.push(b'\n');
-                    }
-                    // Skip bad span [start..end)
-                    let end_line = f.loc.end.line.max(f.loc.start.line);
-                    let end_byte = f.loc.end.byte.max(f.loc.start.byte);
-                    while pos < orig.len() && (line < end_line || (line == end_line && byte_col < end_byte)) {
-                        let b = orig[pos];
-                        pos += 1;
-                        if b == b'\n' {
-                            line += 1;
-                            byte_col = 1;
-                        } else {
-                            byte_col += 1;
-                        }
-                    }
-                    // If erasing the content of a full line, also remove the end-of-line (`fixits.c:190`).
-                    if f.fix.is_empty()
-                        && f.loc.start.byte == 1
-                        && pos < orig.len()
-                        && orig[pos] == b'\n'
-                    {
-                        pos += 1;
+            let loaded;
+            let input = if file == &self.grammar_file {
+                grammar_id.and_then(|id| self.sources.get(file).map(|src| (src, id)).ok_or(2))
+            } else {
+                loaded = crate::bison_cmd::open_bison_input(sys, file)
+                    .and_then(|fd| crate::bison_cmd::read_bison_source(sys, Some(fd), max_bytes));
+                match &loaded {
+                    Ok((src, identity)) => identity.map(|id| (src, id)),
+                    Err(errno) => Err(*errno),
+                }
+            };
+            let (orig, identity) = match input {
+                Ok(input) => input,
+                Err(errno) => {
+                    self.has_complaint = true;
+                    crate::bison_cmd::bison_file_error(sys, &self.prog_name, b"cannot read ", file, errno);
+                    return;
+                }
+            };
+            let mut out = Vec::with_capacity(orig.len() + 64);
+            let mut pos = 0usize;
+            let mut line = 1usize;
+            let mut byte_col = 1usize;
+            for i in order {
+                let f = &self.fixits[i];
+                if &f.loc.start.file != file || f.loc.start.line == 0 {
+                    continue;
+                }
+                while pos < orig.len() && line < f.loc.start.line {
+                    let b = orig[pos];
+                    out.push(b);
+                    pos += 1;
+                    if b == b'\n' {
                         line += 1;
                         byte_col = 1;
                     }
                 }
-                if pos < orig.len() {
-                    out.extend_from_slice(&orig[pos..]);
+                let mut need_eol = false;
+                while byte_col < f.loc.start.byte {
+                    if pos >= orig.len() {
+                        break;
+                    }
+                    let b = orig[pos];
+                    pos += 1;
+                    byte_col += 1;
+                    if b == b'\n' {
+                        need_eol = true;
+                        line += 1;
+                        byte_col = 1;
+                        out.push(b' ');
+                        break;
+                    }
+                    out.push(b);
                 }
-                let mut backup = file.clone();
-                backup.extend_from_slice(b"~");
-                let Ok((parent, leaf)) = crate::safe_fs::split_parent_and_leaf(file) else {
-                    return;
-                };
-                if leaf.is_empty() || leaf == b"." || leaf == b".." {
-                    return;
+                while need_eol && byte_col < f.loc.start.byte {
+                    out.push(b' ');
+                    byte_col += 1;
                 }
-                let mut backup_leaf = leaf.to_vec();
-                backup_leaf.push(b'~');
-                let Ok(dir_fd) = crate::net_fetch::open_explicit_parent_dir(sys, parent, false) else {
-                    return;
-                };
-                let is_link = sys
-                    .fstat_at(dir_fd, leaf, false)
-                    .is_ok_and(|st| (st.mode & 0o170000) == 0o120000);
-                let backup_exists = sys.fstat_at(dir_fd, &backup_leaf, false).is_ok();
-                if is_link {
-                    let _ = sys.close_fd(dir_fd);
-                    return;
+                out.extend_from_slice(&f.fix);
+                if need_eol {
+                    out.push(b'\n');
                 }
-                if !backup_exists {
-                    let _ = sys.rename_at(dir_fd, leaf, dir_fd, &backup_leaf);
+                // Skip bad span [start..end)
+                let end_line = f.loc.end.line.max(f.loc.start.line);
+                let end_byte = f.loc.end.byte.max(f.loc.start.byte);
+                while pos < orig.len() && (line < end_line || (line == end_line && byte_col < end_byte)) {
+                    let b = orig[pos];
+                    pos += 1;
+                    if b == b'\n' {
+                        line += 1;
+                        byte_col = 1;
+                    } else {
+                        byte_col += 1;
+                    }
                 }
-                let _ = sys.close_fd(dir_fd);
-                if crate::bison_cmd::write_bison_target_nofollow(sys, file, &out).is_err() {
-                    return;
+                // If erasing the content of a full line, also remove the end-of-line (`fixits.c:190`).
+                if f.fix.is_empty()
+                    && f.loc.start.byte == 1
+                    && pos < orig.len()
+                    && orig[pos] == b'\n'
+                {
+                    pos += 1;
+                    line += 1;
+                    byte_col = 1;
                 }
-                let mut msg = self.prog_name.clone();
-                push_bytes!(msg,
-                    b": file ", &shell_quote(file), b" was updated (backup: ",
-                    &shell_quote(&backup), b")\n"
-                );
-                emit_stderr(sys, &msg);
+            }
+            if pos < orig.len() {
+                out.extend_from_slice(&orig[pos..]);
+            }
+            match publish_fixits(sys, file, &out, identity) {
+                Ok(()) => {
+                    let mut backup = file.clone();
+                    backup.push(b'~');
+                    let mut msg = self.prog_name.clone();
+                    push_bytes!(msg,
+                        b": file ", &shell_quote(file), b" was updated (backup: ",
+                        &shell_quote(&backup), b")\n"
+                    );
+                    emit_stderr(sys, &msg);
+                }
+                Err(errno) => {
+                    self.has_complaint = true;
+                    crate::bison_cmd::bison_file_error(sys, &self.prog_name, b"cannot update ", file, errno);
+                }
             }
         } else {
             self.emit(

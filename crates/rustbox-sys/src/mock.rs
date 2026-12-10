@@ -1556,16 +1556,17 @@ impl Sys for MockSys {
         let npath = self.resolve_mock_at(newdirfd, newname)?;
         self.linkat_follow(&opath, &npath, follow)
     }
-    fn rename_at(
+    fn rename_noreplace_at(
         &mut self,
         olddirfd: i32,
         oldname: &[u8],
         newdirfd: i32,
         newname: &[u8],
+        noreplace: bool,
     ) -> Result<(), i32> {
         let opath = self.resolve_mock_at(olddirfd, oldname)?;
         let npath = self.resolve_mock_at(newdirfd, newname)?;
-        self.rename_noreplace(&opath, &npath, false)
+        self.rename_noreplace(&opath, &npath, noreplace)
     }
     fn fchown_at(
         &mut self,
