@@ -547,7 +547,8 @@ fn build_tree_order(
     submounts: bool,
     ascii_tree: bool,
     tree: bool,
-) -> Vec<TreeNodeOut> {
+    include: &mut dyn FnMut(usize) -> Result<bool, i32>,
+) -> Result<Vec<TreeNodeOut>, i32> {
     let child_order = mount_children(rows);
     let mut visited = alloc::vec![false; rows.len()];
     let mut visible: Vec<VisibleMount> = Vec::new();
@@ -562,7 +563,7 @@ fn build_tree_order(
         while let Some((idx, mut depth)) = next {
             if !visited[idx] {
                 visited[idx] = true;
-                if matched[idx] || submounts {
+                if include(idx)? {
                     if let Some(&previous) = last_at_depth.get(depth) {
                         visible[previous].has_sibling = true;
                     }
@@ -587,7 +588,7 @@ fn build_tree_order(
 
     let (branch, last, vertical) = if ascii_tree { ("|-", "`-", "| ") } else { ("├─", "└─", "│ ") };
     let mut levels = Vec::new();
-    visible.into_iter().map(|mount| {
+    Ok(visible.into_iter().map(|mount| {
         let prefix = if mount.depth == 0 {
             String::new()
         } else {
@@ -598,7 +599,7 @@ fn build_tree_order(
             prefix
         };
         TreeNodeOut { row_idx: mount.row_idx, prefix }
-    }).collect()
+    }).collect())
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -642,7 +643,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut nofsroot = false;
     let mut submounts = false;
     let mut list_mode = false;
-    let mut force_tree = false;
     let mut _timeout_ms: Option<i32> = None;
     let mut _verbose = false;
     let mut _vfs_all = false;
@@ -709,10 +709,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 }
                 108 => {
                     list_mode = true;
-                    force_tree = false;
                 }
                 263 => {
-                    force_tree = true;
                     list_mode = false;
                 }
                 102 => first_only = true,
@@ -848,6 +846,26 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .max()
     });
 
+    let use_tree = source_kind == 0
+        && !list_mode
+        && !raw
+        && !pairs
+        && !json
+        && cols.iter().any(|c| c == "TARGET");
+
+    let has_selector = target_filter.is_some() || mountpoint_filter.is_some()
+        || src_filter.is_some() || type_filter.is_some() || opt_filter.is_some()
+        || filter_id.is_some();
+    let expand = submounts && has_selector;
+    let filter_output = expand || (use_tree && !first_only && !has_selector);
+    let mut passes_expression = |i: usize| -> Result<bool, i32> {
+        let Some(filter) = &expr_filter else { return Ok(true) };
+        filter.eval(|col| eval_filter_cell(col, &rows[i], nofsroot, sfs_cache[i].as_ref()))
+            .map_err(|error| {
+                emit_stderr(sys, &format_ul_warnx(prog, format!("failed to apply filter: {error}").as_bytes()));
+                1
+            })
+    };
     let mut matched = alloc::vec![false; rows.len()];
     for (i, r) in rows.iter().enumerate() {
         let mut ok = true;
@@ -887,19 +905,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 ok &= if invert { !m } else { m };
             }
         }
-        if ok {
-            if let Some(ref ef) = expr_filter {
-                match ef.eval(|col_name| eval_filter_cell(col_name, r, nofsroot, sfs_cache[i].as_ref())) {
-                    Ok(m) => ok &= m,
-                    Err(e) => {
-                        let _ = emit_stderr(
-                            sys,
-                            &format_ul_warnx(prog, format!("failed to apply filter: {e}").as_bytes()),
-                        );
-                        return 1;
-                    }
-                }
-            }
+        if ok && !filter_output {
+            ok = match passes_expression(i) {
+                Ok(keep) => keep,
+                Err(code) => return code,
+            };
         }
         matched[i] = ok;
         if first_only && ok { break; }
@@ -909,24 +919,21 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let use_tree = (force_tree || source_kind == 0)
-        && !list_mode
-        && !raw
-        && !pairs
-        && !json
-        && cols.iter().any(|c| c == "TARGET");
-
-    let expand = submounts && (target_filter.is_some() || mountpoint_filter.is_some()
-        || src_filter.is_some() || type_filter.is_some() || opt_filter.is_some()
-        || filter_id.is_some() || expr_filter.is_some());
     let ordered_nodes: Vec<TreeNodeOut> = if expand || (use_tree && !first_only) {
         let ascii_tree = ascii || locale != LocaleKind::Utf8;
-        build_tree_order(&rows, &matched, expand, ascii_tree, use_tree)
+        match build_tree_order(&rows, &matched, expand, ascii_tree, use_tree, &mut |i| {
+            if filter_output { passes_expression(i) } else { Ok(matched[i]) }
+        }) {
+            Ok(nodes) => nodes,
+            Err(code) => return code,
+        }
     } else {
         matched.iter().enumerate().filter(|(_, keep)| **keep)
             .map(|(row_idx, _)| TreeNodeOut { row_idx, prefix: String::new() })
             .collect()
     };
+
+    if ordered_nodes.is_empty() && !json { return 0; }
 
     let disp_cols: Vec<String> = if shellvar {
         cols.iter().map(|c| scols_shellvar_name(c)).collect()
