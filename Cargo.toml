@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["engines/redfa", "engines/lilytub-lalr"]
+exclude = ["backup"]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
