@@ -6,7 +6,7 @@ Rustbox targets x86_64 and AArch64 Linux. The release format requires one static
 | --- | --- | --- |
 | First principles | Derive each contract from real build recipes and modern Linux interfaces. Specify inputs, outputs, errors, limits and side effects. Implement a shared byte-oriented engine and a thin CLI. | Invoke the public applet and use its output with an independent consumer. Record intentional differences from an oracle. |
 | Zero stubs and holes | Inventory reachable options, aliases and fallbacks. Exercise success, failure, partial I/O and retries. Track ignored options, fabricated results and missing tools as gaps. | Every claimed operation has a production caller and an observable test. A deliberately disabled implementation fails the test. |
-| 99% workload support | Freeze source versions, configurations, workloads and weighting before scoring. Retain failures and skipped cases in the denominator. | Require all four clean source builds. Report server and desktop results separately. A claim about real-world frequency requires representative usage data. |
+| 99% workload support | Freeze source versions, configurations, workloads and weighting before scoring. Retain failures and skipped cases in the denominator. | Require all four clean source builds. Report server, desktop and workstation results separately. A claim about real-world frequency requires representative usage data. |
 | Compact safe Rust | Keep engines in shared no_std crates with borrowed bytes and checked arithmetic. Inventory std linkage, foreign code, raw pointers and the entry, allocator and syscall boundary. Remove duplication after checking behavior. | Build with warnings as errors. Inspect the release ELF for an interpreter and dynamic dependencies. Report safe-code and boundary counts separately, production lines, stripped bytes and peak memory. |
 | Parallel performance | Profile the critical path with one and multiple build jobs. For applets that wait on multiple inputs, use readiness events and bounded buffers. Use bounded workers for independent work where measurements justify them. Keep prompts responsive and pipeline output deterministic. | Record CPU, input, wall time, throughput and peak RSS. Measure time to first output and cancellation latency under concurrent load for interactive and streaming workloads. Vary scheduling, queue capacity, cancellation and worker errors. Check results against single-worker execution. |
 | Lean verification | Specify each engine, including finite-width overflow, errors and termination. Bind theorems to production Rust through checked extraction or verified refinement. Track uncovered functions and external assumptions. | Lean checks theorems without placeholders. Execute shared boundary vectors. Distinguish model proofs, machine-checked implementation correspondence and trusted OS interfaces in the coverage report. |
@@ -14,13 +14,17 @@ Rustbox targets x86_64 and AArch64 Linux. The release format requires one static
 
 ## Delivery order
 
-1. Measure an exact revision. Pin the inputs and trace independent reference runs of the four builds. Record source size, stripped ELF size, memory and throughput.
-2. Replay configure probes and build steps with Rustbox first in the tool path. Cover text pipelines, installation, archives, symbol indexing, parser generation, compression and HTTPS. Fix the first observed failure in each shared engine and retain the workload as a regression.
-3. Run all four clean builds. Boot the kernel in a VM, run a program against the built glibc, compile it with the built GCC, and assemble, link and inspect it with the built binutils. Exercise parallel and incremental rebuilds. Record tool traces and artifact identities.
-4. Expand the server and desktop suites across file management, text processing, storage, permissions, networking and package workflows. Use disposable Linux environments for stateful cases. Publish the corpus provenance, individual failures and coverage by workload family.
-5. Apply the proof, fuzzing and performance gates with each change. Before release, repeat workspace, freestanding, POSIX, policy and isolated-profile checks from clean source. Publish the measured matrix and open gaps with the coverage score.
+Work through the following workloads in order. An applet shared by several workloads takes the priority of its earliest consumer. For each workload pin the sources and seed tools, trace executed paths, and repair the first failing or missing Rustbox applet. Apply all seven requirements and measure the complete static executable on both architectures after each change.
 
-The first regression is a native ELF library containing a compiler-generated object with only local symbols. Rustbox must produce a zero-entry archive index that the GNU linker accepts. Thin archives and compiler-plugin LTO require separate workloads.
+| Priority | Workload | Acceptance evidence |
+| --- | --- | --- |
+| 1 | Linux kernel | Configure and build from a clean object directory. Boot the image on x86_64 and AArch64. Trace Kconfig, generated sources, archives, symbol processing and image compression. |
+| 2 | glibc | Configure, build and install into an isolated sysroot. Compile and execute a program against that libc. |
+| 3 | GCC | Bootstrap the compiler and use it to compile and run test programs. Record each bootstrap stage and the seed compiler, assembler, linker and libraries. |
+| 4 | binutils | Build from clean source and use the resulting programs to assemble, archive, link and inspect an independent binary. |
+| 5 | Everyday server, desktop and workstation commands | Add process inspection (`ps`, `top`, `pgrep`), networking (`ip`, `ss`, `ping`) and remote access (`ssh`, `scp`). Verify them against real processes, network namespaces and an interoperable SSH server. Use measured workflow coverage to order subsequent applets. |
+
+The eight additions are planned. The release currently ships the original 190 manifest names. Count a new applet only after its production dispatch, policy, real command behavior and release tests are in place. Score the 99% target using a published workflow corpus with failures and skips retained. Measure direct interactive use and script dependencies separately.
 
 ## Applet verification record
 
@@ -190,6 +194,10 @@ The compression regression checks five display aliases against their expansion-r
 | Share the GPT modification engine across five sfdisk operations | 3,777,672 |
 | Read both GPT copies through one fdisk reader | 3,777,000 |
 | Stream backup checksums and pack the GPT partition type names | 3,774,568 |
+
+At `b66d755b` the stripped static multicalls measured **3,774,040 bytes on x86_64** and **4,190,072 bytes on AArch64**, down 528 and 1,184 bytes. Both list all 190 manifest names. On both releases, sfdisk recovered read-only queries from a checksummed backup, including a backup relocated by Rustbox, and rejected edits when the primary copy was invalid. Tests used 512- and 4,096-byte sectors and headers of 92, 500 and 1,536 bytes. Eight storage help invocations retained byte-identical output on each architecture.
+
+Linux 6.12 x86_64 `defconfig` and `make -j8 prepare` passed from a fresh object directory at this revision. The trace recorded 422 executions of 30 managed command names, all resolving to the tested multicall. One build helper outside the manifest was `getconf`. Kbuild requested `LFS_CFLAGS`, `LFS_LDFLAGS` and `LFS_LIBS` twice each from the host tool. These ABI queries are kernel-priority inputs.
 
 At `12f382bc` clean builds reproduced both stripped static executables with all 190 manifest names. The installed x86_64 executable measures **3,774,568 bytes**, down 3,104. AArch64 measures **4,191,256 bytes**, down 2,752, and still links Rust std and musl statically. Reaching 999,999 bytes requires a further 2,774,569 and 3,191,257 bytes respectively.
 
