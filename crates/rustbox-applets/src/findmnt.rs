@@ -546,6 +546,7 @@ fn build_tree_order(
     matched: &[bool],
     submounts: bool,
     ascii_tree: bool,
+    tree: bool,
 ) -> Vec<TreeNodeOut> {
     let child_order = mount_children(rows);
     let mut visited = alloc::vec![false; rows.len()];
@@ -568,7 +569,7 @@ fn build_tree_order(
                     last_at_depth.truncate(depth);
                     last_at_depth.push(visible.len());
                     visible.push(VisibleMount { row_idx: idx, depth, has_sibling: false });
-                    depth += 1;
+                    depth += usize::from(tree);
                 }
                 pending.push((children_of(&rows[idx], rows, &child_order), depth));
             }
@@ -901,6 +902,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
         }
         matched[i] = ok;
+        if first_only && ok { break; }
     }
 
     if !matched.contains(&true) {
@@ -914,41 +916,17 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         && !json
         && cols.iter().any(|c| c == "TARGET");
 
-    let mut ordered_nodes: Vec<TreeNodeOut> = if use_tree {
+    let expand = submounts && (target_filter.is_some() || mountpoint_filter.is_some()
+        || src_filter.is_some() || type_filter.is_some() || opt_filter.is_some()
+        || filter_id.is_some() || expr_filter.is_some());
+    let ordered_nodes: Vec<TreeNodeOut> = if expand || (use_tree && !first_only) {
         let ascii_tree = ascii || locale != LocaleKind::Utf8;
-        build_tree_order(&rows, &matched, submounts, ascii_tree)
+        build_tree_order(&rows, &matched, expand, ascii_tree, use_tree)
     } else {
-        if submounts && matched.contains(&false) {
-            let child_order = mount_children(&rows);
-            let mut queue: Vec<_> = (0..rows.len()).filter(|&i| matched[i]).collect();
-            while let Some(i) = queue.pop() {
-                for &child in children_of(&rows[i], &rows, &child_order) {
-                    if !matched[child] {
-                        matched[child] = true;
-                        queue.push(child);
-                    }
-                }
-            }
-        }
-        matched
-            .iter()
-            .enumerate()
-            .filter_map(|(row_idx, &m)| {
-                if m {
-                    Some(TreeNodeOut {
-                        row_idx,
-                        prefix: String::new(),
-                    })
-                } else {
-                    None
-                }
-            })
+        matched.iter().enumerate().filter(|(_, keep)| **keep)
+            .map(|(row_idx, _)| TreeNodeOut { row_idx, prefix: String::new() })
             .collect()
     };
-
-    if first_only && ordered_nodes.len() > 1 {
-        ordered_nodes.truncate(1);
-    }
 
     let disp_cols: Vec<String> = if shellvar {
         cols.iter().map(|c| scols_shellvar_name(c)).collect()

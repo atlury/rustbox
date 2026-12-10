@@ -20,8 +20,11 @@ cases = [
     ([], "/\n|-/b\n|-/a\n| |-/a/d\n| `-/a/z\n`-/c\n/self\n"),
     (["-R", "--id", "12"], "/a\n|-/a/d\n`-/a/z\n/c\n"),
     (["-t", "ext4"], "/b\n/a\n`-/a/d\n"),
-    (["-l", "-R", "--id", "12"], "/a/z\n/a\n/a/d\n/c\n"),
+    (["-l", "-R", "--id", "12"], "/a\n/a/d\n/a/z\n/c\n"),
     (["-R", "--id", "222"], ""),
+    (["-f", "-t", "ext4"], "/a\n"),
+    (["-f", "-R", "--id", "12"], "/a\n|-/a/d\n`-/a/z\n"),
+    (["-f", "-l", "-R", "--id", "12"], "/a\n/a/d\n/a/z\n"),
 ]
 with tempfile.TemporaryDirectory() as directory:
     table = Path(directory, "mountinfo")

@@ -61,4 +61,12 @@ theorem walk_preorder (advance : σ → Item → σ × Frame) (fuel : Nat) (stat
       simp [h] at flat
       simp [walk, h, flat, preorder, ih]
 
+/-- First-only selection retains exactly the first matching seed. Descendant
+    expansion subsequently runs the same preorder walk from that seed. -/
+theorem first_seed (rows : List Nat) (keep : Nat → Bool) :
+    (rows.find? keep).toList = (rows.filter keep).take 1 := by
+  induction rows with
+  | nil => rfl
+  | cons row rest ih => cases h : keep row <;> simp [List.find?, h, ih]
+
 end RustboxCore.MountTree
