@@ -33,3 +33,13 @@ with tempfile.TemporaryDirectory() as directory:
         assert (result.returncode, result.stdout, result.stderr) == (
             0 if expected else 1, expected.encode(), b""
         ), (options, result)
+
+    # Only the leaf is visible when the intermediate filesystems are filtered.
+    depth = 4096
+    table.write_text("".join(
+        f"{i} {i - 1} 0:1 / /m{i} rw - {'ext4' if i == depth else 'tmpfs'} dev rw\n"
+        for i in range(1, depth + 1)
+    ))
+    result = subprocess.run([binary, "findmnt", "--tab-file", table, "-ano", "TARGET", "-t", "ext4"],
+                            capture_output=True)
+    assert (result.returncode, result.stdout, result.stderr) == (0, f"/m{depth}\n".encode(), b"")

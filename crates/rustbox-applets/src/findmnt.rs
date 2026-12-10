@@ -535,10 +535,10 @@ fn children_of<'a>(parent: &MntRow, rows: &'a [MntRow], order: &'a [usize]) -> &
     &children[..children.partition_point(|&i| rows[i].parent_num == Some(id))]
 }
 
-#[derive(Clone)]
-struct BuildNode {
+struct VisibleMount {
     row_idx: usize,
-    children: Vec<usize>,
+    depth: usize,
+    has_sibling: bool,
 }
 
 fn build_tree_order(
@@ -547,132 +547,57 @@ fn build_tree_order(
     submounts: bool,
     ascii_tree: bool,
 ) -> Vec<TreeNodeOut> {
-    let sym_branch = if ascii_tree { "|-" } else { "├─" };
-    let sym_last = if ascii_tree { "`-" } else { "└─" };
-    let sym_vert = if ascii_tree { "| " } else { "│ " };
-    let sym_space = "  ";
-
     let child_order = mount_children(rows);
-    let mut nodes: Vec<BuildNode> = Vec::new();
-    let mut roots: Vec<usize> = Vec::new();
     let mut visited = alloc::vec![false; rows.len()];
-
-    #[allow(clippy::too_many_arguments)]
-    fn collect_subtree(
-        idx: usize,
-        rows: &[MntRow],
-        child_order: &[usize],
-        matched: &[bool],
-        force_include_subtree: bool,
-        parent_node_idx: Option<usize>,
-        visited: &mut [bool],
-        nodes: &mut Vec<BuildNode>,
-        roots: &mut Vec<usize>,
-    ) {
-        if visited[idx] {
-            return;
+    let mut visible: Vec<VisibleMount> = Vec::new();
+    let mut last_at_depth: Vec<usize> = Vec::new();
+    let mut pending = Vec::new();
+    let first = if submounts { None } else { find_root_idx(rows) };
+    for root in first.into_iter().chain(0..rows.len()) {
+        if visited[root] || (submounts && !matched[root]) {
+            continue;
         }
-        visited[idx] = true;
-        let cur_parent = if matched[idx] || force_include_subtree {
-            let new_idx = nodes.len();
-            nodes.push(BuildNode {
-                row_idx: idx,
-                children: Vec::new(),
-            });
-            if let Some(pi) = parent_node_idx {
-                nodes[pi].children.push(new_idx);
-            } else {
-                roots.push(new_idx);
+        let mut next = Some((root, 0));
+        while let Some((idx, mut depth)) = next {
+            if !visited[idx] {
+                visited[idx] = true;
+                if matched[idx] || submounts {
+                    if let Some(&previous) = last_at_depth.get(depth) {
+                        visible[previous].has_sibling = true;
+                    }
+                    last_at_depth.truncate(depth);
+                    last_at_depth.push(visible.len());
+                    visible.push(VisibleMount { row_idx: idx, depth, has_sibling: false });
+                    depth += 1;
+                }
+                pending.push((children_of(&rows[idx], rows, &child_order), depth));
             }
-            Some(new_idx)
+            next = loop {
+                let Some((siblings, depth)) = pending.pop() else { break None };
+                if let Some((&child, rest)) = siblings.split_first() {
+                    if !rest.is_empty() {
+                        pending.push((rest, depth));
+                    }
+                    break Some((child, depth));
+                }
+            };
+        }
+    }
+
+    let (branch, last, vertical) = if ascii_tree { ("|-", "`-", "| ") } else { ("├─", "└─", "│ ") };
+    let mut levels = Vec::new();
+    visible.into_iter().map(|mount| {
+        let prefix = if mount.depth == 0 {
+            String::new()
         } else {
-            parent_node_idx
+            levels.truncate(mount.depth - 1);
+            levels.push(if mount.has_sibling { branch } else { last });
+            let prefix = levels.concat();
+            levels[mount.depth - 1] = if mount.has_sibling { vertical } else { "  " };
+            prefix
         };
-
-        for &ci in children_of(&rows[idx], rows, child_order) {
-            collect_subtree(ci, rows, child_order, matched, force_include_subtree, cur_parent, visited, nodes, roots);
-        }
-    }
-
-    if !submounts {
-        if let Some(root_i) = find_root_idx(rows) {
-            collect_subtree(root_i, rows, &child_order, matched, false, None, &mut visited, &mut nodes, &mut roots);
-        }
-        for i in 0..rows.len() {
-            if !visited[i] {
-                collect_subtree(i, rows, &child_order, matched, false, None, &mut visited, &mut nodes, &mut roots);
-            }
-        }
-    } else {
-        for i in 0..rows.len() {
-            if matched[i] && !visited[i] {
-                collect_subtree(i, rows, &child_order, matched, true, None, &mut visited, &mut nodes, &mut roots);
-            }
-        }
-    }
-
-    let mut out = Vec::with_capacity(nodes.len());
-    fn emit_build_node(
-        ni: usize,
-        depth: usize,
-        is_last: bool,
-        ancestors_cont: &[bool],
-        nodes: &[BuildNode],
-        sym_branch: &str,
-        sym_last: &str,
-        sym_vert: &str,
-        sym_space: &str,
-        out: &mut Vec<TreeNodeOut>,
-    ) {
-        let mut pfx = String::new();
-        if depth > 0 {
-            for &cont in &ancestors_cont[..ancestors_cont.len().saturating_sub(1)] {
-                pfx.push_str(if cont { sym_vert } else { sym_space });
-            }
-            pfx.push_str(if is_last { sym_last } else { sym_branch });
-        }
-        out.push(TreeNodeOut {
-            row_idx: nodes[ni].row_idx,
-            prefix: pfx,
-        });
-        let nch = nodes[ni].children.len();
-        for (ci, &child_ni) in nodes[ni].children.iter().enumerate() {
-            let child_last = ci + 1 == nch;
-            let mut next_cont = ancestors_cont.to_vec();
-            if depth > 0 {
-                // ancestors_cont tracks whether each ancestor still has remaining siblings
-            }
-            next_cont.push(!child_last);
-            emit_build_node(
-                child_ni,
-                depth + 1,
-                child_last,
-                &next_cont,
-                nodes,
-                sym_branch,
-                sym_last,
-                sym_vert,
-                sym_space,
-                out,
-            );
-        }
-    }
-
-    for &ri in &roots {
-        emit_build_node(
-            ri,
-            0,
-            true,
-            &[],
-            &nodes,
-            sym_branch,
-            sym_last,
-            sym_vert,
-            sym_space,
-            &mut out,
-        );
-    }
-    out
+        TreeNodeOut { row_idx: mount.row_idx, prefix }
+    }).collect()
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
