@@ -621,12 +621,7 @@ impl DiagState {
         name.to_vec()
     }
 
-    #[allow(dead_code)]
-    pub fn register_fixit(&mut self, loc: &Loc, fix: &[u8], sys: &mut dyn Sys) {
-        let entry = FixitEntry {
-            loc: loc.clone(),
-            fix: fix.to_vec(),
-        };
+    pub fn register_fixit(&mut self, loc: Loc, fix: Vec<u8>, sys: &mut dyn Sys) {
         if self.features.fixit {
             let line = format!(
                 "fix-it:{}:{{{}:{}-{}:{}}}:{}\n",
@@ -635,11 +630,11 @@ impl DiagState {
                 loc.start.byte,
                 loc.end.line,
                 loc.end.byte,
-                String::from_utf8_lossy(&c_quote(fix)),
+                String::from_utf8_lossy(&c_quote(&fix)),
             );
             emit_stderr(sys, line.as_bytes());
         }
-        self.fixits.push(entry);
+        self.fixits.push(FixitEntry { loc, fix });
     }
 
     pub fn format_syntax_expected(&self, expected: &[&[u8]], before: Option<&[u8]>) -> Vec<u8> {

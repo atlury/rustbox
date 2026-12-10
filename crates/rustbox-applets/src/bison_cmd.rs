@@ -723,7 +723,7 @@ impl BisonState {
                     self.diag.emit_fixit_suggestion(sys, &sloc, &sugg);
                 }
                 if let Some((floc, fix)) = pending_fix.take() {
-                    self.diag.register_fixit(&floc, &fix, sys);
+                    self.diag.register_fixit(floc, fix, sys);
                 }
             }
             let emit_fix = match d.kind {
@@ -745,7 +745,7 @@ impl BisonState {
             self.diag.emit_fixit_suggestion(sys, &sloc, &sugg);
         }
         if let Some((floc, fix)) = pending_fix {
-            self.diag.register_fixit(&floc, &fix, sys);
+            self.diag.register_fixit(floc, fix, sys);
         }
     }
 
