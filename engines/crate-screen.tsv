@@ -1,0 +1,58 @@
+crate	version	features (defaults off)	crate license	x86_64 musl	aarch64 musl
+ar	0.9.0	-	MIT	std/panic_impl	std/panic_impl
+awk-rs	0.2.0	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+base32	0.5.1	-	MIT OR Apache-2.0	pass	pass
+base32	1.0.0-rc.1	-	MIT OR Apache-2.0	pass	pass
+base64	0.23.1	alloc	MIT OR Apache-2.0	pass	pass
+compcol	0.8.3	bzip2,gzip,xz	MIT	pass	pass
+cpio-archive	0.10.0	-	MPL-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+cpio_reader	0.1.2	-	MIT OR Apache-2.0	pass (bitflags@2.13.2)	pass (bitflags@2.13.2)
+crc	3.4.0	-	MIT OR Apache-2.0	pass (crc-catalog@2.5.0)	pass (crc-catalog@2.5.0)
+croner	5.0.1	-	MIT	pass	pass
+decode-xz	0.0.4	-	Unlicense	pass (compute-crc@0.0.4,compute-sha256@0.0.4,decode-lzma@0.0.4)	pass (compute-crc@0.0.4,compute-sha256@0.0.4,decode-lzma@0.0.4)
+decode-xz	0.0.4	all	Unlicense	pass (compute-crc@0.0.4,compute-sha256@0.0.4,decode-lzma@0.0.4)	pass (compute-crc@0.0.4,compute-sha256@0.0.4,decode-lzma@0.0.4)
+dnssec-prover	0.6.11	-	MIT OR Apache-2.0	pass	pass
+elf	0.8.0	-	MIT/Apache-2.0	pass	pass
+ext4-view	1.0.0	-	MIT OR Apache-2.0	pass (bitflags@2.13.2,crc@3.4.0,crc-catalog@2.5.0)	pass (bitflags@2.13.2,crc@3.4.0,crc-catalog@2.5.0)
+fdt	0.1.5	-	MPL-2.0	implementation of an `unsafe` method	implementation of an `unsafe` method
+fdt-parser	0.4.19	-	MPL-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+ferrotape	0.1.1	-	MIT OR Apache-2.0	pass	pass
+hex	0.4.3	alloc	MIT OR Apache-2.0	pass	pass
+httparse	1.10.1	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+infer	0.22.0	-	MIT	pass	pass
+ipnet	2.12.3	-	MIT OR Apache-2.0	pass	pass
+lvm2	0.0.3	-	MIT	declaration of an `unsafe` trait	declaration of an `unsafe` trait
+lz4_flex	0.14.2	checked-decode,safe-decode,safe-encode	MIT	pass	pass
+lzma-rust2	0.26.0	encoder,lzip	Apache-2.0	pass	pass
+lzma-rust2	0.26.0	encoder,xz	Apache-2.0	allow(unsafe_code) incompatible with previous forbid	allow(unsafe_code) incompatible with previous forbid
+m4-rs	0.1.5	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+m4-rs-core	0.1.16	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+mbrman	0.7.0	-	MIT OR Apache-2.0	pass	pass
+md5	0.8.1	-	Apache-2.0 OR MIT	pass	pass
+midi-types	0.2.1	-	MIT/Apache-2.0	pass	pass
+miniz_oxide	0.9.1	with-alloc	MIT OR Zlib OR Apache-2.0	pass (adler2@2.0.1)	pass (adler2@2.0.1)
+ntfs	0.4.0	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+posix-regex	0.1.4	no_std	MIT	pass	pass
+procfs-core	0.18.0	-	MIT OR Apache-2.0	std/panic_impl	std/panic_impl
+rawzip	0.5.3	-	MIT	pass	pass
+rawzip	0.5.3	alloc	MIT	pass	pass
+read-fonts	0.47.0	libm	MIT OR Apache-2.0	declaration of an `unsafe` trait	declaration of an `unsafe` trait
+regex-syntax	0.8.12	-	MIT OR Apache-2.0	pass	pass
+sha2-const	0.1.3	-	MIT OR Apache-2.0	pass	pass
+sha2-const-stable	0.1.0	-	MIT OR Apache-2.0	pass	pass
+similar	3.2.1	-	Apache-2.0	pass	pass
+similar	3.2.1	bytes,text	Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+simple-dns	0.13.1	alloc	MIT	pass (bitflags@2.13.2)	pass (bitflags@2.13.2)
+sntpc	0.11.0	-	MIT OR Apache-2.0	pass (cfg-if@1.0.5)	pass (cfg-if@1.0.5)
+tar-core	0.1.0	-	MIT OR Apache-2.0	declaration of an `unsafe` function	declaration of an `unsafe` function
+tar-no-std	0.6.0	-	MIT	declaration of an `unsafe` function	declaration of an `unsafe` function
+tar-parser	0.6.0	-	MIT	usage of an `unsafe` block	usage of an `unsafe` block
+tar-parser2	0.9.1	-	MIT	usage of an `unsafe` block	usage of an `unsafe` block
+tinybmp	0.7.0	-	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+ttf-parser	0.25.1	no-std-float	MIT OR Apache-2.0	usage of an `unsafe` block	usage of an `unsafe` block
+x11rb-protocol	0.14.0	xkb	MIT OR Apache-2.0	pass	pass
+xmlparser	0.13.6	-	MIT/Apache-2.0	pass	pass
+xz-native	1.2.0+xz.5.8.5	portable	0BSD	pass	pass
+xz4rust	0.2.3	-	MIT	implementation of an `unsafe` method	implementation of an `unsafe` method
+xz4rust	0.2.3	bcj,crc64,delta,no_unsafe	MIT	pass	pass
+zrip	0.8.35	alloc	MIT	pass (zrip-core@0.14.7,zrip-decode@0.8.25,zrip-encode@0.10.11)	pass (zrip-core@0.14.7,zrip-decode@0.8.25,zrip-encode@0.10.11)
