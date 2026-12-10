@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
-use rustbox_core::blkid_probe::{probe_partition_table, probe_superblocks};
+use rustbox_core::blkid_probe::{probe_partition_signature, probe_superblocks};
 use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::util_linux::{
     format_ul_exclusive_err, format_ul_try_help, format_ul_version, format_ul_warn,
@@ -101,7 +101,7 @@ fn scan_all_signatures(
 
     let mut hidden: Vec<(u64, u64)> = Vec::new();
     for _ in 0..8 {
-        let Some(pt) = probe_partition_table(dev_size, 512, &hidden, None, |off, buf| read_at(off, buf)) else {
+        let Some(pt) = probe_partition_signature(dev_size, 512, &hidden, &mut read_at) else {
             break;
         };
         if !pt.magic_bytes.is_empty() {

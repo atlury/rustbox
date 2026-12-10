@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use crate::blkid_superblocks::{UlEncoding, ul_encode_to_utf8};
 use crate::byte_io::{read_u16_be, read_u16_le, read_u32_be, read_u32_le, read_u64_le};
 use crate::disklabel::{is_bsd_dos_type, is_extended_dos_type};
+use crate::limits::{MAX_PART_ENTRIES, ResourceBudget};
 use crate::util_linux::{hex_nibble_val, uuid_parse, uuid_unparse_lower};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -159,25 +160,126 @@ pub fn probe_partition_table<F>(
 where
     F: FnMut(u64, &mut [u8]) -> usize,
 {
-    read_partition_table(size, sector_size, hidden, filter_type, &mut read_at)
+    probe_partition_table_with_budget(size, sector_size, hidden, filter_type,
+        &ResourceBudget::archive_default(), &mut read_at).ok().flatten()
 }
 
 type ReadAt<'a> = dyn FnMut(u64, &mut [u8]) -> usize + 'a;
+
+/// Read label metadata without requiring GPT partition data to be accessible.
+pub fn probe_partition_signature(
+    size: u64,
+    sector_size: u64,
+    hidden: &[(u64, u64)],
+    read_at: &mut ReadAt<'_>,
+) -> Option<PartTable> {
+    read_partition_table(size, sector_size, hidden, None, None, read_at).ok().flatten()
+}
+
+/// A recognized GPT whose entry array cannot be read within the budget is an error.
+pub fn probe_partition_table_with_budget(
+    size: u64,
+    sector_size: u64,
+    hidden: &[(u64, u64)],
+    filter_type: Option<&[u8]>,
+    budget: &ResourceBudget,
+    read_at: &mut ReadAt<'_>,
+) -> Result<Option<PartTable>, &'static str> {
+    read_partition_table(size, sector_size, hidden, filter_type, Some(budget), read_at)
+}
+
+fn read_gpt_table(
+    hdr: &[u8; 512],
+    magic_off: u64,
+    size: u64,
+    ssz: u64,
+    gpt_budget: Option<&ResourceBudget>,
+    read_at: &mut ReadAt<'_>,
+) -> Result<PartTable, &'static str> {
+    let mut dguid = [0u8; 16];
+    dguid.copy_from_slice(&hdr[56..72]);
+    let ent_lba = read_u64_le(hdr, 72);
+    let count = read_u32_le(hdr, 80);
+    let stride = read_u32_le(hdr, 84) as usize;
+    if count == 0 || !(128..=512).contains(&stride) {
+        return Err("invalid GPT entry geometry");
+    }
+    let mut parts = Vec::new();
+    if u64::from(count) > gpt_budget.map_or(MAX_PART_ENTRIES, |b| b.max_entries.min(MAX_PART_ENTRIES)) {
+        return Err("GPT partition table exceeds entry limit");
+    }
+    if let Some(budget) = gpt_budget {
+        let bytes = u64::from(count) * stride as u64;
+        if bytes > budget.max_item_bytes {
+            return Err("GPT partition table exceeds byte limit");
+        }
+        let mut offset = ent_lba.checked_mul(ssz).ok_or("invalid GPT entry offset")?;
+        if offset > size || bytes > size - offset {
+            return Err("GPT partition table extends beyond device");
+        }
+
+        let mut block = [0; 4096];
+        let per_block = (block.len() / stride) as u32;
+        for first in (0..count).step_by(per_block as usize) {
+            let slots = (count - first).min(per_block) as usize;
+            let data = &mut block[..slots * stride];
+            if read_at(offset, data) != data.len() {
+                return Err("failed to read GPT partition entries");
+            }
+            offset += data.len() as u64;
+            for (idx, ebuf) in data.chunks_exact(stride).enumerate() {
+                let mut tguid = [0u8; 16];
+                tguid.copy_from_slice(&ebuf[0..16]);
+                if tguid == [0u8; 16] {
+                    continue;
+                }
+                let mut pguid = [0u8; 16];
+                pguid.copy_from_slice(&ebuf[16..32]);
+                let first_lba = read_u64_le(ebuf, 32);
+                let last_lba = read_u64_le(ebuf, 40);
+                if last_lba == u64::MAX {
+                    return Err("invalid GPT partition end");
+                }
+                if last_lba < first_lba {
+                    continue;
+                }
+                let attr = read_u64_le(ebuf, 48);
+                parts.push(PartEntry {
+                    nr: first + idx as u32 + 1,
+                    start_sec: first_lba,
+                    nr_sectors: last_lba - first_lba + 1,
+                    part_type: format_guid_le(&tguid),
+                    name: ul_encode_to_utf8(UlEncoding::Utf16Le, &ebuf[56..128]),
+                    uuid: format_guid_le(&pguid),
+                    flags: format!("0x{attr:x}").into_bytes(),
+                });
+            }
+        }
+    }
+    Ok(PartTable {
+        scheme: b"gpt",
+        magic_offset: magic_off,
+        magic_bytes: b"EFI PART".to_vec(),
+        pt_uuid: format_guid_le(&dguid),
+        parts,
+    })
+}
 
 fn read_partition_table(
     size: u64,
     sector_size: u64,
     hidden: &[(u64, u64)],
     filter_type: Option<&[u8]>,
+    gpt_budget: Option<&ResourceBudget>,
     read_at: &mut ReadAt<'_>,
-) -> Option<PartTable> {
+) -> Result<Option<PartTable>, &'static str> {
     let ssz = if sector_size >= 512 && sector_size.is_power_of_two() {
         sector_size
     } else {
         512
     };
-    if size < ssz * 2 {
-        return None;
+    if size / ssz < 2 {
+        return Ok(None);
     }
 
     let allow = |scheme: &[u8]| -> bool {
@@ -196,7 +298,7 @@ fn read_partition_table(
             && &hdr[0..8] == b"EFI PART"
         {
             gpt_off = Some(ssz);
-        } else if size >= ssz * 34 {
+        } else if size / ssz >= 34 {
             let bak_off = (size / ssz).saturating_sub(1).saturating_mul(ssz);
             if bak_off > ssz
                 && !is_hidden(hidden, bak_off, 8)
@@ -207,65 +309,7 @@ fn read_partition_table(
             }
         }
         if let Some(magic_off) = gpt_off {
-            let mut dguid = [0u8; 16];
-            dguid.copy_from_slice(&hdr[56..72]);
-            let ent_lba = read_u64_le(&hdr, 72);
-            let raw_num_ent = read_u32_le(&hdr, 80);
-            let ent_sz = read_u32_le(&hdr, 84);
-            if raw_num_ent == 0
-                || u64::from(raw_num_ent) > crate::limits::MAX_PART_ENTRIES
-                || !(128..=512).contains(&ent_sz)
-                || crate::limits::checked_alloc_bytes(
-                    raw_num_ent as usize,
-                    ent_sz as usize,
-                    16 * 1024 * 1024,
-                )
-                .is_err()
-            {
-                return None;
-            }
-            let num_ent = raw_num_ent.min(256);
-            let mut parts = Vec::new();
-            if let Ok(mut ebuf) = crate::limits::try_alloc_zeroed(ent_sz as usize, 512) {
-                for i in 0..num_ent {
-                    let off = ent_lba.saturating_mul(ssz).saturating_add(u64::from(i) * u64::from(ent_sz));
-                    if off + u64::from(ent_sz) > size {
-                        break;
-                    }
-                    if read_exact_at(read_at, off, &mut ebuf) < 128 {
-                        break;
-                    }
-                    let mut tguid = [0u8; 16];
-                    tguid.copy_from_slice(&ebuf[0..16]);
-                    if tguid == [0u8; 16] {
-                        continue;
-                    }
-                    let mut pguid = [0u8; 16];
-                    pguid.copy_from_slice(&ebuf[16..32]);
-                    let first_lba = read_u64_le(&ebuf, 32);
-                    let last_lba = read_u64_le(&ebuf, 40);
-                    if last_lba < first_lba {
-                        continue;
-                    }
-                    let attr = read_u64_le(&ebuf, 48);
-                    parts.push(PartEntry {
-                        nr: i + 1,
-                        start_sec: first_lba,
-                        nr_sectors: last_lba - first_lba + 1,
-                        part_type: format_guid_le(&tguid),
-                        name: ul_encode_to_utf8(UlEncoding::Utf16Le, &ebuf[56..128]),
-                        uuid: format_guid_le(&pguid),
-                        flags: format!("0x{attr:x}").into_bytes(),
-                    });
-                }
-            }
-            return Some(PartTable {
-                scheme: b"gpt",
-                magic_offset: magic_off,
-                magic_bytes: b"EFI PART".to_vec(),
-                pt_uuid: format_guid_le(&dguid),
-                parts,
-            });
+            return read_gpt_table(&hdr, magic_off, size, ssz, gpt_budget, read_at).map(Some);
         }
     }
 
@@ -439,7 +483,7 @@ fn read_partition_table(
             }
 
             if saw_nonzero || disk_id != 0 {
-                return Some(PartTable {
+                return Ok(Some(PartTable {
                     scheme: b"dos",
                     magic_offset: 510,
                     magic_bytes: vec![0x55, 0xaa],
@@ -449,7 +493,7 @@ fn read_partition_table(
                         Vec::new()
                     },
                     parts,
-                });
+                }));
             }
         }
     }
@@ -458,13 +502,13 @@ fn read_partition_table(
     if allow(b"bsd") {
         let mut next_nr = 1u32;
         if let Some((magic_off, parts)) = probe_bsd_at(read_at, 0, None, &mut next_nr) {
-            return Some(PartTable {
+            return Ok(Some(PartTable {
                 scheme: b"bsd",
                 magic_offset: magic_off,
                 magic_bytes: vec![0x57, 0x45, 0x56, 0x82],
                 pt_uuid: Vec::new(),
                 parts,
-            });
+            }));
         }
     }
 
@@ -493,13 +537,13 @@ fn read_partition_table(
                         flags: Vec::new(),
                     });
                 }
-                return Some(PartTable {
+                return Ok(Some(PartTable {
                     scheme: b"sgi",
                     magic_offset: 0,
                     magic_bytes: vec![0x0b, 0xe5, 0xa9, 0x41],
                     pt_uuid: Vec::new(),
                     parts,
-                });
+                }));
             }
         }
     }
@@ -541,13 +585,13 @@ fn read_partition_table(
                         flags: if pflags != 0 { format!("0x{pflags:x}").into_bytes() } else { Vec::new() },
                     });
                 }
-                return Some(PartTable {
+                return Ok(Some(PartTable {
                     scheme: b"sun",
                     magic_offset: 508,
                     magic_bytes: vec![0xda, 0xbe],
                     pt_uuid: Vec::new(),
                     parts,
-                });
+                }));
             }
         }
     }
@@ -670,19 +714,19 @@ fn read_partition_table(
                             push_atari(&mut parts, &mut next_nr, read_u32_be(&rs, off + 4), read_u32_be(&rs, off + 8), id, false);
                         }
                     }
-                    return Some(PartTable {
+                    return Ok(Some(PartTable {
                         scheme: b"atari",
                         magic_offset: magic_off,
                         magic_bytes,
                         pt_uuid: Vec::new(),
                         parts,
-                    });
+                    }));
                 }
             }
         }
     }
 
-    None
+    Ok(None)
 }
 
 const GPT_PART_TYPES: &[(u128, &str)] = &[

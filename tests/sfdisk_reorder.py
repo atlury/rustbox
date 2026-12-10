@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check sfdisk --reorder on regular files against independently constructed disk bytes."""
+"""Check sfdisk partition scanning and reordering on regular-file images."""
+import json
+import os
 import struct
 import subprocess
 import sys
@@ -9,7 +11,6 @@ from pathlib import Path
 
 binary = Path(sys.argv[1]).resolve()
 sector = 512
-sectors = 256
 # Two different entries begin at the same sector. Their original slot order matters.
 starts = [64, None, 32, 32]
 
@@ -28,7 +29,7 @@ def entry(index, start, stride):
             struct.pack_into("<QQ", data, 32, start, start)
     return bytes(data)
 
-def disk(stride, records):
+def disk(stride, records, sectors=256):
     image = bytearray(sector * sectors)
     image[440:444] = b"test"
     image[510:512] = b"\x55\xaa"
@@ -59,3 +60,42 @@ with tempfile.TemporaryDirectory() as directory:
         for opts, expected in [(["--no-act"], before), ([], after), ([], after)]:
             subprocess.run([binary, "sfdisk", *opts, "--reorder", path], check=True)
             assert path.read_bytes() == expected, (stride, opts)
+
+    for count, stride in [(257, 128), (265, 192), (4096, 512)]:
+        per_read = 4096 // stride
+        occupied = sorted({0, per_read - 1, per_read, 255, 256, count - 1})
+        records = bytearray(count * stride)
+        for i in occupied:
+            records[i * stride:(i + 1) * stride] = entry(0, 5000 + i, stride)
+        before = disk(stride, records, sectors=16384)
+        path.write_bytes(before)
+
+        limits = dict(os.environ, RUSTBOX_MAX_ENTRIES=str(count),
+                      RUSTBOX_MAX_ITEM_BYTES=str(len(records)))
+        def query(*args, env=limits):
+            return subprocess.run([binary, "sfdisk", *args, path], env=env, capture_output=True)
+
+        full = query("--json")
+        assert full.returncode == 0 and not full.stderr, full
+        parts = json.loads(full.stdout)["partitiontable"]["partitions"]
+        assert [(p["node"], p["start"]) for p in parts] == [
+            (str(path) + str(i + 1), 5000 + i) for i in occupied]
+        for name, value in [("RUSTBOX_MAX_ENTRIES", count), ("RUSTBOX_MAX_ITEM_BYTES", len(records))]:
+            reduced = {**limits, name: str(value - 1)}
+            for command in ("--json", "--list", "--reorder"):
+                rejected = query(command, env=reduced)
+                assert rejected.returncode == 1 and not rejected.stdout and b"limit" in rejected.stderr
+                assert path.read_bytes() == before
+            for command in ("--show-size", "--show-geometry"):
+                normal, limited = query(command), query(command, env=reduced)
+                assert (normal.returncode, normal.stderr) == (0, b"") and normal.stdout
+                assert (limited.returncode, limited.stdout, limited.stderr) == (0, normal.stdout, b"")
+
+    # Keep both readable signatures while the partition array itself is unavailable.
+    path.write_bytes(before[:2 * sector])
+    truncated = query("--list")
+    assert truncated.returncode == 1 and not truncated.stdout and b"beyond device" in truncated.stderr
+    wipe = subprocess.run([binary, "wipefs", "--noheadings", path], capture_output=True, check=True)
+    assert b"gpt" in wipe.stdout and b"dos" in wipe.stdout, wipe.stdout
+    blkid = subprocess.run([binary, "blkid", "-p", path], capture_output=True, check=True)
+    assert b'PTTYPE="gpt"' in blkid.stdout, blkid.stdout

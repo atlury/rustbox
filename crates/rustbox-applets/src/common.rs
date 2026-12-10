@@ -1095,7 +1095,7 @@ pub fn wipe_range_signatures(
     sector_size: u64,
     include_pt: bool,
 ) -> Result<Vec<(u64, Vec<u8>)>, i32> {
-    use rustbox_core::blkid_probe::{probe_partition_table, probe_superblocks};
+    use rustbox_core::blkid_probe::{probe_partition_signature, probe_superblocks};
     use rustbox_core::disklabel::GPT_HEADER_SIG;
 
     if range_len == 0 {
@@ -1125,9 +1125,7 @@ pub fn wipe_range_signatures(
             let ssz = sector_size.max(512);
             let mut hidden: Vec<(u64, u64)> = Vec::new();
             for _ in 0..8 {
-                let Some(pt) = probe_partition_table(range_len, ssz, &hidden, None, |off, buf| {
-                    read_at(off, buf)
-                }) else {
+                let Some(pt) = probe_partition_signature(range_len, ssz, &hidden, &mut read_at) else {
                     break;
                 };
                 if pt.magic_bytes.is_empty() {

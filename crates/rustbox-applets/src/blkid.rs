@@ -3,7 +3,7 @@
 use alloc::format;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
-    SuperblockSig, probe_partition_table, probe_superblocks_with_opts,
+    SuperblockSig, probe_partition_signature, probe_superblocks_with_opts,
 };
 use rustbox_core::blkid_superblocks::{
     blkid_encode_string, blkid_safe_print, blkid_safe_string,
@@ -866,7 +866,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     |off, buf| read_device_slice(sys, fd, offset, off, buf),
                 );
                 let pt = if sbs.is_empty() {
-                    probe_partition_table(dev_size, 512, &[], None, |off, buf| {
+                    probe_partition_signature(dev_size, 512, &[], &mut |off, buf| {
                         read_device_slice(sys, fd, offset, off, buf)
                     })
                 } else {
@@ -954,7 +954,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 if let Some(sb) = sbs.first() {
                     tags.extend(collect_tags(sb, false));
                 } else if usages_filter.is_empty() && types_filter.is_empty() {
-                    if let Some(pt) = probe_partition_table(dev_size, 512, &[], None, |off, buf| {
+                    if let Some(pt) = probe_partition_signature(dev_size, 512, &[], &mut |off, buf| {
                         read_device_slice(sys, fd, offset, off, buf)
                     }) {
                         if !pt.pt_uuid.is_empty() {

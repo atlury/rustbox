@@ -6,7 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use rustbox_core::blkid_probe::{
     PartEntry, PartTable, format_gpt_guid_upper, gpt_part_type_name, parse_gpt_guid,
-    probe_partition_table, resolve_gpt_part_type_guid,
+    probe_partition_table_with_budget, resolve_gpt_part_type_guid,
 };
 use rustbox_core::diag::{format_error, short_program_name};
 use rustbox_core::digest::crc32b_ieee;
@@ -90,6 +90,7 @@ fn read_disk_opt(
     dev: &[u8],
     sector_size: u64,
     label_filter: Option<&[u8]>,
+    read_table: bool,
 ) -> Option<(u64, Option<PartTable>)> {
     let fd = match sys.open_file_read(dev) {
         Ok(fd) => fd,
@@ -104,11 +105,21 @@ fn read_disk_opt(
         Ok(st) if st.size > 0 => st.size as u64,
         _ => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
     };
-    let pt = probe_partition_table(total, sector_size, &[], label_filter, |off, dst| {
-        read_fd_slice(sys, fd, off, dst)
-    });
+    if !read_table {
+        let _ = sys.close_fd(fd);
+        return Some((total, None));
+    }
+    let budget = crate::security_gate::resource_budget_for_env(b"sfdisk", sys);
+    let pt = probe_partition_table_with_budget(total, sector_size, &[], label_filter, &budget,
+        &mut |off, dst| read_fd_slice(sys, fd, off, dst));
     let _ = sys.close_fd(fd);
-    Some((total, pt))
+    match pt {
+        Ok(table) => Some((total, table)),
+        Err(reason) => {
+            emit_stderr(sys, &format_error(prog, None, reason.as_bytes()));
+            None
+        }
+    }
 }
 
 fn read_disk_info(
@@ -118,7 +129,7 @@ fn read_disk_info(
     sector_size: u64,
     label_filter: Option<&[u8]>,
 ) -> Option<(u64, PartTable)> {
-    let (total, opt) = read_disk_opt(sys, prog, dev, sector_size, label_filter)?;
+    let (total, opt) = read_disk_opt(sys, prog, dev, sector_size, label_filter, true)?;
     if let Some(pt) = opt {
         Some((total, pt))
     } else {
@@ -948,7 +959,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut total_kb = 0u64;
         for &dev in &parsed.operands {
             let dev_s = String::from_utf8_lossy(dev);
-            let Some((bytes, pt_opt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref) else {
+            let read_table = !matches!(cmd, SfdiskCmd::ShowSize | SfdiskCmd::ShowGeometry);
+            let Some((bytes, pt_opt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, read_table) else {
                 return 1;
             };
             if cmd == SfdiskCmd::ShowSize {
@@ -1785,7 +1797,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 0;
         };
         let dev_s = String::from_utf8_lossy(dev).into_owned();
-        let Some((total_bytes, existing_pt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, existing_pt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, true) else {
             return 1;
         };
         let mut stdin_buf = Vec::new();
