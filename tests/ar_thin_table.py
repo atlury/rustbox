@@ -61,6 +61,15 @@ with tempfile.TemporaryDirectory() as directory:
         sub.chmod(0o755)
         obj.chmod(0o755)
     reject(["t", archive], RUSTBOX_MAX_ITEM_BYTES="32")
+    data = b"!<arch>\n" + b"x" * 128
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb", buffering=0) as stream, os.fdopen(writer, "wb", buffering=0) as producer:
+        producer.write(data)
+        result = subprocess.run([binary, "ar", "t", "/dev/stdin"], stdin=stream, capture_output=True,
+                                env={**environment, "RUSTBOX_MAX_ITEM_BYTES": "8"}, timeout=5)
+        assert (result.returncode, result.stdout, result.stderr) == (1, b"", b"ar: /dev/stdin: File too large\n")
+        producer.close()
+        assert stream.read() == data[9:]
     reject(["t", archive], RUSTBOX_MAX_ENTRIES="1")
     (obj / "x").unlink()
     compare("t", archive, names[1])

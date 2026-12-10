@@ -906,24 +906,7 @@ fn format_ar_verbose_prefix(m: &ArMember) -> Vec<u8> {
 // subsequent external object lookup.
 fn read_ar_table(sys: &mut dyn Sys, root: i32, leaf: &[u8], limit: u64) -> Result<Vec<u8>, i32> {
     let fd = sys.openat_flags(root, leaf, 0, rustbox_sys::DD_O_NONBLOCK, 0, true, false)?;
-    let result = (|| {
-        let mut data = Vec::new();
-        let mut chunk = [0; 8192];
-        loop {
-            match sys.read_fd(fd, &mut chunk) {
-                Ok(0) => return Ok(data),
-                Ok(n) => {
-                    if (data.len() as u64).saturating_add(n as u64) > limit {
-                        return Err(27);
-                    }
-                    data.try_reserve(n).map_err(|_| 12)?;
-                    data.extend_from_slice(&chunk[..n]);
-                }
-                Err(4) => continue,
-                Err(errno) => return Err(errno),
-            }
-        }
-    })();
+    let result = crate::common::read_fd_bounded(sys, fd, usize::try_from(limit).unwrap_or(usize::MAX));
     let closed = sys.close_fd(fd);
     result.and_then(|data| closed.map(|()| data))
 }

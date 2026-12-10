@@ -12,6 +12,28 @@ use rustbox_core::signal::operand2sig;
 use rustbox_core::utmp::{MONTH_ABBR, unix_to_ymd_hms_utc};
 use rustbox_sys::{FileKind, Sys};
 
+/// Read through EOF or the first excess byte. The caller owns the descriptor.
+pub fn read_fd_bounded(sys: &mut dyn Sys, fd: i32, max_bytes: usize) -> Result<Vec<u8>, i32> {
+    let mut out = Vec::new();
+    let mut chunk = [0u8; 16384];
+    loop {
+        let remaining = max_bytes - out.len();
+        let request = chunk.len().min(remaining.saturating_add(1));
+        let buf = &mut chunk[..request];
+        match sys.read_fd(fd, buf) {
+            Ok(0) => break Ok(out),
+            Ok(n) if n > request => break Err(5),
+            Ok(n) if n > remaining => break Err(27),
+            Ok(n) => {
+                out.try_reserve(n).map_err(|_| 12)?;
+                out.extend_from_slice(&buf[..n]);
+            }
+            Err(4) => continue,
+            Err(e) => break Err(e),
+        }
+    }
+}
+
 pub fn current_locale(sys: &dyn Sys) -> LocaleKind {
     let lc_all = sys.env_var(b"LC_ALL");
     let lc_ctype = sys.env_var(b"LC_CTYPE");

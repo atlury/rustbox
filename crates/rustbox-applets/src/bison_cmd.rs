@@ -9563,7 +9563,9 @@ fn read_bison_file_bounded(
     max_bytes: usize,
 ) -> Result<Vec<u8>, i32> {
     let fd = open_bison_input(sys, path)?;
-    read_bison_fd_bounded(sys, Some(fd), max_bytes)
+    let result = crate::common::read_fd_bounded(sys, fd, max_bytes);
+    let _ = sys.close_fd(fd);
+    result
 }
 
 pub(super) fn bison_file_error(sys: &mut dyn Sys, prog: &[u8], action: &[u8], path: &[u8], errno: i32) -> i32 {
@@ -9583,30 +9585,9 @@ pub(super) fn read_bison_source(
     sys: &mut dyn Sys, fd: Option<i32>, max_bytes: usize,
 ) -> Result<(Vec<u8>, Result<(u64, u64), i32>), i32> {
     let id = sys.fstat_fd(fd.unwrap_or(0)).map(|s| (s.dev, s.ino));
-    read_bison_fd_bounded(sys, fd, max_bytes).map(|bytes| (bytes, id))
-}
-
-// None denotes inherited stdin. Only descriptors opened by Bison are closed.
-fn read_bison_fd_bounded(sys: &mut dyn Sys, fd: Option<i32>, max_bytes: usize) -> Result<Vec<u8>, i32> {
-    let mut out = Vec::new();
-    let mut chunk = [0u8; 16384];
-    let result = loop {
-        let remaining = max_bytes - out.len();
-        let request = chunk.len().min(remaining.saturating_add(1));
-        let buf = &mut chunk[..request];
-        match sys.read_fd(fd.unwrap_or(0), buf) {
-            Ok(0) => break Ok(out),
-            Ok(n) if n > request => break Err(5),
-            Ok(n) if n > remaining => break Err(27),
-            Ok(n) => out.extend_from_slice(&buf[..n]),
-            Err(4) => continue,
-            Err(e) => break Err(e),
-        }
-    };
-    if let Some(fd) = fd {
-        let _ = sys.close_fd(fd);
-    }
-    result
+    let result = crate::common::read_fd_bounded(sys, fd.unwrap_or(0), max_bytes);
+    if let Some(fd) = fd { let _ = sys.close_fd(fd); }
+    result.map(|bytes| (bytes, id))
 }
 
 fn emit_cli_try_help(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) -> i32 {
