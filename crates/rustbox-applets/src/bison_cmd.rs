@@ -10259,14 +10259,13 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
 
     diag.grammar_file = grammar_file.clone();
     diag.file_prefix_map = cfg.file_prefix_map.clone();
-    diag.register_source(&grammar_file, &src);
 
-    let mut st = BisonState::new(cfg, diag, grammar_file.clone());
+    let mut scanner = GramScanner::new(&src, &grammar_file);
+    let mut st = BisonState::new(cfg, diag, grammar_file);
     let max_trans_entries = (budget.max_item_bytes / (core::mem::size_of::<usize>() as u64))
         .min((DEFAULT_MAX_TOKEN_CODE as u64) + 1)
         .max(512) as i32;
     st.max_token_code = max_trans_entries - 1;
-    let mut scanner = GramScanner::new(&src, &grammar_file);
     let (tokens, epilogue) = scanner.scan_all();
     st.diags.extend(scanner.diags);
     parse_grammar_file(
@@ -10277,6 +10276,7 @@ pub fn run_bison(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
         epilogue,
     );
     st.diags.extend(scanner.tok_diags.into_iter().map(|(_, d)| d));
+    st.diag.source = src;
     st.flush_diags(sys);
     if st.exit_mismatch {
         st.diag.finalize_fixits(sys, grammar_identity, max_input_bytes);

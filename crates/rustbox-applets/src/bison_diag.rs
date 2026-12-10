@@ -1,7 +1,6 @@
 //! Diagnostic, caret rendering, warning-category, fix-it, and output-collision
 //! management for `bison` (`complain.c`, `location.c`, `fixits.c`, `files.c`, `scan-skel.l`).
 
-use alloc::collections::BTreeMap;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -252,7 +251,7 @@ pub struct DiagState {
     pub update_flag: bool,
     pub trace: TraceFlags,
     pub file_prefix_map: Vec<(Vec<u8>, Vec<u8>)>,
-    pub sources: BTreeMap<Vec<u8>, Vec<u8>>,
+    pub source: Vec<u8>,
     pub screen_width: usize,
     cat_sev: [CatSeverity; WarnCat::COUNT],
     cat_err: [Errority; WarnCat::COUNT],
@@ -287,7 +286,7 @@ impl DiagState {
             update_flag: false,
             trace: TraceFlags::default(),
             file_prefix_map: Vec::new(),
-            sources: BTreeMap::new(),
+            source: Vec::new(),
             screen_width: cols,
             cat_sev,
             cat_err: [Errority::Unset; WarnCat::COUNT],
@@ -622,10 +621,6 @@ impl DiagState {
         name.to_vec()
     }
 
-    pub fn register_source(&mut self, file: &[u8], data: &[u8]) {
-        self.sources.insert(file.to_vec(), data.to_vec());
-    }
-
     #[allow(dead_code)]
     pub fn register_fixit(&mut self, loc: &Loc, fix: &[u8], sys: &mut dyn Sys) {
         let entry = FixitEntry {
@@ -769,20 +764,9 @@ impl DiagState {
         if !self.features.caret || loc.start.line == 0 {
             return;
         }
-        let skip = if self.is_regular_quotable_file(sys, &loc.start.file) {
-            if let Some(src) = self.sources.get(&loc.start.file) {
-                if let Some(line_bytes) = get_line_smashing_crlf(src, loc.start.line) {
-                    let line_len = display_line_cols(line_bytes);
-                    compute_window(self.screen_width, line_len, loc.start.column).1
-                } else {
-                    0
-                }
-            } else {
-                0
-            }
-        } else {
-            0
-        };
+        let skip = self.quotable_line(sys, loc).map_or(0, |line| {
+            compute_window(self.screen_width, display_line_cols(line), loc.start.column).1
+        });
         let indent = loc
             .start
             .column
@@ -812,7 +796,7 @@ impl DiagState {
             let file = &self.fixits[order[0]].loc.start.file;
             let loaded;
             let input = if file == &self.grammar_file {
-                grammar_id.and_then(|id| self.sources.get(file).map(|src| (src, id)).ok_or(2))
+                grammar_id.map(|id| (&self.source, id))
             } else {
                 loaded = crate::bison_cmd::open_bison_input(sys, file)
                     .and_then(|fd| crate::bison_cmd::read_bison_source(sys, Some(fd), max_bytes));
@@ -926,26 +910,18 @@ impl DiagState {
         }
     }
 
-    fn is_regular_quotable_file(&self, sys: &dyn Sys, file: &[u8]) -> bool {
-        if file == b"-" || file == b"<command line>" || file == b"<skeleton default value>" {
-            return false;
+    fn quotable_line(&self, sys: &dyn Sys, loc: &Loc) -> Option<&[u8]> {
+        let file = loc.start.file.as_slice();
+        if file != self.grammar_file || matches!(file, b"" | b"-" | b"<command line>" | b"<skeleton default value>")
+            || sys.stat(file, true).is_ok_and(|st| st.mode & 0o170000 != 0o100000)
+        {
+            return None;
         }
-        match sys.stat(file, true) {
-            Ok(st) => (st.mode & 0o170000) == 0o100000,
-            Err(_) => self.sources.contains_key(file),
-        }
+        get_line_smashing_crlf(&self.source, loc.start.line)
     }
 
     fn render_caret_line(&self, sys: &dyn Sys, loc: &Loc, style: &[u8], out: &mut Vec<u8>) {
-        if !self.is_regular_quotable_file(sys, &loc.start.file) {
-            return;
-        }
-        let Some(src) = self.sources.get(&loc.start.file) else {
-            return;
-        };
-        let Some(line_bytes) = get_line_smashing_crlf(src, loc.start.line) else {
-            return;
-        };
+        let Some(line_bytes) = self.quotable_line(sys, loc) else { return; };
         if line_bytes.is_empty() {
             return;
         }
