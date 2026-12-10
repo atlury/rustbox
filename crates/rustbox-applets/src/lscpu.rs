@@ -214,7 +214,7 @@ struct CacheEntry {
 }
 
 fn sort_caches(caches: &mut [CacheEntry]) {
-    caches.sort_by(|a, b| a.name.cmp(&b.name));
+    rustbox_core::sort_records_by(caches, |a, b| a.name.cmp(&b.name));
 }
 
 fn cache_column(groups: &[&[CacheEntry]], cpu: Option<usize>, sep: char, keep_empty: bool) -> String {
