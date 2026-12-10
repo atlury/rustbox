@@ -188,6 +188,14 @@ The compression regression checks five display aliases against their expansion-r
 | Store GPT partition type identifiers in 16 bytes and share UUID formatting | 3,782,856 |
 | Scan the complete bounded GPT entry array in sfdisk | 3,784,232 |
 | Share the GPT modification engine across five sfdisk operations | 3,777,672 |
+| Read both GPT copies through one fdisk reader | 3,777,000 |
+| Stream backup checksums and pack the GPT partition type names | 3,774,568 |
+
+At `12f382bc` clean builds reproduced both stripped static executables with all 190 manifest names. The installed x86_64 executable measures **3,774,568 bytes**, down 3,104. AArch64 measures **4,191,256 bytes**, down 2,752, and still links Rust std and musl statically. Reaching 999,999 bytes requires a further 2,774,569 and 3,191,257 bytes respectively.
+
+When the primary GPT is valid, fdisk verifies the backup array in chunks of at most 32 KiB. On native AArch64, listing a disk image with a 4 MiB partition array took 19.94 ms at the median across 14 runs, down from 22.35 ms, and median peak RSS fell from 10,428 to 6,332 KiB. With four competing listings, median launch-to-prompt time fell from 24.75 to 21.00 ms across 12 runs and quit-to-exit time rose from 0.265 to 0.274 ms. On each architecture eight simultaneous prompted processes exited on SIGINT and another eight on SIGTERM, preserving the disk image.
+
+Each release passed 180 fdisk comparisons of output, status and complete disk images. All 184 numbered types produced the expected GUID bytes in both GPT copies. The Lean CRC theorem covers arbitrary input splits. AFL++ ran 2,817 executions against the UBSan-instrumented oracle with zero saved crashes or hangs. The 272 workspace tests, 255 hosted ASan tests, ASan CLI regression, 53 POSIX probes and four isolation profiles passed. Valgrind reported zero memory errors on the x86_64 listing and warned about unsupported sandbox syscalls. TLC returned the expected outcomes for 15 existing configurations. Of 2,846 broad differential cases, 2,656 passed and 190 exercised four utilities outside the manifest and failed. Recovery in sfdisk when the primary array is damaged remains open.
 
 At `b910973d` clean builds reproduced both stripped static executables, each listing all 190 manifest names. x86_64 is **3,777,672 bytes**, down 5,184, and AArch64 is **4,194,008 bytes**, down 2,608 from the previous release. The strict scanner alone measured 3,784,232 and 4,199,192 bytes respectively. Sharing the writer then saved 6,560 and 5,184 bytes. Another 2,777,673 and 3,194,009 bytes respectively must be removed to reach 999,999.
 
