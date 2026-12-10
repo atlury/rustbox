@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::borrow::Cow;
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use crate::diag::{append_strerror, short_program_name};
@@ -943,38 +945,27 @@ pub fn scols_column_width(wmax: usize, hdr_len: usize, whint: usize, no_header: 
 
 /// Escape a string according to RFC 8259 Section 7 for embedding inside JSON double quotes.
 pub fn scols_escape_json(s: &str) -> alloc::string::String {
-    use core::fmt::Write;
-    let mut out = alloc::string::String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\x08' => out.push_str("\\b"),
-            '\x0c' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 || is_unsafe_terminal_char(c) => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-    out
+    let mut out = Vec::with_capacity(s.len());
+    push_json_content(&mut out, s.as_bytes(), false);
+    String::from_utf8(out).unwrap_or_default()
 }
 
 /// Return a double-quoted RFC 8259 JSON string literal for `s`.
-pub fn scols_quote_json(s: &str) -> alloc::string::String {
-    let mut out = alloc::string::String::with_capacity(s.len() + 2);
-    out.push('"');
-    out.push_str(&scols_escape_json(s));
-    out.push('"');
-    out
+pub fn scols_quote_json(s: &str) -> String {
+    let mut out = Vec::with_capacity(s.len() + 2);
+    scols_push_json_bytes(&mut out, s.as_bytes(), false);
+    String::from_utf8(out).unwrap_or_default()
 }
 
 /// Append a double-quoted RFC 8259 JSON string for raw bytes, optionally lowercasing ASCII,
 /// escaping ASCII controls (`0x00..=0x1f`, `0x7f`), C1/bidi terminal controls, and non-UTF-8 bytes.
 pub fn scols_push_json_bytes(out: &mut alloc::vec::Vec<u8>, bytes: &[u8], lowercase_ascii: bool) {
+    out.push(b'"');
+    push_json_content(out, bytes, lowercase_ascii);
+    out.push(b'"');
+}
+
+fn push_json_content(out: &mut Vec<u8>, bytes: &[u8], lowercase_ascii: bool) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let push_u16_esc = |out: &mut alloc::vec::Vec<u8>, v: u16| {
         out.extend_from_slice(b"\\u");
@@ -1007,27 +998,10 @@ pub fn scols_push_json_bytes(out: &mut alloc::vec::Vec<u8>, bytes: &[u8], lowerc
             }
         }
     };
-    out.push(b'"');
-    let mut rem = bytes;
-    while !rem.is_empty() {
-        match core::str::from_utf8(rem) {
-            Ok(s) => {
-                push_valid_str(out, s);
-                break;
-            }
-            Err(e) => {
-                let (valid, after) = rem.split_at(e.valid_up_to());
-                push_valid_str(out, core::str::from_utf8(valid).unwrap_or(""));
-                let err_len = e.error_len().unwrap_or(after.len()).max(1);
-                let (bad, rest) = after.split_at(err_len.min(after.len()));
-                for &b in bad {
-                    push_u16_esc(out, u16::from(b));
-                }
-                rem = rest;
-            }
-        }
+    for chunk in bytes.utf8_chunks() {
+        push_valid_str(out, chunk.valid());
+        for &byte in chunk.invalid() { push_u16_esc(out, u16::from(byte)); }
     }
-    out.push(b'"');
 }
 
 fn is_unsafe_terminal_char(ch: char) -> bool {
@@ -1047,20 +1021,34 @@ fn is_unsafe_terminal_char(ch: char) -> bool {
 /// Escape ASCII C0/DEL, Unicode C1, bidi overrides, and line/paragraph separators as `\xHH`
 /// for safe aligned table cells.
 pub fn scols_escape_safe_text(s: &str) -> alloc::string::String {
-    use core::fmt::Write;
-    let mut out = alloc::string::String::with_capacity(s.len());
-    for ch in s.chars() {
-        let code = ch as u32;
-        if code < 0x20 || code == 0x7f {
-            let _ = write!(out, "\\x{:02x}", code as u8);
-        } else if is_unsafe_terminal_char(ch) {
-            let mut buf = [0u8; 4];
-            for &b in ch.encode_utf8(&mut buf).as_bytes() {
-                let _ = write!(out, "\\x{b:02x}");
+    escape_table_cell(s.as_bytes(), TableFormat::Aligned)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TableFormat { Aligned, Raw, Pairs }
+
+fn escape_table_cell(bytes: &[u8], mode: TableFormat) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    fn hex_byte(out: &mut String, byte: u8) {
+        out.push_str("\\x");
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 15) as usize] as char);
+    }
+    let mut out = String::with_capacity(bytes.len());
+    for chunk in bytes.utf8_chunks() {
+        for ch in chunk.valid().chars() {
+            let special = match mode {
+                TableFormat::Aligned => false,
+                TableFormat::Raw => matches!(ch, ' ' | '\\'),
+                TableFormat::Pairs => matches!(ch, '"' | '\\' | '$' | '`'),
+            };
+            if special || is_unsafe_terminal_char(ch) {
+                for byte in ch.encode_utf8(&mut [0; 4]).bytes() { hex_byte(&mut out, byte); }
+            } else {
+                out.push(ch);
             }
-        } else {
-            out.push(ch);
         }
+        for &byte in chunk.invalid() { hex_byte(&mut out, byte); }
     }
     out
 }
@@ -1074,42 +1062,53 @@ pub fn scols_render_table(
     noheadings: bool,
     raw: bool,
 ) -> alloc::string::String {
+    let format = if raw { TableFormat::Raw } else { TableFormat::Aligned };
+    render_string_cells(headers, right, whints, rows, noheadings, format)
+}
+
+fn render_string_cells(
+    headers: &[&str], right: &[bool], whints: &[usize], rows: &[Vec<String>],
+    noheadings: bool, mode: TableFormat,
+) -> String {
+    scols_render_cells(headers, right, whints, rows.len(), noheadings, mode,
+        &mut |r, c| rows[r].get(c).map(|v| Cow::Borrowed(v.as_bytes())))
+}
+
+/// Read cells once, in row order. A missing raw cell terminates a short row.
+pub fn scols_render_cells<'a>(
+    headers: &[&str], right: &[bool], whints: &[usize], count: usize,
+    noheadings: bool, mode: TableFormat,
+    cell: &mut dyn FnMut(usize, usize) -> Option<Cow<'a, [u8]>>,
+) -> String {
     use core::fmt::Write;
     let ncols = headers.len();
-    let mut out = alloc::string::String::new();
-    if raw {
-        if !noheadings {
-            for (ci, h) in headers.iter().enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
+    let mut out = String::new();
+    if mode != TableFormat::Aligned {
+        if mode == TableFormat::Raw && !noheadings {
+            for (i, h) in headers.iter().enumerate() {
+                if i > 0 { out.push(' '); }
                 out.push_str(&scols_escape_raw(h));
             }
             out.push('\n');
         }
-        for row in rows {
-            for (ci, cell) in row.iter().take(ncols).enumerate() {
-                if ci > 0 {
-                    out.push(' ');
-                }
-                out.push_str(&scols_escape_raw(cell));
+        for row in 0..count {
+            for (i, h) in headers.iter().enumerate() {
+                let value = cell(row, i);
+                if value.is_none() && mode == TableFormat::Raw { break; }
+                if i > 0 { out.push(' '); }
+                if mode == TableFormat::Pairs { out.push_str(h); out.push_str("=\""); }
+                out.push_str(&escape_table_cell(value.as_deref().unwrap_or_default(), mode));
+                if mode == TableFormat::Pairs { out.push('"'); }
             }
             out.push('\n');
         }
         return out;
     }
 
-    let safe_headers: alloc::vec::Vec<alloc::string::String> =
-        headers.iter().map(|h| scols_escape_safe_text(h)).collect();
-    let safe_rows: alloc::vec::Vec<alloc::vec::Vec<alloc::string::String>> = rows
-        .iter()
-        .map(|r| {
-            r.iter()
-                .take(ncols)
-                .map(|cell| scols_escape_safe_text(cell))
-                .collect()
-        })
-        .collect();
+    let safe_headers: Vec<_> = headers.iter().map(|h| scols_escape_safe_text(h)).collect();
+    let safe_rows: Vec<Vec<_>> = (0..count).map(|r| (0..ncols).map(|c| {
+        escape_table_cell(cell(r, c).as_deref().unwrap_or_default(), mode)
+    }).collect()).collect();
 
     let widths: alloc::vec::Vec<usize> = (0..ncols)
         .map(|ci| {
@@ -1337,75 +1336,17 @@ pub fn scols_render_pairs(
     headers: &[&str],
     rows: &[alloc::vec::Vec<alloc::string::String>],
 ) -> alloc::string::String {
-    let mut out = alloc::string::String::new();
-    for row in rows {
-        for (ci, col) in headers.iter().enumerate() {
-            if ci > 0 {
-                out.push(' ');
-            }
-            let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
-            out.push_str(col);
-            out.push_str("=\"");
-            out.push_str(&scols_escape_pairs(val));
-            out.push('"');
-        }
-        out.push('\n');
-    }
-    out
+    render_string_cells(headers, &[], &[], rows, true, TableFormat::Pairs)
 }
 
 /// Escape a UTF-8 string for libsmartcols `--pairs` / `--export` double-quoted shell assignments.
 pub fn scols_escape_pairs(s: &str) -> alloc::string::String {
-    use core::fmt::Write;
-    let mut out = alloc::string::String::with_capacity(s.len());
-    for ch in s.chars() {
-        let code = ch as u32;
-        if matches!(ch, '"' | '\\' | '$' | '`') || code < 0x20 || code == 0x7f {
-            let _ = write!(out, "\\x{:02x}", code as u8);
-        } else if is_unsafe_terminal_char(ch) {
-            let mut buf = [0u8; 4];
-            for &b in ch.encode_utf8(&mut buf).as_bytes() {
-                let _ = write!(out, "\\x{b:02x}");
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+    escape_table_cell(s.as_bytes(), TableFormat::Pairs)
 }
 
-/// Escape a string for libsmartcols `--raw` whitespace-delimited output.
-pub fn scols_escape_raw(s: &str) -> alloc::string::String {
-    let mut out = alloc::string::String::with_capacity(s.len());
-    for &b in s.as_bytes() {
-        if b == b'\\' || b == b' ' || b == b'\t' || b < 0x20 || b == 0x7f {
-            out.push_str(&alloc::format!("\\x{b:02x}"));
-        } else if b < 0x80 {
-            out.push(b as char);
-        } else {
-            // Preserve valid UTF-8 sequences below via char loop fallback
-            return scols_escape_raw_utf8(s);
-        }
-    }
-    out
-}
-
-fn scols_escape_raw_utf8(s: &str) -> alloc::string::String {
-    let mut out = alloc::string::String::with_capacity(s.len());
-    for ch in s.chars() {
-        let code = ch as u32;
-        if ch == '\\' || ch == ' ' || ch == '\t' || code < 0x20 || code == 0x7f {
-            out.push_str(&alloc::format!("\\x{:02x}", code as u8));
-        } else if is_unsafe_terminal_char(ch) {
-            let mut buf = [0u8; 4];
-            for &b in ch.encode_utf8(&mut buf).as_bytes() {
-                out.push_str(&alloc::format!("\\x{b:02x}"));
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
+/// Escape a string for libsmartcols raw whitespace-delimited output.
+pub fn scols_escape_raw(s: &str) -> String {
+    escape_table_cell(s.as_bytes(), TableFormat::Raw)
 }
 
 pub fn uuid_extract_unix_usec(uu: &[u8; 16]) -> Option<(i64, u32)> {
