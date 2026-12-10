@@ -2,7 +2,7 @@
 
 This catalog maps command families to shared operations or to the project that owns the interface. Command names include aliases and historical spellings from the inventory. Reference tools can run on a comparison host. The rootfs uses `rust-init` for PID 1 and service supervision and `zpk-rs` for package installation, upgrades, removal, and package queries. [Project goal](GOAL.md) · [Source inventory](https://www.linux.org/threads/the-ultimate-list-of-linux-terminal-commands.57914/)
 
-The [crate selection review](engines/SELECTION.md) ranks candidates for the kernel and toolchain builds, maps the remaining families to engines or existing providers, and records the feature sets checked on x86_64 and AArch64.
+The [engine catalog](engines/CATALOG.md) records competing implementations, provider options, compiler checks and workload comparisons for each family.
 
 ## Help
 

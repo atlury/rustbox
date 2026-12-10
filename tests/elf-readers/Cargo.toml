@@ -1,0 +1,15 @@
+[package]
+name = "rustbox-elf-reader-trial"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+elf = { version = "=0.8.0", default-features = false }
+object = { version = "=0.41.1", default-features = false, features = ["read_core", "elf"] }
+
+[workspace]
+
+[[bin]]
+name = "rustbox-elf-reader-trial"
+path = "compare.rs"
