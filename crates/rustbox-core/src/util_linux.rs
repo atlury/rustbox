@@ -1996,47 +1996,35 @@ pub fn fstab_effective_user_grants(options: &[u8]) -> FstabUserGrants {
 }
 
 pub fn parse_fstab_entries(raw: &[u8]) -> Vec<FstabEntry> {
-    let mut out = Vec::new();
-    for line in raw.split(|&b| b == b'\n') {
+    fstab_entries(raw).collect()
+}
+
+pub fn fstab_entries(raw: &[u8]) -> impl Iterator<Item = FstabEntry> {
+    raw.split(|&b| b == b'\n').filter_map(|line| {
         let trimmed = trim_leading_ws(line);
         if trimmed.is_empty() || trimmed.starts_with(b"#") {
-            continue;
+            return None;
         }
-        let cols: Vec<&[u8]> = trimmed
+        let mut cols = trimmed
             .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
-            .filter(|c| !c.is_empty())
-            .collect();
-        if cols.len() < 3 {
-            continue;
-        }
-        let spec = decode_fstab_octal(cols[0]);
-        let mountpoint = decode_fstab_octal(cols[1]);
-        let fstype = decode_fstab_octal(cols[2]);
-        let options = if cols.len() >= 4 {
-            decode_fstab_octal(cols[3])
-        } else {
-            b"defaults".to_vec()
-        };
-        let freq = cols
-            .get(4)
-            .and_then(|s| core::str::from_utf8(s).ok())
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(0);
-        let passno = cols
-            .get(5)
-            .and_then(|s| core::str::from_utf8(s).ok())
-            .and_then(|s| s.parse::<i32>().ok())
-            .unwrap_or(0);
-        out.push(FstabEntry {
+            .filter(|c| !c.is_empty());
+        let spec = decode_fstab_octal(cols.next()?);
+        let mountpoint = decode_fstab_octal(cols.next()?);
+        let fstype = decode_fstab_octal(cols.next()?);
+        let options = decode_fstab_octal(cols.next().unwrap_or(b"defaults"));
+        let mut next_number = || cols.next().and_then(|field| core::str::from_utf8(field).ok())
+            .and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+        let freq = next_number();
+        let passno = next_number();
+        Some(FstabEntry {
             spec,
             mountpoint,
             fstype,
             options,
             freq,
             passno,
-        });
-    }
-    out
+        })
+    })
 }
 
 /// Decodes octal escapes in an `/etc/fstab` or `/proc/self/mountinfo` token into a UTF-8 `String`.
@@ -2063,8 +2051,11 @@ pub struct MountInfoRecord {
 /// Parse `/proc/self/mountinfo` bytes into structured `MountInfoRecord` entries.
 /// Preserves empty `source` fields (e.g. `" - tmpfs  rw"` when mounted with `source == ""`).
 pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
-    let mut out = Vec::new();
-    for raw_line in raw.split(|&b| b == b'\n') {
+    mountinfo_records(raw).collect()
+}
+
+pub fn mountinfo_records(raw: &[u8]) -> impl Iterator<Item = MountInfoRecord> {
+    raw.split(|&b| b == b'\n').filter_map(|raw_line| {
         let mut line = raw_line;
         while matches!(line.first(), Some(b' ' | b'\t')) {
             line = &line[1..];
@@ -2073,7 +2064,7 @@ pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
             line = &line[..line.len() - 1];
         }
         if line.is_empty() {
-            continue;
+            return None;
         }
         // Extract first 6 mandatory whitespace-separated fields, then locate `" - "` after field 6.
         let mut head: Vec<&[u8]> = Vec::with_capacity(8);
@@ -2100,14 +2091,14 @@ pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
             head.push(tok);
         }
         let Some(tail_pos) = sep_after else {
-            continue;
+            return None;
         };
         if head.len() < 6 {
-            continue;
+            return None;
         }
         let tail = &line[tail_pos..];
         let Some(sp1) = tail.iter().position(|&b| b == b' ') else {
-            continue;
+            return None;
         };
         let fstype_raw = &tail[..sp1];
         let after_ft = &tail[sp1 + 1..];
@@ -2125,7 +2116,7 @@ pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
                 let min = core::str::from_utf8(&head[2][c + 1..]).ok()?.parse::<u32>().ok()?;
                 Some((maj, min))
             });
-        out.push(MountInfoRecord {
+        Some(MountInfoRecord {
             id,
             parent_id,
             dev_maj_min,
@@ -2137,9 +2128,8 @@ pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
             fstype: decode_fstab_octal(fstype_raw),
             source: decode_fstab_octal(source_raw),
             fs_opts: fs_opts_raw.to_vec(),
-        });
-    }
-    out
+        })
+    })
 }
 
 /// Match a filesystem type against a comma-separated `-t [no]type1,type2` filter.
