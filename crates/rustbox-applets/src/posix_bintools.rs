@@ -369,6 +369,7 @@ fn append_ar_symbols<'a>(
 
 #[derive(Clone, Debug)]
 struct ArMember<'a> {
+    size: usize,
     name: &'a [u8],
     mtime: i64,
     uid: u32,
@@ -453,13 +454,15 @@ fn decode_gnu_longname(table: &[u8], off: usize) -> Result<&[u8], &'static [u8]>
 }
 
 fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
-    if data.len() < AR_MAGIC.len() {
-        return Err(b"file format not recognized");
-    }
-    if data.get(0..8) == Some(AR_THIN_MAGIC.as_slice()) {
+    parse_ar_members(data, None)
+}
+
+fn parse_ar_members(data: &[u8], table_limits: Option<ResourceBudget>) -> Result<ArArchive<'_>, &'static [u8]> {
+    let thin = data.starts_with(AR_THIN_MAGIC);
+    if thin && table_limits.is_none() {
         return Err(b"thin archives are not supported");
     }
-    if data.get(0..8) != Some(AR_MAGIC.as_slice()) {
+    if !thin && !data.starts_with(AR_MAGIC) {
         return Err(b"file format not recognized");
     }
 
@@ -474,6 +477,11 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
         MAX_ARCHIVE_ENTRIES,
         MAX_AR_NAME_EXPANSION_RATIO,
     );
+    if let Some(limits) = table_limits {
+        budget.max_item_bytes = budget.max_item_bytes.min(limits.max_item_bytes);
+        budget.max_entries = budget.max_entries.min(limits.max_entries);
+        budget.max_expansion_ratio = budget.max_expansion_ratio.min(limits.max_expansion_ratio);
+    }
     let max_total_name_bytes = data
         .len()
         .saturating_mul(2)
@@ -512,17 +520,21 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
             .check_item_size(size as u64)
             .map_err(|e| e.as_bytes())?;
 
+        // Thin members keep their logical size in the header. Only the index and
+        // filename table have payload bytes in the archive itself.
+        let external = thin && !matches!(raw_name, b"/" | b"//" | b"/SYM64/");
+        let stored = if external { 0 } else { size };
         let payload_start = pos
             .checked_add(AR_HEADER_BYTES)
             .ok_or(b"archive offset overflow".as_slice())?;
         let payload_end = payload_start
-            .checked_add(size)
+            .checked_add(stored)
             .ok_or(b"archive size overflow".as_slice())?;
         let payload = data
             .get(payload_start..payload_end)
             .ok_or(b"truncated archive member".as_slice())?;
 
-        pos = if size % 2 == 1 && payload_end < data.len() {
+        pos = if stored % 2 == 1 && payload_end < data.len() {
             payload_end + 1
         } else {
             payload_end
@@ -560,6 +572,9 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
             let nul_end = raw_bsd.iter().position(|&b| b == 0).unwrap_or(raw_bsd.len());
             (&raw_bsd[..nul_end], &payload[name_len..])
         } else if let Some(rest) = raw_name.strip_prefix(b"/") {
+            if external && rest.contains(&b':') {
+                return Err(b"thin references into regular archives are not supported");
+            }
             let off = parse_usize_ascii(rest).ok_or(b"invalid GNU long name offset".as_slice())?;
             (decode_gnu_longname(longnames, off)?, payload)
         } else {
@@ -578,12 +593,13 @@ fn parse_ar_archive(data: &[u8]) -> Result<ArArchive<'_>, &'static [u8]> {
         }
         budget
             .record_io_and_check_ratio(
-                (AR_HEADER_BYTES.saturating_add(size)) as u64,
+                (AR_HEADER_BYTES.saturating_add(stored)) as u64,
                 (name_slice.len().saturating_add(data_slice.len())) as u64,
             )
             .map_err(|e| e.as_bytes())?;
 
         members.push(ArMember {
+            size: if external { size } else { data_slice.len() },
             name: name_slice,
             mtime,
             uid,
@@ -785,6 +801,7 @@ struct ArOpts {
     create_quiet: bool,
     no_overwrite: bool,
     truncate_names: bool,
+    full_paths: bool,
     symtab: Option<bool>,
     update_newer: bool,
     verbose: bool,
@@ -820,7 +837,8 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
         b'b' | b'i' => opts.pos_mode = ArPosMode::Before,
         b'c' => opts.create_quiet = true,
         b'C' => opts.no_overwrite = true,
-        b'l' | b'P' => {}
+        b'l' => {}
+        b'P' => opts.full_paths = true,
         b'D' => opts.deterministic = true,
         b'U' => opts.deterministic = false,
         b's' => opts.symtab = Some(true),
@@ -836,8 +854,12 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
 }
 
 fn missing_ar_member(sys: &mut dyn Sys, program_name: &[u8], name: &[u8]) {
-    let msg = format!("no entry {} in archive", alloc::string::String::from_utf8_lossy(name));
-    emit_diag(sys, program_name, None, msg.as_bytes());
+    let mut msg = Vec::new();
+    if !program_name.is_empty() {
+        push_bytes!(msg, rustbox_core::diag::short_program_name(program_name), b": ");
+    }
+    push_bytes!(msg, b"no entry ", name, b" in archive\n");
+    emit_stderr(sys, &msg);
 }
 
 fn place_ar_members<'a>(
@@ -859,27 +881,65 @@ fn place_ar_members<'a>(
     Ok(())
 }
 
-fn format_ar_verbose_line(m: &ArMember, display_name: &[u8]) -> Vec<u8> {
+fn format_ar_verbose_prefix(m: &ArMember) -> Vec<u8> {
     let perms = crate::copy_common::format_mode_rwx(m.mode);
     let (year, month, day, hour, min, _) = unix_to_ymd_hms_utc(m.mtime);
     let mon_idx = usize::try_from(month.saturating_sub(1)).unwrap_or(0).min(11);
     let mon = core::str::from_utf8(MONTH_ABBR[mon_idx]).unwrap_or("Jan");
     let perms_str = core::str::from_utf8(&perms).unwrap_or("rw-r--r--");
-    let mut line = format!(
+    format!(
         "{} {}/{} {:6} {} {:2} {:02}:{:02} {:4} ",
         perms_str,
         m.uid,
         m.gid,
-        m.data.len(),
+        m.size,
         mon,
         day,
         hour,
         min,
         year
     )
-    .into_bytes();
-    push_bytes!(line, display_name, b'\n');
-    line
+    .into_bytes()
+}
+
+// Pin the explicitly named archive's parent for both the table read and every
+// subsequent external object lookup.
+fn read_ar_table(sys: &mut dyn Sys, root: i32, leaf: &[u8], limit: u64) -> Result<Vec<u8>, i32> {
+    let fd = sys.openat_flags(root, leaf, 0, rustbox_sys::DD_O_NONBLOCK, 0, true, false)?;
+    let result = (|| {
+        let mut data = Vec::new();
+        let mut chunk = [0; 8192];
+        loop {
+            match sys.read_fd(fd, &mut chunk) {
+                Ok(0) => return Ok(data),
+                Ok(n) => {
+                    if (data.len() as u64).saturating_add(n as u64) > limit {
+                        return Err(27);
+                    }
+                    data.try_reserve(n).map_err(|_| 12)?;
+                    data.extend_from_slice(&chunk[..n]);
+                }
+                Err(4) => continue,
+                Err(errno) => return Err(errno),
+            }
+        }
+    })();
+    let closed = sys.close_fd(fd);
+    result.and_then(|data| closed.map(|()| data))
+}
+
+fn check_thin_members(sys: &mut dyn Sys, root: i32, members: &[ArMember]) -> Result<(), i32> {
+    for member in members {
+        let fd = crate::safe_fs::open_beneath_nofollow(
+            sys, root, member.name, false, false, crate::safe_fs::STRICT_BENEATH_FLAGS,
+        )?;
+        let stat = sys.fstat_fd(fd);
+        sys.close_fd(fd)?;
+        if stat?.mode & 0o170000 != 0o100000 {
+            return Err(22);
+        }
+    }
+    Ok(())
 }
 
 /// POSIX `ar` utility.
@@ -909,19 +969,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut i = 0usize;
     let mut saw_dashdash = false;
 
-    // Keyletter mode: first argument without leading '-' is treated as option keyletters.
-    if let Some(&first) = args.first() {
-        if !first.starts_with(b"-") && !first.is_empty() {
-            for &ch in first {
-                if let Err(msg) = apply_ar_flag(&mut opts, ch) {
-                    emit_diag(sys, program_name, None, &msg);
-                    return 1;
-                }
-            }
-            i = 1;
-        }
-    }
-
+    let mut accept_keyletters = true;
     while i < args.len() {
         let arg = args[i];
         i += 1;
@@ -933,32 +981,37 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             saw_dashdash = true;
             continue;
         }
-        if arg.starts_with(b"-") && arg.len() > 1 {
-            if arg.starts_with(b"--") {
-                if arg == b"--plugin" {
-                    if i < args.len() {
-                        i += 1;
-                    }
-                    continue;
-                }
-                if arg.starts_with(b"--plugin=") {
-                    continue;
-                }
-                let msg = format!(
-                    "unrecognized option '{}'",
-                    alloc::string::String::from_utf8_lossy(arg)
-                );
-                emit_diag(sys, program_name, None, msg.as_bytes());
-                return 1;
-            }
-            for &ch in &arg[1..] {
-                if let Err(msg) = apply_ar_flag(&mut opts, ch) {
-                    emit_diag(sys, program_name, None, &msg);
-                    return 1;
-                }
-            }
+        if arg == b"--thin" {
+            opts.truncate_names = true;
+            continue;
+        }
+        if arg == b"--plugin" {
+            i += usize::from(i < args.len());
+            continue;
+        }
+        if arg.starts_with(b"--plugin=") {
+            continue;
+        }
+        if arg.starts_with(b"--") {
+            let msg = format!("unrecognized option '{}'", alloc::string::String::from_utf8_lossy(arg));
+            emit_diag(sys, program_name, None, msg.as_bytes());
+            return 1;
+        }
+        let flags = if arg.starts_with(b"-") && arg.len() > 1 {
+            &arg[1..]
+        } else if accept_keyletters && !arg.is_empty() && arg != b"-" {
+            arg
         } else {
             operands.push(arg);
+            accept_keyletters = false;
+            continue;
+        };
+        accept_keyletters = false;
+        for &ch in flags {
+            if let Err(msg) = apply_ar_flag(&mut opts, ch) {
+                emit_diag(sys, program_name, None, &msg);
+                return 1;
+            }
         }
     }
 
@@ -991,21 +1044,61 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let archive_path = operands[op_idx];
     let file_operands = &operands[op_idx + 1..];
 
-    let archive_bytes = sys.read_file(archive_path);
+    if opts.truncate_names && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
+        emit_diag(sys, program_name, None, b"writing thin archives is not supported");
+        return 1;
+    }
+    if op == ArOp::Table {
+        let split = archive_path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
+        let (prefix, leaf) = archive_path.split_at(split);
+        let parent = if prefix.is_empty() { b"." } else { prefix };
+        let root = match sys.open_path_cloexec(parent) {
+            Err(38) => sys.open_dir_readonly(parent),
+            result => result,
+        };
+        let budget = crate::security_gate::resource_budget_for_env(b"ar", sys);
+        let root = match root {
+            Ok(root) => root,
+            Err(38) => {
+                // Without a pinned parent, only inline regular archives can be read.
+                let bytes = read_ar_table(sys, rustbox_sys::AT_FDCWD, archive_path, budget.max_item_bytes);
+                return ar_operation(sys, program_name, archive_path, file_operands, posname, opts, op, bytes, None);
+            }
+            Err(errno) => {
+                emit_diag(sys, program_name, Some(errno), archive_path);
+                return 1;
+            }
+        };
+        let bytes = read_ar_table(sys, root, leaf, budget.max_item_bytes);
+        let status = ar_operation(
+            sys, program_name, archive_path, file_operands, posname, opts, op, bytes,
+            Some((root, prefix, budget)),
+        );
+        let _ = sys.close_fd(root);
+        return status;
+    }
+    let bytes = sys.read_file(archive_path);
+    ar_operation(sys, program_name, archive_path, file_operands, posname, opts, op, bytes, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ar_operation(
+    sys: &mut dyn Sys, program_name: &[u8], archive_path: &[u8], file_operands: &[&[u8]],
+    posname: Option<&[u8]>, opts: ArOpts, op: ArOp, archive_bytes: Result<Vec<u8>, i32>,
+    table: Option<(i32, &[u8], ResourceBudget)>,
+) -> i32 {
+    let thin = archive_bytes.as_ref().is_ok_and(|bytes| bytes.starts_with(AR_THIN_MAGIC));
     let mut archive = match archive_bytes {
         Ok(ref bytes) => {
             if bytes.is_empty() && matches!(op, ArOp::Replace | ArOp::QuickAppend) {
                 ArArchive::default()
             } else {
-                match parse_ar_archive(bytes) {
+                match parse_ar_members(bytes, table.map(|(_, _, budget)| budget)) {
                     Ok(ar) => ar,
                     Err(msg) => {
-                        let full = format!(
-                            "{}: {}",
-                            alloc::string::String::from_utf8_lossy(archive_path),
-                            alloc::string::String::from_utf8_lossy(msg)
-                        );
-                        emit_diag(sys, program_name, None, full.as_bytes());
+                        let mut full = archive_path.to_vec();
+                        push_bytes!(full, b": ", msg);
+                        emit_diag(sys, program_name, None, &full);
                         return 1;
                     }
                 }
@@ -1025,6 +1118,23 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     };
 
+    let mut prefix: &[u8] = b"";
+    if let Some((root, display_prefix, _)) = table.filter(|_| thin) {
+        prefix = display_prefix;
+        let mut max_output = 0usize;
+        let overhead = prefix.len() + if opts.verbose { 96 } else { 1 };
+        for m in &archive.members {
+            max_output = max_output.saturating_add(overhead + m.name.len());
+            if max_output > MAX_AR_DECODED_NAME_BYTES {
+                emit_diag(sys, program_name, Some(27), archive_path);
+                return 1;
+            }
+        }
+        if let Err(errno) = check_thin_members(sys, root, &archive.members) {
+            emit_diag(sys, program_name, Some(errno), archive_path);
+            return 1;
+        }
+    }
     let mut exit_code = 0i32;
 
     match op {
@@ -1033,11 +1143,11 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let mut out = Vec::new();
             let mut render = |member: &ArMember, name: &[u8]| {
                 if table {
+                    let name = if thin { member.name } else { name };
                     if opts.verbose {
-                        out.extend_from_slice(&format_ar_verbose_line(member, name));
-                    } else {
-                        push_bytes!(out, name, b'\n');
+                        out.extend_from_slice(&format_ar_verbose_prefix(member));
                     }
+                    push_bytes!(out, prefix, name, b'\n');
                 } else {
                     if opts.verbose {
                         push_bytes!(out, b"\n<", name, b">\n\n");
@@ -1055,13 +1165,22 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 for &req in file_operands {
                     let needle = basename_bytes(req);
                     if let Some((i, member)) = archive.members.iter().enumerate()
-                        .find(|(i, m)| m.name == needle && !matched.get(*i).copied().unwrap_or(false))
+                        .find(|(i, m)| {
+                            let selected = if thin && opts.full_paths {
+                                req.strip_prefix(prefix) == Some(m.name)
+                            } else if thin {
+                                basename_bytes(m.name) == needle
+                            } else {
+                                m.name == needle
+                            };
+                            selected && !matched.get(*i).copied().unwrap_or(false)
+                        })
                     {
                         if table { matched[i] = true; }
                         render(member, req);
                     } else {
-                        missing_ar_member(sys, program_name, req);
-                        exit_code = 1;
+                        missing_ar_member(sys, if thin { b"" } else { program_name }, req);
+                        if !thin { exit_code = 1; }
                     }
                 }
             }
@@ -1172,6 +1291,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     (st.mtime_sec, st.uid, st.gid, raw_mode)
                 };
                 let member = ArMember {
+                    size: data.len(),
                     name: basename_bytes(req),
                     mtime,
                     uid,
@@ -2968,7 +3088,7 @@ mod tests {
 
         // 2. ar -t libtest.a
         sys.mock.stdout.clear();
-        assert_eq!(run_ar(b"ar", &[b"-t", b"libtest.a"], &mut sys), 0);
+        assert_eq!(run_ar(b"ar", &[b"-t", b"libtest.a"], &mut sys.mock), 0);
         assert_eq!(
             sys.mock.stdout,
             b"alpha.o\nvery_long_member_name_beta.o\n"
@@ -3092,7 +3212,7 @@ mod tests {
         assert_eq!(run_strings(b"strings", &[b"bad.o"], &mut sys), 0);
 
         sys.mock.files.insert(b"bad.a".to_vec(), b"!<arch>\ngarbage_header".to_vec());
-        assert_eq!(run_ar(b"ar", &[b"-t", b"bad.a"], &mut sys), 1);
+        assert_eq!(run_ar(b"ar", &[b"-t", b"bad.a"], &mut sys.mock), 1);
         assert_eq!(run_nm(b"nm", &[b"bad.a"], &mut sys), 1);
     }
 
@@ -3223,7 +3343,7 @@ mod tests {
         assert_eq!(run_ar(b"ar", &[b"-d", b"lib.a", b"b.txt"], &mut sys), 0);
 
         sys.mock.stdout.clear();
-        assert_eq!(run_ar(b"ar", &[b"-t", b"lib.a"], &mut sys), 0);
+        assert_eq!(run_ar(b"ar", &[b"-t", b"lib.a"], &mut sys.mock), 0);
         let mut expected_list = b"c.txt\na.txt\n".to_vec();
         push_bytes!(expected_list, &raw_name, b'\n');
         assert_eq!(sys.mock.stdout, expected_list);
@@ -3287,7 +3407,7 @@ mod tests {
         // Verify ar -t, nm, and strip all fail cleanly on the bomb archive without amplifying output
         let mut sys = BintoolsTestSys::default();
         sys.mock.files.insert(b"bomb.a".to_vec(), repeated);
-        assert_eq!(run_ar(b"ar", &[b"-t", b"bomb.a"], &mut sys), 1);
+        assert_eq!(run_ar(b"ar", &[b"-t", b"bomb.a"], &mut sys.mock), 1);
         assert!(sys.mock.stdout.is_empty());
         sys.mock.stderr.clear();
         assert_eq!(run_nm(b"nm", &[b"bomb.a"], &mut sys), 1);

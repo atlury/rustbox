@@ -22,6 +22,18 @@ theorem checked_layout (limit offset payload : Nat) :
   · by_cases h₁ : offset + 60 ≤ limit <;> by_cases h₂ : offset + 60 + payload ≤ limit <;>
       simp [nextMemberOffset, checkedAdd, nextHeader, h, h₁, h₂]
 
+/-- A thin member's header declares its external object's size. Its bytes
+and padding do not participate in the layout of the containing archive. -/
+theorem thin_member_layout (limit offset declared : Nat) (external : Bool) :
+    nextMemberOffset limit offset (if external then 0 else declared) =
+      if external then checkedAdd limit offset 60
+      else if nextHeader offset declared ≤ limit then some (nextHeader offset declared)
+      else none := by
+  cases external with
+  | false => exact checked_layout limit offset declared
+  | true =>
+    by_cases h : offset + 60 ≤ limit <;> simp [checked_layout, nextHeader, checkedAdd, h]
+
 /-- Adding the index and name-table prefix preserves every member header offset. -/
 theorem rebase_members (base offset : Nat) (sizes : List Nat) :
     sizes.foldl nextHeader (base + offset) = base + sizes.foldl nextHeader offset := by
