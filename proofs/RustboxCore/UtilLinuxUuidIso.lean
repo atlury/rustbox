@@ -2,6 +2,18 @@ import Std.Tactic.BVDecide
 
 namespace RustboxCore.UtilLinuxUuidIso
 
+/-- GPT reverses the four-byte time-low field and the next two two-byte fields. -/
+def gptGuidIndex (i : Fin 16) : Fin 16 :=
+  if i.val < 4 then ⟨3 - i.val, by omega⟩
+  else if i.val < 6 then ⟨9 - i.val, by omega⟩
+  else if i.val < 8 then ⟨13 - i.val, by omega⟩
+  else i
+
+theorem gptGuid_roundtrip (bytes : Fin 16 → UInt8) (i : Fin 16) :
+    bytes (gptGuidIndex (gptGuidIndex i)) = bytes i := by
+  have h : ∀ j : Fin 16, gptGuidIndex (gptGuidIndex j) = j := by decide
+  rw [h]
+
 def uuidStampVer (b6 ver : BitVec 8) : BitVec 8 :=
   (b6 &&& 0x0f#8) ||| ((ver &&& 0x0f#8) <<< 4)
 
