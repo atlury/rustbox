@@ -342,6 +342,8 @@ pub mod split;
 pub mod stat;
 #[cfg(feature = "fam-coreutils")]
 pub mod stdbuf;
+#[cfg(feature = "fam-storage")]
+pub(crate) mod storage_help;
 #[cfg(feature = "fam-coreutils")]
 pub mod stty;
 #[cfg(feature = "fam-storage")]

@@ -188,6 +188,9 @@
     "bison_diag": [
       "fam-kernel-build"
     ],
+    "storage_help": [
+      "fam-storage"
+    ],
     "wave27_catalog": [
       "fam-kernel-build"
     ],

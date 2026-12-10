@@ -24,8 +24,6 @@ include!("generated_registry.rs");
 
 pub mod safe_fs;
 pub mod security_gate;
-#[cfg(feature = "fam-storage")]
-mod storage_help;
 
 pub fn find(name: &[u8]) -> Option<&'static NativeApplet> {
     NATIVE_APPLETS

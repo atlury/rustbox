@@ -66,6 +66,7 @@ SHARED_HELPER_MODULES: dict[str, list[str]] = {
     "chown_common": ["fam-coreutils"],
     "copy_common": ["fam-coreutils"],
     "bison_diag": ["fam-kernel-build"],
+    "storage_help": ["fam-storage"],
     "wave27_catalog": ["fam-kernel-build"],
     "wave32_catalog": ["fam-kernel-build"],
     "wave32_data": ["fam-kernel-build"],
@@ -1074,7 +1075,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
     for hm, hfams in shared.items():
         mod_fams.setdefault(hm, set()).update(hfams)
 
-    private_mods = {"bison_diag"}
+    private_mods = {"bison_diag", "storage_help"}
 
     lines = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",
