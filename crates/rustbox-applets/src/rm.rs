@@ -135,20 +135,11 @@ fn dot_or_dotdot(comp: &[u8]) -> bool {
     comp == b"." || comp == b".."
 }
 
-fn normalize_rm_arg(arg: &[u8]) -> Vec<u8> {
-    if !arg.ends_with(b"/") {
-        return arg.to_vec();
+fn normalize_rm_arg(mut arg: &[u8]) -> &[u8] {
+    while arg.ends_with(b"//") {
+        arg = &arg[..arg.len() - 1];
     }
-    let mut end = arg.len();
-    while end > 0 && arg[end - 1] == b'/' {
-        end -= 1;
-    }
-    if end == 0 {
-        return b"/".to_vec();
-    }
-    let mut out = Vec::with_capacity(end + 1);
-    push_bytes!(out, &arg[..end], b'/');
-    out
+    arg
 }
 
 fn join_child(dir: &[u8], name: &[u8]) -> Vec<u8> {
@@ -281,39 +272,36 @@ fn excise_entry(
     }
 }
 
+enum DirectoryRead {
+    Entries(i32, Vec<(Vec<u8>, u8)>),
+    PermissionDenied,
+    Missing,
+}
+
 fn read_dir_entries(
     dirfd: i32,
-    accname: &[u8],
-    display_path: &[u8],
-    expected_id: Option<(u64, u64)>,
+    name: &[u8],
+    expected: &FileStat,
     sys: &mut dyn Sys,
-) -> Result<(Option<i32>, Vec<(Vec<u8>, u8)>), i32> {
-    match sys.open_dir_at(dirfd, accname, true) {
-        Ok(cfd) => {
-            if let Some((exp_dev, exp_ino)) = expected_id {
-                match sys.fstat_fd(cfd) {
-                    Ok(fst) if fst.dev == exp_dev && fst.ino == exp_ino => {}
-                    Ok(_) => {
-                        let _ = sys.close_fd(cfd);
-                        return Err(20);
-                    }
-                    Err(e) => {
-                        let _ = sys.close_fd(cfd);
-                        return Err(e);
-                    }
-                }
-            }
-            match sys.read_dir_fd(cfd) {
-                Ok(entries) => Ok((Some(cfd), entries)),
-                Err(e) => {
-                    let _ = sys.close_fd(cfd);
-                    Err(e)
-                }
+) -> Result<DirectoryRead, i32> {
+    let fd = match sys.open_dir_at(dirfd, name, true) {
+        Ok(fd) => fd,
+        Err(2) => return Ok(DirectoryRead::Missing),
+        Err(13) => return Ok(DirectoryRead::PermissionDenied),
+        Err(errno) => return Err(errno),
+    };
+    let result = match sys.fstat_fd(fd) {
+        Ok(actual) if (actual.dev, actual.ino) == (expected.dev, expected.ino) => {
+            match sys.read_dir_fd(fd) {
+                Ok(entries) => return Ok(DirectoryRead::Entries(fd, entries)),
+                Err(errno) => Err(errno),
             }
         }
-        Err(38) => sys.read_dir(display_path).map(|entries| (None, entries)),
-        Err(e) => Err(e),
-    }
+        Ok(_) => Err(20),
+        Err(errno) => Err(errno),
+    };
+    let _ = sys.close_fd(fd);
+    result
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -415,11 +403,9 @@ fn remove_recursive(
         }
         let wp = check_wp(sys);
         let need_prompt = opts.interactive == RmInteractive::Always || wp;
-        match read_dir_entries(dirfd, accname, display_path, Some((st.dev, st.ino)), sys) {
-            Ok((cfd_opt, entries)) => {
-                if let Some(cfd) = cfd_opt {
-                    let _ = sys.close_fd(cfd);
-                }
+        match read_dir_entries(dirfd, accname, &st, sys) {
+            Ok(DirectoryRead::Entries(cfd, entries)) => {
+                let _ = sys.close_fd(cfd);
                 if need_prompt {
                     if !entries.is_empty() {
                         return emit_cannot_remove(program_name, display_path, 21, locale, sys);
@@ -430,18 +416,15 @@ fn remove_recursive(
                 }
                 return excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys);
             }
-            Err(dir_errno) => {
-                if need_prompt {
-                    if dir_errno == 13 {
-                        if !prompt_inaccessible_dir(program_name, display_path, locale, sys) {
-                            return RmStatus::Declined;
-                        }
-                    } else {
-                        return emit_cannot_remove(program_name, display_path, dir_errno, locale, sys);
-                    }
+            Ok(DirectoryRead::PermissionDenied) => {
+                if need_prompt && !prompt_inaccessible_dir(program_name, display_path, locale, sys) {
+                    return RmStatus::Declined;
                 }
                 return excise_entry(program_name, dirfd, accname, display_path, true, None, opts, locale, sys);
             }
+            Ok(DirectoryRead::Missing) if opts.ignore_missing_files => return RmStatus::Ok,
+            Ok(DirectoryRead::Missing) => return emit_cannot_remove(program_name, display_path, 2, locale, sys),
+            Err(errno) => return emit_cannot_remove(program_name, display_path, errno, locale, sys),
         }
     }
 
@@ -457,7 +440,8 @@ fn remove_recursive(
         }
     }
 
-    if !visited.insert((st.dev, st.ino)) {
+    let id = (st.dev, st.ino);
+    if visited.contains(&id) {
         let mut msg = Vec::from(&b"traversal failed: "[..]);
         msg.extend_from_slice(&quote_shell_escape_always(display_path, locale));
         emit_stderr(sys, &format_error(program_name, None, &msg));
@@ -467,32 +451,21 @@ fn remove_recursive(
     let wp = check_wp(sys);
     let need_prompt = opts.interactive == RmInteractive::Always || wp;
 
-    let (cfd_opt, entries) = match read_dir_entries(dirfd, accname, display_path, Some((st.dev, st.ino)), sys) {
-        Ok(res) => res,
-        Err(dir_errno) => {
-            visited.remove(&(st.dev, st.ino));
-            if need_prompt {
-                return emit_cannot_remove(program_name, display_path, dir_errno, locale, sys);
-            }
-            return excise_entry(
-                program_name,
-                dirfd,
-                accname,
-                display_path,
-                true,
-                Some(dir_errno),
-                opts,
-                locale,
-                sys,
-            );
+    let (cfd, entries) = match read_dir_entries(dirfd, accname, &st, sys) {
+        Ok(DirectoryRead::Entries(fd, entries)) => (fd, entries),
+        Ok(DirectoryRead::PermissionDenied) if need_prompt => {
+            return emit_cannot_remove(program_name, display_path, 13, locale, sys);
         }
+        Ok(DirectoryRead::PermissionDenied) => {
+            return excise_entry(program_name, dirfd, accname, display_path, true, Some(13), opts, locale, sys);
+        }
+        Ok(DirectoryRead::Missing) if opts.ignore_missing_files => return RmStatus::Ok,
+        Ok(DirectoryRead::Missing) => return emit_cannot_remove(program_name, display_path, 2, locale, sys),
+        Err(errno) => return emit_cannot_remove(program_name, display_path, errno, locale, sys),
     };
 
     if entries.is_empty() {
-        if let Some(cfd) = cfd_opt {
-            let _ = sys.close_fd(cfd);
-        }
-        visited.remove(&(st.dev, st.ino));
+        let _ = sys.close_fd(cfd);
         if need_prompt && !prompt_remove(program_name, display_path, false, wp, ftype, locale, sys) {
             return RmStatus::Declined;
         }
@@ -500,44 +473,18 @@ fn remove_recursive(
     }
 
     if need_prompt && !prompt_remove(program_name, display_path, true, wp, ftype, locale, sys) {
-        if let Some(cfd) = cfd_opt {
-            let _ = sys.close_fd(cfd);
-        }
-        visited.remove(&(st.dev, st.ino));
+        let _ = sys.close_fd(cfd);
         return RmStatus::Declined;
     }
 
+    visited.insert(id);
     let mut overall = RmStatus::Ok;
     let base_dev = root_arg_dev.unwrap_or(st.dev);
     for (name, _) in entries {
         let child_display = join_child(display_path, &name);
-        let child_status = if let Some(cfd) = cfd_opt {
-            remove_recursive(
-                program_name,
-                cfd,
-                &name,
-                &child_display,
-                false,
-                Some(base_dev),
-                visited,
-                opts,
-                locale,
-                sys,
-            )
-        } else {
-            remove_recursive(
-                program_name,
-                AT_FDCWD,
-                &child_display,
-                &child_display,
-                false,
-                Some(base_dev),
-                visited,
-                opts,
-                locale,
-                sys,
-            )
-        };
+        let child_status = remove_recursive(
+            program_name, cfd, &name, &child_display, false, Some(base_dev), visited, opts, locale, sys,
+        );
         match child_status {
             RmStatus::Ok => {}
             RmStatus::Declined => {
@@ -551,10 +498,8 @@ fn remove_recursive(
         }
     }
 
-    if let Some(cfd) = cfd_opt {
-        let _ = sys.close_fd(cfd);
-    }
-    visited.remove(&(st.dev, st.ino));
+    let _ = sys.close_fd(cfd);
+    visited.remove(&id);
 
     if overall != RmStatus::Ok {
         return overall;
@@ -767,8 +712,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         if remove_recursive(
             program_name,
             AT_FDCWD,
-            &display_op,
-            &display_op,
+            display_op,
+            display_op,
             true,
             None,
             &mut visited,
@@ -789,6 +734,17 @@ mod tests {
     use super::run;
     use alloc::string::String;
     use rustbox_sys::mock::MockSys;
+
+    #[test]
+    fn operand_preserves_raw_bytes_and_one_final_slash() {
+        for prefix in [b"".as_slice(), b"file", b"./foo//bar", b"\xff"] {
+            for count in 0..=8 {
+                let mut path = prefix.to_vec();
+                path.resize(prefix.len() + count, b'/');
+                assert_eq!(super::normalize_rm_arg(&path), &path[..prefix.len() + count.min(1)]);
+            }
+        }
+    }
 
     #[test]
     fn dash_hint_appears_before_help_line_and_v_slash_collapses() {

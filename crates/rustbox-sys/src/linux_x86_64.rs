@@ -1427,13 +1427,13 @@ impl Sys for LinuxX86_64Sys {
     }
     fn read_dir(&self, path: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, i32> {
         let fd = openat_path(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?;
-        let res = read_dir_from_raw_fd(fd);
+        let res = read_dir_from_raw_fd(fd, true);
         let _ = sys_raw!(SYS_CLOSE, fd as isize);
         res
     }
     fn read_dir_raw_with_ino(&self, path: &[u8]) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
         let fd = openat_path(AT_FDCWD, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0)?;
-        let res = read_dir_entries_from_raw_fd(fd, true);
+        let res = read_dir_entries_from_raw_fd(fd, true, true);
         let _ = sys_raw!(SYS_CLOSE, fd as isize);
         res
     }
@@ -2004,7 +2004,7 @@ impl Sys for LinuxX86_64Sys {
         Ok((fd_ready, stdout_broken))
     }
     fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
-        read_dir_from_raw_fd(fd)
+        read_dir_from_raw_fd(fd, false)
     }
     fn fstat_at(&self, dirfd: i32, name: &[u8], follow_symlinks: bool) -> Result<FileStat, i32> {
         let c_name = to_c_path(name)?;

@@ -106,4 +106,23 @@ theorem dirnameBytes_nil : dirnameBytes [] = [46] := rfl
 
 theorem dirnameBytes_root : dirnameBytes [47] = [47] := rfl
 
+/-- A directory operand retains a single trailing slash for kernel lookup. -/
+def rmOperand (p : List UInt8) : List UInt8 :=
+  match p.reverse with
+  | 47 :: rest => (dropLeadingSlashesRev rest).reverse ++ [47]
+  | _ => p
+
+private theorem dropSlashRun (n : Nat) (rest : List UInt8) :
+    dropLeadingSlashesRev (List.replicate n 47 ++ rest) = dropLeadingSlashesRev rest := by
+  induction n with
+  | zero => simp
+  | succ n ih => simpa [List.replicate_succ, dropLeadingSlashesRev] using ih
+
+theorem rmOperand_slashRun (p : List UInt8) (n : Nat)
+    (h : dropTrailingSlashes p = p) :
+    rmOperand (p ++ List.replicate (n + 1) 47) = p ++ [47] := by
+  unfold rmOperand
+  rw [List.reverse_append, List.reverse_replicate, List.replicate_succ]
+  simpa [dropSlashRun, dropTrailingSlashes] using congrArg (fun q => q ++ [47]) h
+
 end RustboxCore.Path

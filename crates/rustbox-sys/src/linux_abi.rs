@@ -505,6 +505,7 @@ pub(super) const AT_REMOVEDIR: usize = 0x200;
 pub(super) fn read_dir_entries_from_raw_fd(
     fd: i32,
     keep_dots: bool,
+    unlinked_is_eof: bool,
 ) -> Result<Vec<(u64, Vec<u8>, u8)>, i32> {
     let mut out = Vec::new();
     let mut buf = [0u8; 8192];
@@ -520,7 +521,7 @@ pub(super) fn read_dir_entries_from_raw_fd(
         let n = match res {
             Ok(0) => break,
             Ok(n) => n,
-            Err(2) => break, // Linux reports ENOENT for an unlinked directory.
+            Err(2) if unlinked_is_eof => break, // Ordinary listings follow readdir semantics.
             Err(4) => continue,
             Err(e) => return Err(e),
         };
@@ -555,8 +556,8 @@ pub(super) fn read_dir_entries_from_raw_fd(
     Ok(out)
 }
 
-pub(super) fn read_dir_from_raw_fd(fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
-    read_dir_entries_from_raw_fd(fd, false)
+pub(super) fn read_dir_from_raw_fd(fd: i32, unlinked_is_eof: bool) -> Result<Vec<(Vec<u8>, u8)>, i32> {
+    read_dir_entries_from_raw_fd(fd, false, unlinked_is_eof)
         .map(|ents| ents.into_iter().map(|(_, name, dt)| (name, dt)).collect())
 }
 

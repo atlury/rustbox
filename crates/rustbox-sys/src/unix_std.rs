@@ -161,7 +161,7 @@ impl Sys for UnixStdSys {
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     fn read_dir_fd(&mut self, fd: i32) -> Result<Vec<(Vec<u8>, u8)>, i32> {
-        crate::linux_abi::read_dir_from_raw_fd(fd)
+        crate::linux_abi::read_dir_from_raw_fd(fd, false)
     }
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
