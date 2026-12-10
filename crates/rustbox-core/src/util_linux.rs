@@ -1190,34 +1190,106 @@ pub fn scols_render_json_rows(
     rows: &[alloc::vec::Vec<alloc::string::String>],
     null_empty: bool,
 ) -> alloc::string::String {
-    use core::fmt::Write;
-    let esc_root = scols_escape_json(root_key);
-    let esc_keys: alloc::vec::Vec<alloc::string::String> = headers
-        .iter()
-        .map(|col| scols_escape_json(&col.to_ascii_lowercase()))
-        .collect();
-    let mut out = alloc::format!("{{\n   \"{esc_root}\": [\n");
-    for (ri, row) in rows.iter().enumerate() {
-        out.push_str(if ri == 0 { "      {\n" } else { ",{\n" });
-        for (ci, key) in esc_keys.iter().enumerate() {
-            let val = row.get(ci).map(alloc::string::String::as_str).unwrap_or("");
-            let comma = if ci + 1 < headers.len() { "," } else { "" };
-            let literal = if null_empty && val.is_empty() {
-                Some("null")
-            } else {
-                literal_columns.get(ci).copied().unwrap_or(false).then_some(val)
-            };
-            if let Some(value) = literal {
-                let _ = writeln!(out, "         \"{key}\": {value}{comma}");
-            } else {
-                let esc = scols_escape_json(val);
-                let _ = writeln!(out, "         \"{key}\": \"{esc}\"{comma}");
-            }
-        }
-        out.push_str("      }");
+    let columns: Vec<_> = headers.iter().enumerate().map(|(i, name)| {
+        let kind = if literal_columns.get(i) == Some(&true) { JsonKind::Literal } else { JsonKind::Text };
+        JsonColumn::new(name, kind)
+    }).collect();
+    let mut out = Vec::new();
+    let _ = scols_write_json(root_key, &columns, rows.len(), &|_| 0, null_empty,
+        &mut |r, c| rows[r].get(c).map_or(&[][..], |s| s.as_bytes()).into(),
+        &mut |chunk| { out.extend_from_slice(chunk); Ok(()) });
+    alloc::string::String::from_utf8(out).unwrap_or_default()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum JsonKind { Text, Literal, StringArray }
+
+pub struct JsonColumn {
+    key: Vec<u8>,
+    kind: JsonKind,
+}
+
+impl JsonColumn {
+    pub fn new(name: &str, kind: JsonKind) -> Self {
+        let mut key = Vec::new();
+        scols_push_json_bytes(&mut key, name.as_bytes(), true);
+        key.extend_from_slice(b": ");
+        Self { key, kind }
     }
-    out.push_str("\n   ]\n}\n");
-    out
+}
+
+fn json_indent(out: &mut Vec<u8>, spaces: usize) {
+    out.resize(out.len() + spaces, b' ');
+}
+
+/// Render rows in preorder. A child follows its parent at the next depth.
+/// Flush completed rows and closing brackets incrementally, including deep forests.
+pub fn scols_write_json<'a>(
+    root: &str,
+    columns: &[JsonColumn],
+    count: usize,
+    depth_at: &dyn Fn(usize) -> usize,
+    null_empty: bool,
+    cell: &mut dyn FnMut(usize, usize) -> alloc::borrow::Cow<'a, [u8]>,
+    write: &mut dyn FnMut(&[u8]) -> Result<(), i32>,
+) -> Result<(), i32> {
+    let mut out = Vec::from(b"{\n   ".as_slice());
+    scols_push_json_bytes(&mut out, root.as_bytes(), false);
+    out.extend_from_slice(b": [\n");
+    let mut depth = 0;
+    let mut first = true;
+    for row in 0..count {
+        let indent = 6 + 6 * depth;
+        if first { json_indent(&mut out, indent); }
+        out.extend_from_slice(b"{\n");
+        let next = if row + 1 < count { depth_at(row + 1).min(depth + 1) } else { 0 };
+        for (i, column) in columns.iter().enumerate() {
+            json_indent(&mut out, indent + 3);
+            out.extend_from_slice(&column.key);
+            let value = cell(row, i);
+            if column.kind == JsonKind::StringArray {
+                out.push(b'[');
+                if !value.is_empty() {
+                    out.push(b'\n');
+                    json_indent(&mut out, indent + 7);
+                    scols_push_json_bytes(&mut out, &value, false);
+                    out.push(b'\n');
+                    json_indent(&mut out, indent + 3);
+                }
+                out.push(b']');
+            } else if null_empty && value.is_empty() {
+                out.extend_from_slice(b"null");
+            } else if column.kind == JsonKind::Literal {
+                out.extend_from_slice(&value);
+            } else {
+                scols_push_json_bytes(&mut out, &value, false);
+            }
+            if i + 1 < columns.len() || next > depth { out.push(b','); }
+            out.push(b'\n');
+        }
+        first = next > depth;
+        if first {
+            json_indent(&mut out, indent + 3);
+            out.extend_from_slice(b"\"children\": [\n");
+        } else {
+            json_indent(&mut out, indent);
+            out.push(b'}');
+            while depth > next {
+                depth -= 1;
+                out.push(b'\n');
+                json_indent(&mut out, 9 + 6 * depth);
+                out.extend_from_slice(b"]\n");
+                json_indent(&mut out, 6 + 6 * depth);
+                out.push(b'}');
+                if out.len() >= 16384 { write(&out)?; out.clear(); }
+            }
+            if row + 1 < count { out.push(b','); }
+        }
+        depth = next;
+        if out.len() >= 16384 { write(&out)?; out.clear(); }
+    }
+    out.extend_from_slice(b"\n   ]\n}\n");
+    write(&out)
 }
 
 /// Escape raw bytes for libsmartcols `--pairs` / `--export` double-quoted shell assignments.

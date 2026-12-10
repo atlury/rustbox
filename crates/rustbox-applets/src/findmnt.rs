@@ -9,7 +9,7 @@ use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warn, format_ul_warnx, matches_fstype_filter, fstab_entries,
-    mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_render_json_table,
+    mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, JsonColumn, JsonKind, scols_write_json,
     scols_render_pairs, scols_render_table, scols_shellvar_name, ul_size_to_human,
 };
 use rustbox_sys::Sys;
@@ -200,8 +200,8 @@ fn parse_mountinfo(data: &[u8], tid: Option<i32>) -> impl Iterator<Item = MntRow
             MntRow {
                 id_num: u32::try_from(rec.id).ok(),
                 parent_num: u32::try_from(rec.parent_id).ok(),
-                id: format!("{}", rec.id),
-                parent: format!("{}", rec.parent_id),
+                id: if rec.id == 0 { String::new() } else { format!("{}", rec.id) },
+                parent: if rec.parent_id == 0 { String::new() } else { format!("{}", rec.parent_id) },
                 maj_min: String::from_utf8_lossy(&rec.maj_min_raw).into_owned(),
                 fsroot: String::from_utf8_lossy(&rec.fsroot).into_owned(),
                 target: String::from_utf8_lossy(&rec.target).into_owned(),
@@ -229,7 +229,7 @@ fn parse_fstab(data: &[u8]) -> impl Iterator<Item = MntRow> {
                 id: String::new(),
                 parent: String::new(),
                 maj_min: String::new(),
-                fsroot: String::from("/"),
+                fsroot: String::new(),
                 source: String::from_utf8_lossy(&ent.spec).into_owned(),
                 target: String::from_utf8_lossy(&ent.mountpoint).into_owned(),
                 fstype: String::from_utf8_lossy(&ent.fstype).into_owned(),
@@ -391,12 +391,10 @@ fn format_mnt_cell(
 ) -> String {
     match col {
         "TARGET" => r.target.clone(),
-        "SOURCE" => {
+        "SOURCE" | "SOURCES" => {
             if !nofsroot
                 && !r.fsroot.is_empty()
                 && r.fsroot != "/"
-                && !r.source.is_empty()
-                && r.source != "none"
             {
                 format!("{}[{}]", r.source, r.fsroot)
             } else {
@@ -515,11 +513,6 @@ fn eval_filter_cell(
     ScolsCell::Str(val.into_bytes())
 }
 
-struct TreeNodeOut {
-    row_idx: usize,
-    prefix: String,
-}
-
 fn find_root_idx(rows: &[MntRow]) -> Option<usize> {
     let (mut best_i, mut cur_pid) = (0usize, u32::MAX);
     let mut any = false;
@@ -576,10 +569,9 @@ fn build_tree_order(
     rows: &[MntRow],
     matched: &[bool],
     submounts: bool,
-    ascii_tree: bool,
     tree: bool,
     include: &mut dyn FnMut(usize) -> Result<bool, i32>,
-) -> Result<Vec<TreeNodeOut>, i32> {
+) -> Result<Vec<VisibleMount>, i32> {
     let child_order = mount_children(rows);
     let mut visited = alloc::vec![false; rows.len()];
     let mut visible: Vec<VisibleMount> = Vec::new();
@@ -617,20 +609,7 @@ fn build_tree_order(
         }
     }
 
-    let (branch, last, vertical) = if ascii_tree { ("|-", "`-", "| ") } else { ("├─", "└─", "│ ") };
-    let mut levels = Vec::new();
-    Ok(visible.into_iter().map(|mount| {
-        let prefix = if mount.depth == 0 {
-            String::new()
-        } else {
-            levels.truncate(mount.depth - 1);
-            levels.push(if mount.has_sibling { branch } else { last });
-            let prefix = levels.concat();
-            levels[mount.depth - 1] = if mount.has_sibling { vertical } else { "  " };
-            prefix
-        };
-        TreeNodeOut { row_idx: mount.row_idx, prefix }
-    }).collect())
+    Ok(visible)
 }
 
 pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
@@ -940,10 +919,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         return 1;
     }
 
-    let ordered_nodes: Vec<TreeNodeOut> = if walk {
-        let ascii_tree = ascii || locale != LocaleKind::Utf8;
-        let branches = tree && !json && cols.iter().any(|c| c == "TARGET");
-        match build_tree_order(&rows, &matched, expand, ascii_tree, branches, &mut |i| {
+    let ordered_nodes: Vec<VisibleMount> = if walk {
+        let branches = tree && cols.iter().any(|c| c == "TARGET");
+        match build_tree_order(&rows, &matched, expand, branches, &mut |i| {
             if expand || matched[i] { passes_expression(i) } else { Ok(false) }
         }) {
             Ok(nodes) => nodes,
@@ -951,7 +929,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     } else {
         matched.iter().enumerate().filter(|(_, keep)| **keep)
-            .map(|(row_idx, _)| TreeNodeOut { row_idx, prefix: String::new() })
+            .map(|(row_idx, _)| VisibleMount { row_idx, depth: 0, has_sibling: false })
             .collect()
     };
 
@@ -964,28 +942,47 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let headers: Vec<&str> = disp_cols.iter().map(String::as_str).collect();
 
-    let table: Vec<Vec<String>> = ordered_nodes
-        .iter()
-        .map(|node| {
-            let r = &rows[node.row_idx];
-            let sfs = sfs_cache[node.row_idx].as_ref();
-            cols.iter()
-                .map(|c| {
-                    let val = format_mnt_cell(r, c, nofsroot, bytes, sfs);
-                    if !json && c == "TARGET" && !node.prefix.is_empty() {
-                        format!("{}{}", node.prefix, val)
-                    } else {
-                        val
-                    }
-                })
-                .collect()
-        })
-        .collect();
-
     if json {
-        let out = scols_render_json_table("filesystems", &headers, &[], &table);
-        return emit_out(sys, prog, out.as_bytes());
+        let columns: Vec<_> = cols.iter().zip(&headers).map(|(col, header)| {
+            let kind = match col.as_str() {
+                "ID" | "PARENT" | "UNIQ-ID" | "FREQ" | "PASSNO" | "TID" => JsonKind::Literal,
+                "SIZE" | "USED" | "AVAIL" if bytes => JsonKind::Literal,
+                "SOURCES" => JsonKind::StringArray,
+                _ => JsonKind::Text,
+            };
+            JsonColumn::new(header, kind)
+        }).collect();
+        let result = scols_write_json("filesystems", &columns, ordered_nodes.len(),
+            &|i| ordered_nodes[i].depth, true, &mut |i, c| {
+                let idx = ordered_nodes[i].row_idx;
+                let value = format_mnt_cell(&rows[idx], &cols[c], nofsroot, bytes, sfs_cache[idx].as_ref());
+                value.into_bytes().into()
+            }, &mut |chunk| sys.write_stdout(chunk)).and_then(|()| sys.flush_stdout());
+        if let Err(errno) = result {
+            emit_stderr(sys, &rustbox_core::diag::format_error(prog, Some(errno), b"write error"));
+            return 1;
+        }
+        return 0;
     }
+    let (branch, last, vertical) = if ascii || locale != LocaleKind::Utf8 {
+        ("|-", "`-", "| ")
+    } else {
+        ("├─", "└─", "│ ")
+    };
+    let mut levels = Vec::new();
+    let table: Vec<Vec<String>> = ordered_nodes.iter().map(|node| {
+        if node.depth > 0 {
+            levels.truncate(node.depth - 1);
+            levels.push(if node.has_sibling { branch } else { last });
+        }
+        let row = cols.iter().map(|col| {
+            let value = format_mnt_cell(&rows[node.row_idx], col, nofsroot, bytes, sfs_cache[node.row_idx].as_ref());
+            if col == "TARGET" && node.depth > 0 { levels.concat() + &value } else { value }
+        }).collect();
+        if node.depth > 0 { levels[node.depth - 1] = if node.has_sibling { vertical } else { "  " }; }
+        row
+    }).collect();
+
     if pairs {
         let out = scols_render_pairs(&headers, &table);
         return emit_out(sys, prog, out.as_bytes());

@@ -108,6 +108,23 @@ with tempfile.TemporaryDirectory() as directory:
 
     assert query("-N", "1", "-s") == (1, b"", b"findmnt: options --task and --fstab cannot be combined\n")
 
+    def json_rows(*options):
+        code, data, err = query("-J", *options)
+        assert (code, err) == (0, b""), options
+        return json.loads(data)["filesystems"]
+
+    doc = json_rows("-o", "TARGET,ID,PARENT,TID,SOURCES")
+    assert [(r["target"], r["id"]) for r in doc] == [("/", 11)]
+    assert doc[0]["parent"] is None and doc[0]["tid"] is None and doc[0]["sources"] == ["dev"]
+    proc, tmp = doc[0]["children"]
+    assert [proc["id"], tmp["id"]] == [12, 14] and proc["children"][0]["parent"] == 12
+    assert [r["id"] for r in json_rows("-o", "ID")] == [11, 12, 13, 14]
+    assert [r["target"] for r in json_rows("-lo", "TARGET")] == ["/", "/proc", "/proc/sub", "/tmp"]
+    doc = json_rows("-o", "TARGET", "-Q", "ID != 12")
+    assert doc == [{"target": "/", "children": [{"target": "/proc/sub"}, {"target": "/tmp"}]}]
+    fstab_result = subprocess.check_output([binary, "findmnt", "-sJF", fstab, "-o", "FREQ,PASSNO,ID,FSROOT"])
+    assert json.loads(fstab_result)["filesystems"] == [{"freq": 0, "passno": 0, "id": None, "fsroot": None}]
+
     if Path("/proc/self/mountinfo").exists():
         link = Path(directory, "task")
         link.symlink_to(f"/proc/{os.getpid()}/mountinfo")
@@ -115,6 +132,10 @@ with tempfile.TemporaryDirectory() as directory:
         assert (result.returncode, result.stdout.strip(), result.stderr) == (0, str(os.getpid()).encode(), b"")
         assert query("-N", str(os.getpid()), "-fnro", "TID", "-Q", f"TID == {os.getpid()}") == (
             0, f"{os.getpid()}\n".encode(), b"")
+
+    table.write_text("11 0 0:1 /bind /t rw - tmpfs none rw\n")
+    assert json_rows("-o", "SOURCE,SOURCES") == [{"source": "none[/bind]", "sources": ["none[/bind]"]}]
+    assert json_rows("-v", "-o", "SOURCE,SOURCES") == [{"source": "none", "sources": ["none"]}]
 
     # Only the leaf is visible when the intermediate filesystems are filtered.
     depth = 4096
