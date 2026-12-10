@@ -48,6 +48,10 @@ macro_rules! template {
     };
 }
 
+#[cfg(feature = "fam-storage")]
+pub static FINDMNT_HELP: Template = template!("help/findmnt.txt");
+#[cfg(feature = "fam-storage")]
+pub static FINDMNT_COLUMNS: Template = template!("help/findmnt-columns.txt");
 pub static FIND_HELP: Template = template!("help/find.txt");
 pub static XARGS_HELP: Template = template!("help/xargs.txt");
 pub static M4_HELP: Template = template!("help/m4.txt");

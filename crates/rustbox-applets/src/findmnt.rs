@@ -14,7 +14,7 @@ use rustbox_core::util_linux::{
 };
 use rustbox_sys::Sys;
 
-use crate::common::{current_locale, emit_stderr, is_posixly_correct};
+use crate::common::{current_locale, emit_out, emit_stderr, is_posixly_correct};
 
 const SPECS: &[OptSpec<'static>] = &[
     OptSpec::req("tab-file", b'F'),
@@ -75,48 +75,40 @@ const ALL_COL_NAMES: &[&str] = &[
     "USE%", "INO.TOTAL", "INO.USED", "INO.AVAIL", "INO.USE%",
 ];
 
-const LIST_COLUMNS_TEXT: &[u8] = b"     TARGET <string>        mountpoint
-     ACTION <string>        action detected by --poll
-      AVAIL <string|number> filesystem size available, use <number> if --bytes is given
-       FREQ <integer>       dump(8) period in days [fstab only]
-     FSROOT <string>        filesystem root
-     FSTYPE <string>        filesystem type
- FS-OPTIONS <string>        FS specific mount options
-         ID <integer>       mount ID
-  INO.AVAIL <string>        number of available inodes
-  INO.TOTAL <string>        total number of inodes
-   INO.USED <string>        number of used inodes
-   INO.USE% <string>        percentage of INO.USED divided by INO.TOTAL
-      LABEL <string>        filesystem label
-    MAJ:MIN <string>        major:minor device number
-OLD-OPTIONS <string>        old mount options saved by --poll
- OLD-TARGET <string>        old mountpoint saved by --poll
-    OPTIONS <string>        all mount options
- OPT-FIELDS <string>        optional mount fields
-     PARENT <integer>       mount parent ID
-  PARTLABEL <string>        partition label
-   PARTUUID <string>        partition UUID
-     PASSNO <integer>       pass number on parallel fsck(8) [fstab only]
-PROPAGATION <string>        VFS propagation flags
-       SIZE <string|number> filesystem size, use <number> if --bytes is given
-     SOURCE <string>        source device
-    SOURCES <string>        all possible source devices
-        TID <integer>       task ID
-    UNIQ-ID <integer>       mount 64-bit ID (requires --kernel=listmount)
-       USED <string|number> filesystem size used, use <number> if --bytes is given
-       USE% <string>        filesystem use percentage
-       UUID <string>        filesystem UUID
-VFS-OPTIONS <string>        VFS specific mount options
-";
-
-use crate::common::emit_out;
-
-fn format_help(prog: &[u8]) -> Vec<u8> {
-    let p = String::from_utf8_lossy(prog);
-    format!(
-        "\nUsage:\n {p} [options]\n {p} [options] <device> | <mountpoint>\n {p} [options] <device> <mountpoint>\n {p} [options] [--source <device>] [--target <path> | --mountpoint <dir>]\n\nFind a (mounted) filesystem.\n\nData sources:\n -F, --tab-file <path>  alternative file for -s, -m or -k options\n -m, --mtab             search in table of mounted filesystems\n                          (includes user space mount options)\n -k                     an alias for '--kernel=mountinfo'\n --kernel[=<method>]    search in kernel mount table (default behavior);\n                          <method> is mountinfo or listmount\n -N, --task <tid>       use alternative namespace (/proc/<tid>/mountinfo file)\n -p, --poll[=<list>]    monitor changes in table of mounted filesystems\n -s, --fstab            search in static table of filesystems\n\nData filters:\n -A, --all              disable all built-in filters, print all filesystems\n -d, --direction <word> direction of search, 'forward' or 'backward'\n -f, --first-only       print the first found filesystem only\n -i, --invert           invert the sense of matching\n     --id <num>         filter by mount node ID\n     --uniq-id <num>    filter by mount node 64-bit ID (requires --kernel=listmount)\n     --pseudo           print only pseudo-filesystems\n -Q, --filter <expr>    apply display filter\n -M, --mountpoint <dir> the mountpoint directory\n     --shadowed         print only filesystems over-mounted by another filesystem\n -R, --submounts        print all submounts for the matching filesystems\n     --real             print only real filesystems\n -S, --source <string>  the device to mount (by name, maj:min, \n                          LABEL=, UUID=, PARTUUID=, PARTLABEL=)\n -T, --target <path>    the path to the filesystem to use\n -t, --types <list>     limit the set of filesystems by FS types\n -U, --uniq             ignore filesystems with duplicate target\n\nOptions:\n -a, --ascii            use ASCII chars for tree formatting\n -b, --bytes            print sizes in bytes rather than in human readable format\n -C, --nocanonicalize   don't canonicalize when comparing paths\n -c, --canonicalize     canonicalize printed paths\n -D, --df               imitate the output of df(1)\n -e, --evaluate         convert tags (LABEL,UUID,PARTUUID,PARTLABEL) \n                          to device names\n     --hyperlink[=<when>]\n                        print paths as hyperlinks (always|never|auto)\n -I, --dfi              imitate the output of df(1) with -i option\n -J, --json             use JSON output format\n -l, --list             use list format output\n -n, --noheadings       don't print column headings\n -O, --options <list>   limit the set of filesystems by mount options\n -o, --output <list>    output columns (see --list-columns)\n     --output-all       output all available columns\n -P, --pairs            use key=\"value\" output format\n -r, --raw              use raw output format\n     --tree             enable tree format output if possible\n -u, --notruncate       don't truncate text in columns\n -v, --nofsroot         don't print [/dir] for bind or btrfs mounts\n -w, --timeout <num>    upper limit in milliseconds that --poll will block\n -y, --shell            use column names to be usable as shell variable identifiers\n\n -x, --verify           verify mount table content (default is fstab)\n     --verbose          print more details\n     --vfs-all          print all VFS options\n\n -H, --list-columns     list the available columns\n -h, --help             display this help\n -V, --version          display version\n\nFor more details see findmnt(8).\n"
-    )
-    .into_bytes()
+fn emit_page(sys: &mut dyn Sys, prog: &[u8], columns: bool) -> i32 {
+    #[cfg(feature = "fam-kernel-build")]
+    let page = {
+        use crate::wave32_data::{FINDMNT_COLUMNS, FINDMNT_HELP};
+        let template = if columns { &FINDMNT_COLUMNS } else { &FINDMNT_HELP };
+        match template.read() {
+            Ok(text) => text,
+            Err(errno) => {
+                emit_stderr(sys, &format_ul_warn(prog, b"cannot read help text", errno));
+                return 1;
+            }
+        }
+    };
+    #[cfg(not(feature = "fam-kernel-build"))]
+    let page: &[u8] = if columns {
+        include_bytes!("../assets/help/findmnt-columns.txt")
+    } else {
+        include_bytes!("../assets/help/findmnt.txt")
+    };
+    if columns || prog == b"findmnt" {
+        return emit_out(sys, prog, &page);
+    }
+    let mut out = Vec::new();
+    for line in page.split_inclusive(|&b| b == b'\n') {
+        if let Some(usage) = line.strip_prefix(b" findmnt ") {
+            out.push(b' ');
+            out.extend_from_slice(prog);
+            out.push(b' ');
+            out.extend_from_slice(usage);
+        } else {
+            out.extend_from_slice(line);
+        }
+    }
+    emit_out(sys, prog, &out)
 }
 
 #[derive(Clone)]
@@ -718,15 +710,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         match ev {
             OptEvent::Help => {
-                return emit_out(sys, prog, &format_help(prog));
+                return emit_page(sys, prog, false);
             }
             OptEvent::Version => {
                 return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
-                72 => return emit_out(sys, prog, LIST_COLUMNS_TEXT),
+                72 => return emit_page(sys, prog, true),
                 104 => {
-                    return emit_out(sys, prog, &format_help(prog));
+                    return emit_page(sys, prog, false);
                 }
                 86 => {
                     return emit_out(sys, prog, &format_ul_version(prog));
