@@ -32,6 +32,8 @@ Use command inventories to discover workflows. Group related operations under a 
 
 Apply this design across categories. Share regex matching where dialect and capture rules agree. Share descriptor-relative file lookup for permissions and ownership, UID/GID lookup for users and groups, terminal I/O for interactive tools, and process snapshots for inspection and selection. Keep shell parsing in external Bash. Each entry point keeps its own observable behavior and privilege policy, including separate checks for changing ownership, editing accounts or signaling processes. A shared engine can serve several categories. Verify compatibility and measure the resulting multicall before adopting a consolidation.
 
+The [command family and crate review](command-family-crates.md) covers the supplied Linux command inventory, including hosted Rust options and the safety limits of each proposed dependency.
+
 ## Applet verification record
 
 The manifest supplies the queue of 190 applets. The inventory at `1c116837` classifies 20 as Tier 1 by module and 170 as partial engines. All 190 have dispatch entries. Zero have passed every requirement on both release architectures. The separate `ginstall` dispatch alias uses the `install` policy.
@@ -200,6 +202,12 @@ The compression regression checks five display aliases against their expansion-r
 | Share the GPT modification engine across five sfdisk operations | 3,777,672 |
 | Read both GPT copies through one fdisk reader | 3,777,000 |
 | Stream backup checksums and pack the GPT partition type names | 3,774,568 |
+
+At `8a71adf0`, the complete stripped static releases measure **3,773,816 bytes on x86_64** and **4,189,656 bytes on AArch64**. The changes saved 224 and 416 bytes respectively. Clean source archives reproduced each binary byte for byte, and both listed exactly the 190 manifest names. The AArch64 build still links Rust std and static musl.
+
+Kbuild frequently invokes `rm`. Directory operands now borrow their original bytes, and recursive removal reads children through a verified directory descriptor. An incomplete read, including a failure after one batch of entries, discards the partial list. Each Linux release passed three normal removals and 36 injected directory outcomes, including exact diagnostics and preserved file contents. The earlier release failed the same gate. On 72 ordinary CLI cases per architecture, status, output and file effects matched the previous release in all cases. Exact GNU comparisons were 36/72 on x86_64 and 58/72 on AArch64 for both current and previous builds. The macOS development backend returns ENOSYS on directory opens, so directory removal there now reports the error.
+
+Lean checked the trailing-slash model. AFL++ ran 1,122 inputs against the production operand function and a UBSan-instrumented C oracle with no saved crashes or hangs. Hosted ASan passed the two rm unit tests. Valgrind reported zero errors for a recursive removal, with unsupported sandbox syscalls. The 15 existing TLC configurations exercised their existing models. They do not model this traversal. All 274 workspace tests, 53 x86_64 POSIX probes, 16 manifest checks and four isolated profiles passed. A paired Linux 6.12 x86_64 kernel preparation run on the previous release matched five configuration and generated header files against distro tools, with 417 calls across 30 managed command names.
 
 At `b66d755b` the stripped static multicalls measured **3,774,040 bytes on x86_64** and **4,190,072 bytes on AArch64**, down 528 and 1,184 bytes. Clean builds from a tracked source archive reproduced both binaries byte for byte. Both list all 190 manifest names. On both releases, sfdisk recovered read-only queries from a checksummed backup, including a backup relocated by Rustbox, and rejected edits when the primary copy was invalid. Tests used 512- and 4,096-byte sectors and headers of 92, 500 and 1,536 bytes. Eight storage help invocations retained byte-identical output on each architecture.
 
