@@ -57,6 +57,17 @@ def check(binary):
                 if any(name.endswith(".o") for name in members):
                     assert results[1][0] == 0, (i, members, results[1])
     print(f"{len(cases)} archive workloads, each checked before and after index rebuilding")
+    for flags, members in [("cDPrsT", [public, local]), ("rcT", [local]), ("rcsT", ["data"])]:
+        results = []
+        for prefix in [[], [binary]]:
+            run(prefix + ["ar", flags, "thin.a", *members])
+            results.append(inspect("thin.a"))
+            if public in members:
+                run(["ld", "-r", "caller.o", "thin.a", "-o", "resolved.o"])
+                run(["cc", "resolved.o", "-o", "linked"])
+                run(["./linked"])
+            os.unlink("thin.a")
+        assert results[0] == results[1], flags
 
 
 if __name__ == "__main__":

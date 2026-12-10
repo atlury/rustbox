@@ -647,7 +647,8 @@ fn needs_gnu_longname(name: &[u8]) -> bool {
     name.len() > 15 || name.contains(&b'/') || name.contains(&b' ')
 }
 
-fn build_ar_archive(members: &[ArMember], include_symtab: bool, thin: bool) -> Result<Vec<u8>, &'static [u8]> {
+fn build_ar_archive(members: &[ArMember], include_symtab: bool, thin_limits: Option<ResourceBudget>) -> Result<Vec<u8>, &'static [u8]> {
+    let thin = thin_limits.is_some();
     let mut longnames_len = 0usize;
     let mut member_area_len = 0usize;
     let mut total_member_bytes = 0usize;
@@ -705,6 +706,12 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool, thin: bool) -> R
     }
     let archive_len = first_member.checked_add(member_area_len)
         .ok_or(b"archive size overflow".as_slice())?;
+    if let Some(limits) = thin_limits {
+        let entries = members.len() as u64 + u64::from(longnames_len != 0) + u64::from(write_symtab);
+        if entries > limits.max_entries || archive_len as u64 > limits.max_item_bytes {
+            return Err(b"archive exceeds resource budget");
+        }
+    }
     let mut out = Vec::new();
     out.try_reserve_exact(archive_len).map_err(|_| b"archive allocation failed".as_slice())?;
     out.extend_from_slice(if thin && !members.is_empty() { AR_THIN_MAGIC } else { AR_MAGIC });
@@ -1002,6 +1009,23 @@ impl ThinArchive {
     }
 }
 
+fn encode_thin_archive(
+    sys: &mut dyn Sys, root: i32, members: &mut [ArMember], index: bool, limits: ResourceBudget,
+) -> Result<Vec<u8>, i32> {
+    if index {
+        let mut remaining = limits.max_item_bytes;
+        for m in members.iter_mut() {
+            let bytes = with_ar_object(sys, root, &m.name, |sys, fd, st| {
+                if st.size as u64 > remaining { return Err(27); }
+                crate::common::read_fd_bounded(sys, fd, remaining as usize)
+            })?;
+            remaining -= bytes.len() as u64;
+            m.data = Cow::Owned(bytes);
+        }
+    }
+    build_ar_archive(members, index, Some(limits)).map_err(|_| 22)
+}
+
 fn create_thin_archive(
     sys: &mut dyn Sys, root: i32, leaf: &[u8], parent: &[u8], files: &[&[u8]],
     opts: &ArOpts, limits: ResourceBudget,
@@ -1024,7 +1048,8 @@ fn create_thin_archive(
         let name = rustbox_core::relpath::compute_relpath(&path, &base).ok_or(22)?;
         archive.append(sys, root, &name, opts.deterministic.unwrap_or(true))?;
     }
-    let data = build_ar_archive(&archive.members, false, true).map_err(|_| 12)?;
+    let data = encode_thin_archive(sys, root, &mut archive.members, opts.symtab != Some(false), limits)?;
+    if data.len() as u64 > sys.prlimit64_call(0, 1, None)?.0 { return Err(27); }
     let (fd, temp) = crate::safe_fs::create_temp_excl_in_dir(sys, root, b".ar", 0o666)?;
     let publish = sys.write_fd(fd, &data).and(sys.close_fd(fd))
         .and_then(|()| sys.rename_noreplace_at(root, &temp, root, leaf, true));
@@ -1135,7 +1160,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let file_operands = &operands[op_idx + 1..];
 
     let create_thin = opts.truncate_names && matches!(op, ArOp::Replace | ArOp::QuickAppend)
-        && (opts.symtab == Some(false) || file_operands.is_empty()) && !opts.verbose && !opts.update_newer
+        && !opts.verbose && !opts.update_newer
         && opts.pos_mode == ArPosMode::None;
     if opts.truncate_names && !create_thin && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
         emit_diag(sys, program_name, None, b"writing thin archives is not supported");
@@ -1459,7 +1484,7 @@ fn ar_operation(
         ArOp::SymtabOnly => {} // The common writer below rebuilds the index.
     }
 
-    let encoded = match build_ar_archive(&archive.members, opts.symtab != Some(false), false) {
+    let encoded = match build_ar_archive(&archive.members, opts.symtab != Some(false), None) {
         Ok(bytes) => bytes,
         Err(msg) => {
             emit_diag(sys, program_name, None, msg);
@@ -2929,7 +2954,7 @@ pub fn run_strip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                         exit_code = 1;
                         continue;
                     }
-                    match build_ar_archive(&ar.members, mode != StripMode::All, false) {
+                    match build_ar_archive(&ar.members, mode != StripMode::All, None) {
                         Ok(out) => out,
                         Err(msg) => {
                             emit_diag(sys, program_name, None, msg);
