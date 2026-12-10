@@ -2000,30 +2000,34 @@ pub fn parse_fstab_entries(raw: &[u8]) -> Vec<FstabEntry> {
 }
 
 pub fn fstab_entries(raw: &[u8]) -> impl Iterator<Item = FstabEntry> {
-    raw.split(|&b| b == b'\n').filter_map(|line| {
-        let trimmed = trim_leading_ws(line);
-        if trimmed.is_empty() || trimmed.starts_with(b"#") {
-            return None;
-        }
-        let mut cols = trimmed
-            .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
-            .filter(|c| !c.is_empty());
-        let spec = decode_fstab_octal(cols.next()?);
-        let mountpoint = decode_fstab_octal(cols.next()?);
-        let fstype = decode_fstab_octal(cols.next()?);
-        let options = decode_fstab_octal(cols.next().unwrap_or(b"defaults"));
-        let mut next_number = || cols.next().and_then(|field| core::str::from_utf8(field).ok())
-            .and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
-        let freq = next_number();
-        let passno = next_number();
-        Some(FstabEntry {
-            spec,
-            mountpoint,
-            fstype,
-            options,
-            freq,
-            passno,
-        })
+    raw.split(|&b| b == b'\n').filter_map(fstab_entry)
+}
+
+// Keep one decoder for both collecting and streaming table consumers.
+#[inline(never)]
+fn fstab_entry(line: &[u8]) -> Option<FstabEntry> {
+    let trimmed = trim_leading_ws(line);
+    if trimmed.is_empty() || trimmed.starts_with(b"#") {
+        return None;
+    }
+    let mut cols = trimmed
+        .split(|&b| b == b' ' || b == b'\t' || b == b'\r')
+        .filter(|c| !c.is_empty());
+    let spec = decode_fstab_octal(cols.next()?);
+    let mountpoint = decode_fstab_octal(cols.next()?);
+    let fstype = decode_fstab_octal(cols.next()?);
+    let options = decode_fstab_octal(cols.next().unwrap_or(b"defaults"));
+    let mut next_number = || cols.next().and_then(|field| core::str::from_utf8(field).ok())
+        .and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+    let freq = next_number();
+    let passno = next_number();
+    Some(FstabEntry {
+        spec,
+        mountpoint,
+        fstype,
+        options,
+        freq,
+        passno,
     })
 }
 
@@ -2055,80 +2059,79 @@ pub fn parse_mountinfo_records(raw: &[u8]) -> Vec<MountInfoRecord> {
 }
 
 pub fn mountinfo_records(raw: &[u8]) -> impl Iterator<Item = MountInfoRecord> {
-    raw.split(|&b| b == b'\n').filter_map(|raw_line| {
-        let mut line = raw_line;
-        while matches!(line.first(), Some(b' ' | b'\t')) {
-            line = &line[1..];
+    raw.split(|&b| b == b'\n').filter_map(mountinfo_record)
+}
+
+#[inline(never)]
+fn mountinfo_record(raw_line: &[u8]) -> Option<MountInfoRecord> {
+    let mut line = raw_line;
+    while matches!(line.first(), Some(b' ' | b'\t')) {
+        line = &line[1..];
+    }
+    while matches!(line.last(), Some(b'\r')) {
+        line = &line[..line.len() - 1];
+    }
+    if line.is_empty() {
+        return None;
+    }
+    // Extract first 6 mandatory whitespace-separated fields, then locate `" - "` after field 6.
+    let mut head: Vec<&[u8]> = Vec::with_capacity(8);
+    let mut pos = 0usize;
+    let mut sep_after: Option<usize> = None;
+    while pos < line.len() {
+        while pos < line.len() && matches!(line[pos], b' ' | b'\t') {
+            pos += 1;
         }
-        while matches!(line.last(), Some(b'\r')) {
-            line = &line[..line.len() - 1];
+        if pos >= line.len() {
+            break;
         }
-        if line.is_empty() {
-            return None;
+        let start = pos;
+        while pos < line.len() && !matches!(line[pos], b' ' | b'\t') {
+            pos += 1;
         }
-        // Extract first 6 mandatory whitespace-separated fields, then locate `" - "` after field 6.
-        let mut head: Vec<&[u8]> = Vec::with_capacity(8);
-        let mut pos = 0usize;
-        let mut sep_after: Option<usize> = None;
-        while pos < line.len() {
-            while pos < line.len() && matches!(line[pos], b' ' | b'\t') {
-                pos += 1;
+        let tok = &line[start..pos];
+        if head.len() >= 6 && tok == b"-" {
+            if pos < line.len() && line[pos] == b' ' {
+                sep_after = Some(pos + 1);
             }
-            if pos >= line.len() {
-                break;
-            }
-            let start = pos;
-            while pos < line.len() && !matches!(line[pos], b' ' | b'\t') {
-                pos += 1;
-            }
-            let tok = &line[start..pos];
-            if head.len() >= 6 && tok == b"-" {
-                if pos < line.len() && line[pos] == b' ' {
-                    sep_after = Some(pos + 1);
-                }
-                break;
-            }
-            head.push(tok);
+            break;
         }
-        let Some(tail_pos) = sep_after else {
-            return None;
-        };
-        if head.len() < 6 {
-            return None;
-        }
-        let tail = &line[tail_pos..];
-        let Some(sp1) = tail.iter().position(|&b| b == b' ') else {
-            return None;
-        };
-        let fstype_raw = &tail[..sp1];
-        let after_ft = &tail[sp1 + 1..];
-        let (source_raw, fs_opts_raw) = match after_ft.iter().position(|&b| b == b' ') {
-            Some(sp2) => (&after_ft[..sp2], &after_ft[sp2 + 1..]),
-            None => (after_ft, &b""[..]),
-        };
-        let id = core::str::from_utf8(head[0]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let parent_id = core::str::from_utf8(head[1]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-        let dev_maj_min = head[2]
-            .iter()
-            .position(|&b| b == b':')
-            .and_then(|c| {
-                let maj = core::str::from_utf8(&head[2][..c]).ok()?.parse::<u32>().ok()?;
-                let min = core::str::from_utf8(&head[2][c + 1..]).ok()?.parse::<u32>().ok()?;
-                Some((maj, min))
-            });
-        Some(MountInfoRecord {
-            id,
-            parent_id,
-            dev_maj_min,
-            maj_min_raw: head[2].to_vec(),
-            fsroot: decode_fstab_octal(head[3]),
-            target: decode_fstab_octal(head[4]),
-            vfs_opts: head[5].to_vec(),
-            opt_fields: head[6..].iter().map(|c| c.to_vec()).collect(),
-            fstype: decode_fstab_octal(fstype_raw),
-            source: decode_fstab_octal(source_raw),
-            fs_opts: fs_opts_raw.to_vec(),
-        })
+        head.push(tok);
+    }
+    let tail_pos = sep_after?;
+    if head.len() < 6 {
+        return None;
+    }
+    let tail = &line[tail_pos..];
+    let sp1 = tail.iter().position(|&b| b == b' ')?;
+    let fstype_raw = &tail[..sp1];
+    let after_ft = &tail[sp1 + 1..];
+    let (source_raw, fs_opts_raw) = match after_ft.iter().position(|&b| b == b' ') {
+        Some(sp2) => (&after_ft[..sp2], &after_ft[sp2 + 1..]),
+        None => (after_ft, &b""[..]),
+    };
+    let id = core::str::from_utf8(head[0]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let parent_id = core::str::from_utf8(head[1]).ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let dev_maj_min = head[2]
+        .iter()
+        .position(|&b| b == b':')
+        .and_then(|c| {
+            let maj = core::str::from_utf8(&head[2][..c]).ok()?.parse::<u32>().ok()?;
+            let min = core::str::from_utf8(&head[2][c + 1..]).ok()?.parse::<u32>().ok()?;
+            Some((maj, min))
+        });
+    Some(MountInfoRecord {
+        id,
+        parent_id,
+        dev_maj_min,
+        maj_min_raw: head[2].to_vec(),
+        fsroot: decode_fstab_octal(head[3]),
+        target: decode_fstab_octal(head[4]),
+        vfs_opts: head[5].to_vec(),
+        opt_fields: head[6..].iter().map(|c| c.to_vec()).collect(),
+        fstype: decode_fstab_octal(fstype_raw),
+        source: decode_fstab_octal(source_raw),
+        fs_opts: fs_opts_raw.to_vec(),
     })
 }
 
