@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare thin archive creation and listing with GNU ar through the executable."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import resource
 import subprocess
 import sys
 import tempfile
+from threading import Barrier
 
 
 binary = Path(sys.argv[1]).resolve()
@@ -136,3 +139,27 @@ with tempfile.TemporaryDirectory() as directory:
     (obj / "x").unlink()
     reject(["mPiT", "unused-position", archive])
     assert (root / os.fsdecode(archive)).read_bytes() == before
+
+    def limit_output():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (8, 8))
+
+    before_names = set(root.iterdir())
+    result = subprocess.run([binary, "ar", "cDPrST", "limited.a", paths[1]], cwd=root,
+                            capture_output=True, preexec_fn=limit_output, timeout=5)
+    assert result.returncode == 1 and not result.stdout and result.stderr
+    assert set(root.iterdir()) == before_names
+
+    # Start competing creators together. The published archive identifies the winner.
+    gate = Barrier(8)
+    def create(member):
+        (root / member).write_bytes(b"x")
+        gate.wait(timeout=10)
+        status, out, err = run([binary, "ar"], ["cDPrST", "winner.a", member])
+        assert status in (0, 1) and not out and bool(err) == bool(status)
+        return member if status == 0 else None
+
+    with ThreadPoolExecutor(max_workers=gate.parties) as pool:
+        names = [f"member-{i}" for i in range(gate.parties)]
+        winners = [name for name in pool.map(create, names) if name]
+    assert len(winners) == 1
+    assert run(["ar"], ["t", "winner.a"]) == (0, (winners[0] + "\n").encode(), b"")
