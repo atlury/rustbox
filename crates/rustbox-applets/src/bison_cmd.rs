@@ -1201,38 +1201,28 @@ impl BisonState {
         None
     }
 
-    fn muscle_insert(&mut self, key: &[u8], val: &[u8]) {
-        if let Some(&idx) = self.muscle_map.get(key) {
-            self.muscles[idx].value = val.to_vec();
+    fn muscle_value_mut(&mut self, key: &[u8]) -> &mut Vec<u8> {
+        let idx = if let Some(&idx) = self.muscle_map.get(key) {
+            idx
         } else {
             let idx = self.muscles.len();
-            self.muscles.push(MuscleEntry {
-                key: key.to_vec(),
-                value: val.to_vec(),
-            });
+            self.muscles.push(MuscleEntry { key: key.to_vec(), value: Vec::new() });
             self.muscle_map.insert(key.to_vec(), idx);
-        }
+            idx
+        };
+        &mut self.muscles[idx].value
+    }
+
+    fn muscle_insert(&mut self, key: &[u8], val: &[u8]) {
+        let out = self.muscle_value_mut(key);
+        out.clear();
+        out.extend_from_slice(val);
     }
 
     fn muscle_find(&self, key: &[u8]) -> Option<&[u8]> {
         self.muscle_map
             .get(key)
             .map(|&i| self.muscles[i].value.as_slice())
-    }
-
-    fn muscle_grow(&mut self, key: &[u8], val: &[u8], sep: &[u8], term: &[u8]) {
-        let mut new_val = if let Some(prev) = self.muscle_find(key) {
-            let mut v = prev.to_vec();
-            v.extend_from_slice(sep);
-            v
-        } else {
-            Vec::new()
-        };
-        new_val.extend_from_slice(val);
-        if !term.is_empty() && !val.ends_with(term) {
-            new_val.extend_from_slice(term);
-        }
-        self.muscle_insert(key, &new_val);
     }
 
     fn muscle_percent_define_insert(
@@ -1507,11 +1497,10 @@ impl BisonState {
     }
 
     fn muscle_code_grow(&mut self, key: &[u8], translated: &[u8], loc: &Loc) {
-        let mut piece = Vec::new();
-        push_bytes!(piece, b"]b4_syncline(", format!("{}", loc.start.line).as_bytes(), b", ");
-        let mapped = c_escape_str(&self.map_file_name(&loc.start.file), true);
-        push_bytes!(piece, &m4_quote_escaped(&mapped), b")dnl\n[", translated);
-        self.muscle_grow(key, &piece, b"", b"\n");
+        let prefix = format_syncline(loc.start.line, &self.map_file_name(&loc.start.file));
+        let out = self.muscle_value_mut(key);
+        push_bytes!(*out, &prefix, translated);
+        if !translated.ends_with(b"\n") { out.push(b'\n'); }
     }
 
     fn register_merger(&mut self, name: &[u8], sym_idx: usize, loc: Loc) -> i32 {
