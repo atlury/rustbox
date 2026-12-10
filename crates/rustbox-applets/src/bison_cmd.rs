@@ -541,8 +541,8 @@ pub(crate) struct BisonState {
     spec_name_prefix_loc: Option<Loc>,
     prec_rel_used: Vec<bool>,
     assoc_used: Vec<bool>,
-    parse_params: Vec<(Vec<u8>, Vec<u8>)>,
-    lex_params: Vec<(Vec<u8>, Vec<u8>)>,
+    parse_params: Vec<u8>,
+    lex_params: Vec<u8>,
     initial_action: Option<(Vec<u8>, Loc)>,
     pre_prologue: Vec<(Vec<u8>, Loc)>,
     post_prologue: Vec<(Vec<u8>, Loc)>,
@@ -5281,14 +5281,18 @@ fn parse_declaration(
                         b"missing identifier in parameter declaration",
                     );
                 } else {
-                    let escaped = m4_escape_bytes(inner);
-                    if matches!(k, TokKind::PercentParam | TokKind::PercentParseParam) {
-                        st.parse_params
-                            .push((escaped.clone(), tokens[pos].loc.start.file.to_vec()));
-                    }
-                    if matches!(k, TokKind::PercentParam | TokKind::PercentLexParam) {
-                        st.lex_params
-                            .push((escaped, tokens[pos].loc.start.file.to_vec()));
+                    let decl = m4_escape_bytes(inner);
+                    let mut param = Vec::new();
+                    push_bytes!(param, b'[', &m4_quote_escaped(&decl), b", ",
+                        &m4_quote_escaped(extract_param_name(&decl)), b']');
+                    for (excluded, list) in [
+                        (TokKind::PercentLexParam, &mut st.parse_params),
+                        (TokKind::PercentParseParam, &mut st.lex_params),
+                    ] {
+                        if k != excluded {
+                            if !list.is_empty() { list.extend_from_slice(b",\n"); }
+                            list.extend_from_slice(&param);
+                        }
                     }
                 }
                 pos += 1;
@@ -8283,31 +8287,11 @@ fn prepare_muscles(st: &mut BisonState, auto: &Automaton, names: &OutputNames, d
         }
         st.muscle_insert(b"percent_define_user_variables", &dlist);
     }
-    if !st.parse_params.is_empty() {
-        let mut plist = Vec::new();
-        for (i, (p, _)) in st.parse_params.iter().enumerate() {
-            if i > 0 {
-                plist.extend_from_slice(b",\n");
-            }
-            let name = extract_param_name(p);
-            plist.push(b'[');
-            push_bytes!(plist, &m4_quote_escaped(p), b", ", &m4_quote_escaped(name));
-            plist.push(b']');
-        }
-        st.muscle_insert(b"parse_param", &plist);
-    }
-    if !st.lex_params.is_empty() {
-        let mut llist = Vec::new();
-        for (i, (p, _)) in st.lex_params.iter().enumerate() {
-            if i > 0 {
-                llist.extend_from_slice(b",\n");
-            }
-            let name = extract_param_name(p);
-            llist.push(b'[');
-            push_bytes!(llist, &m4_quote_escaped(p), b", ", &m4_quote_escaped(name));
-            llist.push(b']');
-        }
-        st.muscle_insert(b"lex_param", &llist);
+    for (key, list) in [
+        (b"parse_param".as_slice(), core::mem::take(&mut st.parse_params)),
+        (b"lex_param".as_slice(), core::mem::take(&mut st.lex_params)),
+    ] {
+        if !list.is_empty() { st.muscle_insert(key, &list); }
     }
 
     st.muscle_insert(b"union_seen", if st.union_seen { b"1" } else { b"0" });
