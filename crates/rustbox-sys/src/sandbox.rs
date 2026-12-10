@@ -65,15 +65,38 @@ fn filter(dirs: &[Fd]) -> Result<(), String> {
         ins(RET, 0, 0, libc::SECCOMP_RET_KILL_PROCESS),
         ins(LOAD, 0, 0, 0),
     ];
+    let deny = ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
+    let allow = ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW);
+    if dirs.is_empty() {
+        // Empty output set: inherited stdout/stderr and anonymous allocator mappings only.
+        code.extend([
+            ins(EQUAL, 0, 5, libc::SYS_write as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 2, 0, 1),
+            ins(EQUAL, 1, 0, 2),
+            deny,
+            allow,
+            ins(EQUAL, 0, 4, libc::SYS_mmap as u32),
+            ins(LOAD, 0, 0, 40),
+            ins(0x45, 1, 0, libc::MAP_ANONYMOUS as u32), // BPF_JSET
+            deny,
+            allow,
+        ]);
+    } else {
+        for nr in [
+            libc::SYS_write,
+            libc::SYS_ftruncate,
+            libc::SYS_flock,
+            libc::SYS_mmap,
+        ] {
+            code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
+        }
+    }
     for nr in [
         libc::SYS_read,
-        libc::SYS_write,
         libc::SYS_close,
-        libc::SYS_ftruncate,
-        libc::SYS_flock,
         libc::SYS_fstat,
         libc::SYS_brk,
-        libc::SYS_mmap,
         libc::SYS_mremap,
         libc::SYS_munmap,
         libc::SYS_madvise,
@@ -85,7 +108,6 @@ fn filter(dirs: &[Fd]) -> Result<(), String> {
         code.push(ins(EQUAL, 0, 1, nr as u32));
         code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));
     }
-    let deny = ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
     // The only path lookup after confinement is openat with the exact
     // write-only flags and a descriptor pinned before reading the grammar.
     code.extend([

@@ -79,13 +79,12 @@ impl Drop for Fd {
         unsafe { close(self.0) };
     }
 }
-fn identity(fd: c_int) -> Result<(u64, u64, u32), String> {
+fn stat(fd: c_int) -> Result<libc::stat, String> {
     let mut st = MaybeUninit::uninit();
     if unsafe { fstat(fd, st.as_mut_ptr()) } != 0 {
         return Err(failure("fstat"));
     }
-    let st = unsafe { st.assume_init() };
-    Ok((st.st_dev as u64, st.st_ino as u64, st.st_mode as u32))
+    Ok(unsafe { st.assume_init() })
 }
 pub fn write_fd(fd: c_int, mut bytes: &[u8]) -> Result<(), String> {
     while !bytes.is_empty() {
@@ -108,6 +107,19 @@ pub struct Source {
     id: (u64, u64),
 }
 pub fn source(name: &[u8], outputs: &[&[u8]]) -> Result<Source, String> {
+    read_source(name, outputs, 64 * 1024 * 1024, "grammar exceeds 64 MiB")
+}
+
+pub fn elf_input(name: &[u8]) -> Result<Vec<u8>, String> {
+    Ok(read_source(name, &[], 256 * 1024 * 1024, "ELF exceeds 256 MiB")?.bytes)
+}
+
+fn read_source(
+    name: &[u8],
+    outputs: &[&[u8]],
+    limit: usize,
+    too_large: &str,
+) -> Result<Source, String> {
     let owned = if name == b"-" {
         None
     } else {
@@ -140,9 +152,17 @@ pub fn source(name: &[u8], outputs: &[&[u8]]) -> Result<Source, String> {
         dirs.push(Fd(dir));
     }
     let fd = owned.as_ref().map_or(0, |f| f.0);
-    let (dev, ino, _) = identity(fd)?;
+    let st = stat(fd)?;
     sandbox::confine(&dirs)?;
     let mut data = Vec::new();
+    if owned.is_some() && st.st_mode & libc::S_IFMT == libc::S_IFREG {
+        let size = usize::try_from(st.st_size).map_err(|_| too_large)?;
+        if size > limit {
+            return Err(too_large.into());
+        }
+        data.try_reserve_exact(size)
+            .map_err(|_| "input exceeds memory budget")?;
+    }
     let mut buf = [0u8; 16384];
     loop {
         let n = unsafe { read(fd, buf.as_mut_ptr().cast(), buf.len()) };
@@ -155,9 +175,11 @@ pub fn source(name: &[u8], outputs: &[&[u8]]) -> Result<Source, String> {
         if n == 0 {
             break;
         }
-        if data.len() + n as usize > 64 * 1024 * 1024 {
-            return Err("grammar exceeds 64 MiB".into());
+        if data.len() + n as usize > limit {
+            return Err(too_large.into());
         }
+        data.try_reserve(n as usize)
+            .map_err(|_| "input exceeds memory budget")?;
         data.extend_from_slice(&buf[..n as usize]);
     }
     Ok(Source {
@@ -165,7 +187,7 @@ pub fn source(name: &[u8], outputs: &[&[u8]]) -> Result<Source, String> {
         _input: owned,
         dirs,
         names,
-        id: (dev, ino),
+        id: (st.st_dev as u64, st.st_ino as u64),
     })
 }
 const OUTPUT_FLAGS: i32 = libc::O_WRONLY
@@ -196,7 +218,8 @@ pub fn outputs(src: Source, files: &[&[u8]]) -> Result<(), String> {
             return Err(failure("open output"));
         }
         let fd = Fd(fd);
-        let (dev, ino, mode) = identity(fd.0)?;
+        let st = stat(fd.0)?;
+        let (dev, ino, mode) = (st.st_dev as u64, st.st_ino as u64, st.st_mode as u32);
         if mode & libc::S_IFMT != libc::S_IFREG || (dev, ino) == src.id {
             return Err("output must be a distinct regular file".into());
         }

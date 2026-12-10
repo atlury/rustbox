@@ -4,7 +4,7 @@
 #[unsafe(no_mangle)]
 unsafe extern "C" fn main(argc: libc::c_int, argv: *const *const libc::c_char) -> libc::c_int {
     // musl's CRT supplies argc valid argument strings.
-    unsafe { rustbox_generator_abi::enter(argc, argv, rustbox_bison::run) }
+    unsafe { rustbox_generator_abi::enter(argc, argv, |args| rustbox_bison::run(&args[1..])) }
 }
 
 #[panic_handler]

@@ -42,7 +42,7 @@ pub unsafe fn enter(
         .iter()
         .map(|&p| unsafe { CStr::from_ptr(p) }.to_bytes())
         .collect();
-    if let Err(error) = rustbox_sys::init().and_then(|()| run(&args[1..])) {
+    if let Err(error) = rustbox_sys::init().and_then(|()| run(&args)) {
         let _ = rustbox_sys::write_fd(2, error.as_bytes());
         let _ = rustbox_sys::write_fd(2, b"\n");
         return 1;

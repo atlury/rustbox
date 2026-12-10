@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rustbox-nm = { path = "../../applets/nm" }
 rustbox-sys = { path = "../rustbox-sys" }
 rustbox-flex = { path = "../../applets/flex" }
 rustbox-bison = { path = "../../applets/bison" }
@@ -19,5 +20,11 @@ bench = false
 [[bin]]
 name = "bison"
 path = "src/bin/bison.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "rustbox"
+path = "src/bin/rustbox.rs"
 test = false
 bench = false

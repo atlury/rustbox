@@ -6,15 +6,15 @@
 2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the exceptions below. Keep the code as small as possible while meeting these requirements.
 3. Design for multithreaded execution, compact code, and high performance.
 4. Support both ARM64 (AArch64) and x86_64 Linux.
-5. Package applets according to the engine they use. Ship applets with different engines as standalone executables. Ship applets that share an engine together in a multicall binary.
+5. Ship one static Rustbox multicall executable. Share the platform runtime, keep distinct engines separate in source, and expose applet names through dispatch or installation links. Retain the standalone Flex and Bison binaries for generator qualification.
 
 ### Allocation exception
 
 Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary.
 
-### Linux ABI exception for Flex and Bison
+### Linux ABI exception for Flex, Bison and nm
 
-The two standalone generators may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. Keep the ABI and its unsafe contracts isolated from both generators. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
+The two standalone generators may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. The production multicall may reuse this boundary for Flex, Bison and read-only ELF symbol inspection with nm. Keep these ABI contracts inside the platform crates. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
 
 ## Part 2 — Formal verification and testing
 
