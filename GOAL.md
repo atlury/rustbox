@@ -3,10 +3,14 @@
 ## Part 1 — Architecture and delivery
 
 1. Build modern, lightweight Linux tools from first principles. Use an event-driven architecture to deliver BeOS-inspired responsiveness, reliable multitasking, and a clean interface.
-2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and require zero unsafe code throughout each shipped executable, including its dependencies, startup, allocator, and Linux I/O runtime. Keep the code as small as possible while meeting these requirements.
+2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the allocation exception below. Keep the code as small as possible while meeting these requirements.
 3. Design for multithreaded execution, compact code, and high performance.
 4. Support both ARM64 (AArch64) and x86_64 Linux.
 5. Package applets according to the engine they use. Ship applets with different engines as standalone executables. Ship applets that share an engine together in a multicall binary.
+
+### Allocation exception
+
+Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary. Keep `#![forbid(unsafe_code)]` in every applet and engine. Process startup, argument collection, file I/O, and other Linux calls remain subject to the original zero-unsafe requirement.
 
 ## Part 2 — Formal verification and testing
 
