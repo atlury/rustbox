@@ -69,4 +69,11 @@ theorem first_seed (rows : List Nat) (keep : Nat → Bool) :
   | nil => rfl
   | cons row rest ih => cases h : keep row <;> simp [List.find?, h, ih]
 
+/-- Reading successive mount tables against the remaining byte allowance accepts
+    exactly the inputs whose combined length fits the original allowance. -/
+theorem table_bytes_fit (limit used first second : Nat) (within : used ≤ limit) :
+    (first ≤ limit - used ∧ second ≤ limit - (used + first)) ↔
+      used + first + second ≤ limit := by
+  omega
+
 end RustboxCore.MountTree

@@ -8,8 +8,8 @@ use rustbox_core::getopt::{GetoptMode, OptEvent, OptSpec, parse_getopt_long};
 use rustbox_core::locale::LocaleKind;
 use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
-    format_ul_version, format_ul_warnx, matches_fstype_filter, parse_fstab_entries,
-    parse_mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_render_json_table,
+    format_ul_version, format_ul_warn, format_ul_warnx, matches_fstype_filter, fstab_entries,
+    mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, scols_render_json_table,
     scols_render_pairs, scols_render_table, scols_shellvar_name, ul_size_to_human,
 };
 use rustbox_sys::Sys;
@@ -137,7 +137,7 @@ struct MntRow {
     propagation: String,
     freq: String,
     passno: String,
-    tid: String,
+    tid: Option<i32>,
 }
 
 fn merge_options(vfs: &str, fs: &str) -> String {
@@ -192,11 +192,9 @@ fn propagation_from_opt_fields(opt_fields: &str) -> String {
     }
 }
 
-fn parse_mountinfo(sys: &dyn Sys, path: &[u8], tid_str: &str) -> Vec<MntRow> {
-    let data = sys.read_file(path).unwrap_or_default();
-    parse_mountinfo_records(&data)
-        .into_iter()
-        .map(|rec| {
+fn parse_mountinfo(data: &[u8], tid: Option<i32>) -> impl Iterator<Item = MntRow> {
+    mountinfo_records(data)
+        .map(move |rec| {
             let vfs_opts = String::from_utf8_lossy(&rec.vfs_opts).into_owned();
             let fs_opts = String::from_utf8_lossy(&rec.fs_opts).into_owned();
             let opt_fields = rec
@@ -224,16 +222,13 @@ fn parse_mountinfo(sys: &dyn Sys, path: &[u8], tid_str: &str) -> Vec<MntRow> {
                 propagation,
                 freq: String::new(),
                 passno: String::new(),
-                tid: String::from(tid_str),
+                tid,
             }
         })
-        .collect()
 }
 
-fn parse_fstab(sys: &dyn Sys, path: &[u8]) -> Vec<MntRow> {
-    let data = sys.read_file(path).unwrap_or_default();
-    parse_fstab_entries(&data)
-        .into_iter()
+fn parse_fstab(data: &[u8]) -> impl Iterator<Item = MntRow> {
+    fstab_entries(data)
         .map(|ent| {
             let opts = String::from_utf8_lossy(&ent.options).into_owned();
             MntRow {
@@ -253,10 +248,54 @@ fn parse_fstab(sys: &dyn Sys, path: &[u8]) -> Vec<MntRow> {
                 propagation: String::new(),
                 freq: format!("{}", ent.freq),
                 passno: format!("{}", ent.passno),
-                tid: String::new(),
+                tid: None,
             }
         })
-        .collect()
+}
+
+fn read_table(
+    sys: &mut dyn Sys,
+    path: &[u8],
+    kernel: bool,
+    budget: &mut rustbox_core::limits::ResourceBudget,
+    rows: &mut Vec<MntRow>,
+) -> Result<(), i32> {
+    let fd = sys.open_file_read(path)?;
+    let remaining = budget.max_item_bytes - budget.total_in_bytes;
+    let data = crate::common::read_fd_bounded(sys, fd, remaining as usize);
+    let resolved = if kernel && data.is_ok() {
+        sys.readlink(format!("/proc/self/fd/{fd}").as_bytes()).ok()
+    } else {
+        None
+    };
+    let closed = sys.close_fd(fd);
+    let data = data?;
+    closed?;
+    budget.total_in_bytes += data.len() as u64;
+    let add = |row| {
+        budget.record_entry().map_err(|_| 27)?;
+        rows.try_reserve(1).map_err(|_| 12)?;
+        rows.push(row);
+        Ok(())
+    };
+    if kernel {
+        let tid = resolved.as_deref().unwrap_or(path).rsplit(|&b| b == b'/').nth(1)
+            .and_then(|s| core::str::from_utf8(s).ok())
+            .and_then(|s| s.parse::<i32>().ok()).filter(|id| *id != 0);
+        parse_mountinfo(&data, tid).try_for_each(add)
+    } else {
+        parse_fstab(&data).try_for_each(add)
+    }
+}
+
+fn is_pseudo_fstype(fstype: &str) -> bool {
+    const TYPES: &str = "anon_inodefs apparmorfs autofs bdev binder binfmt_misc bpf cgroup cgroup2 \
+        configfs cpuset debugfs devfs devpts devtmpfs dlmfs dmabuf drm efivarfs fuse fuse.archivemount \
+        fuse.avfsd fuse.dumpfs fuse.encfs fuse.gvfs-fuse-daemon fuse.gvfsd-fuse fuse.kio-fuse \
+        fuse.lxcfs fuse.portal fuse.rofiles-fuse fuse.vmware-vmblock fuse.xwmfs fusectl hugetlbfs \
+        ipathfs mqueue nfsd none nsfs overlay pidfs pipefs proc pstore ramfs resctrl rootfs rpc_pipefs \
+        securityfs selinuxfs smackfs sockfs spufs sysfs tmpfs tracefs vboxsf virtiofs";
+    TYPES.split(' ').any(|name| name == fstype)
 }
 
 fn match_mnt_fstype(fstype: &str, pattern: &str) -> bool {
@@ -384,7 +423,7 @@ fn format_mnt_cell(
         "PROPAGATION" => r.propagation.clone(),
         "FREQ" => r.freq.clone(),
         "PASSNO" => r.passno.clone(),
-        "TID" => r.tid.clone(),
+        "TID" => r.tid.map(|id| format!("{id}")).unwrap_or_default(),
         "SIZE" | "USED" | "AVAIL" | "USE%" => {
             let Some(info) = sfs else {
                 return String::new();
@@ -622,8 +661,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
 
     let mut source_kind = 0u8; // 0 = kernel, 1 = fstab, 2 = mtab
-    let mut tab_file: Option<Vec<u8>> = None;
-    let mut task_pid: Option<i32> = None;
+    let mut tab_files = Vec::new();
+    let mut source_option = None;
+    let mut class_option = None;
+    let mut pseudo = false;
+    let mut real = false;
+    let mut df = false;
+    let mut all = false;
     let mut target_filter: Option<String> = None;
     let mut mountpoint_filter: Option<String> = None;
     let mut src_filter: Option<String> = None;
@@ -643,18 +687,35 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut nofsroot = false;
     let mut submounts = false;
     let mut list_mode = false;
+    let mut force_tree = false;
     let mut _timeout_ms: Option<i32> = None;
     let mut _verbose = false;
     let mut _vfs_all = false;
     let mut _hyperlink = false;
-    let mut cols: Vec<String> = alloc::vec![
-        "TARGET".into(),
-        "SOURCE".into(),
-        "FSTYPE".into(),
-        "OPTIONS".into(),
-    ];
+    let mut df_inodes = false;
+    let mut output_all = false;
+    let mut output = None;
 
     for ev in parsed.events {
+        if let OptEvent::Option { val, .. } = ev {
+            let group = match val {
+                78 => Some((&mut source_option, "--task")),
+                107 => Some((&mut source_option, "-k")),
+                109 => Some((&mut source_option, "--mtab")),
+                115 => Some((&mut source_option, "--fstab")),
+                259 => Some((&mut class_option, "--pseudo")),
+                261 => Some((&mut class_option, "--real")),
+                _ => None,
+            };
+            if let Some((slot, name)) = group
+                && let Some(prev) = slot.replace(name)
+                && prev != name
+            {
+                let msg = format!("options {prev} and {name} cannot be combined");
+                emit_stderr(sys, &format_ul_warnx(prog, msg.as_bytes()));
+                return 1;
+            }
+        }
         match ev {
             OptEvent::Help => {
                 return emit_out(sys, prog, &format_help(prog));
@@ -670,12 +731,18 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 86 => {
                     return emit_out(sys, prog, &format_ul_version(prog));
                 }
-                70 => tab_file = arg.map(|a| a.to_vec()),
+                70 => tab_files.push(arg.unwrap_or_default().to_vec()),
+                65 => all = true,
+                259 => pseudo = true,
+                261 => real = true,
                 115 => source_kind = 1,
                 109 => source_kind = 2,
                 107 | 256 => source_kind = 0,
                 78 => match parse_ul_pid_or_err(prog, arg.unwrap_or(b""), b"invalid TID argument") {
-                    Ok(p) => task_pid = Some(p),
+                    Ok(pid) => {
+                        source_kind = 0;
+                        tab_files.push(format!("/proc/{pid}/mountinfo").into_bytes());
+                    }
                     Err(e) => {
                         let _ = emit_stderr(sys, &e);
                         return 1;
@@ -683,36 +750,13 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 },
                 97 => ascii = true,
                 98 => bytes = true,
-                68 => {
-                    cols = alloc::vec![
-                        "SOURCE".into(),
-                        "FSTYPE".into(),
-                        "SIZE".into(),
-                        "USED".into(),
-                        "AVAIL".into(),
-                        "USE%".into(),
-                        "TARGET".into(),
-                    ];
+                68 | 73 => {
+                    df = true;
+                    df_inodes |= val == 73;
                     list_mode = true;
                 }
-                73 => {
-                    cols = alloc::vec![
-                        "SOURCE".into(),
-                        "FSTYPE".into(),
-                        "INO.TOTAL".into(),
-                        "INO.USED".into(),
-                        "INO.AVAIL".into(),
-                        "INO.USE%".into(),
-                        "TARGET".into(),
-                    ];
-                    list_mode = true;
-                }
-                108 => {
-                    list_mode = true;
-                }
-                263 => {
-                    list_mode = false;
-                }
+                108 => list_mode = true,
+                263 => force_tree = true,
                 102 => first_only = true,
                 105 => invert = true,
                 110 => noheadings = true,
@@ -743,23 +787,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         filter_id = Some(n);
                     }
                 }
-                111 => {
-                    let s = String::from_utf8_lossy(arg.unwrap_or(b""));
-                    if let Some(rest) = s.strip_prefix('+') {
-                        for c in rest.split(',').filter(|x| !x.is_empty()) {
-                            cols.push(c.to_ascii_uppercase());
-                        }
-                    } else {
-                        cols = s
-                            .split(',')
-                            .filter(|x| !x.is_empty())
-                            .map(|x| x.to_ascii_uppercase())
-                            .collect();
-                    }
-                }
-                262 => {
-                    cols = ALL_COL_NAMES.iter().map(|&c| String::from(c)).collect();
-                }
+                111 => output = arg,
+                262 => output_all = true,
                 119 => match parse_ul_s32_or_err(prog, arg.unwrap_or(b""), b"invalid timeout") {
                     Ok(t) => _timeout_ms = Some(t),
                     Err(e) => {
@@ -782,6 +811,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
+    let default_cols: &[&str] = if output_all {
+        ALL_COL_NAMES
+    } else if df_inodes {
+        &["SOURCE", "FSTYPE", "INO.TOTAL", "INO.USED", "INO.AVAIL", "INO.USE%", "TARGET"]
+    } else if df {
+        &["SOURCE", "FSTYPE", "SIZE", "USED", "AVAIL", "USE%", "TARGET"]
+    } else {
+        &["TARGET", "SOURCE", "FSTYPE", "OPTIONS"]
+    };
+    let mut cols = Vec::new();
+    if output.is_none_or(|o| o.starts_with(b"+")) {
+        cols.extend(default_cols.iter().map(|&c| String::from(c)));
+    }
+    if let Some(out) = output {
+        let text = String::from_utf8_lossy(out.strip_prefix(b"+").unwrap_or(out));
+        cols.extend(text.split(',').filter(|c| !c.is_empty()).map(str::to_ascii_uppercase));
+    }
+
     if target_filter.is_none() && mountpoint_filter.is_none() && src_filter.is_none() {
         if let Some(op) = parsed.operands.first() {
             let s = String::from(String::from_utf8_lossy(op).as_ref());
@@ -796,27 +843,23 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
     }
 
-    let tid_str = task_pid.map(|p| format!("{p}")).unwrap_or_default();
-    let rows = match source_kind {
-        1 => {
-            let p = tab_file.unwrap_or_else(|| b"/etc/fstab".to_vec());
-            parse_fstab(sys, &p)
+    if tab_files.is_empty() {
+        let default: &[u8] = match source_kind {
+            1 => b"/etc/fstab",
+            2 => b"/etc/mtab",
+            _ => b"/proc/self/mountinfo",
+        };
+        tab_files.push(default.to_vec());
+    }
+    let single_table = tab_files.len() == 1;
+    let mut budget = crate::security_gate::resource_budget_for_env(b"findmnt", sys);
+    let mut rows = Vec::new();
+    for path in tab_files {
+        if let Err(errno) = read_table(sys, &path, source_kind == 0, &mut budget, &mut rows) {
+            emit_stderr(sys, &format_ul_warn(prog, &[b"can't read ", path.as_slice()].concat(), errno));
+            return 1;
         }
-        2 => {
-            let p = tab_file.unwrap_or_else(|| b"/etc/mtab".to_vec());
-            parse_fstab(sys, &p)
-        }
-        _ => {
-            let p = if let Some(ref tf) = tab_file {
-                tf.clone()
-            } else if let Some(pid) = task_pid {
-                format!("/proc/{pid}/mountinfo").into_bytes()
-            } else {
-                b"/proc/self/mountinfo".to_vec()
-            };
-            parse_mountinfo(sys, &p, &tid_str)
-        }
-    };
+    }
 
     if rows.is_empty() {
         return 1;
@@ -846,18 +889,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             .max()
     });
 
-    let use_tree = source_kind == 0
-        && !list_mode
-        && !raw
-        && !pairs
-        && !json
-        && cols.iter().any(|c| c == "TARGET");
-
-    let has_selector = target_filter.is_some() || mountpoint_filter.is_some()
-        || src_filter.is_some() || type_filter.is_some() || opt_filter.is_some()
-        || filter_id.is_some();
-    let expand = submounts && has_selector;
-    let filter_output = expand || (use_tree && !first_only && !has_selector);
+    let addressed = target_filter.is_some() || mountpoint_filter.is_some() || src_filter.is_some();
+    let filtered = addressed || type_filter.is_some() || opt_filter.is_some() || filter_id.is_some()
+        || (!all && (pseudo || real || df));
+    let expand = submounts && filtered;
+    let tree = single_table && source_kind == 0 && (force_tree || (!list_mode && !raw && !pairs
+        && (expand || (!first_only && !addressed))));
+    let whole_tree = tree && !expand;
+    let walk = whole_tree || expand;
+    let lookup_source = !whole_tree && first_only && src_filter.is_some()
+        && type_filter.is_none() && opt_filter.is_none() && filter_id.is_none();
     let mut passes_expression = |i: usize| -> Result<bool, i32> {
         let Some(filter) = &expr_filter else { return Ok(true) };
         filter.eval(|col| eval_filter_cell(col, &rows[i], nofsroot, sfs_cache[i].as_ref()))
@@ -868,61 +909,50 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let mut matched = alloc::vec![false; rows.len()];
     for (i, r) in rows.iter().enumerate() {
-        let mut ok = true;
-        if let Some(ref tgt) = target_filter {
-            let m = best_target_len == Some(r.target.len())
-                && (r.target == "/"
-                    || tgt == &r.target
-                    || tgt
-                        .strip_prefix(&r.target)
-                        .is_some_and(|rest| rest.starts_with('/')));
-            ok &= if invert { !m } else { m };
-        } else if let Some(ref mp) = mountpoint_filter {
-            let m = &r.target == mp;
-            ok &= if invert { !m } else { m };
-        }
-        if ok {
-            if let Some(ref sf) = src_filter {
-                let m = &r.source == sf;
-                ok &= if invert { !m } else { m };
+        let target_matches = target_filter.as_ref().is_none_or(|tgt| {
+            best_target_len == Some(r.target.len()) && (r.target == "/" || tgt == &r.target
+                || tgt.strip_prefix(&r.target).is_some_and(|rest| rest.starts_with('/')))
+        });
+        let class_matches = || {
+            if (!real && !pseudo && (!df || all)) || (df && !all && r.fstype.contains("tmpfs")) {
+                return true;
             }
-        }
-        if ok {
-            if let Some(fid) = filter_id {
-                let m = r.id_num == Some(fid);
-                ok &= if invert { !m } else { m };
-            }
-        }
-        if ok {
-            if let Some(ref tf) = type_filter {
-                let m = match_mnt_fstype(&r.fstype, tf);
-                ok &= if invert { !m } else { m };
-            }
-        }
-        if ok {
-            if let Some(ref of) = opt_filter {
-                let m = match_mnt_options(&r.options, of);
-                ok &= if invert { !m } else { m };
-            }
-        }
-        if ok && !filter_output {
+            let is_pseudo = is_pseudo_fstype(&r.fstype);
+            (!real || !is_pseudo) && (!pseudo || is_pseudo) && (!df || all || !is_pseudo)
+        };
+        let source_matches = src_filter.as_ref().is_none_or(|sf| &r.source == sf);
+        let mut ok = if lookup_source {
+            source_matches
+        } else if !filtered && !whole_tree {
+            true
+        } else {
+            invert != (target_matches
+                && mountpoint_filter.as_ref().is_none_or(|mp| &r.target == mp)
+                && source_matches
+                && filter_id.is_none_or(|fid| r.id_num == Some(fid))
+                && type_filter.as_ref().is_none_or(|tf| match_mnt_fstype(&r.fstype, tf))
+                && opt_filter.as_ref().is_none_or(|of| match_mnt_options(&r.options, of))
+                && class_matches())
+        };
+        if ok && !walk {
             ok = match passes_expression(i) {
                 Ok(keep) => keep,
                 Err(code) => return code,
             };
         }
         matched[i] = ok;
-        if first_only && ok { break; }
+        if first_only && ok && !whole_tree { break; }
     }
 
-    if !matched.contains(&true) {
+    if !whole_tree && !matched.contains(&true) {
         return 1;
     }
 
-    let ordered_nodes: Vec<TreeNodeOut> = if expand || (use_tree && !first_only) {
+    let ordered_nodes: Vec<TreeNodeOut> = if walk {
         let ascii_tree = ascii || locale != LocaleKind::Utf8;
-        match build_tree_order(&rows, &matched, expand, ascii_tree, use_tree, &mut |i| {
-            if filter_output { passes_expression(i) } else { Ok(matched[i]) }
+        let branches = tree && !json && cols.iter().any(|c| c == "TARGET");
+        match build_tree_order(&rows, &matched, expand, ascii_tree, branches, &mut |i| {
+            if expand || matched[i] { passes_expression(i) } else { Ok(false) }
         }) {
             Ok(nodes) => nodes,
             Err(code) => return code,
