@@ -1,0 +1,46 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 650419,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583004,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "archive_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "gain": 2,
+      "pilot_sha256": "647182198e27e21cd3f8e3b7ae448ae37c3f699b3493a3c98d97d46b4401c884"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "archive_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "gain": 4,
+      "pilot_sha256": "b40a273ee5838c6c68f9dad6e451ae9e742fb2aca0a058e52d76afe9a2ff60ff"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "6404fff2640a650582b8c6aa109cb2289ed050d3e57faadaba0ae63c18dc19b8",
+  "previous_selection_sha256": "55f4cee04901ba6765d1ee7f5d258a7aa0162f9076b35e8b7c5b7118ac41a2d4",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "226a9fe9831e77359fa4fecaa0c0e2b2baaf267cc08446bf91b6197ea21883de",
+  "selection_sha256": "248bf438b1db74465cde09baa61033570fcbd2300b135ceec59a4d2b6d35c340",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

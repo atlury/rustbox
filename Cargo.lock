@@ -3,6 +3,41 @@
 version = 4
 
 [[package]]
+name = "binbun-aarch64"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4911253437a77a5f320fffdb9517b9f892efc6bd61cd12ee073b431250f74ee1"
+dependencies = [
+ "binbun-isa",
+]
+
+[[package]]
+name = "binbun-disasm"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44ab4312b3fb185197f1f81a23a738829f005f3601630f7dda19c10c97cd1916"
+dependencies = [
+ "binbun-aarch64",
+ "binbun-isa",
+ "binbun-x86",
+]
+
+[[package]]
+name = "binbun-isa"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ce448e4eec4caa413adf5fd78402c52ea3136f952e7adb2f4e1aef1c983e044"
+
+[[package]]
+name = "binbun-x86"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30361516b4f17acff7a5431f7baa4165947c8c118abc702c3e079a5f1729be72"
+dependencies = [
+ "binbun-isa",
+]
+
+[[package]]
 name = "elf"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -27,6 +62,18 @@ name = "redfa"
 version = "0.0.3"
 
 [[package]]
+name = "rustbox-ar"
+version = "0.1.0"
+dependencies = [
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-awk-syntax"
+version = "0.1.2"
+
+[[package]]
 name = "rustbox-bison"
 version = "0.1.0"
 dependencies = [
@@ -43,6 +90,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustbox-elfedit"
+version = "0.1.0"
+dependencies = [
+ "elf",
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
 name = "rustbox-flex"
 version = "0.1.0"
 dependencies = [
@@ -56,9 +112,24 @@ name = "rustbox-generator-abi"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "rustbox-ar",
  "rustbox-bison",
+ "rustbox-elfedit",
  "rustbox-flex",
+ "rustbox-grep",
  "rustbox-nm",
+ "rustbox-objdump",
+ "rustbox-readelf",
+ "rustbox-sed",
+ "rustbox-size",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-grep"
+version = "0.1.0"
+dependencies = [
+ "rustbox-sedes",
  "rustbox-sys",
 ]
 
@@ -66,6 +137,46 @@ dependencies = [
 name = "rustbox-nm"
 version = "0.1.0"
 dependencies = [
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-objdump"
+version = "0.1.0"
+dependencies = [
+ "binbun-disasm",
+ "elf",
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-readelf"
+version = "0.1.0"
+dependencies = [
+ "elf",
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-sed"
+version = "0.1.0"
+dependencies = [
+ "rustbox-sedes",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-sedes"
+version = "0.3.0"
+
+[[package]]
+name = "rustbox-size"
+version = "0.1.0"
+dependencies = [
+ "elf",
  "rustbox-core",
  "rustbox-sys",
 ]

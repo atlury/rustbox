@@ -1,0 +1,145 @@
+//! Run on Linux with the candidate grep path and GNU grep path.
+#![forbid(unsafe_code)]
+use std::{
+    env, fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+};
+
+fn run(bin: &Path, args: &[&str], input: &[u8], dir: &Path) -> (i32, Vec<u8>, bool) {
+    let mut child = Command::new(bin)
+        .args(args)
+        .current_dir(dir)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let out = std::thread::scope(|s| {
+        s.spawn(move || {
+            let _ = stdin.write_all(input);
+        });
+        child.wait_with_output().unwrap()
+    });
+    (
+        out.status.code().unwrap(),
+        out.stdout,
+        !out.stderr.is_empty(),
+    )
+}
+
+fn main() {
+    let mut args = env::args_os().skip(1);
+    // Keep the grep command name when the installed file is a symlink to sed.
+    let candidate = std::path::absolute(args.next().expect("candidate grep")).unwrap();
+    let reference = fs::canonicalize(args.next().expect("reference grep")).unwrap();
+    let kernel = args.next().map(|s| fs::canonicalize(s).unwrap());
+    let dir = env::temp_dir().join(format!("rb-grep-tests-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("patterns"), b"arch/x86/\nhead.o").unwrap();
+    fs::write(dir.join("empty"), b"").unwrap();
+    fs::write(dir.join("a"), b"alpha\nbeta").unwrap();
+    fs::write(dir.join("b"), b"beta\nalpha\n").unwrap();
+    let mut cases = 0;
+    let mut check = |opts: &[&str], data: &[u8]| {
+        let expected = run(&reference, opts, data, &dir);
+        let actual = run(&candidate, opts, data, &dir);
+        assert_eq!(actual, expected, "{opts:?}");
+        cases += 1;
+    };
+    check(
+        &["-F", "-f", "patterns"],
+        b"init/main.o\narch/x86/head_64.o\ndrivers/acpi.o\nhead.o",
+    );
+    check(
+        &["-E", "^[0-9A-Fa-fXx]+[[:space:]]+(common|64)"],
+        b"0\tcommon\tread\n1 x32 no\n",
+    );
+    check(&["-E", r"\<R_"], b" R_X86\nXR_BAD\n");
+    check(
+        &["-Fwv", "weak_symbol"],
+        b"weak_symbol\naweak_symbol\nweak_symbol_1\n",
+    );
+    check(
+        &["-m1", "-o", r"libdw-[0-9]\+\.[0-9]\+"],
+        b"libdw-0.19 libdw-1.0\nlibdw-2.0\n",
+    );
+    check(&["-Eo", "a|aa"], b"aaa\naa\na");
+    check(&["-Eox", "a*"], b"xa\naa\n\naab\n");
+    check(&["-io", r"^\(a\)\1$"], b"aa\nAb\naA\n");
+    check(&["-oin", "-e", "x", "-e", "xy", "-e", ""], b"XyX\nZ");
+    check(&["-F", "["], b"[\n.\n");
+    check(&["-H", "alpha", "-"], b"alpha\n");
+    check(&["-n", "alpha", "a", "b"], b"");
+    check(&["-c", "alpha", "empty", "b"], b"");
+    check(&["-l", "alpha", "a", "b"], b"");
+    check(&["-F", "-f", "empty"], b"x\n");
+    check(&["-v", "-f", "empty"], b"\nx");
+    check(&["-q", "alpha", "missing", "b"], b"");
+    check(&["alpha", "missing", "b"], b"");
+    check(&["-E", "["], b"x\n");
+    check(&["-aFo", "x"], b"\xff\0x\n");
+    let mut long = vec![b'a'; 32767];
+    long.extend_from_slice(b"needle\nnext");
+    check(&["-no", "needle"], &long);
+    // Exhaust all short byte lines over this alphabet in one process per pattern.
+    let mut lines = Vec::new();
+    for len in 0..=4 {
+        for mut i in 0..4usize.pow(len) {
+            for _ in 0..len {
+                lines.push(b"ab _"[i % 4]);
+                i /= 4;
+            }
+            lines.push(b'\n');
+        }
+    }
+    for pat in [
+        "",
+        "^",
+        "$",
+        "[[:alpha:]]+",
+        "(a|ab)*",
+        "a*b?",
+        "(a*)b\\1",
+        "[^a]*",
+        r"\<a\>",
+    ] {
+        for flags in ["-E", "-Eo", "-Ex", "-Eiv", "-Enc"] {
+            check(&[flags, pat], &lines);
+        }
+    }
+    if let Some(kernel) = kernel {
+        let bin = dir.join("bin");
+        fs::create_dir(&bin).unwrap();
+        std::os::unix::fs::symlink(&candidate, bin.join("grep")).unwrap();
+        let original = env::var_os("PATH").unwrap();
+        let paths =
+            env::join_paths(std::iter::once(bin).chain(env::split_paths(&original))).unwrap();
+        for script in ["syscallhdr.sh", "syscalltbl.sh"] {
+            let header = dir.join("syscalls.h");
+            let generate = |path: &std::ffi::OsStr| {
+                let status = Command::new("sh")
+                    .arg(kernel.join("scripts").join(script))
+                    .args(["--abis", "common,64"])
+                    .arg(kernel.join("arch/x86/entry/syscalls/syscall_64.tbl"))
+                    .arg(&header)
+                    .env("PATH", path)
+                    .env("LC_ALL", "C")
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "{script}");
+                let bytes = fs::read(&header).unwrap();
+                fs::remove_file(&header).unwrap();
+                assert!(bytes.len() > 1000, "{script}");
+                bytes
+            };
+            assert_eq!(generate(&original), generate(&paths), "{script}");
+            println!("{script} output matched");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+    println!("{cases} GNU grep differential cases passed");
+}

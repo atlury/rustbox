@@ -1,0 +1,142 @@
+{
+  "archives": {
+    "debugfs": {
+      "acl_gain": 26,
+      "archive_sha256": "ed0165ef5825ef4f8ec5b567491fac9d7608aedd09c8bf707fb9cd7bd2fe947a",
+      "pilot_sha256": "7318b170d5dfade7d39055eab353f7a2d4532605b639bb68739f09295c7f6445"
+    }
+  },
+  "codec": {
+    "1.99.0/clang-18": {
+      "decode": 6691,
+      "encode": 9669,
+      "truncated_rust": 29
+    },
+    "1.99.0/gcc": {
+      "decode": 6691,
+      "encode": 9669,
+      "truncated_rust": 29
+    },
+    "nightly-2023-04-15/clang-18": {
+      "decode": 6691,
+      "encode": 9669,
+      "truncated_rust": 29
+    },
+    "nightly-2023-04-15/gcc": {
+      "decode": 6691,
+      "encode": 9669,
+      "truncated_rust": 29
+    }
+  },
+  "commands": {
+    "binary_sha256": "44e428b2f8f5266a50cae2fde97608bcab10fbb4c17738ef25e716a9709d251f",
+    "comparisons": 168,
+    "selection_sha256": "aed6f2a35ba4c1f7c78a99dae27a9c8b68c2672fe60b87c12dbe76298334301b",
+    "side": "candidate",
+    "suites": {
+      "e2fsprogs-clang": {
+        "canonical_sha256": {
+          "sbin/badblocks": "b21eafd9da5a8bc5ac31cc6a4633ceef1391181a58ba5726ab93554467ded5c9",
+          "sbin/debugfs": "c0d1b2a4a75280412ae8dff2f68218d689bf85a65061bd2e61874ccd740316c1",
+          "sbin/dumpe2fs": "6ea0c92490cc48687065953afaeddf2ef2b13714cbdbb7299344ddda4a451601",
+          "sbin/e2fsck": "2558e65b1a43f0df57856fd558cbb1490f802541b4426f5d9b42f694f9d8b705",
+          "sbin/e2image": "640611b75146028d34707717f525c54cf217a11538f5457ded20a3d299bde2f6",
+          "sbin/e2label": "9b84991dd3bdb54378a257f5f5ece052f23095ee202a8df74e7585a08da1cb34",
+          "sbin/e2mmpstatus": "6ea0c92490cc48687065953afaeddf2ef2b13714cbdbb7299344ddda4a451601",
+          "sbin/e2undo": "96ccaf02fc726d9fcbe4ccb53a63465eadb1dea82a46276a478f0b4167fcd6e9",
+          "sbin/fsck": "76862a975180a1520e1b6268b6891187683946caac6426259d479aa7ba800f36",
+          "sbin/fsck.ext2": "2558e65b1a43f0df57856fd558cbb1490f802541b4426f5d9b42f694f9d8b705",
+          "sbin/fsck.ext3": "2558e65b1a43f0df57856fd558cbb1490f802541b4426f5d9b42f694f9d8b705",
+          "sbin/fsck.ext4": "2558e65b1a43f0df57856fd558cbb1490f802541b4426f5d9b42f694f9d8b705",
+          "sbin/logsave": "4aa614fa38e6696bb5afe9458f323a5c6741ddde15dbe247d2cd0bf4c5c9a090",
+          "sbin/mke2fs": "e837fe462ded530f05e0d1240425e9cdcdcc2933c070de31093173835dc51a85",
+          "sbin/mkfs.ext2": "e837fe462ded530f05e0d1240425e9cdcdcc2933c070de31093173835dc51a85",
+          "sbin/mkfs.ext3": "e837fe462ded530f05e0d1240425e9cdcdcc2933c070de31093173835dc51a85",
+          "sbin/mkfs.ext4": "e837fe462ded530f05e0d1240425e9cdcdcc2933c070de31093173835dc51a85",
+          "sbin/resize2fs": "a322dc7f6feb68576781e1a91c90a827512488294d6aed3b699e2e214dc4d86b",
+          "sbin/tune2fs": "9b84991dd3bdb54378a257f5f5ece052f23095ee202a8df74e7585a08da1cb34",
+          "usr/bin/chattr": "73e07ea9c1dec0d757361ac2077d7fff4c42c58b386314fd62fdd6ffdf52b0a4",
+          "usr/bin/fuse2fs": "d2f7aff8639feb87e753dc447f9939ebfd241d77c1e05ffb52f7e5af9f028a63",
+          "usr/bin/lsattr": "0ab30bfe3c004ef2c4746107164a0db61283c63a8419033ef09bfb98a3750e2c",
+          "usr/lib/e2initrd_helper": "b0751351d3f8fc0c506acc8b9d0e51dbfe583a60f32983762a25651de1daad96",
+          "usr/sbin/e2freefrag": "b3b870a1b82272446077fed8aa7a06aa22623c41963ae3ecc88b63634a12323d",
+          "usr/sbin/e4crypt": "5570a388cfdd050c4d37e9406c5e4b0e90dabbcafccee7a82c9cbd8ca2645549",
+          "usr/sbin/e4defrag": "af14b9bb7b8a87ca1159399f52625775dbd843fae3a5135479e98404c36fd753",
+          "usr/sbin/filefrag": "4c8a3fc2c600a4c05dfa02a2b5b844787a028677e5c2739aaa4a7d66bb44478b",
+          "usr/sbin/mklost+found": "925717d11ca57ea45a313058f34c95f1dd90c291b8868ae119275f79e6f7876a"
+        },
+        "driver_sha256": "5ed94bad3df39d8a3d96e0a5baa69a805294472d5202505f7413f216192d2cd6",
+        "passed": 84,
+        "report_sha256": "e8e0e4abede74d8b22b65b880f182aa42bc05b5370bfaa97c6a88ba08d513570"
+      },
+      "e2fsprogs-gcc": {
+        "canonical_sha256": {
+          "sbin/badblocks": "eb7e1e05ab9746d3962c30d07e02068d4e05b8133edb8bd361ba0b955f6b3680",
+          "sbin/debugfs": "6135f81e87a235067c557a80c12c6e7e022e4947754283b6460f7af26b995003",
+          "sbin/dumpe2fs": "cd83d9d008b9fd536603703d057322de69c37c099bfe4207e64b4bf70ed6e5b6",
+          "sbin/e2fsck": "2ad6f57511d242cb2684dee50db81e2d95f19ff7bdea2a78603a76eec995df31",
+          "sbin/e2image": "d2e89f8f0ff55754017d47266e9ee75cd5f753041eaac64dfa525eba4c834651",
+          "sbin/e2label": "a194b143822e4ef55dd08e6d1fbb9a739b3391ba61bcf9ce315f8798a9c6c4a2",
+          "sbin/e2mmpstatus": "cd83d9d008b9fd536603703d057322de69c37c099bfe4207e64b4bf70ed6e5b6",
+          "sbin/e2undo": "0cf613183a411b3dd53fad3b7d89ccb75316361c86afde5c3653eb8267732861",
+          "sbin/fsck": "8d136a8135ac8d13ab217e1309e5716c71f72268826cb2d80b09b5a203b79dea",
+          "sbin/fsck.ext2": "2ad6f57511d242cb2684dee50db81e2d95f19ff7bdea2a78603a76eec995df31",
+          "sbin/fsck.ext3": "2ad6f57511d242cb2684dee50db81e2d95f19ff7bdea2a78603a76eec995df31",
+          "sbin/fsck.ext4": "2ad6f57511d242cb2684dee50db81e2d95f19ff7bdea2a78603a76eec995df31",
+          "sbin/logsave": "ba04ebe68fc1be0f8b529d1f3597b5ffa91fd7f2cd4f6ccc6f57d25a69605cf0",
+          "sbin/mke2fs": "184af51b5c6c54ce150f131f8de61f427d0e08fb3bcda8726bc17afbaff9fbfd",
+          "sbin/mkfs.ext2": "184af51b5c6c54ce150f131f8de61f427d0e08fb3bcda8726bc17afbaff9fbfd",
+          "sbin/mkfs.ext3": "184af51b5c6c54ce150f131f8de61f427d0e08fb3bcda8726bc17afbaff9fbfd",
+          "sbin/mkfs.ext4": "184af51b5c6c54ce150f131f8de61f427d0e08fb3bcda8726bc17afbaff9fbfd",
+          "sbin/resize2fs": "0c095aafdb0d2ce76f82a27b02bd05ebfa8836c6a51aa2467de5b3f77c48aed2",
+          "sbin/tune2fs": "a194b143822e4ef55dd08e6d1fbb9a739b3391ba61bcf9ce315f8798a9c6c4a2",
+          "usr/bin/chattr": "ca4e72c5ba176a757342ad98a6acd50c3a2f00015ff9b8c9e7065a0e80c44aef",
+          "usr/bin/fuse2fs": "3cc05c12332ac3a35a6eb293dcb321b38eb621426b5ab55e4059627a315eb4d6",
+          "usr/bin/lsattr": "2be378c0314082e0d86a3b9cd3b507befebdd16e8246d20e504398680490e03a",
+          "usr/lib/e2initrd_helper": "b4becdcaa11e12fe6012492033bb7dcb2e8299815c3c1de7254dbf35ae701ea5",
+          "usr/sbin/e2freefrag": "b9ed071dc05e274cf169852536f2f1eb6c2bbf9cf8b91aa4462fa36b97d22047",
+          "usr/sbin/e4crypt": "b5b7c3f24d2767b1f10adc691737cf736884a9435eb634d0f12d6d5cc8125ca4",
+          "usr/sbin/e4defrag": "ea18e67cb8d0dfe6baec1d5e76344fa1ce0cbd77811345bdd42aeb6c47f8a4a9",
+          "usr/sbin/filefrag": "f69b2afa3df826ac3933a01eae7e73a4ff7eb5695b1305af545f94d8fbef074f",
+          "usr/sbin/mklost+found": "17d8d8153118746d7d6bcd80ff1a6482ad391a0e4872af3710b5cc619fb338e7"
+        },
+        "driver_sha256": "5ed94bad3df39d8a3d96e0a5baa69a805294472d5202505f7413f216192d2cd6",
+        "passed": 84,
+        "report_sha256": "e8e0e4abede74d8b22b65b880f182aa42bc05b5370bfaa97c6a88ba08d513570"
+      }
+    }
+  },
+  "image_checks": {
+    "acl_output_comparisons": 16,
+    "binary_sha256": "44e428b2f8f5266a50cae2fde97608bcab10fbb4c17738ef25e716a9709d251f",
+    "canonical_sha256": {
+      "clang-18": "c0d1b2a4a75280412ae8dff2f68218d689bf85a65061bd2e61874ccd740316c1",
+      "gcc": "6135f81e87a235067c557a80c12c6e7e022e4947754283b6460f7af26b995003"
+    },
+    "driver_sha256": "5eca1d6ffbaea3eb37c4e256f86365ea4aa7f02fba0e25b9b811a233e9f36592",
+    "image_comparisons": 4,
+    "profiles": {
+      "clang-18/argv0": {
+        "image_sha256": "6e27c23236935c6fa92c44d5409962ce32f49df672af03f4a397638f0a832ad6",
+        "stderr_sha256": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+        "stdout_sha256": "5cfb91cb23e9f87dbe0776cdc7adced84821ec606b471ad22798ffebea8cbf0b"
+      },
+      "clang-18/subcommand": {
+        "image_sha256": "6e27c23236935c6fa92c44d5409962ce32f49df672af03f4a397638f0a832ad6",
+        "stderr_sha256": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+        "stdout_sha256": "5cfb91cb23e9f87dbe0776cdc7adced84821ec606b471ad22798ffebea8cbf0b"
+      },
+      "gcc/argv0": {
+        "image_sha256": "6e27c23236935c6fa92c44d5409962ce32f49df672af03f4a397638f0a832ad6",
+        "stderr_sha256": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+        "stdout_sha256": "5cfb91cb23e9f87dbe0776cdc7adced84821ec606b471ad22798ffebea8cbf0b"
+      },
+      "gcc/subcommand": {
+        "image_sha256": "6e27c23236935c6fa92c44d5409962ce32f49df672af03f4a397638f0a832ad6",
+        "stderr_sha256": "39d3f7d7e1d6a0cf79f994dfd852b1567b5997db9b95f0ae2df3108d364f2623",
+        "stdout_sha256": "5cfb91cb23e9f87dbe0776cdc7adced84821ec606b471ad22798ffebea8cbf0b"
+      }
+    }
+  },
+  "linked_sha256": "f4e608cfc65b025e87b195e9815a99f6d7251d64ba917516d1997a635de19b4d"
+}

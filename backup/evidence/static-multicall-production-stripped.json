@@ -1,0 +1,57 @@
+{
+  "entry": 4343696,
+  "load_segments": [
+    {
+      "address": 4194304,
+      "alignment": 4096,
+      "file_bytes": 2344,
+      "flags": 4,
+      "memory_bytes": 2344,
+      "offset": 0,
+      "physical": 4194304,
+      "sha256": "c6a5f57b899fed213d6b7af6da5a45ce42ebab3e3a7364ad3255d3f73c4d94e9"
+    },
+    {
+      "address": 4198400,
+      "alignment": 4096,
+      "file_bytes": 26654349,
+      "flags": 5,
+      "memory_bytes": 26654349,
+      "offset": 4096,
+      "physical": 4198400,
+      "sha256": "d632e32f07b74bfeb4f03a9a072e026c41fd35bc61e304375102957cb575e4f3"
+    },
+    {
+      "address": 30855168,
+      "alignment": 4096,
+      "file_bytes": 9094044,
+      "flags": 4,
+      "memory_bytes": 9094044,
+      "offset": 26660864,
+      "physical": 30855168,
+      "sha256": "91f266ef4f3cdd6c8e6175303b0ba515ba42a119b7f00f404ed3cdf77258fd5a"
+    },
+    {
+      "address": 39954048,
+      "alignment": 4096,
+      "file_bytes": 1717180,
+      "flags": 6,
+      "memory_bytes": 7085032,
+      "offset": 35755648,
+      "physical": 39954048,
+      "sha256": "e5f8367eb15c7757fe0a2aeb64122274f5ea7acb39dd4b868606fb988b2c470c"
+    }
+  ],
+  "root": {
+    "applets": 16,
+    "comparisons": 34,
+    "control_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+    "output_sha256": "8e2aeba6770bdcca4a76ae83052a51118ac13b230b08830b541cf49ae08a2999",
+    "static_sha256": "7ccf4a9f76a45bd38b468cece21493b3468c5c18fc82bbc35a094ed20d7f5e1b"
+  },
+  "source_bytes": 61232152,
+  "source_sha256": "035e70952fe26b3e7b4ac87a242a86a8f30d5bb3f1451dabac170fdf1ec1381f",
+  "strip_version": "GNU strip (GNU Binutils for Ubuntu) 2.42",
+  "stripped_bytes": 37482128,
+  "stripped_sha256": "7ccf4a9f76a45bd38b468cece21493b3468c5c18fc82bbc35a094ed20d7f5e1b"
+}

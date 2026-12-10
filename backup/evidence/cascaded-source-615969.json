@@ -1,0 +1,34 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 615969,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 548261,
+      "before": 607303
+    }
+  },
+  "literal_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "literal_ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418",
+    "selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48"
+  },
+  "previous_selection_sha256": "ae2d80cd51546a657b296725ec3372c4041ad9a6f37eee98809f9a0129ea3026",
+  "replacements": {
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_sha256": "7cfd380c0c0f719532a7a00423e0f4185e5d5fd6c71c0af4b0b73daa8a852f23",
+      "gain": 4752,
+      "literal_conversions": 2351,
+      "pilot_sha256": "9ccb9f3df9aa6680f7d6237cfd133ac6cba419d84b3e754e1122d9104c75dca6"
+    }
+  },
+  "selection_delta_sha256": "d8a7ed9c82a88d5e89db8d6180ce15f3d5a2614332c21d475800960ae7bde194",
+  "selection_sha256": "bcee3acd5db267f6aa36dd3eb36b70fbec3b2f87d2fa984aec5980019bf4cd05"
+}

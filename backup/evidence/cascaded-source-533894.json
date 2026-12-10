@@ -1,0 +1,25 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 533894,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 486569,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "d6eb2efe4787a01c751355e87adba05a9c12ed4a791ed10553b1bf8f6ffff1e0",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "candidate_sha256": "683f872c19e84e3d8d4febc403f1c2c0ad95d00119aa763264c913a66a7f5a78",
+      "gain": 21,
+      "pilot_sha256": "ce78d80e8feee21773c6d4400d2ba0c8f91aab3450c2f3581986a9d384ae92ed",
+      "private_helpers_removed": 13
+    }
+  },
+  "selection_delta_sha256": "86cd46947c081600b8f71f6ea1d11f7e0956f0100d37c6ddec959333aa29be14",
+  "selection_sha256": "86fcabf802957c02bf645d3bd5a4d0ae44f345407bbd4cbd7a574417779df2a5"
+}

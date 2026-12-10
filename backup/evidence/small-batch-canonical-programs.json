@@ -1,0 +1,1529 @@
+{
+  "coreutils-small-01": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "7e3a6c62414e6927089fe604a003454a4fb4769f25f155758d7b244ebff587dc"
+  },
+  "coreutils-small-02": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "5562c5d37232170fc2ae75da568e9b2585bdbe77bf7b952786872a7ca840ebcd"
+  },
+  "coreutils-small-03": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "ffa5079d86d645a6451ea1d378930c8da2445a111a7b20c1437127780b0ca2cd"
+  },
+  "coreutils-small-04": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "a58344ee176c9e487adebbe2c41bd36019a016cde0dcb2264e85d09851e51bbc"
+  },
+  "coreutils-small-05": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "233bb743a29c8e1151af1a131e6348752a5cf42c9890e191a466412e53c40a55"
+  },
+  "coreutils-small-06": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "cc4b62d592b4ccd9d83303616dc6cb7f2964865d16453c61568c0a0a3fa67b75"
+  },
+  "coreutils-small-07": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "77aef43d65e3f48b94208ed72d5ca3a0213b54ca45552dca69dce5fbba7aa5fa"
+  },
+  "coreutils-small-08": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "fafc225aeca558ba82400a10b0208e6c32f653f43765bdccba764dd08d6f6ce2"
+  },
+  "coreutils-small-09": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "fd60bd0bd22c8d92fcb93b1f4ca18a093ec2360425b0132da8d0c992941c4ad0"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ad64e30bb18bd1b89844c30f58cdda0776e199c3ea3690ea1ed11a510c59a056"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "d2a5098980269f4f4313b0bbd6a018836d7c628adf24473d198757f9c9547f80"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "68b3932c140c02f0afa0aac55f9ac1efcedefcb3f1f2114c4badd1220411eddd"
+      }
+    },
+    "manifest_sha256": "0a4b185943932e662ae9411e63691e522e52ef55638cfdeb51a866e3988b1e86"
+  },
+  "coreutils-small-10": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "cfd693b41271eca7af4f5f434c6baa770ea96915819ebc8a3663ae7e8feaa055"
+  },
+  "coreutils-small-11": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "d23687218c5ba7f9b2a74582ae77d9fc2677f88887898cf93a81826f0acabb15"
+  },
+  "coreutils-small-12": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "953ecd471d6fd47a5c2f812ae16162a47a1613476ce376d7807c06e82fb4eff0"
+  },
+  "coreutils-small-13": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "92dd47a46214a7b82df97ec0fa32725cd1f0e2aa3a1f68458dcf7bf7f5dc0e49"
+  },
+  "coreutils-small-14": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "fd4603b96eafaef9459d711a1e9452970064c9e196ab9bd86d7dca17dc8e8f57"
+  },
+  "coreutils-small-15": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "bab221e2fac2c98229f6ced0e7ff46885e00817c5108c146effac8055f218ac8"
+  },
+  "coreutils-small-16": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "266f73f812ee9eaea9e4340144d341d1fadb4e349bc0afc4fd16a0d67520caa9"
+  },
+  "coreutils-small-17": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "bb2285d84d1fd4ca5ad508f46ba9ebaddc9e4a8ba93d95c6caed888056089a27"
+  },
+  "coreutils-small-18": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "eb21f0129e2a303678e5d0730f00024c9fde60facd357a08523df4af31fe2fc6"
+  },
+  "coreutils-small-19": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "bfb5a285896b78c5c9b8c4588aa0ccdb8abdfdd4e850e0736db81fbbe402a3df"
+  },
+  "coreutils-small-20": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "43272fe999d08de191930b303aed005a2331b730943f0757aaa96f9f56e41f1a"
+  },
+  "coreutils-small-21": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "aea86fb69dd13fc444c9b0cb1ff221ec966d2c880c9ce831aca76c767d75ae17"
+  },
+  "coreutils-small-22": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "a105bf42d930b7744061eeddf40533b670bdcce4ae27eed17f1c2d70d1855937"
+  },
+  "coreutils-small-23": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          "src/coreutils": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e"
+        },
+        "build": "canonical-clang-no-security-compdb",
+        "database_sha256": "1ac31eaf422d62e2557e80e7d7dd4e899745f0be6ed56f02cfc457cccae8bcd4"
+      },
+      "gcc": {
+        "binaries": {
+          "src/coreutils": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+        },
+        "build": "canonical-gcc-no-security-compdb",
+        "database_sha256": "165c5cab5a17d8d5f312b1b1fc250597583c627616f9a90c81c8b7d9115ec44f"
+      }
+    },
+    "manifest_sha256": "88c8c4a19497449152f4a79b16c9631e3fa36ba9ac4e31d536249690f8eb1243"
+  },
+  "util-linux-small-01": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          "choom": "1fa0e68e3532d53db3d7cfa9c22c8ecfd5e319c49a56cc562f9c3a2e725cd00f",
+          "colrm": "14db4b96a09e0ad6c5cfc50be10da1d9774fc1d3d44e78dfd213ffe9da556eb9",
+          "ctrlaltdel": "07b7d7b858552f64a0de14d763f8e8bef54fd2463f4b83743cff7d6164dcc67b",
+          "exch": "87a17d37a13098ae08440c34ebb9e2e400e954ed4017c613e85eb4a83a2c6a69",
+          "fadvise": "22388c2e878b218c4ea03ee0aab3f6c7035d4d95977aea5260edb8ca13e72a53",
+          "line": "a5387d4e7904faf6cfe51d0b1c0b558f02382afe090ecc239e36b5eb44dcc40a",
+          "mcookie": "9f4ccab57f2bed1f7420af48884e02002eb62bf8a96f68c95306b23fac29c76a",
+          "rev": "ae77347091c80b9bcf41e8d887b54f8eaff8eb5551ea092bc379e139ce181b6f",
+          "setpgid": "1510550522a4bb52209286c5098ae953901d39d97842ddd58c341c1e60e55ec6",
+          "setsid": "911e6090c7ca6a3e8fa4bff98477aa0ca8a21e6cff8a0207fed782ab5f62b192"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          "choom": "65acb7a5f4bb02cfb646e30f356ccffa26d7a01c39d2951cc8314dda14153f68",
+          "colrm": "4b75bac69645c6c431612267efbbccaf1f66791d9bc97241d0e2a4a2f17fa373",
+          "ctrlaltdel": "873a4415319b737f508cd8fc8d3305ea57d9a35de95fce33d35582aee7c7a11b",
+          "exch": "1aef176757ca1b15b67d87496341828bc1d9ddc282559e57159dd432d79f2e0f",
+          "fadvise": "75c240e8777c61af5b2a05f75920a24b9d7936a194d2352e84bec8115b521817",
+          "line": "19b402c3261b60dfe40e1a1b2f09c2fedda45bce71ffcfb97faff86bb78822ba",
+          "mcookie": "183984cc445b2cfe96baa108b968ec589c49f4aaaa5c041a90945928cc567dd5",
+          "rev": "e0c559fd398742593f1a71c2af2c41a804232bc3c92535b0e381bb5419d8e70b",
+          "setpgid": "b49e83855238135d51f41dd51f5efc0429c81bfa4d2e23710aeff820d2dfe7a4",
+          "setsid": "56f87d3348e8e8c4509c3c0e58454481ba97d6fb2ed4252aa4b1805c31dfd7ab"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "c87bc8bc71f04b4ca4f1afeeff310ee640f703394d5a8cbc7182c2efd984d631"
+  },
+  "util-linux-small-02": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/findfs": "781c986228d24f3a7e3e61ed91c795958bbaccb900b47cea2e6bdc7c4653da10",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          "addpart": "5e5ba1ec01f0eda92b95dc96686ee82fc2b848e0f6916b981cddad26599fcb2a",
+          "delpart": "2d42fb1f27ba2496ffa8e6fc5afb9357da9f1de9d67bc10bdd639aba3d7d3117",
+          "findfs": "cd1cf27c8330c4a4dc27ec6e66754b2cd527e35b4a5e537b45569d00386b28ab",
+          "fsfreeze": "63eef7780ee986d4bfe9799b3a3ba47d696a4630b1653bd4c8cde796c9910412",
+          "isosize": "d515160e31b34dfc94e1de2afb5399f36cd138023d4869c9d68da91d4b6a3bf3",
+          "mesg": "68ffd3511223e3f1edbd3cede8958f1d6c6107e7b9f3bb8709752f5bff0cd871",
+          "mkfs": "10b949302358da54a710eb7065f81139896c51894441d7db3aa974cfe321a10b",
+          "nologin": "a686329305b765e31db87faf3aa1f2ae91216f6f27609889060e80209be4b920",
+          "pivot_root": "e1c3e127362239b27e4627a3b075ae2db38f9eaf27f38ecb35b6c854e9a1dbbd",
+          "resizepart": "e41848b44f4a7594a7d5968716df2911065e37ab2f1b1e38ace74280b4c6acba"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/findfs": "269c18c25d50eb36e8513be81e6a16efcd6b7de6c41ac1c50749b6623826ee91",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          "addpart": "786f8a3b793135053fa22742ce125d63712a1374edd3f038333a796f6aa46962",
+          "delpart": "0a88f4f0b8606e849552bd35e50e89b59802969b92736ed37b92106e9502cf03",
+          "findfs": "dbc7b76dac4f57b0cd238d70471dbc99a300c9accfd46916eae5799a3dc61588",
+          "fsfreeze": "8fc3da97ad359a322501f8de55603fbab78e3ccd8f94f9b0fdeee502ac1c1ed3",
+          "isosize": "2e43657b56389e3f458349f0b2861f1b876a188230222f713e4e055f77610403",
+          "mesg": "24c5b1d2fb6a1255b5e981aa818e0e3165a18bad2a076796c5dc81d07bfa18a8",
+          "mkfs": "0c1302ed24bd145fc8cb63ca41c35b608ffe3fbed7797a1fbf111ddda40a057b",
+          "nologin": "766f51d1457be2798a4e1f8ab5a14c2adfb5d5c688be8dfe595c6ae3ebd52b6e",
+          "pivot_root": "d61273d19916a4b8ae1baa471e320b5a584b50053b5d0b8584a5332c5dc52fd9",
+          "resizepart": "2ef03b0be757793aaff5f44438e2704b76c04be51ee7efc0e159bad5733e8c17"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "ef52bec14b1172c32a4126a63d639f29b8e434e8c501b0eb3b98aed8ee16779b"
+  },
+  "util-linux-small-03": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/lsirq": "f9a533cabad2136c19dca67873adbe829bd11391898646d3e80d6ec7f47d8b82",
+          ".libs/swaplabel": "91f5bd0dd1057cab627063ec64ec39f18c22cb56ffbfe94dcffb27d5625a2053",
+          ".libs/uuidgen": "e0883ebc2150c765c3a9761d46301d95a791af0bfda9773ec2aadfe17a790146",
+          "copyfilerange": "36282712b0d80993e0ae8edb7ecd2c80bc4fb16e9591ef99e8326622069b3cf4",
+          "fdformat": "c5810c23b9989ce4cf9b3633578a4272ab90d97da9461ea2b4e278fac9259289",
+          "ionice": "bc21bdd95f725047a9bc33b8ead0d0a5daae65524829cdeb955266addd821bb2",
+          "lsirq": "b01b898e1663b3cada124a5fda9dd4b3158db1c99aba9f0be0e6f0cb0c7e172c",
+          "newgrp": "1ed0c622c4aa7ef7c605da65f4c4c045e43e831c068fdb9bf43cab0b7c5cbb14",
+          "raw": "0d4d07a67317025817ae5c61befe94aae08ccf165f52f886572f643ce875fe1d",
+          "renice": "61fa8a388a215c7cee16989f98811a8f10ad35c5b88f08999e00026672f78a30",
+          "swaplabel": "7a680abdb63d70df13285ad1bd17fb7d0a33b01f00bf67273c75971b75ab5c53",
+          "switch_root": "aaeb784909ebc06760edf85fbe789774fd27cc789321d7fd3bc4852bcea9b48e",
+          "uuidgen": "1f0d39d1a7e47c2d11c6d7d8e407be9191f75df0aa58214dc8dc979e2aea09b7"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/lsirq": "9e53bf7ae55a4d884cfa5e2a14eff32a8e75ddb82c56e560a379844393bc2d7b",
+          ".libs/swaplabel": "8d9f75c9491dffb6da6d1e6c2394d86ac9308b988d04d37196454ccdd5bcd07c",
+          ".libs/uuidgen": "7bec487d5545835362f24120333a87c397df6c6de7c8cc2c849af8261e309c61",
+          "copyfilerange": "1ecb908e912be3881ba0bf5da498263edc4d7c3d026280048e270a216aa7493a",
+          "fdformat": "1a8b43c47e34b81221bc4c5f12b98941dd30caa0d2a76e874035076dd34e1370",
+          "ionice": "a9b4397a5ebb34e3ffccbec5569e3dcefaf3d0782a16d258a78776e58d21dee0",
+          "lsirq": "601568d4dbaffadde0c703f7889c009c7a542d77445e89fc7405ee912374c710",
+          "newgrp": "435fbba2ed5e6aa54dcbc5c3cd6d223b1e497932beb9842cb4c963684a5ab014",
+          "raw": "50b7b9d973d4c8a1b0befad2405612a6887d652dd815b9a3dd3ec888bc9a3c10",
+          "renice": "f72173174f61eb11750eec9b11408edd2a3923d202fc3dd9f5f424733dbdefb0",
+          "swaplabel": "16cd0f803222ed68f56f401dc5c8a87c16a4c7e7d8e3c61bc4d994996538a4c0",
+          "switch_root": "6ea59b4d6f9f900ecb4f986257cbee80245f5734053075491497051b4d1457f2",
+          "uuidgen": "322c255d34710e2348be45cf8119c5f849d2c65af7979b9396f3e60fd54770da"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "2e7447dc32d9059b9cf94972286dedbf1c27b719cabbe6fdfeafc590416cde8c"
+  },
+  "util-linux-small-04": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/mountpoint": "c6c777e21174f332818be96109ec33fc5e1fb712747db638c7928c4cdf4e3e75",
+          ".libs/swapoff": "88fe71115b6335bb77c93d885294f2a18e2f9bd9a8dafe0deaa307cb2a150e55",
+          "bits": "ecb150ec5d8f520c2e50f07cf235b0e68ef7ee617602372ffa4cf44d07afebc8",
+          "chsh": "1e1615512eccf820ba3e9b1c64436324353ad33d07c3ab17205e8dd666239971",
+          "colcrt": "834b0adf522e7a8223606256c4eab6effbb82093794bd2a18268d10bd31c2011",
+          "getino": "50bd951acd621801fa62db4e8f591d8481c2572606121418ff6a82a009ae313e",
+          "ipcmk": "edb70a0e589aed4fcca5a05af9e393905a903ea6aa921a6718473a1edde38dd9",
+          "mountpoint": "ae0c1e9737a20140b1f2a571a275bfec53f41cbc03f2b1edcb669220fbf78031",
+          "swapoff": "08118142c1a01b74fa3cb6526b552e8f5f296b47ecc4d1e92aeac5ef6ef5ef8b",
+          "taskset": "64eb891d6a732666751dd655376013eba0f1f180a52cbedc6fec4e65a1d1e2be",
+          "uclampset": "9fabb2ea5d6d90f90a105da1d0d394b0652c89bb749f5ab415db52f64f71b86b",
+          "waitpid": "a99bb776d5ea21c0fef684110736fab9aedb8bb51b9435046d58b38c63d4dfcc"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/mountpoint": "deda2b3c1ac87018b791011bdb5ddc573af658eef7de9348cb22ffee13d4039a",
+          ".libs/swapoff": "221dad75b1de534e133245971444c36609e08ff798712c5a276274dad1c0315e",
+          "bits": "579cad3d90ff5676353db5d1917c7b23871469b3aa2ecffe5c958da47ae70348",
+          "chsh": "9062f6f05f60ff29927e42d106c493eeb73299995f1f3d432dcb3e9692213ad1",
+          "colcrt": "81bc7f7a1a518dba970d7c0f84a0a006f8161d1a20a9f0159a0ff924d4e80612",
+          "getino": "df38b5398bd4a3a3d60f4ab11c71469a458588718b2412ac858e26aad774ded9",
+          "ipcmk": "8e86c3167bcb2a24db0c5d1bede879e23ff92a1ff0a387af1aef7fa02356e974",
+          "mountpoint": "9d65575a49e62e86a53843e6ed731b5e204f463d1634334bb9d62fad752e9494",
+          "swapoff": "351dc1fc45321ef53b817e0b3225b07e0f5e70c25de5e1180ecc884820f41df4",
+          "taskset": "3f313e0fad0ba2ad1bf111c78528a0fd2fd99e26dd51e072ecbb27124247a1da",
+          "uclampset": "40a98d3b740ec82b749bb98c6900f5aaa34a57c704d916c6f5fde86e96cd71f6",
+          "waitpid": "82d42516c8bbdc969b3f59429ed441d30eb471259893b88e2bc0df521550cef4"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "90d10f7ab96c47e8391a3bbe75005ccb91ebbb6c56dabfff3335bb6eacafd057"
+  },
+  "util-linux-small-05": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/blkdiscard": "742c4ba4bec9b1254b57bf18f6ce424b2cf94b056e158cbb6d1bd151550b0fd8",
+          ".libs/lastlog2": "0aed5c82e636b31febccdb2fb832c2bdbc13a7d750ef6fe8e2d555044c342263",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/uuidparse": "35f1717082a602a05e14f0264b85d2aed2e19af47f28cc547c1dd05d4d581198",
+          "blkdiscard": "fe3c108f904388091feeac1478c500c4d8b4a1cec116560cbab9dea030104764",
+          "lastlog2": "7590a337c10c6e658a6cfdf1da58211f37107032f8912882c2307e7e3b9f7048",
+          "look": "b0d33032bff8c30e7c0043b333cefc1f8dac108c7ff7a3b18c8669e487f728b4",
+          "pipesz": "3e41daf236c365aff33928edf0cead87a8adfa6cca00cdc7486c49d76d68c0a0",
+          "rename": "80a1ef190b2fa7ca497ea03c82da24acccbad284fd169363b1cae0e62317a871",
+          "scriptlive": "67c5c18c6d9968cbd95246cfea7479b86085caae712fadc899f2e8582bf54418",
+          "tunelp": "27b7640813d8470ca7f8d40fe8bc7a339dc4523bc4ed234b9ed825fb769226d4",
+          "utmpdump": "02e34167af6ccbd32e84f6f6352645fe283f8f5caae42eb3b36f9591e2eabcb7",
+          "uuidparse": "4abd46da29b8162af16350b702ee3453035b640114b7d0b011f8aea2a6327f0f",
+          "vipw": "23985c34c5ec9a5dbe1dcf4cc5703b9bb803731c73bb691bf96a50557c7f15f2"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/blkdiscard": "f80e6d203c1b8669c6ccf830c302e85b5dd6d402f4dcc1416867606f980b2b82",
+          ".libs/lastlog2": "9863c65fa1a6010a59496c838cd504f59871404c218c8adbc4c8e8e331e02953",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/uuidparse": "66c85edeba496afd3abed4a698e18f4efa623268bfd7fca19bec04d7a6ce5772",
+          "blkdiscard": "66df4eff1f19459e724928d3f02c22a7c2a19e6005d014733c1533c7dcc41fcc",
+          "lastlog2": "096646316f0e5515896482fae08043afcf91dfa03ce661ad9c680801e5e5492f",
+          "look": "7e01bda523dedc2a2d44eb83bc5de5f80262a8dd8e66dc362318d566de7cf2ba",
+          "pipesz": "cebc67e7e63bd52579b4aa8500bb884999acac7350137ac3c2d75c76ba585a8f",
+          "rename": "cf227db37689f08bea86dbeb6779dd02beb3da7634fa9b8936187a48154f6208",
+          "scriptlive": "8fd37a3471e0f6d3b39eb8a0291645db8343a54ddac1193160b71740f2230d14",
+          "tunelp": "c3765a2cb53b5fd8d913f3ab6ff3a55d3cc7efab315516113eabe7cb4c8324b2",
+          "utmpdump": "d605af7a0d1e08dced2d4ddbcd81ff5cf5107fc62031cc649342c4bb6a379412",
+          "uuidparse": "233c913488e3a3d9c0fb074f299b4f9f089bd806382aaa4840326331e2a3af83",
+          "vipw": "a9fa8381d85bf894474de63ea9ce802cbd01c0ca07c0efedecababb1fc09d422"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "cb6217fab2881f76b7a8c0426b41a7f0027f5d0be1f055552078d7c844fd5e43"
+  },
+  "util-linux-small-06": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          "blkpr": "a73802aab9432b6df9724c9872da96d396ce1584db6cf9c1c54e7bb41e7bc5f1",
+          "blockdev": "903248257504670e84e2be4ce22396c59e7fe1df21292359ef49aba6129ba97e",
+          "chcpu": "814add16689c05124df59135db67934c568aa990b545c0116f1062e98728d368",
+          "coresched": "dabae2ea5421c34d6e28b9106f729aedf4fc445e16b06ce3d9dba7949ff0d6b4",
+          "flock": "69f2aebc9c88450dc567199254af0f69ea2b1420ca076bca486a079a58994d7f",
+          "ldattach": "3ce5a66d478c06bd5c3c08d58e51829e1d2069763f5f7250e7678f4681c0dc01",
+          "namei": "47ca301669ef169b701cc9c9d1f16f1d54fd7ed9af5fff026dfb8ee9c839f154",
+          "readprofile": "789aa38d489e6b67814ba1cbf081fc2466912b723af57a1b90b556c84946b7c3",
+          "scriptreplay": "7a4746ca6e67169f5a28473b74ab9f85e63fe05fb53cd1afdb9973027afbea81",
+          "wall": "d6f7696ff396889f69004e316962b1c15640b3e11691d841a932146e63755b8a"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          "blkpr": "c1447cedb09663a6cc613cb0cdfecaaaae0b9f088cab50f769ceb58c9a0a3f3e",
+          "blockdev": "e1d961abae4dd87eb50ac3c92d003a6a6852cd45e77ce8998bb6fcc81515f7fc",
+          "chcpu": "5008ca95c6954d7481cc54f8f5b8260d2faefbfe865809f1ffca0b0152b0752d",
+          "coresched": "3e0add3a88b3f953f48f9f06896cd00d6e08353edd2be68e4103eb1644211157",
+          "flock": "1adb823cd6fd60df94be305f9b4ca2b0807dd57c22d175017f3ebf714f074a11",
+          "ldattach": "81cd145a44f52544475b94788c2409f32948b83f604e018ec2d6ecb635dbfddb",
+          "namei": "a242e0e17316bbffbea3b835c0f3b2333dcd17ba3fdc8aa4107646dba45cb4ab",
+          "readprofile": "2f72aff9cae58c209331f89bbc482f4cc3d4991d7f7241095d78b708969d1edc",
+          "scriptreplay": "b2307efdd3da093e141ddc95cc659df845643ae4cb67df244e4144a5a2f00409",
+          "wall": "2103fed34b7c6a6c0f118eaf6bb1721d205a214a92f0d82394eed93915d1d077"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "8def1b845d6a95e91986e721b620af19d6a37d3b2b9fa66f0d8405f29c03ed32"
+  },
+  "util-linux-small-07": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/fincore": "0dd8d2e541344fee9f7d123915d76bc0b90baa43ff9d83c41c13e1bf1f9a4411",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/rfkill": "a8e97f7abfb5cf1f778cf2395cade5b6d9c61a01f24c996b78905ffe1eafa70c",
+          "chmem": "c4d72dc3224a1fea11dfeb5a8db5aaf3a4c0687b830d7bb25a12732d5971d3e0",
+          "chrt": "ddb39f1818a05e06947267fb9ddb11cf18591f647202cbcf1bf16aca0bae6cfd",
+          "col": "1409be61cb65a79c141049c909ee3a68c2563a40c7037203e7c573d68367f875",
+          "fallocate": "b6daf1dffe54915542b0b000018f35a5ef2b8849f5c41884883c0eaf5b9a75c1",
+          "fincore": "2034103af9ddb37018295ca0adc94bb6b092bd0d11656fe1f195731cc1d08c0d",
+          "getopt": "92a175d0d32a4a19e8d9e588013886cc36b5c02ada9fa7b7629b4154ff558f68",
+          "mkfs.bfs": "8889d878dde5713c498cdb5a11fd823f4f53adabb404e43a7a9de91abfe517cf",
+          "rfkill": "11530015fd4113db963d4cbd06798e29a86b32c0608da6de513ae1417f1378b6",
+          "whereis": "d4310717db28ed9a86b6b70244e48926f13ce2b8d5ba59d8831b50d75518ba2a",
+          "write": "160cfe725dbc1b0a234b13428aa54aaf0cc26df0e1284430ddbf28dc100c0d74"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/fincore": "d861f5c103dac4b8127b00028ee0d927caafa2abf85dc7b7db76861eb3e237bb",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/rfkill": "b80b19c6d498e2bf89aee3c6e1cb0180c8c7373ea982abb062ad5c2a8057e24c",
+          "chmem": "0159b05ab1b422374c2df1fe4e417120e30df121d5bc8d47be32654f84526341",
+          "chrt": "b0f8ebd3b867e92a84198f831da0b6951479777df63c091b03fe981c2d701b9d",
+          "col": "6a48119516bff42548496447055186e160e53af2bf6bedd8a1aee9241917ef05",
+          "fallocate": "d886b4961c29ac7f723e0c756efe934caea086a98638751870a69ed5bc03c01c",
+          "fincore": "cb31a6d8eb18ebe150c30e012d8fd21cca08b45cb976d90d32e6fe18147fa795",
+          "getopt": "a05855386c9a4b3ba55ebbc834c5c68edecedae5862a31efdac619305e94be6c",
+          "mkfs.bfs": "0ddecea6a078124abf4f8e04b72a3d67680c5ed6f62ca97a2ad23e408d3192d0",
+          "rfkill": "350b79c4f7ca42addccd263148ededa9f8614af4f371fb5953a89103657d2073",
+          "whereis": "7399a690cfdc6dde20ac19bd0d75b0412c36f2dfbb71b0d71786a4018fa029da",
+          "write": "544c9b4319fcbdce8549ea2bbfb74405dd18db91ea7110c3a5323589aea6b38c"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "ceac7e3a3f2e9f25692687d0106a917bf0a010cb70add9d9b7ed3a9c1757d307"
+  },
+  "util-linux-small-08": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          "setarch": "42f27ddefcda772283b6b672d29e36bbf3639b257ccb0f1fbbc384b9a210b2c8"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          "setarch": "e07ebb89490cfd167c03b37071072dd8d1d03d39432ba1f51ce83ae003484719"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "1b2860c621457db22028dc52f88460851d28f849cf985b1b81f42a2faa758d32"
+  },
+  "util-linux-small-09": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/fstrim": "97949a0381c7e187dc42b325e956e7376430a4ad53423e4db3a851a3fdcd8490",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/prlimit": "1b6791aa77868200dc7706cbfed3dd935f1bbbae7fbc791bb7b73224c8f693a9",
+          ".libs/wdctl": "e9734f6f23a44cfc4b9e698190ed7d5cf5f22b4c2068738f17fa0b53ea057992",
+          "blkzone": "15f71d79f5e4c2b4f88652a836bf05691c939f9ad20d17bf55398a42f17d6b00",
+          "fsck.cramfs": "f1e80bd557f1b59b2fb6f2e8ce93d403400a9a831e2aa450f61a5b1ae9fb7758",
+          "fstrim": "23c22f97c660d65c611e30f42d09d3fa30a5490ca4622d15496d3790a2c715af",
+          "ipcrm": "3380d8987422ff209c862f0fcc018b951ea5f336fb699a79369b159fde7b1f9d",
+          "kill": "793dbef61dc742554fc51f4c0b7a463cb8299863eea4afb6e16e38cb7ed9d540",
+          "mkfs.cramfs": "bec5dd1b39c64e22acd39871c30a0911ed5db6d2482365410ab75e48c046419c",
+          "prlimit": "ae0e2c0bb93fb5a5bd3e16a6de807a2669adfb3d94cb6df6ab205986732ac3bb",
+          "rtcwake": "a754f66bf6db99389a2666b8f98ed675b780fe63498cfd3d76d740432ee93703",
+          "ul": "f1b6c0ba41e482cd2b7e58a7137afc6c2ea8f1fd7ef35529e61997c0caf2168d",
+          "wdctl": "41e9e52f26f7a6066e4e8a4c10bfa8e878cf5318ecf5d9595608b5efa45e971c"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/fstrim": "82d9088f39d297ad1ccfcdcca44f2e5f76f8b143de2901fce4a3d10a7739aca8",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/prlimit": "7ed933da2f224de8b02a563320f11b647af4cac39732deb66ae844f65a25ee92",
+          ".libs/wdctl": "6c67b1f03691d7b1d5ab22bdec942cbadcfe7bf438cbf05ae35c656c4ae160c8",
+          "blkzone": "e7bdd94d75bb4dc1a40f4020a064f1f351a4004fac13369abfe329d49b5448e3",
+          "fsck.cramfs": "823adb1854beddf787654ee135af10cc93c9ebd996ad24f360c57053c9b74213",
+          "fstrim": "b82655316207d1662abfbcd5795a5fbdf00f66b099c1cb550e7cd2e92e46e725",
+          "ipcrm": "cd1b8983f2ce98e1840d58d702ff437a5a3b2ffa12cabade3f0d4c184a9f9845",
+          "kill": "8369039b4a86946168396b784e436124cff174f9b31a2ed8c25ab8c44c0cf212",
+          "mkfs.cramfs": "8d87f31d0d4d1dd7693f6c4de96e048f9c889a17986bfe1bc5bc84b533ff3f03",
+          "prlimit": "8703a9c44fea324153be7f67d6dde58cb2cd0dfb60342307575d770468d42766",
+          "rtcwake": "13dbc5a038f239247ab88a0b342fc481b0ebda40ba79afe9c9352e4c9cdf67d9",
+          "ul": "5cecc2e85f7820c5bb98b93bfdc532f58f2638829e18478a76ab8fb24727cc53",
+          "wdctl": "69a3e38e331091327b19ac1a75547192d97c3d41c04391f3b81a0eb2979ed568"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "3e8817541f1530bcbaf4ed3c78430fc8d79950f6c34ae3e565b15718527b3e6f"
+  },
+  "util-linux-small-10": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/lsclocks": "230661be04f996074597684fd1451e982d56602ec022b95d0758cdb7ea318e7a",
+          ".libs/lslocks": "0ae60119cabedfab651371206208a3b0e59c8ab66efa986fc5df7cfdab568a0b",
+          ".libs/lsmem": "047d260e86386c75b9c37e18b842fdf38bd2b81eeef75e67b4d6185c3dd128d9",
+          ".libs/mkswap": "07f3df8c4332a95b8a3fa8d9ba0f795574895dc46c273740770edac4b91142f0",
+          ".libs/uuidd": "aca9dbc6699c29789cd7868bf9b4a4b9639dadc690437075bb16c18f94f735ef",
+          "enosys": "a1d780a6a96c563ed61248e3f22801151fb851c8828c8891f1457810c4b41e73",
+          "ipcs": "a38b25727d44642420261927d711694c7f9e63e5f4c18b4dc3edc8ae88f4cf0d",
+          "last": "b2224f7081809e7a5d78b10a8f5ffca3bcdfce4adb5ea7139efd6223275f9c47",
+          "lsclocks": "9067a21449b29c78b27e56b41f42d2952bc96eeefaa552d43528df095091dcb1",
+          "lslocks": "bb61d4431320de82b4b812904603142d828a1e34b496801fbd35d344c4bcdfb0",
+          "lsmem": "f0dd74adb859568a17bb6e43aeffc10accbd21a4f4bd48218114ad1030622f0c",
+          "mkfs.minix": "e87d54ea35da20c968d1709125ec57ea9825456893f7a64210c1d8af9dbfded3",
+          "mkswap": "db90974a79bd9067b48f781fbf837281110ff624fed81a6a2a156a86e70bb97f",
+          "setterm": "101bcccf4c08e9a806f61eadc9743b037d45c38c1cc3cf67c6a27fbdaf82b6d3",
+          "uuidd": "118c631bc43c5654224dcec833af900ae712c7482ba8b974918098ad74ddbad5"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/lsclocks": "01e667030326aeca14503d54457d4c58f4cacc82198e0ad9ee0bf2cae5ce78e3",
+          ".libs/lslocks": "b35cd0f27bca4d23c0285a803c30ba3fc48105e3424387ec099a75a0688f5d63",
+          ".libs/lsmem": "6127f955c351a6d13ed2540e58ddf541b8f190e9172bb7bd74e0dc9367d67d52",
+          ".libs/mkswap": "e9b702f57a1d8306a1fe76b8cae8509322dfd8cdc489fb2f216dc469f8705b98",
+          ".libs/uuidd": "77fd9dd0d92b7862e494154eb1211bc1048f27e7e31fbb9ef1026db64be22e9f",
+          "enosys": "9d5b122a5d736abcababcb6f7df0bbca6dc05e4850d2b348517955b26f8afe14",
+          "ipcs": "56481abb4a6c734ba887aaeb98e5c8dd789b2d534e6849bd3a4d31e2973071db",
+          "last": "de2587e271b94b0c4ce7d4b69476ccd162085416082908cb5a8ce9452f20d09e",
+          "lsclocks": "4967934c727d661b575fc6fc5739158094faf382f7dd4dc1cdda3ef3ac84fdec",
+          "lslocks": "abead4871e5df555e5ced83510f274c335275ceb0a0bf6efb3b39cd92e56f427",
+          "lsmem": "f495c3c0ac8f32928b4e89dd3a02087791826703b705406eba93e94c8944500c",
+          "mkfs.minix": "bb383d1b9b867bc7cd4cee4e4fedb2ef030d9e0f04f111d8ec1f422a4025e2f7",
+          "mkswap": "88c128c712a7a204f55e1cf4ffe11d55677acae13b050e5f31e835539421b6ae",
+          "setterm": "9ccec568b56c2a0931050e4defeb7728e63bf26692530fe85d278c553738607a",
+          "uuidd": "cdcbecf8562d02dcdd1cb2037ddb3a1af31632334864e4f81736241a6a4eaff0"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "93bd0925ac534e57e079ac0197e5eab19900ba37ae25273f2d5c677ca780eaa9"
+  },
+  "util-linux-small-11": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/blkid": "7802dc96f76d300794c6dd487bcd34da4a6bb72cdfe9f784a554d30bfa161e7f",
+          ".libs/column": "bc6f00a6a9ac0c78b9c3c7a5cc2311530d0550b223c97ea73cb601b5d0c5e9ab",
+          ".libs/eject": "ae9f6db2a1f88feef996f1f157068c34db878eaf4dddb850d2239786274afc76",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/losetup": "47d64e45858c7083d976368d41f4bd24c4c3ba84f653ae441d7f037e1ce728a7",
+          ".libs/partx": "9213d436107754d4a1865edecd5ff40fc8fc23e32fdb16102fda3d62d4d526c7",
+          ".libs/wipefs": "6ca1c83fb907d006f7bee7e9a7295ad3ac8ac54d471a9f5efe22cc2ade7370ab",
+          ".libs/zramctl": "3748681eaa03c219509f4127a4468aaeda41b749c9db225a9f8cbcbc92612e11",
+          "blkid": "5ffec1ff9c6d6e2e703e10e7f3805a77812590e4ff030ef741cb7325c34d85d0",
+          "column": "b7bcb67ddb0b7189f2fce2bac195b26b4f009d2d81d3486f3f9449e9232d2266",
+          "eject": "82b6f5ca4f910ca147cf030e1013e1b3a1968979e723eed8d36f0570b0d24a97",
+          "logger": "4114dabc8ad0445c9af33f7a9c7d7ad9a0e89fe908d8f00e07073e597571d4f8",
+          "losetup": "66cab0e4832c6f34b10aadaaafdb24a15b4c5e86a3bc0ad8cf3f64b717fb9a48",
+          "nsenter": "f8bfb46a4dfea905f9046c0cdab38ff169495bf46e71d3ad5e503936e4b89710",
+          "partx": "9b985d25ddcd27affd293c5de0def9d71d90e4bdae30a1cc564361eba5d5447d",
+          "setpriv": "f7eac2e3410dbe4c758473349562f1d002f190a155fd8480f7d0043c9a28be4b",
+          "wipefs": "a728a7099047e97bceec73a1b55f0e9ff243b9c5f15f163395eb07ca67b4770f",
+          "zramctl": "a2c70621f890fb42dd0e464a4bc2f9417696dd659d0c1c71133ac50c00608641"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/blkid": "58b1c19a2f012ff601270b05f359924c4c9235fd29baada3b1a89a26e0fe7126",
+          ".libs/column": "e9504893db5aa1467c357be48a47ed46044dc88e29537aa1a39b4cc8b326b84a",
+          ".libs/eject": "0af2ff8866f7fe70bb2ba4ad1457204d062c5c12e5ce34d0b277110b35d25e9b",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/losetup": "0f79a4a5f08306e14ecbc24a360767b13c5f40965645e0cf72864a079b431ff9",
+          ".libs/partx": "4530f823a71a245db8b6a9f073acdbed52014a3c3ed00c30ea31199002539eb8",
+          ".libs/wipefs": "fd9df4c4a1eed2a6804e4c603cbca2da2216f8aeaa46016112fc624d9a830377",
+          ".libs/zramctl": "7b6cf0e62b071e70da17e7239b3a8634be2f35afc2fff662b63f3343cd3726fc",
+          "blkid": "d4272ac4d18100eeb89c71cf1797cef0d097ca67f6f0cd4a6979130e54173fd9",
+          "column": "882e48038edd41a04e19aee1c3ef7e1be5d7e97056e187c43107319ec5c7b4b6",
+          "eject": "70c25fe329cc5bf29104a62d8765f90be38b1ed5683e25b59cb3b5f055520d51",
+          "logger": "458b3d5ab088b9edbcc168034a0c1cb6caa7ff2b30502245b9cb7020c2912376",
+          "losetup": "c9ce3e466426ae4ba7063d47f3b5baa07b6e4fa3ecd6bfe43089c60013bbcfe9",
+          "nsenter": "0deb0be1b9793832533ba54b29f36752184cd61ff1a3b8b63f2479cb94e2a59a",
+          "partx": "48906038b329b5355ed5ce987befea1c64c749f19b7c62575f38ff654860de34",
+          "setpriv": "25aeffa2060949239234967f04d20d3f308b94c91b43b616cb4bb9555c1047c6",
+          "wipefs": "4bdad478c031bf4d2e3163a6a6aa69e5b076869c33a8451b776d1900347ef7a1",
+          "zramctl": "dd3430f72e7ee11e8d2b1a2054fa47bce970d8c68b57b94d25310610a5d2f6b3"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "41baa7460d08f0a75eeb9cc6accb4484bcaeb39b1ee605b1fd4f59ce88c14c3e"
+  },
+  "util-linux-small-12": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/irqtop": "93941676f01945c697b61fc9372499cfca7c338748213687800a6b8ef3c52193",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/lsipc": "0c8c135d210437f8cc2c7cee19c42051531ef4f5d816c688ff4c37862a5ca99c",
+          ".libs/mount": "607eb1e2d5c78f6f3a7f2bf5504a840c8d02028b89cc53615e0f29bd43e528ee",
+          ".libs/umount": "6ca7e488c696c8512b93befdbc798648653da8da5fa58d694ce38d2334d65c2f",
+          "cal": "8d4dc90edfa430be9f20f1339af4582a32c0463228d83c6ce4ab8dce33c22f11",
+          "dmesg": "faefbc5b0970d8f28367ce0e5327ed37eb07e1610409308dd5f9edef74a018d0",
+          "fsck.minix": "3e4db56690533ca7e4b6c1207e1c6a1514be61cd040fb34955e4d8e313464b13",
+          "hardlink": "2524d6ac62f3b6f5d704264673e0c78aaffa19935ae34bd6049675ede8c0091c",
+          "irqtop": "f2ef095ce53e6fcb2b687e8258328256daee26819154b99f3637b40d3aae0b74",
+          "lsipc": "0d2b751e1155c7767200663a4030704283664309bd7915cc2e877df8fc2eaf55",
+          "more": "13a0cb72aa5fa4500391d18c2f94f8422cc38571c5d351b5a87030948cd89454",
+          "mount": "6b96ff51bf69186574186abeeacc4ea9c9b083c4acd35fa3090744b1469e81b6",
+          "pg": "1d18c2425606efdc9e24498cfed3b365b4396bcf12e925ec8a90f9b436356543",
+          "umount": "cd0e49d8141a4fd298652dfd153c74594d67b725f3806b041e55f242e798820a"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/irqtop": "77b2a4f97b42615fc44020fa0d1fd13df182a6f76261c0ce60b7ac93ca4d2c88",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/lsipc": "62a4a2413a04daf18855178fb05853e6f7d6168446e5554b7c79665febfb96e5",
+          ".libs/mount": "d708ce4b73c9bc2c09300e1af577bb8df8777f49ca21fc46d98b84324ac087e4",
+          ".libs/umount": "e71e04d71b02edb9ff262b71cc01227cd6abc103a9b4b226e2772f47cfff86ae",
+          "cal": "7604b658af76c6966ae4f7f0bce886f34839aa1d78b686cd2fba597b4797e91b",
+          "dmesg": "553838a5c2392d7eca88bcd79cf4e03fe6d5784fd4480e0fc0ca1f58d3349026",
+          "fsck.minix": "19cee6bd0b7b0904090585f39469619767938b17b9343e49394dd19070f9a7aa",
+          "hardlink": "d6222f9cc6390e01d51d559fbba27f392ce3212d262d0f2a98386b72498c239b",
+          "irqtop": "3166dedb404c14fa2b71cbf0614192263655d2fd31d2d3e5f723c8421eab93fe",
+          "lsipc": "5ea56d13cd98402db5e9e338ab325d212bd1f8b7b3687d31f3724ee7ce604bc4",
+          "more": "4e675871f6a8d1533ee6334a8eb5185dd68bb975ac747009bd88df715b3ecd06",
+          "mount": "a3e6d6bc2f2d60288600f99fd9fbf3957f8b0d07a2346085aeee5bbe835c5435",
+          "pg": "931c9daadeb05916fdcdb1f0f1075088ce1506505b5a38e7e8deb0aecb42b5ee",
+          "umount": "bf1f2b7353a5f016eb034cbaf713dab11a0e396660ce39b62469ca87b0202320"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "54651c776f5745f83dafb127af5f8a5e38ec01fce8070210c376adc080135ffb"
+  },
+  "util-linux-small-13": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/fsck": "ae21fa15cfe5034aa47fb459e91718bb9042a7fa40304e94bc262e471ba1e3f5",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/lscpu": "1a187480894c3fdda0a8d9b6c4848cdc1a7215f134292b52e2662cb1ce16c066",
+          ".libs/lslogins": "bf9eb0db65d9aaf74383b90faabd6ef21302fd116643f2d77010371937f7cf17",
+          ".libs/lsns": "f8bc25f81825d7b80a4df123e00558f4012c6f423ceb087167561e27040c9c0f",
+          ".libs/swapon": "36f75b8836985b8c3bcdd1d965758b950ecad3d8ebe62f367f63419fd8339d6b",
+          "chfn": "0e0617f1b8ba08a16c724e9b4591766cf0350b3c10df2f68570942db03feb7cf",
+          "fsck": "e190efd839e763a576ccd8478678617ec3ff88ecabe83769e8a37c6b97802d1d",
+          "hexdump": "2ed71209c68ae5a1067c51ecee0b5efd31cb3666de059936af8d2fec926f3444",
+          "hwclock": "9f05c848b299bcfaf6b72f432cf3cded4f074575a7e9c975204b22d49a636045",
+          "lscpu": "951db2e1c84fea5ca20f1099c5034941ac68cf94185a446dc532cb902c994e1f",
+          "lslogins": "5e7c689ec0c13b57fa03b8d5602da45f0dc9979ed70e0ba4e8f6b878921a7dce",
+          "lsns": "886cbc7dd08e42ff8855c37b63450a6dea3ee0978b77e471e21cc45674727557",
+          "script": "87bfc451ccb7164d1c54f98af07b3dbd4440353153dbb555e46187ce2743f406",
+          "swapon": "c53305f54bb902f32047d6b5f3bc7d7c4de851b2121f5b25d2368d733d6ef394",
+          "unshare": "a0a0b55688685f90ddaaee82dd56c76c5d403c3ed80b6ac70adeb540d395fb2f"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/fsck": "3d678ed71d8e5510a3491ab475c47f3dfa7231201f58731e86f1c67616ad665f",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/lscpu": "8947fea5f8498f5cab18e0c273b854bd6f7350edf7891d5631aef226b8c04d96",
+          ".libs/lslogins": "dabd09ac24df3003fd0b06716fe54f26d187b4f5b5ca1a0ddbfae78f59a36b68",
+          ".libs/lsns": "c06575d7c5071ff2bc25dba9a9e688f1bd87614a96a2cb9e99ac4b57121cf707",
+          ".libs/swapon": "1eb204193c6558ce17fe7dfd16e7278c1e1f8bfeddae373b175c65876a34d302",
+          "chfn": "1003c5d490fd436b9af0eb422318e13f369d48a932860ea573660f0e82535844",
+          "fsck": "94ee68e5bfb7c1d3f4f840c3655f437b9c30713569ef849ef65f2ff0a6e1d067",
+          "hexdump": "ef739b62421b100c98cd7239f60d946267c1eb32b784ec857aa27800dd166a89",
+          "hwclock": "66255bf5ad4643a5e993f425b6fdf55275f780032db00f5aa4ffc133bec0cf90",
+          "lscpu": "f170013f74775087e1aa4c518dd2cc14d789d025735025e7f6d3365270c8e833",
+          "lslogins": "b1ccd9aa5536e7c0287f5372f308fdf030e952ba59cb43750d5336cdf63353f8",
+          "lsns": "e94c56cd36a25fce10d368ca414cc1e4f4b7cd436757305d0feca2b8d2362616",
+          "script": "21278805f96daf7301a2c82813404951999ba08e1f78c6ed7f1e65b4414a90ca",
+          "swapon": "2ef281ecac1db7c7e0997d0857aaf850ed83a3f9a36d65bf061a596e5e2cfc10",
+          "unshare": "e88295718bca682a754142af10f326de23568859593448eb932b9aa02584e323"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "cb03c57fdc9df512debd9fd3304b9c0a2a4c1badfe9aaba918d437f3b03724f4"
+  },
+  "util-linux-small-14": {
+    "compilers": {
+      "clang": {
+        "binaries": {
+          ".libs/cfdisk": "7441c41e34058e4d58c5a2b551d45fa1b368def9b70ada07b937fed60d42c404",
+          ".libs/fdisk": "f255c0a42fb51f46d486e0d10581e0f587e33bc67baf0cf1f5ee6f82f2dd76d4",
+          ".libs/findmnt": "5117e796c7217487a7381578d742579f4e4461ac77b938361dbf9df26c74cb73",
+          ".libs/libblkid.so": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libblkid.so.1.1.0": "1f4d057a20ca5fae3fa5bc6d1cf4d7146f469e3397c69925ccd55ba0cb258607",
+          ".libs/libfdisk.so": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/libfdisk.so.1.1.0": "d1c5e08eda6c2dec590f783b0ed3d5406431fa9233dec152b11ca28728791dd5",
+          ".libs/liblastlog2.so": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/liblastlog2.so.2.0.0": "ec15045ea772093d3e33641ee7a0dca6839c02b2515b59963f67800e217af8d5",
+          ".libs/libmount.so": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libmount.so.1.1.0": "45f2a882a20008d6e0d5db96970e6a6d147db3cb99308997a500c6ddacc7a30a",
+          ".libs/libsmartcols.so": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libsmartcols.so.1.1.0": "79c48f0b984df797e9f7446dc4be41cae0e867f6c9dc1dba6485ec40a0540e90",
+          ".libs/libuuid.so": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/libuuid.so.1.3.0": "19a96460970c0e6c1412880d9ec7ebf6df0a2fb9391155ab52ac9ed7fc23d769",
+          ".libs/lsblk": "d1a02ed2e9cd67ee38d834cf3a02c978023bd6cb34d5e1ac323a59f6dfb8366e",
+          ".libs/lsfd": "0b5d55c5f91bcd45ba1c3414170c60dd8269682b6bf1e70b2ef3878072a3d674",
+          ".libs/sfdisk": "7c914955a98cfd7384b3758a10b9050e0bc99951c6c8639c5cd6b96971436514",
+          "agetty": "55ee22fc43775c5b0ee74849f0aa9df8dc64afb2b9d48060123f3d8f9d058a0e",
+          "cfdisk": "72e1291127ea6ee46820561bbaacf4e773bea07a45bf885f6d192effe2ae1a84",
+          "fdisk": "4e9fc48292712246ca444c86d314a7242cee484cfa87cd388c10d09c29378a95",
+          "findmnt": "6c5f5ae29ca439ea5d3dd6e78bb29cb587382eafaf87bd44284ec8ec9dac82b5",
+          "login": "6ed40230da518eff1e2f75039b01e2780b755724f61915c2bb199e024f49c8b8",
+          "lsblk": "50d262a795e4d5c9865c647cc738a01546be88e7701733fe5dc8b73ceb7b2a9e",
+          "lsfd": "34eaf62d491c63ff8a577f5c60e4b1ceddbe330d8584c23c32c0a448d27aabc6",
+          "runuser": "9e1a24a6ccbb01c7cfa03467e2e447bd1653baa012ab247cf4bb74d1a0f2a00c",
+          "sfdisk": "fe090fbb21cdffc5d1894fd4cd9a3fce4c8d01c43060a929e777c365376df78b",
+          "su": "c2d84b5cfa938095d69a55c82f45fa70916a675236fcde0ec964519695806709",
+          "sulogin": "4c4e47a24bd64ba9085e142f72837abef6ed730aeb63c2f13263276f677125ef",
+          "vipw": "23985c34c5ec9a5dbe1dcf4cc5703b9bb803731c73bb691bf96a50557c7f15f2"
+        },
+        "build": "canonical-clang-compdb",
+        "database_sha256": "ae7282a1e610ac0cba546c1b680ec08596d01b4687c939f1946dba3cd052a70b"
+      },
+      "gcc": {
+        "binaries": {
+          ".libs/cfdisk": "87d1e035367cfeef556eedbdb552fdc423b947101e243249bc03a3668b2cf312",
+          ".libs/fdisk": "a2d913ea63d01942684d62e1f87470c1f87d5f9569ec0f1001a0e842919795c0",
+          ".libs/findmnt": "f615cc6aacf362a6f115d4f593ca9e2775ffcab102cfae577fe7f78f99b4d00c",
+          ".libs/libblkid.so": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libblkid.so.1.1.0": "d7b7909373786803d6b5fa1b3929d759ae8e31f09cc16533601a3af5831fe14e",
+          ".libs/libfdisk.so": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/libfdisk.so.1.1.0": "6baaa409cc80a7c69e855d2b23d3f9a78d41b0cbc666b4f0e4c511570b589031",
+          ".libs/liblastlog2.so": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/liblastlog2.so.2.0.0": "a8b854e23fffb5866ff26e6ab6335ee63a4ee162c25b7eeede36e6cf0c01ef57",
+          ".libs/libmount.so": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libmount.so.1.1.0": "a848152ac54d445ff00c568212f79d3603b49ce5d865836a4e03dbfad7d8c1a7",
+          ".libs/libsmartcols.so": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libsmartcols.so.1.1.0": "d4ba1b652bcca1bc44d683dbd0d73ffba96351fdd71bb76499a044ad2ef6b3d9",
+          ".libs/libuuid.so": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/libuuid.so.1.3.0": "7bb4acbe47c09aa86c1e4c61ba2082e1fc6d15c469849095c2b36de26d3bd571",
+          ".libs/lsblk": "54cdd5cc353299b00593561a9c0bfb8b1728ff9b398d3994784165ef00f46365",
+          ".libs/lsfd": "f0a3664f11de2224ca150ea0c8e431dd668aec2d25b98bd67df2c9bc85fbb841",
+          ".libs/sfdisk": "e738ab89a62948d7c0f514b0e8610b028e163d7fa2ca022fc09da2ee96a5438f",
+          "agetty": "7362a7025fbadc4121686907b8a68e429adfb6df8c4672cd2864eb3e84f46f60",
+          "cfdisk": "51d568125ea84105dac5ec1000abd0a7cc227fee9dd38b44b57e56aa292a3f62",
+          "fdisk": "2ae41537e4d41f5623d0afc7560fdf73ad1869686b1721b473272e88edf23f7a",
+          "findmnt": "3c357be50dfd863cd0002bab086eacc896fd17ad806255de0a3e7dc7fc077f30",
+          "login": "52e9f6110ed3e7018522152df8723e1447af729eeaaa35961b30142cbf840162",
+          "lsblk": "c1cbf96b3f5e0ced72eb5984c83462ccd8786655eeb239bc76bcde65fefdda68",
+          "lsfd": "7fca6293f5b31faab7635705f9c77aaa5f5922b56aa666f017c7a915742b2a77",
+          "runuser": "0748571f7627c0f45bae2a8cc38db351cbd701da49fe689f90ec6c1681616f57",
+          "sfdisk": "4a0c27990c00aaaff3866bf381cb979c6cc435f9a5d54c658941dc1a20caf86b",
+          "su": "07e6e038290653497e00791a8ccbaea97639f4ce2db15b11715efc207c90ee55",
+          "sulogin": "15f3c2200b90941e3ccda5604cf6b0ab73d0d634dc498b4cd5ad80513db4bcdf",
+          "vipw": "a9fa8381d85bf894474de63ea9ce802cbd01c0ca07c0efedecababb1fc09d422"
+        },
+        "build": "canonical-gcc-compdb",
+        "database_sha256": "5531e1967ffa8621f087036daa3b9d8a92b2d45813eac704335a84511e799e22"
+      }
+    },
+    "manifest_sha256": "7a38dfac3797ba3d36645017ad9a9bc72163916db2a30cc5a36fe54d0ba1db8f"
+  }
+}

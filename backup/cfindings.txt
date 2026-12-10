@@ -1,0 +1,581 @@
+Rustbox security and correctness review
+7 December 2026
+
+Findings 01–25 cover the initial snapshot. Findings 26–46 and their checks
+appear in the second review below. The second review also draws on rbox.
+
+Scope and evidence
+------------------
+Reviewed the working tree based on 34796f9dd9441deab167bfdbf028689d9f8f2d36,
+including the uncommitted applet and test changes present when the review
+started. Paths and line numbers below refer to that snapshot. I used a private
+copy for builds and tests. The review sampled the multicall dispatcher, Linux
+syscall boundary, Coreutils, archive and compression tools, network clients,
+credential-changing applets, shell, and verification scripts. It does not
+establish coverage of every applet, syscall, filesystem or certificate type.
+
+Highest priority: credential changes can execute with the wrong identity,
+TLS can continue with predictable private key material, and archive extraction
+can write outside its destination. The credential findings depend on how the
+binary is launched. The sampled candidate in this checkout had mode 0755.
+The review did not establish a privileged installation or an actual compromise.
+
+Security and data integrity
+---------------------------
+
+01  High | su and runuser can execute under the wrong credentials
+    crates/rustbox-applets/src/su.rs:211,222,225,228,237,268
+    crates/rustbox-applets/src/runuser.rs:6
+    Source review. Account lookup leads directly to identity changes and
+    execution. su has no caller authentication here. runuser lacks its
+    real-root caller check. All three group/identity setter results are
+    discarded. Without an explicit supplementary group list, the child keeps
+    the caller's groups. A privileged launcher can give a child unintended
+    access even when the UID change succeeds. Check caller authority, initialize
+    the complete target group set, and abort before exec on any setup failure.
+    Oracle: util-linux-2.42.4/login-utils/su-common.c:378,759,783,1186.
+
+02  High | login never establishes the requested account
+    crates/rustbox-applets/src/login.rs:65,76,82,88
+    Source review. The effective-UID check tests the privilege of the login
+    process. The shell-override branch executes the selected shell with that
+    identity, without authenticating the user or switching to the target
+    account. Without a shell override the applet returns success without
+    starting a session. A login service invoking this as root would be trusting
+    an ineffective authentication boundary. Require authentication and checked
+    credential setup before launching the session.
+    Oracle: util-linux-2.42.4/login-utils/login.c:977,1622,1653,1680.
+
+03  High | Namespace ID-map helpers skip delegation checks when privileged
+    crates/rustbox-applets/src/shadow.rs:530,535,570,592,614,640
+    Source review. Both newuidmap and newgidmap guard the target ownership and
+    allowed-range checks on effective AND real UID being nonzero. The checks
+    disappear in precisely the deployment where a helper has effective root
+    and acts for an ordinary caller. Kernel permissions still bound the write,
+    but the helper omits its separate delegated-range policy. Authenticate the
+    real caller, pin the target process directory, and verify each range before
+    opening the map relative to that directory.
+    Oracle: shadow-4.20.4/src/newuidmap.c, verify_ranges and main;
+    shadow-4.20.4/src/newgidmap.c and lib/idmapping.c:199.
+
+04  High | setpriv silently omits requested restrictions
+    crates/rustbox-applets/src/setpriv.rs:430,436,604,742,782,813,847,893
+    Source review. The option table accepts supplementary-group initialization,
+    SELinux labels and AppArmor profiles. The execution path has no corresponding
+    setup for these requests. It also discards failures when dropping bounding
+    capabilities or setting securebits. The child can start with inherited
+    access after the caller requested a restriction. Reject unsupported
+    operations and require every requested state change to succeed before exec.
+    Oracle: util-linux-2.42.4/sys-utils/setpriv.c:645,681,1133,1140,1147.
+
+05  High | TLS entropy failures leave client private keys predictable
+    crates/rustbox-applets/src/curl.rs:2349,2351,2370
+    crates/rustbox-core/src/tls13.rs:2504,2509,2511,2528,2569
+    Source review. A failed OS randomness request selects a fixed byte sequence
+    and continues the TLS handshake. Those bytes supply the ephemeral X25519
+    private key. Affected sessions lose confidentiality. wget delegates its
+    transfers to curl (wget.rs:553). Separately, the public core API accepts
+    exactly 32 random bytes and in that case derives the private key solely
+    from the bytes also sent as the public ClientHello random. The production
+    curl caller supplies 64 bytes, so the short-input defect has a different
+    precondition. Fail closed on entropy errors and require independent private
+    and public random material at the API boundary.
+
+06  High | TLS certificate verification omits issuer restrictions
+    crates/rustbox-core/src/tls13.rs:1762,1771,1784,1929,1965,2656
+    Source review. The X.509 parser consumes the critical flag and retains SAN
+    and a CA boolean. It discards path-length limits, name constraints and
+    key-usage restrictions, and skips unknown critical extensions. The verifier
+    can accept a genuinely signed chain outside its issuer's authority even
+    with normal verification enabled. Use a complete path validator, or reject
+    chains whose critical restrictions the implementation cannot enforce.
+    Include negative tests for constrained intermediates and server key purpose.
+
+07  High | passwd bypasses old-password verification on its stdin path
+    crates/rustbox-applets/src/shadow.rs:1460,1622,1791,1798,1854
+    Source review. The check for root-only administrative options omits stdin
+    mode. That branch reads a new password and bypasses the ordinary user's
+    old-password check. If the helper has authority to update the password
+    database, a caller can change their own credential without satisfying
+    that check. Restrict the mode using the real caller UID before reading
+    input. Pinned shadow-4.20.4/src/passwd.c:881 explicitly enforces this.
+
+08  High | Interactive password entry can echo secrets
+    crates/rustbox-applets/src/shadow.rs:214,1800,1821,1829
+    Source review. Interactive passwd reads the old and new secrets one byte
+    at a time from ordinary stdin. The path does not disable terminal echo.
+    On a normally configured terminal the secrets can appear on screen and in
+    terminal recordings. Use a no-echo terminal reader that restores the
+    original mode on success, interruption and error.
+
+09  High | New shadow databases and backups start with permissive modes
+    crates/rustbox-applets/src/shadow.rs:103,107,111,114,118
+    crates/rustbox-sys/src/linux_x86_64.rs:1714
+    Source review. The shared writer opens new files using 0666 masked by the
+    caller's umask. It writes the data before changing the pathname's mode to
+    0600 and ignores chmod errors. Under umask 022 a new shadow backup can be
+    readable by other users in a searchable directory during that interval,
+    or for longer if chmod fails. Create the file privately from the outset,
+    enforce permissions on its descriptor and check errors before publication.
+    Oracle: shadow-4.20.4/lib/commonio.c:221,235,267.
+
+10  High | Account updates can lose data and still report success
+    crates/rustbox-applets/src/shadow.rs:103,115,117,1004,1208,1307
+    Source review. Account tools truncate the live database before writing
+    the replacement, ignore truncate and close errors, and can interleave
+    competing read-modify-write operations. groupadd also discards both
+    database-write results and returns zero. An interrupted write can leave
+    a partial database. A successful command status can mask an inconsistent
+    group/gshadow pair. Lock before reading, stage and sync complete files,
+    atomically replace each file, and propagate or recover multi-file failures.
+    Oracle: shadow-4.20.4/lib/commonio.c:354,879,929,944.
+
+11  High | Recursive rm can descend through a replaced top-level operand
+    crates/rustbox-applets/src/rm.rs:310,336,359,473,518,780
+    crates/rustbox-sys/src/linux_x86_64.rs:3239
+    Source review. rm checks the original directory's identity, then opens the
+    command-line directory without O_NOFOLLOW. It does not verify that the
+    opened descriptor still denotes the checked inode. Concurrent changes in a
+    writable parent can therefore redirect recursive deletion outside the
+    chosen tree, within the caller's permissions. Open without following the
+    final link and verify the descriptor's identity before enumerating it.
+    Oracle: coreutils-9.12/src/remove.c:394,480,607 (physical FTS traversal).
+
+12  High | Archive extraction can follow links outside the destination
+    crates/rustbox-applets/src/zip_unzip.rs:358,378,389,1095,1106,1117
+    crates/rustbox-applets/src/cpio.rs:563,580,592,1337,1399,1452
+    Source review. Both extractors clean path text but accept an existing link
+    as a parent during directory creation. They create archive symlinks before
+    finishing ordinary files and perform later writes using full pathnames.
+    Relative member names can consequently resolve outside the destination,
+    including in cpio's no-absolute-filenames mode. File data and metadata are
+    at risk within the extracting process's permissions. Anchor operations to
+    an extraction-directory descriptor, reject link traversal at each component
+    and defer symlink publication. Check regular-file leaves as well as parents.
+
+13  High | xz can make private data readable after decompression
+    crates/rustbox-applets/src/xz_cmd.rs:3541,4375
+    crates/rustbox-sys/src/linux_x86_64.rs:1714
+    Confirmed on the rebuilt Linux ELF. With umask 022 and an ordinary 0600
+    compressed input, the new decompressed file was 0644. XZ Utils 5.8.4
+    produced 0600 on the same fixture. The Linux opener requests 0666, and
+    the applet never applies the input file's permissions. Create privately
+    and apply the intended attributes before publishing the output.
+    Oracle: xz-5.8.4/src/xz/file_io.c:319,366,972.
+
+14  High | A forced xz overwrite can leave stale bytes after the new data
+    crates/rustbox-applets/src/xz_cmd.rs:3542,3544,4370,4380
+    crates/rustbox-sys/src/linux_x86_64.rs:1716
+    Confirmed on the rebuilt Linux ELF. Decompressing three bytes over an
+    existing 20-byte file returned zero and left its length at 20. XZ Utils
+    5.8.4 returned zero and produced exactly three bytes. The helper opens
+    without O_TRUNC, writes from offset zero, and discards close errors. When
+    keep mode is off, even a delayed output failure can precede source removal.
+    Replace the output safely and require successful finalization before unlink.
+    Oracle: xz-5.8.4/src/xz/file_io.c:959,968,1121,1213.
+
+15  High | unzip overwrites existing files without affirmative consent
+    crates/rustbox-applets/src/zip_unzip.rs:389,865,1100,1103,1112
+    Confirmed on the rebuilt Linux ELF. In quiet mode with stdin at EOF and
+    no overwrite option, Rustbox returned zero and replaced an ordinary file.
+    Info-ZIP UnZip 6.00 on the same archive retained the original and returned
+    1. Rustbox parses the overwrite flag, then discards it. Implement the
+    default collision prompt and preserve the destination on refusal or EOF.
+
+16  Medium | zip updates can replace an archive after a read or write failure
+    crates/rustbox-applets/src/zip_unzip.rs:389,616,625,807,812
+    Source review. zip treats every read failure as a new archive. An existing
+    writable but unreadable archive can thus lose all previous members. Normal
+    updates also truncate the original before the replacement is written, so
+    an output error can destroy the last good copy. Treat only ENOENT as a
+    new archive. Stage the result in the same directory and rename after a
+    successful write and close.
+
+17  Medium | nc accepts DNS replies without binding them to the question
+    crates/rustbox-applets/src/netcat.rs:122,129,132
+    crates/rustbox-core/src/dns.rs:393,414,424
+    Source review. The UDP query uses a constant transaction ID and discards
+    the responding address and port. The decoder skips the question and
+    answer owner names. An unrelated response reaching the query socket can
+    select a destination for the connection. Use a random query ID, validate
+    the responding endpoint and question, and follow only applicable answers.
+
+Correctness and availability
+----------------------------
+
+18  Medium | head prints the long final record it was asked to omit
+    crates/rustbox-applets/src/head.rs:295,335,338,357,367
+    Confirmed on the rebuilt Linux ELF for head -n -1 on regular files. A
+    single unterminated 16,384-byte line yielded 16,384 output bytes. With
+    “prefix” plus newline before that line, output was 16,391 bytes. GNU
+    Coreutils 9.12 emitted 0 and 7 bytes respectively. All four exits were 0.
+    The reverse scan records EOF as a candidate boundary and stops before
+    searching the preceding block. Continue until the delimiter or beginning
+    of file is found. Oracle: coreutils-9.12/src/head.c:679,695,729.
+
+19  Medium | sh executes background jobs synchronously and invents their PIDs
+    crates/rustbox-applets/src/posix_shell.rs:4889,4901,4904,4910
+    scripts/run_vm_privileged_tests.py:418
+    Source and VM evidence. The shell evaluates the background command before
+    it returns to the foreground list, records the job as already completed,
+    and assigns a synthetic PID to $!. The VM's background TCP listener timed
+    out before its foreground client could connect. An isolated guest repeat
+    returned status 1 from both sides, ECONNREFUSED on the client, and zero
+    transferred bytes. Start an actual asynchronous child and use its kernel
+    PID and wait status. The observation concerns shell orchestration.
+
+20  Medium | sh pipelines serialize stages and retain intermediate output
+    crates/rustbox-applets/src/posix_shell.rs:4961,4967,4977,4984
+    Source review. A producer runs to completion into a growable buffer before
+    the next stage starts. Memory grows with intermediate output and consumers
+    waiting for a finite prefix cannot stop a continuing producer. Concurrent
+    pipe-connected stages should provide backpressure, early close and actual
+    per-stage statuses.
+
+21  Medium | fallocate --posix can claim space that was never reserved
+    crates/rustbox-applets/src/fallocate.rs:182,568
+    crates/rustbox-sys/src/linux_x86_64.rs:5828
+    Source review. On an unsupported allocation syscall, the POSIX fallback
+    extends file length using ftruncate, or immediately succeeds for a range
+    already inside the file. Holes remain unallocated. A later write may fail
+    for lack of space despite successful reservation. Implement allocation
+    semantics or return the unsupported operation error.
+    Oracle: util-linux-2.42.4/sys-utils/fallocate.c:141,493.
+
+22  Medium | Sparse cp can suppress a final output-length error
+    crates/rustbox-applets/src/copy_common.rs:344,730,764,789,812
+    Source review. In the sparse streaming fallback, trailing zeros can advance
+    the output offset without extending the file. At EOF the required
+    ftruncate result is discarded. If the filesystem rejects the extension
+    but close succeeds, cp can report success with a shorter destination.
+    Propagate final-length errors through the same path as write failures.
+
+23  Medium | Three archive writers leak descriptors on write errors
+    crates/rustbox-applets/src/bzip2_cmd.rs:53,56
+    crates/rustbox-applets/src/cpio.rs:592,595
+    crates/rustbox-applets/src/zip_unzip.rs:389,392
+    Source review. Each helper opens a descriptor, then uses an early error
+    return inside the write loop that bypasses close. Commands continuing to
+    later members or files can consume another descriptor per failed write,
+    until further opens fail. Ensure cleanup on every exit and preserve the
+    first meaningful write or close error.
+
+Verification defects
+--------------------
+
+24  Medium | TLC infrastructure failures count as matching negative controls
+    scripts/run_tla_models.py:87,89,97,119
+    Observed twice under different execution conditions. A socket permission
+    error stopped TLC before exploration. The runner labeled four buggy models
+    OK / CAUGHT despite zero generated states. The five fixed models did make
+    the overall run fail. With local socket permission, all nine ran correctly:
+    four actual property violations and five clean models. Require the expected
+    invariant or temporal-property violation and explored states for each
+    negative control. Classify unexpected checker errors separately.
+
+25  Medium | Denominator scripts can report success after failed probes
+    scripts/gen_and_run_uapi_tests.py:198,222,226,1221,1228
+    scripts/run_html_denominator_tests.py:276,280,291,294,1050,1074
+    Source review. Both scripts collect FAIL entries and then exit zero on the
+    normal reporting path. Their default option probes also accept ordinary
+    nonzero exits if stderr misses a short rejection list. An oracle comparison
+    with a missing reference executable can pass on candidate success alone.
+    A caller relying on exit status can promote a failing build. Return failure
+    for failed required probes, track unavailable oracles as unverified, and
+    distinguish option recognition from a tested effect.
+
+Verification performed
+----------------------
+
+* Offline workspace tests passed: 402 tests. The same 402 host tests passed
+  with AddressSanitizer, including five existing parser-fuzz tests. These were
+  macOS arm64 runs. The freestanding Linux syscall code was exercised in QEMU
+  without sanitizer instrumentation.
+* Built from the reviewed source with Rust 1.99.0 for x86_64-unknown-linux-musl.
+  The Cargo linker could not locate its LLVM library on this host. I linked
+  Cargo's release object and matching compiler-builtins with rust-lld directly.
+  file identified a stripped static ELF and llvm-readelf -d had no dynamic
+  entries. Tested ELF SHA-256:
+  0afd33fda9fcd5973322e817e3853791505851d94b9a1369ee28529396c02b60
+* The existing QEMU privileged suite completed 25 cases on Linux 6.12.120:
+  24 passed, one failed (finding 19). Additional isolated guests exercised
+  ordinary head, unzip and xz inputs. Controls used installed GNU Coreutils
+  9.12, XZ Utils 5.8.4 and Apple's build of Info-ZIP UnZip 6.00. Local pinned
+  sources under work/upstream supplied the cited source comparisons.
+* A separate 53-case Coreutils host comparison checked status, stdout and
+  stderr. Host-specific floating-point rendering, error text, number formatting
+  and wc padding differences were not promoted to Linux findings without
+  target confirmation.
+* Lean lake build completed all 99 jobs from a clean proof build directory.
+  The safe-source inventory counted 350 safe-crate files and six boundary
+  files. The nine TLC runs above checked the supplied models. These checks
+  concern their modeled properties. No full upstream test sweep, standalone
+  AFL++ campaign, Valgrind run or UBSan run was performed for this review.
+
+Prior rboxv work worth reusing
+------------------------------
+
+Reviewed the local checkout of https://github.com/atlury/rboxv at
+b39b7360915cf160a2442acdde6d71e34f3a23ac. Use the fixture designs and
+failure checks while retaining Rustbox's own pinned behavioral oracles.
+
+* For findings 12, 15, 16 and 23, reuse the extraction checks for rejected
+  symlink parents, deferred symlinks, partial-file cleanup and low descriptor
+  limits. Compare bytes, mode, type and link target after each operation.
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/unzip.md
+* For finding 05, reuse the client entropy acquisition contract and its
+  separate public/private random fields. Keep Rustbox's HTTPS trust policy.
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/ssl-client.md
+* For findings 07–10, reuse the real/effective UID matrix and staged update
+  checks, including injected rename failures, metadata and unchanged originals.
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/passwd.md
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/chpasswd.md
+* For finding 18, reuse the seekable/streaming fixture split and assert the
+  resulting descriptor offset as well as stdout. Add the two long unterminated
+  records above against Rustbox's Coreutils 9.12 pin.
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/head-audit.md
+
+Second review | File operations, sorting and overwrite guarantees
+-----------------------------------------------------------------
+
+The checkout advanced to 9799ad9136a16adddde843b77496d36615194163 during
+this pass. The eight applet source files and Linux syscall backend cited
+below matched the initial review copy byte for byte. Findings 01–25 retain
+their original snapshot and test results. The release-source references
+below are relative to work/upstream.
+
+26  High | cp and cross-filesystem mv can copy a different source inode
+    crates/rustbox-applets/src/cp.rs:598,1223,1243
+    crates/rustbox-applets/src/copy_common.rs:384,396,417,422
+    crates/rustbox-applets/src/mv.rs:294,320
+    Source review. Both callers make decisions using pathname metadata.
+    The shared copy routine opens the source later, turns fstat failure into
+    an absent value, and never compares the open descriptor's device and inode
+    with the original pair. If the source entry changes between these steps,
+    the operation can write different contents under the intended destination.
+    Coreutils 9.12 src/copy.c:750–770 rejects both failed fstat and changed
+    identity before opening the regular-file destination. Pass the original
+    identity into copy_reg_stream and perform that check while it owns the fd.
+
+27  High | mv -n can overwrite a destination created during the move
+    crates/rustbox-applets/src/mv.rs:497,587,637,645,754
+    crates/rustbox-sys/src/linux_x86_64.rs:2188
+    Source review. No-clobber is decided by a lookup. When the destination
+    appears absent, the final rename uses flags zero. On the same filesystem
+    another writer can create the name in between and lose its file. This also
+    affects --update=none-fail. Coreutils 9.12 src/copy.c:1647 attempts an
+    atomic no-replace rename. Use that operation and translate EEXIST into
+    the skip or failure result required by the chosen option.
+
+28  High | sed -i can truncate an unrelated sibling file
+    crates/rustbox-applets/src/sed.rs:4421,4423,4493
+    crates/rustbox-sys/src/linux_x86_64.rs:3435
+    Source review. The staging name has a fixed suffix. Opening it with
+    truncation and without exclusive creation can destroy an existing sibling,
+    follow a link there or let concurrent edits share the same staging file.
+    Ordinary write access to the directory is the relevant precondition.
+    GNU sed 4.10 sed/execute.c:624 uses ck_mkstemp. Create a unique private
+    sibling exclusively and retain its descriptor through finalization.
+
+29  High | sed -i can publish incomplete output over the original
+    crates/rustbox-applets/src/sed.rs:4470,4471,4472,4474,4493
+    Source review. The write, close and mode-change results are discarded
+    before the backup and final renames. A full filesystem or a delayed I/O
+    error can therefore replace a good input with a partial or empty file and
+    yield status zero. GNU sed 4.10 sed/execute.c:670–683 checks the output
+    before renaming. Abort publication on finalization failure, report the
+    first error and remove the staged file.
+
+30  High | sed -i drops ownership and access ACLs while restoring mode bits
+    crates/rustbox-applets/src/sed.rs:4369,4423,4472,4493
+    Source review. A replacement inherits ownership and ACLs from creation.
+    Rustbox restores the old permission and special bits without copying the
+    original UID, GID or access ACL. Editing on behalf of another account can
+    change who owns the data and which users have access. GNU sed 4.10
+    sed/execute.c:665–675 attempts original ownership, retries group alone
+    where necessary, and copies the ACL before publication. Apply that order
+    on the open descriptors, including GNU's ownership-failure fallback.
+
+31  High | patch can report success after failing to store the result
+    crates/rustbox-applets/src/patch.rs:3295,3305,3307,4370,4372,4379,4431
+    Linux observation and source review. A valid one-line patch with an
+    existing directory as its explicit output returned 0. GNU patch 2.8
+    returned 2 with a create error. Both the normal path and the queued Git
+    path discard filesystem errors. For ordinary files they unlink the old
+    entry before creating and writing its replacement. Loss of the original
+    after a later write failure is a source finding. Make queued publication
+    return a result and check write and close before replacing an input.
+    See patch-2.8/src/patch.c:342 and src/util.c:507,1646.
+
+32  High | cp can change an existing destination's access ACL during xattr-only preservation
+    crates/rustbox-applets/src/cp.rs:1256,1258
+    crates/rustbox-applets/src/copy_common.rs:1394,1405,1488,1505
+    Source review. The generic extended-attribute copier skips empty names
+    and security.selinux. It also copies the source's POSIX access ACL when
+    permission preservation is disabled. On an ACL-capable filesystem this
+    can change who can read an existing destination during a data or metadata
+    copy. The pinned attr-2.6.0/xattr.conf classifies POSIX ACLs as permission
+    attributes. Its libattr/attr_copy_check.c:29 and Coreutils 9.12
+    src/copy.c:307–342 keep those entries out of ordinary xattr copying.
+    Apply the attribute-selection policy separately from permission copying.
+
+33  Medium | install -d reports success when the requested permissions fail
+    crates/rustbox-applets/src/install.rs:438,444,451
+    Linux observation. On an existing read-only tmpfs root, requesting mode
+    0700 returned 0. The measured mode was 1777 both before and after. Both
+    chown and chmod results are discarded. Coreutils 9.12 src/install.c:383–391
+    propagates directory setup failure. Check each operation, identify the
+    affected operand in the diagnostic, and accumulate a failing exit status.
+
+34  Medium | install interprets a numeric owner or group in the wrong base
+    crates/rustbox-applets/src/install.rs:134,368,383
+    Linux observation. In an empty account-database fixture, owner and group
+    010 produced UID 10 and GID 10. The pinned GNU parser uses base zero, so
+    the same spelling selects ID 8. Rustbox also rejects hexadecimal IDs.
+    This can assign deployed files to the wrong account even though install
+    succeeds. Preserve name lookup priority and use GNU's checked numeric
+    fallback. See coreutils-9.12/src/install.c:548–580.
+
+35  Medium | install -C treats two unsuccessful reads as equal files
+    crates/rustbox-applets/src/install.rs:593,602
+    Source review. After size, mode and ownership match, both read results
+    are converted to Option. If both reads fail, None equals None and install
+    can skip two different files and return success. Equal sizes and matching
+    destination metadata do not establish equal bytes. GNU Coreutils 9.12
+    src/install.c:235–253 requires successful access for a content match.
+    Compare successful reads incrementally and handle either error explicitly.
+
+36  Medium | sort changes which equal-key record survives a multi-pass merge
+    crates/rustbox-applets/src/sort.rs:2441,2457,2470,3179,3190
+    Linux and GNU 9.12 comparison. Three sorted inputs contained key A, key B
+    and key C, with the first field selected as key. At batch size 2, stable
+    merge produced C,A,B and unique merge kept C. GNU produced A,B,C and
+    kept A. Batch size 3 restored the expected stable order in Rustbox.
+    The merged prefix goes behind later inputs, and equal keys favor the
+    earlier queue entry. Retain the original sequence of runs across merge
+    passes. See coreutils-9.12/src/sort.c:3395,4253.
+
+37  High | sed -i q continues rewriting files after the quit command
+    crates/rustbox-applets/src/sed.rs:3840,3939,4459,4493,4507
+    Linux and GNU sed 4.10 comparison. With two two-line files, both tools
+    shortened the first to its first line. GNU kept all 11 bytes of the
+    second file. Rustbox rewrote it to six bytes. Both exited 0. The outer
+    loop loses the distinction between normal per-file completion and an
+    explicit quit. Carry that distinction through the VM result and stop
+    before opening another operand. See sed-4.10/sed/execute.c:1686–1697.
+
+38  Medium | sed -i abandons later editable operands after a missing input
+    crates/rustbox-applets/src/sed.rs:4369,4380,4408
+    Linux and GNU sed 4.10 comparison. With a missing file followed by a valid
+    file, Rustbox returned 4 and left the second file's contents as “old”.
+    GNU returned 2 and changed that file to “new”. Recoverable input-open
+    failures currently exit the in-place loop immediately. Record the input
+    error and continue. See sed-4.10/sed/execute.c:565–572,1712.
+
+39  Medium | sed -i rejects a symlink to a regular file in its default mode
+    crates/rustbox-applets/src/sed.rs:4350,4369,4383,4410
+    Linux and GNU sed 4.10 comparison. Rustbox returned 4 and kept the link.
+    GNU returned 0, replaced the link entry with an edited regular file and
+    left the referent's bytes intact. Rustbox tests the directory entry's
+    type before opening the input. Obtain input metadata from the open file
+    and choose the publication pathname according to --follow-symlinks.
+    See sed-4.10/sed/execute.c:562–568,596–601.
+
+40  Medium | patch -o - writes a file named dash instead of emitting the patch result
+    crates/rustbox-applets/src/patch.rs:3069,3702,4368,4372
+    Linux and GNU patch 2.8 comparison. For a valid one-line edit in quiet
+    mode, Rustbox returned 0 with empty stdout and created ./- containing
+    four bytes (“new” and a newline). GNU emitted those four bytes on stdout
+    and created no file. A pipeline therefore receives an empty result. Model
+    stdout as an output destination and route informational text to stderr.
+    See patch-2.8/src/patch.c:1590–1605.
+
+41  Low | sort -o - writes to stdout despite a literal output filename
+    crates/rustbox-applets/src/sort.rs:2998,3056,3230
+    Linux and GNU 9.12 comparison. For two input lines, Rustbox emitted four
+    sorted bytes on stdout and created no file. GNU wrote those bytes to ./-
+    and produced empty stdout. Both exited 0. GNU sort treats a dash passed
+    to -o as a pathname. Remove the output-only dash exceptions in the memory
+    and merge paths. See coreutils-9.12/src/sort.c:4181–4188.
+
+42  High | shred can skip every overwrite pass on an unknown-length device
+    crates/rustbox-applets/src/shred.rs:516,551,572,580
+    Source review. For an accepted nonregular target without an explicit
+    size, a failed or zero end seek becomes None. The pass scheduler then
+    breaks before calling dopass and can report success after zero writes.
+    GNU Coreutils 9.12 src/shred.c:899–912,931–951 starts a pass with unknown
+    length so the first write pass can discover the endpoint or report an
+    error. Distinguish an unknown length from a zero-length regular file.
+
+43  Medium | shred can hide an overwrite synchronization error
+    crates/rustbox-applets/src/shred.rs:284,288,296,381,795
+    Source review. After a failed fdatasync the code calls fdatasync again to
+    obtain the error. A one-time writeback error can be consumed by the first
+    call. If the retry and fsync succeed, the pass is accepted and removal
+    can proceed. GNU Coreutils 9.12 src/shred.c:331–348 retains the original
+    errno and fails on I/O errors. Match on the first result and use the
+    fallback only for the documented unsupported cases.
+
+44  Medium | mv -u breaks the destination hard-link relationship on skipped operands
+    crates/rustbox-applets/src/mv.rs:626,632
+    Linux and GNU 9.12 comparison. Two source names were hard links. Both
+    destination names already existed as separate files at the same timestamp
+    as the source. Both tools returned 0 and kept the source names. GNU linked
+    both destinations to the first destination inode. Rustbox kept different
+    inodes and different bytes. Ordinary moves into an empty directory kept
+    the hard link in both tools. The skip path overwrites the remembered
+    mapping. Consult it first and implement the update case described in
+    coreutils-9.12/src/copy.c:1796–1819.
+
+45  Medium | install follows a final symlink when applying file ownership
+    crates/rustbox-applets/src/install.rs:683,742,743
+    crates/rustbox-sys/src/linux_x86_64.rs:3328,3338
+    Source review. After a successful strip helper, file installation applies
+    the requested UID or GID with dereferencing enabled. If the destination
+    entry has become a symlink, this changes ownership of its referent when
+    the caller has that authority. Coreutils 9.12 src/install.c:453 uses
+    lchownat here. Use non-following ownership for installed files and
+    preserve the separate directory-installation semantics.
+
+46  Medium | ordinary sort retains the full input and a second output buffer
+    crates/rustbox-applets/src/sort.rs:2797,2813,2824,2838,3204,3225
+    Source review. Without an explicit buffer size, ordinary sorting stores
+    all records individually, then builds the entire formatted output while
+    the input records are still live. A large valid input can exhaust memory
+    even with ample temporary storage. The external-sort path is reached by
+    supplying a buffer size. GNU 9.12 src/sort.c:1576,1687,4387 selects a
+    default budget and spills runs. Use a default budget for Rustbox and
+    stream the final output. Peak memory was not measured in this pass.
+
+Second-pass verification and prior work
+---------------------------------------
+
+* Ten entries include direct Rustbox observations on Linux 6.12.120 in QEMU:
+  31, 33, 34, 36–41 and 44. The remaining eleven entries are source findings.
+  GNU sed 4.10 and patch 2.8 were built in private directories from the
+  release trees. The sort and mv controls used installed GNU Coreutils 9.12.
+  The GNU install comparisons for 33 and 34 used its pinned source. The
+  probes checked exit status, bytes, or filesystem metadata as appropriate.
+* The original review ELF and the newer checkout ELF agreed on the repeated
+  cases. The mv hard-link fixture ran on the newer ELF. Its SHA-256 was
+  73d49b0033bab6ffbda71c95b704d928b2f15e0a5c87568ad4f751ce84ed9a62.
+  Two guest runs on the default virtual CPU timed out before the first sort
+  result. The completed run used QEMU's max CPU model and reached the final
+  marker and power-down. Timing on the default CPU was excluded as evidence.
+* rbox's opened-descriptor metadata tests provide a concrete regression
+  design for 26. They check source fstat errors, descriptor closure and the
+  final filesystem state. Its multi-operand mv suite also compares inode
+  groups and bytes, which exposed the skipped-operand distinction in 44.
+  https://github.com/atlury/rbox/blob/d5ab9eed8ffa63f240b8eb184949ba1955e8aa89/tests/gnu/cp-owned-stat.py
+  https://github.com/atlury/rbox/blob/d5ab9eed8ffa63f240b8eb184949ba1955e8aa89/tests/gnu/cp-move-inodes.py
+* For 36, 41 and 46, reuse rbox's separate stdout and filesystem comparisons,
+  multiple sorted inputs and bounded-buffer fixtures. Include equal keys
+  across consecutive batches and check the actual record kept by -u.
+  https://github.com/atlury/rbox/blob/d5ab9eed8ffa63f240b8eb184949ba1955e8aa89/tests/gnu/sort-complex.sh
+* rboxv's sed work records the ownership fallback, ACL transfer and input
+  failure behavior relevant to 29, 30 and 38. Its install work records the
+  numeric-ID and link-handling distinctions in 34 and 45. Its cp work
+  distinguishes xattr copying from permission copying for 32.
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/sed-inplace-permissions.md
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/install-attributes.md
+  https://github.com/atlury/rboxv/blob/b39b7360915cf160a2442acdde6d71e34f3a23ac/docs/contracts/cp-parents.md

@@ -1,0 +1,1399 @@
+{
+  "archives": {
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a": {
+      "candidate_sources_sha256": "8738d3a979c6afbf82627282c00cee4a2838f22b4705249a5d239cd48b9e9a72",
+      "changed_modules": 0,
+      "compiler_selected_sources": 74,
+      "control_sha256": "a3bfbedb671c868ac50f9b03099de138ce290efd419363481e900399f72fa3b7",
+      "parent_sources_sha256": "8738d3a979c6afbf82627282c00cee4a2838f22b4705249a5d239cd48b9e9a72",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a": {
+      "candidate_sources_sha256": "2e5df5a3fc935b8aad1fed0c15db507e1ce20b6187ddba19e3a43de341c0293f",
+      "changed_modules": 0,
+      "compiler_selected_sources": 23,
+      "control_sha256": "24b7b65e2508ae5ad2d292532bbccc1575a37fca3ae059df2f80b69403f6f6d9",
+      "parent_sources_sha256": "2e5df5a3fc935b8aad1fed0c15db507e1ce20b6187ddba19e3a43de341c0293f",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "candidate_sources_sha256": "c979a9b10b43f09a476aaab54f7cecfef3d486eb98d6a620b4b6a4b12f702e14",
+      "changed_modules": 0,
+      "compiler_selected_sources": 23,
+      "control_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+      "parent_sources_sha256": "c979a9b10b43f09a476aaab54f7cecfef3d486eb98d6a620b4b6a4b12f702e14",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a": {
+      "candidate_sources_sha256": "9bb0f7a4081e1ef1a0806b8c70415644adeca613f09aaabd2f440a5b5694241d",
+      "changed_modules": 74,
+      "compiler_selected_sources": 150,
+      "control_sha256": "e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2",
+      "parent_sources_sha256": "41a1cee2df7f4bfaef23177ad6178709ce1ffbc821d64022509852788aea9a2b",
+      "raw_pointer_types_removed": 152,
+      "removed_declarations": {
+        "struct": 74,
+        "type": 37
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": {
+      "candidate_sources_sha256": "7d11d025f87a6a90c314b8b2e811fba2008e7f94e50ac984e2b2cf1260fc1109",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+      "parent_sources_sha256": "7d11d025f87a6a90c314b8b2e811fba2008e7f94e50ac984e2b2cf1260fc1109",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": {
+      "candidate_sources_sha256": "c2a3c0f8caaebdb6be535f5abc85b76c82349d3564f76c655db3cc36470dd7eb",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+      "parent_sources_sha256": "c2a3c0f8caaebdb6be535f5abc85b76c82349d3564f76c655db3cc36470dd7eb",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-03-stable/target/release/libcoreutils_small_03_reachable.a": {
+      "candidate_sources_sha256": "3b8dcfe342e8358c291e810b32fdb31a8c1d9d46d6a256d35b9c6ec68322852b",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "2247f25e801f9259994595441d889d844b8b9d8dbb68c975f8745b498fa9b9df",
+      "parent_sources_sha256": "3b8dcfe342e8358c291e810b32fdb31a8c1d9d46d6a256d35b9c6ec68322852b",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": {
+      "candidate_sources_sha256": "20bbddaecf2783b936603fea5478d0f3319f6e372fc8638f2c56fa34317c9047",
+      "changed_modules": 0,
+      "compiler_selected_sources": 13,
+      "control_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+      "parent_sources_sha256": "20bbddaecf2783b936603fea5478d0f3319f6e372fc8638f2c56fa34317c9047",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "candidate_sources_sha256": "644bc5791be2dea5526bb04e1905c31e4b3184c7adb94da4ae57e47aa0ec1bb6",
+      "changed_modules": 0,
+      "compiler_selected_sources": 17,
+      "control_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "parent_sources_sha256": "644bc5791be2dea5526bb04e1905c31e4b3184c7adb94da4ae57e47aa0ec1bb6",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "candidate_sources_sha256": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+      "changed_modules": 0,
+      "compiler_selected_sources": 15,
+      "control_sha256": "df4daba57a8fdb315ee6f808c09e2a2e600ac5627825b85e47e058ab6b614a71",
+      "parent_sources_sha256": "d6c2f42a2d9fe5f3ceb1ba51607126d1d5a44fba0fb0be165ad46a727b4e872c",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": {
+      "candidate_sources_sha256": "9f05727bff6bf19dac544eb63510e06d0693357c3b9c07876b98f94350663c64",
+      "changed_modules": 3,
+      "compiler_selected_sources": 17,
+      "control_sha256": "b81b515af6ee346c97af6ee8f62aa75fa46704d4186c1ce4008c3a7ab2f1f744",
+      "parent_sources_sha256": "a41d03e198ec6da86866807fcae85f7407a2f72f5ea81a3e82060d0b92dda3ad",
+      "raw_pointer_types_removed": 6,
+      "removed_declarations": {
+        "struct": 3,
+        "type": 9
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": {
+      "candidate_sources_sha256": "19c70bc6dc9c9d6f09730c3cf16901e54e158e5d97c2f8f4427f1e508b95142c",
+      "changed_modules": 1,
+      "compiler_selected_sources": 18,
+      "control_sha256": "558128ac26fc4a13efb58cb498a20da95f9719d5312aa7332d761c6300ac5111",
+      "parent_sources_sha256": "2add31ea6f304d86dabaeb3aa6e278a1c5df8ca2ecc9d22b96e58b763883db73",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "struct": 1,
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": {
+      "candidate_sources_sha256": "0d122a03ac36147602fdbbd71175fcca6bd81880011559f04ed7884231d34f79",
+      "changed_modules": 3,
+      "compiler_selected_sources": 14,
+      "control_sha256": "b4d46e7d8155683314a6a8ec4f267fb2e43289a5e244cd5655162c7a87cf8e3a",
+      "parent_sources_sha256": "478c4919cb67acbdffc0ef2dceb37bf38b63c2c34ecdd6a88ee62b002611a5b7",
+      "raw_pointer_types_removed": 6,
+      "removed_declarations": {
+        "struct": 3,
+        "type": 9
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-10-stable/target/release/libcoreutils_small_10_normalized_reachable.a": {
+      "candidate_sources_sha256": "713d0e0941c081f6502cce4178a7864a0f45a1405bb7736ec29433ef40a87951",
+      "changed_modules": 0,
+      "compiler_selected_sources": 5,
+      "control_sha256": "a9324d9e5491828a8862fea52acc5dfaa91e3d463cb89ae973bb153a94834fb7",
+      "parent_sources_sha256": "713d0e0941c081f6502cce4178a7864a0f45a1405bb7736ec29433ef40a87951",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": {
+      "candidate_sources_sha256": "f9c08af68f7738058591d3306dde8bc29848fabe460cadee107535e103b264e2",
+      "changed_modules": 1,
+      "compiler_selected_sources": 11,
+      "control_sha256": "1f34344280edac03d781ebc7c4a5fde0874e989cf313dce98b8e631385cde697",
+      "parent_sources_sha256": "984a609e4feb4bd1662acc96e7ff2e4db2e54f820051adbfc72428504d5e6833",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "struct": 1,
+        "type": 2
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-12-stable/target/release/libcoreutils_small_12_reachable.a": {
+      "candidate_sources_sha256": "33a2c1e693fb30ee06df0ea0ca91ef287ebafdf6060c97ded2887f7109652bcd",
+      "changed_modules": 0,
+      "compiler_selected_sources": 4,
+      "control_sha256": "45635aab49e0ffb1a5995beb28ea045d1df8ef66fad066f26e74702b391b90c2",
+      "parent_sources_sha256": "33a2c1e693fb30ee06df0ea0ca91ef287ebafdf6060c97ded2887f7109652bcd",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-13-stable/target/release/libcoreutils_small_13_reachable.a": {
+      "candidate_sources_sha256": "571aed02b128cf370795d9481a060a0632278374e033ecccccb61f5e248f089a",
+      "changed_modules": 0,
+      "compiler_selected_sources": 4,
+      "control_sha256": "2cc1b69564ebc83dfa3d6f3c40c09244a7064bcc1f47533969ab011273c24293",
+      "parent_sources_sha256": "571aed02b128cf370795d9481a060a0632278374e033ecccccb61f5e248f089a",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a": {
+      "candidate_sources_sha256": "b3dbc2c07e0440322b6167db31808c5d830a45bb663924555dc22c3e1d35409e",
+      "changed_modules": 1,
+      "compiler_selected_sources": 8,
+      "control_sha256": "b85970d6aaf277aec89978556ae8e46e6f439ebca3f21f9349bd73ec8f5b69c9",
+      "parent_sources_sha256": "c207d8b07a7b50d6a42f333a31b58af475af775e8449c2c8daad4e5e69008350",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "struct": 1,
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-15-stable/target/release/libcoreutils_small_15_normalized_reachable.a": {
+      "candidate_sources_sha256": "2f98c22a625e66e4c26193afec5585f40546a1eeffd7ebed05d822783f442078",
+      "changed_modules": 0,
+      "compiler_selected_sources": 9,
+      "control_sha256": "a4e9e38619f3b1cec431a014a7b354c5e167d9e13e7edeaaa962c2e2f521a713",
+      "parent_sources_sha256": "2f98c22a625e66e4c26193afec5585f40546a1eeffd7ebed05d822783f442078",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a": {
+      "candidate_sources_sha256": "3afc123b6fe13c9525cc7e6d989498d3268a83a44696299c6100bb37e5c4f72d",
+      "changed_modules": 1,
+      "compiler_selected_sources": 9,
+      "control_sha256": "7b6f28be7135189c6b36e5a070985c39bf021bd674f502f698590247a115ed17",
+      "parent_sources_sha256": "5f26557318ddff85a2a74745e9ac867c969d4c720233fd7a6dc830e42c038f2c",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "struct": 1,
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-17-stable/target/release/libcoreutils_small_17_normalized_reachable.a": {
+      "candidate_sources_sha256": "50ae9716642235dcf6e4bad77675eab3029bef052a35babe83e3b1ca45a31623",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "f599b2290e5bfe94cfc91bba8bd3af587c67d28b7baa19be6bd849ad050bcbf7",
+      "parent_sources_sha256": "50ae9716642235dcf6e4bad77675eab3029bef052a35babe83e3b1ca45a31623",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-18-stable/target/release/libcoreutils_small_18_normalized_reachable.a": {
+      "candidate_sources_sha256": "ba6db0acb762366aa0d6d3d61484055d8dbaebf7a8dff8181441efd5dae774ec",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "589039652561dafdc17b21f490f30a6d6a9d387f5b5702eec5bb1c684e1b1fee",
+      "parent_sources_sha256": "ba6db0acb762366aa0d6d3d61484055d8dbaebf7a8dff8181441efd5dae774ec",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-19-stable/target/release/libcoreutils_small_19_normalized_reachable.a": {
+      "candidate_sources_sha256": "a333283ffaccfe3082492895bb1df1e5d6f9ba0ad063174b0a81292df5053e5b",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "ed3ac083e260770b549e245344c75a9dc30040ed62b799e42a94916a7eeb2040",
+      "parent_sources_sha256": "a333283ffaccfe3082492895bb1df1e5d6f9ba0ad063174b0a81292df5053e5b",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-20-stable/target/release/libcoreutils_small_20_normalized_reachable.a": {
+      "candidate_sources_sha256": "b91f86d3a1b34a6617c8bf8b4bcc0084948d9a4149cfa112af87d754619a8f3e",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "606d195055f306c477d8b326425cd1dc871229f4af76bdbddd1e86d041686594",
+      "parent_sources_sha256": "b91f86d3a1b34a6617c8bf8b4bcc0084948d9a4149cfa112af87d754619a8f3e",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-21-stable/target/release/libcoreutils_small_21_normalized_reachable.a": {
+      "candidate_sources_sha256": "650ae6674f8257623e4747691fab1375f93d5c40be8db187e57967cf663055c4",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "f367e3d64619328d03bede78b13d50b50f89d8366cee4c8e9efcfdd5df83d100",
+      "parent_sources_sha256": "650ae6674f8257623e4747691fab1375f93d5c40be8db187e57967cf663055c4",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-22-stable/target/release/libcoreutils_small_22_normalized_reachable.a": {
+      "candidate_sources_sha256": "18960ac7ba38fdc1f9a71055c57c58f27d6ea7f171338938b9c3023bb299357d",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "bcb8bda99f07eea562e7fdf20335af764bb5476ca7674840bc8a38708bd640c6",
+      "parent_sources_sha256": "18960ac7ba38fdc1f9a71055c57c58f27d6ea7f171338938b9c3023bb299357d",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-23-stable/target/release/libcoreutils_small_23_normalized_reachable.a": {
+      "candidate_sources_sha256": "e12d36f14e8f914db18ff37cd49280c573560b8fe3b5d9ed68648969799025cc",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "d2056593c27369a31e37fc140f8465b24f54269c340ab44c4e921d571ad05090",
+      "parent_sources_sha256": "e12d36f14e8f914db18ff37cd49280c573560b8fe3b5d9ed68648969799025cc",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/true-false-stable/target/release/libtrue_false_reachable.a": {
+      "candidate_sources_sha256": "90e054e5a88ca4a042328f331d7e56e29201682ce3832d6826046236acfe6c00",
+      "changed_modules": 0,
+      "compiler_selected_sources": 5,
+      "control_sha256": "d9fbc1c7501dd0f85cf1d9d94711c04c56fc78b1f2dec70693376340067924a6",
+      "parent_sources_sha256": "90e054e5a88ca4a042328f331d7e56e29201682ce3832d6826046236acfe6c00",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a": {
+      "candidate_sources_sha256": "b511b67204de5018fc66c95e5d6cf40863b06d53d866472707ec4169d8932356",
+      "changed_modules": 1,
+      "compiler_selected_sources": 241,
+      "control_sha256": "5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7",
+      "parent_sources_sha256": "d23eb41c86eefc6159d46bde2befb7addc9a8820cc4361efd23749d280e14db5",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "type": 1
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "candidate_sources_sha256": "8afa71c2c04c26fc3599145d1a0299a61714e9082abae74fb1c8248287d40cdf",
+      "changed_modules": 0,
+      "compiler_selected_sources": 141,
+      "control_sha256": "8719c2aa863f0a23a71f722642c22d8b935a7819094695e5dbb5a23272332575",
+      "parent_sources_sha256": "8afa71c2c04c26fc3599145d1a0299a61714e9082abae74fb1c8248287d40cdf",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a": {
+      "candidate_sources_sha256": "9bd489522960306e614f15ead81485428441a17d7cbca713d269238db4d12fd9",
+      "changed_modules": 3,
+      "compiler_selected_sources": 12,
+      "control_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+      "parent_sources_sha256": "fd6178e43d5167887344f2e56eb3f4de5e208b1620b659732664b279f074c679",
+      "raw_pointer_types_removed": 6,
+      "removed_declarations": {
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a": {
+      "candidate_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+      "changed_modules": 0,
+      "compiler_selected_sources": 4,
+      "control_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+      "parent_sources_sha256": "66ed688520bc74a06515ccc048574947e51f3360798871cf59a206254dce6713",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/filefrag/release/libfilefrag_audit.a": {
+      "candidate_sources_sha256": "5d744e1c1f8f3b5d2c06a5c7cb2e2761f25651de0374dbb47ff3f10fd90fe149",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "0f21cbb3421fddd12423d97aa2f4c84590051cec3cd85106c9d149b5361163f8",
+      "parent_sources_sha256": "5d744e1c1f8f3b5d2c06a5c7cb2e2761f25651de0374dbb47ff3f10fd90fe149",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/fsck/release/libfsck_audit.a": {
+      "candidate_sources_sha256": "ae66aab50f35a77fb18fe2aaef89176f2bd0714c1420e573cbf124f026730651",
+      "changed_modules": 0,
+      "compiler_selected_sources": 6,
+      "control_sha256": "28d4986cd680b55854ebcc54b209c55fb8bd59ea2ae922dd357c4de81d2984ed",
+      "parent_sources_sha256": "ae66aab50f35a77fb18fe2aaef89176f2bd0714c1420e573cbf124f026730651",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/logsave/release/liblogsave_audit.a": {
+      "candidate_sources_sha256": "07b5a392df3ba69199616316ee6f631b6f52472a6d7a73d5ee9def55c76d2cce",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "0c1ba271f084bb6529fcde197e1285839d32f09a3db01e6ff0329d1ccea9c61c",
+      "parent_sources_sha256": "07b5a392df3ba69199616316ee6f631b6f52472a6d7a73d5ee9def55c76d2cce",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "candidate_sources_sha256": "8cef72176dc6fa976f3fd981a71b0ae1ed67ac4f98117bec1f39ef30ee8331bf",
+      "changed_modules": 3,
+      "compiler_selected_sources": 11,
+      "control_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+      "parent_sources_sha256": "4a02d231ffbd34531243076c39cd84547395b51974e7f85d09af40694f945bf9",
+      "raw_pointer_types_removed": 6,
+      "removed_declarations": {
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/mklost_found/release/libmklost_found_audit.a": {
+      "candidate_sources_sha256": "b768d9d85363ff22987f6121c9b7d5cbabef737ca0dd5924331cc3fa9c4670a2",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "7f6f69f0aef9f1709f9c86623464e3507afc037918aaca047740a1b5015e6ae5",
+      "parent_sources_sha256": "b768d9d85363ff22987f6121c9b7d5cbabef737ca0dd5924331cc3fa9c4670a2",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a": {
+      "candidate_sources_sha256": "0ef4efd6e0c013027dccfe15e74b9024aa9cefe72eed4979bdcca81c13864546",
+      "changed_modules": 0,
+      "compiler_selected_sources": 60,
+      "control_sha256": "2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff",
+      "parent_sources_sha256": "0ef4efd6e0c013027dccfe15e74b9024aa9cefe72eed4979bdcca81c13864546",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": {
+      "candidate_sources_sha256": "751d986079cde1dc243b7da3e5abfa36c667342ee2cb13fed7ac5a8e9559eb48",
+      "changed_modules": 0,
+      "compiler_selected_sources": 125,
+      "control_sha256": "0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a",
+      "parent_sources_sha256": "751d986079cde1dc243b7da3e5abfa36c667342ee2cb13fed7ac5a8e9559eb48",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/dumpe2fs/0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f/libdumpe2fs_audit.a": {
+      "candidate_sources_sha256": "2af67225843503811c8ce944cde9696b304fd50d728240a87859f984f2ced514",
+      "changed_modules": 0,
+      "compiler_selected_sources": 72,
+      "control_sha256": "0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f",
+      "parent_sources_sha256": "2af67225843503811c8ce944cde9696b304fd50d728240a87859f984f2ced514",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2freefrag/dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5/libe2freefrag_audit.a": {
+      "candidate_sources_sha256": "f7a2fda49241f541f1bbc7ff6df3f8fa44f560f738452f7bf2d08562673913f7",
+      "changed_modules": 0,
+      "compiler_selected_sources": 59,
+      "control_sha256": "dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5",
+      "parent_sources_sha256": "f7a2fda49241f541f1bbc7ff6df3f8fa44f560f738452f7bf2d08562673913f7",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "candidate_sources_sha256": "a0c3b73fffd199188737a97fac77b3aa5f812eddc3df8cf5a35be027ed5af9e6",
+      "changed_modules": 0,
+      "compiler_selected_sources": 115,
+      "control_sha256": "564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd",
+      "parent_sources_sha256": "a0c3b73fffd199188737a97fac77b3aa5f812eddc3df8cf5a35be027ed5af9e6",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a": {
+      "candidate_sources_sha256": "c2a6056def4cf5ee663bba08a8646f32459986cb8638efcfdd6f2ea73c850c5b",
+      "changed_modules": 0,
+      "compiler_selected_sources": 66,
+      "control_sha256": "399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e",
+      "parent_sources_sha256": "c2a6056def4cf5ee663bba08a8646f32459986cb8638efcfdd6f2ea73c850c5b",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2initrd_helper/6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab/libe2initrd_helper_audit.a": {
+      "candidate_sources_sha256": "de1b11a4a8185e2b14b0d0a504febc5b7191b2646d67c6f3c4cf51c3cc639377",
+      "changed_modules": 0,
+      "compiler_selected_sources": 62,
+      "control_sha256": "6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab",
+      "parent_sources_sha256": "de1b11a4a8185e2b14b0d0a504febc5b7191b2646d67c6f3c4cf51c3cc639377",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a": {
+      "candidate_sources_sha256": "35ce6c8d99e0511fe2315eb001f37c3990825e2c61dd608fdf5b1b93f191583d",
+      "changed_modules": 0,
+      "compiler_selected_sources": 61,
+      "control_sha256": "cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8",
+      "parent_sources_sha256": "35ce6c8d99e0511fe2315eb001f37c3990825e2c61dd608fdf5b1b93f191583d",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": {
+      "candidate_sources_sha256": "8ac5038165094dc058746d62b82b5e03410a2687b5aa3170ba1b2fc6819d7665",
+      "changed_modules": 51,
+      "compiler_selected_sources": 58,
+      "control_sha256": "0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734",
+      "parent_sources_sha256": "2dbc108ffcbe4429e6de9f65c3945282f204f8963fff9ad365434cc0866affa2",
+      "raw_pointer_types_removed": 116,
+      "removed_declarations": {
+        "struct": 55,
+        "type": 5
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": {
+      "candidate_sources_sha256": "d5a2a2045a270cc1a43c681c2646818596362aa04b2d15d11ef1e83e8c916bf7",
+      "changed_modules": 0,
+      "compiler_selected_sources": 66,
+      "control_sha256": "0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a",
+      "parent_sources_sha256": "d5a2a2045a270cc1a43c681c2646818596362aa04b2d15d11ef1e83e8c916bf7",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a": {
+      "candidate_sources_sha256": "a492efbdc6bdbd0857ff0b06045f7b4ba1822962d9f051c91ecd023688be240a",
+      "changed_modules": 0,
+      "compiler_selected_sources": 97,
+      "control_sha256": "3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294",
+      "parent_sources_sha256": "a492efbdc6bdbd0857ff0b06045f7b4ba1822962d9f051c91ecd023688be240a",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/resize2fs/b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005/libresize2fs_audit.a": {
+      "candidate_sources_sha256": "dd3b3131888bda290b9d99c07994afb584a099e006f51ab43a5ef0375464f17f",
+      "changed_modules": 0,
+      "compiler_selected_sources": 77,
+      "control_sha256": "b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005",
+      "parent_sources_sha256": "dd3b3131888bda290b9d99c07994afb584a099e006f51ab43a5ef0375464f17f",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": {
+      "candidate_sources_sha256": "ee394e846a17b8ecd2dba73b42678fd6a5b12712a2221aa2cf7376ab6e651259",
+      "changed_modules": 0,
+      "compiler_selected_sources": 88,
+      "control_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966",
+      "parent_sources_sha256": "ee394e846a17b8ecd2dba73b42678fd6a5b12712a2221aa2cf7376ab6e651259",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "candidate_sources_sha256": "b62db0614906c0c63d9b147ead4b36f031c1d7d6f5084e8dd880383d4df17f91",
+      "changed_modules": 0,
+      "compiler_selected_sources": 27,
+      "control_sha256": "bdaebfb4d3a07c60c3b75aaab722967e24002fdfb1f78094370a8cfc28bc4e73",
+      "parent_sources_sha256": "b62db0614906c0c63d9b147ead4b36f031c1d7d6f5084e8dd880383d4df17f91",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "candidate_sources_sha256": "ef1b7fbd0656e5acde885e4527097ef64d225d83d775335e561f027d12a23ad5",
+      "changed_modules": 0,
+      "compiler_selected_sources": 192,
+      "control_sha256": "b6def5e6a86efc3bc82d66f15829b5fd0c3e19a46dfc6d0dd973202be2780da7",
+      "parent_sources_sha256": "ef1b7fbd0656e5acde885e4527097ef64d225d83d775335e561f027d12a23ad5",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_sources_sha256": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+      "changed_modules": 0,
+      "compiler_selected_sources": 23,
+      "control_sha256": "edb751afc4ae042655c57eb6aedd8afc1cbd15bdd1ea4185aada669914561371",
+      "parent_sources_sha256": "e22a30e6bc578eab862ac9d3c014d65e41fde877d88766d5ab442d6a777ae994",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "candidate_sources_sha256": "233e45d438e585e5d2d194e4c9947d36033a318a6ce7dd57820093f8c2defbe1",
+      "changed_modules": 8,
+      "compiler_selected_sources": 39,
+      "control_sha256": "ca02f86dbb647f04f50d507ac7a4ee9f08267af7cd3e54a50dec67564e83eac4",
+      "parent_sources_sha256": "fe508d8d8399feee0cbadcce34ae8a4db2c1c32f73514880071fbc20398cb6b1",
+      "raw_pointer_types_removed": 144,
+      "removed_declarations": {
+        "struct": 8,
+        "type": 8
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "candidate_sources_sha256": "3ceb7dcb5763dde72128f6de9dfbdcdaea997d1f183d4b72b99a8e1f92ae2a45",
+      "changed_modules": 0,
+      "compiler_selected_sources": 131,
+      "control_sha256": "773734b6968c400631b9404b1195ac5929648fb397c59caba84bcee0e58c1a11",
+      "parent_sources_sha256": "3ceb7dcb5763dde72128f6de9dfbdcdaea997d1f183d4b72b99a8e1f92ae2a45",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a": {
+      "candidate_sources_sha256": "9e6958894b839d90733bf63a5c9879ed79eaa15762fab98ca74417ce06f31772",
+      "changed_modules": 0,
+      "compiler_selected_sources": 66,
+      "control_sha256": "8cd96bf73956165a926563b194eba0ce04d989a3b8dfb8ae6c26612109ef41fd",
+      "parent_sources_sha256": "9e6958894b839d90733bf63a5c9879ed79eaa15762fab98ca74417ce06f31772",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "candidate_sources_sha256": "afb2dcb73b593194bf276501f940103dc05d79c7ca10aaa571d5871054124e5a",
+      "changed_modules": 0,
+      "compiler_selected_sources": 22,
+      "control_sha256": "5ff96a206286f7ff4565bfa62f7ee8780603ee72f9c65785c5a15ef290a76b20",
+      "parent_sources_sha256": "afb2dcb73b593194bf276501f940103dc05d79c7ca10aaa571d5871054124e5a",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "candidate_sources_sha256": "cfb1bf79e331616f460dfe7550debe390399f70abed3b424ccba36650485233e",
+      "changed_modules": 0,
+      "compiler_selected_sources": 39,
+      "control_sha256": "1cbaa56a34e693834cb675ed84c867bb9e9e27beb9b937a7489ce738bb188e40",
+      "parent_sources_sha256": "cfb1bf79e331616f460dfe7550debe390399f70abed3b424ccba36650485233e",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "candidate_sources_sha256": "4f6ee59f75f908b5bec1453f3e3cfb768ddc9662f95ea0c1f677231a75301352",
+      "changed_modules": 11,
+      "compiler_selected_sources": 54,
+      "control_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+      "parent_sources_sha256": "058b84aa9872f6cfabf99b47bca43ede47a9f7fbbd6093b825d2509b6be95297",
+      "raw_pointer_types_removed": 41,
+      "removed_declarations": {
+        "struct": 19
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "candidate_sources_sha256": "10278329fa210227a1cf15b3cf4e3a0228882aa14f3b169d4664b4dffb904d3c",
+      "changed_modules": 0,
+      "compiler_selected_sources": 26,
+      "control_sha256": "02f2edfb2c719651a666dc8770c2b93a826d5bec1bb292a35ce3010a61195ab6",
+      "parent_sources_sha256": "10278329fa210227a1cf15b3cf4e3a0228882aa14f3b169d4664b4dffb904d3c",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "candidate_sources_sha256": "46ba7b67b0c220bca9212d6442255b9d291ba9d413284518dc111ec35df3d359",
+      "changed_modules": 0,
+      "compiler_selected_sources": 33,
+      "control_sha256": "7f71416e28b6c193c2c902568dbc524a518e85517094ba30f1ff16c2f899202b",
+      "parent_sources_sha256": "46ba7b67b0c220bca9212d6442255b9d291ba9d413284518dc111ec35df3d359",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "candidate_sources_sha256": "7786b21b35dd331d64f68b40beb3601eec20e1fadc5b3ed639e269ec90f64487",
+      "changed_modules": 0,
+      "compiler_selected_sources": 22,
+      "control_sha256": "43136894aae2ec3d7be6b4e9ab79a6c9af52e0573dfb3aecf25e6d9036b33bbc",
+      "parent_sources_sha256": "7786b21b35dd331d64f68b40beb3601eec20e1fadc5b3ed639e269ec90f64487",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "candidate_sources_sha256": "86afc29750a1ba5c2657f4ab3c909c49c66544f82684a6aaa427f1642ace5ab0",
+      "changed_modules": 0,
+      "compiler_selected_sources": 24,
+      "control_sha256": "45899102a898d70465fe8e9dd080431bdb3f786234cdbc290e1e526746b042a2",
+      "parent_sources_sha256": "86afc29750a1ba5c2657f4ab3c909c49c66544f82684a6aaa427f1642ace5ab0",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "candidate_sources_sha256": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+      "changed_modules": 0,
+      "compiler_selected_sources": 25,
+      "control_sha256": "0ccc87b5a925ffbd322c2aa74a7ba2fef6cc1d3fab6811e3ad924e480c665ef4",
+      "parent_sources_sha256": "853355aa30f06cd7eeaf115c86a63ef5acb524b910be8fc5c7e029f16484f037",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "candidate_sources_sha256": "13e6a6a5e15818439c0affee6541c9ec4db2b2947ef14b962c783ef14b50d7a4",
+      "changed_modules": 0,
+      "compiler_selected_sources": 34,
+      "control_sha256": "0344af9df8ed062c28936f20ef4ccf0952c047a6abec4de88df986b9870dae6f",
+      "parent_sources_sha256": "13e6a6a5e15818439c0affee6541c9ec4db2b2947ef14b962c783ef14b50d7a4",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "candidate_sources_sha256": "3f52723a4b8c81c02bb0afe9ed7e66b7908516d10ba4b11232d6e8b0d1d8e3d8",
+      "changed_modules": 0,
+      "compiler_selected_sources": 22,
+      "control_sha256": "08ce74297fd167893a03c98612c5f10484dd01f71ff4aee38052665c7c4199b0",
+      "parent_sources_sha256": "3f52723a4b8c81c02bb0afe9ed7e66b7908516d10ba4b11232d6e8b0d1d8e3d8",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "candidate_sources_sha256": "74744c2f3a86e6f58b281d83e14c62dc679df8dfb9c36aab466ab70cc40d99ed",
+      "changed_modules": 0,
+      "compiler_selected_sources": 17,
+      "control_sha256": "a23565b59f84055c02b6221fc500d94731c00ac3ce2cc2633e4bb02d3f4deca7",
+      "parent_sources_sha256": "74744c2f3a86e6f58b281d83e14c62dc679df8dfb9c36aab466ab70cc40d99ed",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "candidate_sources_sha256": "78dcb5a42a700bb389735b66bb46674c299005d61d10a541122ff45496e9c2d6",
+      "changed_modules": 0,
+      "compiler_selected_sources": 23,
+      "control_sha256": "556cdced2a39e7b3c34f88c49e3b3ce689388fd1a2e73b8d07f3196c958039ce",
+      "parent_sources_sha256": "78dcb5a42a700bb389735b66bb46674c299005d61d10a541122ff45496e9c2d6",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "candidate_sources_sha256": "b85bf602d3810b8f27b676aea99d774d12bd9e3efcf364d0da68dbea5f94094f",
+      "changed_modules": 0,
+      "compiler_selected_sources": 21,
+      "control_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+      "parent_sources_sha256": "b85bf602d3810b8f27b676aea99d774d12bd9e3efcf364d0da68dbea5f94094f",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "candidate_sources_sha256": "2f9f688a66bb511bbee2b9147ec52c1416c168b6865b334c8674c4ebf82c9da1",
+      "changed_modules": 0,
+      "compiler_selected_sources": 26,
+      "control_sha256": "f198a7c2a53b728e7b28b05c548cc0acaad3504ac4afa01e9679eb418f224904",
+      "parent_sources_sha256": "2f9f688a66bb511bbee2b9147ec52c1416c168b6865b334c8674c4ebf82c9da1",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "candidate_sources_sha256": "3cc79939897d97dcf9b34d22727d2c6e9bd1113b18fc976751c2f649c9966189",
+      "changed_modules": 0,
+      "compiler_selected_sources": 19,
+      "control_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+      "parent_sources_sha256": "3cc79939897d97dcf9b34d22727d2c6e9bd1113b18fc976751c2f649c9966189",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "candidate_sources_sha256": "9ec8cd9e901592c2e831ba4a0feec321051dbf1ffbac93816d3e00daa6edc890",
+      "changed_modules": 0,
+      "compiler_selected_sources": 24,
+      "control_sha256": "b90ad19c78336737f8f2e2c6f7e2165693e2167a766fd0a9deac29405349bbd9",
+      "parent_sources_sha256": "9ec8cd9e901592c2e831ba4a0feec321051dbf1ffbac93816d3e00daa6edc890",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "candidate_sources_sha256": "3fed5c27407492a9c01403daedd8ab319198cdf0ac8844d15eb191d385c1a048",
+      "changed_modules": 0,
+      "compiler_selected_sources": 28,
+      "control_sha256": "2b112b0369b3991459e7da900a0d53da4b6892aa3ea25ad982917014b848f8ad",
+      "parent_sources_sha256": "3fed5c27407492a9c01403daedd8ab319198cdf0ac8844d15eb191d385c1a048",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "candidate_sources_sha256": "dc48b768abde699e488772dd405f305138fbd644788e360d0f24c5e9eb0f1ee8",
+      "changed_modules": 0,
+      "compiler_selected_sources": 29,
+      "control_sha256": "89ee067a7e2187903a576a628b0f144d7ba93b03bb19af83a0dfe9acc7a0a72e",
+      "parent_sources_sha256": "dc48b768abde699e488772dd405f305138fbd644788e360d0f24c5e9eb0f1ee8",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "candidate_sources_sha256": "860bc69ccbc251aa2f339b35ef105a8d5d2ae6ec70afd5fba9c02e663a246e79",
+      "changed_modules": 0,
+      "compiler_selected_sources": 32,
+      "control_sha256": "a1f5d228eb77d9721b6e9e937278b03c9e240618ed84cede5cef5fdf7450b019",
+      "parent_sources_sha256": "860bc69ccbc251aa2f339b35ef105a8d5d2ae6ec70afd5fba9c02e663a246e79",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "candidate_sources_sha256": "a52573b2b0a1c9f62850985a34cb528774a13b442ed3d05d621a4d8bdec382de",
+      "changed_modules": 0,
+      "compiler_selected_sources": 40,
+      "control_sha256": "62d6eb4075a963b567487efca7b52f175169f54f5b8fdb86c2c2b5b3e5bdaf9a",
+      "parent_sources_sha256": "a52573b2b0a1c9f62850985a34cb528774a13b442ed3d05d621a4d8bdec382de",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "candidate_sources_sha256": "07b8c14f81aa146a541173481f2f563c9b4213a9de5831c32e5cf9b133b6a855",
+      "changed_modules": 0,
+      "compiler_selected_sources": 37,
+      "control_sha256": "e785ebf7c8d91f1f1d903342d6fd81a9b38d0f7e4ee678cae510ef65d5efc9f2",
+      "parent_sources_sha256": "07b8c14f81aa146a541173481f2f563c9b4213a9de5831c32e5cf9b133b6a855",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "candidate_sources_sha256": "e78606794400cbcb94a4be26672f3e7c4b0ca6a346fe00eb69421394fd12fc2a",
+      "changed_modules": 0,
+      "compiler_selected_sources": 25,
+      "control_sha256": "280a92a7c88606b862573be5cf398da3c63190550230a3ab393bc1bc79407d17",
+      "parent_sources_sha256": "e78606794400cbcb94a4be26672f3e7c4b0ca6a346fe00eb69421394fd12fc2a",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "candidate_sources_sha256": "215588c17bcf8850237d4e47f1cb91cae67b5403318b9d95a78007261c8b7bb6",
+      "changed_modules": 0,
+      "compiler_selected_sources": 25,
+      "control_sha256": "452a73276b36e474e976b26131a9d045b3e4474b7a9926438e6ef0737f568e5e",
+      "parent_sources_sha256": "215588c17bcf8850237d4e47f1cb91cae67b5403318b9d95a78007261c8b7bb6",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "candidate_sources_sha256": "bae0b20b60b16fc6fba30535c41b15e40f3b08ecfea5861d57c17f1bf9869e0c",
+      "changed_modules": 0,
+      "compiler_selected_sources": 25,
+      "control_sha256": "3d07648a644421c8f076a0f4bd6235342354f7b66355cb06c225cb77774b7569",
+      "parent_sources_sha256": "bae0b20b60b16fc6fba30535c41b15e40f3b08ecfea5861d57c17f1bf9869e0c",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "candidate_sources_sha256": "a57b0aa631ec13ac3b30ff743017d13a2b8131435a4172fbbb4f492a92909cda",
+      "changed_modules": 0,
+      "compiler_selected_sources": 18,
+      "control_sha256": "ffee1e49a403211e20c1f111e49bc9a47d0c4455d54ecc97658aa99d9b5ac35d",
+      "parent_sources_sha256": "a57b0aa631ec13ac3b30ff743017d13a2b8131435a4172fbbb4f492a92909cda",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "candidate_sources_sha256": "70f170aadccbeaa85312fb52ef56e3955dd8fb03c6649ac74f21de28d4f4f041",
+      "changed_modules": 0,
+      "compiler_selected_sources": 22,
+      "control_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+      "parent_sources_sha256": "70f170aadccbeaa85312fb52ef56e3955dd8fb03c6649ac74f21de28d4f4f041",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a": {
+      "candidate_sources_sha256": "4bdd26e1bf1b0fbb30d3d6cbd3184428641856f1bb0da4c584b5c2e59e0fe4f3",
+      "changed_modules": 11,
+      "compiler_selected_sources": 13,
+      "control_sha256": "f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6",
+      "parent_sources_sha256": "23677495540d0a078eaacaa371c2defbc32cc51b5a1750b3b52cb0a2322afd29",
+      "raw_pointer_types_removed": 42,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 16
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a": {
+      "candidate_sources_sha256": "f8f8f258f1193a00e8013ce6813bdab5d144f1e3a55b1933b46166363269911a",
+      "changed_modules": 23,
+      "compiler_selected_sources": 25,
+      "control_sha256": "e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609",
+      "parent_sources_sha256": "e3e8ce30bf45f4101601bcb712991d7450c15a540e45961899e75e089dbb156f",
+      "raw_pointer_types_removed": 88,
+      "removed_declarations": {
+        "struct": 23,
+        "type": 27
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a": {
+      "candidate_sources_sha256": "856bf4e4a06f48abc7b2908db88e1300923e9364e483e70284b5df3d63b45493",
+      "changed_modules": 15,
+      "compiler_selected_sources": 17,
+      "control_sha256": "e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665",
+      "parent_sources_sha256": "3106c436e5dfa9abc3246f3a653dc4c8eebc405b2fc95d92701e8f8504769c73",
+      "raw_pointer_types_removed": 62,
+      "removed_declarations": {
+        "struct": 17,
+        "type": 23
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a": {
+      "candidate_sources_sha256": "4a0566b0b62ea8ee2b976a1d2ec4526b517e6881f62e33445140160ce888ccf2",
+      "changed_modules": 13,
+      "compiler_selected_sources": 15,
+      "control_sha256": "8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831",
+      "parent_sources_sha256": "308cd6b438c45320ac2d43acdfb006a27dd1f5d004c25982aa29b996008f3830",
+      "raw_pointer_types_removed": 50,
+      "removed_declarations": {
+        "struct": 13,
+        "type": 18
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a": {
+      "candidate_sources_sha256": "5ef6121f7ca8d894c615d33ccbc57db03d122ef720127d72f74a4b3840007c5d",
+      "changed_modules": 12,
+      "compiler_selected_sources": 15,
+      "control_sha256": "2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7",
+      "parent_sources_sha256": "cc92e5165bfa9a6193b4b6f536106da30d49a97db6858860f249888be07e544d",
+      "raw_pointer_types_removed": 46,
+      "removed_declarations": {
+        "struct": 12,
+        "type": 17
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a": {
+      "candidate_sources_sha256": "4a668e3911c607d18c8ccd2b50510c3939da3e700b4db0a64a47dac9b78f44b2",
+      "changed_modules": 11,
+      "compiler_selected_sources": 13,
+      "control_sha256": "de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da",
+      "parent_sources_sha256": "e7df3695b2b591b77d25418f60bdea93be4b61e1f7e91aaae698cf77fea75a29",
+      "raw_pointer_types_removed": 42,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 16
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a": {
+      "candidate_sources_sha256": "f8afe13a061a72da63fd427836dafa18de2186b6dceaa4b74140ff4ee9505ffb",
+      "changed_modules": 0,
+      "compiler_selected_sources": 102,
+      "control_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+      "parent_sources_sha256": "f8afe13a061a72da63fd427836dafa18de2186b6dceaa4b74140ff4ee9505ffb",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a": {
+      "candidate_sources_sha256": "8c456c2eff1cba31f59bd3120369656e0718d86218f3bf525662f61239ed0061",
+      "changed_modules": 12,
+      "compiler_selected_sources": 14,
+      "control_sha256": "e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7",
+      "parent_sources_sha256": "b55845375a916aeddf048c6f9b564ffa988dfebefc86d4e9a8b65576e8ba910a",
+      "raw_pointer_types_removed": 46,
+      "removed_declarations": {
+        "struct": 12,
+        "type": 17
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "candidate_sources_sha256": "dd80ed343708a11e27328e0559c6dda0b7eb93c7e975ee4fd943c155f4af4d18",
+      "changed_modules": 13,
+      "compiler_selected_sources": 15,
+      "control_sha256": "cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11",
+      "parent_sources_sha256": "2323ca42ba9869ed7c3bca02fb42e1859711ae88e45a6b3d3cd313bd289223d1",
+      "raw_pointer_types_removed": 50,
+      "removed_declarations": {
+        "struct": 13,
+        "type": 18
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a": {
+      "candidate_sources_sha256": "059473964d12c1012b89eb005d170cf71b6c52139c16921f9c9dfa47134efa80",
+      "changed_modules": 11,
+      "compiler_selected_sources": 13,
+      "control_sha256": "87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a",
+      "parent_sources_sha256": "ed779a56aecd741268db7d4e7fa31aad1ac8213ac08a3c4c8255875eac1293a6",
+      "raw_pointer_types_removed": 42,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 16
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a": {
+      "candidate_sources_sha256": "2927f7f651eb84f54e10a0a0d1f676001f74b4d34b09168ffa03ecdd0874ef91",
+      "changed_modules": 30,
+      "compiler_selected_sources": 32,
+      "control_sha256": "457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569",
+      "parent_sources_sha256": "62ba9ed9bc2f3950629262ee70acbdb5084822f7699c62f9f29fcebf1ea02e92",
+      "raw_pointer_types_removed": 348,
+      "removed_declarations": {
+        "struct": 73,
+        "type": 44
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a": {
+      "candidate_sources_sha256": "3be94644be46c86670b120ce869b617f41748a7a027116f950a641944d4c5103",
+      "changed_modules": 11,
+      "compiler_selected_sources": 13,
+      "control_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+      "parent_sources_sha256": "7a45c7eb9cd467993e029642e94c421284cbc265406d4d018714b5d02266aef0",
+      "raw_pointer_types_removed": 42,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 16
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a": {
+      "candidate_sources_sha256": "06e7a002020f1c6a64cf6043498cf961d86b9257e4c3d513807beaaea9ecfa11",
+      "changed_modules": 11,
+      "compiler_selected_sources": 13,
+      "control_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+      "parent_sources_sha256": "b8ece2209cc76d1bd9562bd6867c37a22ba55dea9d6b745f830f0db510559b76",
+      "raw_pointer_types_removed": 42,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 16
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a": {
+      "candidate_sources_sha256": "5bb6d7a405fb574c568d5ec4ef808e023d2b40ef1de23396ba5d7b83d6af834c",
+      "changed_modules": 20,
+      "compiler_selected_sources": 22,
+      "control_sha256": "773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4",
+      "parent_sources_sha256": "7e3b96018b1a14f7a3e829cba92d66812734145ca407b3d8d01d915458893220",
+      "raw_pointer_types_removed": 76,
+      "removed_declarations": {
+        "struct": 19,
+        "type": 28
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a": {
+      "candidate_sources_sha256": "d9f034b6b9a6386e760171d58b06528910d218a7a446d43331a9e0b128de3f94",
+      "changed_modules": 0,
+      "compiler_selected_sources": 114,
+      "control_sha256": "8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be",
+      "parent_sources_sha256": "d9f034b6b9a6386e760171d58b06528910d218a7a446d43331a9e0b128de3f94",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/dsfield-names/9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7/libtipc_audit.a": {
+      "candidate_sources_sha256": "914a5d1613e1dfe88c6b719e4283216304ee6675f34245e9deef18d2a68ef3c7",
+      "changed_modules": 22,
+      "compiler_selected_sources": 24,
+      "control_sha256": "9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7",
+      "parent_sources_sha256": "c43ea769d43614258075af792749f0e171e59b7c2e14fc32de0827b9755bb73a",
+      "raw_pointer_types_removed": 78,
+      "removed_declarations": {
+        "struct": 22,
+        "type": 23
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a": {
+      "candidate_sources_sha256": "3789faced9a2138d9a855ea057726ebabf265876384a634ec99a3f50fb224451",
+      "changed_modules": 12,
+      "compiler_selected_sources": 14,
+      "control_sha256": "5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11",
+      "parent_sources_sha256": "7dbdb56fe9c9bc9e1aa3530c5a8d96ad881feb48dac147a5dd74b9623cb8cdd6",
+      "raw_pointer_types_removed": 49,
+      "removed_declarations": {
+        "struct": 13,
+        "type": 17
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a": {
+      "candidate_sources_sha256": "9709e8370f631b0370a56d57d78b1796dc46c4ca908307f72189b1432feeb04b",
+      "changed_modules": 20,
+      "compiler_selected_sources": 24,
+      "control_sha256": "c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a",
+      "parent_sources_sha256": "6815ef9ab67d49affe4a122fe6fb4bd87552e5f2e8fa4898783cd8439a1499b2",
+      "raw_pointer_types_removed": 114,
+      "removed_declarations": {
+        "struct": 22,
+        "type": 27
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a": {
+      "candidate_sources_sha256": "e3af57430f72164b3fa0c82b2463438c829a0823224c02cc3f4bf41415eb1271",
+      "changed_modules": 0,
+      "compiler_selected_sources": 28,
+      "control_sha256": "ac868cae19c7db93e17944b5d950929647cbd04e7364b1b34da459a8e4fc23b5",
+      "parent_sources_sha256": "e3af57430f72164b3fa0c82b2463438c829a0823224c02cc3f4bf41415eb1271",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a": {
+      "candidate_sources_sha256": "b16fc678fa91109bcd9a1b583174dfa11357726c5524664379c375c191a942bf",
+      "changed_modules": 37,
+      "compiler_selected_sources": 40,
+      "control_sha256": "8bc04efc48267bec72b1ee58f01dc78d2826527efdf64de082ca416768aae689",
+      "parent_sources_sha256": "18b00014082f6a19f5a0ac30b379d779f2bcaa0092e93967e0c79aefe2ced35b",
+      "raw_pointer_types_removed": 148,
+      "removed_declarations": {
+        "struct": 37,
+        "type": 37
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "candidate_sources_sha256": "567f7d5eb5065bf7ea47ed36d0206e2af2a01e4629cdd893b577a043ea885c61",
+      "changed_modules": 12,
+      "compiler_selected_sources": 14,
+      "control_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "parent_sources_sha256": "208f6acfccb04c82a5949027ca02e8344c785db5c792e992923f3378471e61cf",
+      "raw_pointer_types_removed": 36,
+      "removed_declarations": {
+        "struct": 6,
+        "type": 12
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/m4-1.4.21/translations/c2rust-0.22.1/m4-1.4.21-stable/target/release/libm4_1_4_21_normalized_audit.a": {
+      "candidate_sources_sha256": "5639d85e0ae2d9e96b371e69bdde1c72e7cfc3fcc621ba8d5d45c2d27f070e74",
+      "changed_modules": 0,
+      "compiler_selected_sources": 13,
+      "control_sha256": "1c6ebfb271add5d6fb74bb877907b69759e7f6b202ef1a8341ca30e6dfc96fc1",
+      "parent_sources_sha256": "5639d85e0ae2d9e96b371e69bdde1c72e7cfc3fcc621ba8d5d45c2d27f070e74",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/ncurses-6.6/translations/c2rust-0.22.1/ncurses-6.6-normalized-audit-stable/target/release/libncurses_6_6_normalized_audit.a": {
+      "candidate_sources_sha256": "7b973301d8ff741609066aa78e20576598b38bcacfdedf90e9de7ab0beb6d7d4",
+      "changed_modules": 0,
+      "compiler_selected_sources": 266,
+      "control_sha256": "ea368da66151d2217604544b72bbef827f2982e0ad2c9b8231aa4d4412c52b97",
+      "parent_sources_sha256": "7b973301d8ff741609066aa78e20576598b38bcacfdedf90e9de7ab0beb6d7d4",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "candidate_sources_sha256": "394ab0944b964d49284340eb9f9cff7e506b7e2579ba653237c40af34479a11e",
+      "changed_modules": 0,
+      "compiler_selected_sources": 69,
+      "control_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+      "parent_sources_sha256": "394ab0944b964d49284340eb9f9cff7e506b7e2579ba653237c40af34479a11e",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a": {
+      "candidate_sources_sha256": "14fdb2af1f4bac2c6c5804349af04b1be55439a52864685b2c38c3b08dc5c92b",
+      "changed_modules": 0,
+      "compiler_selected_sources": 37,
+      "control_sha256": "d3e6b0b4d941a034d0b40511835bf1177dc62bfa38bf05287fad2775a9f2da26",
+      "parent_sources_sha256": "14fdb2af1f4bac2c6c5804349af04b1be55439a52864685b2c38c3b08dc5c92b",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "candidate_sources_sha256": "db09793055f30fe2de51f26a3b8cb6fcf37d93eebdd6f67d204b099bdff31dee",
+      "changed_modules": 49,
+      "compiler_selected_sources": 51,
+      "control_sha256": "fc9bbc1b3ac66a1a2843874bb2aed924c7ce20b1dd4946f6dd0054642a935a57",
+      "parent_sources_sha256": "3e8ef0ce84819b1306dc9c3fa3eeb5bb7fc73a9b7847195d98a1edc19ffd8b41",
+      "raw_pointer_types_removed": 364,
+      "removed_declarations": {
+        "struct": 58,
+        "type": 55
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "candidate_sources_sha256": "e9f8e49520f769b1ade0ea98ecde8006b748354239f61a992ca7dafd06a863c4",
+      "changed_modules": 0,
+      "compiler_selected_sources": 87,
+      "control_sha256": "99cddd80c240b7f1fce4fb5a278fef15a1a836b6b3b5ae1c6a82065407ef708c",
+      "parent_sources_sha256": "e9f8e49520f769b1ade0ea98ecde8006b748354239f61a992ca7dafd06a863c4",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "candidate_sources_sha256": "fd4cf0526e6da322e69650a88dc8e20153d29d2952670fcbc5cbc80dbcd14d59",
+      "changed_modules": 0,
+      "compiler_selected_sources": 198,
+      "control_sha256": "1f03d771809640b56a6df61f4f297ebfbf08cdb2ae3fd2b88303da7b58d8a917",
+      "parent_sources_sha256": "fd4cf0526e6da322e69650a88dc8e20153d29d2952670fcbc5cbc80dbcd14d59",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "candidate_sources_sha256": "142745805813a21c37c48d548246afce2f5dee5d2f4dc0a8d0bbf5a949b0ece6",
+      "changed_modules": 0,
+      "compiler_selected_sources": 195,
+      "control_sha256": "30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3",
+      "parent_sources_sha256": "142745805813a21c37c48d548246afce2f5dee5d2f4dc0a8d0bbf5a949b0ece6",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a": {
+      "candidate_sources_sha256": "4f733566e5065c2ec6996099a3f440d8f42851c1a774628680fa9ce832966c5a",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "f523bf614d565fa4233a02bb4e1db702d807dce56fa3329fc5f1979ed1d79544",
+      "parent_sources_sha256": "4f733566e5065c2ec6996099a3f440d8f42851c1a774628680fa9ce832966c5a",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "candidate_sources_sha256": "243876d7ed2649ac84849fe6b39d1c88062c71f5d5c240228cfcb4455a6d6293",
+      "changed_modules": 1,
+      "compiler_selected_sources": 12,
+      "control_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "parent_sources_sha256": "cf9cefc135095506b39309d1002d6348f4774a463328a64d497d9a28e1f32759",
+      "raw_pointer_types_removed": 2,
+      "removed_declarations": {
+        "struct": 1,
+        "type": 3
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "candidate_sources_sha256": "f46f880c23b35efb6c58afb0eb91d30d59a85e89b85880f7556d42454a7e711c",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+      "parent_sources_sha256": "f46f880c23b35efb6c58afb0eb91d30d59a85e89b85880f7556d42454a7e711c",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+      "candidate_sources_sha256": "2a8af08697bdfb36794b887e659ec4a5947a6ed21a874605b68df3f9e9909cc9",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "e92f47064a28ad625ed422e6fee68730c8b0ea88e280b7bfdda4e332ef726b97",
+      "parent_sources_sha256": "2a8af08697bdfb36794b887e659ec4a5947a6ed21a874605b68df3f9e9909cc9",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+      "candidate_sources_sha256": "fd43f1517c1f36266e51decb2e7af65e5779254a370e03016784099454c32b63",
+      "changed_modules": 0,
+      "compiler_selected_sources": 12,
+      "control_sha256": "dca7842726bd5ebde6bb92f702ed0e32ee4d092d741c355afe56638fbd9fc547",
+      "parent_sources_sha256": "fd43f1517c1f36266e51decb2e7af65e5779254a370e03016784099454c32b63",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "candidate_sources_sha256": "27b507acc81d6d13553fe5c1fc49409ebaf2a90e272ee7f67b681a549c979c03",
+      "changed_modules": 2,
+      "compiler_selected_sources": 12,
+      "control_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "parent_sources_sha256": "291ff43a8ab8b74da574c249215ea0dbbfa346f8013564635fab4ee5bdb4b62d",
+      "raw_pointer_types_removed": 4,
+      "removed_declarations": {
+        "struct": 2,
+        "type": 6
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "candidate_sources_sha256": "e43386a074282ac11d1a465648d65f70ff7c1a6a3204c6be28b92b2e92c97473",
+      "changed_modules": 4,
+      "compiler_selected_sources": 12,
+      "control_sha256": "9ea1f7468488ebee2b091a0c0de1d2b5e26830042fcd64e8c9ba788cb3fefda5",
+      "parent_sources_sha256": "e8b97c02899d1b2788258780d8de12ea5064b8c825d16dd672468f26666da63b",
+      "raw_pointer_types_removed": 8,
+      "removed_declarations": {
+        "struct": 4,
+        "type": 11
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-08-stable/target/release/libutil_linux_small_08_normalized_reachable.a": {
+      "candidate_sources_sha256": "730055f0a3474910159d87ff779d70647de0707d7be53f5bbf7c3bdba5a8e783",
+      "changed_modules": 0,
+      "compiler_selected_sources": 3,
+      "control_sha256": "7ba80103b9a2cfb8483ee3f3d5a05656cc21852719f1f520b144c4f3bb17e361",
+      "parent_sources_sha256": "730055f0a3474910159d87ff779d70647de0707d7be53f5bbf7c3bdba5a8e783",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "candidate_sources_sha256": "c0b197f5d62f0fa0199bb60d9a131bceef43d2d33d04473c6584cc263fe90733",
+      "changed_modules": 3,
+      "compiler_selected_sources": 12,
+      "control_sha256": "5d0fb5c2338227784632eaf8a4bf99abf23575a3aeb493bb8c33f632282884c3",
+      "parent_sources_sha256": "ca5c21714d3c2d0db8f364933332b9171439811154e3b092f44725bad9ca18ba",
+      "raw_pointer_types_removed": 6,
+      "removed_declarations": {
+        "struct": 3,
+        "type": 9
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "candidate_sources_sha256": "9d10acfe20373ccad89f16b738df78c25bae182ad386926223d6bd418d551330",
+      "changed_modules": 3,
+      "compiler_selected_sources": 12,
+      "control_sha256": "ff39a7930076f74ecec7737c46565a4c2816deedd65c07689a3fc334706c4608",
+      "parent_sources_sha256": "33e637f1059ecd5207240f63f2fa799aee6a47627f73aa7f61b2606ad6ce2c31",
+      "raw_pointer_types_removed": 7,
+      "removed_declarations": {
+        "struct": 4,
+        "type": 9
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "candidate_sources_sha256": "089cd9c997115c88211131452f83f1ddcb56181b1662b9ba27eb9e5aaf2b9ca5",
+      "changed_modules": 6,
+      "compiler_selected_sources": 12,
+      "control_sha256": "1b854a7f59b79fb8007d7623d6e9cad19ee3e66c457f25348458e8f32c99b007",
+      "parent_sources_sha256": "d98ec2000e385ee7fdc048c183238c7b0a0891020380eb82a824ce523da14fa2",
+      "raw_pointer_types_removed": 12,
+      "removed_declarations": {
+        "struct": 6,
+        "type": 17
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "candidate_sources_sha256": "f867292b496f7133028a3fd0b2cc331d6f74926d00d308f3c22132b9f44219e9",
+      "changed_modules": 7,
+      "compiler_selected_sources": 12,
+      "control_sha256": "42e96d62388f3e16ed87b95b92f4f9b34eff8eeae5737efbdea60cb2df533c64",
+      "parent_sources_sha256": "a021aacd44ea24988d7fe10ef4d05509a16356ad17913a843dbef2bd802190ae",
+      "raw_pointer_types_removed": 14,
+      "removed_declarations": {
+        "struct": 7,
+        "type": 20
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "candidate_sources_sha256": "845c667a07fc7dee0104b3017526ca551aa2ba2ff9ac681bf6d0c3be9631d8f8",
+      "changed_modules": 9,
+      "compiler_selected_sources": 12,
+      "control_sha256": "655b8e12e5048dcd5c1511de0877ad4b38a338358f00f19fdef5594d7fbaa099",
+      "parent_sources_sha256": "a7d30244f3f2403713a05a6c80cd0c7612bfac3b7ba1889fa82bfa7422326586",
+      "raw_pointer_types_removed": 21,
+      "removed_declarations": {
+        "struct": 12,
+        "type": 27
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "candidate_sources_sha256": "45083922ee5ac8cb146cfa20f79b35159bfea63e884d06527412fbb2dd139a1d",
+      "changed_modules": 8,
+      "compiler_selected_sources": 14,
+      "control_sha256": "5c6587cf76610e5bd220c38c10896e1eb6d021ed6e85e4cebe75057d48e4aab3",
+      "parent_sources_sha256": "8389dc647dfcd517c1545ef9e481ec1aae79a270bbe5ddb40fd5fb97500ce3d2",
+      "raw_pointer_types_removed": 19,
+      "removed_declarations": {
+        "struct": 11,
+        "type": 24
+      },
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+      "candidate_sources_sha256": "4dd698cb6f28d581a362d4c5fa5684fcc4ca541e121961b5d210b261628f9afb",
+      "changed_modules": 0,
+      "compiler_selected_sources": 104,
+      "control_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+      "parent_sources_sha256": "4dd698cb6f28d581a362d4c5fa5684fcc4ca541e121961b5d210b261628f9afb",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "candidate_sources_sha256": "1ad1112f119075366bffef561993b290f2d438c4a653b401a0c0cfacb3674ae3",
+      "changed_modules": 0,
+      "compiler_selected_sources": 46,
+      "control_sha256": "91146c566f13c2058e0cb10ecebbcebb2ee3925e6708cf14a1b17a6b4a8c97d8",
+      "parent_sources_sha256": "1ad1112f119075366bffef561993b290f2d438c4a653b401a0c0cfacb3674ae3",
+      "raw_pointer_types_removed": 0,
+      "removed_declarations": {},
+      "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+    }
+  },
+  "compiler_selection_sha256": "87e524e91001019242a3ab74211dc049c99a117f8cb5937891b9d150442b5e23",
+  "link_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "parent_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "parent_raw_pointer_types": 626874,
+  "projected_pointer_types": 2345,
+  "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+}

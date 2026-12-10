@@ -5,26 +5,58 @@ edition = "2024"
 publish = false
 
 [dependencies]
-rustbox-nm = { path = "../../applets/nm" }
+rustbox-grep = { path = "../../applets/grep", optional = true }
+rustbox-sed = { path = "../../applets/sed", optional = true }
+rustbox-ar = { path = "../../applets/ar", optional = true }
+rustbox-nm = { path = "../../applets/nm", optional = true }
+rustbox-readelf = { path = "../../applets/readelf", optional = true }
+rustbox-elfedit = { path = "../../applets/elfedit", optional = true }
+rustbox-size = { path = "../../applets/size", optional = true }
+rustbox-objdump = { path = "../../applets/objdump", optional = true }
 rustbox-sys = { path = "../rustbox-sys" }
-rustbox-flex = { path = "../../applets/flex" }
-rustbox-bison = { path = "../../applets/bison" }
+rustbox-flex = { path = "../../applets/flex", optional = true }
+rustbox-bison = { path = "../../applets/bison", optional = true }
 libc = { version = "=0.2.191", default-features = false }
+
+[features]
+sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
+default = ["elf-tools", "bison", "flex", "objdump", "sed"]
+objdump = ["dep:rustbox-objdump"]
+elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
+flex = ["dep:rustbox-flex"]
+bison = ["dep:rustbox-bison"]
+
+[[bin]]
+name = "objdump"
+required-features = ["objdump"]
+path = "src/bin/objdump.rs"
+test = false
+bench = false
 
 [[bin]]
 name = "flex"
+required-features = ["flex"]
 path = "src/bin/flex.rs"
 test = false
 bench = false
 
 [[bin]]
 name = "bison"
+required-features = ["bison"]
 path = "src/bin/bison.rs"
 test = false
 bench = false
 
 [[bin]]
-name = "rustbox"
-path = "src/bin/rustbox.rs"
+name = "rustbox-elf"
+path = "src/bin/rustbox-elf.rs"
+required-features = ["elf-tools"]
+test = false
+bench = false
+
+[[bin]]
+name = "sed"
+required-features = ["sed"]
+path = "src/bin/sed.rs"
 test = false
 bench = false

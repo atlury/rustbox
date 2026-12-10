@@ -1,0 +1,25 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 626874,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 559149,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "c9d026e02ce7668224700c885aa919b67b6e537cf428a71662ae0d15680da278",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/filefrag/release/libfilefrag_audit.a": {
+      "candidate_sha256": "0f21cbb3421fddd12423d97aa2f4c84590051cec3cd85106c9d149b5361163f8",
+      "gain": 4,
+      "pilot_sha256": "4d87792ce6252aebb994d2f9d87e8778c8ffe47f7070ba8790faef2026fc656e",
+      "private_helpers_removed": 2
+    }
+  },
+  "selection_delta_sha256": "445fd38d0ac0ae3c42665b6ad19e67715aeebe858e4aa330298ac5d65a22640e",
+  "selection_sha256": "87e524e91001019242a3ab74211dc049c99a117f8cb5937891b9d150442b5e23"
+}

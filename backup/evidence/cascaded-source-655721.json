@@ -1,0 +1,28 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 655721,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 587993,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "archive_sha256": "48ac29da79222a7cc7062931c821a42bacf9e327c710a74d963b37e00f87d210",
+      "gain": 45,
+      "pilot_sha256": "92218482b644fc7f5f9819bc094bde745955225a3bbc1f399fa20c0242ad94f5"
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "archive_sha256": "91146c566f13c2058e0cb10ecebbcebb2ee3925e6708cf14a1b17a6b4a8c97d8",
+      "gain": 253,
+      "pilot_sha256": "50c76bc6a605eda0b323ef55f691f9b195e2906e26f100e42af9784046043827"
+    }
+  },
+  "previous_selection_sha256": "db393bde9d922cefd6e3f9207138f84ebbe0335eee2f328bbe4b3998e92fc369",
+  "selection_delta_sha256": "24dd1242a3944c4911b7952cb259ce5ba59839c2070d241fc890e3a4f6393812",
+  "selection_sha256": "844d4cf9e8e4456f9c59656c493664f582a5adbeb44bcb07f1e8860187ff12dd"
+}

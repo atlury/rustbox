@@ -1,0 +1,21 @@
+{
+  "additional_by_archive": {
+    "libdiffutils_3_12_normalized_audit.a": 16,
+    "libip_audit.a": 532,
+    "libsed_4_10_normalized_audit.a": 399
+  },
+  "counts": {
+    "all": {
+      "after": 666781,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 597037,
+      "before": 607303
+    }
+  },
+  "physical_link_pending": true,
+  "previous_delta": "batches/cascaded-source-667728.delta.json",
+  "selection_delta_sha256": "18328eac02d4c1fb6eab8a011055e2f69628d8f63c2869aa3c8db94e4c813e6b",
+  "selection_sha256": "0d9506deed092fc659f5def8c83e01acb3ef5308207b8fa3acf1def5e15f0731"
+}

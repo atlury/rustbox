@@ -1,0 +1,142 @@
+{
+  "archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "parent_sha256": "e1544a97628b64549e3023f5b8e38ce0b084e3f19814d5df8b6479f5ceaad137",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "7f7a684269ebf0c393e7dbaa1fe33b11af690142de7782f14106c08e8effed4d"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "parent_sha256": "d37ff05532404286a2f4e473cf533652e6d9c69b0352cf400edd3eacca8aeafc",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "007bfe55d6fe4904d021616a619319935f061c2d370b39525426b0ed7073fdfa"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "parent_sha256": "bef074633dd452d788b61f8b8277be74684962c84dd2b969f84b99a9e1a25918",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "a6b312a9dac7650e5a3899eb9e90210cfb1ab407c95d05dc525fd68ad7ca1008"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "parent_sha256": "9faed675cdea039d69525aeb52369b1a67214a7e793170d7393584c0ae489bf3",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "d2efad9ff34e8692697a14ac5b744c191293aa78f20535a75bd34f76921265dd"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "parent_sha256": "c9776baab54075a4d9f96e4c27fd366be052c9beec2a17759641b1b38e0f5ef6",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "8b61496e4db4798dde85147f24d54a6040875c84ce8d8b65e1900d090f6ca1fd"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "parent_sha256": "1967f411e92ff63799eada80aa8052dbab090f841088e0c29d97ee968263dbb3",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "10b09a0093d641664e1b24012390c79e600eedda227db1aee91ca455087fe8eb"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "parent_sha256": "248038ef1ee0480b99194cf9fcde66f1c3d4bb2d08f22e7b10f6aabbaa7da4e3",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "a8fa76a9ebaf99d583a1072558af8c451429b0c2a10c64136ee2988f8bb9927f"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "parent_sha256": "22e7a292522ecbc1f59966ca6b25faa828bfd97a29fb3a3db57c6096a581f33a",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "024fc337e53ae3ce20acf8c9efdefabde8a73bd47e212edc49e157d78b64c327"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "parent_sha256": "32ad7399ea370520137da0a14a4702291475162d4f263ce90ade5aabce7c77be",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "4668f7165a79826d47a548731b297ba57c338c2404540036083eb39cade9b415"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "parent_sha256": "ddca6bbbb1b3c4c350ba2af79e6cff2bce76c7dd7953b76b4cee744298f8477b",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "c29bacef85c950eebe75ca8ee3b5e5672ea07a935294e872db16be9da25786a4"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "parent_sha256": "9e53c1dbcc814c33b3cb83c42d7b8c966e5a61beb19c2b2a925a95d079bfd736",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "6691d6140c91d88f02d608372eeeb30efbbacb511f29625f4b8855f4edaa024b"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "parent_sha256": "12f00e3a0c8b843597dce6e0329c75886154ad4051f2a4f001d194d0beb286ed",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "8ff860421d00e3b29d94a525509432e636788a3eeb76302f14c8fc8193ce4160"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "parent_sha256": "47289f8972c397a1efae86892c38f1620085c64231228a971f078881f6b226d7",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "348b4834d1e426f56c61e2142f7ba864429215b7ec4caa555dd9369399117d6a"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "parent_sha256": "d243280d254e2429b46481aeab89d7fccb0d6ac94ab74a39bb2d503f2d4d1f85",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "02f108f274b1f17d86190fd6c5e158f4cac237dbfca09b5851213e753683685f"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "parent_sha256": "0dcb6a11d4ab01f561fe32bebdb4ad9b2c75c57e5fee042703a06436954175e9",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "ba432cb8eadc6b9c2608a481f8ca4311201feebb9bcf64bdd61c3aa3852f3d5b"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "parent_sha256": "a8d178bb857520ff7b5959cca36556d6dfbabf25abc3fc493bc5afdc52137bc2",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "6911deaf8beab149cda02a6b64bc9a19ceb5dd4feb5a6f7d1bcdc1a29bcff503"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "parent_sha256": "d1a6dc7d818c1f015914191fbe1f8eb877c15327459ae7e937e25fa0940cf3f2",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "ead86ba67bef527bdb275b51badfbfadd409c374997d726e420ddcd95a9ee214"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "parent_sha256": "03aa6c73909d119280202887aea6d9aa9fb4159ccdc38d689861c63740c2d419",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "05895d036b2a252009630ac5caa6113190088e60d3c70532479a185224ee7304"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "parent_sha256": "2fc1c846ba801ae6414ddd44021be57ab3856ee03f01b9d9fd8ecf765a7fe004",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "527b2f58debcd9b718ee10db9bee3269e00df5961a791f74134c709116294248"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "parent_sha256": "432aec95eec865e776dec987febed214aa47369a2ce9d3626b5e3154d0829b77",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "fe6049acf70528f875e94d8b53f0cb2042b6a6c52ba26d129d2f420f0dcd53b1"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "parent_sha256": "a27d77abdded58a65a79206a0eaf28d6f52c80e82fc61402593748a9d63fb404",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "e75de4a0151aac91ad98c654187e41462f3122a5978f8bcea64215fa36912fdd"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "parent_sha256": "2cb88998a5f9bcac7ff1db34f64d929b4cef51419c4f2458874755843cdbba7f",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "705573b57dd6c363687db22fb89352d7a86cec276d5dce4dd14dc8ada55c7a3c"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "parent_sha256": "d1d347e561cc4b22a7438b79c13cf2a9b1800bb24297b3ef18be7d6cc82e9be3",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "8fa31bddeb8f77035904b57b7c26df77f78ca5a6167bc0518fe7904d9ddd94c5"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "parent_sha256": "bdb167e11e5e5d144d1c1cc225549e129fd47c095226e4d2da9457c4d9d16903",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "c898ee943e1202aa766ff99085f5683a24b440106ce6967e276f1c4e3f624816"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "parent_sha256": "9a754af8cf42bda4b00dfbe585d0cb23a823894684c6e243f87f333a7f58950e",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "353334ff9aae4e08d3c503164f0e79184f7a9601c38f59df8837b9d89b1b604b"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "parent_sha256": "1d4aa8dd2299091734ff96e620e9a3c98674ac3a92b17555e7168f178eab1d51",
+      "raw_pointer_types_removed": 15,
+      "source_sha256": "905eb5a23aba88791c13fb15b715ea6cb33f21de59df62eb897b156ad14ed971"
+    }
+  },
+  "order": [
+    "gnulib-getopt-exchange",
+    "inetutils-help-columns",
+    "inetutils-argp-input",
+    "gnulib-basename"
+  ],
+  "selection_sha256": "67a27fc8209e345f3582270cf208dd8bd1f11337f409807b6861161e072bc9be",
+  "source_gain": 390
+}

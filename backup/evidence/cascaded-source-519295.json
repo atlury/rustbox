@@ -1,0 +1,117 @@
+{
+  "binary_sha256": "837fda1c227dbd00691c42a6d6e31e44ed677cf631bff18ce86ad7b9c7675372",
+  "canonical_comparisons": 2256,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 519295,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 480991,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "e8ae99336173b87a9f8b2196cc30abbd5a48a8165abd5dfc90368cf7fede6bad",
+  "previous_selection_sha256": "9b4f591c97f80dcb6b7f8ceaeccc4183ccac17b14e55b25d492678ae5483d33c",
+  "replacements": {
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "candidate_sha256": "4e7500aec9cc66c65e0d3b3545608ff061df8f2beceb2a292c0470b118028e92",
+      "gain": 0,
+      "passes": {
+        "glibc-ctype-values": 0
+      },
+      "pilot_sha256": "b24e01935e3f854a9b7e86d63c698d097c8c887d0642b017085cc13eaf848dcb"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "candidate_sha256": "16230450adf3f62a172216eda260bde977dc384afca08c79b3912b8d80d1165c",
+      "gain": 2,
+      "passes": {
+        "glibc-ctype-values": 2
+      },
+      "pilot_sha256": "ed982723b4fa605f7021c80288a696d7daadb55784767ad1f30e7d15269c5eed"
+    },
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "candidate_sha256": "bd423df7c2986c8ea80ac85e6ac025417d837d9999879f72008b1213fe818e8b",
+      "gain": 0,
+      "passes": {
+        "glibc-ctype-values": 0
+      },
+      "pilot_sha256": "4c24d868b6925f7c8ced28c1fc8f0819980eed359bbe066a3ddfd98c32801371"
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "candidate_sha256": "685e28dc2e764f5b12860efed790a83e01233d87c42b359aac25c852be0efd88",
+      "gain": 0,
+      "passes": {
+        "glibc-ctype-values": 0
+      },
+      "pilot_sha256": "23ef1c2eac68a057aa91518ea5b6c8b555e85139187de866d1e34db99249e664"
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_sha256": "43ed9e84ae6b5fbcae6586f0ffd02719571ae78a4822884b5e3ca4a2b0b8279a",
+      "gain": 0,
+      "passes": {
+        "glibc-ctype-values": 0
+      },
+      "pilot_sha256": "83dce6910a6abcfbe44b28b19170720a4011c575dfc2187e39a3645c49963c31"
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "candidate_sha256": "30dd792f95c9e02b97f384c57dafd0a5b1c358931d67196b061c4b24489bf474",
+      "gain": 2,
+      "passes": {
+        "glibc-ctype-values": 2
+      },
+      "pilot_sha256": "980eae07e861303f1bd73967362b548b78baf2eaa8d82543fa48a3d40cfdcd7a"
+    },
+    "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a": {
+      "candidate_sha256": "e983eb11cedc6f07698cdd515cc3dbdd0c27c7671502deb8c849920a93dcda31",
+      "gain": 6,
+      "passes": {
+        "glibc-ctype-values": 6
+      },
+      "pilot_sha256": "c144a8bcaad531bd3aff7cad2e1e55b8655501f60fa419511533e82dbe08271f"
+    },
+    "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a": {
+      "candidate_sha256": "e299adb6ea3165dbfef82d7444d4296adde11d82be9a66f65768ee9d157958d2",
+      "gain": 4,
+      "passes": {
+        "glibc-ctype-values": 4
+      },
+      "pilot_sha256": "ffcfcfc75718fb8a6a06f25146ed0acdca8b8f0c74c81b6b87af76049612939b"
+    },
+    "work/analysis/ncurses-6.6/translations/c2rust-0.22.1/ncurses-6.6-normalized-audit-stable/target/release/libncurses_6_6_normalized_audit.a": {
+      "candidate_sha256": "c998c9806a4ef44ab3b241306052a648d94dbef47efe4d49b0f0c89b5d79759a",
+      "gain": 2,
+      "passes": {
+        "glibc-ctype-values": 2
+      },
+      "pilot_sha256": "2c88f937fe5bb12267237464828ae76c0d734e42de7a408b59b186ad29057f54"
+    },
+    "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a": {
+      "candidate_sha256": "c1e7434575fa941924bdec3db218967212820f7d24fd87181721e161dd4c2d08",
+      "gain": 2,
+      "passes": {
+        "glibc-ctype-values": 2
+      },
+      "pilot_sha256": "47ba7aece75dc59d053188932446117fb6948b3e4ae64510912294d3ecb24414"
+    },
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "candidate_sha256": "48306bc1fc5aa2e7238291bf080e19effc31bf0372701bd278646aa5340452a6",
+      "gain": 0,
+      "passes": {
+        "glibc-ctype-values": 0
+      },
+      "pilot_sha256": "f691111e8d3ffc723438d0d53f2a7e06867110db6a438c9d93c49b835fa6059e"
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "candidate_sha256": "846927ede18bbc293a04735fedcbbe57b94416c04f579799269ad5f9c384ceb6",
+      "gain": 6,
+      "passes": {
+        "glibc-ctype-values": 6
+      },
+      "pilot_sha256": "cac732a2d476368b0ef7638a6b47540971368119780cd8343d34b040098d6756"
+    }
+  },
+  "selection_delta_sha256": "4f5d262008bd6946351ed004b3164e767a73167eb2fca5d51e6c627843ca37a5",
+  "selection_sha256": "794c8273c3f34047ba60487796d559cb97d203d0cb8aec7efb9b74ae87de44b8"
+}

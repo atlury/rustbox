@@ -1,0 +1,56 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 646493,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 584329,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "archive_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+      "gain": 69,
+      "pilot_sha256": "8670aec9edbfb70e756d1e4c5c7abe8304cdc894dab46360cdef9b1902429e02"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "archive_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+      "gain": 69,
+      "pilot_sha256": "47ddfe3d0f560c922dd6d8aa598147e94dac2d03d1bea6795c47ab2b26d5d4bd"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "archive_sha256": "807db5c35371e1dfd3a0dbba4ecd823b62ac53ec99fca9c223b61073cd25760e",
+      "gain": 168,
+      "pilot_sha256": "b68b1891bab400b2d5f210f0999be9039611f6f6a8db8aa1d2b6b452fe77681e"
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a": {
+      "archive_sha256": "f523bf614d565fa4233a02bb4e1db702d807dce56fa3329fc5f1979ed1d79544",
+      "gain": 67,
+      "pilot_sha256": "4acc77fb838e95851f0d359cdb21093350038d7c0130cff16b4ea4726302ff74"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "a4dc7b2194239112bc34cb674aa4bee78bce38ffed772a26ff75ebf087f49226",
+  "previous_selection_sha256": "e12fd74cce80767920a8e6da6110e02240897b9be6d1c5419f72eacce21032af",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "81a77ea6a536ab1d8982f731dac1dc9aba990da2a369c1ff9e8fe38b49700f84",
+  "selection_sha256": "977f575b095e9ba4e3aeaab660a1c5cd59ce0d84e330267709743a07fd576a1c",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

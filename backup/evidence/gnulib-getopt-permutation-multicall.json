@@ -1,0 +1,1883 @@
+{
+  "archives": {
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": "8472b1f7129b13d3478cc1c888bc3a4382f9d2c2ad8572b23c0c5bcdfe501422",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": "61123cb77653a819c041c25da7dd439aa08e07cc7bbee9b9dc9b0c079646bc20",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": "29539e1e0f272677f0cd363182567cba248d8e56f23e85b24391699dfd161a54",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": "7367629c98bfb2d72b306064bb6fb814968163aadc0ce779c10272ea8aa8c046",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": "2fcc40aff4eac6a964eee7e97b420afb48995a33659af8a10ac49682a9fbb23f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": "7c2baeee5460bf34f31b5f4f2b3270ba604dedae2e86c8dc5abe46d25fd2c915",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": "376e5f255578db9d69800eb1a5ba37fafe1009bc4984fbea7f0e931233e8497b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": "6016f48777c1cd8d05a7412b6f06f6f9715228714b6f0d5db3fc877d94662246",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978",
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": "4bdef7f914e745ec87b941a7f3185fa09bf3dadb3422f272454ac4c53dda133b"
+  },
+  "basename_archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": "7367629c98bfb2d72b306064bb6fb814968163aadc0ce779c10272ea8aa8c046",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": "2fcc40aff4eac6a964eee7e97b420afb48995a33659af8a10ac49682a9fbb23f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": "7c2baeee5460bf34f31b5f4f2b3270ba604dedae2e86c8dc5abe46d25fd2c915",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": "376e5f255578db9d69800eb1a5ba37fafe1009bc4984fbea7f0e931233e8497b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": "6016f48777c1cd8d05a7412b6f06f6f9715228714b6f0d5db3fc877d94662246",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978"
+  },
+  "basename_compiled": {
+    "archives": {
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+        "archive_sha256": "7367629c98bfb2d72b306064bb6fb814968163aadc0ce779c10272ea8aa8c046",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "ftpd_audit-1a7f8e00d6d8ed44.ftpd_audit.60cf4364e0517f6d-cgu.5.rcgu.o",
+          "last_component": "ftpd_audit-1a7f8e00d6d8ed44.ftpd_audit.60cf4364e0517f6d-cgu.5.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+        "archive_sha256": "2fcc40aff4eac6a964eee7e97b420afb48995a33659af8a10ac49682a9fbb23f",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "hostname_audit-e8667efe843cc28b.hostname_audit.8fb2ead6581c0c8d-cgu.2.rcgu.o",
+          "last_component": "hostname_audit-e8667efe843cc28b.hostname_audit.8fb2ead6581c0c8d-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+        "archive_sha256": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "ifconfig_audit-75ed84b117548828.ifconfig_audit.d40b78f5b48cd8ca-cgu.2.rcgu.o",
+          "last_component": "ifconfig_audit-75ed84b117548828.ifconfig_audit.d40b78f5b48cd8ca-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+        "archive_sha256": "7c2baeee5460bf34f31b5f4f2b3270ba604dedae2e86c8dc5abe46d25fd2c915",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "inetd_audit-cdc0e4ab40d7ef54.inetd_audit.536bc0a70bdd51a-cgu.3.rcgu.o",
+          "last_component": "inetd_audit-cdc0e4ab40d7ef54.inetd_audit.536bc0a70bdd51a-cgu.3.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+        "archive_sha256": "376e5f255578db9d69800eb1a5ba37fafe1009bc4984fbea7f0e931233e8497b",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "logger_audit-73dde617e4c02c7d.logger_audit.11ef0a5878f32031-cgu.2.rcgu.o",
+          "last_component": "logger_audit-73dde617e4c02c7d.logger_audit.11ef0a5878f32031-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+        "archive_sha256": "6016f48777c1cd8d05a7412b6f06f6f9715228714b6f0d5db3fc877d94662246",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "ping6_audit-ed227a6734fd3bc5.ping6_audit.4b49555867c8b0d-cgu.2.rcgu.o",
+          "last_component": "ping6_audit-ed227a6734fd3bc5.ping6_audit.4b49555867c8b0d-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+        "archive_sha256": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "ping_audit-18fae58a2c1f22e4.ping_audit.d83c39e4caa63c7d-cgu.2.rcgu.o",
+          "last_component": "ping_audit-18fae58a2c1f22e4.ping_audit.d83c39e4caa63c7d-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+        "archive_sha256": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rcp_audit-ee37d23969efdf19.rcp_audit.a37da47ea3c275ab-cgu.1.rcgu.o",
+          "last_component": "rcp_audit-ee37d23969efdf19.rcp_audit.a37da47ea3c275ab-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+        "archive_sha256": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rexec_audit-981955d2cfc11218.rexec_audit.51f70551d85069b9-cgu.2.rcgu.o",
+          "last_component": "rexec_audit-981955d2cfc11218.rexec_audit.51f70551d85069b9-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+        "archive_sha256": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rexecd_audit-deddb3a6507e4d62.rexecd_audit.a704c53c28e8dd7d-cgu.1.rcgu.o",
+          "last_component": "rexecd_audit-deddb3a6507e4d62.rexecd_audit.a704c53c28e8dd7d-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+        "archive_sha256": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rlogin_audit-f970275e9d945fc3.rlogin_audit.94ea31cff0547981-cgu.2.rcgu.o",
+          "last_component": "rlogin_audit-f970275e9d945fc3.rlogin_audit.94ea31cff0547981-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+        "archive_sha256": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rlogind_audit-478fafc6ef6f9b11.rlogind_audit.eb9ce94c0ef16f44-cgu.2.rcgu.o",
+          "last_component": "rlogind_audit-478fafc6ef6f9b11.rlogind_audit.eb9ce94c0ef16f44-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+        "archive_sha256": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rsh_audit-58ad457625a95ce9.rsh_audit.7c3d6e609e492bcf-cgu.2.rcgu.o",
+          "last_component": "rsh_audit-58ad457625a95ce9.rsh_audit.7c3d6e609e492bcf-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+        "archive_sha256": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "rshd_audit-4353efbd4249689c.rshd_audit.5076bf7eafa2d6b4-cgu.1.rcgu.o",
+          "last_component": "rshd_audit-4353efbd4249689c.rshd_audit.5076bf7eafa2d6b4-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+        "archive_sha256": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "syslogd_audit-845e610e77dc7630.syslogd_audit.37493974f93623e4-cgu.2.rcgu.o",
+          "last_component": "syslogd_audit-845e610e77dc7630.syslogd_audit.37493974f93623e4-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+        "archive_sha256": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "talk_audit-72330eb81204a88b.talk_audit.12284d6fc4141e90-cgu.2.rcgu.o",
+          "last_component": "talk_audit-72330eb81204a88b.talk_audit.12284d6fc4141e90-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+        "archive_sha256": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "talkd_audit-23472758e83da905.talkd_audit.f4da022f42f7a131-cgu.1.rcgu.o",
+          "last_component": "talkd_audit-23472758e83da905.talkd_audit.f4da022f42f7a131-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+        "archive_sha256": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "telnet_audit-b0ce348432a0e8ff.telnet_audit.5e3917d61332c1ac-cgu.7.rcgu.o",
+          "last_component": "telnet_audit-b0ce348432a0e8ff.telnet_audit.5e3917d61332c1ac-cgu.7.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+        "archive_sha256": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "telnetd_audit-dab0ecd2541d6547.telnetd_audit.b6837c5776f611b8-cgu.4.rcgu.o",
+          "last_component": "telnetd_audit-dab0ecd2541d6547.telnetd_audit.b6837c5776f611b8-cgu.4.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+        "archive_sha256": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "tftp_audit-19b8c6e6310d903f.tftp_audit.ff677c3d9ca9d424-cgu.3.rcgu.o",
+          "last_component": "tftp_audit-19b8c6e6310d903f.tftp_audit.ff677c3d9ca9d424-cgu.3.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+        "archive_sha256": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "tftpd_audit-af0ac0a6bbfa3ac7.tftpd_audit.46233f09253ebb56-cgu.1.rcgu.o",
+          "last_component": "tftpd_audit-af0ac0a6bbfa3ac7.tftpd_audit.46233f09253ebb56-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+        "archive_sha256": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "traceroute_audit-8c95d43c3cae6f06.traceroute_audit.cd8b04a212e7f56a-cgu.1.rcgu.o",
+          "last_component": "traceroute_audit-8c95d43c3cae6f06.traceroute_audit.cd8b04a212e7f56a-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+        "archive_sha256": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "uucpd_audit-f90463a89356b8db.uucpd_audit.fd935737d7fc40eb-cgu.2.rcgu.o",
+          "last_component": "uucpd_audit-f90463a89356b8db.uucpd_audit.fd935737d7fc40eb-cgu.2.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      },
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+        "archive_sha256": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "whois_audit-cd8eca885302a06a.whois_audit.43b817c3e794bdb9-cgu.1.rcgu.o",
+          "last_component": "whois_audit-cd8eca885302a06a.whois_audit.43b817c3e794bdb9-cgu.1.rcgu.o"
+        },
+        "source_sha256": "074674b1b6649507f07bdf9e6fe17a073c30102ffbc80588171ebccb140f3d3f",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      }
+    },
+    "driver_sha256": "d47ff7777daa9ed01a11ca9923d6f63af9a78ede72e4bf3dc8d10e97da7df284",
+    "selection_sha256": "d3a40cc15060f353c52ca081dddaf9fccf1f86d7811fdb28d7d866e364bd340b"
+  },
+  "basename_oracle_sha256": "855d57433fff29e512e594c3a9d61273d4098b6d763c8e0ee68a8839696a913e",
+  "binary_sha256": "e5aba8416b8cb92d7df8ac1bac0b0bd67c921a0b89ce5cd382a7b17b430b375b",
+  "columns": {
+    "binary_sha256": "e5aba8416b8cb92d7df8ac1bac0b0bd67c921a0b89ce5cd382a7b17b430b375b",
+    "canonical_sha256": {
+      "clang/dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+      "clang/ifconfig": "5bef020b1bf4d58e86a2b30b9ba8765847f4cde66582d28bca18bc4449354a58",
+      "clang/ping": "73992de68c356b13cc14708087cb8bc922b774397d7af853ac2002a94ef42e86",
+      "gcc/dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+      "gcc/ifconfig": "bc176a7257405a1342d4b0ec1849453938e5f2a31600beb07069c30f72de49df",
+      "gcc/ping": "ed469e0ceffdc299b83f4e355b6c258d7f08cbca8771c89fdc76bc545ad775f1"
+    },
+    "cases": {
+      "dnsdomainname/clang/defaults/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/clang/defaults/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/clang/doc-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+      ],
+      "dnsdomainname/clang/doc-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+      ],
+      "dnsdomainname/clang/first-error/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/clang/first-error/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/clang/header-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+      ],
+      "dnsdomainname/clang/header-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+      ],
+      "dnsdomainname/clang/last-valid/subcommand": [
+        0,
+        "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/clang/last-valid/symlink": [
+        0,
+        "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/clang/long-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+      ],
+      "dnsdomainname/clang/long-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+      ],
+      "dnsdomainname/clang/opt-doc-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+      ],
+      "dnsdomainname/clang/opt-doc-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+      ],
+      "dnsdomainname/clang/short-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/clang/short-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/clang/usage-indent/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+      ],
+      "dnsdomainname/clang/usage-indent/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+      ],
+      "dnsdomainname/gcc/defaults/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/gcc/defaults/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/gcc/doc-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+      ],
+      "dnsdomainname/gcc/doc-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+      ],
+      "dnsdomainname/gcc/first-error/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/gcc/first-error/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/gcc/header-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+      ],
+      "dnsdomainname/gcc/header-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+      ],
+      "dnsdomainname/gcc/last-valid/subcommand": [
+        0,
+        "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/gcc/last-valid/symlink": [
+        0,
+        "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "dnsdomainname/gcc/long-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+      ],
+      "dnsdomainname/gcc/long-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+      ],
+      "dnsdomainname/gcc/opt-doc-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+      ],
+      "dnsdomainname/gcc/opt-doc-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+      ],
+      "dnsdomainname/gcc/short-opt-col/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/gcc/short-opt-col/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+      ],
+      "dnsdomainname/gcc/usage-indent/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+      ],
+      "dnsdomainname/gcc/usage-indent/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+      ],
+      "ifconfig/clang/defaults/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/clang/defaults/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/clang/doc-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+      ],
+      "ifconfig/clang/doc-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+      ],
+      "ifconfig/clang/first-error/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/clang/first-error/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/clang/header-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+      ],
+      "ifconfig/clang/header-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+      ],
+      "ifconfig/clang/last-valid/subcommand": [
+        0,
+        "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/clang/last-valid/symlink": [
+        0,
+        "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/clang/long-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+      ],
+      "ifconfig/clang/long-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+      ],
+      "ifconfig/clang/opt-doc-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+      ],
+      "ifconfig/clang/opt-doc-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+      ],
+      "ifconfig/clang/short-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/clang/short-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/clang/usage-indent/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+      ],
+      "ifconfig/clang/usage-indent/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+      ],
+      "ifconfig/gcc/defaults/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/gcc/defaults/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/gcc/doc-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+      ],
+      "ifconfig/gcc/doc-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+      ],
+      "ifconfig/gcc/first-error/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/gcc/first-error/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/gcc/header-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+      ],
+      "ifconfig/gcc/header-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+      ],
+      "ifconfig/gcc/last-valid/subcommand": [
+        0,
+        "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/gcc/last-valid/symlink": [
+        0,
+        "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ifconfig/gcc/long-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+      ],
+      "ifconfig/gcc/long-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+      ],
+      "ifconfig/gcc/opt-doc-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+      ],
+      "ifconfig/gcc/opt-doc-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+      ],
+      "ifconfig/gcc/short-opt-col/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/gcc/short-opt-col/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+      ],
+      "ifconfig/gcc/usage-indent/subcommand": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+      ],
+      "ifconfig/gcc/usage-indent/symlink": [
+        0,
+        "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+        "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+      ],
+      "ping/clang/defaults/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/clang/defaults/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/clang/doc-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+      ],
+      "ping/clang/doc-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+      ],
+      "ping/clang/first-error/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/clang/first-error/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/clang/header-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+      ],
+      "ping/clang/header-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+      ],
+      "ping/clang/last-valid/subcommand": [
+        0,
+        "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/clang/last-valid/symlink": [
+        0,
+        "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/clang/long-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+      ],
+      "ping/clang/long-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+      ],
+      "ping/clang/opt-doc-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+      ],
+      "ping/clang/opt-doc-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+      ],
+      "ping/clang/short-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/clang/short-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/clang/usage-indent/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+      ],
+      "ping/clang/usage-indent/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+      ],
+      "ping/gcc/defaults/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/gcc/defaults/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/gcc/doc-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+      ],
+      "ping/gcc/doc-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+      ],
+      "ping/gcc/first-error/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/gcc/first-error/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/gcc/header-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+      ],
+      "ping/gcc/header-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+      ],
+      "ping/gcc/last-valid/subcommand": [
+        0,
+        "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/gcc/last-valid/symlink": [
+        0,
+        "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "ping/gcc/long-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+      ],
+      "ping/gcc/long-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+      ],
+      "ping/gcc/opt-doc-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+      ],
+      "ping/gcc/opt-doc-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+      ],
+      "ping/gcc/short-opt-col/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/gcc/short-opt-col/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+      ],
+      "ping/gcc/usage-indent/subcommand": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+      ],
+      "ping/gcc/usage-indent/symlink": [
+        0,
+        "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+        "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+      ]
+    },
+    "comparisons": 108,
+    "driver_sha256": "3209ceec35db2db1b9eb0e25b23312e74c9d8f9a3326bbedb36027a1a11fea00"
+  },
+  "columns_oracle_sha256": "b7211de590d5f75ec53b108d3cb9d3f012d232eace83f0b60d4f58ab76d3e8de",
+  "commands": {
+    "binary_sha256": "e5aba8416b8cb92d7df8ac1bac0b0bd67c921a0b89ce5cd382a7b17b430b375b",
+    "comparisons": 354,
+    "selection_sha256": "d3a40cc15060f353c52ca081dddaf9fccf1f86d7811fdb28d7d866e364bd340b",
+    "side": "candidate",
+    "suites": {
+      "gawk-clang": {
+        "canonical_sha256": {
+          "gawk": "bb87b5c385f8f1713efb2cfdf01d328b69a1116d6af7068fb0765dda3f4efd60"
+        },
+        "driver_sha256": "49c078c730898f692ac82ba06151f9efe49620808a26e53befa2b14685d7b031",
+        "passed": 26,
+        "report_sha256": "7478782cea92c79a2b2fcb3170238f70b64879dcaafd347b5648ce6962e7fac7"
+      },
+      "gawk-gcc": {
+        "canonical_sha256": {
+          "gawk": "3104bf3571f6148f15bc8fae53029c94a50e7b7854d734fca71816725de0f564"
+        },
+        "driver_sha256": "49c078c730898f692ac82ba06151f9efe49620808a26e53befa2b14685d7b031",
+        "passed": 26,
+        "report_sha256": "3e8e143fb71615a388cee10ded2ba0b103ea5f3e02dfa2227d4f161fbd9e5e8d"
+      },
+      "inetutils-clang": {
+        "canonical_sha256": {
+          "dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+          "ftp": "077e8924b9186b7b6b0fdab44bf90bbaad308d45374743e0e6f492df5f2e6a7f",
+          "ftpd": "f740b4bfb770fef21755378810b232b1a557838db4d00e9334498c2a08b82129",
+          "hostname": "a1956414102e48cd14b45d7589257ecbf146ccc0905a1ed3d4055e11c0a30feb",
+          "ifconfig": "5bef020b1bf4d58e86a2b30b9ba8765847f4cde66582d28bca18bc4449354a58",
+          "inetd": "21bd8da7a4ef61ce2486918f82ede36e6c182498364731e54e6289a11cd67306",
+          "logger": "e943d194fcc39710804d0d3ac1c05bd3d89c36edcf2c30e0b5b240c28e5ea0b4",
+          "ping": "73992de68c356b13cc14708087cb8bc922b774397d7af853ac2002a94ef42e86",
+          "ping6": "d4a84e604664d752bf9d7aa876d749313bbc60dd9988fadb7c1d6575cf344255",
+          "rcp": "42c88f5a62a51d2a18006715fd3cabfe3758638a233a36f5eaf27f61bf52b965",
+          "rexec": "6b97ff1a68a593416c6b7e0c0cd07a7c89e7c1ee98fe8c34e9285923b0271b93",
+          "rexecd": "341e3852c18e887524a0632ab126e68d6d6433ac25239ed68681f63a41c7bc56",
+          "rlogin": "ba39bbf44797d127e8cd10fd6d9ae23b30f8860519e144e57c6b37ff162170c6",
+          "rlogind": "457224606fba4f3006851c8259cac8fee2d09796154a8da91d20eb9325d85fc1",
+          "rsh": "01c3a3e1345f1fd19fba9d46059e0ee1b6cef803436e2ef63ee7128911156850",
+          "rshd": "015e036aef212c321199e73943c9c78eb620c42d8ec1ad3efa8349b9b868e882",
+          "syslogd": "8126541fcdf95e0807cfe3e88e127fc80731ed1ba30e511fbee5e531e8c267c6",
+          "talk": "a852720873af30306cc1cbe98f40276afd441a1c137f9618dfc7f74c8aa4e455",
+          "talkd": "59b8bb6f69890e00fa8a60f67fa1786d57437ee6391b49e98048e136946b6e01",
+          "telnet": "e124e0e683895ff66a789c962cc984fa523cf87305fed56e68fc9f1f24df44ff",
+          "telnetd": "073e916a0924f49f4565728d15c334f1a450824638f85a9cc65dc08ff695e80a",
+          "tftp": "58eb9ee8fab86a30b77e7bad6a3da20cc9a54ff3e327b616bcc1384f556d85c4",
+          "tftpd": "90701c725e036a65998749fc94528c75fa61de9f97802d2f7e925e8bd6cd7e74",
+          "traceroute": "7d47b1d04d9e435718c0db866aa6ffa38989f54df2bfd96f76f031ee4f999bb9",
+          "uucpd": "9e3f6e101f182294f87d2b1fff6839c5484dffca394bd4f23db76397c12ab7a2",
+          "whois": "8ede1595102a94fcdaf603df7ab966a3dd226aad15402d2ace061e884a12be81"
+        },
+        "driver_sha256": "f2a3f2cb97c0eb91412d3f324b34af153b29d0266c6918990ab583676962625b",
+        "passed": 133,
+        "report_sha256": "12d62327783bae9618cfb33349bcfa6f26e378022f58a2a47b7b96ff5a29e17f"
+      },
+      "inetutils-gcc": {
+        "canonical_sha256": {
+          "dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+          "ftp": "d544585cab6528d22e16b576bd697871665611241bf98911b260b3ca5720f566",
+          "ftpd": "b9184811b51877e6b828daf8157a9ab5cd898b225ba2588e91e6300d5be8ce71",
+          "hostname": "44cd7480d8149f33aaea9a4b8ac2c9a4c48753d7b4221c3cf4eb81ee7515c26e",
+          "ifconfig": "bc176a7257405a1342d4b0ec1849453938e5f2a31600beb07069c30f72de49df",
+          "inetd": "0f4945b2d29ff794ae21c094aa11bb8b287067847497064894a2125de2c5d911",
+          "logger": "728835647d5763eacde6264e538d81f38c68b1a3f1e89a6400eec68cfb7657b6",
+          "ping": "ed469e0ceffdc299b83f4e355b6c258d7f08cbca8771c89fdc76bc545ad775f1",
+          "ping6": "200b236dcbcefa31abff153b5f577a0af31dd8f1565531054da9caa621d89380",
+          "rcp": "575e89c79575004efe6a28da7577311e05feb315ca73d69e991873d57bdafc53",
+          "rexec": "226195772000a69898983dac5083aa04d218df505abeb0484e155a0a700b9d49",
+          "rexecd": "d3b2f24f85409b958750f4f0e9a6206cf9724be6f594d535b6e0d118e5b0f6b3",
+          "rlogin": "025005861a5ce9b84fb34fda5edf2b00fb2566b29ed3159cc15d244b3ac12f40",
+          "rlogind": "fee7510953a85f27213011ac7b12a898737a6ef912b9629c1f53a4217db79e13",
+          "rsh": "a34d4031582b183be9c8ddd99878c9b82ad97c385ba891d64f6d03ec376585d7",
+          "rshd": "2801faad6135adfafd4c3dd5d2144899f2a03928bbda44ff7034f4955c4346a3",
+          "syslogd": "5d04602e9a29768fbbe04fda54f4a60989e203986a2bec073749a3bcd65b6644",
+          "talk": "c0610556e6ed8dba289b949d62af5594cb82e2238abbde247a5a99bb302bd9e8",
+          "talkd": "e6539aaccf865e32815f5b21cd515db8d4375b6d6cfce86158dda8c253361f54",
+          "telnet": "45824ecd331b54b33463b354523b8b5dc6730468e8eecfe23f4f188715e7eb9d",
+          "telnetd": "4e1b6f0d442ed670a47c65eac1582bf3fe1f596e1eed70400ab2a0205ce495ee",
+          "tftp": "0a4bd24ec0919731a3ed3141cd611b3087f709eec81a8d26256839056c3fa580",
+          "tftpd": "47aea0fbbcd16f50b9fd0c922847c705a18a3f75a3795e062878ec916aad5cb9",
+          "traceroute": "dfa296560f02e3e6c480917cd7df9c9489e3dd442678933ae3370370c31bb5e1",
+          "uucpd": "986cad8d72e7bee044b9b1935acbecfba14afcb15f21138fb087dbe5981cdfc3",
+          "whois": "57d039980ca89b529763ee200bc06b6d17b28762b57160155e9b7285fafe4be8"
+        },
+        "driver_sha256": "f2a3f2cb97c0eb91412d3f324b34af153b29d0266c6918990ab583676962625b",
+        "passed": 133,
+        "report_sha256": "12d62327783bae9618cfb33349bcfa6f26e378022f58a2a47b7b96ff5a29e17f"
+      },
+      "tar-clang": {
+        "canonical_sha256": {
+          "rmt": "179baa2dee1debf58591104e2839bccb3ea7fc0c1cba58fe6df84ffb398f6da1",
+          "tar": "288fa31c75cdb951ab661c23c2c7ce8cc5e9b85bd38350b44d54520b182aef80"
+        },
+        "driver_sha256": "8439f255ea660b232e033f6194c698a68d747915533176cf67e06a61151373c7",
+        "passed": 18,
+        "report_sha256": "8de15005129c533bfde64c1ad108c33f5470d04ba0d4d7ad7df41cf9e6e076eb"
+      },
+      "tar-gcc": {
+        "canonical_sha256": {
+          "rmt": "f72475f06b0b2c9fed84f86ea744e3a7445fb35a4354b8e10b19ac508577934d",
+          "tar": "be8909b9d9c1d05ad408d56bd92c9bb21f53843bd3a433431a030e28433f80c7"
+        },
+        "driver_sha256": "8439f255ea660b232e033f6194c698a68d747915533176cf67e06a61151373c7",
+        "passed": 18,
+        "report_sha256": "b42c8ff9a1139047315e3a8cc0b96cdd15140578497cd43b7bedde430f357bf2"
+      }
+    }
+  },
+  "ctype_archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978"
+  },
+  "ctype_oracles": {
+    "case_conversion": "681f4b4791f263e1204d1b319a9f8ed9789ea875ff5f6a8cb396eaf208e544dc",
+    "classification": "16b3789a941da77689daaead2563601c8a75b1c5d2a3f4fb84686ee680aaf33d"
+  },
+  "group_lookup_archive_comparisons": {
+    "archives": {
+      "libdnsdomainname_audit.a": {
+        "archive_sha256": "61123cb77653a819c041c25da7dd439aa08e07cc7bbee9b9dc9b0c079646bc20",
+        "member": "dnsdomainname_audit-6c15395d7955c1ec.dnsdomainname_audit.40420ea55ac3eb41-cgu.1.rcgu.o",
+        "member_sha256": "7df9771abea8573f314f8413d459b349e0dfeb0b100dc6479b1119a4546ca571",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libftp_audit.a": {
+        "archive_sha256": "29539e1e0f272677f0cd363182567cba248d8e56f23e85b24391699dfd161a54",
+        "member": "ftp_audit-3f844749f0b864fd.ftp_audit.d7f8af21b454a4dc-cgu.5.rcgu.o",
+        "member_sha256": "79d3c0b67a1e92f0421c3d921d056a0394a2dfaaa9990908bc89b1d4ef384bb0",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libftpd_audit.a": {
+        "archive_sha256": "7367629c98bfb2d72b306064bb6fb814968163aadc0ce779c10272ea8aa8c046",
+        "member": "ftpd_audit-1a7f8e00d6d8ed44.ftpd_audit.60cf4364e0517f6d-cgu.5.rcgu.o",
+        "member_sha256": "15e28e91688c0b7dda5ee532abcd0995f99132b2f041f9e0bf6c157ad7d25461",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libhostname_audit.a": {
+        "archive_sha256": "2fcc40aff4eac6a964eee7e97b420afb48995a33659af8a10ac49682a9fbb23f",
+        "member": "hostname_audit-e8667efe843cc28b.hostname_audit.8fb2ead6581c0c8d-cgu.1.rcgu.o",
+        "member_sha256": "6a4149972b7d0c9128365ea744a19b5a3cec3e4b3dd93ab2ae6e54141e62e997",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libifconfig_audit.a": {
+        "archive_sha256": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+        "member": "ifconfig_audit-75ed84b117548828.ifconfig_audit.d40b78f5b48cd8ca-cgu.3.rcgu.o",
+        "member_sha256": "3ee94b859158324b938057d00ba3ec88cd7bdc1f9d5633dfae91cb1982e47cc6",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libinetd_audit.a": {
+        "archive_sha256": "7c2baeee5460bf34f31b5f4f2b3270ba604dedae2e86c8dc5abe46d25fd2c915",
+        "member": "inetd_audit-cdc0e4ab40d7ef54.inetd_audit.536bc0a70bdd51a-cgu.2.rcgu.o",
+        "member_sha256": "3a80a345b71e480e4fd7c72486377f294b61c9b82fc84c67d5374803a901833e",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "liblogger_audit.a": {
+        "archive_sha256": "376e5f255578db9d69800eb1a5ba37fafe1009bc4984fbea7f0e931233e8497b",
+        "member": "logger_audit-73dde617e4c02c7d.logger_audit.11ef0a5878f32031-cgu.1.rcgu.o",
+        "member_sha256": "4c424626d40dfb6ac8a585c607d6140d1ca1f48b32be022ead75b876fd9bb743",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libping6_audit.a": {
+        "archive_sha256": "6016f48777c1cd8d05a7412b6f06f6f9715228714b6f0d5db3fc877d94662246",
+        "member": "ping6_audit-ed227a6734fd3bc5.ping6_audit.4b49555867c8b0d-cgu.1.rcgu.o",
+        "member_sha256": "0876a4fbaf7d59bae35bc307d92eefdc3447e0190d597dd156e96e81c0539436",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libping_audit.a": {
+        "archive_sha256": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+        "member": "ping_audit-18fae58a2c1f22e4.ping_audit.d83c39e4caa63c7d-cgu.2.rcgu.o",
+        "member_sha256": "d023135690d0ec00dae9b325300c46f2ea7490b1a28164bc6a51b72970d9f0ba",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librcp_audit.a": {
+        "archive_sha256": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+        "member": "rcp_audit-ee37d23969efdf19.rcp_audit.a37da47ea3c275ab-cgu.1.rcgu.o",
+        "member_sha256": "af5a1de27197e0be57306501931f40d9cecf8c3b838b0ef9eb411717074c715e",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librexec_audit.a": {
+        "archive_sha256": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+        "member": "rexec_audit-981955d2cfc11218.rexec_audit.51f70551d85069b9-cgu.1.rcgu.o",
+        "member_sha256": "240c6409756a5a2fa61dc1055138677ba2d49c3f32b97fe86cc80a76fd8f0d41",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librexecd_audit.a": {
+        "archive_sha256": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+        "member": "rexecd_audit-deddb3a6507e4d62.rexecd_audit.a704c53c28e8dd7d-cgu.2.rcgu.o",
+        "member_sha256": "9822c2cb68396ad2c97f3be48e15e614261e26bd3f3cd15cd7d4ce947cfef99d",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librlogin_audit.a": {
+        "archive_sha256": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+        "member": "rlogin_audit-f970275e9d945fc3.rlogin_audit.94ea31cff0547981-cgu.1.rcgu.o",
+        "member_sha256": "1f08b2581f6411a39cd656cc795fdf822918fa92eab8e04ce40fc698362a5aa6",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librlogind_audit.a": {
+        "archive_sha256": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+        "member": "rlogind_audit-478fafc6ef6f9b11.rlogind_audit.eb9ce94c0ef16f44-cgu.1.rcgu.o",
+        "member_sha256": "e5eccb23b25800455b1e585860b397caca37ff72f2ec79c5b2b0b6f48cebd819",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librsh_audit.a": {
+        "archive_sha256": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+        "member": "rsh_audit-58ad457625a95ce9.rsh_audit.7c3d6e609e492bcf-cgu.1.rcgu.o",
+        "member_sha256": "d5d23e7e12a005348aa220f43e87939d5b1d04428693db367a06fc054742c215",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "librshd_audit.a": {
+        "archive_sha256": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+        "member": "rshd_audit-4353efbd4249689c.rshd_audit.5076bf7eafa2d6b4-cgu.2.rcgu.o",
+        "member_sha256": "afa0026296bf961cdd21b7dfb2215f6cf59ae7703c18d7c3fe7d49e22ed27808",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libsyslogd_audit.a": {
+        "archive_sha256": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+        "member": "syslogd_audit-845e610e77dc7630.syslogd_audit.37493974f93623e4-cgu.3.rcgu.o",
+        "member_sha256": "d22bac6bbad77ebdc738b7b4a2d84fb0723df27d2f35826a63f103f383feda22",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtalk_audit.a": {
+        "archive_sha256": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+        "member": "talk_audit-72330eb81204a88b.talk_audit.12284d6fc4141e90-cgu.2.rcgu.o",
+        "member_sha256": "b60c65f774bb0844217d1f6c985b93b30963e22edad5020808566df3c2eeb276",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtalkd_audit.a": {
+        "archive_sha256": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+        "member": "talkd_audit-23472758e83da905.talkd_audit.f4da022f42f7a131-cgu.2.rcgu.o",
+        "member_sha256": "8744c97ffaf6220a31cd99895fa493e1dfa89895b2528395f2f2c89d6e6145b8",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtelnet_audit.a": {
+        "archive_sha256": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+        "member": "telnet_audit-b0ce348432a0e8ff.telnet_audit.5e3917d61332c1ac-cgu.5.rcgu.o",
+        "member_sha256": "55ab9a16bb027d35f2d88e226aca7448de490c34b9c885ef889497753eea9fa0",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtelnetd_audit.a": {
+        "archive_sha256": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+        "member": "telnetd_audit-dab0ecd2541d6547.telnetd_audit.b6837c5776f611b8-cgu.2.rcgu.o",
+        "member_sha256": "81d52c5df0a4961d345f855f9007705e9cc97fc575aa7139c3c15b2735a63243",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtftp_audit.a": {
+        "archive_sha256": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+        "member": "tftp_audit-19b8c6e6310d903f.tftp_audit.ff677c3d9ca9d424-cgu.1.rcgu.o",
+        "member_sha256": "c1a29c3d943714975fdb455cb0488675baffc08d31d7f5d8ba70d3e71c01d56e",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtftpd_audit.a": {
+        "archive_sha256": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+        "member": "tftpd_audit-af0ac0a6bbfa3ac7.tftpd_audit.46233f09253ebb56-cgu.2.rcgu.o",
+        "member_sha256": "07584f6840cecbd0f0de06002caeb0f32be6361b6a1f847d5ec1e682aaae7ed7",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libtraceroute_audit.a": {
+        "archive_sha256": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+        "member": "traceroute_audit-8c95d43c3cae6f06.traceroute_audit.cd8b04a212e7f56a-cgu.2.rcgu.o",
+        "member_sha256": "9fcb246b37f4d01fe0913ab6882681927df48c8a9dae6ae01056ea5eb5c7d1ca",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libuucpd_audit.a": {
+        "archive_sha256": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+        "member": "uucpd_audit-f90463a89356b8db.uucpd_audit.fd935737d7fc40eb-cgu.1.rcgu.o",
+        "member_sha256": "61489cd440f33199b07f420e9fcb78ac80f8488e69e8dc92c56560a2d231b098",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      },
+      "libwhois_audit.a": {
+        "archive_sha256": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978",
+        "member": "whois_audit-cd8eca885302a06a.whois_audit.43b817c3e794bdb9-cgu.2.rcgu.o",
+        "member_sha256": "9333c325ea57a6c3af475652f380e2fd691ea436f7e2b9fe17fa315c64232ee8",
+        "text_bytes": 58,
+        "text_sha256": "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c"
+      }
+    },
+    "canonical_sha256": "fb95f466bccb4bc74138f720924dd3eba950ef070ed656a149faeb0d3434ceec",
+    "code_profiles": {
+      "758c709b2dc64f9f0645bdcb027f3feaf378c57146d4caee5ceb80e95d7ce14c": {
+        "cases": 166466,
+        "executable_sha256": "5567fbddedd01e6b10e602d9ade23746ffd38d9dc47fae40e0552215f642fe34",
+        "memcheck": 166466
+      }
+    },
+    "comparisons": 166466,
+    "source_oracle_sha256": "e156ab632e6830aed77d0f1efdbb3ff25f48ae5de0ac86590df77bb68a1d1645"
+  },
+  "group_lookup_oracle_sha256": "e156ab632e6830aed77d0f1efdbb3ff25f48ae5de0ac86590df77bb68a1d1645",
+  "linked_sha256": "bf96f19aff1f9ea4c941f936f72402f194ecbf264ad2b897d9cfc57fef0d34d4",
+  "oracle_sha256": "52a744d76c2adb416197bf38944c13ab12b63b0b28bc1c961feec2cee68471de",
+  "permutation": {
+    "binary_sha256": "e5aba8416b8cb92d7df8ac1bac0b0bd67c921a0b89ce5cd382a7b17b430b375b",
+    "canonical_sha256": {
+      "clang/dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+      "clang/gawk": "bb87b5c385f8f1713efb2cfdf01d328b69a1116d6af7068fb0765dda3f4efd60",
+      "clang/tar": "288fa31c75cdb951ab661c23c2c7ce8cc5e9b85bd38350b44d54520b182aef80",
+      "gcc/dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+      "gcc/gawk": "3104bf3571f6148f15bc8fae53029c94a50e7b7854d734fca71816725de0f564",
+      "gcc/tar": "be8909b9d9c1d05ad408d56bd92c9bb21f53843bd3a433431a030e28433f80c7"
+    },
+    "cases": {
+      "clang/dnsdomainname/0/0/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/dnsdomainname/0/0/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/dnsdomainname/0/1/subcommand": [
+        0,
+        "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/dnsdomainname/0/1/symlink": [
+        0,
+        "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/dnsdomainname/0/2/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/0/2/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/0/3/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/0/3/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/0/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+      ],
+      "clang/dnsdomainname/0/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+      ],
+      "clang/dnsdomainname/1/0/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/0/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/1/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/1/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/2/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/2/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/3/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/3/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/dnsdomainname/1/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "clang/gawk/0/0/subcommand": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/0/symlink": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/1/subcommand": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/1/symlink": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/2/subcommand": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/2/symlink": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/3/subcommand": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/0/3/symlink": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/0/subcommand": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/0/symlink": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/1/subcommand": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/1/symlink": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/2/subcommand": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/2/symlink": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/3/subcommand": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/gawk/1/3/symlink": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/0/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/0/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/1/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/1/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/2/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/2/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/3/subcommand": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/3/symlink": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/0/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "clang/tar/0/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "clang/tar/1/0/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/0/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/1/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/1/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/2/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/2/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/3/subcommand": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/3/symlink": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "clang/tar/1/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "clang/tar/1/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "gcc/dnsdomainname/0/0/subcommand": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/dnsdomainname/0/0/symlink": [
+        0,
+        "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/dnsdomainname/0/1/subcommand": [
+        0,
+        "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/dnsdomainname/0/1/symlink": [
+        0,
+        "fec8bb2d77446df6ffc63bc4f43c3204cf566606d041e964714d67733bf61cf6",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/dnsdomainname/0/2/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/0/2/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/0/3/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/0/3/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/0/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+      ],
+      "gcc/dnsdomainname/0/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "4fd12d436f88decc1524b7a39b4226a72b50f0cacfe6196709541fe7ed16bd2a"
+      ],
+      "gcc/dnsdomainname/1/0/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/0/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/1/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/1/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/2/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/2/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/3/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/3/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/dnsdomainname/1/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ad5c189f5a4122282a41a7fb4b75c9682f4c6eedea88f5c90206488338174daf"
+      ],
+      "gcc/gawk/0/0/subcommand": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/0/symlink": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/1/subcommand": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/1/symlink": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/2/subcommand": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/2/symlink": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/3/subcommand": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/0/3/symlink": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/0/subcommand": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/0/symlink": [
+        0,
+        "13af2e0845fb31e7582e10fd86d8f6f8107ba3009b4043c5d51409f53d185597",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/1/subcommand": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/1/symlink": [
+        0,
+        "25f8ca3019bd52f656550c0874effe5cbdbbad0f012cae7d4948a424abaaa281",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/2/subcommand": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/2/symlink": [
+        0,
+        "7dff9cc4b51202086b6e54580d344bbfd309779cb0ddd5e52be0d91e5e59e0f9",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/3/subcommand": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/gawk/1/3/symlink": [
+        0,
+        "83b622a6dbca386c41a9e087399b59f1bbfd725ba30e9fa0288916cbfa743ca3",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/0/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/0/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/1/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/1/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/2/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/2/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/3/subcommand": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/3/symlink": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/0/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "gcc/tar/0/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "gcc/tar/1/0/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/0/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/1/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/1/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/2/subcommand": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/2/symlink": [
+        0,
+        "e1722f3dcd04fc367b1c3e25ad6edf4d1183ec4fd2be697cad608588b19f275a",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/3/subcommand": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/3/symlink": [
+        0,
+        "424c87bac7dbc92ee588837ab83199a7ddbc70a28de50b6070cd9987c9bf9f34",
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      ],
+      "gcc/tar/1/4/subcommand": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ],
+      "gcc/tar/1/4/symlink": [
+        64,
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "e14c3064353d5060dc807cc85dadda047b792e903f3f83d7bf68beda2c1494b3"
+      ]
+    },
+    "comparisons": 112,
+    "driver_sha256": "27f6905e15cb2d2bba19413c5863e27a13ea350a19eec3a562232f665c2f8ff0"
+  },
+  "short_option_archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": "65e1c19336174548a4c37b411a128e9853437f22155dbf7db843165001a5aea9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": "302ab51b78ae12a6a1b18025ced6a07ca39a800ac7372d76c9bfcc48bd0c6a6b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978"
+  },
+  "short_option_oracle_sha256": "ea4a3906873df52bb56f3a974fab069acb2f5062a06ffb30c4ec73be1e0d5d09",
+  "version_authors_archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": "0aa10702054324f1d0bd5d7d20029cbf57297adea4f22a0ffd777287173e6581",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": "050e3166157982737c7c3ed58e50bd9ad5c87c2a3cd618b06b98b626af84d437",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": "8d408423f842238978e282a12e28600ee71ad3302143fb5b7c132dcfd6013b1b",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": "56d76c62621c114270c13e4cb641b881c962cc10a25e0550994463faf74eba62",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": "06d429dc09c9bd5cb387c197beb1d5b871bce19b6e9cbf7bf0ca4636b172f56f",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": "8c783531ed4f0b6e3a0203d6c068a894610917ba06d2967b99da016e4bad1a72",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": "4f88c8d718472973f7eb1381b83954ae5c1168bd740ef04a0adb99e664b73910",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": "9e7ec1857d49d6c5e019d0cc1fb1c6c9ed67532fc980e29c946095e8b00006b9",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": "76be61dd05de24e87c5bceaa10af166ad0aa3cc0584f155ab51be2ce883038ed",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": "16eb55f5327753b5adbad6fc1d6ac8590a64fca60fb1fcdea97f5ea33e39d174",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": "d3369794c4be43e0d87a0ff9e19603386ad36495587036ca8b0c5461afbd9aa0",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": "3b4b207f41d8c5d99b786a4aa1ed6ce78b6405187409983122519ea5d8e1a85c",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": "da182c6d3cd556b06277b5c302e8f42379588238669fd267545a594f4744d2ae",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": "053d9c95a9a3f606c376130a53d3134dd1d67f93807c474451aad5550aff0e90",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": "6d1e832b68784bc3fa1592cc413fb8cf6457606ca06a0dac3f64fcce98d53478",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": "e13a4e2964fa9f2b29182a93be2cd8e1007cee11b08584e327298f5423535cce",
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": "dcd6fc3b28a266d9b84a26e74591b2f1c3f7123a31100c666613c1c0617af978"
+  },
+  "version_authors_oracle_sha256": "d1dff931c424e23d5211b09393e6fcbded5403b896512bc68541bf574f8168b5"
+}

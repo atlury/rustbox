@@ -1,0 +1,45 @@
+{
+  "binary_sha256": "3f417ff9c3f3cc5d870a4a370ec50898f0afb20a96bc45f0c2fa3cb0cd2b4d21",
+  "canonical_comparisons": 34,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 549388,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 494034,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "85309585e767228f9d850c861470ae6b7b682ed978f8b4d6aa5fe3537989849b",
+  "previous_selection_sha256": "0e0b3755277e3ce69dfd5bf1fbd1a943c4728658c863d72c0431c0d399932e9f",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a": {
+      "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+      "declarations": 6,
+      "gain": 12,
+      "pilot_sha256": "4dbf8a811dfc1e6fe9d6572bb898a84fa5fa5aa3f8edf7d690deaa5a818576ee"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+      "declarations": 24,
+      "gain": 48,
+      "pilot_sha256": "4392172a8ff2e9a29a9ee54ca4175b2aa3a2e6c6cbabcd38157044dddb38e75e"
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+      "declarations": 42,
+      "gain": 42,
+      "pilot_sha256": "6626a77dfffbf5a1af039cd9bfa5da279847d856580e3b56c69809313bf4cfe6"
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "declarations": 36,
+      "gain": 50,
+      "pilot_sha256": "bfa44e97659fd64e799aa792b93a83aca41efd94a9eccabf3dd694f79c841623"
+    }
+  },
+  "selection_delta_sha256": "12e136e7c12f1d70b0a25d338095692e3d7f769e817809d6701e56eb2e74b6d6",
+  "selection_sha256": "e59363fc0c561b5c737811fbb0ae57fc5b5cab7e39c771ef6b62256d6d249162"
+}

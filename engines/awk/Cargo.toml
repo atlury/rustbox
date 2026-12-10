@@ -1,0 +1,7 @@
+[package]
+name = "rustbox-awk-syntax"
+version = "0.1.2"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Safe AWK syntax frontend for Rustbox build tools"

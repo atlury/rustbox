@@ -1,0 +1,55 @@
+{
+  "binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "candidate_link_sha256": "3f6e9b7a130121adef93bc1d4596bc62209644ef1db8b68583909f7c29f431f8",
+  "counts": {
+    "all": {
+      "after": 688570,
+      "before": 688873
+    },
+    "counting_identical_files_once": {
+      "after": 607060,
+      "before": 607275
+    }
+  },
+  "deferred": {},
+  "input_manifests": {
+    "batches/dsfield-pointer-rollup-688570-shared_variadic_ffi.json": "8e52ff5df1602efd13c40ea01156515484150703b62a304d6e18579f5189a201",
+    "batches/dsfield-pointer-rollup-688570-unused_c_types.json": "4e7d8fb8600adb202336a1cfc323cceed2e5c2f43cdecb5b8211758edeb558ef"
+  },
+  "layers": {
+    "shared_variadic_ffi": {
+      "archives": [
+        "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a",
+        "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a",
+        "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a",
+        "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+        "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a",
+        "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a",
+        "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a",
+        "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a",
+        "work/analysis/m4-1.4.21/translations/c2rust-0.22.1/m4-1.4.21-stable/target/release/libm4_1_4_21_normalized_audit.a"
+      ],
+      "manifest_sha256": "8e52ff5df1602efd13c40ea01156515484150703b62a304d6e18579f5189a201"
+    },
+    "unused_c_types": {
+      "archives": [
+        "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-14-stable/target/release/libcoreutils_small_14_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-15-stable/target/release/libcoreutils_small_15_normalized_reachable.a",
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-16-stable/target/release/libcoreutils_small_16_normalized_reachable.a"
+      ],
+      "manifest_sha256": "4e7d8fb8600adb202336a1cfc323cceed2e5c2f43cdecb5b8211758edeb558ef"
+    }
+  },
+  "parent_census_sha256": "f33f293a5d0d98f24097304b5d0f1e2a88d9e6fc1a79d36121e0aa4dc006bc2c",
+  "parent_link_sha256": "d870f793c3438294c81523676dd5a6d2064f1bbf0b2eceb71e0e01464e973d17",
+  "public_evidence_sha256": "6599c4ec031ad9207a57a8b15c86be77b07e206ece2f3ce0597fa84c72d57fe5",
+  "raw_pointer_types_removed": 303,
+  "unused_types_ranking_sha256": "2b4468ec2997bed1ceab8d7b9c786ab8f85ba5dc0a3aa5b11ab2f8419d73ddd1"
+}

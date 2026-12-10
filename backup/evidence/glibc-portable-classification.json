@@ -1,0 +1,58 @@
+{
+  "fixtures": {
+    "probe.c": "6975092749626afb21fb4cc95ea0a88e4c6d97b4de761d4ae2249fce15ac947d",
+    "probe.rs": "9aa805a6ae6478539360e7fe821dfefa66451eacce621272fb3f367288b54aa9",
+    "thread_local.c": "6bb92d30ae6cab9ab14f4495e181f7f3261c3ff6c28b6f7e82882bb6723e1511"
+  },
+  "helper_sha256": "dcb40e7625cf9d020033107ba4f0463fec6cbf0560c46b1d21fd627a02ee0174",
+  "locales": [
+    "C",
+    "C.utf8",
+    "POSIX",
+    "am_ET.utf8",
+    "ar_SY.utf8",
+    "en_US.utf8",
+    "fa_IR.utf8",
+    "fi_FI.utf8",
+    "fr_FR",
+    "fr_FR.iso88591",
+    "fr_FR.utf8",
+    "ga_IE.utf8",
+    "gv_GB.utf8",
+    "ja_JP.eucjp",
+    "sv_SE",
+    "sv_SE.iso88591",
+    "sv_SE.utf8",
+    "th_TH.utf8",
+    "tr_TR.utf8",
+    "zh_CN.gb18030"
+  ],
+  "mask_cases_per_run": 61440,
+  "profiles": {
+    "1.99.0/clang-18": {
+      "probe.c/memcheck": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "probe.c/native": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "thread_local.c/memcheck": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600",
+      "thread_local.c/native": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600"
+    },
+    "1.99.0/gcc": {
+      "probe.c/memcheck": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "probe.c/native": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "thread_local.c/memcheck": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600",
+      "thread_local.c/native": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600"
+    },
+    "nightly-2023-04-15/clang-18": {
+      "probe.c/memcheck": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "probe.c/native": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "thread_local.c/memcheck": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600",
+      "thread_local.c/native": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600"
+    },
+    "nightly-2023-04-15/gcc": {
+      "probe.c/memcheck": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "probe.c/native": "97c5b04c86d503dfe4f80c784e5658c95a288489dadd64b421121f452b18c07a",
+      "thread_local.c/memcheck": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600",
+      "thread_local.c/native": "716e8b376049bf5ed03490c52cf11a5f639d612e80b49e369874ada2b5e79600"
+    }
+  },
+  "thread_cases_per_run": 393216
+}

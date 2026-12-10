@@ -1,0 +1,113 @@
+{
+  "candidate_sources_sha256": "3e8ef0ce84819b1306dc9c3fa3eeb5bb7fc73a9b7847195d98a1edc19ffd8b41",
+  "commands": {
+    "binary_sha256": "c15ac8545a3fd83e9bab3cd95672d7cf7e997a5bca28d42b1cc968955fb9a382",
+    "comparisons": 102,
+    "selection_sha256": "84a18201bb708da2f0391a3c38a8e46be0fdb794cdeff9532194a1bae2974d1a",
+    "side": "candidate",
+    "suites": {
+      "procps-ng-clang": {
+        "canonical_sha256": {
+          "free": "803badc56401a68b1755bafd8ae387434ae3533a7dc7f7f810bedfd6f638e715",
+          "hugetop": "cbf6adf8dfc6ce7e9b7567189ecd0afb234cb7362ceee6a27a1461b3df8684a6",
+          "kill": "f1b337300a7fe23a8ac0252ead70bea32f7eecd8ca01b2fa615da9781041343f",
+          "pgrep": "5bf6a27bc53306e5b3e751138e577a9ee348f723d4275d860910c60f6f6b8f7a",
+          "pidof": "6b9e2d8071b434300eb716c248fb3111c235a077f7b7f49936021681956b359a",
+          "pidwait": "5bf6a27bc53306e5b3e751138e577a9ee348f723d4275d860910c60f6f6b8f7a",
+          "pkill": "5bf6a27bc53306e5b3e751138e577a9ee348f723d4275d860910c60f6f6b8f7a",
+          "pmap": "d7d69ec413d7978724a0f095db85defdd6010d514f5886f7ce4cd18bf3e7180e",
+          "ps": "49126a4a3201d631e6a9552e1972a222cee5b0f3d682da59f2e44c95ba36187a",
+          "pwdx": "4fcdbe3d0b61b7b5423b5f29511e9ebd69937303a5162e066c702cc4e0842749",
+          "skill": "2e6056aa8e2e79e06dc58928150eadccf9f821e45b500fcd2ea9a845a6ed31d9",
+          "slabtop": "de3676303b05ed4ddc5bd37dc6b1cea441f6082a69f73cf600c0ba85ceefbb67",
+          "snice": "2e6056aa8e2e79e06dc58928150eadccf9f821e45b500fcd2ea9a845a6ed31d9",
+          "sysctl": "21956d90d1405bd30668988c5512d12ce47641b78163754a293f4e71d4601b78",
+          "tload": "be1a1089be0760d2b79767eddc644d92c8ca08cd0ecbd0635a605477e662177a",
+          "top": "e08c3c87fb52b23cff4134546bec846d0988f29ee7e558b8de6bd9e5059a32cc",
+          "uptime": "5e46057b4b74ce932e36c623936e73a8649758784bad8b818a229f8152eb8051",
+          "vmstat": "b5ecb118e64228a085dcacd0c64994a3538be0625791468da67b06b96f76ba5a",
+          "w": "2728ce874a30187ee87dc6138d7d073c1286d490c36f338506b8e6b91f8181a7",
+          "watch": "3529dd7d0a09d906e3865462f915af8b11842b5c067dd321dbd99785297c3f61"
+        },
+        "driver_sha256": {
+          "procps-oracle-differential": "eea1cd1880bd003b661039ff77a40971d6899c9471f6ce62f81d1afb74169def"
+        },
+        "passed": 51,
+        "report_sha256": {
+          "procps-oracle-differential": "9288889c3f7aeb070f2bc86e6dbd2e893d9daa6059b707d941108983967e5936"
+        }
+      },
+      "procps-ng-gcc": {
+        "canonical_sha256": {
+          "free": "1f346ba73ef5e57a66cc3e49a491082b6d941532e92996942a5cc9a41505d45d",
+          "hugetop": "ad6801b78eb4882e77baad50f76fc87b1f06e3470f5f0abcdaf2cbd957ecb8d7",
+          "kill": "3d7f943147fe25fbb9e1c5011287a78ed365369cb38defdc0259f1d53b708a6b",
+          "pgrep": "28e45759b8215d893142838598709b6dd738c508cc1df1d1bcc92fd03c22c086",
+          "pidof": "a543c2408c49a59d33ceb92f7b01c49131554325f5991dd11e9304f7e9815e9c",
+          "pidwait": "28e45759b8215d893142838598709b6dd738c508cc1df1d1bcc92fd03c22c086",
+          "pkill": "28e45759b8215d893142838598709b6dd738c508cc1df1d1bcc92fd03c22c086",
+          "pmap": "0c2349e478d5eebe28529780aeef037283f6997262a317fa95038700f662f46e",
+          "ps": "58ad054323b83e57d3bd7bfd86c1bbff5630084dda17e39369071e92a35b2be8",
+          "pwdx": "3040c1d8369fbbd7a27ccbe1116b5a178a9a72608e8178975b4ea7e0aac004d6",
+          "skill": "e322001d583260d72333863f76caf81466cc72d47638cce3cebe2ea5b3fce055",
+          "slabtop": "170b5742b010a1ada60f363c93702eb12c4f36b21f242e9765dc97cb1dff37c6",
+          "snice": "e322001d583260d72333863f76caf81466cc72d47638cce3cebe2ea5b3fce055",
+          "sysctl": "f16ec0ecd6b1906795a3346bee2f2298edbcb10a01c003a6e9b601373ba3b2dc",
+          "tload": "ca26a4336e21db61414ac08dbe4c8e3cb04477b81dfe2731ebb3014f4afd4273",
+          "top": "9e2c200be749a2e7cf1da644680818bb9cda573c67610d02d181736e93618bd0",
+          "uptime": "3aa284f3b347bacdef914e6b8c841487633446bd2eead73fa8e4490695c0574d",
+          "vmstat": "b51c395f3ae2c57c84217130e33b78d314bba79e5bcfe2ff5f2e65d03cc82aec",
+          "w": "7c9cfb144a6c83f6b536240c84308743e0c77ce63a981e3d2e2a5962189bcb6f",
+          "watch": "b336ee20500e20651c2ff28be68a6f16bb657c2ce88f4d28ee7c6584000fce68"
+        },
+        "driver_sha256": {
+          "procps-oracle-differential": "eea1cd1880bd003b661039ff77a40971d6899c9471f6ce62f81d1afb74169def"
+        },
+        "passed": 51,
+        "report_sha256": {
+          "procps-oracle-differential": "9288889c3f7aeb070f2bc86e6dbd2e893d9daa6059b707d941108983967e5936"
+        }
+      }
+    }
+  },
+  "counts": {
+    "all": {
+      "after": 679636,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 598038,
+      "before": 607303
+    }
+  },
+  "link": {
+    "candidate": {
+      "archive_sha256": {
+        "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": "c750e28829bc77f4e2380cd18d0a3ba446162e845e1b6d6ecf0029fe743e601a"
+      },
+      "bytes": 42477112,
+      "sha256": "c15ac8545a3fd83e9bab3cd95672d7cf7e997a5bca28d42b1cc968955fb9a382",
+      "stripped_bytes": 24983664,
+      "stripped_sha256": "b224ce7370fd51b9041fa4f59316100a64bb9bacfac9c4a05c6473195e406640"
+    },
+    "linker_command_sha256": "411fb9679311197f0273b170625142d2fa40e9016b74ba6255e2c4fe02f7183e",
+    "parent": {
+      "archive_sha256": {
+        "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": "fc9bbc1b3ac66a1a2843874bb2aed924c7ce20b1dd4946f6dd0054642a935a57"
+      },
+      "bytes": 42477032,
+      "sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "stripped_bytes": 24983648,
+      "stripped_sha256": "25c0517cec3b9d5a3043fde6d80f4ca214bff45b12a34b8c578fef52c5302200"
+    },
+    "parent_link_report_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "selection_sha256": "84a18201bb708da2f0391a3c38a8e46be0fdb794cdeff9532194a1bae2974d1a"
+  },
+  "passes": {
+    "foreign-pointer-statics": 44,
+    "legacy-c-string-literals": 8876,
+    "scalar-alias-chains": 33
+  },
+  "previous_selection_sha256": "4b55f835e6471507868233b328e941a947da7effd5c164306bba76d2af577f09",
+  "selection_sha256": "84a18201bb708da2f0391a3c38a8e46be0fdb794cdeff9532194a1bae2974d1a"
+}

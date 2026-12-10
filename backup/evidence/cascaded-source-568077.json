@@ -1,0 +1,40 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 568077,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 513202,
+      "before": 607303
+    }
+  },
+  "literal_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "literal_ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418",
+    "selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48"
+  },
+  "previous_selection_sha256": "85ce4caeca4722a17afc0b4f15e5016f3027d1bdd071b1cc911072fae336f8ac",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "candidate_sha256": "65e2bf6163ae451e2af1a93c6f5e101de946ed869d70d2007e81b70e4dd5aae2",
+      "gain": 1614,
+      "literal_conversions": 699,
+      "pilot_sha256": "b89301125fdd4c0d1d42c3dd3055e57be404a94a69bb2e60b95657eee7ed7cd7"
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "candidate_sha256": "f43d75889c9d83e6ce696cb5b5c7fedfe381c7f1004455a0f22ccae0b139fdc1",
+      "gain": 1444,
+      "literal_conversions": 722,
+      "pilot_sha256": "87c04352e44aa59b2a8a4f021a5a8f698331dc81fdb3bb91b58352b71ae05a1a"
+    }
+  },
+  "selection_delta_sha256": "869eab68ab7e382e584853855a09d5c1d021a4957e42ff68822381cc31ae0e7a",
+  "selection_sha256": "8bd0444d7e3e768271243a2b7bb766e29cf9e009bbef7c898a2f440a62a3d3b0"
+}

@@ -1,0 +1,31 @@
+{
+  "canonical_sha256": "fb95f466bccb4bc74138f720924dd3eba950ef070ed656a149faeb0d3434ceec",
+  "compilers": {
+    "1.99.0/clang-18": {
+      "canonical_library_sha256": "56c1b496ee4c1ec4dd3a6de9b0c93506d7568a37eeede5ee7146c54a495ecefd",
+      "cases": 166466,
+      "memcheck": 166466
+    },
+    "1.99.0/gcc": {
+      "canonical_library_sha256": "33f2cd0bb4e5eb3a694946e9aaa027efe1ee3389d453f29d2ace3dcea085cc9d",
+      "cases": 166466,
+      "memcheck": 166466
+    },
+    "nightly-2023-04-15/clang-18": {
+      "canonical_library_sha256": "56c1b496ee4c1ec4dd3a6de9b0c93506d7568a37eeede5ee7146c54a495ecefd",
+      "cases": 166466,
+      "memcheck": 166466
+    },
+    "nightly-2023-04-15/gcc": {
+      "canonical_library_sha256": "33f2cd0bb4e5eb3a694946e9aaa027efe1ee3389d453f29d2ace3dcea085cc9d",
+      "cases": 166466,
+      "memcheck": 166466
+    }
+  },
+  "fixture_sha256": {
+    "compare.c": "cd0775bd5f12191aa31e9bc375c61922e51a91b5d75f0f2eaa5605d958946c7a",
+    "probe.rs": "9240f6c669c9b87f973671e436b218b3e6f0ff6db789d1c709fa992b614b7faa"
+  },
+  "helper_sha256": "3b3bdec9ef23a6428c5eaa51d168527f9b9a83f4950262386e2c8e03a9cc3b6e",
+  "layout_sha256": "b2d1481c8dd636a7f33f96e674327b4b475793062d0012493ef95205b8085af4"
+}

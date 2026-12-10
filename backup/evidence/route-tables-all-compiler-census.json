@@ -1,0 +1,53 @@
+{
+  "all": {
+    "archives": 127,
+    "as_ptr_calls": 93927,
+    "files": 4908,
+    "raw_borrows": 81907,
+    "raw_pointer_type_tokens": 698072,
+    "slices_from_raw_parts": 4,
+    "standalone_objects": 3
+  },
+  "archives": [
+    "arpd",
+    "bridge",
+    "dcb",
+    "devlink",
+    "dpll",
+    "genl",
+    "ifstat",
+    "ip",
+    "lnstat",
+    "netshaper",
+    "nstat",
+    "rdma",
+    "rtacct",
+    "rtmon",
+    "ss",
+    "tc",
+    "tipc",
+    "vdpa"
+  ],
+  "binary_sha256": "84676f4444046641c8f5c3807f1bcb470456e4715fb6ff11fafefc2382358595",
+  "comparison_sha256": "ab0b372616a76e1816c287bd87d5fe70aab609836cac853fd4f71ce569085dce",
+  "counting_identical_files_once": {
+    "as_ptr_calls": 85770,
+    "raw_borrows": 70965,
+    "raw_pointer_type_tokens": 581332,
+    "slices_from_raw_parts": 4
+  },
+  "parent_all": {
+    "archives": 127,
+    "as_ptr_calls": 93657,
+    "files": 4908,
+    "raw_borrows": 82033,
+    "raw_pointer_type_tokens": 702950,
+    "slices_from_raw_parts": 4,
+    "standalone_objects": 3
+  },
+  "parent_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "parent_link_sha256": "2d175a9fd99f4d389ca5bf17e5b4078d05ea3f9542aa26e26864c9fb5b5950fe",
+  "qualified_archives_sha256": "df0c5acf105f68ee9286de317a9ac4b4099120a9b5c5e9e6ce55a188b8fb9d32",
+  "raw_pointer_types_removed": 4878,
+  "unique_files": 3500
+}

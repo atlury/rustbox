@@ -1,0 +1,497 @@
+{
+  "archives": {
+    "acl": {
+      "changed": "90c937723389140e4780e93188036b68b5250cfa2d7c2470d3dd2f26ab24fc28",
+      "members": {
+        "la-__acl_from_xattr.o": {
+          "changes": {
+            "__acl_free_acl_obj": "U",
+            "__acl_init_obj": "U"
+          },
+          "input": "1106bab5959899068c3bbc3c3fcb30880cc0632d3871a7a0735f6dbd0072f4fb",
+          "output": "55eacdae9d9760e69b6db80026bb297dfad9bdbe9f007de65bd3292065bb4ae7"
+        },
+        "la-acl_copy_int.o": {
+          "changes": {
+            "__acl_free_acl_obj": "U",
+            "__acl_init_obj": "U"
+          },
+          "input": "9aa9642e26d6a55d734e686d1a30278978025eb600211d0059518d0269ccb07d",
+          "output": "635c66e249d4385cab2b40c8c7aef26edcc88a79d34d7db437e4b0c0e54f5497"
+        },
+        "la-acl_dup.o": {
+          "changes": {
+            "__acl_free_acl_obj": "U",
+            "__acl_init_obj": "U"
+          },
+          "input": "8340f95e7e898da590a65557a1480339adf8a03390287e16bda18b60379f8af4",
+          "output": "9f0c7e07d15c8bef7c2e0f95a7cd368e2e498a3770f1802820fc250f27462a5d"
+        },
+        "la-acl_free.o": {
+          "changes": {
+            "__acl_free_acl_obj": "T"
+          },
+          "input": "9c569044016df63f2674ff1e7e43515052c88a7373cd5dc5ef1f6050fdee9781",
+          "output": "d34aff888326607bfed8d4cc06806389f9062ebd025db6ba324bea9b8385c245"
+        },
+        "la-acl_from_mode.o": {
+          "changes": {
+            "__acl_free_acl_obj": "U",
+            "__acl_init_obj": "U"
+          },
+          "input": "07c57ea630c2fa85f2ba94dcd61066d1de576221e992d5b69e37baf167be1d27",
+          "output": "e8a15626633566abca37b1e8e4ec7ab615545152d8951a432703a08a9b54112a"
+        },
+        "la-acl_init.o": {
+          "changes": {
+            "__acl_init_obj": "T"
+          },
+          "input": "bfb00bed1d41ce0d023067098a62c4bc5e1a4f05f447999853084b20546bf01e",
+          "output": "067c8cd70bc23aa07ed656a329f33ff25ae8eb17c779388e41c3a3ea54452e00"
+        }
+      },
+      "original": "b1630bfcd1792b927cce172a13e1f47df5534003eb0b88a1d3e4b8ebae7e1320"
+    },
+    "bpf": {
+      "changed": "df181ac198ea435cf343fae574d644f827a853a8fc98988e422c259a61c3427d",
+      "members": {
+        "libbpf.o": {
+          "changes": {
+            "get_kernel_version": "U"
+          },
+          "input": "42309ae495e29598a1df7fd236aaae8b6cccdea9488d8036b3ea07fe8e825496",
+          "output": "0e7e5a907be508819d3b33a04110bd9357018a4b57afc7ea19f214e0accedb1c"
+        },
+        "libbpf_probes.o": {
+          "changes": {
+            "get_kernel_version": "T"
+          },
+          "input": "5adbaf7503c369061cef1b5c989279bceb304172a5506c8fb29e8a3ac7092ebd",
+          "output": "a9ead609cfca20524a0a777e528975313f8f5a0ccc248618ba2ad2e8b6c7143d"
+        }
+      },
+      "original": "95abc78848089a54c4add3e7fd7074b7578e161e35a402e3f77cfc84ecf54047"
+    },
+    "c": {
+      "changed": "1b2de4b83064ebf4310bc2bb357115176ae5b8514fbba12a22cd34e64e3adc88",
+      "members": {
+        "argp-parse.o": {
+          "changes": {
+            "_getopt_long_only_r": "U",
+            "_getopt_long_r": "U"
+          },
+          "input": "3f91391fbb11da45a30438021babd4ed0fdb9cfbbea724722d572eb70a8f4fbb",
+          "output": "05ac9de25b976d177a7881cc404a4c7504fd2ead26789f4bab2bcd660d91a6d9"
+        },
+        "getopt.o": {
+          "changes": {
+            "_getopt_internal": "T",
+            "_getopt_internal_r": "T"
+          },
+          "input": "b8e430a9a9897ac5c751c30337ef8c9a1378182e3db8ffdd927a4f04f1983a3e",
+          "output": "957a4341bec422a1073e82bcc7a7171e66c683e159c3a44aa7c3a2d13aa2bc98"
+        },
+        "getopt1.o": {
+          "changes": {
+            "_getopt_internal": "U",
+            "_getopt_internal_r": "U",
+            "_getopt_long_only_r": "T",
+            "_getopt_long_r": "T"
+          },
+          "input": "612f4ea17101f8d96bddc3a80099e94916b2da614396eaae822bc51ec204ad41",
+          "output": "9cadc52954eeb1dd9c1fc9843239c4b3107e4ad605d479b3471e1ec8895fb6d4"
+        },
+        "obstack.o": {
+          "changes": {
+            "obstack_alloc_failed_handler": "D"
+          },
+          "input": "27ff4caf5f94e23c8928125d0779fe9631341bfbd82d1c9f63b9ff18ded0deac",
+          "output": "ed35de5ffcd83d82f4565e6ff3a14452e5f7bbb1737bd572a5736bf5bddbf3f5"
+        }
+      },
+      "original": "7f94d4d055e5a9f95328bcf9dc38ae42ee77bec6bb8284980f738860afef3b8f"
+    }
+  },
+  "bpf_xtables": {
+    "c_source_sha256": "ea4feaf0c5716e1c5612d32b1d92ea400c40adcddc18a69cdf4865b7a068c01a",
+    "comparisons": {
+      "clang-18": 1,
+      "gcc": 1
+    },
+    "output_sha256": "ec3a52513dcc5426b0e0a28422aca55cbc052e8cbfa547d3e8ff9389d52e6c75"
+  },
+  "control_symbol_ownership": {
+    "/deps/libeconf.a": {
+      "sha256": "ccf03e15efdbc38877e376dab7d3a2e12f5be7bb74a0c5e6769d25932c376214",
+      "symbols": {
+        "read_file": [
+          [
+            "libeconf.a[lib_getfilecontents.c.o]:",
+            "T"
+          ],
+          [
+            "libeconf.a[lib_libeconf.c.o]:",
+            "U"
+          ]
+        ]
+      }
+    },
+    "/deps/libxtables.a": {
+      "sha256": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce",
+      "symbols": {
+        "get_kernel_version": [
+          [
+            "libxtables.a[libxtables_la-xtables.o]:",
+            "T"
+          ]
+        ]
+      }
+    },
+    "/rustbox-coreutils/canonical-clang-no-security-compdb/lib/libcoreutils.a": {
+      "sha256": "4f5e2918b9b092bd8e6d0178760ca48612a5a9f487aad0acf4bdfb6efa6df0ac",
+      "symbols": {
+        "obstack_alloc_failed_handler": [
+          [
+            "libcoreutils.a[libcoreutils_a-obstack.o]:",
+            "D"
+          ]
+        ],
+        "read_file": [
+          [
+            "libcoreutils.a[libcoreutils_a-read-file.o]:",
+            "T"
+          ]
+        ]
+      }
+    },
+    "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-gawk/libgawk_5_4_0_core.a": {
+      "sha256": "ce0eecb1fa2da66616d6ca94efc89253b13dad174982a79b029e3bd32d08432f",
+      "symbols": {
+        "_getopt_internal": [
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.14.rcgu.o]:",
+            "T"
+          ]
+        ],
+        "_getopt_internal_r": [
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.13.rcgu.o]:",
+            "U"
+          ],
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.14.rcgu.o]:",
+            "T"
+          ],
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.15.rcgu.o]:",
+            "U"
+          ]
+        ],
+        "_getopt_long_only_r": [
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.13.rcgu.o]:",
+            "T"
+          ]
+        ],
+        "_getopt_long_r": [
+          [
+            "libgawk_5_4_0_core.a[gawk_5_4_0_core-139a2b91e4ae3246.gawk_5_4_0_core.9412604098b6bb95-cgu.13.rcgu.o]:",
+            "T"
+          ]
+        ]
+      }
+    },
+    "/rustbox-coreutils/canonical-clang-no-security-compdb/src/.rustbox-namespaced-08-libcoreutils_small_08_normalized_reachable.a": {
+      "sha256": "dcd457089b2e45f7fbb5f1be8f43c2447e20751fcf49586982e6e7bf39726c45",
+      "symbols": {
+        "read_file": [
+          [
+            ".rustbox-namespaced-08-libcoreutils_small_08_normalized_reachable.a[coreutils_small_08_normalized_reachable-1907c6e35f476f24.coreutils_small_08_normalized_reachable.416c0b980c28b47c-cgu.01.rcgu.o]:",
+            "U"
+          ],
+          [
+            ".rustbox-namespaced-08-libcoreutils_small_08_normalized_reachable.a[coreutils_small_08_normalized_reachable-1907c6e35f476f24.coreutils_small_08_normalized_reachable.416c0b980c28b47c-cgu.06.rcgu.o]:",
+            "U"
+          ]
+        ]
+      }
+    },
+    "/rustbox-coreutils/canonical-clang-no-security-compdb/src/rustbox": {
+      "sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "symbols": {
+        "_getopt_internal_r": [
+          [
+            "rustbox:",
+            "T"
+          ]
+        ],
+        "obstack_alloc_failed_handler": [
+          [
+            "rustbox:",
+            "D"
+          ]
+        ],
+        "read_file": [
+          [
+            "rustbox:",
+            "T"
+          ]
+        ]
+      }
+    },
+    "/rustbox-coreutils/canonical-clang-no-security-compdb/src/rustbox#dynamic": {
+      "sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "symbols": {
+        "obstack_alloc_failed_handler": [
+          [
+            "rustbox:",
+            "D"
+          ]
+        ]
+      }
+    },
+    "/usr/lib/x86_64-linux-gnu/libbpf.a": {
+      "sha256": "95abc78848089a54c4add3e7fd7074b7578e161e35a402e3f77cfc84ecf54047",
+      "symbols": {
+        "get_kernel_version": [
+          [
+            "libbpf.a[libbpf.o]:",
+            "U"
+          ],
+          [
+            "libbpf.a[libbpf_probes.o]:",
+            "T"
+          ]
+        ]
+      }
+    },
+    "/usr/lib/x86_64-linux-gnu/libbpf.so.1#dynamic": {
+      "sha256": "0e9998e17e38d78e5ce953f89a5e6a7c8b457d3e1bfe71e3ec5a1cfb05bbd1c3",
+      "symbols": {}
+    },
+    "/usr/lib/x86_64-linux-gnu/libc.a": {
+      "sha256": "7f94d4d055e5a9f95328bcf9dc38ae42ee77bec6bb8284980f738860afef3b8f",
+      "symbols": {
+        "_getopt_internal": [
+          [
+            "libc.a[getopt.o]:",
+            "T"
+          ],
+          [
+            "libc.a[getopt1.o]:",
+            "U"
+          ]
+        ],
+        "_getopt_internal_r": [
+          [
+            "libc.a[getopt.o]:",
+            "T"
+          ],
+          [
+            "libc.a[getopt1.o]:",
+            "U"
+          ]
+        ],
+        "_getopt_long_only_r": [
+          [
+            "libc.a[getopt1.o]:",
+            "T"
+          ],
+          [
+            "libc.a[argp-parse.o]:",
+            "U"
+          ]
+        ],
+        "_getopt_long_r": [
+          [
+            "libc.a[getopt1.o]:",
+            "T"
+          ],
+          [
+            "libc.a[argp-parse.o]:",
+            "U"
+          ]
+        ],
+        "obstack_alloc_failed_handler": [
+          [
+            "libc.a[obstack.o]:",
+            "D"
+          ]
+        ]
+      }
+    },
+    "/usr/lib/x86_64-linux-gnu/libc.so.6#dynamic": {
+      "sha256": "755a371e86cc9f564ab54f66140747700fb0a103f698f659f2060f707897e09a",
+      "symbols": {
+        "obstack_alloc_failed_handler": [
+          [
+            "libc.so.6:",
+            "D"
+          ]
+        ]
+      }
+    },
+    "/usr/lib/x86_64-linux-gnu/libeconf.so.0#dynamic": {
+      "sha256": "385b43ebc41b3ff148c426b281931684975a89b9c106abd5acf3b40df273c14e",
+      "symbols": {}
+    },
+    "/usr/lib/x86_64-linux-gnu/libxtables.so.12#dynamic": {
+      "sha256": "e971495b2fcde36e24ed71636f085f8e2e3f5eacdf81e76c8d1cecf496dfd60f",
+      "symbols": {
+        "get_kernel_version": [
+          [
+            "libxtables.so.12:",
+            "T"
+          ]
+        ]
+      }
+    }
+  },
+  "econf_xtables": {
+    "case_digests": {
+      "comments": "d2e3c6c49b3dcfa01e758fac459877de0599dfb8552039ecca069da4e62beb2e",
+      "duplicate": "11b08ce8a7f62cb5a045e998e6b208c1087cf5b9911881225f8019cd4c19aa1b",
+      "empty": "b72bd426ed721c34ea24041c46adf3a98b26f4e83949919c931b37f5d4426b46",
+      "groups": "7fadc1aed26322d54d560a62a87c3bc3b760559c927503726955702090391c72",
+      "nonexistent": "75e0822ca71ea3a47ec138ef65c843468ab2d67a71254b5761df1f45d3fd4046",
+      "plain": "9479746b2411c42ddf0cbb1c721ca433efa831b6f2f64aa88e3ef65faf481d28"
+    },
+    "compiler_profiles": [
+      "gcc",
+      "clang-18"
+    ],
+    "libraries": {
+      "econf": {
+        "archive_sha256": "2982d6b26992582a6011f80606f4140385df817cf45b29652ef1c47b6ddb2722",
+        "public_symbols": 55,
+        "shared_sha256": "385b43ebc41b3ff148c426b281931684975a89b9c106abd5acf3b40df273c14e"
+      },
+      "xtables": {
+        "archive_sha256": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce",
+        "public_symbols": 92,
+        "shared_sha256": "e971495b2fcde36e24ed71636f085f8e2e3f5eacdf81e76c8d1cecf496dfd60f"
+      }
+    },
+    "oracle_executions": 24,
+    "probe_sha256": "2524f1c50c5b3dc8cd1094469299e2160e2398fec4b7522afce7cce90cbc280e"
+  },
+  "fixture_files": {
+    "acl.c": "bb36d58db1e9934ab4a8eaed71bedd001ff118e30a6adca520a63bd80fad86f3",
+    "allocator.c": "011049b860ac0f0244187023d93e29a6d1d0f39a10940c72db0a5460646b84ee",
+    "bpf-xtables.c": "ea4feaf0c5716e1c5612d32b1d92ea400c40adcddc18a69cdf4865b7a068c01a",
+    "commands.py": "f1641a71c1b49586af01a9152680596fc1248c8e2bc6e533d8fbee511d4a8a80",
+    "getopt.c": "dd54a9f484ab04d97b4b4273fd6bf6650c704cfe852b655b6752997e42575de9",
+    "obstack-main.c": "ac6751f7210a6308258c213646805a3faac65909e35f60c74fdc7b79df41838c",
+    "obstack.py": "a641bdf0d50520f3547d2e54aed52b19e7caa0f60414f6f16ac8456032c63f20"
+  },
+  "full_libc_obstack_results": {
+    "clang-18/shared/gnu/0": 47,
+    "clang-18/shared/gnu/1": 73,
+    "clang-18/shared/libc/0": 47,
+    "clang-18/shared/libc/1": 73,
+    "clang-18/static/gnu/0": 47,
+    "clang-18/static/gnu/1": 73,
+    "clang-18/static/libc/0": 47,
+    "clang-18/static/libc/1": 73,
+    "gcc/shared/gnu/0": 47,
+    "gcc/shared/gnu/1": 73,
+    "gcc/shared/libc/0": 47,
+    "gcc/shared/libc/1": 73,
+    "gcc/static/gnu/0": 47,
+    "gcc/static/gnu/1": 73,
+    "gcc/static/libc/0": 47,
+    "gcc/static/libc/1": 73
+  },
+  "getopt": {
+    "c_source_sha256": "dd54a9f484ab04d97b4b4273fd6bf6650c704cfe852b655b6752997e42575de9",
+    "comparisons": {
+      "clang-18": 306,
+      "gcc": 306
+    },
+    "output_sha256": "e582866755b651e3f06cb6ead39af63630c9820cafa30927a0a3199f16822b36"
+  },
+  "independent_rebuilds": {
+    "acl": "90c937723389140e4780e93188036b68b5250cfa2d7c2470d3dd2f26ab24fc28",
+    "bpf": "df181ac198ea435cf343fae574d644f827a853a8fc98988e422c259a61c3427d",
+    "c": "1b2de4b83064ebf4310bc2bb357115176ae5b8514fbba12a22cd34e64e3adc88"
+  },
+  "obstack_callbacks": {
+    "changed_libc_sha256": "4e495f01660f39722eb736d2464388bed8f3a7a2220641b4d5ea78d87038eb6e",
+    "changed_member_sha256": "ed35de5ffcd83d82f4565e6ff3a14452e5f7bbb1737bd572a5736bf5bddbf3f5",
+    "commands": {
+      "clang-18/shared/gnu/0": 47,
+      "clang-18/shared/gnu/1": 73,
+      "clang-18/shared/libc/0": 47,
+      "clang-18/shared/libc/1": 73,
+      "clang-18/static/gnu/0": 47,
+      "clang-18/static/gnu/1": 73,
+      "clang-18/static/libc/0": 47,
+      "clang-18/static/libc/1": 73,
+      "gcc/shared/gnu/0": 47,
+      "gcc/shared/gnu/1": 73,
+      "gcc/shared/libc/0": 47,
+      "gcc/shared/libc/1": 73,
+      "gcc/static/gnu/0": 47,
+      "gcc/static/gnu/1": 73,
+      "gcc/static/libc/0": 47,
+      "gcc/static/libc/1": 73
+    },
+    "coreutils_member_sha256": "0d1f6d5e5796903a27c0936674e872fe6f55ae614ad0796f31bf28269f68ded2",
+    "libc_member_sha256": "27ff4caf5f94e23c8928125d0779fe9631341bfbd82d1c9f63b9ff18ded0deac",
+    "libc_sha256": "7f94d4d055e5a9f95328bcf9dc38ae42ee77bec6bb8284980f738860afef3b8f"
+  },
+  "pre_kerberos_link": {
+    "control_elf_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+    "duplicate_definitions": [],
+    "extra_libraries": [
+      "-lacl",
+      "-laudit",
+      "-lcap-ng"
+    ],
+    "kerberos_inputs": {},
+    "link_command_sha256": "411fb9679311197f0273b170625142d2fa40e9016b74ba6255e2c4fe02f7183e",
+    "returncode": 1,
+    "static_inputs": {
+      "libacl.a": "90c937723389140e4780e93188036b68b5250cfa2d7c2470d3dd2f26ab24fc28",
+      "libbpf.a": "df181ac198ea435cf343fae574d644f827a853a8fc98988e422c259a61c3427d",
+      "libc.a": "1b2de4b83064ebf4310bc2bb357115176ae5b8514fbba12a22cd34e64e3adc88",
+      "libeconf.a": "2982d6b26992582a6011f80606f4140385df817cf45b29652ef1c47b6ddb2722",
+      "libxtables.a": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce"
+    },
+    "undefined_symbols": [
+      "GSS_C_NT_HOSTBASED_SERVICE",
+      "gss_delete_sec_context",
+      "gss_display_status",
+      "gss_duplicate_name",
+      "gss_get_mic",
+      "gss_import_name",
+      "gss_init_sec_context",
+      "gss_release_buffer",
+      "gss_release_name",
+      "gss_unwrap",
+      "gss_verify_mic",
+      "gss_wrap",
+      "gss_wrap_size_limit"
+    ]
+  },
+  "prepared_provider_sha256": {
+    "libacl.a": "90c937723389140e4780e93188036b68b5250cfa2d7c2470d3dd2f26ab24fc28",
+    "libbpf.a": "df181ac198ea435cf343fae574d644f827a853a8fc98988e422c259a61c3427d",
+    "libc.a": "1b2de4b83064ebf4310bc2bb357115176ae5b8514fbba12a22cd34e64e3adc88",
+    "libeconf.a": "2982d6b26992582a6011f80606f4140385df817cf45b29652ef1c47b6ddb2722",
+    "libxtables.a": "3cf742b5caa3c8fe49ecc5041ab6b763c9e33ae5047df1d5be8534e81bae60ce"
+  },
+  "public_acl": {
+    "c_source_sha256": "bb36d58db1e9934ab4a8eaed71bedd001ff118e30a6adca520a63bd80fad86f3",
+    "comparisons": {
+      "clang-18": 8,
+      "gcc": 8
+    },
+    "output_sha256": "a49af70a5fcb2653ba7340e47dee1132c828e445b5d653e52dbb5fed1f94ffd7"
+  },
+  "transitive_system_archives": {
+    "acl": "b1630bfcd1792b927cce172a13e1f47df5534003eb0b88a1d3e4b8ebae7e1320",
+    "audit": "6967f60a5210c232395d79cb840edbf0bc48923e7e0df9e65d61bf6e9ec71232",
+    "cap-ng": "ea3b417865b3fd696cb734e047248b282e1a200456bb4a7f1393561d93fea1d8"
+  }
+}

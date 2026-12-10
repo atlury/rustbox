@@ -1,0 +1,369 @@
+{
+  "binary_sha256": "f154fa79b5642c2cb6d01ff139e7f3b3ac1b32248ccd9b6e086b3be2e6bd7ad2",
+  "copies": 23,
+  "groups": 23,
+  "link_report_sha256": "b4fc241f4b720e5cb6212da394c5d021c06285d36645f8412dc04f2261bb5e0b",
+  "raw_pointer_type_tokens": 265,
+  "tables": [
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/warning.rs"
+        ]
+      },
+      "capacity": 28,
+      "copies": 1,
+      "declaration_sha256": "cab5e3ce768effbc747c36949f208d5efa90698802882f33660f7b3c3fbc92fc",
+      "literal_names": 27,
+      "name": "warning_args",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 55,
+      "raw_pointer_types_per_copy": 55
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/names.rs"
+        ]
+      },
+      "capacity": 22,
+      "copies": 1,
+      "declaration_sha256": "f2025976e7b4009ec251dbd08b7e1758ed5afacef2538ad1a02a45f48ba46d94",
+      "literal_names": 21,
+      "name": "vcs_file_table",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 43,
+      "raw_pointer_types_per_copy": 43
+    },
+    {
+      "archives": {
+        "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a": [
+          "src/lib/quotearg.rs"
+        ]
+      },
+      "capacity": 11,
+      "copies": 1,
+      "declaration_sha256": "3a8beea02c58ac68e17a2130031ba46a245efbf7f08355a7574d0475320eaa28",
+      "literal_names": 10,
+      "name": "quoting_style_args",
+      "null_slots": 1,
+      "package": "bison-3.8.2",
+      "pointee": "const",
+      "public": true,
+      "raw_pointer_type_tokens": 21,
+      "raw_pointer_types_per_copy": 21
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/gnu/quotearg.rs"
+        ]
+      },
+      "capacity": 11,
+      "copies": 1,
+      "declaration_sha256": "3a8beea02c58ac68e17a2130031ba46a245efbf7f08355a7574d0475320eaa28",
+      "literal_names": 10,
+      "name": "quoting_style_args",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": true,
+      "raw_pointer_type_tokens": 21,
+      "raw_pointer_types_per_copy": 21
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/lib/wordsplit.rs"
+        ]
+      },
+      "capacity": 9,
+      "copies": 1,
+      "declaration_sha256": "a3f4a25353b105c255cbc0b172fd47572d673043d03a7f84eb4771f81bb01bc2",
+      "literal_names": 9,
+      "name": "_wordsplit_errstr",
+      "null_slots": 0,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": true,
+      "raw_pointer_type_tokens": 19,
+      "raw_pointer_types_per_copy": 19
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/gnu/backup_find.rs"
+        ]
+      },
+      "capacity": 9,
+      "copies": 1,
+      "declaration_sha256": "b466c4a83bf8ef467f3e9dd6da162a124af6de7c67b5f49e8729d4b82e0877ac",
+      "literal_names": 8,
+      "name": "backup_args",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 17,
+      "raw_pointer_types_per_copy": 17
+    },
+    {
+      "archives": {
+        "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": [
+          "src/date.rs"
+        ]
+      },
+      "capacity": 6,
+      "copies": 1,
+      "declaration_sha256": "0a145bf7a61a95722b7f5c11e601139475affc269e16c2c0a7a3efc2737e2c5e",
+      "literal_names": 5,
+      "name": "time_spec_string",
+      "null_slots": 1,
+      "package": "coreutils-9.12",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 11,
+      "raw_pointer_types_per_copy": 11
+    },
+    {
+      "archives": {
+        "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a": [
+          "src/lib/bitset.rs"
+        ]
+      },
+      "capacity": 4,
+      "copies": 1,
+      "declaration_sha256": "4ec16f1e7bed2b5ec1733cea73b33aab99fb1d40054b983b141080295a6a42c0",
+      "literal_names": 4,
+      "name": "bitset_type_names",
+      "null_slots": 0,
+      "package": "bison-3.8.2",
+      "pointee": "const",
+      "public": true,
+      "raw_pointer_type_tokens": 9,
+      "raw_pointer_types_per_copy": 9
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/names.rs"
+        ]
+      },
+      "capacity": 4,
+      "copies": 1,
+      "declaration_sha256": "a982d3234993b41a6d6029ce4e6037d22f1e6b26165cc91b8ed4366819088885",
+      "literal_names": 3,
+      "name": "backup_file_table",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 7,
+      "raw_pointer_types_per_copy": 7
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/checkpoint.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "f73d18411d87f7a2dc07ebf8dedf155db54dea208c1c695cfa085222db8a5cf6",
+      "literal_names": 3,
+      "name": "checkpoint_total_format",
+      "null_slots": 0,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 7,
+      "raw_pointer_types_per_copy": 7
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/buffer.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "30b2c936dcb403bd836a1f065e4831ad4c723f686fc8724340d027f028da4798",
+      "literal_names": 3,
+      "name": "default_total_format",
+      "null_slots": 0,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 7,
+      "raw_pointer_types_per_copy": 7
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/tar.rs"
+        ]
+      },
+      "capacity": 4,
+      "copies": 1,
+      "declaration_sha256": "584187d666a72c514510cffb9c4f0a74ce90bc2e86fa2e6dfa10d53f5c55370c",
+      "literal_names": 3,
+      "name": "sort_mode_arg",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 7,
+      "raw_pointer_types_per_copy": 7
+    },
+    {
+      "archives": {
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": [
+          "src/disk_utils/cfdisk.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "c49ed02de61ff578ab6759fdfdc4c9c4626b7b806ecc6412f467ecb9b92cd7cd",
+      "literal_names": 3,
+      "name": "default_disks",
+      "null_slots": 0,
+      "package": "util-linux-2.42.4",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 7,
+      "raw_pointer_types_per_copy": 7
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/tar.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "ee17bb84551f0c455439efa94ab1d25797dafe34c3c1be7864c3d625470a0763",
+      "literal_names": 2,
+      "name": "atime_preserve_args",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 5,
+      "raw_pointer_types_per_copy": 5
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/tar.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "8654821f8a164bb7e9567f6a95d6efc43d7ddc8916604852d0e92e09a6eafab2",
+      "literal_names": 2,
+      "name": "hole_detection_args",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 5,
+      "raw_pointer_types_per_copy": 5
+    },
+    {
+      "archives": {
+        "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": [
+          "src/src/tar.rs"
+        ]
+      },
+      "capacity": 3,
+      "copies": 1,
+      "declaration_sha256": "1fd8277d2683cb493a22f152aa63b36e6971d79f99277151b6cef1e050b17e85",
+      "literal_names": 2,
+      "name": "tar_authors",
+      "null_slots": 1,
+      "package": "tar-1.35",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 5,
+      "raw_pointer_types_per_copy": 5
+    },
+    {
+      "archives": {
+        "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": [
+          "src/sys_utils/unshare.rs"
+        ]
+      },
+      "capacity": 2,
+      "copies": 1,
+      "declaration_sha256": "2cfd93bf198d95da713e60838fc638841794d1bfaea43212a8cd57233f7826a7",
+      "literal_names": 2,
+      "name": "setgroups_strings",
+      "null_slots": 0,
+      "package": "util-linux-2.42.4",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 5,
+      "raw_pointer_types_per_copy": 5
+    },
+    {
+      "archives": {
+        "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a": [
+          "src/lib/findprog_in.rs"
+        ]
+      },
+      "capacity": 1,
+      "copies": 1,
+      "declaration_sha256": "b999b54525767f2629ba32c33ade14b907741f8aa2d0e544408fb3f59c7715c7",
+      "literal_names": 1,
+      "name": "suffixes",
+      "null_slots": 0,
+      "package": "bison-3.8.2",
+      "pointee": "const",
+      "public": false,
+      "raw_pointer_type_tokens": 3,
+      "raw_pointer_types_per_copy": 3
+    },
+    {
+      "archives": {
+        "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": [
+          "src/ifconfig/options.rs"
+        ]
+      },
+      "capacity": 2,
+      "copies": 1,
+      "declaration_sha256": "b53916867957f5a9f99685d6e64bc222777ba80c059e870949e0b91177d99c1e",
+      "literal_names": 1,
+      "name": "program_authors",
+      "null_slots": 1,
+      "package": "inetutils-2.8",
+      "pointee": "const",
+      "public": true,
+      "raw_pointer_type_tokens": 3,
+      "raw_pointer_types_per_copy": 3
+    },
+    {
+      "archives": {
+        "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": [
+          "src/telnet/telnet.rs"
+        ]
+      },
+      "capacity": 2,
+      "copies": 1,
+      "declaration_sha256": "5e2e6d3348a9167555464b6105c9dd4e0e56f20bd4bf9e1d454b8decfb2d2b52",
+      "literal_names": 0,
+      "name": "unknown",
+      "null_slots": 2,
+      "package": "inetutils-2.8",
+      "pointee": "mut",
+      "public": false,
+      "raw_pointer_type_tokens": 3,
+      "raw_pointer_types_per_copy": 3
+    }
+  ]
+}

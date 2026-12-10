@@ -1,0 +1,51 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 645563,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 583523,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/fsck/release/libfsck_audit.a": {
+      "archive_sha256": "28d4986cd680b55854ebcc54b209c55fb8bd59ea2ae922dd357c4de81d2984ed",
+      "gain": 20,
+      "pilot_sha256": "1a11c2ee92ce338494548011451d1ca3850a9f4637c92795739143627aaac3c3"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a": {
+      "archive_sha256": "87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a",
+      "gain": 60,
+      "pilot_sha256": "8e1cdeae71ab491d6c5c7b91684bb1858ded1fd93f62e0fe58d7834caa8f57b9"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a": {
+      "archive_sha256": "1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba",
+      "gain": 60,
+      "pilot_sha256": "0abf86b45a28f4ed29837c9d4858b357337d1cf2876f51d592deac9283670cb5"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "888ebca1e3b79e5047fbb4e12dc7c289161788ef363128dedf1be21c99ce1a4c",
+  "previous_selection_sha256": "00c0aaa51ee15dab6f4846349d19e96c161216159b66ed08c5111195570cb055",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "969bdc347a39a5853d8c44aeaff0e0bf2d1ef67cefe65ab376c8f5e0755a3cba",
+  "selection_sha256": "7b76c957c8c016e40d3b0b3038acf5b7f601ab3d8e7e03ce215af892d2e66e14",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

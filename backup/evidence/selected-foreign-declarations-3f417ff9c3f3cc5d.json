@@ -1,0 +1,87 @@
+{
+  "batch": {
+    "failures": {},
+    "inputs": {
+      "archives": [
+        "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a",
+        "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+        "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a",
+        "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a"
+      ],
+      "control": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+      "ranking": "d339fea4e7ab1f8233f50322e2ae4a6da4da21077a2f2631aa589a2819dab659",
+      "selection": "801cb6d60cccfa17eafe718d5baf439aee2ea204f69f4892788b60a4ff6c5519"
+    },
+    "verified": {
+      "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/e4crypt/release/libe4crypt_audit.a": {
+        "candidate_sha256": "ddfedb3b9ae441522012c682ab5f9bf036010b3f58c680ddfa182367aee594eb",
+        "declarations": 6,
+        "directory": "work/analysis/foreign-declarations-selected/cold/libe4crypt_audit-47eadbd18d7695fe3a913620",
+        "gain": 12,
+        "matches_parent": true,
+        "pilot_sha256": "4dbf8a811dfc1e6fe9d6572bb898a84fa5fa5aa3f8edf7d690deaa5a818576ee"
+      },
+      "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+        "candidate_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+        "declarations": 24,
+        "directory": "work/analysis/foreign-declarations-selected/cold/liblsattr_audit-cf947b6eb4fb4ec96445e1ce",
+        "gain": 48,
+        "matches_parent": true,
+        "pilot_sha256": "4392172a8ff2e9a29a9ee54ca4175b2aa3a2e6c6cbabcd38157044dddb38e75e"
+      },
+      "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+        "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+        "declarations": 42,
+        "directory": "work/analysis/foreign-declarations-selected/cold/libflex_2_6_4_normalized_audit-8c650b78fb90544039949d9d",
+        "gain": 42,
+        "matches_parent": true,
+        "pilot_sha256": "6626a77dfffbf5a1af039cd9bfa5da279847d856580e3b56c69809313bf4cfe6"
+      },
+      "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+        "candidate_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+        "declarations": 36,
+        "directory": "work/analysis/foreign-declarations-selected/cold/liblz4_1_11_1_normalized_audit-93b073af588048e623a4311c",
+        "gain": 50,
+        "matches_parent": true,
+        "pilot_sha256": "bfa44e97659fd64e799aa792b93a83aca41efd94a9eccabf3dd694f79c841623"
+      }
+    }
+  },
+  "commands": {
+    "binary_sha256": "3f417ff9c3f3cc5d870a4a370ec50898f0afb20a96bc45f0c2fa3cb0cd2b4d21",
+    "comparisons": 34,
+    "selection_sha256": "1fceac93c8c5ff36ff5d8c832afe42878566c34d0d3229020e8c3971c31afa2f",
+    "side": "candidate",
+    "suites": {
+      "flex-clang": {
+        "canonical_sha256": {
+          "flex": "71405bb4ac5f6444168cf101bb51325e9b77a9b9aca9eb0c36914b76e99592b4"
+        },
+        "driver_sha256": {
+          "flex-hybrid-frontends": "313e7e787811974933764a1a7675230880820f945f40147e0f703205807b091e",
+          "flex-oracle-differential": "a44fd8a8d4cc8988f735cb070ec7921617beabb8b798dc1b45e0bc7b7adc20f4"
+        },
+        "passed": 17,
+        "report_sha256": {
+          "flex-hybrid-frontends": "9d551d4a1b8c0362918fd142fd0714936c0c059140f9c8941720426b7f5b31d8",
+          "flex-oracle-differential": "487fc397a8ff8a6851968eba0e2531049a25f35f16c5582e0f4d365e3edb4f1f"
+        }
+      },
+      "flex-gcc": {
+        "canonical_sha256": {
+          "flex": "82c98517bd3997d49d4662154e20671238b7cb4d54a4d5f4f89dae8342320cc2"
+        },
+        "driver_sha256": {
+          "flex-hybrid-frontends": "313e7e787811974933764a1a7675230880820f945f40147e0f703205807b091e",
+          "flex-oracle-differential": "a44fd8a8d4cc8988f735cb070ec7921617beabb8b798dc1b45e0bc7b7adc20f4"
+        },
+        "passed": 17,
+        "report_sha256": {
+          "flex-hybrid-frontends": "9d551d4a1b8c0362918fd142fd0714936c0c059140f9c8941720426b7f5b31d8",
+          "flex-oracle-differential": "487fc397a8ff8a6851968eba0e2531049a25f35f16c5582e0f4d365e3edb4f1f"
+        }
+      }
+    }
+  },
+  "verified_sha256": "85309585e767228f9d850c861470ae6b7b682ed978f8b4d6aa5fe3537989849b"
+}

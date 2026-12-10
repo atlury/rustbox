@@ -1,0 +1,1105 @@
+{
+  "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "canonical_sha256": {
+    "clang/dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+    "clang/ftp": "077e8924b9186b7b6b0fdab44bf90bbaad308d45374743e0e6f492df5f2e6a7f",
+    "clang/ftpd": "f740b4bfb770fef21755378810b232b1a557838db4d00e9334498c2a08b82129",
+    "clang/hostname": "a1956414102e48cd14b45d7589257ecbf146ccc0905a1ed3d4055e11c0a30feb",
+    "clang/ifconfig": "5bef020b1bf4d58e86a2b30b9ba8765847f4cde66582d28bca18bc4449354a58",
+    "clang/inetd": "21bd8da7a4ef61ce2486918f82ede36e6c182498364731e54e6289a11cd67306",
+    "clang/logger": "e943d194fcc39710804d0d3ac1c05bd3d89c36edcf2c30e0b5b240c28e5ea0b4",
+    "clang/ping": "73992de68c356b13cc14708087cb8bc922b774397d7af853ac2002a94ef42e86",
+    "clang/ping6": "d4a84e604664d752bf9d7aa876d749313bbc60dd9988fadb7c1d6575cf344255",
+    "clang/rcp": "42c88f5a62a51d2a18006715fd3cabfe3758638a233a36f5eaf27f61bf52b965",
+    "clang/rexec": "6b97ff1a68a593416c6b7e0c0cd07a7c89e7c1ee98fe8c34e9285923b0271b93",
+    "clang/rexecd": "341e3852c18e887524a0632ab126e68d6d6433ac25239ed68681f63a41c7bc56",
+    "clang/rlogin": "ba39bbf44797d127e8cd10fd6d9ae23b30f8860519e144e57c6b37ff162170c6",
+    "clang/rlogind": "457224606fba4f3006851c8259cac8fee2d09796154a8da91d20eb9325d85fc1",
+    "clang/rsh": "01c3a3e1345f1fd19fba9d46059e0ee1b6cef803436e2ef63ee7128911156850",
+    "clang/rshd": "015e036aef212c321199e73943c9c78eb620c42d8ec1ad3efa8349b9b868e882",
+    "clang/syslogd": "8126541fcdf95e0807cfe3e88e127fc80731ed1ba30e511fbee5e531e8c267c6",
+    "clang/talk": "a852720873af30306cc1cbe98f40276afd441a1c137f9618dfc7f74c8aa4e455",
+    "clang/talkd": "59b8bb6f69890e00fa8a60f67fa1786d57437ee6391b49e98048e136946b6e01",
+    "clang/telnet": "e124e0e683895ff66a789c962cc984fa523cf87305fed56e68fc9f1f24df44ff",
+    "clang/telnetd": "073e916a0924f49f4565728d15c334f1a450824638f85a9cc65dc08ff695e80a",
+    "clang/tftp": "58eb9ee8fab86a30b77e7bad6a3da20cc9a54ff3e327b616bcc1384f556d85c4",
+    "clang/tftpd": "90701c725e036a65998749fc94528c75fa61de9f97802d2f7e925e8bd6cd7e74",
+    "clang/traceroute": "7d47b1d04d9e435718c0db866aa6ffa38989f54df2bfd96f76f031ee4f999bb9",
+    "clang/uucpd": "9e3f6e101f182294f87d2b1fff6839c5484dffca394bd4f23db76397c12ab7a2",
+    "clang/whois": "8ede1595102a94fcdaf603df7ab966a3dd226aad15402d2ace061e884a12be81",
+    "gcc/dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+    "gcc/ftp": "d544585cab6528d22e16b576bd697871665611241bf98911b260b3ca5720f566",
+    "gcc/ftpd": "b9184811b51877e6b828daf8157a9ab5cd898b225ba2588e91e6300d5be8ce71",
+    "gcc/hostname": "44cd7480d8149f33aaea9a4b8ac2c9a4c48753d7b4221c3cf4eb81ee7515c26e",
+    "gcc/ifconfig": "bc176a7257405a1342d4b0ec1849453938e5f2a31600beb07069c30f72de49df",
+    "gcc/inetd": "0f4945b2d29ff794ae21c094aa11bb8b287067847497064894a2125de2c5d911",
+    "gcc/logger": "728835647d5763eacde6264e538d81f38c68b1a3f1e89a6400eec68cfb7657b6",
+    "gcc/ping": "ed469e0ceffdc299b83f4e355b6c258d7f08cbca8771c89fdc76bc545ad775f1",
+    "gcc/ping6": "200b236dcbcefa31abff153b5f577a0af31dd8f1565531054da9caa621d89380",
+    "gcc/rcp": "575e89c79575004efe6a28da7577311e05feb315ca73d69e991873d57bdafc53",
+    "gcc/rexec": "226195772000a69898983dac5083aa04d218df505abeb0484e155a0a700b9d49",
+    "gcc/rexecd": "d3b2f24f85409b958750f4f0e9a6206cf9724be6f594d535b6e0d118e5b0f6b3",
+    "gcc/rlogin": "025005861a5ce9b84fb34fda5edf2b00fb2566b29ed3159cc15d244b3ac12f40",
+    "gcc/rlogind": "fee7510953a85f27213011ac7b12a898737a6ef912b9629c1f53a4217db79e13",
+    "gcc/rsh": "a34d4031582b183be9c8ddd99878c9b82ad97c385ba891d64f6d03ec376585d7",
+    "gcc/rshd": "2801faad6135adfafd4c3dd5d2144899f2a03928bbda44ff7034f4955c4346a3",
+    "gcc/syslogd": "5d04602e9a29768fbbe04fda54f4a60989e203986a2bec073749a3bcd65b6644",
+    "gcc/talk": "c0610556e6ed8dba289b949d62af5594cb82e2238abbde247a5a99bb302bd9e8",
+    "gcc/talkd": "e6539aaccf865e32815f5b21cd515db8d4375b6d6cfce86158dda8c253361f54",
+    "gcc/telnet": "45824ecd331b54b33463b354523b8b5dc6730468e8eecfe23f4f188715e7eb9d",
+    "gcc/telnetd": "4e1b6f0d442ed670a47c65eac1582bf3fe1f596e1eed70400ab2a0205ce495ee",
+    "gcc/tftp": "0a4bd24ec0919731a3ed3141cd611b3087f709eec81a8d26256839056c3fa580",
+    "gcc/tftpd": "47aea0fbbcd16f50b9fd0c922847c705a18a3f75a3795e062878ec916aad5cb9",
+    "gcc/traceroute": "dfa296560f02e3e6c480917cd7df9c9489e3dd442678933ae3370370c31bb5e1",
+    "gcc/uucpd": "986cad8d72e7bee044b9b1935acbecfba14afcb15f21138fb087dbe5981cdfc3",
+    "gcc/whois": "57d039980ca89b529763ee200bc06b6d17b28762b57160155e9b7285fafe4be8"
+  },
+  "cases": {
+    "clang/dnsdomainname/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "2d6736fe2a25291126351062cc3679e1bf84d8249cdb6f880f85ab42c984ca5e"
+    },
+    "clang/dnsdomainname/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "2d6736fe2a25291126351062cc3679e1bf84d8249cdb6f880f85ab42c984ca5e"
+    },
+    "clang/dnsdomainname/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1"
+    },
+    "clang/dnsdomainname/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1"
+    },
+    "clang/ftp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e99b945a9401623b101a9301f6150eaf17014c8cc44685749f0c0912c23b3c3b"
+    },
+    "clang/ftp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e99b945a9401623b101a9301f6150eaf17014c8cc44685749f0c0912c23b3c3b"
+    },
+    "clang/ftp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "9100b21d88afe7eda7f87cc0d48366abf7573f50cc1be8a4055aedaaa8ec9cd7"
+    },
+    "clang/ftp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "9100b21d88afe7eda7f87cc0d48366abf7573f50cc1be8a4055aedaaa8ec9cd7"
+    },
+    "clang/ftpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cc8791c2106bf0e7eb8958176c21ceb96c80ca9a01c171b898f5b16a9b1a27f9"
+    },
+    "clang/ftpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cc8791c2106bf0e7eb8958176c21ceb96c80ca9a01c171b898f5b16a9b1a27f9"
+    },
+    "clang/ftpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "65f1574805bf97c5191fd7fecbf66bd7761981c59531a33d14bff7cef2a77024"
+    },
+    "clang/ftpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "65f1574805bf97c5191fd7fecbf66bd7761981c59531a33d14bff7cef2a77024"
+    },
+    "clang/hostname/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "88332b231c185c4bb5be570a37f992e1471e634c70df367a3797dfeaa8b2e496"
+    },
+    "clang/hostname/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "88332b231c185c4bb5be570a37f992e1471e634c70df367a3797dfeaa8b2e496"
+    },
+    "clang/hostname/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "76a4878f814e14148c27d7a95460bd00f89ca151fc763005c2aa83c6327c2dda"
+    },
+    "clang/hostname/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "76a4878f814e14148c27d7a95460bd00f89ca151fc763005c2aa83c6327c2dda"
+    },
+    "clang/ifconfig/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "faa9ec3279a8a16bdae05e375c7b8a70611a888dc9757778b23674e322bd4b06"
+    },
+    "clang/ifconfig/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "faa9ec3279a8a16bdae05e375c7b8a70611a888dc9757778b23674e322bd4b06"
+    },
+    "clang/ifconfig/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5"
+    },
+    "clang/ifconfig/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5"
+    },
+    "clang/inetd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ccd267825dc799a97366cd9e151805b566f7ca7dfc4271bedc575d28bac8b57c"
+    },
+    "clang/inetd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ccd267825dc799a97366cd9e151805b566f7ca7dfc4271bedc575d28bac8b57c"
+    },
+    "clang/inetd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "8122a661c51451fb70c966be7649942760a4c29b9641c57894146a614a31ad19"
+    },
+    "clang/inetd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "8122a661c51451fb70c966be7649942760a4c29b9641c57894146a614a31ad19"
+    },
+    "clang/logger/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ffa3703f9c95c9881677ec9d9c6c44f2ae3a4dbe3df26434269a4e8037073ba6"
+    },
+    "clang/logger/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ffa3703f9c95c9881677ec9d9c6c44f2ae3a4dbe3df26434269a4e8037073ba6"
+    },
+    "clang/logger/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "af8cedc738b93fab6bb24f1d8c1f5024f631ec7f6857cc15163ba2e001cd85ca"
+    },
+    "clang/logger/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "af8cedc738b93fab6bb24f1d8c1f5024f631ec7f6857cc15163ba2e001cd85ca"
+    },
+    "clang/ping/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdd76b8b2f5340bc46f9800c3e62cf9b8e0191813d772f22cc01ef0c6b7771a4"
+    },
+    "clang/ping/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdd76b8b2f5340bc46f9800c3e62cf9b8e0191813d772f22cc01ef0c6b7771a4"
+    },
+    "clang/ping/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7"
+    },
+    "clang/ping/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7"
+    },
+    "clang/ping6/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "72acc8e3b437533b60413026afdfe53f4e0ffcafb4bd5d8fbf4f2b6dfdee21e8"
+    },
+    "clang/ping6/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "72acc8e3b437533b60413026afdfe53f4e0ffcafb4bd5d8fbf4f2b6dfdee21e8"
+    },
+    "clang/ping6/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdbd55196cb53ab092b5e56240ede883fc070f4b1ab561bd01b535bba3e7d95b"
+    },
+    "clang/ping6/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdbd55196cb53ab092b5e56240ede883fc070f4b1ab561bd01b535bba3e7d95b"
+    },
+    "clang/rcp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "a8a3bbb6677b82018996d5fb5a56f43ca8c842d5fdb8a86c0b8c976110acc058"
+    },
+    "clang/rcp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "a8a3bbb6677b82018996d5fb5a56f43ca8c842d5fdb8a86c0b8c976110acc058"
+    },
+    "clang/rcp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b9305ad9947000da7d2b1b4fff5b51c1208bc441a4395fb8ad340dce008c375"
+    },
+    "clang/rcp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b9305ad9947000da7d2b1b4fff5b51c1208bc441a4395fb8ad340dce008c375"
+    },
+    "clang/rexec/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "68987aac86a34f0416da03ce9775c802e95b726895edc98b2a562a40d17ed8d1"
+    },
+    "clang/rexec/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "68987aac86a34f0416da03ce9775c802e95b726895edc98b2a562a40d17ed8d1"
+    },
+    "clang/rexec/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "20f5c7863513da9d994e29faed9b3e1ade51548667bb45a15032074dc72b741e"
+    },
+    "clang/rexec/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "20f5c7863513da9d994e29faed9b3e1ade51548667bb45a15032074dc72b741e"
+    },
+    "clang/rexecd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b627bedbdb0b02155b963d85826c771ad82f4fc2e587d30cd3c905e488cc31e4"
+    },
+    "clang/rexecd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b627bedbdb0b02155b963d85826c771ad82f4fc2e587d30cd3c905e488cc31e4"
+    },
+    "clang/rexecd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b8078404045e1d854fbe02caa9476393868b5e5a802e69f7d257143c7e241b7e"
+    },
+    "clang/rexecd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b8078404045e1d854fbe02caa9476393868b5e5a802e69f7d257143c7e241b7e"
+    },
+    "clang/rlogin/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "919e6e2651edc88842c111b35c61883076fc1b51b158fac87fe15192d7e75562"
+    },
+    "clang/rlogin/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "919e6e2651edc88842c111b35c61883076fc1b51b158fac87fe15192d7e75562"
+    },
+    "clang/rlogin/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b79db0c04d12edddba94896bff26a10c70a2b6f73b8cab10ae0d658b27988a7d"
+    },
+    "clang/rlogin/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b79db0c04d12edddba94896bff26a10c70a2b6f73b8cab10ae0d658b27988a7d"
+    },
+    "clang/rlogind/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "243f23d9bba4f7fb34b631d4237d3a152396a6f375deabe766c2f8310aeef170"
+    },
+    "clang/rlogind/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "243f23d9bba4f7fb34b631d4237d3a152396a6f375deabe766c2f8310aeef170"
+    },
+    "clang/rlogind/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "edc4b457dac4099c1d014990ae2bae2fb339607f3c099bf7260edd104eaa441e"
+    },
+    "clang/rlogind/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "edc4b457dac4099c1d014990ae2bae2fb339607f3c099bf7260edd104eaa441e"
+    },
+    "clang/rsh/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5d18e5efad534a2f70649a5df54e1bd6b491197cd9513c1fe8ea152b008b9b80"
+    },
+    "clang/rsh/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5d18e5efad534a2f70649a5df54e1bd6b491197cd9513c1fe8ea152b008b9b80"
+    },
+    "clang/rsh/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0333a175db260982edc56719d1b046500e2f4d6fafa38d7850183a9eb8a982e0"
+    },
+    "clang/rsh/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0333a175db260982edc56719d1b046500e2f4d6fafa38d7850183a9eb8a982e0"
+    },
+    "clang/rshd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "690fea39936ec47ee9435c01905b408a960a1242c9cf45f6daec7b304450d5c3"
+    },
+    "clang/rshd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "690fea39936ec47ee9435c01905b408a960a1242c9cf45f6daec7b304450d5c3"
+    },
+    "clang/rshd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d5258fa16deb7e255f6235e6523f61e8ca7a1562d2c86555c365ba1349b7927b"
+    },
+    "clang/rshd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d5258fa16deb7e255f6235e6523f61e8ca7a1562d2c86555c365ba1349b7927b"
+    },
+    "clang/syslogd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c27aaeb98ef363db6649b8b60c0e811d546858166d6f310ec7b61a4b2c11c2da"
+    },
+    "clang/syslogd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c27aaeb98ef363db6649b8b60c0e811d546858166d6f310ec7b61a4b2c11c2da"
+    },
+    "clang/syslogd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5e6125407fd13f016f5f28bf8bb7ddc394ac8c546306faada5ff1555601b4bb1"
+    },
+    "clang/syslogd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5e6125407fd13f016f5f28bf8bb7ddc394ac8c546306faada5ff1555601b4bb1"
+    },
+    "clang/talk/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "71d3dac6ec77ae240e8a0a33f21d3c58b6f6cf7691f7cc2d90deb24577c4c273"
+    },
+    "clang/talk/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "71d3dac6ec77ae240e8a0a33f21d3c58b6f6cf7691f7cc2d90deb24577c4c273"
+    },
+    "clang/talk/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "210c4a9f53d11158cd1cc27248df4c0e2a7809309019a112b38f419be609546e"
+    },
+    "clang/talk/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "210c4a9f53d11158cd1cc27248df4c0e2a7809309019a112b38f419be609546e"
+    },
+    "clang/talkd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "18659226f2867c18b8affa56fe7e33a42cbfff2fb502d8285bed4f7987f954e6"
+    },
+    "clang/talkd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "18659226f2867c18b8affa56fe7e33a42cbfff2fb502d8285bed4f7987f954e6"
+    },
+    "clang/talkd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "685771861612f19ca4ad4470eb1022e1ccb27a77aab44553c363b640faae7deb"
+    },
+    "clang/talkd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "685771861612f19ca4ad4470eb1022e1ccb27a77aab44553c363b640faae7deb"
+    },
+    "clang/telnet/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b91e1614013ae0f722c6ac3de7e7f5f6f6a5cd50a29587c3f64c4adf0e4e1686"
+    },
+    "clang/telnet/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b91e1614013ae0f722c6ac3de7e7f5f6f6a5cd50a29587c3f64c4adf0e4e1686"
+    },
+    "clang/telnet/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d84889c78077fb05fe2149f79d378bb3a9b9340d194b1283505d471968046ae9"
+    },
+    "clang/telnet/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d84889c78077fb05fe2149f79d378bb3a9b9340d194b1283505d471968046ae9"
+    },
+    "clang/telnetd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "275684f6eaa47e8b7355ab98640e5ef2f170679e7a4ee15db9d191888a3e0c61"
+    },
+    "clang/telnetd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "275684f6eaa47e8b7355ab98640e5ef2f170679e7a4ee15db9d191888a3e0c61"
+    },
+    "clang/telnetd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "497748c166befa58837d7eabaa087eacf6261f6f03f7333451e53e6549031944"
+    },
+    "clang/telnetd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "497748c166befa58837d7eabaa087eacf6261f6f03f7333451e53e6549031944"
+    },
+    "clang/tftp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0efa2cf7c8be500e7683f8fcfca9ba8666b8543834b98d778666889fa125690c"
+    },
+    "clang/tftp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0efa2cf7c8be500e7683f8fcfca9ba8666b8543834b98d778666889fa125690c"
+    },
+    "clang/tftp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "14123f8cbae3bf4e848dc55acaa99aedcb9e03eb48211f475ad3fa29e70c0460"
+    },
+    "clang/tftp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "14123f8cbae3bf4e848dc55acaa99aedcb9e03eb48211f475ad3fa29e70c0460"
+    },
+    "clang/tftpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c1e80df3b055b3bc8ef1c14bd0f1411a30042de6d5c93553e5cf4538a703fae3"
+    },
+    "clang/tftpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c1e80df3b055b3bc8ef1c14bd0f1411a30042de6d5c93553e5cf4538a703fae3"
+    },
+    "clang/tftpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7aa09289a975d9d3d8a311f168f3a93594c7357bdb7b92d4b9447d40d509168a"
+    },
+    "clang/tftpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7aa09289a975d9d3d8a311f168f3a93594c7357bdb7b92d4b9447d40d509168a"
+    },
+    "clang/traceroute/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "4d7cdd0edf032a1c5799c2e4163b04195318ccb2e58d5831ed25f8acc25a8979"
+    },
+    "clang/traceroute/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "4d7cdd0edf032a1c5799c2e4163b04195318ccb2e58d5831ed25f8acc25a8979"
+    },
+    "clang/traceroute/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "1219cc52b58ba48e944fd89993300b93fd0fda8be63323ed3b997f7c1f993755"
+    },
+    "clang/traceroute/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "1219cc52b58ba48e944fd89993300b93fd0fda8be63323ed3b997f7c1f993755"
+    },
+    "clang/uucpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b759fd0c66d1d7bede736d2a09bd2eb243b995f239e38893e67860947f87ca5"
+    },
+    "clang/uucpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b759fd0c66d1d7bede736d2a09bd2eb243b995f239e38893e67860947f87ca5"
+    },
+    "clang/uucpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e032e3316cd4dc7bc9d5cef99c74d79bf89063ac0d4cabbb11e5150eaa540c02"
+    },
+    "clang/uucpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e032e3316cd4dc7bc9d5cef99c74d79bf89063ac0d4cabbb11e5150eaa540c02"
+    },
+    "clang/whois/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f39adc1ddca499a84dcfa80971341f6e63ec42d1c1376e125e5bf69395e53a79"
+    },
+    "clang/whois/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f39adc1ddca499a84dcfa80971341f6e63ec42d1c1376e125e5bf69395e53a79"
+    },
+    "clang/whois/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ebbf1bafb1aa063d68a7109afed41a3f7ca16d7168e59402f45f3970c7b1cb7a"
+    },
+    "clang/whois/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ebbf1bafb1aa063d68a7109afed41a3f7ca16d7168e59402f45f3970c7b1cb7a"
+    },
+    "gcc/dnsdomainname/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "2d6736fe2a25291126351062cc3679e1bf84d8249cdb6f880f85ab42c984ca5e"
+    },
+    "gcc/dnsdomainname/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "2d6736fe2a25291126351062cc3679e1bf84d8249cdb6f880f85ab42c984ca5e"
+    },
+    "gcc/dnsdomainname/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1"
+    },
+    "gcc/dnsdomainname/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1"
+    },
+    "gcc/ftp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e99b945a9401623b101a9301f6150eaf17014c8cc44685749f0c0912c23b3c3b"
+    },
+    "gcc/ftp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e99b945a9401623b101a9301f6150eaf17014c8cc44685749f0c0912c23b3c3b"
+    },
+    "gcc/ftp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "9100b21d88afe7eda7f87cc0d48366abf7573f50cc1be8a4055aedaaa8ec9cd7"
+    },
+    "gcc/ftp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "9100b21d88afe7eda7f87cc0d48366abf7573f50cc1be8a4055aedaaa8ec9cd7"
+    },
+    "gcc/ftpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cc8791c2106bf0e7eb8958176c21ceb96c80ca9a01c171b898f5b16a9b1a27f9"
+    },
+    "gcc/ftpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cc8791c2106bf0e7eb8958176c21ceb96c80ca9a01c171b898f5b16a9b1a27f9"
+    },
+    "gcc/ftpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "65f1574805bf97c5191fd7fecbf66bd7761981c59531a33d14bff7cef2a77024"
+    },
+    "gcc/ftpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "65f1574805bf97c5191fd7fecbf66bd7761981c59531a33d14bff7cef2a77024"
+    },
+    "gcc/hostname/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "88332b231c185c4bb5be570a37f992e1471e634c70df367a3797dfeaa8b2e496"
+    },
+    "gcc/hostname/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "88332b231c185c4bb5be570a37f992e1471e634c70df367a3797dfeaa8b2e496"
+    },
+    "gcc/hostname/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "76a4878f814e14148c27d7a95460bd00f89ca151fc763005c2aa83c6327c2dda"
+    },
+    "gcc/hostname/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "76a4878f814e14148c27d7a95460bd00f89ca151fc763005c2aa83c6327c2dda"
+    },
+    "gcc/ifconfig/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "faa9ec3279a8a16bdae05e375c7b8a70611a888dc9757778b23674e322bd4b06"
+    },
+    "gcc/ifconfig/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "faa9ec3279a8a16bdae05e375c7b8a70611a888dc9757778b23674e322bd4b06"
+    },
+    "gcc/ifconfig/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5"
+    },
+    "gcc/ifconfig/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5"
+    },
+    "gcc/inetd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ccd267825dc799a97366cd9e151805b566f7ca7dfc4271bedc575d28bac8b57c"
+    },
+    "gcc/inetd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ccd267825dc799a97366cd9e151805b566f7ca7dfc4271bedc575d28bac8b57c"
+    },
+    "gcc/inetd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "8122a661c51451fb70c966be7649942760a4c29b9641c57894146a614a31ad19"
+    },
+    "gcc/inetd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "8122a661c51451fb70c966be7649942760a4c29b9641c57894146a614a31ad19"
+    },
+    "gcc/logger/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ffa3703f9c95c9881677ec9d9c6c44f2ae3a4dbe3df26434269a4e8037073ba6"
+    },
+    "gcc/logger/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ffa3703f9c95c9881677ec9d9c6c44f2ae3a4dbe3df26434269a4e8037073ba6"
+    },
+    "gcc/logger/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "af8cedc738b93fab6bb24f1d8c1f5024f631ec7f6857cc15163ba2e001cd85ca"
+    },
+    "gcc/logger/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "af8cedc738b93fab6bb24f1d8c1f5024f631ec7f6857cc15163ba2e001cd85ca"
+    },
+    "gcc/ping/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdd76b8b2f5340bc46f9800c3e62cf9b8e0191813d772f22cc01ef0c6b7771a4"
+    },
+    "gcc/ping/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdd76b8b2f5340bc46f9800c3e62cf9b8e0191813d772f22cc01ef0c6b7771a4"
+    },
+    "gcc/ping/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7"
+    },
+    "gcc/ping/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7"
+    },
+    "gcc/ping6/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "72acc8e3b437533b60413026afdfe53f4e0ffcafb4bd5d8fbf4f2b6dfdee21e8"
+    },
+    "gcc/ping6/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "72acc8e3b437533b60413026afdfe53f4e0ffcafb4bd5d8fbf4f2b6dfdee21e8"
+    },
+    "gcc/ping6/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdbd55196cb53ab092b5e56240ede883fc070f4b1ab561bd01b535bba3e7d95b"
+    },
+    "gcc/ping6/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "cdbd55196cb53ab092b5e56240ede883fc070f4b1ab561bd01b535bba3e7d95b"
+    },
+    "gcc/rcp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "a8a3bbb6677b82018996d5fb5a56f43ca8c842d5fdb8a86c0b8c976110acc058"
+    },
+    "gcc/rcp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "a8a3bbb6677b82018996d5fb5a56f43ca8c842d5fdb8a86c0b8c976110acc058"
+    },
+    "gcc/rcp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b9305ad9947000da7d2b1b4fff5b51c1208bc441a4395fb8ad340dce008c375"
+    },
+    "gcc/rcp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b9305ad9947000da7d2b1b4fff5b51c1208bc441a4395fb8ad340dce008c375"
+    },
+    "gcc/rexec/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "68987aac86a34f0416da03ce9775c802e95b726895edc98b2a562a40d17ed8d1"
+    },
+    "gcc/rexec/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "68987aac86a34f0416da03ce9775c802e95b726895edc98b2a562a40d17ed8d1"
+    },
+    "gcc/rexec/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "20f5c7863513da9d994e29faed9b3e1ade51548667bb45a15032074dc72b741e"
+    },
+    "gcc/rexec/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "20f5c7863513da9d994e29faed9b3e1ade51548667bb45a15032074dc72b741e"
+    },
+    "gcc/rexecd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b627bedbdb0b02155b963d85826c771ad82f4fc2e587d30cd3c905e488cc31e4"
+    },
+    "gcc/rexecd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b627bedbdb0b02155b963d85826c771ad82f4fc2e587d30cd3c905e488cc31e4"
+    },
+    "gcc/rexecd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b8078404045e1d854fbe02caa9476393868b5e5a802e69f7d257143c7e241b7e"
+    },
+    "gcc/rexecd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b8078404045e1d854fbe02caa9476393868b5e5a802e69f7d257143c7e241b7e"
+    },
+    "gcc/rlogin/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "919e6e2651edc88842c111b35c61883076fc1b51b158fac87fe15192d7e75562"
+    },
+    "gcc/rlogin/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "919e6e2651edc88842c111b35c61883076fc1b51b158fac87fe15192d7e75562"
+    },
+    "gcc/rlogin/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b79db0c04d12edddba94896bff26a10c70a2b6f73b8cab10ae0d658b27988a7d"
+    },
+    "gcc/rlogin/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b79db0c04d12edddba94896bff26a10c70a2b6f73b8cab10ae0d658b27988a7d"
+    },
+    "gcc/rlogind/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "243f23d9bba4f7fb34b631d4237d3a152396a6f375deabe766c2f8310aeef170"
+    },
+    "gcc/rlogind/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "243f23d9bba4f7fb34b631d4237d3a152396a6f375deabe766c2f8310aeef170"
+    },
+    "gcc/rlogind/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "edc4b457dac4099c1d014990ae2bae2fb339607f3c099bf7260edd104eaa441e"
+    },
+    "gcc/rlogind/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "edc4b457dac4099c1d014990ae2bae2fb339607f3c099bf7260edd104eaa441e"
+    },
+    "gcc/rsh/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5d18e5efad534a2f70649a5df54e1bd6b491197cd9513c1fe8ea152b008b9b80"
+    },
+    "gcc/rsh/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5d18e5efad534a2f70649a5df54e1bd6b491197cd9513c1fe8ea152b008b9b80"
+    },
+    "gcc/rsh/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0333a175db260982edc56719d1b046500e2f4d6fafa38d7850183a9eb8a982e0"
+    },
+    "gcc/rsh/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0333a175db260982edc56719d1b046500e2f4d6fafa38d7850183a9eb8a982e0"
+    },
+    "gcc/rshd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "690fea39936ec47ee9435c01905b408a960a1242c9cf45f6daec7b304450d5c3"
+    },
+    "gcc/rshd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "690fea39936ec47ee9435c01905b408a960a1242c9cf45f6daec7b304450d5c3"
+    },
+    "gcc/rshd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d5258fa16deb7e255f6235e6523f61e8ca7a1562d2c86555c365ba1349b7927b"
+    },
+    "gcc/rshd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d5258fa16deb7e255f6235e6523f61e8ca7a1562d2c86555c365ba1349b7927b"
+    },
+    "gcc/syslogd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c27aaeb98ef363db6649b8b60c0e811d546858166d6f310ec7b61a4b2c11c2da"
+    },
+    "gcc/syslogd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c27aaeb98ef363db6649b8b60c0e811d546858166d6f310ec7b61a4b2c11c2da"
+    },
+    "gcc/syslogd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5e6125407fd13f016f5f28bf8bb7ddc394ac8c546306faada5ff1555601b4bb1"
+    },
+    "gcc/syslogd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "5e6125407fd13f016f5f28bf8bb7ddc394ac8c546306faada5ff1555601b4bb1"
+    },
+    "gcc/talk/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "71d3dac6ec77ae240e8a0a33f21d3c58b6f6cf7691f7cc2d90deb24577c4c273"
+    },
+    "gcc/talk/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "71d3dac6ec77ae240e8a0a33f21d3c58b6f6cf7691f7cc2d90deb24577c4c273"
+    },
+    "gcc/talk/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "210c4a9f53d11158cd1cc27248df4c0e2a7809309019a112b38f419be609546e"
+    },
+    "gcc/talk/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "210c4a9f53d11158cd1cc27248df4c0e2a7809309019a112b38f419be609546e"
+    },
+    "gcc/talkd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "18659226f2867c18b8affa56fe7e33a42cbfff2fb502d8285bed4f7987f954e6"
+    },
+    "gcc/talkd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "18659226f2867c18b8affa56fe7e33a42cbfff2fb502d8285bed4f7987f954e6"
+    },
+    "gcc/talkd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "685771861612f19ca4ad4470eb1022e1ccb27a77aab44553c363b640faae7deb"
+    },
+    "gcc/talkd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "685771861612f19ca4ad4470eb1022e1ccb27a77aab44553c363b640faae7deb"
+    },
+    "gcc/telnet/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b91e1614013ae0f722c6ac3de7e7f5f6f6a5cd50a29587c3f64c4adf0e4e1686"
+    },
+    "gcc/telnet/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "b91e1614013ae0f722c6ac3de7e7f5f6f6a5cd50a29587c3f64c4adf0e4e1686"
+    },
+    "gcc/telnet/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d84889c78077fb05fe2149f79d378bb3a9b9340d194b1283505d471968046ae9"
+    },
+    "gcc/telnet/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "d84889c78077fb05fe2149f79d378bb3a9b9340d194b1283505d471968046ae9"
+    },
+    "gcc/telnetd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "275684f6eaa47e8b7355ab98640e5ef2f170679e7a4ee15db9d191888a3e0c61"
+    },
+    "gcc/telnetd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "275684f6eaa47e8b7355ab98640e5ef2f170679e7a4ee15db9d191888a3e0c61"
+    },
+    "gcc/telnetd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "497748c166befa58837d7eabaa087eacf6261f6f03f7333451e53e6549031944"
+    },
+    "gcc/telnetd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "497748c166befa58837d7eabaa087eacf6261f6f03f7333451e53e6549031944"
+    },
+    "gcc/tftp/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0efa2cf7c8be500e7683f8fcfca9ba8666b8543834b98d778666889fa125690c"
+    },
+    "gcc/tftp/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "0efa2cf7c8be500e7683f8fcfca9ba8666b8543834b98d778666889fa125690c"
+    },
+    "gcc/tftp/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "14123f8cbae3bf4e848dc55acaa99aedcb9e03eb48211f475ad3fa29e70c0460"
+    },
+    "gcc/tftp/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "14123f8cbae3bf4e848dc55acaa99aedcb9e03eb48211f475ad3fa29e70c0460"
+    },
+    "gcc/tftpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c1e80df3b055b3bc8ef1c14bd0f1411a30042de6d5c93553e5cf4538a703fae3"
+    },
+    "gcc/tftpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "c1e80df3b055b3bc8ef1c14bd0f1411a30042de6d5c93553e5cf4538a703fae3"
+    },
+    "gcc/tftpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7aa09289a975d9d3d8a311f168f3a93594c7357bdb7b92d4b9447d40d509168a"
+    },
+    "gcc/tftpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "7aa09289a975d9d3d8a311f168f3a93594c7357bdb7b92d4b9447d40d509168a"
+    },
+    "gcc/traceroute/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "4d7cdd0edf032a1c5799c2e4163b04195318ccb2e58d5831ed25f8acc25a8979"
+    },
+    "gcc/traceroute/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "4d7cdd0edf032a1c5799c2e4163b04195318ccb2e58d5831ed25f8acc25a8979"
+    },
+    "gcc/traceroute/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "1219cc52b58ba48e944fd89993300b93fd0fda8be63323ed3b997f7c1f993755"
+    },
+    "gcc/traceroute/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "1219cc52b58ba48e944fd89993300b93fd0fda8be63323ed3b997f7c1f993755"
+    },
+    "gcc/uucpd/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b759fd0c66d1d7bede736d2a09bd2eb243b995f239e38893e67860947f87ca5"
+    },
+    "gcc/uucpd/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "3b759fd0c66d1d7bede736d2a09bd2eb243b995f239e38893e67860947f87ca5"
+    },
+    "gcc/uucpd/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e032e3316cd4dc7bc9d5cef99c74d79bf89063ac0d4cabbb11e5150eaa540c02"
+    },
+    "gcc/uucpd/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "e032e3316cd4dc7bc9d5cef99c74d79bf89063ac0d4cabbb11e5150eaa540c02"
+    },
+    "gcc/whois/36/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f39adc1ddca499a84dcfa80971341f6e63ec42d1c1376e125e5bf69395e53a79"
+    },
+    "gcc/whois/36/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "f39adc1ddca499a84dcfa80971341f6e63ec42d1c1376e125e5bf69395e53a79"
+    },
+    "gcc/whois/79/applet": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ebbf1bafb1aa063d68a7109afed41a3f7ca16d7168e59402f45f3970c7b1cb7a"
+    },
+    "gcc/whois/79/subcommand": {
+      "status": 0,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stdout_sha256": "ebbf1bafb1aa063d68a7109afed41a3f7ca16d7168e59402f45f3970c7b1cb7a"
+    }
+  },
+  "comparisons": 208,
+  "driver_sha256": "5362405d07cb7bda89e2049d9d25a9b0eb194807e32d4cc2e7dc049b6384081d",
+  "margins": [
+    36,
+    79
+  ]
+}

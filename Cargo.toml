@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engines/redfa", "engines/lilytub-lalr", "applets/*", "crates/*"]
+members = ["engines/redfa", "engines/lilytub-lalr", "engines/sedes", "engines/awk", "applets/*", "crates/*"]
 exclude = ["backup"]
 
 [profile.dev]

@@ -1,0 +1,24 @@
+{
+  "canonical_function_sha256": "c9bfb32c940293ae66d88f5892f0678bcce8089f4884f11096d96aeb6206b0c1",
+  "compilers": {
+    "1.99.0/clang-18": {
+      "comparisons": 78854,
+      "memcheck": true
+    },
+    "1.99.0/gcc": {
+      "comparisons": 78854,
+      "memcheck": true
+    },
+    "nightly-2023-04-15/clang-18": {
+      "comparisons": 78854,
+      "memcheck": true
+    },
+    "nightly-2023-04-15/gcc": {
+      "comparisons": 78854,
+      "memcheck": true
+    }
+  },
+  "driver_sha256": "b9aeaa42183842f10018372315429cd5464e802c28edf31ce2f59ae65313d16d",
+  "helper_sha256": "1e47456ae76abc79ee39f63f88b8552af1b8737898bc808bff0e874eb3cebc1b",
+  "probe_sha256": "853778a012d11d3e7a3a57b33112ff7ac2eaf286913d50fed10edef7ae2a7ccb"
+}

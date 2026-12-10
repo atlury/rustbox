@@ -1,0 +1,40 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 666010,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 596326,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "archive_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+      "gain": 6,
+      "pilot_sha256": "17d9851d44b28ecd9756ef1530934f0c79322fdcd73ad9994f4d3c9c8a2b8598"
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "archive_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "gain": 45,
+      "pilot_sha256": "cd292d02270d8adaf8569a0fe5be577c9e113f12d3200c0c591ecd8996a83b46"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "archive_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+      "gain": 184,
+      "pilot_sha256": "f0bfd223c32406f2e1b60daad2823d71802a69e0ec70ce673fa944aa3c24fc41"
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "archive_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+      "gain": 3,
+      "pilot_sha256": "4e4b0becc250a38d8a243e8fd157bee7f80db46bae219689b60acf5be4e78857"
+    }
+  },
+  "physical_link_pending": true,
+  "previous_delta": "batches/cascaded-source-666248.delta.json",
+  "previous_selection_sha256": "573d314955b3fdde0367e9dc28a233228b74832c37f4b911fb36701c88f1ac80",
+  "selection_delta_sha256": "edd78b15b923ed16c1c51fdcd2e4997ebc7dd60c00e5c86152139d5755c7cf2f",
+  "selection_sha256": "ac9db646af2e5d4dab24bd78d235afe1f308f5644199ce62b496e2bd1c3f1212"
+}

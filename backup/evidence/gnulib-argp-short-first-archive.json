@@ -1,0 +1,26 @@
+{
+  "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a",
+  "candidate_archive_sha256": "aee41a8dd4bd26cf5061e462a06f40afb49061923815fcf4da89fa24afc953f1",
+  "directory": "work/analysis/ctype-table-uses/archive-cf4eccbcee580cfd",
+  "oracle_sha256": "ea4a3906873df52bb56f3a974fab069acb2f5062a06ffb30c4ec73be1e0d5d09",
+  "parent_archive_sha256": "61123cb77653a819c041c25da7dd439aa08e07cc7bbee9b9dc9b0c079646bc20",
+  "stage": {
+    "after": "cf4eccbcee580cfd2e47fb4938e40299c69f53ec3687766b8f015255a86a6f65",
+    "before": "d6746fadf197ac86220796fdf6d7d107090075cf723ced967b42bc5e7b7a76ad",
+    "facts": {
+      "generated_sha256": "72eaf92524504a1ec42bf6f32621f43536c788584ef8f7ba6501bee3c52033a9",
+      "helper_sha256": "12a1f673a2cb72754037eeef0f7405556ad18fc5c6fb346c886e94807e3b4d26",
+      "modules": {
+        "src/lib/argp_ba.rs": "unused_private_definition",
+        "src/lib/argp_eexst.rs": "unused_private_definition",
+        "src/lib/argp_help.rs": "scalar_classifier",
+        "src/lib/argp_parse.rs": "scalar_classifier",
+        "src/lib/argp_pv.rs": "unused_private_definition",
+        "src/lib/argp_pvh.rs": "unused_private_definition",
+        "src/lib/argp_version_etc.rs": "unused_private_definition",
+        "src/src/dnsdomainname.rs": "unused_private_definition"
+      },
+      "raw_pointer_types_removed": 6
+    }
+  }
+}

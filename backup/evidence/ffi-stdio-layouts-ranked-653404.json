@@ -1,0 +1,265 @@
+{
+  "archives": [
+    {
+      "archive": "work/analysis/ncurses-6.6/translations/c2rust-0.22.1/ncurses-6.6-normalized-audit-stable/target/release/libncurses_6_6_normalized_audit.a",
+      "modules": 132,
+      "repeated_pointer_fields": 2358
+    },
+    {
+      "archive": "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a",
+      "modules": 107,
+      "repeated_pointer_fields": 1908
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/dsfield-names/8b9ffa4f61832836c79a6b52d045246be4afdf53f46026dce8e03507b19e07be/libtc_audit.a",
+      "modules": 97,
+      "repeated_pointer_fields": 1728
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+      "modules": 91,
+      "repeated_pointer_fields": 1620
+    },
+    {
+      "archive": "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a",
+      "modules": 73,
+      "repeated_pointer_fields": 1296
+    },
+    {
+      "archive": "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a",
+      "modules": 37,
+      "repeated_pointer_fields": 648
+    },
+    {
+      "archive": "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a",
+      "modules": 35,
+      "repeated_pointer_fields": 612
+    },
+    {
+      "archive": "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a",
+      "modules": 34,
+      "repeated_pointer_fields": 594
+    },
+    {
+      "archive": "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a",
+      "modules": 31,
+      "repeated_pointer_fields": 540
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/dsfield-names/457d43b1a7427e7d31cd6b1b8cbac24943dd2cbeb6e116bb980902e565098569/librdma_audit.a",
+      "modules": 30,
+      "repeated_pointer_fields": 522
+    },
+    {
+      "archive": "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a",
+      "modules": 26,
+      "repeated_pointer_fields": 450
+    },
+    {
+      "archive": "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a",
+      "modules": 25,
+      "repeated_pointer_fields": 432
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a",
+      "modules": 23,
+      "repeated_pointer_fields": 396
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/dsfield-names/e583f6cb8b933204603a61a8418cfe081f8949dbc9414d43e57f738877b40609/libdcb_audit.a",
+      "modules": 23,
+      "repeated_pointer_fields": 396
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a",
+      "modules": 22,
+      "repeated_pointer_fields": 378
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/dsfield-names/9b1ed5fb80ca278df3aef2ba9d980ef04dbdf304f0f45a7a41f86e66c19ce4f7/libtipc_audit.a",
+      "modules": 22,
+      "repeated_pointer_fields": 378
+    },
+    {
+      "archive": "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a",
+      "modules": 21,
+      "repeated_pointer_fields": 360
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a",
+      "modules": 21,
+      "repeated_pointer_fields": 360
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/dsfield-names/c4b6b84f510866ae1fdc8466692e5c25254fe0ccb8b1fba7cb77ca2cc4c9a11a/libbridge_audit.a",
+      "modules": 20,
+      "repeated_pointer_fields": 342
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a",
+      "modules": 19,
+      "repeated_pointer_fields": 324
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/dsfield-names/773694768d4441e2e36a15dee9300fede61e2c45d417a04cc7a6712482b6e0f4/libss_audit.a",
+      "modules": 19,
+      "repeated_pointer_fields": 324
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/dsfield-names/e552f710761726143cb90592ca8a1b702e98756996cccc02b67efe0289090665/libdevlink_audit.a",
+      "modules": 15,
+      "repeated_pointer_fields": 252
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a",
+      "modules": 14,
+      "repeated_pointer_fields": 234
+    },
+    {
+      "archive": "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a",
+      "modules": 14,
+      "repeated_pointer_fields": 234
+    },
+    {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a",
+      "modules": 13,
+      "repeated_pointer_fields": 216
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/dsfield-names/8fa47af08cd0dd8006d4508c9e5ce687fbfeae8d0888e5685e2edd577e62c831/libdpll_audit.a",
+      "modules": 13,
+      "repeated_pointer_fields": 216
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a",
+      "modules": 13,
+      "repeated_pointer_fields": 216
+    },
+    {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a",
+      "modules": 12,
+      "repeated_pointer_fields": 198
+    },
+    {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a",
+      "modules": 12,
+      "repeated_pointer_fields": 198
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/dsfield-names/2d817a01109f8eed870f60292aa9943b2ab00984e25f9ff781a649b087b95df7/libgenl_audit.a",
+      "modules": 12,
+      "repeated_pointer_fields": 198
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/dsfield-names/e5c3bab03c83f3dda0096c8354aafb0d24043ef98d354f8ab49441a57dce71e7/liblnstat_audit.a",
+      "modules": 12,
+      "repeated_pointer_fields": 198
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a",
+      "modules": 12,
+      "repeated_pointer_fields": 198
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/dsfield-names/f384d69ea46f8ee27c486a4e649ff7e4c467b9475c0e2ee965c4b35fa27af1b6/libarpd_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/dsfield-names/de3f934acc885351b1d1bb7745f1ba6acc6b8b2d7c1e2bb7586bd521633239da/libifstat_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/dsfield-names/87bf217e7abfe8e7e1cd07beac5781f65b4878c0e8ba3a924c4f5fe5ce1c899a/libnstat_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/dsfield-names/1b1a19290e9b94e5144315ed910729e33897ef5cee5697157b870bdf175c47ba/librtmon_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/m4-1.4.21/translations/c2rust-0.22.1/m4-1.4.21-stable/target/release/libm4_1_4_21_normalized_audit.a",
+      "modules": 11,
+      "repeated_pointer_fields": 180
+    },
+    {
+      "archive": "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a",
+      "modules": 10,
+      "repeated_pointer_fields": 162
+    },
+    {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a",
+      "modules": 9,
+      "repeated_pointer_fields": 144
+    },
+    {
+      "archive": "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a",
+      "modules": 8,
+      "repeated_pointer_fields": 126
+    },
+    {
+      "archive": "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a",
+      "modules": 6,
+      "repeated_pointer_fields": 90
+    },
+    {
+      "archive": "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a",
+      "modules": 6,
+      "repeated_pointer_fields": 90
+    },
+    {
+      "archive": "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a",
+      "modules": 5,
+      "repeated_pointer_fields": 72
+    }
+  ],
+  "compiler_selection_sha256": "fdf224c119472c678e1c236ec4e08ea95714953974f5c2c57479f996b1878a13",
+  "layout_source_sha256": "45f790556ed42dbbf4e396d6112ee588237219533507af4f682550a6da24e300",
+  "link_report_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "parent_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+  "repeated_pointer_fields": 21222,
+  "selected_raw_pointer_types": 653404
+}

@@ -1,0 +1,29 @@
+{
+  "binary_sha256": "44e428b2f8f5266a50cae2fde97608bcab10fbb4c17738ef25e716a9709d251f",
+  "canonical_comparisons": 168,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 549540,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 494425,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "f4e608cfc65b025e87b195e9815a99f6d7251d64ba917516d1997a635de19b4d",
+  "previous_selection_sha256": "01a88e857f5108bde399d93c95e7b19f4b2cbd4e29539305605e8a015d0f4ae0",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": {
+      "candidate_sha256": "ed0165ef5825ef4f8ec5b567491fac9d7608aedd09c8bf707fb9cd7bd2fe947a",
+      "gain": 26,
+      "passes": {
+        "e2fs-acl-bytes": 26
+      },
+      "pilot_sha256": "7318b170d5dfade7d39055eab353f7a2d4532605b639bb68739f09295c7f6445"
+    }
+  },
+  "selection_delta_sha256": "606c5fc1e56df728c796f4e90747d27b07ba735e53f130b324a18225f2c4b004",
+  "selection_sha256": "0e0b3755277e3ce69dfd5bf1fbd1a943c4728658c863d72c0431c0d399932e9f"
+}

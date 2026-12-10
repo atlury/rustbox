@@ -23,4 +23,7 @@ theorem roundtrip (k n : Nat) (h : n < 16 ^ k) : decode (nibbles k n) = n := by
 theorem elf64 (n : UInt64) : decode (nibbles 16 n.toNat) = n.toNat :=
   roundtrip _ _ n.toBitVec.isLt
 
+theorem elf32 (n : UInt32) : decode (nibbles 8 n.toNat) = n.toNat :=
+  roundtrip _ _ n.toBitVec.isLt
+
 end NmAddress

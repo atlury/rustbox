@@ -1,0 +1,46 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 648233,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586484,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "archive_sha256": "2b112b0369b3991459e7da900a0d53da4b6892aa3ea25ad982917014b848f8ad",
+      "gain": 105,
+      "pilot_sha256": "bb7b8bc7867181eeb636a6a4cbf51b25d031e40486892825565dc54c6184dfc5"
+    },
+    "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a": {
+      "archive_sha256": "d3e6b0b4d941a034d0b40511835bf1177dc62bfa38bf05287fad2775a9f2da26",
+      "gain": 60,
+      "pilot_sha256": "d1951b7266d377ab092bc09f116345c0c49bd731695835bf229ef58b1c1daf34"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "bbe3501dd962e2ed5463df5a3e0702fcd35bb0026eaac5500fbac28ddcdd080b",
+  "previous_selection_sha256": "8af9710cbc564ce1eb3c5466edd8d1c7c40beb97a3c9cc24ce4e161242ff72be",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "bb9dfc8425eba9021e510f379e06a3091bf5d14b481f532c46f3e1b258a5eb24",
+  "selection_sha256": "64f1067dda157c3222e118e2635d5de773ca374d1e32e078fd7742f0638d0efd",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

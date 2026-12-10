@@ -1,0 +1,34 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 643311,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 575581,
+      "before": 607303
+    }
+  },
+  "literal_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "literal_ranking_sha256": "4f39051c4cd9bea9188c5a1c2511740131a536da2ba75aef6b105d6b33e63418",
+    "selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48"
+  },
+  "previous_selection_sha256": "e2e333673123d39a97d048b66107e26f758bb361f46da70372080a85334c9191",
+  "replacements": {
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "candidate_sha256": "c750e28829bc77f4e2380cd18d0a3ba446162e845e1b6d6ecf0029fe743e601a",
+      "gain": 8953,
+      "literal_conversions": 4438,
+      "pilot_sha256": "4982042e6fa056cdfd432a99c2f8359a043a8107000c17d8f3e123930926cb15"
+    }
+  },
+  "selection_delta_sha256": "782cf415d88c1a637e80640f53ab9358c3cdad104a298ff4a5bedc1bd8af5d92",
+  "selection_sha256": "de3486600081e02dbbd9fcc60a42c0d1aad01e2b11ff5a19e324ed3297826847"
+}

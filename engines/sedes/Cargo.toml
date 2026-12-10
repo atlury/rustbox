@@ -1,0 +1,7 @@
+[package]
+name = "rustbox-sedes"
+version = "0.3.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Rustbox port of the sedes script parser and byte-regex engine"

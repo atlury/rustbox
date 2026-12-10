@@ -1,0 +1,9 @@
+[package]
+name = "rustbox-ar"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rustbox-core = { path = "../../crates/rustbox-core" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }

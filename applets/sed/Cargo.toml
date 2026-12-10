@@ -1,0 +1,10 @@
+[package]
+name = "rustbox-sed"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+rustbox-sedes = { path = "../../engines/sedes" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }

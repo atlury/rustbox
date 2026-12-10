@@ -1,0 +1,50 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 544701,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 492394,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "archive_sha256": "08ce74297fd167893a03c98612c5f10484dd01f71ff4aee38052665c7c4199b0",
+      "gain": 77,
+      "pilot_sha256": "9689a030831748ff6e37b933842294f3c50a32a5881c6281436671a0c90b3f08"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "archive_sha256": "a23565b59f84055c02b6221fc500d94731c00ac3ce2cc2633e4bb02d3f4deca7",
+      "gain": 69,
+      "pilot_sha256": "96f9a18ab5b796efb5d15a35a572a6d3998916eab4eb0735dcf5c4d3a2f131f6"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "archive_sha256": "556cdced2a39e7b3c34f88c49e3b3ce689388fd1a2e73b8d07f3196c958039ce",
+      "gain": 75,
+      "pilot_sha256": "f8591e3d3ced620b4c0269bb27d42f5a4a99c75ff74e8565e53c00c091987719"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "archive_sha256": "f198a7c2a53b728e7b28b05c548cc0acaad3504ac4afa01e9679eb418f224904",
+      "gain": 83,
+      "pilot_sha256": "234b597a49b08256ef4480ae0c61154348073d09cf050eed28f96050cdcaa166"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "archive_sha256": "b90ad19c78336737f8f2e2c6f7e2165693e2167a766fd0a9deac29405349bbd9",
+      "gain": 75,
+      "pilot_sha256": "2dcfdfd2f9112cb41c625084f732230eb41f6afd7eab4c4d35179f569a3732c4"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "archive_sha256": "ffee1e49a403211e20c1f111e49bc9a47d0c4455d54ecc97658aa99d9b5ac35d",
+      "gain": 71,
+      "pilot_sha256": "fed723d3da11e81f7fa5087c9709de135271cfb24246ddfa7f569fa798fc08af"
+    }
+  },
+  "previous_selection_sha256": "b9a5daddfe65ffe04ee75cbdc54238bcbdc0dccfcb5fe086538f5b81ba06dc55",
+  "previous_source_receipt_sha256": "5cf4175ee6a30ee1240829564f2ca2e37f273e1c3fdd3e3a17ce9897fb935bb1",
+  "prior_ffi_pass_facts_preserved": true,
+  "selection_delta_sha256": "29f52ee5e9d45288b7b9d665fdf15a4d2b770d304fbc3c77047a0224ba42c7ed",
+  "selection_sha256": "81583d7c3c594739e518df8126b814be4d8aa08fb7789a24447c0e9a185d9efc"
+}

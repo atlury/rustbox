@@ -1,0 +1,30 @@
+{
+  "binary_sha256": "2f2e63481e0b0b542d71d7f1b0e453bcc4a5772a40d3d08807f25417402f7359",
+  "canonical_comparisons": 246,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 533939,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 486719,
+      "before": 607303
+    }
+  },
+  "linked_commands_sha256": "8d16707e44521c389dd2f492a426e02246b8993137eb719fbfa2de6f71300b26",
+  "previous_selection_sha256": "05e233416fffb0ede65a882c8f672e04147b5506b08a518e2220eb3c2852d86f",
+  "replacements": {
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "candidate_sha256": "c5309d6e4302f54111323182aec4281f7085db1962dcda713cda58a4065dddd9",
+      "gain": 733,
+      "passes": {
+        "package-private-exports": 515,
+        "post-unused-c-types": 218
+      },
+      "pilot_sha256": "8c2672847ba72911ed831363e95f776f8b10c3213f38b8d7b18bcfdfd8aa4a72"
+    }
+  },
+  "selection_delta_sha256": "8244ed79ab274038a2e36c205b92887125250f740130f30ac1e2d08835dfa607",
+  "selection_sha256": "4036b9093f1fda908997e44d621c77c319659bcaf3ce26ac32cae0f6428837eb"
+}

@@ -1,0 +1,41 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 646313,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 584149,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": {
+      "archive_sha256": "b81b515af6ee346c97af6ee8f62aa75fa46704d4186c1ce4008c3a7ab2f1f744",
+      "gain": 25,
+      "pilot_sha256": "e5e2cbbea20b73136452699fadee990b870e17349eae5c97ee76395a5ff395f9"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "b63b68c1d9cdbbcef67e9f7db9858a8724fe3135831a9909b0ad9225085244f6",
+  "previous_selection_sha256": "5ac2dee8ec9db66d6ac4d6b7d486f36ed990c3f197611f4f210fb75628ef9ed3",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "67784e0f1829a9ee1294328b4a3971096198de844a2437a1eb61e152832046d1",
+  "selection_sha256": "955e99c5d663de8ce6053f938e12f692ad86888a9dfab6b8d7fc3c4765992e38",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

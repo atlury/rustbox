@@ -1,0 +1,25 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 600242,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 535252,
+      "before": 607303
+    }
+  },
+  "less_wrapper_qualification_sha256": "0aab0e0b92b82c362ee36fd988ad043ce3926d424ffd4efba7a3aa50107c58f9",
+  "previous_selection_sha256": "11c1e045c5af06e796b6b6f283eebe3c7b7f5bd4e59af29681768a80debcf0a5",
+  "replacements": {
+    "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a": {
+      "candidate_sha256": "92815b30113768ac734702142af816ba028779e510e24864e461450e9209cf4c",
+      "gain": 10,
+      "pilot_sha256": "4f0962046221d3d31dda8650536759d94f1375e19bbe642c941ec09fede42332"
+    }
+  },
+  "selection_delta_sha256": "e101bebf126d4c3bce4a414f3969c96d2a42f2339da63c7b04121c1f6e0f27fb",
+  "selection_sha256": "0dae1d71f4a3c6a48b64a0935990ddbce4fbfd1a8060c197c3ccc13749678f50",
+  "tested_less_executable_sha256": "54c22bd8f970ac77eaea0d90ad24f9b864a2df1ebd9a8e3ace7a91d5c9af4671"
+}

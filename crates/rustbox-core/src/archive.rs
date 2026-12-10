@@ -1,0 +1,392 @@
+//! Deterministic GNU thin archives used by Kbuild.
+use alloc::{string::String, vec::Vec};
+
+const MAGIC: &[u8] = b"!<thin>\n";
+const EMPTY: &[u8] = b"!<arch>\n";
+
+#[derive(Clone)]
+pub struct Member {
+    pub name: Vec<u8>,
+    pub size: u64,
+    pub contents: Option<Vec<u8>>,
+}
+
+pub struct Archive {
+    pub indexed: bool,
+    pub members: Vec<Member>,
+}
+
+pub struct IndexName {
+    pub member: usize,
+    pub name: Vec<u8>,
+}
+
+fn number(field: &[u8]) -> Result<usize, String> {
+    let text = core::str::from_utf8(field)
+        .map_err(|_| "non-ASCII archive header")?
+        .trim();
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("invalid archive size".into());
+    }
+    text.parse().map_err(|_| "archive size overflow".into())
+}
+
+fn payload<'a>(data: &'a [u8], at: &mut usize, size: usize) -> Result<&'a [u8], String> {
+    let end = at.checked_add(size).ok_or("archive offset overflow")?;
+    let bytes = data.get(*at..end).ok_or("truncated archive member")?;
+    *at = end.checked_add(size & 1).ok_or("archive offset overflow")?;
+    if *at > data.len() {
+        return Err("truncated archive padding".into());
+    }
+    Ok(bytes)
+}
+
+pub fn parse(data: &[u8]) -> Result<Archive, String> {
+    let mut members = Vec::new();
+    let start = walk(data, |_, name, size, contents| {
+        members
+            .try_reserve(1)
+            .map_err(|_| "archive member table exceeds memory budget")?;
+        members.push(Member {
+            name: name.to_vec(),
+            size,
+            contents: contents.map(<[u8]>::to_vec),
+        });
+        Ok(())
+    })?;
+    Ok(Archive {
+        indexed: start != MAGIC.len(),
+        members,
+    })
+}
+
+// Return the first byte after the leading GNU map. All subsequent member bytes can be preserved.
+fn walk(
+    data: &[u8],
+    mut visit: impl FnMut(usize, &[u8], u64, Option<&[u8]>) -> Result<(), String>,
+) -> Result<usize, String> {
+    let regular = data.starts_with(EMPTY);
+    if !regular && !data.starts_with(MAGIC) {
+        return Err("expected GNU archive".into());
+    }
+    let mut at = MAGIC.len();
+    let mut names: Option<&[u8]> = None;
+    let mut body = at;
+    let mut name_bytes = 0usize;
+    while at < data.len() {
+        let member_offset = at;
+        let header = data.get(at..at + 60).ok_or("truncated archive header")?;
+        if &header[58..] != b"`\n" {
+            return Err("invalid archive header trailer".into());
+        }
+        at += 60;
+        let raw = header[..16]
+            .split(|&b| b == b' ')
+            .next()
+            .unwrap_or_default();
+        let size = number(&header[48..58])?;
+        if matches!(raw, b"/" | b"/SYM64/") {
+            if member_offset != MAGIC.len() {
+                return Err("misplaced archive symbol index".into());
+            }
+            payload(data, &mut at, size)?;
+            body = at;
+            continue;
+        }
+        if raw.starts_with(b"#1/") || raw.starts_with(b"__.SYMDEF") {
+            return Err("BSD archive format is unsupported".into());
+        }
+        if raw == b"//" {
+            names = Some(payload(data, &mut at, size)?);
+            continue;
+        }
+        let name = if let Some(offset) = raw.strip_prefix(b"/") {
+            let offset = number(offset)?;
+            let table = names.ok_or("archive name precedes name table")?;
+            let tail = table
+                .get(offset..)
+                .ok_or("archive name offset out of range")?;
+            let end = tail
+                .windows(2)
+                .position(|pair| pair == b"/\n")
+                .ok_or("unterminated archive name")?;
+            &tail[..end]
+        } else {
+            raw.strip_suffix(b"/").unwrap_or(raw)
+        };
+        if name.is_empty() {
+            return Err("empty archive member name".into());
+        }
+        name_bytes = name_bytes
+            .checked_add(name.len())
+            .filter(|&n| n <= 128 * 1024 * 1024)
+            .ok_or("archive names exceed 128 MiB")?;
+        let contents = if regular {
+            Some(payload(data, &mut at, size)?)
+        } else {
+            None
+        };
+        visit(member_offset, name, size as u64, contents)?;
+    }
+    Ok(body)
+}
+
+fn decimal(out: &mut Vec<u8>, value: u64, width: usize) -> Result<(), String> {
+    let start = out.len();
+    let mut digits = [0u8; 20];
+    let mut value = value;
+    let mut count = 0;
+    loop {
+        digits[19 - count] = b'0' + (value % 10) as u8;
+        count += 1;
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    if count > width {
+        return Err("archive header field overflow".into());
+    }
+    out.extend_from_slice(&digits[20 - count..]);
+    out.resize(start + width, b' ');
+    Ok(())
+}
+
+fn header(out: &mut Vec<u8>, name: &[u8], size: u64, special: bool) -> Result<(), String> {
+    if name.len() > 16 {
+        return Err("archive header name too long".into());
+    }
+    let start = out.len();
+    out.extend_from_slice(name);
+    out.resize(start + 16, b' ');
+    if special && name == b"//" {
+        out.resize(out.len() + 12 + 6 + 6 + 8, b' ');
+    } else {
+        decimal(out, 0, 12)?;
+        decimal(out, 0, 6)?;
+        decimal(out, 0, 6)?;
+        decimal(out, if special { 0 } else { 644 }, 8)?;
+    }
+    decimal(out, size, 10)?;
+    out.extend_from_slice(b"`\n");
+    Ok(())
+}
+
+pub fn write(members: &[Member], symbols: &[IndexName], indexed: bool) -> Result<Vec<u8>, String> {
+    if members.is_empty() {
+        return Ok(EMPTY.to_vec());
+    }
+    let mut table = Vec::new();
+    let regular = members[0].contents.is_some();
+    let mut references = Vec::new();
+    references
+        .try_reserve_exact(members.len())
+        .map_err(|_| "archive member table exceeds memory budget")?;
+    for member in members {
+        if member.contents.is_some() != regular {
+            return Err("cannot mix regular and thin archive members".into());
+        }
+        if regular && member.name.len() <= 15 && !member.name.contains(&b' ') {
+            references.push(None);
+            continue;
+        }
+        let offset = table.len();
+        table.extend_from_slice(&member.name);
+        table.extend_from_slice(b"/\n");
+        references.push(Some(offset));
+    }
+    let symbol_bytes = symbols.iter().try_fold(4usize, |size, symbol| {
+        if symbol.member >= members.len() || symbol.name.contains(&0) {
+            return Err("invalid archive index symbol".into());
+        }
+        size.checked_add(4 + symbol.name.len() + 1)
+            .ok_or_else(|| String::from("archive index overflow"))
+    })?;
+    if symbols.len() > u32::MAX as usize || symbol_bytes > 128 * 1024 * 1024 {
+        return Err("archive index exceeds 128 MiB".into());
+    }
+    let stored_symbol_bytes = symbol_bytes + (symbol_bytes & 1);
+    let index_span = if indexed { 60 + stored_symbol_bytes } else { 0 };
+    let stored_table_bytes = table.len() + (table.len() & 1);
+    let table_span = if table.is_empty() {
+        0
+    } else {
+        60 + stored_table_bytes
+    };
+    let members_at = MAGIC
+        .len()
+        .checked_add(index_span)
+        .and_then(|n| n.checked_add(table_span))
+        .ok_or("archive layout overflow")?;
+    let mut offsets = Vec::with_capacity(members.len());
+    let mut total = members_at;
+    for member in members {
+        offsets.push(total);
+        let len = member.contents.as_ref().map_or(0, Vec::len);
+        total = total
+            .checked_add(60 + (len & 1))
+            .and_then(|n| n.checked_add(len))
+            .ok_or("archive layout overflow")?;
+    }
+    if total > 256 * 1024 * 1024 {
+        return Err("archive output exceeds 256 MiB".into());
+    }
+    let mut out = Vec::new();
+    out.try_reserve_exact(total)
+        .map_err(|_| "archive output exceeds memory budget")?;
+    out.extend_from_slice(if regular { EMPTY } else { MAGIC });
+    if indexed {
+        emit_index(&mut out, stored_symbol_bytes, symbols, &offsets)?;
+    }
+    if !table.is_empty() {
+        header(&mut out, b"//", stored_table_bytes as u64, true)?;
+        table.resize(stored_table_bytes, b'\n');
+        out.extend_from_slice(&table);
+    }
+    for (member, reference) in members.iter().zip(references) {
+        let mut name = Vec::new();
+        if let Some(offset) = reference {
+            name.push(b'/');
+            decimal(&mut name, offset as u64, 15)?;
+            while name.last() == Some(&b' ') {
+                name.pop();
+            }
+        } else {
+            name.extend_from_slice(&member.name);
+            name.push(b'/');
+        }
+        header(&mut out, &name, member.size, false)?;
+        if let Some(contents) = &member.contents {
+            out.extend_from_slice(contents);
+            if contents.len() % 2 != 0 {
+                out.push(b'\n');
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn emit_index(
+    out: &mut Vec<u8>,
+    size: usize,
+    symbols: &[IndexName],
+    offsets: &[usize],
+) -> Result<(), String> {
+    header(out, b"/", size as u64, true)?;
+    let start = out.len();
+    out.extend_from_slice(
+        &u32::try_from(symbols.len())
+            .map_err(|_| "archive index overflow")?
+            .to_be_bytes(),
+    );
+    for symbol in symbols {
+        let offset =
+            u32::try_from(offsets[symbol.member]).map_err(|_| "archive requires a 64-bit index")?;
+        out.extend_from_slice(&offset.to_be_bytes());
+    }
+    for symbol in symbols {
+        out.extend_from_slice(&symbol.name);
+        out.push(0);
+    }
+    out.resize(start + size, 0);
+    Ok(())
+}
+
+pub fn reindex(
+    data: &[u8],
+    mut load: impl FnMut(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    let mut symbols = Vec::new();
+    let mut offsets = Vec::new();
+    let mut size = 4usize;
+    let mut has_object = false;
+    let body = walk(data, |offset, name, _, contents| {
+        let external;
+        let bytes = if let Some(bytes) = contents {
+            bytes
+        } else {
+            external = load(name)?;
+            &external
+        };
+        if let Some(names) = crate::symbols::archive_index_names(bytes)? {
+            has_object = true;
+            for name in names {
+                size = size
+                    .checked_add(5 + name.len())
+                    .filter(|&n| n <= 128 << 20)
+                    .ok_or("archive index too large")?;
+                symbols.push(IndexName {
+                    member: offsets.len(),
+                    name: name.to_vec(),
+                });
+            }
+        }
+        offsets.push(offset);
+        Ok(())
+    })?;
+    let mut out = data[..MAGIC.len()].to_vec();
+    if has_object {
+        size += size & 1;
+        for offset in &mut offsets {
+            *offset = *offset - body + MAGIC.len() + 60 + size;
+        }
+        emit_index(&mut out, size, &symbols, &offsets)?;
+    }
+    out.extend_from_slice(&data[body..]);
+    Ok(out)
+}
+
+/// Transform regular member payloads while retaining names, modes and GNU long-name references.
+pub fn edit_members(
+    data: &[u8],
+    strip_all: bool,
+    mut edit: impl FnMut(&[u8]) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    if !data.starts_with(EMPTY) {
+        return Err("expected regular GNU archive".into());
+    }
+    let mut cursor = 0;
+    let mut out = Vec::new();
+    let map_end = walk(data, |offset, _, size, contents| {
+        let input = contents.ok_or("missing regular member payload")?;
+        let bytes = edit(input)?;
+        if out
+            .len()
+            .checked_add(bytes.len() + offset - cursor + 60)
+            .is_none_or(|n| n > 1 << 30)
+        {
+            return Err("edited archive exceeds 1 GiB".into());
+        }
+        out.extend_from_slice(&data[cursor..offset + 48]);
+        decimal(&mut out, bytes.len() as u64, 10)?;
+        out.extend_from_slice(b"`\n");
+        out.extend_from_slice(&bytes);
+        if bytes.len() % 2 != 0 {
+            out.push(b'\n');
+        }
+        cursor = offset + 60 + size as usize + (size as usize & 1);
+        Ok(())
+    })?;
+    out.extend_from_slice(&data[cursor..]);
+    if strip_all {
+        // Full stripping removes the archive map, including an empty map.
+        out.drain(EMPTY.len()..map_end);
+        Ok(out)
+    } else if map_end != EMPTY.len() {
+        reindex(&out, |_| Err("unexpected external archive member".into()))
+    } else {
+        Ok(out)
+    }
+}
+
+pub fn stamp_index(data: &mut [u8], stamp: u64) -> Result<(), String> {
+    let header = data.get_mut(8..68).ok_or("archive has no symbol index")?;
+    let name = header[..16].split(|&b| b == b' ').next();
+    if !matches!(name, Some(b"/" | b"/SYM64/")) || &header[58..] != b"`\n" {
+        return Err("archive has no symbol index".into());
+    }
+    let mut date = Vec::new();
+    decimal(&mut date, stamp, 12)?;
+    header[16..28].copy_from_slice(&date);
+    Ok(())
+}

@@ -1,0 +1,650 @@
+RUSTBOX MULTICALL SECURITY PLAN
+===============================
+
+Status
+------
+
+Planning document only. This file does not authorize or implement source-code
+changes. Each phase below must be implemented as small, reviewable commits that
+continue to satisfy the Rustbox working contract and the upstream differential
+correctness gates.
+
+
+1. Objective
+------------
+
+Build one static Rustbox multicall executable containing only the applets needed
+for the selected target, with:
+
+  * Toybox-style central privilege policy;
+  * BusyBox-style compile-time applet and feature selection;
+  * stronger process, syscall, and filesystem isolation than either project
+    normally provides by itself;
+  * raw Unix argument and filename byte preservation;
+  * fail-closed behavior for missing or invalid security policy;
+  * auditable and reproducible policy generation;
+  * differential compatibility with the pinned upstream semantic oracles.
+
+The intended final target is the union of:
+
+  * a modern Linux kernel-build tool set; and
+  * modern block-device and filesystem administration tools.
+
+The build must still produce one multicall ELF, not one executable per applet.
+
+
+2. Non-goals and limitations
+----------------------------
+
+  * Rust memory safety alone is not considered a security boundary.
+  * A sandbox does not compensate for incorrect filesystem mutation logic.
+  * Passing upstream tests does not prove security.
+  * This plan cannot prove the absence of vulnerabilities.
+  * Privileged filesystem repair and formatting tools remain quarantined until
+    their individual correctness and destructive-operation gates pass.
+  * The multicall executable must not be installed setuid-root.
+  * File capabilities must not be assigned to the universal multicall ELF.
+    Capabilities are granted before dispatch and would expose all startup and
+    dispatcher code, not just the intended applet.
+
+
+3. Current Rustbox baseline
+---------------------------
+
+The present tree already provides several useful foundations:
+
+  * raw byte-oriented argument handling;
+  * a Sys boundary with mock implementations;
+  * getuid/geteuid/getgid/getegid and supplementary-group operations;
+  * setresuid/setresgid and Linux capability operations;
+  * PR_SET_NO_NEW_PRIVS support;
+  * seccomp filter installation;
+  * Landlock ruleset installation;
+  * fork/exec and exact-environment execution paths;
+  * a static native applet registry and binary-search dispatcher.
+
+The important missing control is a mandatory central security decision. The
+current NativeApplet record contains only a name and function pointer, and the
+dispatcher calls the function immediately after resolving the name. Security
+requirements are therefore scattered across individual applets or absent.
+
+The current shell runs required shell builtins in-process and normally runs
+external commands through fork/exec. This is a good starting boundary. It must
+not be weakened by a future generic no-fork optimization.
+
+
+4. Threat model
+---------------
+
+Treat all of the following as attacker controlled:
+
+  * argv and argv[0], including non-UTF-8 bytes;
+  * environment variables and PATH;
+  * current working directory and directory components;
+  * symlinks, bind mounts, rename races, and concurrent filesystem changes;
+  * archive members, compressed streams, filesystem images, partition tables,
+    network packets, protocol responses, config files, and locale data;
+  * inherited file descriptors, signal state, resource limits, and umask;
+  * terminal input and dimensions;
+  * subprocess output, exit status, and timing;
+  * malformed but syntactically plausible metadata;
+  * resource-exhaustion inputs and decompression expansion.
+
+Protect:
+
+  * root credentials and Linux capabilities;
+  * files outside explicitly selected targets;
+  * block devices not named by the user;
+  * the caller's descriptors, terminal, environment, and process state;
+  * build-tree integrity and reproducibility;
+  * secrets in memory, environment, config files, and diagnostics;
+  * availability under hostile or extremely large inputs.
+
+Principal attacker cases:
+
+  A. An unprivileged local user invoking Rustbox directly.
+  B. A privileged administrator processing an attacker-controlled path, archive,
+     filesystem image, packet, or configuration file.
+  C. A build worker processing an untrusted source tree.
+  D. An applet spawning another command through a hostile environment or PATH.
+  E. One in-process applet contaminating the state of a later applet.
+
+
+5. Mandatory security invariants
+--------------------------------
+
+S-01. Every compiled applet has exactly one generated security-policy record.
+
+S-02. An applet missing policy cannot compile and cannot dispatch.
+
+S-03. The selected build manifest is an allowlist. Applets not selected are not
+      registered and their modules and embedded data are not linked.
+
+S-04. Rustbox is never installed setuid-root and is never given broad file
+      capabilities.
+
+S-05. Root-required operations work only when the caller already has the
+      required authority. Rustbox does not manufacture authority.
+
+S-06. An unexpectedly elevated invocation of an unprivileged applet drops
+      supplementary groups, GID, UID, permitted/effective/inheritable/ambient
+      capabilities, and then sets NO_NEW_PRIVS before applet code runs.
+
+S-07. Privilege-drop failure is fatal. The dispatcher verifies the final IDs and
+      capability sets and never continues after a partial drop.
+
+S-08. Shell builtins run in-process only where POSIX semantics require it or the
+      builtin is classified as safe. Other applets run in a fresh process.
+
+S-09. Security-sensitive applets use fixed or explicitly supplied executable
+      paths. They do not inherit an attacker-controlled PATH while privileged.
+
+S-10. Internal file descriptors are CLOEXEC. Unexpected inherited descriptors
+      are closed or explicitly preserved by policy.
+
+S-11. Applet sandbox policy is applied before parsing hostile bulk input whenever
+      possible and before any operation not required to establish the sandbox.
+
+S-12. Sandbox setup fails closed in production profiles. Unsupported-kernel
+      fallback must be explicit in a separately named development profile.
+
+S-13. Privileged pathname operations are fd-relative and resist symlink and
+      rename races.
+
+S-14. Parsers have explicit allocation, recursion, member-count, path-length,
+      output-size, and decompression-expansion limits where the oracle permits.
+
+S-15. Destructive applets never infer a block-device target from ambiguous or
+      truncated input and do not silently downgrade failed safety checks.
+
+S-16. Diagnostics do not disclose secrets or unbounded attacker-controlled data.
+
+S-17. Security policy changes receive the same differential and review gates as
+      executable code.
+
+
+6. Generated applet security manifest
+-------------------------------------
+
+Create one source-of-truth manifest outside generated Rust. Generate the applet
+registry, build selection, policy table, and policy documentation from it.
+
+Each applet record must contain at least:
+
+  name                 Exact raw-byte-compatible command name.
+  implementation       Rust module and entry function.
+  family               Shared implementation/code-size family.
+  profiles             kernel-builder, modern-storage, rescue-minimal, etc.
+  maturity             experimental, quarantined, verified, releasable.
+  privilege            unprivileged-only, root-required, root-optional, or an
+                       exact capability set.
+  effects              filesystem-read, filesystem-write, raw-block, mount,
+                       network, process-control, account-db, execute-children.
+  execution            in-process-required, in-process-safe, or exec-self.
+  syscall_profile      Named generated seccomp profile.
+  landlock_profile     Named filesystem-access profile or none with rationale.
+  child_policy         no-child, fixed-child-list, or unrestricted with review.
+  environment_policy   inherit, sanitized, exact allowlist, or empty.
+  fd_policy            inherited descriptors allowed and internal descriptors.
+  input_limits         Size, nesting, count, and expansion ceilings.
+  oracle               Pinned upstream utility and version.
+  owners/tests         Required test and fuzz targets.
+
+Aliases must point to one canonical policy record unless their observable
+privilege or effect behavior differs.
+
+The generator must reject:
+
+  * duplicate names;
+  * unsorted or ambiguous aliases;
+  * selected applets whose modules are disabled;
+  * modules linked without a selected applet or shared dependency;
+  * privileged applets without explicit privilege and sandbox policy;
+  * root/capability requests that are broader than the recorded effects;
+  * a sandboxed applet without corresponding enforcement tests;
+  * experimental or quarantined applets in a release profile.
+
+Do not introduce a BusyBox-style mutable /etc/busybox.conf equivalent for
+privilege policy. Rustbox release policy should be immutable at build time.
+
+
+7. Compile-time applet selection
+--------------------------------
+
+Implement deterministic profile generation rather than hand-maintained cfg
+sprawl.
+
+Required profiles:
+
+  kernel-builder
+    Only tools demonstrated necessary by the supported kernel build matrix.
+
+  modern-storage
+    Generic block tools plus selected modern filesystem families.
+
+  rustbox-target
+    The reviewed union of kernel-builder and modern-storage. This is the normal
+    final one-binary product.
+
+  audit-all
+    CI-only build containing every translated applet. Never a release image.
+
+Requirements:
+
+  * unselected modules and generated catalogs must not be compiled;
+  * aliases must not accidentally keep an entire family reachable;
+  * a link map and stripped-ELF size report must be produced for every profile;
+  * the release job must compare the actual compiled applet list with the signed
+    manifest and fail on differences;
+  * all feature combinations used in release must be built in CI;
+  * allnoconfig-style and minimal single-family builds must remain possible for
+    analysis, without becoming final per-applet deliverables.
+
+
+8. Central dispatch security gate
+---------------------------------
+
+Add a policy layer between invocation resolution and the applet function.
+
+Order of operations:
+
+  1. Parse raw invocation bytes without lossy conversion.
+  2. Resolve the canonical applet and its immutable policy record.
+  3. Reject unknown, disabled, quarantined, or policy-less applets.
+  4. Snapshot real/effective/saved IDs, groups, capability sets, secure-exec
+     state, descriptors, and NO_NEW_PRIVS state.
+  5. Validate that the requested authority is allowed by policy.
+  6. If authority is not needed, permanently drop groups, GID, UID, capability
+     sets, and ambient capabilities in the correct order.
+  7. Verify the resulting credentials and inability to regain authority.
+  8. Sanitize the environment according to policy.
+  9. Normalize descriptor state and apply CLOEXEC rules.
+ 10. Apply resource limits, Landlock, NO_NEW_PRIVS, and seccomp as applicable.
+ 11. Dispatch only after all mandatory controls succeed.
+
+Every public dispatch entry point must use this gate. Test-only direct calls may
+bypass it only through an explicitly named harness API that cannot be linked by
+a release profile.
+
+Secure-execution environment policy must at least address:
+
+  PATH, IFS, ENV, BASH_ENV, SHELL, TMPDIR, HOME, locale variables, dynamic-loader
+  variables, language/runtime injection variables, editor/pager variables, and
+  applet-specific configuration override variables.
+
+Static linking removes dynamic-loader dependencies but does not make inherited
+environment variables safe for child execution.
+
+
+9. Process and re-entry isolation
+---------------------------------
+
+Preserve the current process boundary for external shell commands.
+
+Rules:
+
+  * no generic NOFORK or NOEXEC optimization in release builds;
+  * shell state-changing builtins remain in-process only as required by shell
+    semantics;
+  * pure shell intrinsics may remain in-process after an explicit audit;
+  * ordinary Rustbox applets invoked from the shell execute a fresh Rustbox
+    process through a trusted self path and explicit applet argument;
+  * privileged, network-facing, archive, parser-heavy, and destructive applets
+    always receive a fresh process;
+  * child execution uses an exact environment and explicit descriptor map;
+  * recursive Rustbox invocation has a bounded depth marker to prevent loops;
+  * signal dispositions, masks, umask, working directory, root directory,
+    namespaces, locale, and allocation state cannot leak between applets.
+
+Add regression tests that deliberately mutate every process-global property in
+one applet and prove a subsequent applet starts clean.
+
+
+10. Seccomp and Landlock profiles
+---------------------------------
+
+Reuse the existing Sys seccomp and Landlock operations. Do not embed hundreds of
+hand-maintained BPF byte arrays in applet implementations.
+
+Generate a small number of reviewed effect-class profiles, then allow narrowly
+documented per-applet extensions.
+
+Initial classes:
+
+  pure-filter
+    Standard input/output, memory, time, signal return, and exit only.
+
+  filesystem-reader
+    Read-only path and metadata operations; no network, mount, raw block writes,
+    or child execution.
+
+  filesystem-writer
+    Controlled file creation and rename; no mount, raw block, or network.
+
+  build-tool
+    Access to declared source/build/temp roots and a fixed child-tool allowlist.
+
+  archive-tool
+    Restricted output tree, no network, no unexpected child execution, strict
+    resource ceilings.
+
+  network-client
+    Socket client operations and controlled filesystem output; no listening,
+    mount, raw block, or account-database operations.
+
+  process-inspector
+    Read-only procfs/sysfs and selected process syscalls.
+
+  network-admin
+    Exact required netlink/ioctl capabilities and no unrelated block access.
+
+  block-inspector
+    Read-only block access and selected ioctls.
+
+  block-mutator
+    Explicit device descriptor, exact required ioctls, no network, no arbitrary
+    child execution, and mandatory destructive-operation checks.
+
+  mount-admin
+    Separate from generic filesystem writers because its authority is much
+    broader.
+
+Use seccomp default-deny with an architecture check. Treat x32/compat syscall
+number handling explicitly. Test each forbidden effect, not only successful
+startup.
+
+Landlock policy should be descriptor based. Open approved roots, create rules,
+apply NO_NEW_PRIVS, and restrict the process before parsing hostile bulk input.
+When Landlock cannot express the required privileged operation, record the exact
+rationale and rely on namespaces, descriptor-only access, and seccomp.
+
+
+11. Safe filesystem-operation layer
+-----------------------------------
+
+Create common audited helpers and migrate privileged/destructive applets to
+them. Do not let each applet invent its own path-race handling.
+
+Required primitives:
+
+  * openat2-style resolution with RESOLVE_BENEATH, RESOLVE_NO_MAGICLINKS,
+    RESOLVE_NO_XDEV, and symlink policy selected per operation;
+  * directory-descriptor-relative traversal;
+  * no-follow metadata and ownership changes;
+  * safe temporary creation using O_EXCL or O_TMPFILE where appropriate;
+  * atomic same-directory replacement with fsync ordering;
+  * verified device identity using fstat after open;
+  * mount and block-device identity checks that survive rename races;
+  * bounded directory walking with cycle detection;
+  * explicit handling for procfs/sysfs magic links;
+  * cleanup that never follows a changed path;
+  * exact preservation of raw filename bytes.
+
+Migration priority:
+
+  1. account and authentication databases;
+  2. mount, namespace, and privilege tools;
+  3. mkfs/fsck/partition/block mutators;
+  4. archive extraction and recursive copy/remove/chown/chmod;
+  5. temporary-file and editor workflows;
+  6. ordinary readers and metadata inspectors.
+
+Each migration must retain the canonical behavior or document a deliberate
+security divergence that has been approved and tested.
+
+
+12. Parser and resource hardening
+---------------------------------
+
+For every parser family, define and test:
+
+  * maximum input item and aggregate sizes;
+  * maximum nesting and recursion;
+  * maximum table, symbol, member, header, and path counts;
+  * checked integer conversions and allocation arithmetic;
+  * decompressed-output and compression-ratio limits;
+  * timeout and progress rules for network and streaming inputs;
+  * behavior on short read/write, EINTR, ENOSPC, EIO, and partial metadata;
+  * deterministic failure cleanup;
+  * secret redaction in diagnostics;
+  * no panic, abort, or unbounded retry on hostile input.
+
+High-priority fuzz targets:
+
+  archive formats, compression formats, filesystem images, partition tables,
+  file magic, regular expressions, awk/sed expressions, shell parsing, bison and
+  flex input, network protocol parsing, passwd/group/shadow files, mount tables,
+  and command-line option parsing.
+
+
+13. Test and verification program
+---------------------------------
+
+Unit tests
+
+  * policy lookup, alias resolution, and build selection;
+  * privilege state transitions and failure at every step;
+  * environment and descriptor sanitation;
+  * generated seccomp and Landlock policy validation;
+  * safe-path helper race and error cases;
+  * resource ceilings and checked arithmetic.
+
+Integration tests
+
+  * root, unprivileged, user-namespace, and capability-bearing invocations;
+  * direct symlink invocation and explicit "rustbox APPLET" invocation;
+  * hostile argv[0], PATH, environment, locale, inherited descriptors, and
+    working directory;
+  * applet-to-applet process-state isolation;
+  * every sandbox class allows required operations and blocks forbidden ones;
+  * old kernels or disabled Landlock/seccomp fail according to profile policy;
+  * filesystem mutations in disposable images and virtual machines;
+  * concurrent symlink, rename, mount, and directory replacement races;
+  * clean rollback under injected syscall failures and simulated power loss.
+
+Differential tests
+
+  Continue comparing status, stdout, stderr, errno, signals, files, metadata,
+  ownership, locale behavior, and timing-sensitive state with the pinned
+  canonical source. Add security tests around the canonical comparison rather
+  than replacing semantic equivalence tests.
+
+Fuzzing and dynamic analysis
+
+  * persistent fuzz corpora for every parser family;
+  * coverage tracking and minimum coverage gates for policy code;
+  * sanitizers for canonical C and Rust unsafe/syscall boundaries;
+  * Miri or equivalent checks for suitable safe-Rust components;
+  * fault injection and concurrency stress;
+  * long-running fuzz jobs for privileged input formats.
+
+Release tests
+
+  * verify the selected applet list and policy manifest;
+  * verify no unselected family or catalog is linked;
+  * verify a static ELF and no DT_NEEDED entries;
+  * verify reproducible output from identical inputs;
+  * generate an SBOM, source manifest, unsafe inventory, and repair ledger;
+  * sign the ELF, manifest, test attestation, and source revision together.
+
+
+14. Rollout sequence
+--------------------
+
+Phase 0: Freeze and classify
+
+  * Freeze the release applet list while policy is introduced.
+  * Inventory all aliases, shared families, privilege operations, child
+    execution, network access, block access, and destructive effects.
+  * Mark every current applet quarantined by default.
+  * Produce the first manifest without changing runtime behavior.
+
+Gate: Every registered applet and alias is represented exactly once.
+
+Phase 1: Deterministic build selection
+
+  * Generate cfg/module selection and registries from the manifest.
+  * Build kernel-builder, modern-storage, rustbox-target, and audit-all.
+  * Prove unselected code and data are absent from the link map.
+
+Gate: Selected profiles pass existing build and differential tests.
+
+Phase 2: Central privilege enforcement
+
+  * Add the dispatch guard and credential snapshot.
+  * Implement permanent privilege drop and verification.
+  * Add secure environment and descriptor handling.
+  * Prohibit setuid and file-capability installation in packaging tests.
+
+Gate: No applet function can be reached without policy enforcement.
+
+Phase 3: Fresh-process enforcement
+
+  * Classify required shell builtins.
+  * Force all other applet invocations through a new process.
+  * Add state-contamination regression tests.
+
+Gate: Only an audited allowlist can execute in-process.
+
+Phase 4: Sandbox effect classes
+
+  * Generate and apply seccomp policies.
+  * Add Landlock policies for suitable classes.
+  * Add namespaces and resource limits where required.
+
+Gate: Positive and negative tests pass for every selected applet class.
+
+Phase 5: Safe filesystem APIs
+
+  * Introduce audited fd-relative helpers.
+  * Migrate selected privileged and destructive applets by risk order.
+  * Keep canonical and migrated implementations available until differential
+    and race tests pass, following the working contract.
+
+Gate: No selected privileged applet uses an unreviewed pathname mutation path.
+
+Phase 6: Parser limits and fuzzing
+
+  * Add explicit resource policy and fuzz harnesses.
+  * Seed with upstream tests, historical bugs, audit findings, and generated
+    boundary cases.
+
+Gate: Required fuzz duration, coverage, and zero-crash period are met.
+
+Phase 7: Release hardening
+
+  * Close all critical and high findings for selected applets.
+  * Complete static-ELF, reproducibility, provenance, and signed-manifest gates.
+  * Run the supported Linux kernel build matrix and modern-filesystem VM tests.
+
+Gate: Only applets with maturity=releasable enter rustbox-target.
+
+
+15. Commit discipline
+---------------------
+
+Keep commits limited to one mechanical generator change, one policy family, one
+security primitive, or one verified applet migration. Suggested sequence:
+
+  1. Add manifest schema and validation tests.
+  2. Populate current registry mechanically with quarantined defaults.
+  3. Generate the existing registry byte-for-byte equivalently.
+  4. Add profile selection without changing applet semantics.
+  5. Add credential snapshot APIs and mocks.
+  6. Add privilege-drop implementation and failure tests.
+  7. Route one harmless applet through the policy gate.
+  8. Expand the gate mechanically to all dispatch paths.
+  9. Add one sandbox class at a time.
+ 10. Migrate one privileged function or applet at a time.
+
+Do not mix canonical C normalization, Rust translation repair, policy changes,
+and behavioral fixes in one commit.
+
+
+16. Estimated added lines
+-------------------------
+
+These estimates are planning ranges, not a promise. They assume reuse of the
+existing Sys, mock, setresuid/setresgid, capability, seccomp, Landlock, and
+fork/exec infrastructure.
+
+Work item                                      Runtime/tooling   Tests/fuzz   Data/config
+---------------------------------------------  ----------------  -----------  -----------
+Manifest schema, generator, and validation       350-600          250-450      600-1000
+Compile-time applet/family selection              250-450          250-450       50-150
+Central privilege and dispatch gate               500-800          650-1000      50-100
+Environment and descriptor sanitation             250-450          350-650       25-75
+Fresh-process and re-entry enforcement             250-450          400-700       25-75
+Seccomp/Landlock profile generation                450-750          650-1100     150-350
+Safe fd-relative filesystem primitives             450-800          700-1200      25-75
+Parser/resource-limit framework                    250-450          500-900       50-150
+Fuzz, VM, CI, provenance, and release gates        300-600         1400-2600     100-250
+---------------------------------------------  ----------------  -----------  -----------
+Estimated subtotal                               3050-5350        5150-9050    1075-2225
+
+Estimated repository addition for the framework and its assurance suite:
+
+  Low estimate:        approximately 9,300 lines
+  Planning estimate:   approximately 12,000 lines
+  High estimate:       approximately 16,600 lines
+
+The planning estimate is approximately:
+
+  * 4,200 lines of production Rust and deterministic tooling;
+  * 6,300 lines of tests, fuzz harnesses, and VM/CI checks;
+  * 1,500 lines of manifest and generated/configuration data.
+
+If only runtime production Rust is counted, expect roughly 3,000-5,500 added
+lines. Counting only runtime code would be misleading: most confidence comes
+from negative privilege tests, sandbox tests, race tests, fuzzing, and release
+verification.
+
+This estimate does not include unknown applet-specific repairs discovered while
+migrating approximately 600 applets. Replacing unsafe pathname logic may be
+line-neutral in some applets and may add substantial tests in others. Reserve an
+additional 3,000-10,000 changed or added lines for selected-applet remediation,
+but estimate that work only after Phase 0 classification.
+
+
+17. Definition of done
+----------------------
+
+The security architecture is complete only when:
+
+  * the release profile contains no accidental applets or embedded catalogs;
+  * every applet has immutable, generated, reviewed policy;
+  * every dispatch path enforces policy before applet code;
+  * the binary is not setuid and has no broad file capabilities;
+  * privilege dropping is permanent, verified, and failure-tested;
+  * only required shell builtins can run in-process;
+  * every selected applet has an enforced effect-class sandbox or a reviewed,
+    narrowly documented exception;
+  * selected privileged applets use audited fd-relative filesystem operations;
+  * fuzz, race, fault-injection, VM, differential, and upstream tests pass;
+  * no unresolved critical or high finding affects a selected release applet;
+  * the final artifact is reproducible, static, self-contained, signed, and has
+    no DT_NEEDED entries;
+  * the supported kernel build matrix and modern-filesystem scenarios pass from
+    clean environments.
+
+
+18. Reference designs
+---------------------
+
+Toybox central privilege initialization:
+  https://github.com/landley/toybox/blob/master/main.c
+
+Toybox build-time configuration:
+  https://github.com/landley/toybox/blob/master/README
+
+BusyBox central SUID policy:
+  https://github.com/brgl/busybox/blob/master/libbb/appletlib.c
+
+BusyBox NOFORK/NOEXEC audit considerations:
+  https://github.com/mirror/busybox/blob/master/NOFORK_NOEXEC.lst
+
+Linux Landlock userspace API:
+  https://docs.kernel.org/userspace-api/landlock.html
+
+Linux seccomp userspace API:
+  https://docs.kernel.org/userspace-api/seccomp_filter.html

@@ -24,9 +24,48 @@ unsafe impl GlobalAlloc for Musl {
         // GlobalAlloc requires ptr to be a live allocation from this allocator.
         unsafe { libc::free(ptr.cast()) }
     }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if layout.align() <= core::mem::align_of::<libc::max_align_t>() {
+            // malloc-family allocations share one ABI and realloc preserves contents.
+            return unsafe { libc::realloc(ptr.cast(), new_size) }.cast();
+        }
+        let Ok(new_layout) = Layout::from_size_align(new_size, layout.align()) else {
+            return ptr::null_mut();
+        };
+        let replacement = unsafe { self.alloc(new_layout) };
+        if !replacement.is_null() {
+            unsafe { ptr::copy_nonoverlapping(ptr, replacement, layout.size().min(new_size)) };
+            unsafe { self.dealloc(ptr, layout) };
+        }
+        replacement
+    }
 }
 #[global_allocator]
 static ALLOCATOR: Musl = Musl;
+
+/// Bind one standalone command to the target CRT.
+#[macro_export]
+macro_rules! standalone {
+    ($command:path, $message:literal) => {
+        $crate::standalone!(argv |args| $command(&args[1..]), $message);
+    };
+    (argv $dispatch:expr, $message:literal) => {
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn main(
+            argc: libc::c_int,
+            argv: *const *const libc::c_char,
+        ) -> libc::c_int {
+            // The static musl CRT provides argc live argument strings.
+            unsafe { $crate::enter(argc, argv, $dispatch) }
+        }
+
+        #[panic_handler]
+        fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+            let _ = rustbox_sys::write_fd(2, $message);
+            unsafe { libc::_exit(101) }
+        }
+    };
+}
 
 /// # Safety
 /// argv must contain argc live, NUL-terminated strings supplied by the CRT.

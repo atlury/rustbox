@@ -8,10 +8,20 @@ fn main() -> io::Result<()> {
         .take(256 * 1024 * 1024 + 1)
         .read_to_end(&mut input)?;
     if input.len() <= 256 * 1024 * 1024 {
-        if let Ok(Some(rows)) = rustbox_core::symbols::read(&input, true) {
+        use rustbox_core::symbols::{Options, Sort};
+        if let Ok(Some(rows)) = rustbox_core::symbols::read(
+            &input,
+            Options {
+                sort: Sort::Numeric,
+                dynamic: false,
+                defined_only: false,
+                undefined_only: false,
+                external_only: false,
+            },
+        ) {
             let mut out = io::BufWriter::new(io::stdout().lock());
             for row in rows {
-                out.write_all(&row.prefix())?;
+                out.write_all(row.prefix(&mut [0; 19]))?;
                 out.write_all(row.name)?;
                 out.write_all(b"\n")?;
             }

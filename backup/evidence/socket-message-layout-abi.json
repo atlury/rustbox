@@ -1,0 +1,34 @@
+{
+  "compilers": {
+    "1.99.0/clang-18": {
+      "datagrams": 561,
+      "layout_properties": 13,
+      "memcheck": true
+    },
+    "1.99.0/gcc": {
+      "datagrams": 561,
+      "layout_properties": 13,
+      "memcheck": true
+    },
+    "nightly-2023-04-15/clang-18": {
+      "datagrams": 561,
+      "layout_properties": 13,
+      "memcheck": true
+    },
+    "nightly-2023-04-15/gcc": {
+      "datagrams": 561,
+      "layout_properties": 13,
+      "memcheck": true
+    }
+  },
+  "declaration_sha256": {
+    "iovec": "b4acd6a15dacbd7df8746ffb36c61ee662dc4c89916cee19302c201cbe64c257",
+    "msghdr": "0c24bb4943b4f880726414c0d39087fed94492bea120564275aeedc54befb6d5"
+  },
+  "driver_sha256": "5eb9b25e20c2530307a817f767263b30667b2f6f8539345f27bd5e5df4404d39",
+  "headers": {
+    "bits/socket.h": "0d54fcf79ed8111df5d3580eb4bb662b744f8ffae03206c624ebec84d43f0ea0",
+    "bits/types/struct_iovec.h": "a78a5793a7cfa80ddd258a6cee637385e67b2b230500a24c1ded4060d604fe37"
+  },
+  "probe_sha256": "c49f9b028c9ba2b9ff10e02ba1a4abc81658f9af242e898f1d1d979a1dd2586d"
+}

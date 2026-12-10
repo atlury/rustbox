@@ -1,0 +1,246 @@
+invocation,registration,canonical_policy_name,family,entry_function,entry_start_line,entry_function_lines,module_path,registered_names_in_module,module_physical_lines,module_lines_excluding_top_level_test_items,source_lines_counted_once,estimated_extra_stub_lines_one_line_template,kernel_builder,modern_storage,module_git_blob_sha1,registered_names_in_same_module
+[,registered,test,fam-coreutils,test_applet::run_bracket,544,3,crates/rustbox-applets/src/test_applet.rs,2,546,546,546,1,1,1,d89916cea1658008e383dd7861fb518a92f2acb8,[ test
+ar,registered,ar,fam-kernel-build,posix_bintools::run_ar,952,508,crates/rustbox-applets/src/posix_bintools.rs,4,3556,2816,3556,1,1,0,d5f75ddd089b2195b87155680c09a2e9debbfbc1,ar nm strings strip
+arch,registered,uname,fam-coreutils,uname_arch::run_arch,76,41,crates/rustbox-applets/src/uname_arch.rs,2,205,205,205,1,1,1,688e49c1f4467cb582614e20ef070c8f6e24a893,arch uname
+attr,registered,attr,fam-acl-attr,attr_tools::run_attr,94,220,crates/rustbox-applets/src/attr_tools.rs,3,799,799,799,1,0,1,a6239c21e7c0ec582c94e5f9a8de3c16dfec4e94,attr getfattr setfattr
+awk,registered,awk,fam-kernel-build,gawk::run_gawk_applet,23149,6,crates/rustbox-applets/src/gawk.rs,3,23663,23162,23663,1,1,0,d2a94b338dabaf39c94bec3699d2077a5080d68a,awk gawk gawkbug
+b2sum,registered,b2sum,fam-coreutils,b2sum::run,59,3,crates/rustbox-applets/src/b2sum.rs,1,61,61,61,1,1,1,3d6d2c997c1c7a669f86deeb55781fe6c224158c,b2sum
+base32,registered,base32,fam-coreutils,base32::run,7,3,crates/rustbox-applets/src/base32.rs,1,9,9,9,1,1,1,6c6dce5c258bca85d88d151f1e81e9fc67322cc4,base32
+base64,registered,base64,fam-coreutils,base64::run,208,3,crates/rustbox-applets/src/base64.rs,1,210,210,210,1,1,1,9396679c69eaf3ab8cf6cbf00769a860727f2a06,base64
+basename,registered,basename,fam-coreutils,basename::run,49,66,crates/rustbox-applets/src/basename.rs,1,114,114,114,1,1,1,7373224f0f33b3fe99374a736e3df810f080f6bd,basename
+basenc,registered,basenc,fam-coreutils,basenc::run,97,192,crates/rustbox-applets/src/basenc.rs,1,288,288,288,1,1,1,6397d27915682ec0a777baa25a1a9acab58d9b2a,basenc
+bc,registered,bc,fam-kernel-build,bc_dc::run_bc_applet,3044,6,crates/rustbox-applets/src/bc_dc.rs,2,3253,3057,3253,1,1,0,061db80bc01a1683f21bb55c2cab81f89f73936b,bc dc
+bison,registered,bison,fam-kernel-build,bison_cmd::run_bison,10295,1069,crates/rustbox-applets/src/bison_cmd.rs,2,11387,11371,11387,1,1,0,4960338f34790397c05491bf50cc0f7f0fc45faf,bison yacc
+blkdiscard,registered,blkdiscard,fam-storage,blkdiscard::run,63,207,crates/rustbox-applets/src/blkdiscard.rs,1,269,269,269,1,0,1,55f7000410d68a392e88e7a939f6c0a509d0c792,blkdiscard
+blkid,registered,blkid,fam-storage,blkid::run,482,527,crates/rustbox-applets/src/blkid.rs,1,1065,1009,1065,1,0,1,f62e73ad950e5cac1232d7bd81a8923f0a0f8017,blkid
+blockdev,registered,blockdev,fam-storage,blockdev::run,424,95,crates/rustbox-applets/src/blockdev.rs,1,518,518,518,1,0,1,22a4092aa6ef62db6fc2c5f9b7dcd7b5080e4ca4,blockdev
+bomtool,registered,bomtool,fam-kernel-build,pkgconf::run_bomtool,2357,219,crates/rustbox-applets/src/pkgconf.rs,5,4390,3819,4390,1,1,0,b21ffcf10385b6f69e74b6c9a899bfcd813b3c03,bomtool pccritic pkg-config pkgconf spdxtool
+bunzip2,registered,bzip2,fam-archives,bzip2_cmd::run_bunzip2,292,3,crates/rustbox-applets/src/bzip2_cmd.rs,3,327,299,327,1,1,0,827b3637d3797c40f277b09a51b51f93356248cd,bunzip2 bzcat bzip2
+bzcat,registered,bzip2,fam-archives,bzip2_cmd::run_bzcat,296,3,crates/rustbox-applets/src/bzip2_cmd.rs,3,327,299,0,1,1,0,827b3637d3797c40f277b09a51b51f93356248cd,bunzip2 bzcat bzip2
+bzip2,registered,bzip2,fam-archives,bzip2_cmd::run_bzip2,281,10,crates/rustbox-applets/src/bzip2_cmd.rs,3,327,299,0,1,1,0,827b3637d3797c40f277b09a51b51f93356248cd,bunzip2 bzcat bzip2
+cat,registered,cat,fam-coreutils,cat::run,238,174,crates/rustbox-applets/src/cat.rs,1,411,411,411,1,1,1,97a2518b7eacf4b14402e503a403106c01cfe912,cat
+chacl,registered,chacl,fam-acl-attr,acl_tools::run_chacl,1156,233,crates/rustbox-applets/src/acl_tools.rs,3,1388,1388,1388,1,0,1,26eb3cd154d2aaffea2edbf9472631b4eab806b3,chacl getfacl setfacl
+chgrp,registered,chgrp,fam-coreutils,chgrp::run,71,150,crates/rustbox-applets/src/chgrp.rs,1,220,220,220,1,1,1,fe99fdfbef0863e5c6eaef1b68daa5442e8fba35,chgrp
+chmod,registered,chmod,fam-coreutils,chmod::run,563,208,crates/rustbox-applets/src/chmod.rs,1,770,770,770,1,1,1,a7c8be2324aac745b29f0f78df9b2876627e290b,chmod
+chown,registered,chown,fam-coreutils,chown::run,92,163,crates/rustbox-applets/src/chown.rs,1,254,254,254,1,1,1,f433b189e607e181647e6108d40fe7e370c1f2d0,chown
+chroot,registered,chroot,fam-coreutils,chroot::run,298,187,crates/rustbox-applets/src/chroot.rs,1,528,485,528,1,1,1,05f699a21304daccd65470c9fbb12f1e360cfca5,chroot
+chrt,registered,chrt,fam-namespaces-admin,chrt::run,239,265,crates/rustbox-applets/src/chrt.rs,1,503,503,503,1,0,1,8aa0021ceef807b2fc44221e3591bf7c552c652f,chrt
+cksum,registered,cksum,fam-coreutils,cksum::run,1278,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,1323,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+cmp,registered,cmp,fam-coreutils,diffutils::run_cmp,411,359,crates/rustbox-applets/src/diffutils.rs,4,5577,5462,5577,1,1,1,54016f1aaeb803d52b626bc350801bc651ef1582,cmp diff diff3 sdiff
+column,registered,column,fam-sys-util,column::run,1097,687,crates/rustbox-applets/src/column.rs,1,1783,1783,1783,1,1,1,548ae99e5c64cc307b2c747b024fd9f349fd023f,column
+comm,registered,comm,fam-coreutils,comm::run,120,324,crates/rustbox-applets/src/comm.rs,1,443,443,443,1,1,1,3323eeff892297eed24bb19c197d46bbdf174159,comm
+cp,registered,cp,fam-coreutils,cp::run,1349,428,crates/rustbox-applets/src/cp.rs,1,1776,1776,1776,1,1,1,798a352a3f7c41ab6caf9b77506e34d09ccdbddf,cp
+cpio,registered,cpio,fam-archives,cpio::run_cpio,1077,1092,crates/rustbox-applets/src/cpio.rs,1,2228,2169,2228,1,1,0,7e775cd3f655904c1f5bcbc65507a9de6311858f,cpio
+csplit,registered,csplit,fam-coreutils,csplit::run,468,613,crates/rustbox-applets/src/csplit.rs,1,1080,1080,1080,1,1,1,eb22c671e419562186092844831d0801b1855a10,csplit
+cut,registered,cut,fam-coreutils,cut::run,896,234,crates/rustbox-applets/src/cut.rs,1,1129,1129,1129,1,1,1,124c41b3587ccd768abc562a733e6360e9865f67,cut
+date,registered,date,fam-coreutils,date::run,959,334,crates/rustbox-applets/src/date.rs,1,1313,1293,1313,1,1,1,4585b708050bdfc341343aa1bc3af7b20e33ad34,date
+dc,registered,dc,fam-kernel-build,bc_dc::run_dc_applet,3051,6,crates/rustbox-applets/src/bc_dc.rs,2,3253,3057,0,1,1,0,061db80bc01a1683f21bb55c2cab81f89f73936b,bc dc
+dd,registered,dd,fam-coreutils,dd::run,1609,514,crates/rustbox-applets/src/dd.rs,1,2122,2122,2122,1,1,1,0cbd020c0a762bcd26eace5e9b23dccf80b6c747,dd
+df,registered,df,fam-coreutils,df::run,367,475,crates/rustbox-applets/src/df.rs,1,861,842,861,1,1,1,b77de3a29403f0e62fb2234a53cfe544c4989033,df
+diff,registered,diff,fam-coreutils,diffutils::run_diff,3036,725,crates/rustbox-applets/src/diffutils.rs,4,5577,5462,0,1,1,1,54016f1aaeb803d52b626bc350801bc651ef1582,cmp diff diff3 sdiff
+diff3,registered,diff3,fam-coreutils,diffutils::run_diff3,4400,572,crates/rustbox-applets/src/diffutils.rs,4,5577,5462,0,1,1,1,54016f1aaeb803d52b626bc350801bc651ef1582,cmp diff diff3 sdiff
+dir,registered,ls,fam-coreutils,ls::run_dir,3369,3,crates/rustbox-applets/src/ls.rs,3,3375,3375,3375,1,1,1,e73db9895168cccbd16d2379b2edee0823368157,dir ls vdir
+dircolors,registered,dircolors,fam-coreutils,dircolors::run,291,175,crates/rustbox-applets/src/dircolors.rs,1,465,465,465,1,1,1,a30f364b90e9c9182734b2e5d05ef3545fec55e6,dircolors
+dirname,registered,dirname,fam-coreutils,dirname::run,38,43,crates/rustbox-applets/src/dirname.rs,1,80,80,80,1,1,1,7685e095b8bef53ea6c77496107a1792ad4f2257,dirname
+dmesg,registered,dmesg,fam-namespaces-admin,dmesg::run,310,249,crates/rustbox-applets/src/dmesg.rs,1,558,558,558,1,0,1,515132a0778a48ebf2ca0ee0d7ef4925348471d1,dmesg
+du,registered,du,fam-coreutils,du::run,652,540,crates/rustbox-applets/src/du.rs,1,1191,1191,1191,1,1,1,86f799f647f553815d5101cd16fb173aced43c21,du
+echo,registered,echo,fam-coreutils,echo::run,48,15,crates/rustbox-applets/src/echo.rs,1,62,62,62,1,1,1,687318cbcc98c5f48a8b9806875cc65d336028da,echo
+egrep,registered,grep,fam-coreutils,grep::run_egrep,2867,7,crates/rustbox-applets/src/grep.rs,3,5019,4205,5019,1,1,1,51cb36c10ed4e5226cd5b682b41a8dc78f6522af,egrep fgrep grep
+env,registered,env,fam-coreutils,env::run,508,463,crates/rustbox-applets/src/env.rs,1,970,970,970,1,1,1,8957b62146594d88119efdbed24eba63ef934858,env
+expand,registered,expand,fam-coreutils,expand::run,102,113,crates/rustbox-applets/src/expand.rs,1,214,214,214,1,1,1,75045af6688ea069c88e941b1a2987b504182752,expand
+expr,registered,expr,fam-coreutils,expr::run,492,55,crates/rustbox-applets/src/expr.rs,1,546,546,546,1,1,1,2b46063a6eeb162dfc572248ebec8d7f04a578b9,expr
+factor,registered,factor,fam-coreutils,factor::run,95,78,crates/rustbox-applets/src/factor.rs,1,172,172,172,1,1,1,0c6c668e64c9b5723d2d0a926b1befce1185fc9e,factor
+fallocate,registered,fallocate,fam-storage,fallocate::run,310,194,crates/rustbox-applets/src/fallocate.rs,1,503,503,503,1,0,1,a9a2eed42d9020ff24ebb870f48e70a61c62665c,fallocate
+false,registered,false,fam-coreutils,true_false::run_false,55,3,crates/rustbox-applets/src/true_false.rs,2,57,57,57,1,1,1,e2dd2c856bce999905dfdc8a4ec2a45a9bcdde82,false true
+fdisk,registered,fdisk,fam-storage,fdisk::run,3114,317,crates/rustbox-applets/src/fdisk.rs,1,3493,3431,3493,1,0,1,82f9e05a4363c009953b06cbde1503a13f743be1,fdisk
+fgrep,registered,grep,fam-coreutils,grep::run_fgrep,2875,7,crates/rustbox-applets/src/grep.rs,3,5019,4205,0,1,1,1,51cb36c10ed4e5226cd5b682b41a8dc78f6522af,egrep fgrep grep
+file,registered,file,fam-file-magic,file_cmd::run_file,3843,349,crates/rustbox-applets/src/file_cmd.rs,1,4191,4191,4191,1,1,0,3f1bf89a0b745904c91e99302d2dd74ddc107bfd,file
+find,registered,find,fam-kernel-build,findutils::run_find_applet,4525,6,crates/rustbox-applets/src/findutils.rs,4,5115,4552,5115,1,1,0,55aae8bacd44084a50fb0e8d0be4d6bb5e4344ca,find locate updatedb xargs
+findfs,registered,findfs,fam-storage,findfs::run,115,59,crates/rustbox-applets/src/findfs.rs,1,173,173,173,1,0,1,fa24674c8357444c5c106f55447e785b1cc7a2ba,findfs
+findmnt,registered,findmnt,fam-storage,findmnt::run,690,404,crates/rustbox-applets/src/findmnt.rs,1,1093,1093,1093,1,0,1,f87087c696c077c789385d08662711e3ae9268ab,findmnt
+flex,registered,flex,fam-kernel-build,flex_cmd::run_flex,44,5,crates/rustbox-applets/src/flex_cmd.rs,3,5895,5895,5895,1,1,0,389bbd6d75c4087a5401c35826a6042403bed915,flex flex++ lex
+flex++,registered,flex,fam-kernel-build,flex_cmd::run_flexpp,50,4,crates/rustbox-applets/src/flex_cmd.rs,3,5895,5895,0,1,1,0,389bbd6d75c4087a5401c35826a6042403bed915,flex flex++ lex
+flock,registered,flock,fam-sys-util,flock::run,82,317,crates/rustbox-applets/src/flock.rs,1,398,398,398,1,1,1,293d457f71d1c4bb29d7726308b5efd2f051cb57,flock
+fmt,registered,fmt,fam-coreutils,fmt::run,751,129,crates/rustbox-applets/src/fmt.rs,1,879,879,879,1,1,1,e66efc8f6a71625e5773796e095a7612ed2169e3,fmt
+fold,registered,fold,fam-coreutils,fold::run,107,176,crates/rustbox-applets/src/fold.rs,1,282,282,282,1,1,1,add3b8463c56c072887407bc2206d9fa2003f3f8,fold
+fsfreeze,registered,fsfreeze,fam-storage,fsfreeze::run,34,114,crates/rustbox-applets/src/fsfreeze.rs,1,147,147,147,1,0,1,7f7ef3e7859b6390f099613e252f82ffff248ae9,fsfreeze
+fstrim,registered,fstrim,fam-storage,fstrim::run,116,196,crates/rustbox-applets/src/fstrim.rs,1,311,311,311,1,0,1,7b98549b91743cdc6e8cdbf2cc1a2036235d8ae8,fstrim
+gawk,registered,awk,fam-kernel-build,gawk::run_gawk_applet,23149,6,crates/rustbox-applets/src/gawk.rs,3,23663,23162,0,1,1,0,d2a94b338dabaf39c94bec3699d2077a5080d68a,awk gawk gawkbug
+gawkbug,registered,gawkbug,fam-kernel-build,gawk::run_gawkbug_applet,23156,6,crates/rustbox-applets/src/gawk.rs,3,23663,23162,0,1,1,0,d2a94b338dabaf39c94bec3699d2077a5080d68a,awk gawk gawkbug
+getfacl,registered,getfacl,fam-acl-attr,acl_tools::run_getfacl,359,245,crates/rustbox-applets/src/acl_tools.rs,3,1388,1388,0,1,0,1,26eb3cd154d2aaffea2edbf9472631b4eab806b3,chacl getfacl setfacl
+getfattr,registered,getfattr,fam-acl-attr,attr_tools::run_getfattr,392,253,crates/rustbox-applets/src/attr_tools.rs,3,799,799,0,1,0,1,a6239c21e7c0ec582c94e5f9a8de3c16dfec4e94,attr getfattr setfattr
+getopt,registered,getopt,fam-coreutils,ul_getopt::run,387,151,crates/rustbox-applets/src/ul_getopt.rs,1,537,537,537,1,1,1,46b04dd99c0099a81852ce2fb625207b2f1ab4ef,getopt
+ginstall,dispatch alias,install,fam-coreutils,install::run,296,558,crates/rustbox-applets/src/install.rs,1,892,854,0,0,1,1,8d2c578ec17d9001d8941a5d503b711bcf0e69be,install
+grep,registered,grep,fam-coreutils,grep::run_grep,2883,3,crates/rustbox-applets/src/grep.rs,3,5019,4205,0,1,1,1,51cb36c10ed4e5226cd5b682b41a8dc78f6522af,egrep fgrep grep
+groups,registered,groups,fam-coreutils,groups::run,47,91,crates/rustbox-applets/src/groups.rs,1,137,137,137,1,1,1,c59ae7b1cd9b261ac18b32b01d43aa178f528c02,groups
+gunzip,registered,gzip,fam-archives,gzip_cmd::run_gunzip,4645,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,5949,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+gzexe,registered,gzexe,fam-archives,gzip_cmd::run_gzexe,5531,148,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+gzip,registered,gzip,fam-archives,gzip_cmd::run_gzip,4641,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+head,registered,head,fam-coreutils,head::run,422,210,crates/rustbox-applets/src/head.rs,1,671,632,671,1,1,1,f9449d7c04f25da4c0a9176c1aa042a0128a4524,head
+hexdump,registered,hexdump,fam-sys-util,hexdump::run,887,310,crates/rustbox-applets/src/hexdump.rs,1,1196,1196,1196,1,1,1,f96785476d7c52b7792189a8a9ec10a34874048c,hexdump
+hostid,registered,hostid,fam-coreutils,hostid::run,26,46,crates/rustbox-applets/src/hostid.rs,1,71,71,71,1,1,1,fcb87346b453cc680a7c0401b4112402c57d071c,hostid
+hostname,registered,hostname,fam-coreutils,hostname::run,116,167,crates/rustbox-applets/src/hostname.rs,1,282,282,282,1,1,1,171fef78a65c24381fe4a3eff6d1934c5ae023a6,hostname
+id,registered,id,fam-coreutils,id::run,105,190,crates/rustbox-applets/src/id.rs,1,294,294,294,1,1,1,cbf5ee6ae00896ef3aebf8e038f4185edd7a8525,id
+install,registered,install,fam-coreutils,install::run,296,558,crates/rustbox-applets/src/install.rs,1,892,854,892,1,1,1,8d2c578ec17d9001d8941a5d503b711bcf0e69be,install
+ionice,registered,ionice,fam-namespaces-admin,ionice::run,101,220,crates/rustbox-applets/src/ionice.rs,1,320,320,320,1,0,1,0836865b6bfda833cc4cf798607f41f901604b0e,ionice
+join,registered,join,fam-coreutils,join::run,344,535,crates/rustbox-applets/src/join.rs,1,878,878,878,1,1,1,8d3f40f24bd42979bbeab02a2df0e1ecebb16c66,join
+kill,registered,kill,fam-coreutils,kill::run,200,217,crates/rustbox-applets/src/kill.rs,1,416,416,416,1,1,1,2c4388e892d4048862bb39c410f38d5b5ce4ead4,kill
+less,registered,less,fam-pagers,less::run_less,29,144,crates/rustbox-applets/src/less.rs,2,328,328,328,1,1,1,c9a61ddffba0adee0dccee994205a7cdfff9c7f2,less lessecho
+lessecho,registered,lessecho,fam-pagers,less::run_lessecho,190,139,crates/rustbox-applets/src/less.rs,2,328,328,0,1,1,1,c9a61ddffba0adee0dccee994205a7cdfff9c7f2,less lessecho
+lex,registered,flex,fam-kernel-build,flex_cmd::run_lex,55,4,crates/rustbox-applets/src/flex_cmd.rs,3,5895,5895,0,1,1,0,389bbd6d75c4087a5401c35826a6042403bed915,flex flex++ lex
+link,registered,link,fam-coreutils,link::run,26,56,crates/rustbox-applets/src/link.rs,1,81,81,81,1,1,1,4a3fe63837154afcfa788b85de4bd944bb5026b9,link
+ln,registered,ln,fam-coreutils,ln::run,359,216,crates/rustbox-applets/src/ln.rs,1,574,574,574,1,1,1,8cf6c877ce9a8051bd205cfb96d259cec0a0012d,ln
+locate,registered,locate,fam-kernel-build,findutils::run_locate_applet,4539,6,crates/rustbox-applets/src/findutils.rs,4,5115,4552,0,1,1,0,55aae8bacd44084a50fb0e8d0be4d6bb5e4344ca,find locate updatedb xargs
+logname,registered,logname,fam-coreutils,logname::run,26,49,crates/rustbox-applets/src/logname.rs,1,74,74,74,1,1,1,1d3fd9d1514fa57613d1e970ac1170ef12eef221,logname
+losetup,registered,losetup,fam-storage,losetup::run,188,424,crates/rustbox-applets/src/losetup.rs,1,638,612,638,1,0,1,28c49ba00cd09307d05d0293cd1790b53ffe2134,losetup
+ls,registered,ls,fam-coreutils,ls::run_ls,3365,3,crates/rustbox-applets/src/ls.rs,3,3375,3375,0,1,1,1,e73db9895168cccbd16d2379b2edee0823368157,dir ls vdir
+lsblk,registered,lsblk,fam-storage,lsblk::run,710,496,crates/rustbox-applets/src/lsblk.rs,1,1234,1206,1234,1,0,1,142f30708c514f70cc9b148da29ca2afb619d7dc,lsblk
+lscpu,registered,lscpu,fam-namespaces-admin,lscpu::run,769,1113,crates/rustbox-applets/src/lscpu.rs,1,1881,1881,1881,1,0,1,0cc7a608922300210215b2e071d242d1e380b05d,lscpu
+lsmem,registered,lsmem,fam-namespaces-admin,lsmem::run,98,485,crates/rustbox-applets/src/lsmem.rs,1,582,582,582,1,0,1,f010ff6c5cdaf64f0a9d110dd948fa6a9facde9a,lsmem
+lsns,registered,lsns,fam-namespaces-admin,lsns::run,132,195,crates/rustbox-applets/src/lsns.rs,1,413,327,413,1,0,1,df295c78e0c8cd0295a9a307441ac97bf1bd91bd,lsns
+lz4,registered,lz4,fam-archives,lz4_cmd::run_lz4_bin,4948,3,crates/rustbox-applets/src/lz4_cmd.rs,4,4962,4962,4962,1,1,0,ba42ca7ebf946f1ae631bc9d6d855968dc7a8230,lz4 lz4c lz4cat unlz4
+lz4c,registered,lz4,fam-archives,lz4_cmd::run_lz4c,4952,3,crates/rustbox-applets/src/lz4_cmd.rs,4,4962,4962,0,1,1,0,ba42ca7ebf946f1ae631bc9d6d855968dc7a8230,lz4 lz4c lz4cat unlz4
+lz4cat,registered,lz4,fam-archives,lz4_cmd::run_lz4cat,4956,3,crates/rustbox-applets/src/lz4_cmd.rs,4,4962,4962,0,1,1,0,ba42ca7ebf946f1ae631bc9d6d855968dc7a8230,lz4 lz4c lz4cat unlz4
+lzcat,registered,xz,fam-archives,xz_cmd::run_lzcat,5060,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,5392,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzcmp,registered,xzdiff,fam-archives,xz_cmd::run_lzcmp,5078,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzdiff,registered,xzdiff,fam-archives,xz_cmd::run_lzdiff,5075,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzegrep,registered,xzgrep,fam-archives,xz_cmd::run_lzegrep,5093,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzfgrep,registered,xzgrep,fam-archives,xz_cmd::run_lzfgrep,5096,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzgrep,registered,xzgrep,fam-archives,xz_cmd::run_lzgrep,5090,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzless,registered,xzless,fam-archives,xz_cmd::run_lzless,5102,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzma,registered,xz,fam-archives,xz_cmd::run_lzma,5054,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzmadec,registered,xzdec,fam-archives,xz_cmd::run_lzmadec,5066,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzmainfo,registered,lzmainfo,fam-archives,xz_cmd::run_lzmainfo,4553,78,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+lzmore,registered,xzmore,fam-archives,xz_cmd::run_lzmore,5108,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+m4,registered,m4,fam-kernel-build,m4::run,4584,6,crates/rustbox-applets/src/m4.rs,1,4916,4590,4916,1,1,0,e644e5afb59737e3dd5cbb6c7deb774fb23a309f,m4
+md5sum,registered,cksum,fam-coreutils,cksum::run_md5sum,1301,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+mkdir,registered,mkdir,fam-coreutils,mkdir::run,48,156,crates/rustbox-applets/src/mkdir.rs,1,203,203,203,1,1,1,cba6cacdbfae35752292b9b5921441b32cc7ea9d,mkdir
+mkfifo,registered,mkfifo,fam-coreutils,mkfifo::run,27,54,crates/rustbox-applets/src/mkfifo.rs,1,80,80,80,1,1,1,8883b9e35cc39dd56c746e2166f7883277d9efdb,mkfifo
+mknod,registered,mknod,fam-coreutils,mknod::run,43,126,crates/rustbox-applets/src/mknod.rs,1,168,168,168,1,1,1,3c02bb4616ccf6209b24163509d3a84b3cdcd434,mknod
+mkswap,registered,mkswap,fam-storage,mkswap::run,115,507,crates/rustbox-applets/src/mkswap.rs,1,765,765,765,1,0,1,7fb99b8cfdb77d826be506fe2503fd1d2524e984,mkswap
+mktemp,registered,mktemp,fam-coreutils,mktemp::run,96,215,crates/rustbox-applets/src/mktemp.rs,1,310,310,310,1,1,1,9824aa64d533691b607258cbc5241fb9dbe6ce62,mktemp
+more,registered,more,fam-pagers,more::run,99,99,crates/rustbox-applets/src/more.rs,1,197,197,197,1,1,1,a0e35c0a5b34e4405c7cc40555e74796c4d04b6b,more
+mount,registered,mount,fam-storage,mount::run,445,451,crates/rustbox-applets/src/mount.rs,1,1293,896,1293,1,0,1,671f20c60d068e6ae0218c20e6e82271cf27f95a,mount
+mountpoint,registered,mountpoint,fam-storage,mountpoint::run,70,129,crates/rustbox-applets/src/mountpoint.rs,1,198,198,198,1,0,1,106c3bbcf6c749de5b8f61aa0b1ee222643f479f,mountpoint
+mv,registered,mv,fam-coreutils,mv::run,382,491,crates/rustbox-applets/src/mv.rs,1,872,872,872,1,1,1,9279aa6aaf08853b10720d475fbc795ba1675c7e,mv
+nice,registered,nice,fam-coreutils,nice::run,87,135,crates/rustbox-applets/src/nice.rs,1,221,221,221,1,1,1,430a69014baec8032589a15ce4ab5e36d808df46,nice
+nl,registered,nl,fam-coreutils,nl::run,194,317,crates/rustbox-applets/src/nl.rs,1,510,510,510,1,1,1,cadbea653f2c47e79ca6a701e646049f715b8fa3,nl
+nm,registered,nm,fam-kernel-build,posix_bintools::run_nm,1855,208,crates/rustbox-applets/src/posix_bintools.rs,4,3556,2816,0,1,1,0,d5f75ddd089b2195b87155680c09a2e9debbfbc1,ar nm strings strip
+nohup,registered,nohup,fam-coreutils,nohup::run,62,125,crates/rustbox-applets/src/nohup.rs,1,186,186,186,1,1,1,ac356ac6aed35b831d688d30bcccb6ae9c60eddf,nohup
+nproc,registered,nproc,fam-coreutils,nproc::run,90,58,crates/rustbox-applets/src/nproc.rs,1,147,147,147,1,1,1,04d7e432a2f4505e041150c9b00eb83c9a625a6a,nproc
+nsenter,registered,nsenter,fam-namespaces-admin,nsenter::run,101,598,crates/rustbox-applets/src/nsenter.rs,1,698,698,698,1,0,1,7d21fb5a9d561d539251d26303d5739e6efcc825,nsenter
+numfmt,registered,numfmt,fam-coreutils,numfmt::run,419,533,crates/rustbox-applets/src/numfmt.rs,1,951,951,951,1,1,1,ec9900c9396cf838b32a971e434396a7526cfdd1,numfmt
+od,registered,od,fam-coreutils,od::run,607,592,crates/rustbox-applets/src/od.rs,1,1198,1198,1198,1,1,1,8ac69d3e375a9bd73b18d1cfbe24d217844b5c05,od
+paste,registered,paste,fam-coreutils,paste::run,389,56,crates/rustbox-applets/src/paste.rs,1,444,444,444,1,1,1,f523fa45f68a571da000193882a90fcf54cb976c,paste
+patch,registered,patch,fam-kernel-build,patch::run,3081,1645,crates/rustbox-applets/src/patch.rs,1,4924,4726,4924,1,1,0,3e64cbe6daee04ba584c902628fff7211fffde59,patch
+pathchk,registered,pathchk,fam-coreutils,pathchk::run,221,44,crates/rustbox-applets/src/pathchk.rs,1,264,264,264,1,1,1,a9f867266e866c5e8b4125edc778b1f23da01ee4,pathchk
+pccritic,registered,pccritic,fam-kernel-build,pkgconf::run_pccritic,3008,215,crates/rustbox-applets/src/pkgconf.rs,5,4390,3819,0,1,1,0,b21ffcf10385b6f69e74b6c9a899bfcd813b3c03,bomtool pccritic pkg-config pkgconf spdxtool
+pinky,registered,pinky,fam-coreutils,pinky::run,168,152,crates/rustbox-applets/src/pinky.rs,1,319,319,319,1,1,1,3d5ad5bb72805abf3b0ea25a60babef9a33d6ef6,pinky
+pivot_root,registered,pivot_root,fam-namespaces-admin,pivot_root::run,28,42,crates/rustbox-applets/src/pivot_root.rs,1,69,69,69,1,0,1,a32f1024a50befcdf4f777a7cff9b5feda1d0314,pivot_root
+pkg-config,registered,pkgconf,fam-kernel-build,pkgconf::run_pkgconf,1489,854,crates/rustbox-applets/src/pkgconf.rs,5,4390,3819,0,1,1,0,b21ffcf10385b6f69e74b6c9a899bfcd813b3c03,bomtool pccritic pkg-config pkgconf spdxtool
+pkgconf,registered,pkgconf,fam-kernel-build,pkgconf::run_pkgconf,1489,854,crates/rustbox-applets/src/pkgconf.rs,5,4390,3819,0,1,1,0,b21ffcf10385b6f69e74b6c9a899bfcd813b3c03,bomtool pccritic pkg-config pkgconf spdxtool
+pr,registered,pr,fam-coreutils,pr::run,1843,458,crates/rustbox-applets/src/pr.rs,1,2300,2300,2300,1,1,1,b9d0c196ad8e7bbda96e4b5d0d0ce7cbc25f20a1,pr
+printenv,registered,printenv,fam-coreutils,printenv::run,36,71,crates/rustbox-applets/src/printenv.rs,1,106,106,106,1,1,1,c9661e629371d4a9587ef3cf7cb194fb8df2f9c0,printenv
+printf,registered,printf,fam-coreutils,printf::run,653,371,crates/rustbox-applets/src/printf.rs,1,1023,1023,1023,1,1,1,96318f408a7644074dae40b697816e3c55509700,printf
+prlimit,registered,prlimit,fam-namespaces-admin,prlimit::run,144,205,crates/rustbox-applets/src/prlimit.rs,1,348,348,348,1,0,1,4065f63084339ae3751457cd7a677cafea99f828,prlimit
+ptx,registered,ptx,fam-coreutils,ptx::run,422,691,crates/rustbox-applets/src/ptx.rs,1,1112,1112,1112,1,1,1,644a0ab885f7daa8860312b37b52e0ed31141cc7,ptx
+pwd,registered,pwd,fam-coreutils,pwd::run,73,66,crates/rustbox-applets/src/pwd.rs,1,138,138,138,1,1,1,f01cd581d5ad59bb9b77d58131f4d32c7d539ad3,pwd
+readelf,registered,readelf,fam-kernel-build,readelf::run_readelf,173,620,crates/rustbox-applets/src/readelf.rs,1,825,793,825,1,1,0,3c0089dbe61f68ba5fd2220f7982b90694427121,readelf
+readlink,registered,readlink,fam-coreutils,readlink::run,61,105,crates/rustbox-applets/src/readlink.rs,1,165,165,165,1,1,1,dc708a4ece8d46f3c824396a4ce0c02fd6734067,readlink
+realpath,registered,realpath,fam-coreutils,realpath::run,101,141,crates/rustbox-applets/src/realpath.rs,1,241,241,241,1,1,1,b22d47b6ea7f2d40736a7825d06afb0f21662ae7,realpath
+rev,registered,rev,fam-sys-util,rev::run,66,63,crates/rustbox-applets/src/rev.rs,1,128,128,128,1,1,1,16a1f4fdafda07e9a6b8fca5623907bfa1b43dc3,rev
+rm,registered,rm,fam-coreutils,rm::run,570,216,crates/rustbox-applets/src/rm.rs,1,810,786,810,1,1,1,b4a91ef6db1ba921d6691668250e45203dfe689c,rm
+rmdir,registered,rmdir,fam-coreutils,rmdir::run,115,73,crates/rustbox-applets/src/rmdir.rs,1,187,187,187,1,1,1,1ca1a6749ed7f285be3923500f182c15f9aaae4b,rmdir
+rmt,registered,rmt,fam-archives,tar::run_rmt_applet,10086,6,crates/rustbox-applets/src/tar.rs,2,10513,10092,10513,1,1,0,8f70dfd5cc2b60c304bf12dd59e4e3b819049efa,rmt tar
+sdiff,registered,sdiff,fam-coreutils,diffutils::run_sdiff,4973,489,crates/rustbox-applets/src/diffutils.rs,4,5577,5462,0,1,1,1,54016f1aaeb803d52b626bc350801bc651ef1582,cmp diff diff3 sdiff
+sed,registered,sed,fam-coreutils,sed::run,2820,700,crates/rustbox-applets/src/sed.rs,1,4093,3520,4093,1,1,1,e445f081158c0566bb9eb0458220068d766a5ff9,sed
+seq,registered,seq,fam-coreutils,seq::run,454,331,crates/rustbox-applets/src/seq.rs,1,784,784,784,1,1,1,b6c045496ab328c76b1b981015079915aa34a63f,seq
+setfacl,registered,setfacl,fam-acl-attr,acl_tools::run_setfacl,767,388,crates/rustbox-applets/src/acl_tools.rs,3,1388,1388,0,1,0,1,26eb3cd154d2aaffea2edbf9472631b4eab806b3,chacl getfacl setfacl
+setfattr,registered,setfattr,fam-acl-attr,attr_tools::run_setfattr,646,154,crates/rustbox-applets/src/attr_tools.rs,3,799,799,0,1,0,1,a6239c21e7c0ec582c94e5f9a8de3c16dfec4e94,attr getfattr setfattr
+setpriv,registered,setpriv,fam-namespaces-admin,setpriv::run,384,611,crates/rustbox-applets/src/setpriv.rs,1,994,994,994,1,0,1,b0c2e19f4df2524c32506d65f0584fa78639fb47,setpriv
+setsid,registered,setsid,fam-sys-util,setsid::run,31,49,crates/rustbox-applets/src/setsid.rs,1,79,79,79,1,1,1,91e23c8265f6c2d82007e720d519192a3e075dfc,setsid
+sfdisk,registered,sfdisk,fam-storage,sfdisk::run,703,1765,crates/rustbox-applets/src/sfdisk.rs,1,2623,2468,2623,1,0,1,9f906b787e4d54d2e7c1cd2ee595a0c29f1273ba,sfdisk
+sha1sum,registered,cksum,fam-coreutils,cksum::run_sha1sum,1305,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+sha224sum,registered,cksum,fam-coreutils,cksum::run_sha224sum,1309,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+sha256sum,registered,cksum,fam-coreutils,cksum::run_sha256sum,1313,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+sha384sum,registered,cksum,fam-coreutils,cksum::run_sha384sum,1317,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+sha512sum,registered,cksum,fam-coreutils,cksum::run_sha512sum,1321,3,crates/rustbox-applets/src/cksum.rs,7,1323,1323,0,1,1,1,cdb41e50e28d2908fb7351c1b908f86dac8076db,cksum md5sum sha1sum sha224sum sha256sum sha384sum sha512sum
+shred,registered,shred,fam-coreutils,shred::run,606,184,crates/rustbox-applets/src/shred.rs,1,832,790,832,1,1,1,69a10c358e834bc8904ac9adac5d07d9cb1acae2,shred
+shuf,registered,shuf,fam-coreutils,shuf::run,316,410,crates/rustbox-applets/src/shuf.rs,1,725,725,725,1,1,1,6eaff2033cfbb59c3da4d8a9b352bd45dfbbcea5,shuf
+sleep,registered,sleep,fam-coreutils,sleep::run,29,61,crates/rustbox-applets/src/sleep.rs,1,89,89,89,1,1,1,23085b59e60fe4b4bec90af82c864e657f5e8a80,sleep
+sort,registered,sort,fam-coreutils,sort::run,2508,628,crates/rustbox-applets/src/sort.rs,1,3267,3225,3267,1,1,1,7713ba451a9567ba11ade85d480b7637c7e38e62,sort
+spdxtool,registered,spdxtool,fam-kernel-build,pkgconf::run_spdxtool,3316,503,crates/rustbox-applets/src/pkgconf.rs,5,4390,3819,0,1,1,0,b21ffcf10385b6f69e74b6c9a899bfcd813b3c03,bomtool pccritic pkg-config pkgconf spdxtool
+split,registered,split,fam-coreutils,split::run,1335,458,crates/rustbox-applets/src/split.rs,1,1792,1792,1792,1,1,1,601a94152a93f921c73a9d5d9fb976b067bdb4ae,split
+stat,registered,stat,fam-coreutils,stat::run,666,186,crates/rustbox-applets/src/stat.rs,1,851,851,851,1,1,1,3c07f9e4f5c547ed5221319f0722627a4127dc85,stat
+stdbuf,registered,stdbuf,fam-coreutils,stdbuf::run,146,148,crates/rustbox-applets/src/stdbuf.rs,1,293,293,293,1,1,1,e56befa8913e908b6afe10d7db97ffe616ae01ad,stdbuf
+strings,registered,strings,fam-kernel-build,posix_bintools::run_strings,2136,151,crates/rustbox-applets/src/posix_bintools.rs,4,3556,2816,0,1,1,0,d5f75ddd089b2195b87155680c09a2e9debbfbc1,ar nm strings strip
+strip,registered,strip,fam-kernel-build,posix_bintools::run_strip,2649,172,crates/rustbox-applets/src/posix_bintools.rs,4,3556,2816,0,1,1,0,d5f75ddd089b2195b87155680c09a2e9debbfbc1,ar nm strings strip
+stty,registered,stty,fam-coreutils,stty::run,614,301,crates/rustbox-applets/src/stty.rs,1,950,915,950,1,1,1,4c799f7547891ad69c43cc56efa0cbd5cc213408,stty
+sum,registered,sum,fam-coreutils,sum::run,38,55,crates/rustbox-applets/src/sum.rs,1,92,92,92,1,1,1,954275af32a462f7ba4505c75f97098f5160f8dc,sum
+swapoff,registered,swapoff,fam-storage,swapoff::run,218,123,crates/rustbox-applets/src/swapoff.rs,1,340,340,340,1,0,1,10f123b8b3eed28676441b484d7584036b369bc8,swapoff
+swapon,registered,swapon,fam-storage,swapon::run,180,290,crates/rustbox-applets/src/swapon.rs,1,506,470,506,1,0,1,b98f6e7a3e427cd7d8e5e9ae586cdbd0ba257425,swapon
+switch_root,registered,switch_root,fam-namespaces-admin,switch_root::run,122,54,crates/rustbox-applets/src/switch_root.rs,1,175,175,175,1,0,1,ab4b9b534e4a3a6b74a03738a1f46b970459dfdb,switch_root
+sync,registered,sync,fam-coreutils,sync::run,32,69,crates/rustbox-applets/src/sync.rs,1,100,100,100,1,1,1,4918f939d51b42db121026de157d8f344020ebc4,sync
+tac,registered,tac,fam-coreutils,tac::run,265,80,crates/rustbox-applets/src/tac.rs,1,344,344,344,1,1,1,d081a84aae971b5a7e130a5381ed11ce2b5cad25,tac
+tail,registered,tail,fam-coreutils,tail::run,1882,390,crates/rustbox-applets/src/tail.rs,1,2302,2272,2302,1,1,1,87c93b04657eeddfc9260ba3617220a0b89cdf96,tail
+tar,registered,tar,fam-archives,tar::run_tar_applet,10079,6,crates/rustbox-applets/src/tar.rs,2,10513,10092,0,1,1,0,8f70dfd5cc2b60c304bf12dd59e4e3b819049efa,rmt tar
+taskset,registered,taskset,fam-namespaces-admin,taskset::run,184,127,crates/rustbox-applets/src/taskset.rs,1,310,310,310,1,0,1,6ef81bf11ffe58085adb6c980b9efeef9078265f,taskset
+tee,registered,tee,fam-coreutils,tee::run,71,197,crates/rustbox-applets/src/tee.rs,1,267,267,267,1,1,1,02d1dca026075141088dc0b3abee4ddccafc629b,tee
+test,registered,test,fam-coreutils,test_applet::run,540,3,crates/rustbox-applets/src/test_applet.rs,2,546,546,0,1,1,1,d89916cea1658008e383dd7861fb518a92f2acb8,[ test
+timeout,registered,timeout,fam-coreutils,timeout::run,118,135,crates/rustbox-applets/src/timeout.rs,1,252,252,252,1,1,1,ac7da2d262220a7392176cc92aa1e1a37c7f7a98,timeout
+touch,registered,touch,fam-coreutils,touch::run,178,199,crates/rustbox-applets/src/touch.rs,1,376,376,376,1,1,1,f8181cd2c9ac207af75c57a1480d52be1bc5af6d,touch
+tr,registered,tr,fam-coreutils,tr::run,522,349,crates/rustbox-applets/src/tr.rs,1,870,870,870,1,1,1,26b42d103a2d05f0dcf4836376a36cd1d3135ca0,tr
+true,registered,true,fam-coreutils,true_false::run_true,51,3,crates/rustbox-applets/src/true_false.rs,2,57,57,0,1,1,1,e2dd2c856bce999905dfdc8a4ec2a45a9bcdde82,false true
+truncate,registered,truncate,fam-coreutils,truncate::run,172,195,crates/rustbox-applets/src/truncate.rs,1,366,366,366,1,1,1,f8135584977a0467c8ef5a5d368f69182e4cc14d,truncate
+tsort,registered,tsort,fam-coreutils,tsort::run,30,74,crates/rustbox-applets/src/tsort.rs,1,103,103,103,1,1,1,b993c4dd5a06c2713bdf93474af21e61069593cc,tsort
+tty,registered,tty,fam-coreutils,tty::run,37,49,crates/rustbox-applets/src/tty.rs,1,85,85,85,1,1,1,5cbc21858d0bceff7df959d0eb658c75088ef958,tty
+umount,registered,umount,fam-storage,umount::run,256,350,crates/rustbox-applets/src/umount.rs,1,605,605,605,1,0,1,22229ae380a1728499c159c22a4fa845d4bb974b,umount
+uname,registered,uname,fam-coreutils,uname_arch::run_uname,118,88,crates/rustbox-applets/src/uname_arch.rs,2,205,205,0,1,1,1,688e49c1f4467cb582614e20ef070c8f6e24a893,arch uname
+uncompress,registered,gzip,fam-archives,gzip_cmd::run_uncompress,4653,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+unexpand,registered,unexpand,fam-coreutils,unexpand::run,57,197,crates/rustbox-applets/src/unexpand.rs,1,253,253,253,1,1,1,ae547e86825d0a0b784c3b7ff0d65f1bfaa6da5d,unexpand
+uniq,registered,uniq,fam-coreutils,uniq::run,251,416,crates/rustbox-applets/src/uniq.rs,1,666,666,666,1,1,1,344e226e69cbee4b3f51a883b339e0abbaa8a159,uniq
+unlink,registered,unlink,fam-coreutils,unlink::run,25,48,crates/rustbox-applets/src/unlink.rs,1,72,72,72,1,1,1,5d22bffe1501e8ec97e4147451519b0da3a52a66,unlink
+unlz4,registered,lz4,fam-archives,lz4_cmd::run_unlz4,4960,3,crates/rustbox-applets/src/lz4_cmd.rs,4,4962,4962,0,1,1,0,ba42ca7ebf946f1ae631bc9d6d855968dc7a8230,lz4 lz4c lz4cat unlz4
+unlzma,registered,xz,fam-archives,xz_cmd::run_unlzma,5057,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+unshare,registered,unshare,fam-namespaces-admin,unshare::run,85,225,crates/rustbox-applets/src/unshare.rs,1,309,309,309,1,0,1,75423c667f9f25f2820128fd61103476e10d4964,unshare
+unxz,registered,xz,fam-archives,xz_cmd::run_unxz,5048,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+unzstd,registered,zstd,fam-archives,zstd_cmd::run_unzstd,6327,3,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,6732,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt
+updatedb,registered,updatedb,fam-kernel-build,findutils::run_updatedb_applet,4546,6,crates/rustbox-applets/src/findutils.rs,4,5115,4552,0,1,1,0,55aae8bacd44084a50fb0e8d0be4d6bb5e4344ca,find locate updatedb xargs
+uptime,registered,uptime,fam-coreutils,uptime::run,124,260,crates/rustbox-applets/src/uptime.rs,1,383,383,383,1,1,1,8de1ffc2af7f92e353387bfa385af17645154474,uptime
+users,registered,users,fam-coreutils,users::run,26,76,crates/rustbox-applets/src/users.rs,1,101,101,101,1,1,1,8f05a6ed62000ec7a423aa07f39536c26c591af4,users
+util-linux-kill,registered,kill,fam-coreutils,ul_kill::run,222,344,crates/rustbox-applets/src/ul_kill.rs,1,565,565,565,1,1,1,50476da1cd59eb42c8758663033fed1ef3d23cc3,util-linux-kill
+uuidgen,registered,uuidgen,fam-sys-util,uuidgen::run,122,201,crates/rustbox-applets/src/uuidgen.rs,1,322,322,322,1,1,1,98ec8d1843be6e8ce9cd5d5201a2b88efbc8b0c3,uuidgen
+uuidparse,registered,uuidparse,fam-sys-util,uuidparse::run,214,132,crates/rustbox-applets/src/uuidparse.rs,1,361,346,361,1,1,1,d4818c732d29943ab3bd62acd639cfdd2811d3c2,uuidparse
+vdir,registered,ls,fam-coreutils,ls::run_vdir,3373,3,crates/rustbox-applets/src/ls.rs,3,3375,3375,0,1,1,1,e73db9895168cccbd16d2379b2edee0823368157,dir ls vdir
+wc,registered,wc,fam-coreutils,wc::run,216,411,crates/rustbox-applets/src/wc.rs,1,626,626,626,1,1,1,ef48be1dd15f8af3d28e756e10cab9702f8ab86a,wc
+who,registered,who,fam-coreutils,who::run,207,266,crates/rustbox-applets/src/who.rs,1,472,472,472,1,1,1,0c24c0de96664990e0f1fea35c1fdea7072f175f,who
+whoami,registered,whoami,fam-coreutils,whoami::run,28,45,crates/rustbox-applets/src/whoami.rs,1,72,72,72,1,1,1,6817871af5e26beea73de3089367182397d692e4,whoami
+wipefs,registered,wipefs,fam-storage,wipefs::run,143,375,crates/rustbox-applets/src/wipefs.rs,1,517,517,517,1,0,1,974fc5c6cb87bba3aadf42e39085a8bd48d40dcd,wipefs
+xargs,registered,xargs,fam-kernel-build,findutils::run_xargs_applet,4532,6,crates/rustbox-applets/src/findutils.rs,4,5115,4552,0,1,1,0,55aae8bacd44084a50fb0e8d0be4d6bb5e4344ca,find locate updatedb xargs
+xz,registered,xz,fam-archives,xz_cmd::run_xz,5045,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzcat,registered,xz,fam-archives,xz_cmd::run_xzcat,5051,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzcmp,registered,xzdiff,fam-archives,xz_cmd::run_xzcmp,5072,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzdec,registered,xzdec,fam-archives,xz_cmd::run_xzdec,5063,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzdiff,registered,xzdiff,fam-archives,xz_cmd::run_xzdiff,5069,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzegrep,registered,xzgrep,fam-archives,xz_cmd::run_xzegrep,5084,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzfgrep,registered,xzgrep,fam-archives,xz_cmd::run_xzfgrep,5087,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzgrep,registered,xzgrep,fam-archives,xz_cmd::run_xzgrep,5081,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzless,registered,xzless,fam-archives,xz_cmd::run_xzless,5099,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+xzmore,registered,xzmore,fam-archives,xz_cmd::run_xzmore,5105,3,crates/rustbox-applets/src/xz_cmd.rs,23,5392,5111,0,1,1,0,932e7e98c8eedb7f3d917613c5a58c8a67647eea,lzcat lzcmp lzdiff lzegrep lzfgrep lzgrep lzless lzma lzmadec lzmainfo lzmore unlzma unxz xz xzcat xzcmp xzdec xzdiff xzegrep xzfgrep xzgrep xzless xzmore
+yacc,registered,bison,fam-kernel-build,bison_cmd::run_yacc,11365,6,crates/rustbox-applets/src/bison_cmd.rs,2,11387,11371,0,1,1,0,4960338f34790397c05491bf50cc0f7f0fc45faf,bison yacc
+yes,registered,yes,fam-coreutils,yes::run,26,38,crates/rustbox-applets/src/yes.rs,1,63,63,63,1,1,1,0b347f173035c0696e83b3f072bf41c1baa421b8,yes
+zcat,registered,gzip,fam-archives,gzip_cmd::run_zcat,4649,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zcmp,registered,zdiff,fam-archives,gzip_cmd::run_zcmp,4887,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zdiff,registered,zdiff,fam-archives,gzip_cmd::run_zdiff,4891,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zegrep,registered,zgrep,fam-archives,gzip_cmd::run_zegrep,5242,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zfgrep,registered,zgrep,fam-archives,gzip_cmd::run_zfgrep,5246,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zforce,registered,zforce,fam-archives,gzip_cmd::run_zforce,4659,55,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zgrep,registered,zgrep,fam-archives,gzip_cmd::run_zgrep,5238,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zless,registered,zless,fam-archives,gzip_cmd::run_zless,5400,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zmore,registered,zmore,fam-archives,gzip_cmd::run_zmore,5404,3,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+znew,registered,znew,fam-archives,gzip_cmd::run_znew,5408,120,crates/rustbox-applets/src/gzip_cmd.rs,14,5949,5679,0,1,1,0,13080d7d73335ae2ee4d5aaf6055a6838e618266,gunzip gzexe gzip uncompress zcat zcmp zdiff zegrep zfgrep zforce zgrep zless zmore znew
+zstd,registered,zstd,fam-archives,zstd_cmd::run_zstd,6323,3,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,0,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt
+zstdcat,registered,zstd,fam-archives,zstd_cmd::run_zstdcat,6331,3,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,0,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt
+zstdgrep,registered,zstdgrep,fam-archives,zstd_cmd::run_zstdgrep,6339,81,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,0,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt
+zstdless,registered,zstdless,fam-archives,zstd_cmd::run_zstdless,6421,37,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,0,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt
+zstdmt,registered,zstd,fam-archives,zstd_cmd::run_zstdmt,6335,3,crates/rustbox-applets/src/zstd_cmd.rs,6,6732,6458,0,1,1,0,af25dad357a71d1a37ae70b6dd2ca7050c00f746,unzstd zstd zstdcat zstdgrep zstdless zstdmt

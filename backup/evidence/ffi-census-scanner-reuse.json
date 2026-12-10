@@ -1,0 +1,37 @@
+{
+  "archives": 82,
+  "cargo_release_completions": {
+    "previous": 209,
+    "scoped": 14
+  },
+  "counts": {
+    "all": {
+      "after": 592411,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 527286,
+      "before": 607303
+    }
+  },
+  "previous_run_log_sha256": "afd944c0fed294ef20b54331825b28e3fd843e6e5352a8e94cefc0bd39c819ad",
+  "scanner_builds": {
+    "c-string-literals": 1,
+    "closed-inlines": 1,
+    "dead-pointer-blocks": 1,
+    "foreign-pointer-statics": 1,
+    "leaf-layouts": 1,
+    "literal-lengths": 1,
+    "pointer-functions": 1,
+    "private-c-helpers": 1,
+    "scalar-alias-chains": 1,
+    "scalar-ffi": 1,
+    "shared-layout-ffi": 1,
+    "static-array-spans": 1,
+    "unused-c-types": 1,
+    "variadic-ffi": 1
+  },
+  "scoped_run_log_sha256": "aa1909272cbe38d771d1c962e4e7ea7878f5a64f92c0cf9f22eacde9abd0fbae",
+  "selection_sha256": "2f008b56382be0a62784402d64ff1f48de08652e981e1e681eb49916fbb6cc75",
+  "source_checkpoint": "evidence/cascaded-source-592411.json"
+}

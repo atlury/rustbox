@@ -1,0 +1,11 @@
+{
+  "approved_inventory_sha256": "4ba86946c5e9da90cc70a9532c2865b4ede39ba0feb85a43359849ce720e264c",
+  "archive": "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a",
+  "candidate_source_sha256": "1becdebb701371a1c53d6d0538c725c9f307df641dc0f54a6ae9515f028cf87c",
+  "compiler_parent_sha256": "35ce6c8d99e0511fe2315eb001f37c3990825e2c61dd608fdf5b1b93f191583d",
+  "functions": 89,
+  "net": 576,
+  "post_literal_types": 366,
+  "private_types": 210,
+  "ranking_sha256": "e19287d892604f96f34923a0f0c5a0e5b4b880e4f3cd5e5bc6890a784d2e7bf0"
+}

@@ -1,0 +1,46 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 646866,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 585313,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "archive_sha256": "a23565b59f84055c02b6221fc500d94731c00ac3ce2cc2633e4bb02d3f4deca7",
+      "gain": 69,
+      "pilot_sha256": "96f9a18ab5b796efb5d15a35a572a6d3998916eab4eb0735dcf5c4d3a2f131f6"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "archive_sha256": "ffee1e49a403211e20c1f111e49bc9a47d0c4455d54ecc97658aa99d9b5ac35d",
+      "gain": 71,
+      "pilot_sha256": "fed723d3da11e81f7fa5087c9709de135271cfb24246ddfa7f569fa798fc08af"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "b159e2d50244ec5d498b01dc8b81ac47e8d09b178062c7164474553f33410a41",
+  "previous_selection_sha256": "1801911b9ef931e31e6fe942aa50107cbb1a547546de575e4e3bab392b09811a",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "f05e9210e79293592831e1ae02e4b78cc5ee9e20528e3338036c6febf3d291f3",
+  "selection_sha256": "e12fd74cce80767920a8e6da6110e02240897b9be6d1c5419f72eacce21032af",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

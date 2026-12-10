@@ -1,0 +1,41 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 648752,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586414,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "archive_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "gain": 50,
+      "pilot_sha256": "bfa44e97659fd64e799aa792b93a83aca41efd94a9eccabf3dd694f79c841623"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "a4556f4068fbab750a28373b3fbdb18fb9d27e3eb9ee331489d5aaa99b37c2b1",
+  "previous_selection_sha256": "155467b5f2fb7d189948f5074e79b8a5594b46bb18d3d4be0cd285bf2a1de066",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "3e640fd478fa79a7ccd5e869c1b0d586c44b774e655473bac87182d88acd4c36",
+  "selection_sha256": "cda816a589b129d867d3ccab5971448206547bfce783226858c2b8304b5f2057",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}

@@ -1,0 +1,25 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 587568,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 522443,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "6a12739eb5060435b12a4a71039143c6ddd5d3a479fafe6e710815fb172bb532",
+  "replacements": {
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "candidate_sha256": "81e60d4956ccd54232e75c2e89ad6c4023d32496908fce6390d371dd88947664",
+      "gain": 2477,
+      "pilot_sha256": "7b2f42a3b73f557ed61246e3b5c0929c53a77c34c58b026b8500f300962dd625",
+      "private_helpers_removed": 1934
+    }
+  },
+  "selection_delta_sha256": "02595817e4c5b26333335cd4d7474706444caa120715a7ec60b896250529d7b6",
+  "selection_sha256": "41caf94f3227f48d455799fcf274c21ae8859fba9d4ce27178e508bfd151f0ee"
+}

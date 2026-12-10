@@ -1,6 +1,8 @@
 //! Linux descriptors shared by the two generators. Paths retain their Unix bytes.
 #![no_std]
 extern crate alloc;
+pub mod rewrite;
+pub mod stream;
 mod sandbox;
 use alloc::{ffi::CString, format, string::String, vec::Vec};
 use core::mem::MaybeUninit;
@@ -38,7 +40,7 @@ pub fn init() -> Result<(), String> {
     sandbox::drop_caps()?;
     // Bound grammar expansion and table construction, including dependencies.
     for (resource, bound) in [
-        (libc::RLIMIT_AS, 512 * 1024 * 1024),
+        (libc::RLIMIT_AS, 8 * 1024 * 1024 * 1024),
         (libc::RLIMIT_CPU, 120),
     ] {
         let mut limit = libc::rlimit {
@@ -111,7 +113,7 @@ pub fn source(name: &[u8], outputs: &[&[u8]]) -> Result<Source, String> {
 }
 
 pub fn elf_input(name: &[u8]) -> Result<Vec<u8>, String> {
-    Ok(read_source(name, &[], 256 * 1024 * 1024, "ELF exceeds 256 MiB")?.bytes)
+    Ok(read_source(name, &[], 4 * 1024 * 1024 * 1024, "ELF exceeds 4 GiB")?.bytes)
 }
 
 fn read_source(
@@ -120,15 +122,7 @@ fn read_source(
     limit: usize,
     too_large: &str,
 ) -> Result<Source, String> {
-    let owned = if name == b"-" {
-        None
-    } else {
-        let n = unsafe { open(path(name)?.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
-        if n < 0 {
-            return Err(failure("open input"));
-        }
-        Some(Fd(n))
-    };
+    let owned = input_fd(name)?;
     let mut dirs = Vec::new();
     let mut names = Vec::new();
     for &output in outputs {
@@ -153,9 +147,84 @@ fn read_source(
     }
     let fd = owned.as_ref().map_or(0, |f| f.0);
     let st = stat(fd)?;
-    sandbox::confine(&dirs)?;
+    sandbox::confine(&dirs, None, None)?;
+    let data = read_bytes(fd, limit, too_large, &st)?;
+    Ok(Source {
+        bytes: data,
+        _input: owned,
+        dirs,
+        names,
+        id: (st.st_dev as u64, st.st_ino as u64),
+    })
+}
+
+fn input_fd(name: &[u8]) -> Result<Option<Fd>, String> {
+    if name == b"-" {
+        return Ok(None);
+    }
+    let n = unsafe { open(path(name)?.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    if n < 0 {
+        Err(failure("open input"))
+    } else {
+        Ok(Some(Fd(n)))
+    }
+}
+
+pub fn each_elf(
+    paths: &[&[u8]],
+    mut visit: impl FnMut(&[u8], &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let files = paths
+        .iter()
+        .map(|p| input_fd(p))
+        .collect::<Result<Vec<_>, _>>()?;
+    sandbox::confine(&[], None, None)?;
+    for (name, owned) in paths.iter().zip(files) {
+        let fd = owned.as_ref().map_or(0, |f| f.0);
+        visit(
+            name,
+            &read_bytes(fd, 4 << 30, "ELF exceeds 4 GiB", &stat(fd)?)?,
+        )?;
+    }
+    Ok(())
+}
+
+fn pin_directory(name: &[u8]) -> Result<Fd, String> {
+    let fd = unsafe {
+        open(
+            path(name)?.as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        Err(failure("pin archive directory"))
+    } else {
+        Ok(Fd(fd))
+    }
+}
+
+pub fn rooted_input(name: &[u8], root: &[u8]) -> Result<Vec<u8>, String> {
+    let root = pin_directory(root)?;
+    sandbox::confine(&[], None, Some(&root))?;
+    let fd = unsafe {
+        libc::syscall(
+            libc::SYS_openat,
+            libc::AT_FDCWD,
+            path(name)?.as_ptr(),
+            INPUT_FLAGS,
+            0,
+        ) as i32
+    };
+    if fd < 0 {
+        return Err(failure("open rooted archive"));
+    }
+    let fd = Fd(fd);
+    read_bytes(fd.0, 256 << 20, "archive exceeds 256 MiB", &stat(fd.0)?)
+}
+
+fn read_bytes(fd: i32, limit: usize, too_large: &str, st: &libc::stat) -> Result<Vec<u8>, String> {
     let mut data = Vec::new();
-    if owned.is_some() && st.st_mode & libc::S_IFMT == libc::S_IFREG {
+    if st.st_mode & libc::S_IFMT == libc::S_IFREG {
         let size = usize::try_from(st.st_size).map_err(|_| too_large)?;
         if size > limit {
             return Err(too_large.into());
@@ -182,13 +251,7 @@ fn read_source(
             .map_err(|_| "input exceeds memory budget")?;
         data.extend_from_slice(&buf[..n as usize]);
     }
-    Ok(Source {
-        bytes: data,
-        _input: owned,
-        dirs,
-        names,
-        id: (st.st_dev as u64, st.st_ino as u64),
-    })
+    Ok(data)
 }
 const OUTPUT_FLAGS: i32 = libc::O_WRONLY
     | libc::O_CREAT
@@ -196,6 +259,299 @@ const OUTPUT_FLAGS: i32 = libc::O_WRONLY
     | libc::O_NONBLOCK
     | libc::O_NOCTTY
     | libc::O_CLOEXEC;
+const INPUT_FLAGS: i32 = libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
+const ARCHIVE_FLAGS: i32 =
+    libc::O_RDWR | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
+const ARCHIVE_CREATE_FLAGS: i32 = ARCHIVE_FLAGS | libc::O_CREAT | libc::O_EXCL;
+
+pub struct ArchiveFile {
+    pub bytes: Vec<u8>,
+    pub size: u64,
+}
+
+pub struct ArchiveSession {
+    dir: Fd,
+    proc_fds: Fd,
+    parent: Vec<u8>,
+    build_root: Option<Vec<u8>>,
+    output: Fd,
+    existed: bool,
+}
+
+/// Pin the archive directory before allowing any input path lookup.
+pub fn archive_session(output: &[u8], build_root: Option<&[u8]>) -> Result<ArchiveSession, String> {
+    let (parent, base) = match output.iter().rposition(|&b| b == b'/') {
+        Some(i) => (&output[..=i], &output[i + 1..]),
+        None => (b".".as_slice(), output),
+    };
+    if base.is_empty()
+        || base == b"."
+        || base == b".."
+        || parent.split(|&b| b == b'/').any(|part| part == b"..")
+    {
+        return Err("invalid archive filename".into());
+    }
+    let fd = unsafe {
+        open(
+            path(parent)?.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(failure("pin archive directory"));
+    }
+    let dir = Fd(fd);
+    lock_directory(&dir)?;
+    let name = path(base)?;
+    let proc_fd = unsafe {
+        open(
+            c"/proc/self/fd".as_ptr(),
+            libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if proc_fd < 0 {
+        return Err(failure("pin process fd directory"));
+    }
+    let proc_fds = Fd(proc_fd);
+    let root = build_root.map(pin_directory).transpose()?;
+    sandbox::confine(core::slice::from_ref(&dir), Some(&proc_fds), root.as_ref())?;
+    let mut parent = fd_path(&proc_fds, &dir)?;
+    if !parent.ends_with(b"/") {
+        parent.push(b'/');
+    }
+    let build_root = root
+        .as_ref()
+        .map(|fd| fd_path(&proc_fds, fd))
+        .transpose()?
+        .map(|mut p| {
+            if !p.ends_with(b"/") {
+                p.push(b'/');
+            }
+            p
+        });
+    if build_root.as_ref().is_some_and(|p| !parent.starts_with(p)) {
+        return Err("archive output is outside the build root".into());
+    }
+    let (output, existed) = loop {
+        let existing = unsafe {
+            libc::syscall(libc::SYS_openat, dir.0, name.as_ptr(), ARCHIVE_FLAGS, 0) as i32
+        };
+        if existing >= 0 {
+            break (existing, true);
+        }
+        if errno() != libc::ENOENT {
+            return Err(failure("open archive output"));
+        }
+        let created = unsafe {
+            libc::syscall(
+                libc::SYS_openat,
+                dir.0,
+                name.as_ptr(),
+                ARCHIVE_CREATE_FLAGS,
+                0o666 as libc::mode_t,
+            ) as i32
+        };
+        if created >= 0 {
+            break (created, false);
+        }
+        if errno() != libc::EEXIST {
+            return Err(failure("create archive output"));
+        }
+    };
+    let output = Fd(output);
+    if stat(output.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err("archive output must be a regular file".into());
+    }
+    loop {
+        if unsafe { libc::flock(output.0, libc::LOCK_EX) } == 0 {
+            break;
+        }
+        if errno() != libc::EINTR {
+            return Err(failure("lock archive output"));
+        }
+    }
+    Ok(ArchiveSession {
+        dir,
+        proc_fds,
+        parent,
+        build_root,
+        output,
+        existed,
+    })
+}
+
+fn fd_path(proc_fds: &Fd, file: &Fd) -> Result<Vec<u8>, String> {
+    let name = path(format!("{}", file.0).as_bytes())?;
+    let mut buf = alloc::vec![0; libc::PATH_MAX as usize];
+    // readlinkat writes at most buf.len() initialized bytes, without a terminator.
+    let len = unsafe {
+        libc::readlinkat(
+            proc_fds.0,
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if len < 0 {
+        return Err(failure("resolve archive file descriptor"));
+    }
+    if len as usize == buf.len() {
+        return Err("archive member path too long".into());
+    }
+    buf.truncate(len as usize);
+    Ok(buf)
+}
+
+impl ArchiveSession {
+    pub fn read_operand(&self, name: &[u8], limit: usize) -> Result<ArchiveFile, String> {
+        let fd = self.open_input(name, libc::AT_FDCWD)?;
+        self.read_open(fd.0, limit)
+    }
+    pub fn read(&self, name: &[u8], limit: usize) -> Result<(Vec<u8>, ArchiveFile), String> {
+        let (fd, stored) = self.thin_input(name, libc::AT_FDCWD)?;
+        Ok((stored, self.read_open(fd.0, limit)?))
+    }
+
+    pub fn operand_name(&self, name: &[u8]) -> Result<Vec<u8>, String> {
+        self.thin_input(name, libc::AT_FDCWD)
+            .map(|(_, stored)| stored)
+    }
+
+    fn thin_input(&self, name: &[u8], at: i32) -> Result<(Fd, Vec<u8>), String> {
+        if self.build_root.is_none() && name.split(|&b| b == b'/').any(|p| p == b"..") {
+            return Err("ar: parent paths are forbidden in thin archives".into());
+        }
+        let fd = self.open_input(name, at)?;
+        let resolved = fd_path(&self.proc_fds, &fd)?;
+        let stored = self.member_name(&resolved, name.starts_with(b"/"))?;
+        Ok((fd, stored))
+    }
+
+    fn member_name(&self, resolved: &[u8], absolute: bool) -> Result<Vec<u8>, String> {
+        if let Some(name) = resolved.strip_prefix(self.parent.as_slice()) {
+            return Ok(if absolute { resolved } else { name }.to_vec());
+        }
+        let root = self
+            .build_root
+            .as_ref()
+            .ok_or("ar: member is outside the archive directory")?;
+        let mut target = resolved
+            .strip_prefix(root.as_slice())
+            .ok_or("ar: member is outside the build root")?;
+        if absolute {
+            return Ok(resolved.to_vec());
+        }
+        let mut result = Vec::new();
+        for part in self.parent[root.len()..]
+            .split(|&b| b == b'/')
+            .filter(|p| !p.is_empty())
+        {
+            if result.is_empty()
+                && target.starts_with(part)
+                && target.get(part.len()) == Some(&b'/')
+            {
+                target = &target[part.len() + 1..];
+            } else {
+                result.extend_from_slice(b"../");
+            }
+        }
+        result.extend_from_slice(target);
+        Ok(result)
+    }
+
+    pub fn nested_name(&self, archive: &[u8], member: &[u8]) -> Result<Vec<u8>, String> {
+        let mut path = Vec::new();
+        if !member.starts_with(b"/") {
+            let end = archive
+                .iter()
+                .rposition(|&b| b == b'/')
+                .map_or(0, |i| i + 1);
+            path.extend_from_slice(&archive[..end]);
+        }
+        path.extend_from_slice(member);
+        self.thin_input(&path, self.dir.0).map(|(_, stored)| stored)
+    }
+
+    pub fn existing(&self, limit: usize) -> Result<Option<ArchiveFile>, String> {
+        if !self.existed {
+            return Ok(None);
+        }
+        if unsafe { libc::lseek(self.output.0, 0, libc::SEEK_SET) } < 0 {
+            return Err(failure("seek archive input"));
+        }
+        self.read_open(self.output.0, limit).map(Some)
+    }
+
+    pub fn read_member(&self, name: &[u8], limit: usize) -> Result<ArchiveFile, String> {
+        let (fd, _) = self.thin_input(name, self.dir.0)?;
+        self.read_open(fd.0, limit)
+    }
+
+    fn open_input(&self, name: &[u8], at: i32) -> Result<Fd, String> {
+        let fd = unsafe {
+            libc::syscall(libc::SYS_openat, at, path(name)?.as_ptr(), INPUT_FLAGS, 0) as i32
+        };
+        if fd < 0 {
+            return Err(failure("open archive input"));
+        }
+        Ok(Fd(fd))
+    }
+
+    fn read_open(&self, fd: i32, limit: usize) -> Result<ArchiveFile, String> {
+        let st = stat(fd)?;
+        if st.st_mode & libc::S_IFMT != libc::S_IFREG {
+            return Err("archive input must be a regular file".into());
+        }
+        let size = usize::try_from(st.st_size).map_err(|_| "archive input too large")?;
+        if size > limit {
+            return Err("archive input exceeds 256 MiB".into());
+        }
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(size)
+            .map_err(|_| "archive input exceeds memory budget")?;
+        let mut buffer = [0u8; 16384];
+        loop {
+            let count = unsafe { read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+            if count < 0 && errno() == libc::EINTR {
+                continue;
+            }
+            if count < 0 {
+                return Err(failure("read archive input"));
+            }
+            if count == 0 {
+                break;
+            }
+            if bytes.len() + count as usize > limit {
+                return Err("archive input exceeds 256 MiB".into());
+            }
+            bytes
+                .try_reserve(count as usize)
+                .map_err(|_| "archive input exceeds memory budget")?;
+            bytes.extend_from_slice(&buffer[..count as usize]);
+        }
+        Ok(ArchiveFile {
+            bytes,
+            size: st.st_size as u64,
+        })
+    }
+
+    pub fn write(self, bytes: &[u8]) -> Result<(), String> {
+        if unsafe { libc::ftruncate(self.output.0, 0) } != 0 {
+            return Err(failure("truncate archive output"));
+        }
+        if unsafe { libc::lseek(self.output.0, 0, libc::SEEK_SET) } < 0 {
+            return Err(failure("seek archive output"));
+        }
+        write_fd(self.output.0, bytes)?;
+        let fd = self.output.0;
+        core::mem::forget(self.output);
+        if unsafe { close(fd) } != 0 {
+            return Err(failure("close archive output"));
+        }
+        Ok(())
+    }
+}
 
 /// Input and directory descriptors stay pinned until the last write.
 pub fn outputs(src: Source, files: &[&[u8]]) -> Result<(), String> {
@@ -255,4 +611,26 @@ pub fn outputs(src: Source, files: &[&[u8]]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn lock_directory(dir: &Fd) -> Result<(), String> {
+    loop {
+        if unsafe { libc::flock(dir.0, libc::LOCK_EX) } == 0 {
+            return Ok(());
+        }
+        if errno() != libc::EINTR {
+            return Err(failure("lock output directory"));
+        }
+    }
+}
+
+pub fn unix_time() -> Result<u64, String> {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME, &mut ts) } != 0 {
+        return Err(failure("clock_gettime"));
+    }
+    u64::try_from(ts.tv_sec).map_err(|_| "negative archive timestamp".into())
 }

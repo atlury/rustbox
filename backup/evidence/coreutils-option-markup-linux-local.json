@@ -1,0 +1,54 @@
+{
+  "binary_sha256": "a58b9030e005af112de8b6030e58717ac7b01d85ab66cad2600ecc67c4a63c12",
+  "canonical_commands_sha256": "407fda2fb6b2cd0a1815a23f1b970715e9ac9b87474360dbb6c0945d1f39e5e1",
+  "canonical_sha256": {
+    "clang": "65bfab8f884bbcda43fb7066030cce39a8680567e69dde898118c216e468505e",
+    "gcc": "f4a343d266d578e6842bf902b352ee155baaed346b7e6065910b22c5cc9659d6"
+  },
+  "comparisons": 128,
+  "control_receipt_sha256": "cccb4d74ec9e634e83515e739edfa83e7c1f52e32fe0728487fa574727015f25",
+  "driver_sha256": "cb8bbb6a274b878fd28163adbccaa3586a6e67e45a05d4f589ba0f711eed55c4",
+  "help_sha256": {
+    "factor": {
+      "applet/C.UTF-8/markup": "728bf430e81627866f2146cb6e1f1dcb816fc3a8b9a16d76158052bbe0db71eb",
+      "applet/C.UTF-8/plain": "ddd98d5aacac8ef7fe6a82a0f39ffd4dbee8c22f8108c1e2e710c2b7b600abb9",
+      "applet/C/markup": "728bf430e81627866f2146cb6e1f1dcb816fc3a8b9a16d76158052bbe0db71eb",
+      "applet/C/plain": "ddd98d5aacac8ef7fe6a82a0f39ffd4dbee8c22f8108c1e2e710c2b7b600abb9",
+      "subcommand/C.UTF-8/markup": "728bf430e81627866f2146cb6e1f1dcb816fc3a8b9a16d76158052bbe0db71eb",
+      "subcommand/C.UTF-8/plain": "ddd98d5aacac8ef7fe6a82a0f39ffd4dbee8c22f8108c1e2e710c2b7b600abb9",
+      "subcommand/C/markup": "728bf430e81627866f2146cb6e1f1dcb816fc3a8b9a16d76158052bbe0db71eb",
+      "subcommand/C/plain": "ddd98d5aacac8ef7fe6a82a0f39ffd4dbee8c22f8108c1e2e710c2b7b600abb9"
+    },
+    "od": {
+      "applet/C.UTF-8/markup": "2860e76364e4897c8ed4535c3a16eb126e165ad554f0b1d2909b37fc2109393e",
+      "applet/C.UTF-8/plain": "6ee587d123b39299d6802ce65b54833196dec7566631030ac4e57f7bb7c9f42f",
+      "applet/C/markup": "2860e76364e4897c8ed4535c3a16eb126e165ad554f0b1d2909b37fc2109393e",
+      "applet/C/plain": "6ee587d123b39299d6802ce65b54833196dec7566631030ac4e57f7bb7c9f42f",
+      "subcommand/C.UTF-8/markup": "2860e76364e4897c8ed4535c3a16eb126e165ad554f0b1d2909b37fc2109393e",
+      "subcommand/C.UTF-8/plain": "6ee587d123b39299d6802ce65b54833196dec7566631030ac4e57f7bb7c9f42f",
+      "subcommand/C/markup": "2860e76364e4897c8ed4535c3a16eb126e165ad554f0b1d2909b37fc2109393e",
+      "subcommand/C/plain": "6ee587d123b39299d6802ce65b54833196dec7566631030ac4e57f7bb7c9f42f"
+    },
+    "seq": {
+      "applet/C.UTF-8/markup": "98cddac0999a0297378aff00a9fe2ccf24b80bef3b410f80d4510825456f7d90",
+      "applet/C.UTF-8/plain": "334b2f05a1f76695496972cbbe98c0ba74e61b117bf1353f2b3f30dd99cd7d97",
+      "applet/C/markup": "98cddac0999a0297378aff00a9fe2ccf24b80bef3b410f80d4510825456f7d90",
+      "applet/C/plain": "334b2f05a1f76695496972cbbe98c0ba74e61b117bf1353f2b3f30dd99cd7d97",
+      "subcommand/C.UTF-8/markup": "98cddac0999a0297378aff00a9fe2ccf24b80bef3b410f80d4510825456f7d90",
+      "subcommand/C.UTF-8/plain": "334b2f05a1f76695496972cbbe98c0ba74e61b117bf1353f2b3f30dd99cd7d97",
+      "subcommand/C/markup": "98cddac0999a0297378aff00a9fe2ccf24b80bef3b410f80d4510825456f7d90",
+      "subcommand/C/plain": "334b2f05a1f76695496972cbbe98c0ba74e61b117bf1353f2b3f30dd99cd7d97"
+    },
+    "sort": {
+      "applet/C.UTF-8/markup": "67e0746dc926366574e664bbada6ca77dbbfe5ecca969838c1825eed662014ec",
+      "applet/C.UTF-8/plain": "1f8bc9d114f204560145f623dd2aab23da40db8e54e9e7f1316358a4b5110dc4",
+      "applet/C/markup": "67e0746dc926366574e664bbada6ca77dbbfe5ecca969838c1825eed662014ec",
+      "applet/C/plain": "1f8bc9d114f204560145f623dd2aab23da40db8e54e9e7f1316358a4b5110dc4",
+      "subcommand/C.UTF-8/markup": "67e0746dc926366574e664bbada6ca77dbbfe5ecca969838c1825eed662014ec",
+      "subcommand/C.UTF-8/plain": "1f8bc9d114f204560145f623dd2aab23da40db8e54e9e7f1316358a4b5110dc4",
+      "subcommand/C/markup": "67e0746dc926366574e664bbada6ca77dbbfe5ecca969838c1825eed662014ec",
+      "subcommand/C/plain": "1f8bc9d114f204560145f623dd2aab23da40db8e54e9e7f1316358a4b5110dc4"
+    }
+  },
+  "selection_sha256": "993db68adb66149a938bf296e809efce076a63adbfbddaaaeab3e87e7df29d82"
+}

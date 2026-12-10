@@ -1,0 +1,43 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 643030,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 576303,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "de3486600081e02dbbd9fcc60a42c0d1aad01e2b11ff5a19e324ed3297826847",
+  "replacements": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "bounded_cmsg_modules": 2,
+      "candidate_sha256": "0d776db6b9cae2c597298204004e3a79d7424d3133a975b81104b792331ea9ba",
+      "cmsg_pointer_types_removed": 12,
+      "gain": 281,
+      "leaf_pointer_fields_removed": 30,
+      "pilot_sha256": "a29fc226df1f210df304e8f0b4d0dd0efcf92eb7d8f39cbee14966f66fa2bf21",
+      "shared_FILE_definitions": 13,
+      "shared_leaf_layouts": 4
+    }
+  },
+  "selection_delta_sha256": "9a300e9b4bddabde62949197f2d0d7e6cb2dea4ff6817f8673e4f14ada771457",
+  "selection_sha256": "681f2923645abbd964e728044b9fd09f9446a1535792d74053d7cdd79542f986",
+  "stdio_batch_inputs": {
+    "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "declaration_rankings_sha256": [
+      "ff52a2165f10d0b71a845cec316cfd76e3510c7f69a295772e75ce48282dac3d",
+      "c0120ba90b9870ff8e7707d2f3d42afdef287fe519ddf331eb3c121d23425c3d",
+      "9ddf6e8a2c52cce1380d3c34f321a9f641ae55ab1c3c933f935ff23e63e1d7ab"
+    ],
+    "followup_cmsg_sha256": "836cd915cee5619da0e4fc44b3886c4038041d5a34f5b057699f0fedd71366f5",
+    "followup_leaf_syntax_sha256": "10ad99f19beafbec43048ee04a718504963a9fed5412ffca33f3350d24d8552f",
+    "selected_archives": [
+      "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a"
+    ],
+    "selection_sha256": "fdf224c119472c678e1c236ec4e08ea95714953974f5c2c57479f996b1878a13",
+    "stdio_ranking_sha256": "c6d848e9d4ae859145b56d70dda1a03d63a616201a1fae8318e7ae4e25b1c118"
+  }
+}

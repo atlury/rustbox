@@ -83,15 +83,12 @@ fn generate(
 }
 
 fn compile(cwd: &Path, source: &str, executable: &str) {
-    require_success(
-        "C compiler",
-        run(
-            &tool("cc"),
-            ["-std=c11", "-O1", source, "-o", executable],
-            cwd,
-            &[],
-        ),
-    );
+    let mut args = vec!["-std=c11", "-D_POSIX_C_SOURCE=200809L", "-O1"];
+    if env::var_os("RUSTBOX_SANITIZERS").is_some() {
+        args.extend(["-fsanitize=address,undefined", "-fno-sanitize-recover=all"]);
+    }
+    args.extend([source, "-o", executable]);
+    require_success("C compiler", run(&tool("cc"), args, cwd, &[]));
 }
 
 fn compare_generated_runtime(
@@ -112,15 +109,27 @@ fn compare_generated_runtime(
             generate(generator, source, &input_name, "generated.c", &directory),
         );
         compile(&directory, "generated.c", "generated");
-        outputs.push(require_success(
-            label,
+        let output = if env::var_os("RUSTBOX_VALGRIND").is_some() {
+            run(
+                &tool("valgrind"),
+                [
+                    "--quiet",
+                    "--leak-check=full",
+                    "--error-exitcode=99",
+                    "./generated",
+                ],
+                &directory,
+                input,
+            )
+        } else {
             run(
                 &directory.join("generated"),
                 [] as [&str; 0],
                 &directory,
                 input,
-            ),
-        ));
+            )
+        };
+        outputs.push(require_success(label, output));
     }
     assert_eq!(
         outputs[0].stdout, outputs[1].stdout,
@@ -236,11 +245,13 @@ int main(void) { return yyparse(); }
         &scratch.join("syntax"),
     );
 
-    let yyerror_prefix = yyerror.replacen(
-        "start: X item C | error C",
-        "start: X item C | X error C",
-        1,
-    );
+    let yyerror_prefix = yyerror
+        .replacen(
+            "start: X item C | error C",
+            "start: X item C | X error C",
+            1,
+        )
+        .replace("@1.", "@2.");
     compare_generated_runtime(
         reference,
         candidate,
@@ -250,7 +261,9 @@ int main(void) { return yyparse(); }
         &scratch.join("yyerror-prefix"),
     );
 
-    let syntax_prefix = syntax.replacen("start: X A C | error C", "start: X A C | X error C", 1);
+    let syntax_prefix = syntax
+        .replacen("start: X A C | error C", "start: X A C | X error C", 1)
+        .replace("@1.", "@2.");
     compare_generated_runtime(
         reference,
         candidate,
@@ -258,6 +271,19 @@ int main(void) { return yyparse(); }
         "y",
         &[],
         &scratch.join("syntax-prefix"),
+    );
+    let empty_prefix = yyerror_prefix
+        .replace("X item C |", "X item C | X B |")
+        .replace("item: A B", "item: %empty")
+        .replace("{X, A, B, C, 0}", "{X, C, 0}")
+        .replace("{10, 20, 30, 40, 50}", "{10, 40, 50}");
+    compare_generated_runtime(
+        reference,
+        candidate,
+        &empty_prefix,
+        "y",
+        &[],
+        &scratch.join("empty-prefix"),
     );
 }
 
@@ -315,5 +341,5 @@ fn main() {
     );
     bison_runtime(&reference_bison, &candidate_bison, &scratch.0);
     bison_rejections(&reference_bison, &candidate_bison, &scratch.0);
-    println!("generator compatibility: 4 Flex and 14 Bison cases passed");
+    println!("generator compatibility: 5 Flex and 15 Bison cases passed");
 }

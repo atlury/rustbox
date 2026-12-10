@@ -1,0 +1,273 @@
+{
+  "arch_namespaced_preflight": {
+    "provider": {
+      "binutils": "GNU ld (GNU Binutils) 2.47",
+      "binutils_sha256": "8b8b2a59240b759e41cc3e5ddc0e3f3067b7b419cded1b160e8dc437d8a9626c",
+      "crt_sha256": {
+        "crt1.o": "e4c262fda945a76df8aaefc8343a4d09dd2add671735a322797c7dfe9352645e",
+        "crti.o": "caf7f0c99019735e97e9bfabf52c376e86e1ef92d1b53a63c36a5bc2688e8fcc",
+        "crtn.o": "71236f0a232a3686adf2319f3ae172831e8fd8166b9f0764ed184bc4df11be3c"
+      },
+      "libc_sha256": "b52f81cd228a9ca437746b5ae1b1501672540d3d81238226a2be3c68a13c1df0",
+      "prepared_libc_sha256": "d29c99bcab58cd9ed59e235fff97ac206876fe92bab747f2a4002d84a214efee",
+      "rename": {
+        "_getopt_internal": "__rustbox_glibc_getopt_internal",
+        "_getopt_internal_r": "__rustbox_glibc_getopt_internal_r",
+        "_getopt_long_only_r": "__rustbox_glibc_getopt_long_only_r",
+        "_getopt_long_r": "__rustbox_glibc_getopt_long_r"
+      },
+      "sysroot_sha256": "46f07383a364e7481742a6588387bfee117abf0935735ca9b2a42cad4edfc800"
+    },
+    "tests": {
+      "clang-18/getopt": {
+        "cases": [
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          },
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          },
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          }
+        ],
+        "sha256": "6c8c11d138ade4f892aa523dc2d90a88e64aff3a52176cdf5c1b7a25fb6906cd"
+      },
+      "clang-18/stdio": {
+        "cases": [
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "746578740a"
+          },
+          {
+            "locale": "C.UTF-8",
+            "status": 0,
+            "stdout": "c3a1e697a50a"
+          }
+        ],
+        "sha256": "e3b24838f3d716691076c31c8edbf823a2fd3a6d3da99fda62ba3c4eaf6b1679"
+      },
+      "gcc/getopt": {
+        "cases": [
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          },
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          },
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "3020313138202d3120332030200a3020313131202d3120352030206f75747075740a30202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a3120313138202d3120322030200a3120313131202d3120342030206f75747075740a31202d31202d3120352030200a31202d760a32202d6f0a33206f75747075740a34202d2d0a35206c6566740a362072696768740a37202d700a"
+          }
+        ],
+        "sha256": "53d1301b4f77c18f9b56520920c203f849b4f33c867f041d6686aa8543ee2817"
+      },
+      "gcc/stdio": {
+        "cases": [
+          {
+            "locale": "C",
+            "status": 0,
+            "stdout": "746578740a"
+          },
+          {
+            "locale": "C.UTF-8",
+            "status": 0,
+            "stdout": "c3a1e697a50a"
+          }
+        ],
+        "sha256": "02c6540aef9d5ec107886ceb40c03fb652b309cbe8c6031be2cc9df664ddd982"
+      }
+    }
+  },
+  "arch_packages": [
+    "binutils 2.47-4",
+    "glibc 2.44+r50+g1848099f063e-1"
+  ],
+  "debian_glibc": "glibc 2.36",
+  "fixture": "tests/static-link-bindings/wide/stdio.c",
+  "ubuntu_packages": [
+    "binutils 2.42-4ubuntu2.10",
+    "clang-18 1:18.1.3-1ubuntu1",
+    "gcc 4:13.2.0-7ubuntu1",
+    "libc6 2.39-0ubuntu8.12",
+    "libc6-dev 2.39-0ubuntu8.12"
+  ],
+  "verified_profiles": {
+    "arch-clang-18": {
+      "compiler": "gcc",
+      "profiles": {
+        "shared": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "22a747c7e6c72eca8f41e66e86a19a5c5ed5bf3bd104debe76f595e3c494f8fc"
+        },
+        "static": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "empty-root/C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "7f48926ec14825d5ac484bc3b1dfc73c1de646b76739b1db298745b7224c2480"
+        }
+      },
+      "source_sha256": "3bddd6fc5e9e6dade8fe3f258715554c487d7291c440164e861f6602a2ecf180"
+    },
+    "arch-gcc": {
+      "compiler": "gcc",
+      "profiles": {
+        "shared": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "22a747c7e6c72eca8f41e66e86a19a5c5ed5bf3bd104debe76f595e3c494f8fc"
+        },
+        "static": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "empty-root/C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "517d936180ba998050ef38322ddc2cf129b51e465f33f16861dfe4348f2ba42f"
+        }
+      },
+      "source_sha256": "3bddd6fc5e9e6dade8fe3f258715554c487d7291c440164e861f6602a2ecf180"
+    },
+    "bookworm": {
+      "compiler": "gcc",
+      "profiles": {
+        "shared": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "22a747c7e6c72eca8f41e66e86a19a5c5ed5bf3bd104debe76f595e3c494f8fc"
+        },
+        "static": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "empty-root/C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "432f0298c2e5fde66cc464bb41ebb25636b53bf58ed4793d58e5157bbf1a1d23"
+        }
+      },
+      "source_sha256": "3bddd6fc5e9e6dade8fe3f258715554c487d7291c440164e861f6602a2ecf180"
+    },
+    "noble": {
+      "compiler": "gcc",
+      "profiles": {
+        "shared": {
+          "cases": {
+            "C": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            },
+            "C.UTF-8": {
+              "status": 0,
+              "stderr": "",
+              "stdout_matches": true
+            }
+          },
+          "elf_sha256": "22a747c7e6c72eca8f41e66e86a19a5c5ed5bf3bd104debe76f595e3c494f8fc"
+        },
+        "static": {
+          "cases": {
+            "C": {
+              "status": -11,
+              "stderr": "",
+              "stdout_matches": false
+            },
+            "C.UTF-8": {
+              "status": -11,
+              "stderr": "",
+              "stdout_matches": false
+            },
+            "empty-root/C": {
+              "status": -11,
+              "stderr": "",
+              "stdout_matches": false
+            }
+          },
+          "elf_sha256": "a642cc2c0b6b020e2c5a00a68eb6db7f0d1a38dd13434586c3768a783327837b"
+        }
+      },
+      "source_sha256": "3bddd6fc5e9e6dade8fe3f258715554c487d7291c440164e861f6602a2ecf180"
+    }
+  }
+}

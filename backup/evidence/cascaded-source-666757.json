@@ -1,0 +1,20 @@
+{
+  "additional_by_archive": {
+    "libdiffutils_3_12_normalized_audit.a": 24
+  },
+  "archive_sha256": "f7cf2acb8b015cde847cd15f5ce1e54979ca3fa21e5e8b74b2a23bfef1c80dcb",
+  "counts": {
+    "all": {
+      "after": 666757,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 597013,
+      "before": 607303
+    }
+  },
+  "physical_link_pending": true,
+  "previous_delta": "batches/cascaded-source-666781.delta.json",
+  "selection_delta_sha256": "e11dd343071101950f967856992f0689bd3bbc43236cdda37135933422a5c1ce",
+  "selection_sha256": "d9f78aeb56d89c3593d52202c845347dcb623951423d54dac7101d7bd73cc4a9"
+}

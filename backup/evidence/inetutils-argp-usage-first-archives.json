@@ -1,0 +1,35 @@
+{
+  "archives": {
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "candidate_sha256": "42dccafc3af849dfccb608c14c58816e7dee715ec75d5a60c838b9fc8d6e405f",
+      "candidate_sources_sha256": "63cb66e3b824eda7476c906d585797be2837c27f00fdc4c584dc98ea64b870e8",
+      "control_sha256": "5ff96a206286f7ff4565bfa62f7ee8780603ee72f9c65785c5a15ef290a76b20",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "c-string-literals": 0,
+        "inetutils-argp-usage": 57,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 29,
+        "shared-socket-layouts": 0
+      },
+      "pilot_sha256": "82ad7aff07dce930f99e226c8a170667913c45fe268e17964ec6ed5f072ad874"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "candidate_sha256": "55c1268743876fe08ba0ab694880aaf2c00b4b5b1d50259cf707741069892ad2",
+      "candidate_sources_sha256": "d98db55e18f16dec0e934e0a3e3e77477b4477fd55ad79bc13f5f0bf052a6eac",
+      "control_sha256": "02f2edfb2c719651a666dc8770c2b93a826d5bec1bb292a35ce3010a61195ab6",
+      "passes": {
+        "bounded-cmsg-next": 6,
+        "c-string-literals": 0,
+        "inetutils-argp-usage": 57,
+        "post-unused-c-types": 0,
+        "shared-leaf-layouts": 29,
+        "shared-socket-layouts": 0
+      },
+      "pilot_sha256": "8bee1082f97908e997f2a4101b9fd561a34e6335df4d3116829f3bb450ec0587"
+    }
+  },
+  "helper_sha256": "b692f3b99d890d2e8e206182dc1f9375f9ee168bf7dd21468a56b1e6c5657c0b",
+  "oracle_sha256": "7494688f416fd3da3e792a8686a547d528c8d997ecb68a007f469846b65ae123",
+  "selection_sha256": "925f55c5da63d5fb549a36865ea586b832664ee682256ef1b8051bcb3bdba94d"
+}

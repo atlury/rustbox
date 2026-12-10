@@ -1,0 +1,79 @@
+Rustbox security re-audit | 2026-12-09
+Revision 575ba204cee19ec66ab12653c6c91b44a65140fd
+
+Scope and evidence
+The comparison from 6c2bda84 to 575ba204 spans 237 files. This targeted review
+traced dispatch into mount and umount, mount ownership bookkeeping, GNU archive
+parsing and namespace table rendering. It also sampled the syscall and shared
+renderer refactors. The findings describe behavior present at this revision.
+The review does not attribute their introduction to the recent commits.
+
+F01  High | Restricted mount loses fstab option precedence
+  mount.rs in crates/rustbox-applets/src, lines 166-184, 234-236 and 615-642.
+  Authorization checks whether a grant appears anywhere in the option list.
+  A later nouser cannot cancel an earlier user grant. Separately, the parser
+  applies nosuid, nodev and noexec before reading any options. An earlier suid
+  can therefore survive a later user option. The resulting flags reach mount.
+  This matters on installations that let ordinary users invoke elevated mount
+  and have order-sensitive fstab entries. A user mount can be authorized or
+  carry privileges that the administrator's final option was intended to deny.
+  Repair by evaluating effective grants, revocations and implied VFS flags in
+  order. Compare both orderings with pinned util-linux 2.42.4, particularly
+  libmount/src/optmap.c:155, optlist.c:807 and context_mount.c:250.
+
+F02  High | Restricted umount authorizes the wrong mounted filesystem
+  crates/rustbox-applets/src/umount.rs:302, 424, 441 and 455.
+  The restricted branch accepts an fstab match on source OR target. It then
+  unmounts the configured pathname without matching the active mount's source.
+  When a different filesystem occupies the authorized target, a caller with a
+  grant for the configured filesystem can unmount the other one. The owner
+  branch also treats current device ownership as proof of who mounted it.
+  Exposure requires elevated umount, a matching fstab grant and a live mount
+  or mounting identity different from the one that grant covers.
+  Match the live source/target pair, allow verified loop backing associations,
+  and verify the mounting identity for user, owner and group. Cover a replacement
+  mount and distinct device-owner and mounting-user identities in regression tests.
+  Oracle: util-linux 2.42.4 libmount/src/context_umount.c:575 and 625.
+
+F03  Medium | Concurrent utab updates can restore stale mount ownership
+  crates/rustbox-applets/src/safe_fs.rs:435, 444, 474, 508 and 519.
+  Removal builds the replacement table before acquiring the lock. An atomic
+  rename can therefore publish an obsolete snapshot, losing another caller's
+  update or restoring a deleted entry. Both writers proceed after lock failure,
+  and the record path treats every read error as an empty table. Restricted
+  umount uses these records to decide who may unmount a user mount.
+  Require the lock across read, modification and replacement. Treat only a
+  missing table as empty. Bind ownership records to the live mount and test
+  concurrent updates on distinct targets plus read and lock failures.
+
+F04  Medium | GNU archive long names amplify CPU and memory use
+  crates/rustbox-applets/src/posix_bintools.rs:759, 860, 867 and 1299.
+  The parser scans and copies a string from the archive's long-name table for
+  every referencing member and keeps every copy. Multiple references to the
+  same string therefore multiply work and retained memory. Bounds checks on
+  individual archive offsets do not limit the aggregate. This happens during
+  parsing, including read-only operations in ar and nm and archive handling in
+  strip (same file, lines 2200 and 2945). Untrusted build inputs can exhaust a
+  worker's memory or CPU without requiring elevated privileges.
+  Use validated shared name spans or interned names. Budget aggregate decoded
+  bytes, entry count and work before allocation, including formatted output.
+
+F05  Low | lsns prints process-controlled terminal characters
+  crates/rustbox-applets/src/lsns.rs:91, 158, 283 and 322.
+  A displayed process supplies its command line. The reader translates NUL
+  separators to spaces while retaining embedded ASCII controls. The aligned
+  and raw renderers append those cells directly to the output stream
+  (crates/rustbox-core/src/util_linux.rs:1018 and 1067). An operator can see
+  forged rows or misleading terminal formatting when inspecting namespaces.
+  Encode controls in textual table cells before computing their display width.
+  JSON uses a separate string escaper. Test embedded controls in both table
+  modes and verify ordinary printable commands retain their alignment.
+
+Validation
+  cargo test --workspace --offline passed on macOS arm64.
+  cargo check --workspace --target x86_64-unknown-linux-musl --offline passed
+  using the repository-pinned Rust 1.99.0 compiler from rustup.
+  python3 -B scripts/test_security_manifest.py passed all 16 checks.
+  The five findings come from source review. Live privileged Linux behavior,
+  memory exhaustion and every applet in the release profile were outside the
+  runtime coverage of this pass.

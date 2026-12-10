@@ -1,0 +1,367 @@
+//! Byte-oriented grep for C-locale text build pipelines.
+#![no_std]
+#![forbid(unsafe_code)]
+extern crate alloc;
+
+use alloc::{boxed::Box, format, string::String, vec::Vec};
+use rustbox_sedes::{
+    parse,
+    regex::{Mode, Occ, Regex, Regs},
+};
+use rustbox_sys::{stream, write_fd};
+
+#[derive(Default)]
+struct Options {
+    syntax: Option<u8>,
+    ignore_case: bool,
+    invert: bool,
+    whole: bool,
+    word: bool,
+    only: bool,
+    quiet: bool,
+    count: bool,
+    list: bool,
+    number: bool,
+    text: bool,
+    filenames: Option<bool>,
+    limit: Option<u64>,
+}
+
+enum Pattern {
+    Fixed(Vec<u8>),
+    Re(Box<Regex>),
+}
+
+impl Options {
+    fn compile(&self, bytes: &[u8]) -> Result<Pattern, String> {
+        if self.syntax == Some(b'F') {
+            return Ok(Pattern::Fixed(bytes.to_vec()));
+        }
+        let ast = parse::parse(bytes, self.syntax == Some(b'E'), self.ignore_case, false)?;
+        Ok(Pattern::Re(Box::new(Regex::new(
+            ast,
+            false,
+            self.ignore_case,
+        ))))
+    }
+
+    fn find(
+        &self,
+        pattern: &mut Pattern,
+        line: &[u8],
+        from: usize,
+        occ: &mut Occ,
+        regs: &mut Regs,
+    ) -> Option<(usize, usize)> {
+        match pattern {
+            Pattern::Fixed(needle) => {
+                let len = needle.len();
+                let word_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+                (from..=line.len().checked_sub(len)?).find_map(|i| {
+                    let end = i + len;
+                    let part = &line[i..end];
+                    let same = if self.ignore_case {
+                        part.eq_ignore_ascii_case(needle)
+                    } else {
+                        part == needle
+                    };
+                    (same
+                        && (!self.word
+                            || ((i == 0 || !word_byte(line[i - 1]))
+                                && (end == line.len() || !word_byte(line[end])))))
+                    .then_some((i, end))
+                })
+            }
+            Pattern::Re(re) => {
+                let mode = if self.whole || self.only {
+                    Mode::Span
+                } else {
+                    Mode::Bool
+                };
+                if !re.exec(line, from, mode, regs, occ) {
+                    return None;
+                }
+                if mode == Mode::Bool {
+                    return Some((0, 0));
+                }
+                Some((regs[0].0 as usize, regs[0].1 as usize))
+            }
+        }
+    }
+}
+
+// Stop at a selected record without consuming the rest of a seekable stdin.
+fn records(
+    reader: &stream::Reader,
+    mut visit: impl FnMut(&[u8]) -> Result<bool, String>,
+) -> Result<(), String> {
+    let mut buf = [0; 16384];
+    let mut partial = Vec::new();
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            if !partial.is_empty() {
+                visit(&partial)?;
+            }
+            return Ok(());
+        }
+        let mut start = 0;
+        for (i, _) in buf[..n].iter().enumerate().filter(|(_, b)| **b == b'\n') {
+            let part = &buf[start..i];
+            let stop = if partial.is_empty() {
+                visit(part)?
+            } else {
+                partial.extend_from_slice(part);
+                let stop = visit(&partial)?;
+                partial.clear();
+                stop
+            };
+            if stop {
+                reader.rewind_stdin(n - i - 1);
+                return Ok(());
+            }
+            start = i + 1;
+        }
+        partial.extend_from_slice(&buf[start..n]);
+    }
+}
+
+fn print_line(prefix: Option<&[u8]>, number: Option<u64>, line: &[u8]) -> Result<(), String> {
+    if let Some(name) = prefix {
+        write_fd(1, name)?;
+        write_fd(1, b":")?;
+    }
+    if let Some(n) = number {
+        write_fd(1, format!("{n}:").as_bytes())?;
+    }
+    write_fd(1, line)?;
+    write_fd(1, b"\n")
+}
+
+fn search(
+    o: &Options,
+    patterns: &mut [Pattern],
+    reader: &stream::Reader,
+    occ: &mut Occ,
+    name: &[u8],
+    prefix: Option<&[u8]>,
+) -> Result<u64, String> {
+    let mut regs = Regs::new();
+    let mut number = 0;
+    let mut count = 0;
+    if o.limit != Some(0) {
+        records(reader, |line| {
+            number += 1;
+            if !o.text && line.contains(&0) {
+                return Err("binary input requires -a".into());
+            }
+            occ.changed();
+            let mut from = 0;
+            let mut selected = false;
+            while from <= line.len() {
+                let mut best = None;
+                for pattern in &mut *patterns {
+                    if let Some((lo, hi)) = o.find(pattern, line, from, occ, &mut regs) {
+                        if o.whole && (lo != 0 || hi != line.len()) {
+                            continue;
+                        }
+                        if best.is_none_or(|(a, b)| lo < a || (lo == a && hi > b)) {
+                            best = Some((lo, hi));
+                        }
+                        if !o.only {
+                            break;
+                        }
+                    }
+                }
+                let Some((lo, hi)) = best else { break };
+                selected = true;
+                if !o.only || o.invert || o.quiet || o.count || o.list {
+                    break;
+                }
+                if hi > lo {
+                    print_line(prefix, o.number.then_some(number), &line[lo..hi])?;
+                }
+                from = if hi > lo { hi } else { lo + 1 };
+            }
+            if selected != o.invert {
+                count += 1;
+                if o.quiet || o.list {
+                    return Ok(true);
+                }
+                if !o.only && !o.count {
+                    print_line(prefix, o.number.then_some(number), line)?;
+                }
+                if o.limit == Some(count) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })?;
+    }
+    if !o.quiet {
+        if o.list {
+            if count != 0 {
+                print_line(None, None, name)?;
+            }
+        } else if o.count {
+            print_line(prefix, None, format!("{count}").as_bytes())?;
+        }
+    }
+    Ok(count)
+}
+
+fn execute(args: &[&[u8]]) -> Result<i32, String> {
+    let mut o = Options::default();
+    let mut inline = Vec::new();
+    let mut pattern_files = Vec::new();
+    let mut data = Vec::new();
+    let mut options = true;
+    let mut args = args.iter().copied();
+    while let Some(arg) = args.next() {
+        if options && arg == b"--" {
+            options = false;
+            continue;
+        }
+        if !options || arg.len() < 2 || arg[0] != b'-' {
+            data.push(arg);
+            continue;
+        }
+        match arg {
+            b"--help" => {
+                write_fd(1,b"grep [-EFGacinovqlHhx] [-F -w] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
+                return Ok(0);
+            }
+            b"--version" => {
+                write_fd(1, b"Rustbox grep 0.1.0\n")?;
+                return Ok(0);
+            }
+            _ => {}
+        }
+        for (i, &flag) in arg[1..].iter().enumerate() {
+            match flag {
+                b'E' | b'F' | b'G' => {
+                    if o.syntax.replace(flag).is_some_and(|prev| prev != flag) {
+                        return Err("conflicting matchers".into());
+                    }
+                }
+                b'a' => o.text = true,
+                b'i' => o.ignore_case = true,
+                b'v' => o.invert = true,
+                b'x' => o.whole = true,
+                b'w' => o.word = true,
+                b'o' => o.only = true,
+                b'q' => o.quiet = true,
+                b'c' => o.count = true,
+                b'l' => o.list = true,
+                b'n' => o.number = true,
+                b'h' | b'H' => o.filenames = Some(flag == b'H'),
+                b'e' | b'f' | b'm' => {
+                    let value = if i + 2 < arg.len() {
+                        &arg[i + 2..]
+                    } else {
+                        args.next().ok_or("missing option argument")?
+                    };
+                    match flag {
+                        b'e' => inline.push(value),
+                        b'f' => pattern_files.push(value),
+                        _ => {
+                            o.limit = Some(
+                                core::str::from_utf8(value)
+                                    .ok()
+                                    .and_then(|s| s.parse().ok())
+                                    .ok_or("invalid match count")?,
+                            )
+                        }
+                    }
+                    break;
+                }
+                _ => {
+                    return Err(format!(
+                        "unsupported option {}",
+                        String::from_utf8_lossy(arg)
+                    ));
+                }
+            }
+        }
+    }
+    if o.word && o.syntax != Some(b'F') {
+        return Err("word matching currently requires -F".into());
+    }
+    if inline.is_empty() && pattern_files.is_empty() {
+        if data.is_empty() {
+            return Err("missing pattern".into());
+        }
+        inline.push(data.remove(0));
+    }
+    if data.is_empty() {
+        data.push(b"-");
+    }
+    let nfiles = pattern_files.len();
+    pattern_files.extend_from_slice(&data);
+    let mut inputs = stream::confine(&pattern_files)?;
+    let sources = inputs.split_off(nfiles);
+    let mut patterns = Vec::new();
+    for expr in inline {
+        for pat in expr.split(|&b| b == b'\n') {
+            patterns.push(o.compile(pat)?);
+        }
+    }
+    for (input, name) in inputs.iter().zip(&pattern_files) {
+        let r = input
+            .open()
+            .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(name)))?;
+        records(&r, |pat| {
+            patterns.push(o.compile(pat)?);
+            Ok(false)
+        })?;
+    }
+    let filenames = o.filenames.unwrap_or(data.len() > 1);
+    let mut occ = Occ::new();
+    let mut status = 1;
+    for (name, source) in data.into_iter().zip(sources) {
+        let name = if name == b"-" {
+            b"(standard input)"
+        } else {
+            name
+        };
+        let reader = match source.open() {
+            Ok(r) => r,
+            Err(e) => {
+                write_fd(
+                    2,
+                    format!("grep: {}: {e}\n", String::from_utf8_lossy(name)).as_bytes(),
+                )?;
+                status = 2;
+                continue;
+            }
+        };
+        if search(
+            &o,
+            &mut patterns,
+            &reader,
+            &mut occ,
+            name,
+            filenames.then_some(name),
+        )? != 0
+        {
+            if o.quiet {
+                return Ok(0);
+            }
+            if status != 2 {
+                status = 0;
+            }
+        }
+    }
+    Ok(status)
+}
+
+pub fn run(args: &[&[u8]]) -> Result<(), String> {
+    match execute(args) {
+        Ok(0) => Ok(()),
+        Ok(status) => stream::exit(status),
+        Err(e) => {
+            let _ = write_fd(2, format!("grep: {e}\n").as_bytes());
+            stream::exit(2)
+        }
+    }
+}

@@ -1,0 +1,1049 @@
+{
+  "changed": {
+    "work/analysis/bison-3.8.2/translations/c2rust-0.22.1/bison-3.8.2-stable/target/literal-lengths/e60a4fb2be106db3ecffe4380214d26b6fd9198d93ba2ccb380f3babc49aa0d2/libbison_3_8_2_normalized_audit.a": {
+      "archive_sha256": "694bc1a4db747d6f8cd4afa9770b3368acced1a4071af32eff33e2a908f1913d",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_4",
+        "F_triple",
+        "__pthread_internal_list",
+        "_obstack_chunk",
+        "gl_hash_entry",
+        "value_type"
+      ],
+      "pilot_sha256": "54c5f5479f947b05d1494daad98d723610617b1c8d7c3c9403db751d6ef43c3d",
+      "raw_pointer_types_removed": 44
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-06-stable/target/release/libcoreutils_small_06_normalized_reachable.a": {
+      "archive_sha256": "e33ea3ac6d94435a5c5762d994d3dbfa9f597063326e657a7087ede674379924",
+      "layouts": [
+        "infomap",
+        "linebuffer",
+        "option",
+        "re_registers"
+      ],
+      "pilot_sha256": "807a2d7ec0bc8fa2f1cfb6afb0671c73da44c54c7dc03891ccad3a89450156a2",
+      "raw_pointer_types_removed": 40
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-07-stable/target/release/libcoreutils_small_07_normalized_reachable.a": {
+      "archive_sha256": "53233712930a62d2bb430b5b11b115c7ec04cfdc47cccfcb769c74eb8d9d0c19",
+      "layouts": [
+        "infomap",
+        "option"
+      ],
+      "pilot_sha256": "29be186bb2716e3b4037b43508e0e52bf15d1e8008941d4bb639077e844558d6",
+      "raw_pointer_types_removed": 32
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-08-stable/target/release/libcoreutils_small_08_normalized_reachable.a": {
+      "archive_sha256": "e85ce7ec4a29094ed1c9baca57e49218c98304ff9f4e01e9eb3b0cdc8d9acba6",
+      "layouts": [
+        "infomap",
+        "option",
+        "tm"
+      ],
+      "pilot_sha256": "aea2731e4dc5331f7e8b08a9fde65d0f02acf20523f07d222d7f0d963b895787",
+      "raw_pointer_types_removed": 37
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-09-stable/target/release/libcoreutils_small_09_normalized_reachable.a": {
+      "archive_sha256": "57fabdf377f989f098d75c7dc48f615c64c80a4aab56b61404cc6e39df5ef566",
+      "layouts": [
+        "infomap",
+        "option"
+      ],
+      "pilot_sha256": "b6fea9335e906851fd52e3da3a67704226e6c22ab01776dbfc178fb00cf4b3aa",
+      "raw_pointer_types_removed": 22
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-11-stable/target/release/libcoreutils_small_11_normalized_reachable.a": {
+      "archive_sha256": "12f508c500f547bd863fa30a54b25f4b24a302e3bc31fa7976417d0f82822995",
+      "layouts": [
+        "group",
+        "infomap",
+        "option",
+        "passwd",
+        "tm"
+      ],
+      "pilot_sha256": "d63274b069d7fd2323931c1cbfed765624076e84ed7c84ffbce3946024cb61ff",
+      "raw_pointer_types_removed": 31
+    },
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "archive_sha256": "9e7bc4d3daf5ddbc9f6b15038143fbd1cde0f9173950d2992e9d849404a780fe",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_4",
+        "dynarray_header",
+        "option",
+        "re_registers",
+        "stack_t",
+        "tm",
+        "tm_zone"
+      ],
+      "pilot_sha256": "17af6a6a90465bf27510bacf97dac77e5734ce0dde14bd419dc6b736afdbbba4",
+      "raw_pointer_types_removed": 23
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "archive_sha256": "48f68a0cf1c24129fcc77d556eaca11bdd97cf05c5e77acb33751ddbec240a54",
+      "layouts": [
+        "F_triple",
+        "buildcmd_state",
+        "dynarray_header",
+        "group",
+        "option",
+        "passwd",
+        "re_registers",
+        "saved_cwd",
+        "segment",
+        "tm",
+        "tm_zone"
+      ],
+      "pilot_sha256": "cfea4ac931b680b15680bcb5ad24abac30998ec41d187c414d7080034846733a",
+      "raw_pointer_types_removed": 98
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "archive_sha256": "9df15344fbc56db3f972c06ce252118bbc178fa23be4f60033efbbbd183fe44b",
+      "layouts": [
+        "Buf",
+        "iovec",
+        "optspec_t",
+        "yytbl_data",
+        "yytbl_hdr"
+      ],
+      "pilot_sha256": "be46d205d3bde1c3d5d9332f4d3208dac5dc1202763777fd66aeceb3f006e475",
+      "raw_pointer_types_removed": 34
+    },
+    "work/analysis/gawk-5.4.0/translations/c2rust-0.22.1/gawk-5.4.0-core-stable/target/release/libgawk_5_4_0_core.a": {
+      "archive_sha256": "8a3c1c70d0833946d35f10866b75491ee6a207309a9bd09ce76ae59f860d3869",
+      "layouts": [
+        "__mpfr_struct",
+        "__mpz_struct",
+        "_getopt_data",
+        "awk_number",
+        "awk_string",
+        "block_item",
+        "dynarray_finalize_result",
+        "dynarray_header",
+        "flagtab",
+        "lconv",
+        "minrx_regex_t",
+        "option",
+        "re_registers"
+      ],
+      "pilot_sha256": "b33fa29e1efc1968b41a8cfd684b3d78df3ed7e2cc2fb84fddb279b69625f8b5",
+      "raw_pointer_types_removed": 232
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "archive_sha256": "e23a002083a9d18fcf7da980516fe1682b312719a767ee30dd74df8c19de2beb",
+      "layouts": [
+        "_getopt_data",
+        "_obstack_chunk",
+        "argp_option",
+        "format",
+        "if_nameindex",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "09e9953dd68b6c41fb49cc469e9b925e2afa4f01669a276499570955e0eab4c8",
+      "raw_pointer_types_removed": 55
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "archive_sha256": "b7adbf754257113cca235f26353f9c63cacd2d9c085b0ab516ca237eeafdf7a4",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "9755c6a099902f11b58877069e852bd5cb24ff16a80678facd62f3ee3e354bab",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "archive_sha256": "91d0d68a83871d0794024797eb7198e9591166f03cfd95b16f767a89294b5e37",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "e2b46687e4075d58f03b632c54509c3440a2ae5f2d16125e06dfcd99714720ef",
+      "raw_pointer_types_removed": 38
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "archive_sha256": "5c219faa12346f5e32f37bd22174f8439f11a326a48dc8402517039bee45aeca",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "97847475b5218ef24222dd0b75495dcc775e1086ff5e4be010aa3871aaa92fd0",
+      "raw_pointer_types_removed": 36
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "archive_sha256": "58e58a5bb9591afb1c089dc49de7c8d770cd469e7193a3a839880bdc34920a95",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "664cc622a50b166461e57c7fb60bcded2812a5a1815a870fbcb7c1e924950fc0",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dcb/routing-protocols/90605a70d950a4e8f367b6e62e541a45645d3a1d0e09e507c2e516bb56f098da/libdcb_audit.a": {
+      "archive_sha256": "6b88616fd57c6d9f4467022b32c7703b5f28075fff277c45c086b65b580e8df3",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "54bebe378a8a2a9ab966d8c88b9e6794e583a6b110636bfa9d39824ac0aa4784",
+      "raw_pointer_types_removed": 21
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/devlink/routing-protocols/cae3cd766504e58db44ba7bb433b0fb9a4d0add282540ed571f69c237174ad5d/libdevlink_audit.a": {
+      "archive_sha256": "731f49d880500c8604ccb9b8cf43924e0afd6e6f0f068faef42d5ef0ae9131a5",
+      "layouts": [
+        "hlist_node",
+        "iovec",
+        "list_head",
+        "str_num_map",
+        "tm"
+      ],
+      "pilot_sha256": "07562861994c892f409b2afc334cd3f0a06dc0d35e8155f60e2fc97d59ed70ff",
+      "raw_pointer_types_removed": 20
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/dpll/routing-protocols/80cb0f32b6738b35f2b738ac8cb02a0270e87ba1d224342f2332416ad8bf90a7/libdpll_audit.a": {
+      "archive_sha256": "37ddd24c03191df79ed0c8af6e10eee4c16e36a43403e6d9629c44ff5ba7cae4",
+      "layouts": [
+        "iovec",
+        "str_num_map"
+      ],
+      "pilot_sha256": "7a4a8c5c5eac0cad3f970e0866fee22502bb96af2641fdab5bc8bbba45b16e8f",
+      "raw_pointer_types_removed": 12
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/routing-protocols/b798f4f8fec00bb1b57d0296c40083a024ac5c23e768f36f55da22decc6f5cde/libip_audit.a": {
+      "archive_sha256": "bb7b123e719bd0a3d40f3c2c888a8957b69487fc6a75e224e637b13a842de15a",
+      "layouts": [
+        "hlist_node",
+        "iovec",
+        "list_head",
+        "proto",
+        "protoent",
+        "tm"
+      ],
+      "pilot_sha256": "dad068d979c9884ed8f74e14056ab800c97f13682894a6cfedaad3f64936ef3e",
+      "raw_pointer_types_removed": 135
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rdma/routing-protocols/1732e5a16b0fd9084487999a3487435d400fcf290702bc3ad7991506e7379860/librdma_audit.a": {
+      "archive_sha256": "b7967702d103a33b922d16df6b4cd52625373a4e7c2f4b938c196b13e0ae5369",
+      "layouts": [
+        "hlist_node",
+        "iovec",
+        "list_head"
+      ],
+      "pilot_sha256": "b69ec1520058f35bae52be06e1b9679ac085170af0ef1f9ff6c81c1b2e48ed07",
+      "raw_pointer_types_removed": 113
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ss/routing-protocols/18d689e69622f53c430a532807578d1da23f6156013530a150df1ceb2191de0c/libss_audit.a": {
+      "archive_sha256": "7ca8cef417d8de3bad009a49b2347ce30839115c0c5497b3ae8de8c2c4570ea9",
+      "layouts": [
+        "hlist_node",
+        "hostent",
+        "iovec",
+        "list_head",
+        "proto",
+        "ssfilter"
+      ],
+      "pilot_sha256": "9f41ca32c58fc66b38ec6036cf34d90f7012e4c97e72f3cbc28bf1ca44954609",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tc/routing-protocols/94a13163da5c630f39cbfbe90e59326ef8d819771eb3beb50b12217e39880e11/libtc_audit.a": {
+      "archive_sha256": "c79f0b80e826b49eea20f17ceeb4584da9da521813c27a24c124952efa46101b",
+      "layouts": [
+        "bstr",
+        "db_entry",
+        "hlist_node",
+        "iovec",
+        "list_head",
+        "proto"
+      ],
+      "pilot_sha256": "9b9f3a9fa2d16e3ecfd2478840ef93fca5e5adee50f394b22d2e988e428cbd44",
+      "raw_pointer_types_removed": 152
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/tipc/routing-protocols/4f645eb7a654e6cdea2ac08712ef3d5509e1c5e5ddad37accd936a628b19b13d/libtipc_audit.a": {
+      "archive_sha256": "952ea4b588b44be9b55357ac0f20c5949f3a025366a9a5cba413ca053ee14eab",
+      "layouts": [
+        "cmdl",
+        "iovec",
+        "opt"
+      ],
+      "pilot_sha256": "b2c9a36e8a35d723624d81f34030186f01630d4687c3a642d0753cb37190da1f",
+      "raw_pointer_types_removed": 44
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/routing-protocols/eff8f5092138f0a9ddac055acad0506694cf6504ec5c429daf8b5edc6cbc4081/libvdpa_audit.a": {
+      "archive_sha256": "608f596e700aa8ae6e02f6ddf1eb23ee6135f69250c14201c86e6c0f14b568eb",
+      "layouts": [
+        "iovec",
+        "str_num_map"
+      ],
+      "pilot_sha256": "61be91c5167664baf8011c5158eaa2c8a72d09a782faf1b5f74ee75a807b4aff",
+      "raw_pointer_types_removed": 11
+    },
+    "work/analysis/kmod-34.3/translations/c2rust-0.22.1/kmod-34.3-stable/target/release/libkmod_34_3_normalized_audit.a": {
+      "archive_sha256": "8f61ab2bf5b68cb04df8479c838d31763b5bf4ace6a659fedae6fbf933dbedcb",
+      "layouts": [
+        "array",
+        "index_value",
+        "iovec",
+        "kmod_modversion",
+        "list_node",
+        "option"
+      ],
+      "pilot_sha256": "b4801f064f703c7150091ea691d5b2e60f931bd048010a2c118d20fbcf023fc3",
+      "raw_pointer_types_removed": 27
+    },
+    "work/analysis/m4-1.4.21/translations/c2rust-0.22.1/m4-1.4.21-stable/target/release/libm4_1_4_21_normalized_audit.a": {
+      "archive_sha256": "2037137903c61fe6e64f867b12f4a1507ce26579ada51b1008d7bbd97e562ea8",
+      "layouts": [
+        "C2RustUnnamed_3",
+        "_obstack_chunk",
+        "string"
+      ],
+      "pilot_sha256": "4801079425a03cffde7048276f750779a0acda90c37dc0efe25c46fd2e48248a",
+      "raw_pointer_types_removed": 26
+    },
+    "work/analysis/procps-ng-4.0.7/translations/c2rust-0.22.1/procps-ng-4.0.7-nightly/target/release/libprocps_ng_4_0_7_normalized_audit.a": {
+      "archive_sha256": "300c42a94068b573e3d9f16947ab7fdc03000c3be720a842b7b67175e3407226",
+      "layouts": [
+        "aix_struct",
+        "entry",
+        "group",
+        "macro_struct",
+        "option",
+        "passwd",
+        "shortsort_struct",
+        "tm"
+      ],
+      "pilot_sha256": "9c474d18184577ae84652141bf724658a870a7a560fc559046c5769a83f90981",
+      "raw_pointer_types_removed": 75
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "archive_sha256": "664cdce8d62ebbde789123f06e0ef6863842d56bb2f3169ab532f4c5f54669cc",
+      "layouts": [
+        "_obstack_chunk",
+        "dynarray_finalize_result",
+        "dynarray_header",
+        "re_registers",
+        "replacement",
+        "text_buf"
+      ],
+      "pilot_sha256": "468c16d194d25062fc43cba11fae8d380a2f14f005417bd54387e9a91c18ca3d",
+      "raw_pointer_types_removed": 21
+    },
+    "work/analysis/shadow-4.20.4/translations/c2rust-0.22.1/shadow-4.20.4-nightly/target/release/libshadow_4_20_4_normalized_audit.a": {
+      "archive_sha256": "b04524eb95b9ae4ad3fcf56a164df748a55703dc587be643e075289726ab59b9",
+      "layouts": [
+        "cleanup_info_mod",
+        "group",
+        "iovec",
+        "option",
+        "passwd",
+        "sgrp",
+        "spwd",
+        "subordinate_range",
+        "tm"
+      ],
+      "pilot_sha256": "45686a62394c91e2b539730b4b9475264570b02f1d3ada7ca7c4467199cb3119",
+      "raw_pointer_types_removed": 624
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "archive_sha256": "0fea41bb5a7004d3ca710a48c8d22162a44c417d1cede8e029d05d326ab635d6",
+      "layouts": [
+        "_getopt_data",
+        "_obstack_chunk",
+        "argp_option",
+        "dynarray_header",
+        "group",
+        "iovec",
+        "option_locus",
+        "passwd",
+        "rpl_option",
+        "saved_cwd",
+        "tm",
+        "tm_zone",
+        "xattr_array"
+      ],
+      "pilot_sha256": "a6be6ab17182739f3e93764dedd38948ac32db8066ceadc92004d2405df0bf2d",
+      "raw_pointer_types_removed": 129
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-07-stable/target/release/libutil_linux_small_07_normalized_reachable.a": {
+      "archive_sha256": "1289cfc6d953cc985877ac89a6a1ce580b5214797d3a76b3c27dbe546d307453",
+      "layouts": [
+        "option"
+      ],
+      "pilot_sha256": "e038e2cc56939ab5ca4ee955e8f1b1f7e1e5eaa6f6c88c04c1ddb92b80d98cb3",
+      "raw_pointer_types_removed": 16
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-09-stable/target/release/libutil_linux_small_09_normalized_reachable.a": {
+      "archive_sha256": "c2fc988dfcf961850688f2fb0ca4a3532932e741146076253e6d6697a930da76",
+      "layouts": [
+        "colinfo",
+        "list_head",
+        "option"
+      ],
+      "pilot_sha256": "76c915c01d1af14aa0c604c294644de10fb6bed4fab560326aef543ef02e7fcd",
+      "raw_pointer_types_removed": 18
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-10-stable/target/release/libutil_linux_small_10_normalized_reachable.a": {
+      "archive_sha256": "2103c3c6b6042a6325e4acd2cd4987b075e6f30369ffe1e2a228fc14a12d87d6",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_4",
+        "list_head",
+        "option",
+        "passwd",
+        "tm"
+      ],
+      "pilot_sha256": "5497f69fcfaaa7506e5dd7a116ee6e517e1c4fe6a7539e275c7a16bb85c52e5c",
+      "raw_pointer_types_removed": 31
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-11-stable/target/release/libutil_linux_small_11_normalized_reachable.a": {
+      "archive_sha256": "b6e43f5de8649b09f89e8d95d111c8e3fab76b655068997e9827849df2fa418d",
+      "layouts": [
+        "colinfo",
+        "list_head",
+        "option"
+      ],
+      "pilot_sha256": "0eae452ff7eacab237b66d55b7a163ec9c053f10036b307b1375ecd41b526693",
+      "raw_pointer_types_removed": 24
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-12-stable/target/release/libutil_linux_small_12_normalized_reachable.a": {
+      "archive_sha256": "a1b3d826c59c70d2bf97e539cd44f93de534714b7640e8d3f230449afec07194",
+      "layouts": [
+        "option",
+        "passwd",
+        "tm"
+      ],
+      "pilot_sha256": "8ae4f886aaa2c76ef263bb29e8c5300032732ec3c473c1400186e8a96ddcfdc8",
+      "raw_pointer_types_removed": 23
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-13-stable/target/release/libutil_linux_small_13_normalized_reachable.a": {
+      "archive_sha256": "460682d1d37d77fbf479f75b8b4ee044eecd07c3569d57af9c2afb1dc76c2f56",
+      "layouts": [
+        "clt_colinfo",
+        "group",
+        "list_head",
+        "option",
+        "passwd",
+        "tm",
+        "ul_debug_maskname"
+      ],
+      "pilot_sha256": "700321fdc042f57446f9e9ad02a8503fdbb7851879d2a0ceea6e4dae333f1d90",
+      "raw_pointer_types_removed": 46
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-14-stable/target/release/libutil_linux_small_14_normalized_reachable.a": {
+      "archive_sha256": "3af5fd09bbd972cf648b6924f372127155c7bc7bb348f95bd0cd65932b2db73f",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_1",
+        "C2RustUnnamed_4",
+        "C2RustUnnamed_5",
+        "clt_colinfo",
+        "group",
+        "list_head",
+        "option",
+        "passwd",
+        "ul_buffer",
+        "ul_debug_maskname"
+      ],
+      "pilot_sha256": "f82dc3feb396fc9d9fb565c585e2ad760a91540cd5caa1349c9c39ac624d269e",
+      "raw_pointer_types_removed": 66
+    },
+    "work/analysis/zstd-1.5.7/translations/c2rust-0.22.1/zstd-1.5.7-stable/target/release/libzstd_1_5_7_normalized_audit.a": {
+      "archive_sha256": "d02fdff35a6ffd07008889a032b7bc11e6d0e5ac566ed540bccec02d845bd8eb",
+      "layouts": [
+        "BIT_CStream_t",
+        "BIT_DStream_t",
+        "COVER_dictSelection",
+        "FSE_CState_t",
+        "FSE_DState_t",
+        "FileNamesTable",
+        "UTIL_HumanReadableSize_t",
+        "ZSTD_cwksp",
+        "ZSTD_inBuffer_s",
+        "ZSTD_outBuffer_s",
+        "ZSTD_prefixDict_s",
+        "ZSTD_window_t",
+        "__pthread_internal_list"
+      ],
+      "pilot_sha256": "8d9b04c511930dbaccfff41d1d6490368230c109c0aa64f45acf2b10c3f479b6",
+      "raw_pointer_types_removed": 344
+    }
+  },
+  "errors": {},
+  "exclude_layouts": [
+    "__va_list_tag",
+    "termtype",
+    "termtype2"
+  ],
+  "exclude_packages": [
+    "curl-8.23.0"
+  ],
+  "identical": {
+    "work/analysis/acl-2.4.0/translations/c2rust-0.22.1/acl-2.4.0-stable/target/release/libacl_2_4_0_normalized_audit.a": {
+      "archive_sha256": "a3bfbedb671c868ac50f9b03099de138ce290efd419363481e900399f72fa3b7",
+      "layouts": [
+        "cmd_obj",
+        "group",
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "d019cea10ee7c8fc1c49209cf0f5fa8ea641a0ccf09fff1835f1270146127c17",
+      "raw_pointer_types_removed": 23
+    },
+    "work/analysis/attr-2.6.0/translations/c2rust-0.22.1/attr-2.6.0-stable/target/release/libattr_2_6_0_normalized_audit.a": {
+      "archive_sha256": "24b7b65e2508ae5ad2d292532bbccc1575a37fca3ae059df2f80b69403f6f6d9",
+      "layouts": [
+        "option"
+      ],
+      "pilot_sha256": "5defcc48ddb9fde5ff3f9a2112129963a5b1f73a8356abdc43b5076c6598080b",
+      "raw_pointer_types_removed": 2
+    },
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "archive_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+      "layouts": [
+        "arg_list",
+        "bc_label_group",
+        "file_node",
+        "fstack_rec",
+        "id_rec",
+        "option"
+      ],
+      "pilot_sha256": "e5b8086e6a2c2fe1ac02f0fcabc684f725d28b55638ce52a1540886cf6f23595",
+      "raw_pointer_types_removed": 19
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-01-stable/target/release/libcoreutils_small_01_reachable.a": {
+      "archive_sha256": "786810212c942c575ef671c8c8ccd003b84b1204919657fa506c1904de668090",
+      "layouts": [
+        "infomap",
+        "option"
+      ],
+      "pilot_sha256": "313cf8092f312b93d0160cc5cbf3513d3b5e7ab18dfbcf6d9445252545e2705f",
+      "raw_pointer_types_removed": 24
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-02-stable/target/release/libcoreutils_small_02_normalized_reachable.a": {
+      "archive_sha256": "e387063872b084f470ad37fc237eea1d9608c54d797aa7eb13d439d960a94b47",
+      "layouts": [
+        "infomap",
+        "option"
+      ],
+      "pilot_sha256": "ebe9e86d13a4e398e26fcd1637a1c16e02d0a7cab7b1867e16c6c95a0910eb87",
+      "raw_pointer_types_removed": 22
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-04-stable/target/release/libcoreutils_small_04_normalized_reachable.a": {
+      "archive_sha256": "41cdd9cb17be1b5b825e086e69ad7dcb1091b7394887500131c274dee1018820",
+      "layouts": [
+        "infomap",
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "06ed91de950753240616e91159e0ecea8069fb003261c3c974a66a152aa9afc0",
+      "raw_pointer_types_removed": 41
+    },
+    "work/analysis/coreutils-9.12/translations/c2rust-0.22.1/coreutils-small-05-stable/target/release/libcoreutils_small_05_normalized_reachable.a": {
+      "archive_sha256": "e877c9024f2f1e8ce0bf88b4eb3b45c3bba85dc566404feb4463372a0a8ddbee",
+      "layouts": [
+        "infomap",
+        "option"
+      ],
+      "pilot_sha256": "108a5d284b54cddc2157c74e20d58d6dd4b241803ff7e85692107c069f56b282",
+      "raw_pointer_types_removed": 36
+    },
+    "work/analysis/file-5.48/translations/c2rust-0.22.1/file-5.48-stable/target/release/libfile_5_48_normalized_audit.a": {
+      "archive_sha256": "bdaebfb4d3a07c60c3b75aaab722967e24002fdfb1f78094370a8cfc28bc4e73",
+      "layouts": [
+        "C2RustUnnamed_1",
+        "C2RustUnnamed_2",
+        "cdf_info_t",
+        "cdf_sat_t",
+        "cdf_stream_t",
+        "file_pushbuf_t",
+        "out",
+        "tm"
+      ],
+      "pilot_sha256": "5596fefefd5fc39ced03773290c8c57c0ebe9f64a6f2d710ea4ae3ba75af0b6d",
+      "raw_pointer_types_removed": 52
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "archive_sha256": "773734b6968c400631b9404b1195ac5929648fb397c59caba84bcee0e58c1a11",
+      "layouts": [
+        "_obstack_chunk",
+        "dynarray_header",
+        "stack_t"
+      ],
+      "pilot_sha256": "6076635fa8f1905ff0faf7e0cbc2c8bfe8971aa5f78478b737e5b575bcaac2be",
+      "raw_pointer_types_removed": 7
+    },
+    "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a": {
+      "archive_sha256": "8cd96bf73956165a926563b194eba0ce04d989a3b8dfb8ae6c26612109ef41fd",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_4"
+      ],
+      "pilot_sha256": "9fcf213eeea192b9bcd53a1b47ac59c6c0320064860ff41aaabc1640bf329b16",
+      "raw_pointer_types_removed": 3
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "archive_sha256": "5ff96a206286f7ff4565bfa62f7ee8780603ee72f9c65785c5a15ef290a76b20",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "32ed954673cf779f9bbbef97018dfe402bf7655526c7c00dc7b27127bd6a4ba6",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "archive_sha256": "1cbaa56a34e693834cb675ed84c867bb9e9e27beb9b937a7489ce738bb188e40",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "macel",
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "030b92846fb83795e024d99a526d6de98adf0f1926a5ed2bc69af365d5da164a",
+      "raw_pointer_types_removed": 53
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "archive_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+      "layouts": [
+        "NAMES",
+        "_getopt_data",
+        "argp_option",
+        "credentials",
+        "group",
+        "iovec",
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "1663b339925a8c388f6f100ef83dcc9e635994308a30b126aade3ef034e5068d",
+      "raw_pointer_types_removed": 74
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "archive_sha256": "02f2edfb2c719651a666dc8770c2b93a826d5bec1bb292a35ce3010a61195ab6",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "f82be26a917605e87c32dff95431729bef08d985a3277afa29a01fad74e1e62f",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "archive_sha256": "43136894aae2ec3d7be6b4e9ab79a6c9af52e0573dfb3aecf25e6d9036b33bbc",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "17c849171a2a982838ed988e4d3b2fe9b14351fb2f9cd7e333fe1812ee27132c",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "archive_sha256": "45899102a898d70465fe8e9dd080431bdb3f786234cdbc290e1e526746b042a2",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "ea7d2d31b20ef1d4145445ba9309ac4ce483bb9a3f371c0c91a36eed98ee8ecb",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "archive_sha256": "08ce74297fd167893a03c98612c5f10484dd01f71ff4aee38052665c7c4199b0",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "2dc2e311fe5de07d6136148b89459f12d3bf5457c62b6a01cc0c0a59406948f6",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "archive_sha256": "a23565b59f84055c02b6221fc500d94731c00ac3ce2cc2633e4bb02d3f4deca7",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "dab1012b9c13fb62ca872b3957e04761a9c355978a73c6eca8d39c114d59587c",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "archive_sha256": "556cdced2a39e7b3c34f88c49e3b3ce689388fd1a2e73b8d07f3196c958039ce",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "5417b6893d92bba4dd0b44de930be8fd2a7097dc9d0f66474e52ef2f87b36a4b",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "archive_sha256": "aee2a5b698504f5487fec06babe68976db041eba2ff92f147bc44d562e9bdd7e",
+      "layouts": [
+        "C2RustUnnamed_0",
+        "C2RustUnnamed_4",
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "9212e2a24dae431982cfe9854fb6791822e09ade7710b34ada1d0072b127139a",
+      "raw_pointer_types_removed": 32
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "archive_sha256": "f198a7c2a53b728e7b28b05c548cc0acaad3504ac4afa01e9679eb418f224904",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "32046f57059f9d9ed64ce9650655022f47065a7bc2f2d1d124f80a4c5b061560",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "archive_sha256": "9eb49264b630c32575280543158772510a0e1d80ccadb171c2a10e4447a385c1",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "6aaaa07e38df2cf0d5cce3ec8f40f329fd90d9ec4706585a69879ddfa22fc237",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "archive_sha256": "b90ad19c78336737f8f2e2c6f7e2165693e2167a766fd0a9deac29405349bbd9",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "435ac102f83965af1b6f66de85d404087a717b4b43ddfa57c0fc80b14c089486",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "archive_sha256": "2b112b0369b3991459e7da900a0d53da4b6892aa3ea25ad982917014b848f8ad",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "a6277e8b61fda01da8312ee7d8b53e59fa7afa0d926b64c8d6146b43c214f252",
+      "raw_pointer_types_removed": 31
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "archive_sha256": "89ee067a7e2187903a576a628b0f144d7ba93b03bb19af83a0dfe9acc7a0a72e",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "4c4a98115e980fe9e35c79998107b7a9b7115ed3b234b440bc46e4773e15ef9a",
+      "raw_pointer_types_removed": 35
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "archive_sha256": "62d6eb4075a963b567487efca7b52f175169f54f5b8fdb86c2c2b5b3e5bdaf9a",
+      "layouts": [
+        "Ring",
+        "_getopt_data",
+        "argp_option",
+        "char_directive",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "355ade265b0ba3e5a891d4b8594718513087033edfbe3133e2edc711ee51bcfa",
+      "raw_pointer_types_removed": 70
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "archive_sha256": "e785ebf7c8d91f1f1d903342d6fd81a9b38d0f7e4ee678cae510ef65d5efc9f2",
+      "layouts": [
+        "_getopt_data",
+        "_obstack_chunk",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "27f5e62a6e57a58f60b1552af82dddc83ac6d82e9df716e996e2dcd9cd19e472",
+      "raw_pointer_types_removed": 40
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "archive_sha256": "280a92a7c88606b862573be5cf398da3c63190550230a3ab393bc1bc79407d17",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "e09fe9d619d95196c2d134a705dcda67209535fe39a729df619c776b082cc52a",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "archive_sha256": "452a73276b36e474e976b26131a9d045b3e4474b7a9926438e6ef0737f568e5e",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "iovec",
+        "option"
+      ],
+      "pilot_sha256": "cd2000e45e69c3d69665b2bf2594690260fed9d76cea84a346e627bcb70a0359",
+      "raw_pointer_types_removed": 30
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "archive_sha256": "ffee1e49a403211e20c1f111e49bc9a47d0c4455d54ecc97658aa99d9b5ac35d",
+      "layouts": [
+        "_getopt_data",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "5ddeca427f91b87c08f6642eff399061df3277ee5313562768e8734d9121f02f",
+      "raw_pointer_types_removed": 29
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "archive_sha256": "33834e7ad7da97823e3cb9d9a2edffc3034a4a58c3c90283f7614029ae326b25",
+      "layouts": [
+        "_getopt_data",
+        "_obstack_chunk",
+        "argp_option",
+        "option"
+      ],
+      "pilot_sha256": "64a5d4c4313251cbf8b4fbfa5b57a5a372b89b8859301f9638f42de0eaa63f66",
+      "raw_pointer_types_removed": 31
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/arpd/routing-protocols/e71f89f4a2d5a7c140ec11be955d742c186493532f495a6fb5f00eb6d53c4815/libarpd_audit.a": {
+      "archive_sha256": "e71f89f4a2d5a7c140ec11be955d742c186493532f495a6fb5f00eb6d53c4815",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "b26b94e428c115b6fce7de97d11f5a4d4c97281788e2dd1b69c537fa9293f460",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/genl/routing-protocols/8ff8b69a41c66a8f0e845105886eecdfe5dedb1c7959f79a317eb0a984abd6ef/libgenl_audit.a": {
+      "archive_sha256": "8ff8b69a41c66a8f0e845105886eecdfe5dedb1c7959f79a317eb0a984abd6ef",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "ddd02141c2ce4a9d211c35077ee7bfde548033d8c4cf2db0349ebf7219146257",
+      "raw_pointer_types_removed": 10
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ifstat/routing-protocols/dc5c34f225b92264d742411a0e9b8db4b865772f89533640b31c6931dc1e90fe/libifstat_audit.a": {
+      "archive_sha256": "dc5c34f225b92264d742411a0e9b8db4b865772f89533640b31c6931dc1e90fe",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "eefb889a91a4b8a30b9d8341f0962a79cc748fa742e4d36365d6ab31168fed6b",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/lnstat/routing-protocols/1d6294c8f5f20303dc5dd9a288cf521c6036b3e90bd04295409b680fe45ca519/liblnstat_audit.a": {
+      "archive_sha256": "1d6294c8f5f20303dc5dd9a288cf521c6036b3e90bd04295409b680fe45ca519",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "7a02b52e8f6de3ca90635faaf687bbd15423b1b0d7752685219fba6c86538714",
+      "raw_pointer_types_removed": 8
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/routing-protocols/c5f6be1f83d508e662cdc9b84e65d360086f742852fcdd1d0565ad8e5770361f/libnetshaper_audit.a": {
+      "archive_sha256": "c5f6be1f83d508e662cdc9b84e65d360086f742852fcdd1d0565ad8e5770361f",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "dcbc53adc02ad75e567f112714c1d9e32d82eaf6105e2386e2d5b9aa1a8e927e",
+      "raw_pointer_types_removed": 11
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/nstat/routing-protocols/203b923eafdd4edf56e7770c0a90fb54a6bf9694b3fcfb9ff5ecc009e8d3d020/libnstat_audit.a": {
+      "archive_sha256": "203b923eafdd4edf56e7770c0a90fb54a6bf9694b3fcfb9ff5ecc009e8d3d020",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "02852eac971c1c8c58fe0a862452ab18f79b417b46669d8b07f73db3e9a4fd64",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/routing-protocols/3beda3e88b9a92d965f114c7eef1c3e5e862109482c86bee98bd5878d1427dff/librtacct_audit.a": {
+      "archive_sha256": "3beda3e88b9a92d965f114c7eef1c3e5e862109482c86bee98bd5878d1427dff",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "11b1c3c40d418bb12341500961d9ee4b8dc517b8e8abe77f53ebddc1c6fd939d",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtmon/routing-protocols/977740c95e821be785d59c3d5bee474bb47e45b0d74b0f26d53c002a53f76e64/librtmon_audit.a": {
+      "archive_sha256": "977740c95e821be785d59c3d5bee474bb47e45b0d74b0f26d53c002a53f76e64",
+      "layouts": [
+        "iovec"
+      ],
+      "pilot_sha256": "66509a3c8ab422c1d4a95dbe27454218ee770dd034f30fb358fb9d41607a7e25",
+      "raw_pointer_types_removed": 9
+    },
+    "work/analysis/less-710/translations/c2rust-0.22.1/less-710-stable/target/release/libless_710_normalized_audit.a": {
+      "archive_sha256": "8bc04efc48267bec72b1ee58f01dc78d2826527efdf64de082ca416768aae689",
+      "layouts": [
+        "csl_bitmap_def",
+        "optname",
+        "textlist",
+        "xbuffer"
+      ],
+      "pilot_sha256": "f65a1809ef0976395d3150e11988535990d765924bc4463543636436e259f4d1",
+      "raw_pointer_types_removed": 17
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/release/liblz4_1_11_1_normalized_audit.a": {
+      "archive_sha256": "779209b0e860728ce9bc73fad12a8df323af367c245c9ffd5ac0ae4b303bb39b",
+      "layouts": [
+        "LZ4HC_CCtx_internal",
+        "LZ4_stream_t_internal",
+        "__pthread_internal_list"
+      ],
+      "pilot_sha256": "2ffa24a66b799f074b642d6aebd79466f37fa5daa71f9c4b3125a57d93d5ea99",
+      "raw_pointer_types_removed": 8
+    },
+    "work/analysis/ncurses-6.6/translations/c2rust-0.22.1/ncurses-6.6-normalized-audit-stable/target/release/libncurses_6_6_normalized_audit.a": {
+      "archive_sha256": "ea368da66151d2217604544b72bbef827f2982e0ad2c9b8231aa4d4412c52b97",
+      "layouts": [
+        "ITERATOR_VARS",
+        "TEXT",
+        "alias",
+        "name_table_entry",
+        "slk_ent",
+        "string_desc",
+        "token",
+        "tries",
+        "typearg",
+        "user_table_entry"
+      ],
+      "pilot_sha256": "1df9cd4bcfca68f27f65ba4561fe6e7f8ca89ce3c670c14ed9bcae399c1f512c",
+      "raw_pointer_types_removed": 500
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "archive_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+      "layouts": [
+        "iline",
+        "tm"
+      ],
+      "pilot_sha256": "1563f971cd7bb5c38b2bbe0396966a62afae6f13a3a9e0470ee95db3a0c12324",
+      "raw_pointer_types_removed": 4
+    },
+    "work/analysis/pkgconf-3.0.11/translations/c2rust-0.22.1/pkgconf-3.0.11-stable/target/release/libpkgconf_3_0_11_normalized_audit.a": {
+      "archive_sha256": "d3e6b0b4d941a034d0b40511835bf1177dc62bfa38bf05287fad2775a9f2da26",
+      "layouts": [
+        "pkg_option",
+        "pkgconf_buffer_",
+        "pkgconf_bytecode_t",
+        "pkgconf_node_",
+        "spdxtool_core_agent_",
+        "spdxtool_core_creation_info_",
+        "spdxtool_core_tool_",
+        "spdxtool_simplelicensing_license_expression_",
+        "tm"
+      ],
+      "pilot_sha256": "9eaacd368c540c8f6e91a0ded2a81661fe09ddd42ad1d6ef0e0fded1f7fcb817",
+      "raw_pointer_types_removed": 212
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-01-stable/target/release/libutil_linux_small_01_normalized_reachable.a": {
+      "archive_sha256": "f523bf614d565fa4233a02bb4e1db702d807dce56fa3329fc5f1979ed1d79544",
+      "layouts": [
+        "option"
+      ],
+      "pilot_sha256": "7ab31845d3470f08b066dcc85923f7fbd6867fc789f516daa79d9ef1c038fc4d",
+      "raw_pointer_types_removed": 18
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-02-stable/target/release/libutil_linux_small_02_normalized_reachable.a": {
+      "archive_sha256": "d5d22a655383d623cf90a69b6a8009106c0a65b22946499a4711d0bbdc7580d6",
+      "layouts": [
+        "blkpg_ioctl_arg",
+        "option"
+      ],
+      "pilot_sha256": "b90c2ec38c12d3e8b400a51ed554ccd9f61cb9cd28945fa3e74e5a12e17a323d",
+      "raw_pointer_types_removed": 20
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-03-stable/target/release/libutil_linux_small_03_normalized_reachable.a": {
+      "archive_sha256": "5b7614be5f32cf48ab42ecc4aa247ddd259f9f09711a4ed1420cb039bfdf0c88",
+      "layouts": [
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "6daa1f13be956e0a6693fe67dfa1326e3e559a1bbd3d49bb6839fceb1a5fcdc8",
+      "raw_pointer_types_removed": 21
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-04-stable/target/release/libutil_linux_small_04_normalized_reachable.a": {
+      "archive_sha256": "e92f47064a28ad625ed422e6fee68730c8b0ea88e280b7bfdda4e332ef726b97",
+      "layouts": [
+        "option"
+      ],
+      "pilot_sha256": "1d971c0061a8928a9da2cb53524590ef79a4e70ff7a001a125aea2fe4eb4a6e0",
+      "raw_pointer_types_removed": 18
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-05-stable/target/release/libutil_linux_small_05_normalized_reachable.a": {
+      "archive_sha256": "dca7842726bd5ebde6bb92f702ed0e32ee4d092d741c355afe56638fbd9fc547",
+      "layouts": [
+        "option",
+        "passwd",
+        "tm"
+      ],
+      "pilot_sha256": "dfc4ae7d09f5472aa56e854e680df90cb39326f2ed72c19d48387f4ba332e73b",
+      "raw_pointer_types_removed": 24
+    },
+    "work/analysis/util-linux-2.42.4/translations/c2rust-0.22.1/util-linux-small-06-stable/target/release/libutil_linux_small_06_normalized_reachable.a": {
+      "archive_sha256": "337cd75d4306fd5e74da761afaca1eda488fafd598acc986dc8988f5c96b966e",
+      "layouts": [
+        "option",
+        "passwd"
+      ],
+      "pilot_sha256": "be42f1833abffde2b11c99adcebe9a61d0f599ec5ced276628a7a2372ae07c52",
+      "raw_pointer_types_removed": 21
+    },
+    "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+      "archive_sha256": "7ae834c8b5389c80495e6f8dc81c3291484df8d2a56d55f7d311d41bc4a43ef7",
+      "layouts": [
+        "C2RustUnnamed_5",
+        "__pthread_internal_list",
+        "lzma_filter",
+        "lzma_options_delta",
+        "lzma_options_lzma",
+        "lzma_range_encoder",
+        "option"
+      ],
+      "pilot_sha256": "10cc72d09d4911b0a9dac980cb714ff46c3e1985bcec7c0f1c366ba92a9d5708",
+      "raw_pointer_types_removed": 330
+    }
+  },
+  "link_sha256": "b4fc241f4b720e5cb6212da394c5d021c06285d36645f8412dc04f2261bb5e0b",
+  "manifest_sha256": "9d384ade2883409e74ff4b9f22c7acd446382c4010298393683c1a4d4c841d8a",
+  "ranking_script_sha256": "f2d2dfdb43c91ba5bad6ddbb37d500cfb6bffc3953ec395c9cbe53f72ed31ffe",
+  "ranking_sha256": "e445616b2df5d5fa549ce9e9081b882233068ee0e20d776006d0c172521ab971",
+  "scanner_sha256": "10ad99f19beafbec43048ee04a718504963a9fed5412ffca33f3350d24d8552f",
+  "selected": 89,
+  "selector_sha256": "a564cd2efeac4c4cab7ddfb487f000a059c4e476c5695469eec08c8bafd81b90",
+  "skipped": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/badblocks/2a8224c607a760863143ace0cf879429599757d21f8a5206d9f01c9cdeb302ff/libbadblocks_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/dumpe2fs/0e7dd48180b25ee0e893f7ec2254bd62400c208fdd873858cc56cd62c40ad12f/libdumpe2fs_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2freefrag/dff1d228a46ef9b0bb99a0a2fb7995385f762f3c86aa51463a100dbec84294b5/libe2freefrag_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2image/399a863ff0c37471b7e8ab0cbad3d9cd6f80d6f326871ba85e85bed25225fc2e/libe2image_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2initrd_helper/6edccc168e7742f23fafe09103351a09528c8e57699efe07b6009d65fca34cab/libe2initrd_helper_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2undo/cf9af4778f5271eda8f686fe8d1bc81ea70ffbb42a37df2127735313b0e646f8/libe2undo_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e4defrag/0de205baddb49a145d654d7972d120739e38af71596acd5a07da8a43a43d0734/libe4defrag_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/fuse2fs/0044d13e7915d328b5ad5b96af60b35c6d812db6989760826f30602e48bac53a/libfuse2fs_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/mke2fs/3ed78107097f7e11e9a5512ee21445814ecf58620f4a7bbebd7826f2140f7294/libmke2fs_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/resize2fs/b0c8126d1bdf73d216736f090e322dc52c1a9aa2f37ab78ba534910fc9e68005/libresize2fs_audit.a": "archive uses direct rustc",
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": "archive uses direct rustc",
+    "work/analysis/iproute2-7.3.0/program-translations/rustbox-bridge/routing-protocols/637afe7c2c47bb9956f7732199be64ec6ba34e5661348e05b95789b47e7215d4/libbridge_audit.a": "archive uses direct rustc",
+    "work/analysis/xz-5.8.4/translations/c2rust-0.22.1/xz-5.8.4-stable/target/release/libxz_5_8_4_normalized_audit.a": {
+      "ambiguous_layouts": [
+        "C2RustUnnamed_1",
+        "lzma_lz_options"
+      ]
+    }
+  },
+  "verified_pointer_types_removed": 2243
+}

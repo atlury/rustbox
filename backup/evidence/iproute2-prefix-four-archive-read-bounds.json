@@ -1,0 +1,29 @@
+{
+  "canonical_header_sha256": "16b597b9688d9d9438800262e65f8f489e318fd5e847f4d9cdc1ff2218039fd4",
+  "compiler_inputs_sha256": "76f1dd27a0e2ed4108e709d59c20090374301ac57bfe2718bcd7526d6af32041",
+  "driver_sha256": "85aa78c30712c95d7e0fecf339d94e2ebe74eb70f03e42980eb21979dfb92040",
+  "fixture_sha256": "5291b27ad341e7d9541a44ecc52895940c4fd71e8a4ebce76ff61b199c7ae73e",
+  "helper_sha256": "8a913910064369c2eb72a476805c02089592a52549ccd45620e8e1988ee43dfb",
+  "profiles": {
+    "libarpd_audit.a": {
+      "cases": 5894,
+      "executable_sha256": "bcd7d401d85149002cae62a64793760bf250a9735a16d5473a9b421b1623791c",
+      "input_sha256": "85545c98fbc2a77ffc78731b06ca8fb67a2df0dafcdf1cafe6c81f6aa49131b1"
+    },
+    "libdcb_audit.a": {
+      "cases": 5894,
+      "executable_sha256": "6c117cad2b2391502346ba2487e94a1d6bee05ba4dff8cdd75cd81d164296875",
+      "input_sha256": "a7158f8a5df28ed727067ed90782f771b1018e6e224ea68752b9351f7d486f58"
+    },
+    "libip_audit.a": {
+      "cases": 5894,
+      "executable_sha256": "897b70ed0f6461983123991e4e30316cb59dc8aef52f9be491f59f0664b0ca06",
+      "input_sha256": "e52f70cbbd91c996ca70af09063ff5eb2622a4dfd9fe6c84412b8e0c65e23705"
+    },
+    "libss_audit.a": {
+      "cases": 5894,
+      "executable_sha256": "971af4c2ef85bdc90eae564b5ae787eb81750c649aac306356311326cf72eb92",
+      "input_sha256": "57943d8f636539179421727d6fbe7daa3a5e5c5ff05aa6b308cf9e63ae7f233f"
+    }
+  }
+}

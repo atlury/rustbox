@@ -1,0 +1,108 @@
+{
+  "dependencies": {
+    "rust_crates": [
+      "c2rust-bitfields",
+      "libc"
+    ]
+  },
+  "hardening": {
+    "later_order": [
+      "pass canonical C/Rust hybrid differential tests",
+      "integrate the ten native personalities into rustbox",
+      "eliminate raw pointers and unsafe",
+      "replace std and libc crate use with Rustbox-owned no_std runtime"
+    ],
+    "raw_pointers_and_unsafe_are_inventory_only": true
+  },
+  "input": {
+    "compile_commands": 264,
+    "compile_database_sha256": "059c1dffe36b838ac2e8e4c53652a1c29aeee652d344bd8c80b3951e2b182d22",
+    "native_public_names": 10,
+    "normalization_evidence_sha256": "0f525abc0c015e446c688a2a182cc3c53944226bded8d30f7ff1b12cf577e1d9",
+    "normalization_manifest_sha256": "e17ed3f3acf1ec81d14128c9835830a4665492b1d08ff7a462236e688386f269",
+    "production_sources": 264
+  },
+  "next_gate": "build the stable archive and link canonical C ABI residue only where required for hybrid parity",
+  "raw_translation": {
+    "compile_error_macros": 0,
+    "panic_macros": 0,
+    "raw_pointer_type_occurrences": 48431,
+    "rust_bytes": 9666381,
+    "rust_files": 266,
+    "rust_lines": 267056,
+    "todo_macros": 0,
+    "unimplemented_macros": 0,
+    "unsafe_block_occurrences": 98,
+    "unsafe_function_occurrences": 10868
+  },
+  "recorded_at": "2026-11-22",
+  "release": "6.6",
+  "schema": 1,
+  "stable_translation": {
+    "cargo_check": {
+      "build_finished_success": true,
+      "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)",
+      "cargo_lock_sha256": "361715ef1b6cb725b8bb1b4a42645efb2851ce5c31e3ac7aff2e5c11cbba3caa",
+      "cargo_toml_sha256": "a1741428a77eafaec6941d8edfe906a55177d81e613080d230067abcdb90673e",
+      "diagnostics_by_level": {
+        "warning": 354
+      },
+      "errors": [],
+      "exit_status": 0,
+      "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+      "schema": 1,
+      "stderr_sha256": "59149ee8684e1e024ac0ef3e67be6600a1d31c4e5c342151e37646ec7693560c",
+      "toolchain_request": "crate default",
+      "warning_codes": {
+        "clashing_extern_declarations": 167,
+        "path_statements": 2,
+        "static_mut_refs": 9,
+        "unpredictable_function_pointer_comparisons": 10,
+        "unused_imports": 1,
+        "unused_must_use": 11,
+        "unused_parens": 87,
+        "unused_unsafe": 23,
+        "unused_variables": 44
+      }
+    },
+    "cargo_check_sha256": "aa44464aa491cdf66a4c182b36dd113c65fe58e71cd2acc47d2f538a46edce5b",
+    "compile_error_macros": 0,
+    "duplicate_program_globals_mangled": [],
+    "modernization_changes": 265,
+    "modernization_manifest_sha256": "b3be0372d23a95503da64578058108bf7ed431f2c2640986e1e739eef5639883",
+    "modernization_rewrite_totals": {
+      "as_va_list_rewrites": 287,
+      "integer_to_bool_rewrites": 14,
+      "va_arg_rewrites": 15,
+      "va_list_impl_rewrites": 73,
+      "write_volatile_semicolon_rewrites": 1
+    },
+    "one_shared_multicall_progname_definition": true,
+    "panic_macros": 0,
+    "raw_pointer_type_occurrences": 48431,
+    "rust_bytes": 9701889,
+    "rust_files": 266,
+    "rust_lines": 270248,
+    "todo_macros": 0,
+    "unimplemented_macros": 0,
+    "unsafe_block_occurrences": 98,
+    "unsafe_function_occurrences": 10868
+  },
+  "status": "complete stable translation compiles without holes; hybrid parity next",
+  "translator": {
+    "combined_translation": true,
+    "fail_on_error": true,
+    "holes": 0,
+    "name": "C2Rust",
+    "ncurses_specific_generated_rust_repairs": 0,
+    "preserve_unused_functions": true,
+    "strict_unit_probe": {
+      "commands": 264,
+      "failed": 0,
+      "passed": 264,
+      "seconds": 185.473,
+      "sha256": "7d6ad4931d301605a108723d4e1de0f832a73f7f7c3f093b749c9ae96e70262d"
+    },
+    "version": "0.22.1"
+  }
+}

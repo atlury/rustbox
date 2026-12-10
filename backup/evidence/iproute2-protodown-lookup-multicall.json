@@ -1,0 +1,3610 @@
+{
+  "archive_lookup": {
+    "archive_sha256": "4bae3626bb98b90967b123e05564133e954538fc95b826fb823db663ef91c23c",
+    "candidate_sha256": "7b7ad5a455845316a0efc74e9e9c12415c36ba4c02ee03a6a44d3bba3bc2169d",
+    "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+    "driver_sha256": "68bae7f5f02d579e9a36bb475411f9ba184883a4bd68a51959bc3e9041978a56",
+    "helper_sha256": "b5579763dafad0eb8f0343a5a7b76fdab3c7af019a3d9c22f9094c5174a4ae74",
+    "lookups_per_compiler": 5515,
+    "memcheck_runs": 5,
+    "profiles": {
+      "dangling": {
+        "name": {
+          "lookups": 367,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "35d256dc6688bbc1c5220d8fccf52b0a35c76219cfb404e6eddefa0bc39d92d7"
+        },
+        "numeric": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "23a7d12132619a517d6163691a5d30c2786cee2a64f4a7f54cbaf2d162b0fbf4"
+        },
+        "reverse": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "d67c00994cd05aab504ceb3b5dbf7679405e4d8f3ee2d8df47f4fe58921c8f47"
+        }
+      },
+      "empty": {
+        "name": {
+          "lookups": 367,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "a6e02b08375a89ab90201f3999172a71f56869d7745b6be5afbbfed5695ba8ef"
+        },
+        "numeric": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "18c959f789170df44cfb9cef6d49382975d26c26b3bbfcb4420a630c5ff2c40f"
+        },
+        "reverse": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "16ddcd24b2ff5daa6f0ed4f8eb156458b8cd0e447aa15f71682b7b790159c3a4"
+        }
+      },
+      "local": {
+        "name": {
+          "lookups": 367,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "a7d63bf859f1f15b9af10a3c19872ee3d3adae7fe4fa77fea7712747c6acc268"
+        },
+        "numeric": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "e8c7c74a9da3dbafa1f41b6223f076f1e40ca4fb6e38c865e70de4defda268a7"
+        },
+        "reverse": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "e2f9e2c372c0270bece7ae34f68ccd4d1dd243f5a8b5ea340cdfc7e95dbcb275"
+        }
+      },
+      "malformed": {
+        "name": {
+          "lookups": 367,
+          "stderr_sha256": "e33e3ea781527f63c337c7462d3d0a9b91d2fee4f1e4a7d377750349608d2b1d",
+          "stdout_sha256": "a7d63bf859f1f15b9af10a3c19872ee3d3adae7fe4fa77fea7712747c6acc268"
+        },
+        "numeric": {
+          "lookups": 368,
+          "stderr_sha256": "e33e3ea781527f63c337c7462d3d0a9b91d2fee4f1e4a7d377750349608d2b1d",
+          "stdout_sha256": "e8c7c74a9da3dbafa1f41b6223f076f1e40ca4fb6e38c865e70de4defda268a7"
+        },
+        "reverse": {
+          "lookups": 368,
+          "stderr_sha256": "e33e3ea781527f63c337c7462d3d0a9b91d2fee4f1e4a7d377750349608d2b1d",
+          "stdout_sha256": "e2f9e2c372c0270bece7ae34f68ccd4d1dd243f5a8b5ea340cdfc7e95dbcb275"
+        }
+      },
+      "vendor": {
+        "name": {
+          "lookups": 367,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "f731b10e093ba120415f7aa6251417e6c7993784efd554e1bcc9095efacc3efc"
+        },
+        "numeric": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "70acdecc98c54a8da975612c4242358f953f1ce24dc69f82c505807936423573"
+        },
+        "reverse": {
+          "lookups": 368,
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stdout_sha256": "9dbb008aea9c22afee1c476588948ee409a72d24bc499a8ec3870c07ca1e1c5c"
+        }
+      }
+    }
+  },
+  "commands": {
+    "binary_sha256": "275182228d685c3a298ee5a77e4bcc83df8a940dc53493fd5ed37d5f7d35204f",
+    "comparisons": 288,
+    "owned_route_tables": {
+      "archive_evidence_sha256": "f414ff9b6f95823a4515ca2cc83fa73941f305f7dc6509a13c6c08ae10682d94",
+      "comparisons": {
+        "dsfield_public_comparisons": 144,
+        "group_public_comparisons": 200,
+        "route_table_filters": 63
+      },
+      "engines": {
+        "ip": {
+          "group": "6179f390b38e933721ee969601f43f41838b6e74bf92e88ab6151f28a42dcb3c",
+          "protodown": "918abcd028520103ef126fc294f1fa0ffb31a6fe74a383b4ca98e49b287e4b93",
+          "route": "4408ede1fe3fae3fd9b6e3a8cbf7efd528f112dfabea575405848720edffb988"
+        }
+      },
+      "protodown_queries": [
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "6698f59530e98b85f98a965d7c773fba875b96f5a1f090daeae39c44890b3553",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "d280306a4126bb90a5483ec8fe4e2d9586fd2a8a411a2068fe16433eca194175",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "044ad6a9b3cb30caa10b90bc73d8f1497a3bdc5f8f6ba2609a8027ceb05fb858",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "a21d9cfc407e486d75a27e4f791d311f06a54aeb386e265cf0b1121af31dcfd7",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "e813beac02e794a9fcb6d565148067274f5ef2ca3b53b366d60a948df99f22fb",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "142e840712743c3e69a3277f4fd390ecb1e6fc7d9c2ce0a098e4c1d7ea1c44cf",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "c6239d7c934b57e768cc739673d5f3e0b7fcd000c9d45219b187609f0d8768a5",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "7934372a09b5490555c5aaaf0cca93999a3aabb7474c846238703162aab22e1d",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "public_reference_sha256": "455a349429cc5e5af3865d644c2429651b0d36095a62d5a3c577af0421521cf0"
+    },
+    "selection_sha256": "7243f2bb1bbc3c27640cea9f0080aaa476b95b4b346aae5eea1d9411a85f278f",
+    "side": "candidate",
+    "suites": {
+      "iproute2-clang": {
+        "canonical_observations_sha256": "adb93532065a45631df8ae051eec0142cfe61101e384dd60ecaa54d24cb44eb6",
+        "canonical_sha256": {
+          "arpd": "da328fa884c0b2feec45a2920bea24476211ac556832e929b6d3481873a997f9",
+          "bridge": "1edda8d2fed6a41c1fac70d0bc4104720573703bdc4face6ce14c210bdb3481f",
+          "dcb": "74f8100e5cf470ca92bace0cced33d3e62cb0d54a17af061b35279ac30708bd1",
+          "devlink": "d1f537b3d1081a56d80b26b5bbd3b82a3b47c48c2793dbf5a85a7d7134f8f43d",
+          "dpll": "da81ac50f943237d7c6a72b9cb5a9de4beddfaae278d33057c3e58b9286e4e21",
+          "genl": "11fe20a4c6e18054e95bca1e2aef42c2b0274d0e15701db031a71848c595ff71",
+          "ifstat": "0337fe3e54e8076dafb70d78ec7003a4b637c72c28e14695fd26fccc7eef0f6f",
+          "ip": "d11e16aa272e39208836dd5ad4a31fa83f4c1a886adee4e0f51efb7e34e9210c",
+          "lnstat": "66ab99ec83c616c268bc2ad94390b5e4f1e9d5d14f981ce7115b3c5b6228d6a6",
+          "netshaper": "b7ad4ccd428cbf979c8a3c881bb891eb09c93a31629754ddc07372da650e951e",
+          "nstat": "9001770bc258be7cb8590b2e73bb5494bdbea343ba4d4b60a14ffaa94c866e81",
+          "rdma": "5e7f1bf1381d18aba8245a362b8ed86c550d2000c538f666343ab08e3d2679a0",
+          "rtacct": "31931199a1674a9b1b39a60841f385afe79d24705ad71b3b63add2eff1b2efac",
+          "rtmon": "59eaa1dd7e5646166368bff8e66164c824ca69d8c45391d79cbbf6f2a93e08b7",
+          "ss": "10e211503d6a5dd937d831bc4917f074c1efd019c7c5231c7441a9bd50e55f55",
+          "tc": "8e972f5cb6977400e86a47cf11101f265e95ed98a0cb91eb49c3e0f40c68f020",
+          "tipc": "d904a99bec0e5b29332c593ec79326815ce3bb09e33d2d0994d05fdaab1e237a",
+          "vdpa": "a6d8e53145e24023452ff97ab94a88afd8483a380e48502aa85a997be91bc638"
+        },
+        "cases_per_mode": 72,
+        "driver_sha256": "8234603c616a36c6bfcb68c5cfca54403df831b94965fb8a62ddf94df9b34555",
+        "filter_status": [
+          0,
+          0,
+          0,
+          0,
+          255,
+          255
+        ],
+        "modes": [
+          "symlink",
+          "subcommand"
+        ],
+        "passed": 144
+      },
+      "iproute2-gcc": {
+        "canonical_observations_sha256": "adb93532065a45631df8ae051eec0142cfe61101e384dd60ecaa54d24cb44eb6",
+        "canonical_sha256": {
+          "arpd": "d89f6be8522d731aa2f76bd7268b5979ddaf62c006ed0c7422ecd67ede639568",
+          "bridge": "eb437229016f8ebd51f3b109543b799d4a3de9b8c60f2c6a007c9f7ba4117145",
+          "dcb": "b3c57abcf94c01d4b93d17cdb9d0a38b2ee51b58195e699eccf6e0c672ec103f",
+          "devlink": "5b06f17268e8cfef6870c6ede3b9de5ee00516e920fe0e6d697d5a73be8a9947",
+          "dpll": "7ca986e93c43ef2068405c67a8d5e8516aaabd462f8e6560dafcbe8d132bf3ec",
+          "genl": "0c361d359b7caa30307066e9cd9065f7bfbe127573f0de73446cc783854c4b2c",
+          "ifstat": "e1640ee6beed3985815e4091bb0e21104e536998022a773fe901dcfe9cd5b886",
+          "ip": "26a54839326841f119fb5e810e5d24cd4722462d0c5837524e14e1e1bc3fe1b2",
+          "lnstat": "5a46ffba0b61b51d0bf2e4773a676e562fc58cabec4fcd7c0a3dbe3d22f72d05",
+          "netshaper": "3dff124425b3f8a4cc59d3f902ee6f9c561f374ee3f5b470606670f1b2b66d9a",
+          "nstat": "99474892cd9be8650d4f746d9b8323e80ab17b95cbf41483d18a6723c54c190b",
+          "rdma": "e4f45bb2e423470ee357053e030a03b3b0fcdddd9ce0942cb2fe92208a1ea87c",
+          "rtacct": "8c762bb0ad8edcd7aab0d77a08bb742e1b4d9b23aea516d1aa01e55790491a1b",
+          "rtmon": "2ffac6f694d45f92feec9e33c04c1eb697141f521b17e4ff34a34118520ab1bf",
+          "ss": "610beec244c2cbeaa3fdb7b22d65ba2d6be863866152dac8340cf922bb73ec6d",
+          "tc": "2b5b41cf4c77c6546d6a1df3d481cbfd14fd6036f50c75f14cece3a2d54da042",
+          "tipc": "987416d09e8dd7452f6a661b951030b8be6820d9b04d715cc0035d75f7c103c3",
+          "vdpa": "2eb6e168b0c4bb0426ac8e58db07f98e396318bbc700267ae066d0c7d2bc387c"
+        },
+        "cases_per_mode": 72,
+        "driver_sha256": "8234603c616a36c6bfcb68c5cfca54403df831b94965fb8a62ddf94df9b34555",
+        "filter_status": [
+          0,
+          0,
+          0,
+          0,
+          255,
+          255
+        ],
+        "modes": [
+          "symlink",
+          "subcommand"
+        ],
+        "passed": 144
+      }
+    }
+  },
+  "counts": {
+    "all": {
+      "after": 687158,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 605643,
+      "before": 607303
+    }
+  },
+  "engine_compiler_checks": {
+    "archive": {
+      "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+      "candidate_module_sha256": "c694df73daafc9001928faeefad55a413b6d684c2c57847ebd0f680d940675d4",
+      "candidate_sha256": "4bae3626bb98b90967b123e05564133e954538fc95b826fb823db663ef91c23c",
+      "candidate_sources_sha256": "f8afe13a061a72da63fd427836dafa18de2186b6dceaa4b74140ff4ee9505ffb",
+      "canonical_sha256": "c7a7fbcfc2995b82fe50b8afd839311e45126e1d3dc135b732988c158f7ec77e",
+      "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/release/libip_audit.a",
+      "compiler_selected_sources": 102,
+      "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "control_module_sha256": "79eb84e2b22ae8e14eafdd51205fb350a13a47e4e4f3e26172d9ee5a7b7ae926",
+      "control_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+      "group_helper_sha256": "5297d2f97174a2ffda3a3ad5d1158c8091575d58f6e80654f4ab46705e9c5373",
+      "helper_sha256": "9f011aee5facc80c862c6ffc25420b39ff54f08a17ffe07359a0d8273a420b9d",
+      "module": "src/lib/rt_names.rs",
+      "parent_sources_sha256": "5f5a10e8a92a2dcb499f0ff1d62a97ffa3343866649000bc8ffcccdbcead4b1e",
+      "protodown_helper_sha256": "b5579763dafad0eb8f0343a5a7b76fdab3c7af019a3d9c22f9094c5174a4ae74",
+      "protodown_pointer_types_removed": 8,
+      "raw_pointer_types_removed": 1743,
+      "route_declaration_parent": {
+        "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+        "candidate_sha256": "5deb641296239fb921fed02981b42e5c55c1cb6b356f0bcd75a25fbbfce47f05",
+        "candidate_sources_sha256": "d3db6a66cbaebd68de4d61964dca0ffcd04207fc801865f308a6dc6f8b0d1b30",
+        "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/release/libip_audit.a",
+        "compiler_selected_sources": 102,
+        "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+        "control_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+        "ffi_order": [
+          "scalar-alias-chains",
+          "foreign-pointer-statics"
+        ],
+        "ffi_parent": {
+          "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+          "candidate_sha256": "5deb641296239fb921fed02981b42e5c55c1cb6b356f0bcd75a25fbbfce47f05",
+          "candidate_sources_sha256": "1501e5ee81cf272535d288d4c694ece1bb9f086b5f23562b5bee096dc7fa9dbc",
+          "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/release/libip_audit.a",
+          "compiler_selected_sources": 102,
+          "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+          "control_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+          "foreign_declarations": {
+            "archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a",
+            "candidate_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+            "candidate_sources_sha256": "e43090d290071c30f26a9252c364b21fa64496f8229811ec4f6bf6a9d3003ea4",
+            "cargo_archive": "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/release/libip_audit.a",
+            "compiler_selected_sources": 102,
+            "control_binary_sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+            "control_sha256": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649",
+            "declarations_removed": 669,
+            "parent_sources_sha256": "5f5a10e8a92a2dcb499f0ff1d62a97ffa3343866649000bc8ffcccdbcead4b1e",
+            "ranges": {
+              "src/ip/ip.rs": [
+                [
+                  572,
+                  752
+                ],
+                [
+                  757,
+                  804
+                ],
+                [
+                  809,
+                  882
+                ],
+                [
+                  3218,
+                  3272
+                ],
+                [
+                  3277,
+                  3313
+                ],
+                [
+                  3318,
+                  3377
+                ],
+                [
+                  3382,
+                  3423
+                ]
+              ],
+              "src/ip/ip6tunnel.rs": [
+                [
+                  661,
+                  841
+                ],
+                [
+                  846,
+                  893
+                ],
+                [
+                  898,
+                  971
+                ],
+                [
+                  4437,
+                  4491
+                ],
+                [
+                  4496,
+                  4532
+                ],
+                [
+                  4537,
+                  4596
+                ],
+                [
+                  4601,
+                  4642
+                ]
+              ],
+              "src/ip/ipaddress.rs": [
+                [
+                  845,
+                  1025
+                ],
+                [
+                  1249,
+                  1296
+                ],
+                [
+                  1301,
+                  1374
+                ],
+                [
+                  12113,
+                  12167
+                ],
+                [
+                  12172,
+                  12208
+                ],
+                [
+                  12213,
+                  12272
+                ],
+                [
+                  12277,
+                  12318
+                ]
+              ],
+              "src/ip/ipaddrlabel.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  4291,
+                  4345
+                ],
+                [
+                  4350,
+                  4386
+                ],
+                [
+                  4391,
+                  4450
+                ],
+                [
+                  4455,
+                  4496
+                ]
+              ],
+              "src/ip/ipfou.rs": [
+                [
+                  586,
+                  766
+                ],
+                [
+                  819,
+                  866
+                ],
+                [
+                  871,
+                  944
+                ],
+                [
+                  5087,
+                  5141
+                ],
+                [
+                  5146,
+                  5182
+                ],
+                [
+                  5187,
+                  5246
+                ],
+                [
+                  5251,
+                  5292
+                ]
+              ],
+              "src/ip/ipila.rs": [
+                [
+                  679,
+                  859
+                ],
+                [
+                  912,
+                  959
+                ],
+                [
+                  964,
+                  1037
+                ],
+                [
+                  3802,
+                  3856
+                ],
+                [
+                  3861,
+                  3897
+                ],
+                [
+                  3902,
+                  3961
+                ],
+                [
+                  3966,
+                  4007
+                ]
+              ],
+              "src/ip/ipioam6.rs": [
+                [
+                  590,
+                  770
+                ],
+                [
+                  823,
+                  870
+                ],
+                [
+                  875,
+                  948
+                ],
+                [
+                  5264,
+                  5318
+                ],
+                [
+                  5323,
+                  5359
+                ],
+                [
+                  5364,
+                  5423
+                ],
+                [
+                  5428,
+                  5469
+                ]
+              ],
+              "src/ip/ipl2tp.rs": [
+                [
+                  754,
+                  934
+                ],
+                [
+                  939,
+                  986
+                ],
+                [
+                  991,
+                  1064
+                ],
+                [
+                  6911,
+                  6965
+                ],
+                [
+                  6970,
+                  7006
+                ],
+                [
+                  7011,
+                  7070
+                ],
+                [
+                  7075,
+                  7116
+                ]
+              ],
+              "src/ip/iplink.rs": [
+                [
+                  832,
+                  1012
+                ],
+                [
+                  1065,
+                  1112
+                ],
+                [
+                  1117,
+                  1190
+                ],
+                [
+                  8014,
+                  8068
+                ],
+                [
+                  8073,
+                  8109
+                ],
+                [
+                  8114,
+                  8173
+                ],
+                [
+                  8178,
+                  8219
+                ]
+              ],
+              "src/ip/iplink_amt.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  3242,
+                  3296
+                ],
+                [
+                  3301,
+                  3337
+                ],
+                [
+                  3342,
+                  3401
+                ],
+                [
+                  3406,
+                  3447
+                ]
+              ],
+              "src/ip/iplink_bareudp.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  2957,
+                  3011
+                ],
+                [
+                  3016,
+                  3052
+                ],
+                [
+                  3057,
+                  3116
+                ],
+                [
+                  3121,
+                  3162
+                ]
+              ],
+              "src/ip/iplink_batadv.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1402,
+                  1456
+                ],
+                [
+                  1461,
+                  1497
+                ],
+                [
+                  1502,
+                  1561
+                ],
+                [
+                  1566,
+                  1607
+                ]
+              ],
+              "src/ip/iplink_bond.rs": [
+                [
+                  658,
+                  838
+                ],
+                [
+                  843,
+                  890
+                ],
+                [
+                  895,
+                  968
+                ],
+                [
+                  6502,
+                  6556
+                ],
+                [
+                  6561,
+                  6597
+                ],
+                [
+                  6602,
+                  6661
+                ],
+                [
+                  6666,
+                  6707
+                ]
+              ],
+              "src/ip/iplink_bond_slave.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  3103,
+                  3157
+                ],
+                [
+                  3162,
+                  3198
+                ],
+                [
+                  3203,
+                  3262
+                ],
+                [
+                  3267,
+                  3308
+                ]
+              ],
+              "src/ip/iplink_bridge.rs": [
+                [
+                  888,
+                  1068
+                ],
+                [
+                  1073,
+                  1120
+                ],
+                [
+                  1125,
+                  1198
+                ],
+                [
+                  6570,
+                  6624
+                ],
+                [
+                  6629,
+                  6665
+                ],
+                [
+                  6670,
+                  6729
+                ],
+                [
+                  6734,
+                  6775
+                ]
+              ],
+              "src/ip/iplink_bridge_slave.rs": [
+                [
+                  711,
+                  891
+                ],
+                [
+                  896,
+                  943
+                ],
+                [
+                  948,
+                  1021
+                ],
+                [
+                  4388,
+                  4442
+                ],
+                [
+                  4447,
+                  4483
+                ],
+                [
+                  4488,
+                  4547
+                ],
+                [
+                  4552,
+                  4593
+                ]
+              ],
+              "src/ip/iplink_can.rs": [
+                [
+                  650,
+                  830
+                ],
+                [
+                  835,
+                  882
+                ],
+                [
+                  887,
+                  960
+                ],
+                [
+                  4203,
+                  4257
+                ],
+                [
+                  4262,
+                  4298
+                ],
+                [
+                  4303,
+                  4362
+                ],
+                [
+                  4367,
+                  4408
+                ]
+              ],
+              "src/ip/iplink_dsa.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1895,
+                  1949
+                ],
+                [
+                  1954,
+                  1990
+                ],
+                [
+                  1995,
+                  2054
+                ],
+                [
+                  2059,
+                  2100
+                ]
+              ],
+              "src/ip/iplink_dummy.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_geneve.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  756,
+                  803
+                ],
+                [
+                  808,
+                  881
+                ],
+                [
+                  4387,
+                  4441
+                ],
+                [
+                  4446,
+                  4482
+                ],
+                [
+                  4487,
+                  4546
+                ],
+                [
+                  4551,
+                  4592
+                ]
+              ],
+              "src/ip/iplink_gtp.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  2424,
+                  2478
+                ],
+                [
+                  2483,
+                  2519
+                ],
+                [
+                  2524,
+                  2583
+                ],
+                [
+                  2588,
+                  2629
+                ]
+              ],
+              "src/ip/iplink_hsr.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  3055,
+                  3109
+                ],
+                [
+                  3114,
+                  3150
+                ],
+                [
+                  3155,
+                  3214
+                ],
+                [
+                  3219,
+                  3260
+                ]
+              ],
+              "src/ip/iplink_ifb.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_ipoib.rs": [
+                [
+                  650,
+                  830
+                ],
+                [
+                  835,
+                  882
+                ],
+                [
+                  887,
+                  960
+                ],
+                [
+                  2213,
+                  2267
+                ],
+                [
+                  2272,
+                  2308
+                ],
+                [
+                  2313,
+                  2372
+                ],
+                [
+                  2377,
+                  2418
+                ]
+              ],
+              "src/ip/iplink_ipvlan.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1925,
+                  1979
+                ],
+                [
+                  1984,
+                  2020
+                ],
+                [
+                  2025,
+                  2084
+                ],
+                [
+                  2089,
+                  2130
+                ]
+              ],
+              "src/ip/iplink_macvlan.rs": [
+                [
+                  650,
+                  830
+                ],
+                [
+                  835,
+                  882
+                ],
+                [
+                  887,
+                  960
+                ],
+                [
+                  3791,
+                  3845
+                ],
+                [
+                  3850,
+                  3886
+                ],
+                [
+                  3891,
+                  3950
+                ],
+                [
+                  3955,
+                  3996
+                ]
+              ],
+              "src/ip/iplink_netdevsim.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_netkit.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1902,
+                  1956
+                ],
+                [
+                  1961,
+                  1997
+                ],
+                [
+                  2002,
+                  2061
+                ],
+                [
+                  2066,
+                  2107
+                ]
+              ],
+              "src/ip/iplink_nlmon.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_ovpn.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1593,
+                  1647
+                ],
+                [
+                  1652,
+                  1688
+                ],
+                [
+                  1693,
+                  1752
+                ],
+                [
+                  1757,
+                  1798
+                ]
+              ],
+              "src/ip/iplink_rmnet.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  2661,
+                  2715
+                ],
+                [
+                  2720,
+                  2756
+                ],
+                [
+                  2761,
+                  2820
+                ],
+                [
+                  2825,
+                  2866
+                ]
+              ],
+              "src/ip/iplink_team.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_vcan.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_virt_wifi.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  1017,
+                  1071
+                ],
+                [
+                  1076,
+                  1112
+                ],
+                [
+                  1117,
+                  1176
+                ],
+                [
+                  1181,
+                  1222
+                ]
+              ],
+              "src/ip/iplink_vlan.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  3399,
+                  3453
+                ],
+                [
+                  3458,
+                  3494
+                ],
+                [
+                  3499,
+                  3558
+                ],
+                [
+                  3563,
+                  3604
+                ]
+              ],
+              "src/ip/iplink_vrf.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  2913,
+                  2967
+                ],
+                [
+                  2972,
+                  3008
+                ],
+                [
+                  3013,
+                  3072
+                ],
+                [
+                  3077,
+                  3118
+                ]
+              ],
+              "src/ip/iplink_vxcan.rs": [
+                [
+                  438,
+                  618
+                ],
+                [
+                  623,
+                  670
+                ],
+                [
+                  675,
+                  748
+                ],
+                [
+                  1438,
+                  1492
+                ],
+                [
+                  1497,
+                  1533
+                ],
+                [
+                  1538,
+                  1597
+                ],
+                [
+                  1602,
+                  1643
+                ]
+              ],
+              "src/ip/iplink_vxlan.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  5250,
+                  5304
+                ],
+                [
+                  5309,
+                  5345
+                ],
+                [
+                  5350,
+                  5409
+                ],
+                [
+                  5414,
+                  5455
+                ]
+              ],
+              "src/ip/iplink_wwan.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1818,
+                  1872
+                ],
+                [
+                  1877,
+                  1913
+                ],
+                [
+                  1918,
+                  1977
+                ],
+                [
+                  1982,
+                  2023
+                ]
+              ],
+              "src/ip/iplink_xdp.rs": [
+                [
+                  452,
+                  632
+                ],
+                [
+                  637,
+                  684
+                ],
+                [
+                  689,
+                  762
+                ],
+                [
+                  2410,
+                  2464
+                ],
+                [
+                  2469,
+                  2505
+                ],
+                [
+                  2510,
+                  2569
+                ],
+                [
+                  2574,
+                  2615
+                ]
+              ],
+              "src/ip/iplink_xstats.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  2215,
+                  2269
+                ],
+                [
+                  2274,
+                  2310
+                ],
+                [
+                  2315,
+                  2374
+                ],
+                [
+                  2379,
+                  2420
+                ]
+              ],
+              "src/ip/ipmacsec.rs": [
+                [
+                  759,
+                  939
+                ],
+                [
+                  992,
+                  1039
+                ],
+                [
+                  1044,
+                  1117
+                ],
+                [
+                  7772,
+                  7826
+                ],
+                [
+                  7831,
+                  7867
+                ],
+                [
+                  7872,
+                  7931
+                ],
+                [
+                  7936,
+                  7977
+                ]
+              ],
+              "src/ip/ipmaddr.rs": [
+                [
+                  999,
+                  1179
+                ],
+                [
+                  1232,
+                  1279
+                ],
+                [
+                  1284,
+                  1357
+                ],
+                [
+                  5521,
+                  5575
+                ],
+                [
+                  5580,
+                  5616
+                ],
+                [
+                  5621,
+                  5680
+                ],
+                [
+                  5685,
+                  5726
+                ]
+              ],
+              "src/ip/ipmonitor.rs": [
+                [
+                  749,
+                  929
+                ],
+                [
+                  982,
+                  1029
+                ],
+                [
+                  1034,
+                  1107
+                ],
+                [
+                  2802,
+                  2856
+                ],
+                [
+                  2861,
+                  2897
+                ],
+                [
+                  2902,
+                  2961
+                ],
+                [
+                  2966,
+                  3007
+                ]
+              ],
+              "src/ip/ipmptcp.rs": [
+                [
+                  1024,
+                  1204
+                ],
+                [
+                  1257,
+                  1304
+                ],
+                [
+                  1309,
+                  1382
+                ],
+                [
+                  6618,
+                  6672
+                ],
+                [
+                  6677,
+                  6713
+                ],
+                [
+                  6718,
+                  6777
+                ],
+                [
+                  6782,
+                  6823
+                ]
+              ],
+              "src/ip/ipmroute.rs": [
+                [
+                  679,
+                  859
+                ],
+                [
+                  912,
+                  959
+                ],
+                [
+                  964,
+                  1037
+                ],
+                [
+                  5599,
+                  5653
+                ],
+                [
+                  5658,
+                  5694
+                ],
+                [
+                  5699,
+                  5758
+                ],
+                [
+                  5763,
+                  5804
+                ]
+              ],
+              "src/ip/ipneigh.rs": [
+                [
+                  648,
+                  828
+                ],
+                [
+                  881,
+                  928
+                ],
+                [
+                  933,
+                  1006
+                ],
+                [
+                  6812,
+                  6866
+                ],
+                [
+                  6871,
+                  6907
+                ]
+              ],
+              "src/ip/ipnetconf.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  3922,
+                  3976
+                ],
+                [
+                  3981,
+                  4017
+                ],
+                [
+                  4022,
+                  4081
+                ],
+                [
+                  4086,
+                  4127
+                ]
+              ],
+              "src/ip/ipnetns.rs": [
+                [
+                  820,
+                  1000
+                ],
+                [
+                  1053,
+                  1100
+                ],
+                [
+                  1105,
+                  1178
+                ],
+                [
+                  6983,
+                  7037
+                ],
+                [
+                  7042,
+                  7078
+                ],
+                [
+                  7083,
+                  7142
+                ],
+                [
+                  7147,
+                  7188
+                ]
+              ],
+              "src/ip/ipnexthop.rs": [
+                [
+                  590,
+                  770
+                ],
+                [
+                  823,
+                  870
+                ],
+                [
+                  875,
+                  948
+                ],
+                [
+                  8068,
+                  8122
+                ],
+                [
+                  8127,
+                  8163
+                ],
+                [
+                  8168,
+                  8227
+                ],
+                [
+                  8232,
+                  8273
+                ]
+              ],
+              "src/ip/ipntable.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  5778,
+                  5832
+                ],
+                [
+                  5837,
+                  5873
+                ],
+                [
+                  5878,
+                  5937
+                ],
+                [
+                  5942,
+                  5983
+                ]
+              ],
+              "src/ip/ipprefix.rs": [
+                [
+                  481,
+                  661
+                ],
+                [
+                  666,
+                  713
+                ],
+                [
+                  718,
+                  791
+                ],
+                [
+                  1516,
+                  1570
+                ],
+                [
+                  1575,
+                  1611
+                ],
+                [
+                  1616,
+                  1675
+                ],
+                [
+                  1680,
+                  1721
+                ]
+              ],
+              "src/ip/iproute.rs": [
+                [
+                  982,
+                  1162
+                ],
+                [
+                  1579,
+                  1626
+                ],
+                [
+                  1631,
+                  1704
+                ],
+                [
+                  13681,
+                  13735
+                ],
+                [
+                  13740,
+                  13776
+                ]
+              ],
+              "src/ip/iproute_lwtunnel.rs": [
+                [
+                  505,
+                  685
+                ],
+                [
+                  690,
+                  737
+                ],
+                [
+                  742,
+                  815
+                ],
+                [
+                  8857,
+                  8911
+                ],
+                [
+                  8916,
+                  8952
+                ],
+                [
+                  8957,
+                  9016
+                ],
+                [
+                  9021,
+                  9062
+                ]
+              ],
+              "src/ip/iprule.rs": [
+                [
+                  681,
+                  861
+                ],
+                [
+                  1074,
+                  1121
+                ],
+                [
+                  1126,
+                  1199
+                ],
+                [
+                  10609,
+                  10663
+                ],
+                [
+                  10668,
+                  10704
+                ],
+                [
+                  10709,
+                  10768
+                ],
+                [
+                  10773,
+                  10814
+                ]
+              ],
+              "src/ip/ipseg6.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  4482,
+                  4536
+                ],
+                [
+                  4541,
+                  4577
+                ],
+                [
+                  4582,
+                  4641
+                ],
+                [
+                  4646,
+                  4687
+                ]
+              ],
+              "src/ip/ipstats.rs": [
+                [
+                  776,
+                  956
+                ],
+                [
+                  1009,
+                  1056
+                ],
+                [
+                  1061,
+                  1134
+                ],
+                [
+                  5827,
+                  5881
+                ],
+                [
+                  5886,
+                  5922
+                ],
+                [
+                  5927,
+                  5986
+                ],
+                [
+                  5991,
+                  6032
+                ]
+              ],
+              "src/ip/iptoken.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  3830,
+                  3884
+                ],
+                [
+                  3889,
+                  3925
+                ],
+                [
+                  3930,
+                  3989
+                ],
+                [
+                  3994,
+                  4035
+                ]
+              ],
+              "src/ip/iptunnel.rs": [
+                [
+                  785,
+                  965
+                ],
+                [
+                  970,
+                  1017
+                ],
+                [
+                  1022,
+                  1095
+                ],
+                [
+                  5180,
+                  5234
+                ],
+                [
+                  5239,
+                  5275
+                ],
+                [
+                  5280,
+                  5339
+                ],
+                [
+                  5344,
+                  5385
+                ]
+              ],
+              "src/ip/iptuntap.rs": [
+                [
+                  1267,
+                  1447
+                ],
+                [
+                  1614,
+                  1661
+                ],
+                [
+                  1666,
+                  1739
+                ],
+                [
+                  7237,
+                  7291
+                ],
+                [
+                  7296,
+                  7332
+                ],
+                [
+                  7337,
+                  7396
+                ],
+                [
+                  7401,
+                  7442
+                ]
+              ],
+              "src/ip/ipvrf.rs": [
+                [
+                  1375,
+                  1555
+                ],
+                [
+                  1560,
+                  1607
+                ],
+                [
+                  1612,
+                  1685
+                ],
+                [
+                  5585,
+                  5639
+                ],
+                [
+                  5644,
+                  5680
+                ],
+                [
+                  5685,
+                  5744
+                ],
+                [
+                  5749,
+                  5790
+                ]
+              ],
+              "src/ip/ipxfrm.rs": [
+                [
+                  623,
+                  803
+                ],
+                [
+                  898,
+                  945
+                ],
+                [
+                  950,
+                  1023
+                ],
+                [
+                  4686,
+                  4740
+                ],
+                [
+                  4745,
+                  4781
+                ],
+                [
+                  4786,
+                  4845
+                ],
+                [
+                  4850,
+                  4891
+                ]
+              ],
+              "src/ip/link_gre.rs": [
+                [
+                  935,
+                  1115
+                ],
+                [
+                  1120,
+                  1167
+                ],
+                [
+                  1172,
+                  1245
+                ],
+                [
+                  4974,
+                  5028
+                ],
+                [
+                  5033,
+                  5069
+                ],
+                [
+                  5074,
+                  5133
+                ],
+                [
+                  5138,
+                  5179
+                ]
+              ],
+              "src/ip/link_gre6.rs": [
+                [
+                  985,
+                  1165
+                ],
+                [
+                  1170,
+                  1217
+                ],
+                [
+                  1222,
+                  1295
+                ],
+                [
+                  5024,
+                  5078
+                ],
+                [
+                  5083,
+                  5119
+                ],
+                [
+                  5124,
+                  5183
+                ],
+                [
+                  5188,
+                  5229
+                ]
+              ],
+              "src/ip/link_ip6tnl.rs": [
+                [
+                  787,
+                  967
+                ],
+                [
+                  972,
+                  1019
+                ],
+                [
+                  1024,
+                  1097
+                ],
+                [
+                  4826,
+                  4880
+                ],
+                [
+                  4885,
+                  4921
+                ],
+                [
+                  4926,
+                  4985
+                ],
+                [
+                  4990,
+                  5031
+                ]
+              ],
+              "src/ip/link_iptnl.rs": [
+                [
+                  1015,
+                  1195
+                ],
+                [
+                  1200,
+                  1247
+                ],
+                [
+                  1252,
+                  1325
+                ],
+                [
+                  5582,
+                  5636
+                ],
+                [
+                  5641,
+                  5677
+                ],
+                [
+                  5682,
+                  5741
+                ],
+                [
+                  5746,
+                  5787
+                ]
+              ],
+              "src/ip/link_veth.rs": [
+                [
+                  575,
+                  755
+                ],
+                [
+                  760,
+                  807
+                ],
+                [
+                  812,
+                  885
+                ],
+                [
+                  1438,
+                  1492
+                ],
+                [
+                  1497,
+                  1533
+                ],
+                [
+                  1538,
+                  1597
+                ],
+                [
+                  1602,
+                  1643
+                ]
+              ],
+              "src/ip/link_vti.rs": [
+                [
+                  816,
+                  996
+                ],
+                [
+                  1001,
+                  1048
+                ],
+                [
+                  1053,
+                  1126
+                ],
+                [
+                  3794,
+                  3848
+                ],
+                [
+                  3853,
+                  3889
+                ],
+                [
+                  3894,
+                  3953
+                ],
+                [
+                  3958,
+                  3999
+                ]
+              ],
+              "src/ip/link_vti6.rs": [
+                [
+                  816,
+                  996
+                ],
+                [
+                  1001,
+                  1048
+                ],
+                [
+                  1053,
+                  1126
+                ],
+                [
+                  3794,
+                  3848
+                ],
+                [
+                  3853,
+                  3889
+                ],
+                [
+                  3894,
+                  3953
+                ],
+                [
+                  3958,
+                  3999
+                ]
+              ],
+              "src/ip/link_xfrm.rs": [
+                [
+                  618,
+                  798
+                ],
+                [
+                  803,
+                  850
+                ],
+                [
+                  855,
+                  928
+                ],
+                [
+                  2538,
+                  2592
+                ],
+                [
+                  2597,
+                  2633
+                ],
+                [
+                  2638,
+                  2697
+                ],
+                [
+                  2702,
+                  2743
+                ]
+              ],
+              "src/ip/rtm_map.rs": [
+                [
+                  413,
+                  593
+                ],
+                [
+                  598,
+                  645
+                ],
+                [
+                  650,
+                  723
+                ],
+                [
+                  1877,
+                  1931
+                ],
+                [
+                  1936,
+                  1972
+                ],
+                [
+                  1977,
+                  2036
+                ],
+                [
+                  2041,
+                  2082
+                ]
+              ],
+              "src/ip/tcp_metrics.rs": [
+                [
+                  959,
+                  1139
+                ],
+                [
+                  1192,
+                  1239
+                ],
+                [
+                  1244,
+                  1317
+                ],
+                [
+                  5636,
+                  5690
+                ],
+                [
+                  5695,
+                  5731
+                ],
+                [
+                  5736,
+                  5795
+                ],
+                [
+                  5800,
+                  5841
+                ]
+              ],
+              "src/ip/tunnel.rs": [
+                [
+                  841,
+                  1021
+                ],
+                [
+                  1074,
+                  1121
+                ],
+                [
+                  1126,
+                  1199
+                ],
+                [
+                  4899,
+                  4953
+                ],
+                [
+                  4958,
+                  4994
+                ],
+                [
+                  4999,
+                  5058
+                ],
+                [
+                  5063,
+                  5104
+                ]
+              ],
+              "src/ip/xfrm_monitor.rs": [
+                [
+                  695,
+                  875
+                ],
+                [
+                  928,
+                  975
+                ],
+                [
+                  980,
+                  1053
+                ],
+                [
+                  2817,
+                  2871
+                ],
+                [
+                  2876,
+                  2912
+                ],
+                [
+                  2917,
+                  2976
+                ],
+                [
+                  2981,
+                  3022
+                ]
+              ],
+              "src/ip/xfrm_policy.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  4136,
+                  4190
+                ],
+                [
+                  4195,
+                  4231
+                ],
+                [
+                  4236,
+                  4295
+                ],
+                [
+                  4300,
+                  4341
+                ]
+              ],
+              "src/ip/xfrm_state.rs": [
+                [
+                  510,
+                  690
+                ],
+                [
+                  743,
+                  790
+                ],
+                [
+                  795,
+                  868
+                ],
+                [
+                  5090,
+                  5144
+                ],
+                [
+                  5149,
+                  5185
+                ],
+                [
+                  5190,
+                  5249
+                ],
+                [
+                  5254,
+                  5295
+                ]
+              ],
+              "src/lib/bpf_glue.rs": [
+                [
+                  829,
+                  1009
+                ],
+                [
+                  1014,
+                  1061
+                ],
+                [
+                  1066,
+                  1139
+                ],
+                [
+                  1829,
+                  1883
+                ],
+                [
+                  1888,
+                  1924
+                ],
+                [
+                  1929,
+                  1988
+                ],
+                [
+                  1993,
+                  2034
+                ]
+              ],
+              "src/lib/bpf_legacy.rs": [
+                [
+                  2146,
+                  2326
+                ],
+                [
+                  2435,
+                  2482
+                ],
+                [
+                  2487,
+                  2560
+                ],
+                [
+                  10915,
+                  10969
+                ],
+                [
+                  10974,
+                  11010
+                ],
+                [
+                  11015,
+                  11074
+                ],
+                [
+                  11079,
+                  11120
+                ]
+              ],
+              "src/lib/bpf_libbpf.rs": [
+                [
+                  884,
+                  1064
+                ],
+                [
+                  1069,
+                  1116
+                ],
+                [
+                  1121,
+                  1194
+                ],
+                [
+                  4412,
+                  4466
+                ],
+                [
+                  4471,
+                  4507
+                ],
+                [
+                  4512,
+                  4571
+                ],
+                [
+                  4576,
+                  4617
+                ]
+              ],
+              "src/lib/bridge.rs": [
+                [
+                  244,
+                  424
+                ],
+                [
+                  429,
+                  476
+                ],
+                [
+                  481,
+                  554
+                ],
+                [
+                  2609,
+                  2663
+                ],
+                [
+                  2668,
+                  2704
+                ],
+                [
+                  2709,
+                  2768
+                ],
+                [
+                  2773,
+                  2814
+                ]
+              ],
+              "src/lib/color.rs": [
+                [
+                  539,
+                  719
+                ],
+                [
+                  782,
+                  829
+                ],
+                [
+                  834,
+                  907
+                ],
+                [
+                  2022,
+                  2076
+                ],
+                [
+                  2081,
+                  2117
+                ],
+                [
+                  2122,
+                  2181
+                ],
+                [
+                  2186,
+                  2227
+                ]
+              ],
+              "src/lib/exec.rs": [
+                [
+                  837,
+                  1017
+                ],
+                [
+                  1070,
+                  1117
+                ],
+                [
+                  1122,
+                  1195
+                ],
+                [
+                  1622,
+                  1676
+                ],
+                [
+                  1681,
+                  1717
+                ],
+                [
+                  1722,
+                  1781
+                ],
+                [
+                  1786,
+                  1827
+                ]
+              ],
+              "src/lib/fs.rs": [
+                [
+                  2115,
+                  2295
+                ],
+                [
+                  2300,
+                  2347
+                ],
+                [
+                  2352,
+                  2425
+                ],
+                [
+                  4021,
+                  4075
+                ],
+                [
+                  4080,
+                  4116
+                ],
+                [
+                  4121,
+                  4180
+                ],
+                [
+                  4185,
+                  4226
+                ]
+              ],
+              "src/lib/inet_proto.rs": [
+                [
+                  413,
+                  593
+                ],
+                [
+                  598,
+                  645
+                ],
+                [
+                  650,
+                  723
+                ],
+                [
+                  1701,
+                  1755
+                ],
+                [
+                  1760,
+                  1796
+                ],
+                [
+                  1801,
+                  1860
+                ],
+                [
+                  1865,
+                  1906
+                ]
+              ],
+              "src/lib/json_print.rs": [
+                [
+                  730,
+                  910
+                ],
+                [
+                  963,
+                  1010
+                ],
+                [
+                  1015,
+                  1088
+                ],
+                [
+                  4633,
+                  4687
+                ],
+                [
+                  4692,
+                  4728
+                ],
+                [
+                  4733,
+                  4792
+                ],
+                [
+                  4797,
+                  4838
+                ]
+              ],
+              "src/lib/json_writer.rs": [
+                [
+                  639,
+                  819
+                ],
+                [
+                  914,
+                  961
+                ],
+                [
+                  966,
+                  1039
+                ]
+              ],
+              "src/lib/libgenl.rs": [
+                [
+                  450,
+                  630
+                ],
+                [
+                  635,
+                  682
+                ],
+                [
+                  687,
+                  760
+                ]
+              ],
+              "src/lib/libnetlink.rs": [
+                [
+                  1102,
+                  1282
+                ],
+                [
+                  1825,
+                  1872
+                ],
+                [
+                  1877,
+                  1950
+                ],
+                [
+                  4379,
+                  4433
+                ],
+                [
+                  4438,
+                  4474
+                ],
+                [
+                  4479,
+                  4538
+                ],
+                [
+                  4543,
+                  4584
+                ]
+              ],
+              "src/lib/ll_addr.rs": [
+                [
+                  650,
+                  830
+                ],
+                [
+                  835,
+                  882
+                ],
+                [
+                  887,
+                  960
+                ],
+                [
+                  2187,
+                  2241
+                ],
+                [
+                  2246,
+                  2282
+                ],
+                [
+                  2287,
+                  2346
+                ],
+                [
+                  2351,
+                  2392
+                ]
+              ],
+              "src/lib/ll_map.rs": [
+                [
+                  708,
+                  888
+                ],
+                [
+                  941,
+                  988
+                ],
+                [
+                  993,
+                  1066
+                ],
+                [
+                  3354,
+                  3408
+                ],
+                [
+                  3413,
+                  3449
+                ],
+                [
+                  3454,
+                  3513
+                ],
+                [
+                  3518,
+                  3559
+                ]
+              ],
+              "src/lib/ll_proto.rs": [
+                [
+                  329,
+                  509
+                ],
+                [
+                  514,
+                  561
+                ],
+                [
+                  566,
+                  639
+                ],
+                [
+                  894,
+                  948
+                ],
+                [
+                  953,
+                  989
+                ],
+                [
+                  994,
+                  1053
+                ],
+                [
+                  1058,
+                  1099
+                ]
+              ],
+              "src/lib/ll_types.rs": [
+                [
+                  498,
+                  678
+                ],
+                [
+                  683,
+                  730
+                ],
+                [
+                  735,
+                  808
+                ],
+                [
+                  1107,
+                  1161
+                ],
+                [
+                  1166,
+                  1202
+                ],
+                [
+                  1207,
+                  1266
+                ],
+                [
+                  1271,
+                  1312
+                ]
+              ],
+              "src/lib/mpls_ntop.rs": [
+                [
+                  561,
+                  741
+                ],
+                [
+                  746,
+                  793
+                ],
+                [
+                  798,
+                  871
+                ],
+                [
+                  1117,
+                  1171
+                ],
+                [
+                  1176,
+                  1212
+                ],
+                [
+                  1217,
+                  1276
+                ],
+                [
+                  1281,
+                  1322
+                ]
+              ],
+              "src/lib/mpls_pton.rs": [
+                [
+                  544,
+                  724
+                ],
+                [
+                  729,
+                  776
+                ],
+                [
+                  781,
+                  854
+                ],
+                [
+                  1276,
+                  1330
+                ],
+                [
+                  1335,
+                  1371
+                ],
+                [
+                  1376,
+                  1435
+                ],
+                [
+                  1440,
+                  1481
+                ]
+              ],
+              "src/lib/namespace.rs": [
+                [
+                  1111,
+                  1291
+                ],
+                [
+                  1296,
+                  1343
+                ],
+                [
+                  1348,
+                  1421
+                ],
+                [
+                  2988,
+                  3042
+                ],
+                [
+                  3047,
+                  3083
+                ],
+                [
+                  3088,
+                  3147
+                ],
+                [
+                  3152,
+                  3193
+                ]
+              ],
+              "src/lib/rt_names.rs": [
+                [
+                  1104,
+                  1284
+                ],
+                [
+                  1289,
+                  1336
+                ],
+                [
+                  1341,
+                  1414
+                ],
+                [
+                  2925,
+                  2979
+                ],
+                [
+                  2984,
+                  3020
+                ],
+                [
+                  3025,
+                  3084
+                ],
+                [
+                  3089,
+                  3130
+                ]
+              ],
+              "src/lib/sha1.rs": [
+                [
+                  400,
+                  580
+                ],
+                [
+                  585,
+                  632
+                ],
+                [
+                  637,
+                  710
+                ],
+                [
+                  956,
+                  1010
+                ],
+                [
+                  1015,
+                  1051
+                ],
+                [
+                  1056,
+                  1115
+                ],
+                [
+                  1120,
+                  1161
+                ]
+              ],
+              "src/lib/utils.rs": [
+                [
+                  1869,
+                  1916
+                ],
+                [
+                  1921,
+                  1994
+                ]
+              ]
+            },
+            "raw_pointer_types_removed": 584,
+            "scanner_binary_sha256": "c4a181fdef072d3b4ac9caa4320ae78c7152c84c35e7f119024a5b83cc88574e",
+            "scanner_source_sha256": "a987be60bf149a826450c72faf3c4e68bf13373e170b7bc5cf997db6fad985ed"
+          },
+          "parent_sources_sha256": "5f5a10e8a92a2dcb499f0ff1d62a97ffa3343866649000bc8ffcccdbcead4b1e",
+          "raw_pointer_types_removed": 1116,
+          "unused_after_foreign": {
+            "changed_modules": 99,
+            "raw_pointer_types_removed": 532,
+            "removed_declarations": {
+              "struct": 113,
+              "type": 115
+            },
+            "scanner_sha256": "2b7cb8c49225787ddc05c5b6d441089b3a647290119d1473977758e8a6f4e226"
+          }
+        },
+        "ffi_passes": {
+          "foreign-pointer-statics": {
+            "after": "d3db6a66cbaebd68de4d61964dca0ffcd04207fc801865f308a6dc6f8b0d1b30",
+            "before": "63f181cc3dd08a2e479376903b262e5b858a856ebfaf969bbe97ed9e0af02eaa",
+            "facts": {
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 14,
+              "scalar_ffi": {
+                "_SL_": {
+                  "copies": 15,
+                  "provider": "src/ip/ip.rs",
+                  "signature": "static mut _SL_: *const ::core::ffi::c_char;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd",
+              "static_ffi_scanner_sha256": "3bbbcf553eb48215f119ec620585ded12284d130051b6cdf29d018d6ac2f55ab"
+            }
+          },
+          "scalar-alias-chains": {
+            "after": "63f181cc3dd08a2e479376903b262e5b858a856ebfaf969bbe97ed9e0af02eaa",
+            "before": "1501e5ee81cf272535d288d4c694ece1bb9f086b5f23562b5bee096dc7fa9dbc",
+            "facts": {
+              "alias_chain_scanner_sha256": "253f9620ad1e375bd74130e5e7c10fb96dad94d04ae1e9ac2f4b46eb4b046507",
+              "all_scalar_interfaces": true,
+              "raw_pointer_types_removed": 67,
+              "scalar_ffi": {
+                "get_be16": {
+                  "copies": 8,
+                  "provider": "src/ip/ipfou.rs",
+                  "signature": "fn get_be16(a0: *mut ::core::ffi::c_ushort, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "get_be32": {
+                  "copies": 5,
+                  "provider": "src/ip/ipmacsec.rs",
+                  "signature": "fn get_be32(a0: *mut ::core::ffi::c_uint, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "get_be64": {
+                  "copies": 4,
+                  "provider": "src/ip/iplink_vxlan.rs",
+                  "signature": "fn get_be64(a0: *mut ::core::ffi::c_ulonglong, a1: *const ::core::ffi::c_char, a2: ::core::ffi::c_int) -> ::core::ffi::c_int;"
+                },
+                "inet_ntop": {
+                  "copies": 10,
+                  "provider": "src/ip/ipl2tp.rs",
+                  "signature": "fn inet_ntop(a0: ::core::ffi::c_int, a1: *const ::core::ffi::c_void, a2: *mut ::core::ffi::c_char, a3: ::core::ffi::c_uint) -> *const ::core::ffi::c_char;"
+                },
+                "read": {
+                  "copies": 2,
+                  "provider": "src/ip/ipnetns.rs",
+                  "signature": "fn read(a0: ::core::ffi::c_int, a1: *mut ::core::ffi::c_void, a2: usize) -> ::core::ffi::c_long;"
+                },
+                "time": {
+                  "copies": 2,
+                  "provider": "src/ip/iproute.rs",
+                  "signature": "fn time(a0: *mut ::core::ffi::c_long) -> ::core::ffi::c_long;"
+                },
+                "tnl_parse_key": {
+                  "copies": 6,
+                  "provider": "src/ip/ip6tunnel.rs",
+                  "signature": "fn tnl_parse_key(a0: *const ::core::ffi::c_char, a1: *const ::core::ffi::c_char) -> ::core::ffi::c_uint;"
+                }
+              },
+              "scanner_source_sha256": "c1c52fe101ca4e2d93af34da1411541f46e3e72d92e0b462a3d9a1be64d296cd"
+            }
+          }
+        },
+        "parent_sources_sha256": "5f5a10e8a92a2dcb499f0ff1d62a97ffa3343866649000bc8ffcccdbcead4b1e",
+        "raw_pointer_types_removed": 1197
+      }
+    },
+    "checks": {
+      "group": {
+        "canonical_reference": "iproute2-group-names-pilot.json",
+        "memcheck_runs": 5,
+        "profiles": 5,
+        "report_sha256": "6179f390b38e933721ee969601f43f41838b6e74bf92e88ab6151f28a42dcb3c"
+      },
+      "protodown": {
+        "canonical_reference": "iproute2-protodown-standalone.json",
+        "report_sha256": "918abcd028520103ef126fc294f1fa0ffb31a6fe74a383b4ca98e49b287e4b93"
+      },
+      "route": {
+        "canonical_reference": "iproute2-route-tables-standalone.json",
+        "memcheck_runs": 7,
+        "profiles": 7,
+        "report_sha256": "4408ede1fe3fae3fd9b6e3a8cbf7efd528f112dfabea575405848720edffb988"
+      }
+    },
+    "link_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea"
+  },
+  "link": {
+    "candidate": {
+      "archive_sha256": {
+        "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a": "4bae3626bb98b90967b123e05564133e954538fc95b826fb823db663ef91c23c"
+      },
+      "bytes": 42494048,
+      "sha256": "275182228d685c3a298ee5a77e4bcc83df8a940dc53493fd5ed37d5f7d35204f",
+      "stripped_bytes": 24996368,
+      "stripped_sha256": "2f85d765b53f7de159842a07f06731271ef5f8840abf57c9e529faf5212fa65c"
+    },
+    "linker_command_sha256": "411fb9679311197f0273b170625142d2fa40e9016b74ba6255e2c4fe02f7183e",
+    "parent": {
+      "archive_sha256": {
+        "work/analysis/iproute2-7.3.0/program-translations/cargo-target/ip/dsfield-names/0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649/libip_audit.a": "0af8cebadc6066e2fe5e89a0cb6ec5986a9449f11d6fc29f18e00442053bc649"
+      },
+      "bytes": 42477032,
+      "sha256": "97ea665cc595e04dc4b95a8f607a4b6c36842dc06932919b7290338d8248d695",
+      "stripped_bytes": 24983648,
+      "stripped_sha256": "25c0517cec3b9d5a3043fde6d80f4ca214bff45b12a34b8c578fef52c5302200"
+    },
+    "parent_link_report_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+    "selection_sha256": "7243f2bb1bbc3c27640cea9f0080aaa476b95b4b346aae5eea1d9411a85f278f"
+  },
+  "previous_selection_sha256": "4b55f835e6471507868233b328e941a947da7effd5c164306bba76d2af577f09",
+  "public_profiles": {
+    "binary_sha256": "275182228d685c3a298ee5a77e4bcc83df8a940dc53493fd5ed37d5f7d35204f",
+    "profiles": {
+      "dangling": [
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "6698f59530e98b85f98a965d7c773fba875b96f5a1f090daeae39c44890b3553",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "d280306a4126bb90a5483ec8fe4e2d9586fd2a8a411a2068fe16433eca194175",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "c6239d7c934b57e768cc739673d5f3e0b7fcd000c9d45219b187609f0d8768a5",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "7934372a09b5490555c5aaaf0cca93999a3aabb7474c846238703162aab22e1d",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "empty": [
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "6698f59530e98b85f98a965d7c773fba875b96f5a1f090daeae39c44890b3553",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "d280306a4126bb90a5483ec8fe4e2d9586fd2a8a411a2068fe16433eca194175",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "044ad6a9b3cb30caa10b90bc73d8f1497a3bdc5f8f6ba2609a8027ceb05fb858",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "a21d9cfc407e486d75a27e4f791d311f06a54aeb386e265cf0b1121af31dcfd7",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "e813beac02e794a9fcb6d565148067274f5ef2ca3b53b366d60a948df99f22fb",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "142e840712743c3e69a3277f4fd390ecb1e6fc7d9c2ce0a098e4c1d7ea1c44cf",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "c6239d7c934b57e768cc739673d5f3e0b7fcd000c9d45219b187609f0d8768a5",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "7934372a09b5490555c5aaaf0cca93999a3aabb7474c846238703162aab22e1d",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "local": [
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "6698f59530e98b85f98a965d7c773fba875b96f5a1f090daeae39c44890b3553",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "d280306a4126bb90a5483ec8fe4e2d9586fd2a8a411a2068fe16433eca194175",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "c6239d7c934b57e768cc739673d5f3e0b7fcd000c9d45219b187609f0d8768a5",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "7934372a09b5490555c5aaaf0cca93999a3aabb7474c846238703162aab22e1d",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "malformed": [
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "a234d06fc2fe4f9ebb60370226b7a841422bb1f2095a5b553a8f702fbbf973e9",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "69f7de40c50427f17a4cf30ee535dcb77fcb77257c2247ad28451a53ab41b3fe",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "b4d30e2a62c03e43a9f208fc2292c67f1e8196c4ed33da2a77ad3a6987779243",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "3c4bc541939a29febe7919f16221a13a685a03f156b4a7836b9dbfd3f7741f8e",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "c7377f8221a843dcdbf5a964db2885a1907e8eeba86ac6ea871ac0f53ff93f73",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ],
+      "vendor": [
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "6698f59530e98b85f98a965d7c773fba875b96f5a1f090daeae39c44890b3553",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "d280306a4126bb90a5483ec8fe4e2d9586fd2a8a411a2068fe16433eca194175",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "e813beac02e794a9fcb6d565148067274f5ef2ca3b53b366d60a948df99f22fb",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "142e840712743c3e69a3277f4fd390ecb1e6fc7d9c2ce0a098e4c1d7ea1c44cf",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 1,
+          "stderr_sha256": "bbe69667cff330d784c161a230ca541b9f128c4482daa004982a5666a2a6d66c",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "status": 255,
+          "stderr_sha256": "7934372a09b5490555c5aaaf0cca93999a3aabb7474c846238703162aab22e1d",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      ]
+    }
+  },
+  "public_reference_sha256": "96dfe6e326b92ed9c1ae333a5d5715cd41d38ba86b94fdd7ed76fca07745ca51",
+  "selection_sha256": "7243f2bb1bbc3c27640cea9f0080aaa476b95b4b346aae5eea1d9411a85f278f"
+}

@@ -1,0 +1,1795 @@
+Rustbox new security and logic findings
+8 December 2026
+
+Snapshot and scope
+------------------
+Reviewed commit 52125f931e30ddc6068827eb7ff48df5d018f7d3. This is a
+follow-up to cfindings.txt; the 46 findings in that report were treated as the
+baseline and are not repeated here. The review concentrated on trust boundaries
+that were not covered there: Inetutils servers, archive extraction, privileged
+account and spool utilities, the multicall privilege boundary, recursive
+metadata operations, find command execution, curl output/response handling,
+mailbox publication, archive path confinement, and random identifier generation.
+The continuation also sampled namespace, mount, terminal-login, partitioning,
+filesystem-checking, swap, compressed-memory, and power-management applets for
+silently ignored safety controls.
+
+The reviewed worktree already contained modifications to cpio.rs, tar.rs, and
+tar_inc.rs. They were inspected in the state presented but were not changed by
+this review.
+
+No Rustbox source was changed. The only new project file from this review is
+this report. `cargo build --workspace --offline` and
+`cargo test --workspace --offline` completed successfully; the latter included
+341 applet tests, five parser-fuzz tests, and the remaining workspace tests.
+Passing tests do not exercise most of the adversarial transitions below.
+
+Summary: 75 new findings -- 5 Critical, 47 High, and 23 Medium.
+
+Highest priority: do not add setuid/setgid bits or file capabilities to the
+Rustbox multicall ELF. Its dispatcher permits an elevated caller to select any
+applet, including the shell. Also do not deploy telnetd, rexecd, rshd, rlogind,
+or ftpd from this snapshot. Their protocol handlers accept unauthenticated
+input and then execute commands or expose the daemon's filesystem authority.
+The reviewed build is mode 0755, and the review did not establish that any of
+these services are enabled or reachable in a current deployment.
+
+Security findings
+-----------------
+
+N01  Critical | Four remote-login daemons execute commands without authentication
+     crates/rustbox-applets/src/inetutils.rs:6202-6314
+     crates/rustbox-applets/src/inetutils.rs:7601-7685
+     crates/rustbox-applets/src/inetutils.rs:7872-7950
+     crates/rustbox-applets/src/inetutils.rs:8116-8149
+
+     telnetd treats any nonempty first line as a username and every following
+     line as `/bin/sh -c`. rexecd checks only that user, password, and command
+     strings are nonempty. rshd similarly checks only nonempty local user,
+     remote user, and command fields; its no-rhosts option is discarded.
+     rlogind discards both supplied usernames, acknowledges the login, and
+     provides the same shell-command loop. None of these paths performs account
+     lookup, PAM/password or rhosts authentication, supplementary-group setup,
+     setgid/setuid, chdir to a home directory, or privilege isolation. Commands
+     inherit the daemon's identity.
+
+     In standalone modes the listeners bind all interfaces; in service mode
+     they trust descriptor 0, as supplied by inetd or an equivalent supervisor.
+     A network peer can therefore run arbitrary commands with the daemon's
+     authority. Disable these applets until authentication, account policy,
+     checked credential dropping, and session setup are implemented. Do not
+     treat source-port checks or cleartext legacy protocol framing as adequate
+     authentication.
+
+     Oracle evidence: inetutils-2.8 src/rexecd.c:376-399 authenticates with
+     crypt/PAM and :452-488 drops group and user identity. src/rshd.c:1212-1224
+     and :1449-1473 enforce PAM/ruserok policy, while :1866-1895 drops identity.
+     src/rlogind.c:1273-1297 and :2121-2135 enforce ruserok/PAM policy.
+
+N02  Critical | ftpd accepts every password and exposes the daemon filesystem
+     crates/rustbox-applets/src/inetutils.rs:5246-5325
+     crates/rustbox-applets/src/inetutils.rs:5353-5588
+     crates/rustbox-applets/src/inetutils.rs:5669-5734
+
+     USER stores an arbitrary name. PASS sets logged_in for every password; the
+     anonymous-only option merely restricts the spelling of the username and
+     still accepts every password. The session starts in the process working
+     directory and never looks up an account, authenticates it, drops UID/GID
+     or supplementary groups, or enters a chroot.
+
+     Once the boolean is set, CWD/CDUP, LIST, SIZE, RETR, STOR/APPE, DELE,
+     MKD/RMD, and rename operate on process-visible paths with process
+     credentials. An unauthenticated peer can read, create, truncate, append,
+     rename, and delete anything the daemon can access. PORT/EPRT also accepts
+     an arbitrary destination address, giving the peer a server-side connection
+     primitive. STOR buffers the complete transfer in memory before writing,
+     adding an unauthenticated memory-exhaustion path.
+
+     Disable the server. A repair needs real account authentication, anonymous
+     account policy, checked group/UID transition, a descriptor-anchored root,
+     peer-bound active/passive data connections, and streaming limits.
+     Oracle evidence: inetutils-2.8 ftpd/auth.c:47,163 authenticates users and
+     passwords; ftpd/pam.c:200 calls pam_authenticate; ftpd/ftpd.c:674-704
+     performs chroot/home setup and :780-907 applies authentication policy.
+
+N03  High | uucpd ignores the password and runs uucico with daemon credentials
+     crates/rustbox-applets/src/inetutils.rs:8864-8900
+
+     The password line is read into `_pass` and never inspected. If /etc/passwd
+     is readable, the only gate is whether the supplied username occurs there;
+     if the read fails, even that gate disappears. The configured uucico is
+     then executed without setgid, supplementary-group initialization, setuid,
+     or a user home-directory transition. A remote peer can reach uucico with
+     the daemon's authority by naming any local account and any password.
+
+     Authenticate before exec and fail closed on account-database errors; then
+     establish the complete target identity and environment. Oracle evidence:
+     inetutils-2.8 src/uucpd.c:230 verifies the password and :252-268 performs
+     checked setgid/setuid transitions.
+
+N04  High | tftpd secure-dir confinement follows symlinks outside its root
+     crates/rustbox-applets/src/inetutils.rs:3616-3652
+     crates/rustbox-applets/src/inetutils.rs:3719-3738
+     crates/rustbox-applets/src/inetutils.rs:3774-3817
+     crates/rustbox-applets/src/inetutils.rs:3821-3860
+
+     `-s/--secure-dir` only contributes a string prefix to a lexical pathname
+     check. RRQ then uses read_file and WRQ uses write_file_all on that pathname,
+     both following symbolic links. A link inside the configured root can point
+     to an arbitrary external file, allowing remote reads or overwrites with
+     daemon permissions. This applies to pre-existing links and links created
+     by another actor who can modify the served tree.
+
+     WRQ also appends every 512-byte block to an unbounded Vec and wraps the
+     16-bit expected block number. A client that never sends a short final block
+     can keep the single-threaded server allocating until memory exhaustion.
+     Enforce confinement with chroot or directory descriptors and no-follow
+     component walks, and stream WRQ data under a configured size limit.
+     Oracle evidence: inetutils-2.8 src/tftpd.c:337-371 makes `-s` a real chroot
+     and changes to `/` before serving requests.
+
+N05  High | A malicious rcp peer can write outside the destination directory
+     crates/rustbox-applets/src/inetutils.rs:1311-1325
+     crates/rustbox-applets/src/inetutils.rs:8299-8403
+     crates/rustbox-applets/src/inetutils.rs:8510-8528
+
+     The receive-side protocol takes the remote C/D record's third token as a
+     filename without rejecting `/`, `..`, embedded separators, or special
+     names. path_join returns an absolute remote name unchanged and preserves
+     relative `../` components. write_file_all then truncates or creates the
+     resulting path. A hostile or compromised rcp/rsh server can overwrite any
+     path accessible to the local rcp process instead of remaining beneath the
+     requested destination.
+
+     The remote size is also cast to usize and passed to Vec::with_capacity
+     before bytes arrive, allowing a peer to trigger an enormous allocation.
+     Accept only one safe basename per protocol record, anchor creation to an
+     already-open destination directory, refuse link traversal, and bound or
+     stream content. The pinned inetutils rcp implementation does not provide a
+     sufficient safe-name oracle here, so this finding is a security-hardening
+     requirement rather than a claimed semantic difference from that source.
+
+N06  High | tar and pax follow archive-created symlink parents outside extraction
+     crates/rustbox-applets/src/tar.rs:5404-5443
+     crates/rustbox-applets/src/tar.rs:8689-8744
+     crates/rustbox-applets/src/tar.rs:8900-8955
+     crates/rustbox-applets/src/tar.rs:9027-9043,9112-9128
+     crates/rustbox-applets/src/pax.rs:2157-2175
+     crates/rustbox-applets/src/pax.rs:2451-2510,2588-2611
+     crates/rustbox-applets/src/pax.rs:2807-2839
+
+     Both extractors publish symlink entries during the archive walk and later
+     create child files through full pathnames. Their parent creation accepts
+     an existing symlink-to-directory (tar explicitly follows it with stat;
+     pax ignores mkdir failures), and regular-file open follows intermediate
+     components. An archive can therefore contain `sub -> ../outside` followed
+     by `sub/payload`; the payload is written outside the extraction directory.
+     Pre-existing symlink parents create the same issue.
+
+     Textual normalization of member names does not address link resolution.
+     Anchor every operation to the extraction directory, walk each parent with
+     no-follow semantics, and delay symlink publication until ordinary entries
+     are complete. GNU tar 1.35 extract.c:1561-1571 detects absolute or dot-dot
+     symlink targets and creates a delayed placeholder; :1184-1211 uses
+     O_NOFOLLOW and explicit link handling.
+
+N07  High | chfn and chsh omit current-password/PAM authentication
+     crates/rustbox-applets/src/chfn.rs:371-415
+     crates/rustbox-applets/src/chfn.rs:451-487
+     crates/rustbox-applets/src/chsh.rs:314-364
+     crates/rustbox-applets/src/chsh.rs:365-498
+
+     The only non-root authorization check is that the real UID matches the
+     target passwd entry. Neither path authenticates the caller before changing
+     the account record. Under their traditional setuid/helper deployment, any
+     process running as the account can change its GECOS fields or login shell
+     without proving knowledge of the current credential, including a process
+     that obtained only a transient execution foothold.
+
+     Require PAM/current-password authentication according to system policy,
+     using the real caller identity, before any update. Oracle evidence:
+     util-linux-2.42.4 login-utils/chfn.c:494 and chsh.c:264 call auth_pam before
+     their respective setpwnam operations.
+
+N08  High | chfn/chsh can corrupt or lose concurrent /etc/passwd updates
+     crates/rustbox-applets/src/chfn.rs:182-203
+     crates/rustbox-applets/src/chfn.rs:459-485
+     crates/rustbox-applets/src/chsh.rs:436-493
+     crates/rustbox-sys/src/linux_x86_64.rs:1780-1793
+
+     chfn parses the database, drops comments and malformed/non-numeric records,
+     then opens the live /etc/passwd with O_TRUNC and rewrites it. It takes no
+     lock and ignores close errors. A crash, full filesystem, short/delayed I/O
+     failure, or concurrent account update can leave a truncated/partial file
+     or silently lose another update.
+
+     chsh preserves input lines but uses the fixed, nonexclusive, link-following
+     name /etc/passwd.chsh, takes no database lock, ignores close failure, and
+     renames the result over /etc/passwd. Concurrent chsh runs can share the
+     staging file or publish stale snapshots. These are privileged database
+     integrity failures under the intended installation model.
+
+     Lock before reading, create a unique private sibling exclusively, preserve
+     ownership/mode, check complete write and close/sync, then atomically rename
+     while holding the lock. Oracle evidence: util-linux-2.42.4
+     login-utils/setpwnam.c:75-157 uses a unique temporary file, lckpwdf,
+     checked output finalization, backup handling, atomic rename, and unlock.
+
+N09  High | Recursive chmod/chown/chgrp traversal can escape a replaced directory
+     crates/rustbox-applets/src/chmod.rs:108-160,192-208,275-322
+     crates/rustbox-applets/src/chown_common.rs:358-447,478-502,528-565
+
+     The recursive walkers lstat a pathname, mutate by pathname, open/read that
+     pathname as a directory later, and recurse through newly concatenated full
+     paths. They never pin the checked directory to a descriptor or revalidate
+     its device/inode after opening. An actor able to rename entries in a
+     traversed directory can replace a checked directory with a symlink during
+     the gap. read_dir follows the replacement; subsequent chmod/chown/chgrp
+     operations can affect files outside the requested tree with the caller's
+     authority. This is particularly serious when an administrator recursively
+     operates on an attacker-writable tree.
+
+     Use physical descriptor-relative traversal and apply metadata changes
+     relative to the pinned parent descriptor, with identity checks where the
+     operation must follow a link. Oracle evidence: Coreutils 9.12 chmod.c:396,
+     508 uses xfts_open/FTS_PHYSICAL and :324 uses fchmodat at fts_cwd_fd;
+     chown-core.c:422-454 and :559 similarly use descriptor-relative operations.
+
+N10  High | find -execdir/-okdir trusts an unsafe PATH after entering matched dirs
+     crates/rustbox-applets/src/findutils.rs:1322-1388
+     crates/rustbox-applets/src/findutils.rs:1870-1923
+     crates/rustbox-sys/src/linux_x86_64.rs:7720-7730
+
+     The parser accepts -execdir and -okdir without validating PATH. Execution
+     changes to the matched file's directory and then calls execvp on the user
+     command. If PATH contains `.`, an empty element, or another relative
+     component, an executable placed in an attacker-controlled matched
+     directory is selected. This converts a normally safer -execdir action into
+     arbitrary command execution, including in privileged maintenance scripts.
+
+     A local probe confirmed the behavior: with PATH=.:/usr/bin:/bin, a matched
+     directory containing `helper` caused `find ... -execdir helper marker ;`
+     to execute that local helper and create marker. Reject every relative or
+     empty PATH component before traversal, as GNU Findutils does.
+     Oracle evidence: findutils-4.10.0 find/parser.c:2725-2770 rejects unsafe
+     PATH values; doc/find.texi:2337-2345 documents the security requirement.
+
+N11  Medium | curl no-clobber output selection has a check/open race
+     crates/rustbox-applets/src/curl.rs:895-910
+     crates/rustbox-applets/src/curl.rs:11567-11593
+     crates/rustbox-applets/src/curl.rs:12136-12181
+
+     --no-clobber and default Content-Disposition collision protection use stat
+     to decide that a candidate is absent. The later writer opens the pathname
+     with truncation and without exclusive creation. A concurrent process can
+     create a regular file or symlink between those operations, after which curl
+     truncates the new entry or its referent despite the no-clobber guarantee.
+     Shared download directories are the relevant precondition.
+
+     Select and create candidates atomically with O_CREAT|O_EXCL, retrying only
+     on EEXIST/EISDIR, and stream to the returned descriptor. Oracle evidence:
+     curl-8.23.0 src/tool_cb_wrt.c:83-145 uses exclusive creation for both
+     no-clobber and server-selected filename protection.
+
+N12  Medium | curl buffers remote bodies and repeatedly decodes chunk prefixes
+     crates/rustbox-applets/src/curl.rs:3048-3121
+     crates/rustbox-applets/src/curl.rs:3184-3208
+     crates/rustbox-applets/src/curl.rs:3487-3622
+     crates/rustbox-applets/src/curl.rs:12095-12124
+
+     HTTP/0.9, Content-Length, unframed, and raw chunked responses are retained
+     in growable vectors until the entire response completes. Normal chunked
+     responses are worse: after each 8 KiB read the decoder starts again at
+     byte zero and allocates/reconstructs all decoded bytes seen so far. A large
+     slow chunked response therefore causes quadratic copying/CPU in addition
+     to linear unbounded memory. The later payload construction can duplicate
+     the body again before output. A remote server can exhaust client resources
+     unless the user explicitly supplied --max-filesize.
+
+     Content decompression also allocates up to a fixed 256 MiB independently
+     of a lower wire-size limit (curl.rs:2689-2777). Stream parsing, decoding,
+     decompression, and output with a default memory budget; enforce configured
+     limits on decoded as well as wire bytes.
+
+N13  Medium | Entropy failures silently produce fixed cookies and identifiers
+     crates/rustbox-applets/src/uuidgen.rs:317-348
+     crates/rustbox-applets/src/mcookie.rs:155-203
+     crates/rustbox-applets/src/fdisk.rs:1549,1599,2474
+     crates/rustbox-applets/src/e2fsprogs.rs:1256,4493,4807,4884,8339
+     crates/rustbox-applets/src/ext2fs.rs:12846,21752
+
+     These paths initialize random buffers to zero, discard getrandom failure,
+     and continue. uuidgen random mode then repeatedly emits the same zero-based
+     version-4 UUID. With no explicit seed files, mcookie hashes 128 zero bytes
+     and emits a predictable fixed authentication cookie. fdisk and filesystem
+     tools can publish zero/repeated disk, partition, filesystem, or hash-seed
+     identifiers. The failure condition is unusual on a healthy modern kernel,
+     but the command reports normal success precisely when uniqueness or secrecy
+     was not obtained.
+
+     Fail closed for authentication material and random UUIDs, or implement a
+     documented, stateful fallback that cannot silently return an all-zero
+     buffer. Propagate weak-randomness status where compatibility requires a
+     fallback. Oracle evidence: util-linux-2.42.4 lib/randutils.c:100-176 retries
+     getrandom, falls back to random devices, and mixes a PRNG; libuuid
+     src/gen_uuid.c:725-762 consumes and checks that facility.
+
+N14  Critical | Elevating the multicall ELF elevates every selectable applet
+     src/main.rs:11-19
+     src/lib.rs:679-765,818-889
+     crates/rustbox-applets/src/lib.rs:386,735
+     crates/rustbox-applets/src/posix_shell.rs:4810-4885,6188-6234
+
+     The process enters the generic dispatcher without examining its real and
+     effective IDs or capabilities. When argv[0] is `rustbox`, argv[1] selects
+     any applet; otherwise the caller-controlled invocation basename selects
+     it. No elevated-mode allowlist or privilege drop occurs before dispatch.
+     The registry includes both traditionally privileged tools and unrestricted
+     tools such as sh, cp, install, mount, and dd. The shell also launches
+     external commands without first reducing credentials.
+
+     Consequently, making the one multicall file setuid root to support newgrp,
+     chfn/chsh, crontab, or similar applets would make `rustbox sh -c ...` and
+     every other applet run with root effective authority. A setgid bit or file
+     capability similarly leaks that authority across the full registry. The
+     direct `rustbox APPLET` form means restricting which symlinks are installed
+     does not mitigate the issue.
+
+     The inspected target/debug/rustbox is mode 0755, so this is not an active
+     setuid exploit in the reviewed workspace. Do not grant privilege to the
+     multicall file. Privileged functionality needs an applet-specific,
+     fail-closed launch/helper design that authenticates the requested operation,
+     sanitizes its environment, and drops all authority before generic dispatch.
+
+N15  Critical | crontab trusts caller environment as its privileged target identity
+     crates/rustbox-applets/src/posix_sys_ipc.rs:85-93,142-164
+     crates/rustbox-applets/src/posix_sys_ipc.rs:204-215,262-285
+     crates/rustbox-applets/src/posix_sys_ipc.rs:1604-1615,1640-1748
+     crates/rustbox-sys/src/linux_x86_64.rs:4817-4824
+
+     crontab takes USER, then LOGNAME, as the account name; only its fallback
+     consults the effective UID. It also accepts RUSTBOX_CRON_SPOOL as the spool
+     root. The allow/deny check returns true whenever the effective UID is zero,
+     which is exactly the state of a conventional setuid-root crontab. The
+     selected user is concatenated without basename validation, and install
+     mode opens that pathname with creation and truncation while following
+     links.
+
+     In such a deployment, an ordinary caller can set USER=root and install
+     commands into root's crontab. Slash/dot-dot values or a chosen spool
+     override can instead direct privileged read, truncating write, creation,
+     or removal at another path. Edit mode additionally executes the
+     caller-selected VISUAL/EDITOR without dropping effective privilege. These
+     are direct local root-execution paths even if crontab is exposed through a
+     narrower wrapper rather than by setting the whole multicall file setuid.
+
+     Derive the subject from the real UID and a trusted account database,
+     ignore untrusted path/editor environment in elevated mode, apply policy to
+     the real caller, run the editor unprivileged, and publish through a locked,
+     descriptor-anchored spool operation. The current 0755 binary cannot write
+     a normally protected cron spool by itself; the finding applies when the
+     applet is given the privilege its conventional operation requires.
+
+N16  High | inetd discards configured user/group and runs services as inetd
+     crates/rustbox-applets/src/inetutils.rs:6952-6965,6967-7035
+     crates/rustbox-applets/src/inetutils.rs:7291-7354
+
+     The parser assigns the fifth configuration field to `_user` and discards
+     it. InetdService has no user or group fields, and neither the TCP nor UDP
+     execution path performs account lookup, supplementary-group setup,
+     setgid, or setuid. Thus a service configured to run under a low-privilege
+     account actually inherits inetd's identity, conventionally root.
+
+     A defect or command-execution primitive in any supposedly contained
+     service therefore becomes a root compromise. Treat current external
+     service entries as unsafe; retain and validate the configured identity,
+     establish groups and UID in the child, and fail closed on every transition.
+     Oracle evidence: inetutils-2.8 src/inetd.c:443-490 resolves the configured
+     account/group and performs checked setgid, initgroups, and setuid before
+     exec.
+
+N17  High | at lists/removes other users' jobs and accepts path traversal
+     crates/rustbox-applets/src/posix_sys_ipc.rs:85-93,150-164,262-285
+     crates/rustbox-applets/src/posix_sys_ipc.rs:2182-2262
+
+     at uses the same environment-derived username and effective-root policy
+     bypass as crontab. List mode returns every syntactically named job in the
+     spool and never verifies ownership. Remove mode accepts each operand as a
+     raw path component, does not require the job filename grammar, does not
+     inspect owner metadata or the job's recorded UID, and unlinks the joined
+     path. Enough `../` components escape the spool and can delete any file
+     accessible to the privileged process.
+
+     In a conventional privileged installation, one user can inspect/remove
+     other users' jobs and can turn `at -r` into a root-authority arbitrary-file
+     unlink. Validate a canonical job identifier before path construction,
+     anchor lookup/unlink to an open spool directory, authenticate ownership
+     against the real caller, and ignore caller-controlled spool roots. The
+     reviewed 0755 binary does not currently have this privileged authority.
+
+N18  Medium | newgrp omits password-authorized group transitions
+     crates/rustbox-applets/src/newgrp.rs:109-143
+
+     A non-root user is allowed only when the requested group is the primary
+     group or explicitly lists the user as a member. Every other request is
+     denied immediately; the implementation never reads the group password or
+     gshadow entry and never prompts for a password. This is fail-closed from a
+     security perspective, but it rejects a supported newgrp authorization
+     path and is observably incompatible on systems that use group passwords.
+
+     Implement the password path without weakening the membership checks, and
+     wipe entered secrets after verification. Oracle evidence:
+     util-linux-2.42.4 login-utils/newgrp.c:128-174 accepts primary/member/root
+     cases and otherwise verifies the group/gshadow password with crypt.
+
+N19  Medium | mailx can discard mail delivered during an interactive session
+     crates/rustbox-applets/src/posix_sys_ipc.rs:3072-3106
+     crates/rustbox-applets/src/posix_sys_ipc.rs:3124-3144,3183-3222
+
+     Receive mode reads the complete mailbox once, then may remain interactive
+     indefinitely. On EOF or quit it serializes only that stale in-memory
+     snapshot and opens the live mailbox with truncation. It takes no mailbox
+     lock and does not re-read or merge bytes appended by a delivery agent after
+     the initial read. Any mail arriving during the session is therefore lost.
+     The EOF path also discards the commit error and reports success.
+
+     Coordinate with the platform mailbox lock, verify the mailbox identity,
+     merge newly appended content under the lock, and publish with checked
+     write/close semantics. Report commit failures on every exit path. No pinned
+     mailx source is present in upstream/releases.json, so this is an integrity
+     invariant rather than a claimed difference from a pinned implementation.
+
+N20  Medium | inetd ignores wait semantics and does not attach UDP services to the socket
+     crates/rustbox-applets/src/inetutils.rs:7022-7035
+     crates/rustbox-applets/src/inetutils.rs:7273-7289,7291-7354
+
+     Although the parser stores `wait`, TCP dispatch always accepts a connection
+     and launches with the connected descriptor, which is `nowait` behavior.
+     The external UDP path explicitly discards the wait flag and launches the
+     child through ordinary stdio without duplicating the service socket to
+     descriptors 0-2 or consuming the pending datagram. Standard external UDP
+     servers therefore cannot receive/respond as inetd services.
+
+     A pending datagram can keep the listening descriptor readable, causing
+     repeated child launches up to the rate limit and then a hot poll/continue
+     loop until the rate window resets. This creates a remotely triggerable
+     service failure and resource-exhaustion condition. Implement the distinct
+     wait/nowait descriptor and child-reaping state machines, pass the correct
+     socket to the child, and consume/drop datagrams on launch failure.
+
+N21  High | unshare executes after failed ID maps, credential drops, and propagation setup
+     crates/rustbox-applets/src/unshare.rs:82-87,183-215
+     crates/rustbox-applets/src/unshare.rs:219-268,270-289
+
+     Several options that define the command's security context fail open.
+     --map-user, --map-group, --map-auto, --map-subids, --map-users,
+     --map-groups, and --owner merely request a user namespace; their values are
+     otherwise discarded. For --map-root-user/--map-current-user, writes to
+     /proc/self/setgroups, uid_map, and gid_map silently ignore open, write, and
+     close failures. Mount-propagation setup also ignores mount failure.
+     Finally, requested --setgid and --setuid calls have their results discarded
+     and supplementary groups are not cleared before the transition.
+
+     The selected command therefore runs even when the requested namespace ID
+     map, private/slave propagation, or privilege reduction was not established.
+     A root-run containment script can execute its payload with root IDs or
+     inherited supplementary groups after explicitly requesting a lower
+     identity. This is a sandbox/least-privilege bypass, not merely a diagnostic
+     mismatch.
+
+     Reject currently unimplemented mapping modes and require every requested
+     write, mount, setgroups, setgid, and setuid operation to succeed before
+     exec. Oracle evidence: util-linux-2.42.4 sys-utils/unshare.c:1102-1107 and
+     :1312-1318 abort on setgroups/setgid/setuid failures; its mapping and
+     setgroups-control paths likewise report failures rather than continuing.
+
+N22  High | FTP passive mode accepts a server-selected third-party address
+     crates/rustbox-applets/src/inetutils.rs:4021-4034
+     crates/rustbox-applets/src/inetutils.rs:4234-4284
+
+     The client parses all four address octets from a PASV reply and connects
+     to that address without comparing it to the control connection peer. A
+     malicious FTP server can therefore make the client open a TCP connection
+     to an arbitrary address and port reachable from the client's network. A
+     download can probe/read an internal service into a local file; an upload
+     sends caller-selected local file bytes to the chosen endpoint. This is a
+     firewall-boundary/SSRF primitive whenever passive IPv4 mode is selected.
+
+     Bind PASV data connections to the control peer address, using only the
+     returned port; EPSV already naturally supplies only a port. Oracle evidence:
+     inetutils-2.8 ftp/ftp.c:1418-1438 aborts when a PASV address differs from
+     the control peer before connect at :1449.
+
+N23  High | pax member names and tar/pax hard-link sources escape extraction
+     crates/rustbox-applets/src/pax.rs:1025-1143
+     crates/rustbox-applets/src/pax.rs:2451-2533,2807-2849
+     crates/rustbox-applets/src/tar.rs:493-505,533-565
+     crates/rustbox-applets/src/tar.rs:8689-8744,8956-9023
+
+     Pax carries the archive's raw `path` or extended `path` value into
+     extraction. After optional substitution it uses that byte string directly
+     as the target; it neither removes absolute prefixes nor rejects dot-dot
+     components. A regular entry named `../../outside` is therefore opened and
+     truncated outside the extraction directory. This is a direct traversal
+     and does not require the symlink setup described in N06.
+
+     Hard-link source names have a parallel defect. Pax passes an unmapped
+     archive link name directly to linkat. Tar normalizes the destination member
+     name but not `e.linkname`; it prefixes the latter with the destination
+     root while preserving `../`, allowing the source lookup to walk back out.
+     An archive can consequently publish a hard link to an existing external
+     inode at an apparently confined output name, subject to normal hard-link
+     permission and same-filesystem rules.
+
+     A contained local probe created a ustar entry named `../../escaped` and
+     ran Rustbox pax from a nested temporary extraction directory. Pax returned
+     success and created `/private/tmp/escaped`, two levels outside that
+     directory. Validate every post-substitution member and hard-link source,
+     and resolve both relative to a pinned extraction-directory descriptor.
+     GNU tar 1.35 extract.c:1493-1510 detects dot-dot in hard-link sources and
+     substitutes a delayed placeholder instead of linking through it.
+
+N24  High | lp destination traversal and predictable creation escape its spool
+     crates/rustbox-applets/src/posix_sys_ipc.rs:85-93,204-215
+     crates/rustbox-applets/src/posix_sys_ipc.rs:2465-2469,2504-2539
+     crates/rustbox-applets/src/posix_sys_ipc.rs:2541-2571
+     crates/rustbox-sys/src/linux_x86_64.rs:3428-3452
+
+     The printer destination comes directly from `-d`, LPDEST, or PRINTER and
+     is embedded in the request filename without requiring a single safe path
+     component. A value such as `../../name` therefore walks out of the spool
+     when the data and metadata paths are joined. Both files are opened with
+     create-and-truncate semantics that follow symlinks.
+
+     Request numbers are also selected by scanning for the largest visible
+     suffix and adding one, with no lock. Creation omits O_EXCL. Concurrent
+     submissions can choose the same request and overwrite one another; an
+     actor able to populate the shared spool can pre-place a symlink at the
+     predictable data or metadata name and redirect truncation. In a direct
+     spool design that grants lp extra group or helper authority, either flaw
+     can apply that authority to a path outside the intended queue.
+
+     Require a validated destination identifier, ignore caller path overrides
+     in elevated mode, hold the spool lock while allocating an ID, and create
+     files descriptor-relatively with O_EXCL and no-follow protections. The
+     current mode-0755 multicall has only the invoking user's authority; the
+     higher-impact case depends on granting the applet access to a protected
+     spool. No pinned print-spool implementation is available as an oracle.
+
+N25  Medium | syslogd permits multiline and kernel-facility log forgery
+     crates/rustbox-applets/src/inetutils.rs:6550-6563
+     crates/rustbox-applets/src/inetutils.rs:6684-6733
+
+     Incoming local and network datagrams retain embedded newlines and other
+     control bytes. A single unprivileged `/dev/log` sender can therefore make
+     one accepted message appear as multiple independent log records, including
+     forged timestamps, hostnames, tags, or severity text in the injected
+     lines. The timestamp shortcut also copies a timestamp-shaped body directly
+     without adding the known local hostname.
+
+     The priority parser additionally honors facility zero from an incoming
+     packet. Local users can label their records as kernel messages and route
+     them through `kern.*` rules, making them harder to distinguish from kernel
+     output. This compromises operational and audit-log integrity even though
+     the sender does not gain filesystem write permission directly.
+
+     Replace newlines and encode other control bytes before rule dispatch,
+     always attach trusted source metadata, and remap user-supplied kernel
+     facility messages to the user facility. Oracle evidence: inetutils-2.8
+     src/syslogd.c:1062-1118 maps LOG_KERN to LOG_USER and converts newline to
+     a space while caret-escaping other ASCII controls.
+
+N26  Medium | syslogd silently discards all messages without a valid rule
+     crates/rustbox-applets/src/inetutils.rs:6450-6547
+     crates/rustbox-applets/src/inetutils.rs:6625-6675,6728-6753
+
+     Configuration read failures are ignored, malformed selectors are skipped,
+     and no fallback rule is installed when the resulting rule vector is empty.
+     The daemon nevertheless binds its local and/or network sockets and enters
+     the receive loop. Every accepted log record is then discarded because the
+     dispatch loop has no destinations, with no startup failure or warning.
+
+     A missing, temporarily unreadable, or damaged configuration can therefore
+     turn a running system logger into a silent audit and diagnostic black hole.
+     Fail startup when policy requires a configuration, or install and report a
+     minimal emergency destination before accepting messages. Oracle evidence:
+     inetutils-2.8 src/syslogd.c:1852-1888 installs console LOG_ERR and all-user
+     LOG_EMERG routes if the primary configuration cannot be opened and no
+     earlier rules exist.
+
+N27  High | fsck.cramfs extraction accepts slash and dot-dot entry names
+     crates/rustbox-applets/src/fsck_cramfs.rs:62-83
+     crates/rustbox-applets/src/fsck_cramfs.rs:247-365
+
+     Directory-entry names are copied directly from the untrusted image and
+     joined to the accumulated relative path. The walker does not reject `/`,
+     `.`, or `..`. Regular files are then opened with truncation, symlinks are
+     published, and privileged extractions may create special nodes and apply
+     modes at the resulting host path.
+
+     A crafted cramfs image can therefore encode `..` or embedded separators
+     and make `--extract=DIR` create or truncate entries outside DIR. Existing
+     symlink parents add the same pathname-following risk as other extractors.
+     Validate each on-image directory name as one nonempty, non-dot component
+     and perform extraction through no-follow, descriptor-relative parent
+     walks. Oracle evidence: util-linux-2.42.4 disk-utils/fsck.cramfs.c:446-449
+     defines dangerous dot names, and :493-506 rejects embedded slash plus dot
+     and dot-dot before appending a component to the extraction path.
+
+N28  Critical | Elevated mount/umount grant every caller unrestricted authority
+     crates/rustbox-applets/src/mount.rs:137-225,255-303
+     crates/rustbox-applets/src/umount.rs:124-247
+
+     Neither applet distinguishes the real caller from the effective identity.
+     Mount does not apply fstab `user`, `users`, `owner`, or group policy and
+     sends caller-chosen source, target, filesystem type, flags, and data to
+     mount(2). Umount similarly sends every operand directly to umount2 without
+     checking who mounted it or whether policy authorizes that user.
+
+     If either applet receives the elevated authority traditionally needed to
+     serve non-root users, any caller can perform root-authority mount changes.
+     Arbitrary bind/overlay-style mounts or a crafted filesystem mounted without
+     forced nosuid/nodev/noexec restrictions can lead to root compromise;
+     arbitrary unmounts provide system-wide denial of service. This remains
+     exploitable through an applet-specific privileged launcher, not only by
+     setting the whole multicall binary setuid as warned in N14.
+
+     Determine restricted mode from the real identity, allow only policy-listed
+     operations, sanitize paths and options, and drop elevation before any
+     disallowed request reaches the kernel. Util-linux-2.42.4 libmount
+     context.c:79-85 marks setuid/non-root execution restricted; mount.c:46-58
+     and :1100-1112 drop privilege for an unauthorized direct source/target
+     request. libmount context_umount.c:509-670 checks fstab/utab user policy.
+     The reviewed mode-0755 binary does not itself grant this authority.
+
+N29  High | mount and umount ignore --namespace and modify the current namespace
+     crates/rustbox-applets/src/mount.rs:16-63,168-205,286-303
+     crates/rustbox-applets/src/umount.rs:15-34,150-175,195-247
+
+     Both option tables advertise `-N/--namespace`, but neither event loop
+     handles it. Mount proceeds directly to mount(2), and umount either walks
+     current `/proc/self/mountinfo` or calls umount2 in the caller's current
+     namespace. No diagnostic says that the requested isolation was discarded.
+
+     A privileged container or maintenance command intended to alter only a
+     target namespace can therefore mount over, detach, or recursively unmount
+     host-namespace paths instead. Reject the option until it is implemented;
+     otherwise open and validate the namespace, switch with checked setns, run
+     the complete operation there, and restore the original namespace.
+     Oracle evidence: util-linux-2.42.4 mount.c:890-900 and umount.c:590-600
+     fail if the target namespace cannot be established; libmount
+     context.c:3427-3636 performs and checks the namespace switches.
+
+N30  Medium | mount -a and umount -a are successful no-ops
+     crates/rustbox-applets/src/mount.rs:168-205,228-253
+     crates/rustbox-applets/src/umount.rs:142-177,179-247
+
+     Mount's parser accepts `-a`, but the event is discarded. With no operands,
+     the command takes the ordinary listing path, prints the current mounts,
+     and returns success without reading fstab or mounting anything. Umount does
+     set an `all` boolean, but uses it only to suppress the missing-operand
+     error; the final empty operand loop returns success without unmounting.
+
+     Boot, shutdown, recovery, or namespace setup scripts can therefore believe
+     a complete mount transition occurred while the prior state remains. Route
+     `-a` through explicit fstab/mountinfo iteration, propagate each failure,
+     and reject unsupported filters rather than ignoring them. Oracle evidence:
+     util-linux-2.42.4 mount.c:1049-1063 calls mount_all/remount_all; umount.c:
+     617-627 applies the type policy and calls umount_all.
+
+N31  High | nsenter accepts --join-cgroup but leaves the command in its old cgroup
+     crates/rustbox-applets/src/nsenter.rs:101-130
+     crates/rustbox-applets/src/nsenter.rs:159-176,186-315
+     crates/rustbox-applets/src/nsenter.rs:391-540
+
+     The option is present in help and the option table, but its event value is
+     not handled and no cgroup membership file is opened or written. When it is
+     combined with a real namespace selection, nsenter continues normally and
+     executes the payload, making the omission silent rather than fail-closed.
+
+     An orchestration or administrative command can therefore enter the target
+     cgroup namespace while its process remains a member of the caller's actual
+     cgroup. CPU, memory, process-count, I/O, and accounting constraints expected
+     from `--join-cgroup` do not apply, creating a resource-containment bypass.
+     Reject the option until supported, or pin the target cgroup and require the
+     membership write to succeed before exec.
+
+     Oracle evidence: util-linux-2.42.4 nsenter.c:817-821 validates cgroup v2 and
+     opens the target membership file; :927-931 joins before credential changes
+     and execution; :466-514 aborts if opening or writing cgroup.procs fails.
+
+N32  High | nsenter --net-socket silently executes outside the socket namespace
+     crates/rustbox-applets/src/nsenter.rs:106-130
+     crates/rustbox-applets/src/nsenter.rs:186-236,319-395
+
+     The `-N/--net-socket` handler validates that its argument is a nonnegative
+     integer and then discards it. It never duplicates the descriptor from the
+     target process, discovers that socket's network namespace, or enables the
+     network namespace slot. Used alone it ends with “no namespace specified,”
+     but combined with any implemented namespace option the command executes
+     successfully with the socket request silently omitted.
+
+     A launcher that requests a mount/user namespace plus the network namespace
+     associated with a target socket can therefore run its payload with the
+     caller's current network reachability, including unintended host-network
+     access. Fail immediately until the option is supported, or use a pinned
+     target pidfd/socket descriptor and require setns of the discovered network
+     namespace before exec. Oracle evidence: util-linux-2.42.4 nsenter.c:795-830
+     opens the socket-derived namespace, and :418-442 uses checked pidfd_getfd
+     and namespace ioctls rather than ignoring the descriptor.
+
+N33  Medium | sulogin returns success without authenticating or starting a shell
+     crates/rustbox-applets/src/sulogin.rs:13-97
+
+     After parsing options, the complete runtime behavior is an `isatty(0)`
+     check. On a terminal the applet immediately returns status zero. It never
+     reads passwd/shadow, prompts for or verifies the root password, applies the
+     timeout, uses the optional tty operand, prepares a root environment, or
+     executes a maintenance shell. `--login-shell` and `--force` are ignored.
+
+     This does not grant an unauthenticated shell, but a boot or recovery flow
+     can treat the successful exit as a completed single-user login while no
+     operator session was provided. That can prevent or confuse emergency
+     recovery precisely when ordinary services are unavailable. Until the
+     state machine is implemented, fail explicitly rather than returning
+     success. Oracle evidence: util-linux-2.42.4 sulogin.c:539-642 obtains and
+     validates the root credential database, :642-865 reads the password with
+     terminal controls and timeout, and :868-948 prepares and executes the
+     maintenance shell after successful authentication.
+
+N34  High | agetty ignores its tty and chroot, then execs login on inherited FDs
+     crates/rustbox-applets/src/agetty.rs:12-48,65-152
+
+     Apart from issue display, autologin, and login-program selection, almost
+     every accepted option and every positional value is discarded. The applet
+     never opens the requested `/dev/<line>`, verifies it is a tty, acquires a
+     controlling terminal, hangs up stale users, changes tty ownership/mode,
+     sets baud or termios, reads a login name, applies a timeout, changes root
+     or directory, or constructs configured login options. It simply execs the
+     login program on whatever descriptors and filesystem context it inherited.
+
+     A service configured with `--chroot` can consequently launch host-context
+     login instead of the intended jail. Missing vhangup and tty ownership/setup
+     also leave stale descriptor holders able to observe or inject terminal
+     traffic under deployment-specific conditions. Reject unsupported modes
+     rather than silently weakening them, and require checked tty/session/root
+     setup before exec. Oracle evidence: util-linux-2.42.4 agetty.c:418-520 opens
+     and initializes the requested tty and reads the login name; :558-579 checks
+     chroot/chdir and execs only after setup; :1058-1194 validates, protects,
+     hangs up, duplicates, and establishes the controlling tty.
+
+N35  Medium | cfdisk returns success without displaying or editing the disk
+     crates/rustbox-applets/src/cfdisk.rs:13-110
+
+     For a readable disk and tty stdin, cfdisk opens the operand read-only,
+     closes it, and immediately returns zero. `--zero`, `--read-only`, locking,
+     color, and sector-size effects are absent; there is no partition-table
+     parse, curses UI, command loop, write, reread, or confirmation. An operator
+     or automation wrapper can interpret success as a completed interaction
+     even though no partition state was inspected or changed.
+
+     Report the applet as unavailable until implemented, or enter a real UI and
+     return success only after a completed, checked outcome. Oracle evidence:
+     util-linux-2.42.4 disk-utils/cfdisk.c:2742-2855 creates a libfdisk context,
+     assigns and reads the device, initializes curses, runs `ui_run`, and then
+     releases the device and UI state.
+
+N36  High | fsck.minix reports most corrupt filesystems as clean and never repairs
+     crates/rustbox-applets/src/fsck_minix.rs:98-121,137-251
+
+     The implementation reads only the superblock and the inode/zone bitmaps.
+     Apart from validating a few superblock bounds and checking whether root
+     inode bit 1 is set, it never reads the inode table, traverses directories,
+     validates directory entries or `.`/`..`, follows direct or indirect zone
+     references, counts links, detects duplicate/out-of-range blocks, or
+     compares allocated objects with either bitmap. `--auto` and `--repair`
+     merely select a read-write open; no write is ever issued.
+
+     Consequently, extensive metadata corruption can receive exit status zero,
+     while a caller that explicitly requested repair can believe it completed.
+     Mount or recovery automation may then continue using an inconsistent
+     filesystem, compounding corruption or data loss. Until the full checker is
+     present, fail explicitly rather than certifying the partial inspection.
+     Oracle evidence: util-linux-2.42.4 fsck.minix.c:919-1135 walks inodes,
+     zones, and directories; :1145-1271 reconciles inode/zone use and link
+     counts; :1388-1439 runs those checks, writes repairs, and reports changed
+     or uncorrected state.
+
+N37  High | fsck ignores mounted-device and exclusive-lock safety requests
+     crates/rustbox-applets/src/fsck.rs:113-123,178-193
+     crates/rustbox-applets/src/fsck.rs:239-314
+
+     `-M` is parsed into `_ignore_mounted` and `-l` is accepted without setting
+     any state, but neither affects target selection or helper execution. The
+     applet therefore runs the filesystem-specific checker even when the target
+     is mounted, and it never serializes against a separate checker that uses
+     the same device. Both options silently claim safety properties that are
+     absent.
+
+     A repair-capable helper can race live filesystem writes or another repair,
+     producing additional metadata damage. Implement checked mount detection
+     and a device/disk lock before helper execution, or reject these options so
+     callers cannot rely on them. Oracle evidence: util-linux-2.42.4 fsck.c:
+     344-405 takes the disk lock; :688-704 locks before exec; :1295 and
+     :1343-1348 skip mounted targets under `-M`; :1673-1677 restricts `-l` to a
+     single-device operation.
+
+N38  High | fsck silently skips explicit unlisted devices and returns success
+     crates/rustbox-applets/src/fsck.rs:239-249,267-314
+
+     For an explicit device absent from the simplified fstab parser, the
+     dispatcher assigns filesystem type `auto`. It does not probe the device.
+     It then searches for a literal `fsck.auto`; when that normally nonexistent
+     helper is not found, it silently continues and returns the accumulated
+     success status. The same silent-success path applies whenever a selected
+     filesystem helper is absent.
+
+     A routine `fsck /dev/...` check of a device not listed in fstab can thus do
+     no checking at all while boot, repair, or operator automation proceeds as
+     if the filesystem were clean. Probe the actual type, choose the required
+     helper, and make missing required helpers an error. Oracle evidence:
+     util-linux-2.42.4 fsck.c:243-259 resolves explicit devices; :914-953
+     interprets/probes the type, defaults only as specified, and returns
+     `FSCK_EX_ERROR` when a required helper is absent; :1696-1718 accumulates
+     that result for explicit devices.
+
+N39  Medium | hwclock's mutating and control functions are successful no-ops
+     crates/rustbox-applets/src/hwclock.rs:151-215,217-303
+
+     The parser selects `--set`, `--hctosys`, `--systohc`, `--systz`,
+     `--adjust`, parameter get/set, and voltage-low read/clear modes, but the
+     common execution path only opens the RTC read-only and reads its current
+     time. It returns zero for every selected mode other than show/get without
+     setting the RTC or system clock, updating adjtime, reading or writing an
+     RTC parameter, or clearing voltage-low state. `--date`, UTC/local mode,
+     adjfile selection, and `--test` state likewise have no relevant effect.
+
+     Boot, shutdown, time-recovery, and hardware-maintenance scripts can thus
+     proceed after a clock transition that never occurred. A materially wrong
+     system time can in turn invalidate certificate, authentication-token, log,
+     and file-timestamp assumptions. Dispatch each function to its checked
+     operation and propagate failure, or reject unimplemented modes. Oracle
+     evidence: util-linux-2.42.4 hwclock.c:1026-1127 performs the selected clock
+     operation and adjtime update; :887-927 suppresses adjtime writes only in
+     explicit test mode.
+
+N40  Medium | logger ignores remote destinations and can silently lose messages
+     crates/rustbox-applets/src/logger.rs:244-308,310-437
+     crates/rustbox-applets/src/logger.rs:486-517
+
+     `-n/--server` and `-P/--port` are advertised and parsed, but neither event
+     is handled. Host, source-address, address-family, and output-format state
+     is also collected but never used. Unless a Unix socket was separately
+     selected, logger connects to `/dev/log` even when the caller requested a
+     remote collector. If that local connection is suppressed by the default
+     socket-error policy, it sends nothing and returns zero; successful local
+     connections also have every write result discarded.
+
+     Security and operations tooling can therefore believe an audit, alert, or
+     incident record reached its designated collector when it was misdirected
+     locally or lost. Implement the requested network transport and verify each
+     send, or reject the unsupported options. Oracle evidence: util-linux-2.42.4
+     logger.c:299-346 connects to the named host and port; :941-961 chooses the
+     Internet versus Unix socket and corresponding framing; :1231-1241 wires
+     TCP/UDP, server, and port selections into that path.
+
+N41  High | wdctl can arm a watchdog and close it without the magic disarm byte
+     crates/rustbox-applets/src/wdctl.rs:23-37,269-338
+
+     wdctl opens each watchdog device write-only even for a status query, an
+     operation that can start the watchdog countdown. It writes the magic-close
+     byte `V` only when the advertised option mask contains `0x0200`, but Linux
+     defines `WDIOF_MAGICCLOSE` as `0x0100`; `0x0200` is pretimeout support.
+     The adjacent timeout, pretimeout, and alarm capability constants are also
+     shifted. A normal magic-close-only device therefore reaches close without
+     the disarm write. The path after an information-ioctl failure does the same,
+     and the conditional write result is discarded when it is attempted.
+
+     Depending on the driver and `nowayout` policy, the host can reboot shortly
+     after a supposedly read-only `wdctl` query. Block signals around this
+     critical section and always perform/retry a checked magic-close write after
+     any successful device open. Oracle evidence: util-linux-2.42.4 wdctl.c:
+     51-55 defines the UAPI bits; :393-464 and :482-544 unconditionally retry
+     the disarm byte before closing and explicitly warn that omission can reboot
+     the machine.
+
+N42  High | eject proceeds after an ineffective, unchecked unmount
+     crates/rustbox-applets/src/eject.rs:59-95,137-223
+     crates/rustbox-applets/src/eject.rs:242-305
+
+     Device resolution returns an existing operand immediately. For a mounted
+     device such as `/dev/cdrom`, `find_mount_source` returns the source device,
+     not its mountpoint, and the code passes that source directly to the raw
+     `umount2` wrapper. The result is discarded. `-M/--no-partitions-unmount` is
+     parsed but unused, and there is no default enumeration/unmount of every
+     mounted partition. The applet then issues the eject ioctl regardless of
+     unmount success.
+
+     Removable media can therefore be detached while filesystems on it remain
+     mounted, risking failed writes, filesystem damage, and data loss. Resolve
+     mountpoints from mountinfo, unmount all required partitions, and abort the
+     eject if any required unmount fails. Oracle evidence: util-linux-2.42.4
+     eject.c:658-692 executes `/bin/umount` and treats abnormal or nonzero status
+     as fatal; :769-810 enumerates mounted partitions; :986-1000 completes the
+     required unmount sequence before attempting an eject method.
+
+N43  High | losetup ignores --nooverlap and creates conflicting writable mappings
+     crates/rustbox-applets/src/losetup.rs:199-224,252-353
+     crates/rustbox-applets/src/losetup.rs:357-396,460-478
+
+     `-L/--nooverlap` is included in the option table, but its event is never
+     handled and no overlap state reaches either attach path. With `--find`, the
+     applet always chooses a free loop device and attaches the requested backing
+     file; with an explicit loop device it attaches directly. Neither path
+     checks existing loop mappings for the same file, offset, and size range.
+
+     A caller explicitly relying on no-overlap can therefore obtain two
+     independently writable block-device views of the same backing bytes.
+     Mounting or otherwise modifying both can corrupt the contained filesystem
+     or disk image. Reject the option until supported, or atomically inspect and
+     reuse/reject overlapping mappings before attach. Oracle evidence:
+     util-linux-2.42.4 losetup.c:568-641 checks both free-device and explicit-
+     device requests, safely reuses only an exact compatible mapping, and
+     rejects partial, read-only-incompatible, or encrypted overlaps.
+
+N44  High | modprobe silently skips configured install and remove commands
+     crates/rustbox-applets/src/kmod.rs:1657-1713,1952-2043
+     crates/rustbox-applets/src/kmod.rs:2280-2313,2316-2444
+
+     The configuration parser stores `install MODULE COMMAND` and `remove
+     MODULE COMMAND` directives. During insertion, however, an install command
+     only suppresses the normal module load; the command is printed in dry-run
+     or verbose modes but is never executed, and the applet returns success.
+     During removal, the stored remove-command table is not consulted at all:
+     the applet calls `delete_module` directly. `--ignore-install` and
+     `--ignore-remove` both set one shared flag, but that flag cannot restore
+     behavior which is absent from the normal path.
+
+     These directives are privileged module policy, not cosmetic output. An
+     install hook may perform a required preparatory or alternate load, while
+     a remove hook may refuse an unsafe unload or perform required teardown.
+     Rustbox can therefore report that an install succeeded without doing
+     anything, or unload a kernel module despite a configured replacement
+     command. Execute the selected command with kmod-compatible option
+     substitution and checked status, or reject configurations containing
+     unsupported commands before changing kernel state. Oracle evidence:
+     kmod-34.3 libkmod/libkmod-module.c:810-845,1058-1085 expands and executes
+     install commands instead of inserting the module; tools/modprobe.c:
+     393-489 selects and checks remove commands instead of calling the raw
+     unload path.
+
+N45  High | sfdisk fabricates its in-use check and ignores exclusive locking
+     crates/rustbox-applets/src/sfdisk.rs:21-66,787-845
+     crates/rustbox-applets/src/sfdisk.rs:1125-1146,1326-1369
+
+     Unless `--no-reread` or quiet mode is selected, the default path prints
+     `Checking that no-one is using this disk right now ... OK` without
+     examining mounts, swaps, open partitions, or any other use state. The
+     advertised `--lock[=mode]` event is also never handled, so no exclusive
+     device lock is acquired. The applet can then open the disk read-write and
+     replace its GPT structures.
+
+     A caller is thus given an affirmative but fictitious safety result before
+     repartitioning a disk that may be mounted or concurrently managed. This
+     can race another partition writer or invalidate live filesystem and swap
+     mappings, with corruption and data-loss consequences. Perform the real
+     in-use check and fail unless explicitly forced, and honor a checked device
+     lock throughout the transaction. Oracle evidence: util-linux-2.42.4
+     disk-utils/sfdisk.c:1898-1913 calls `fdisk_device_is_used` and refuses an
+     in-use disk without `--force`; :2244-2256,2471-2476 and :1127 acquire the
+     requested block-device lock.
+
+N46  Medium | sfdisk mutators discard I/O failures and report success
+     crates/rustbox-applets/src/sfdisk.rs:715-767
+     crates/rustbox-applets/src/sfdisk.rs:1000-1018,1025-1068,1096-1122
+
+     `--disk-id` returns zero when opening the disk fails and discards the disk-
+     ID write result. The DOS `--part-type` and `--delete` paths likewise
+     ignore open or `pwrite` failures and return zero; invalid type text can
+     also fall through as success. Updating GPT attributes checks primary-copy
+     writes but discards both writes to the backup entry array and header, then
+     reports success even if the redundant GPT is stale or damaged.
+
+     Provisioning and recovery scripts can therefore continue on the false
+     premise that requested partition metadata was durably changed. A partial
+     GPT update also defeats the redundancy on which later recovery relies.
+     Require complete writes, propagate open/write/close/sync failures, and
+     report a partial redundant-label update as failure. Oracle evidence:
+     util-linux-2.42.4 disk-utils/sfdisk.c:650-678 propagates disk-label write
+     and device-finalization status; libfdisk/src/context.c:763-800 checks
+     fsync and close while deassigning a writable device.
+
+N47  High | mkswap omits mounted-device, locking, and bad-block safeguards
+     crates/rustbox-applets/src/mkswap.rs:115-165,186-290
+     crates/rustbox-applets/src/mkswap.rs:331-445,457-543
+
+     `--lock[=mode]` is accepted but its event is not handled, so the target is
+     never exclusively locked. More importantly, the applet never tests
+     whether the device is mounted before opening it read-write and replacing
+     bytes beginning at the swap-header offset. `--check` is parsed, but the
+     resulting boolean is explicitly discarded; no page is read or marked bad
+     in the header. Final fsync and close failures are also ignored.
+
+     An accidental or raced invocation can overwrite metadata on a live
+     filesystem, while a caller explicitly requesting bad-block validation can
+     create swap over unreliable pages and receive success. Refuse mounted
+     targets, hold the requested device lock, implement or reject `--check`,
+     and require successful finalization before returning zero. Oracle
+     evidence: util-linux-2.42.4 disk-utils/mkswap.c:444-450 obtains the block-
+     device lock and defines the supported check cases; :753-770 rejects a
+     mounted target and runs the bad-block scan; :537-547 checks the complete
+     signature write, with close-time fsync supplying durability.
+
+N48  High | mkfs.minix overwrites mounted or concurrently managed targets
+     crates/rustbox-applets/src/mkfs_minix.rs:59-165,186-214
+     crates/rustbox-applets/src/mkfs_minix.rs:275-292,294-415
+
+     `--check` and `--lock[=mode]` are accepted but have no event handlers.
+     Consequently the applet neither scans the device nor obtains the requested
+     exclusive lock. It also performs no mounted-target check. After a pathname
+     stat and size query it constructs a replacement filesystem image, opens
+     the target read-write, and writes that image from offset zero.
+
+     A mistaken or raced invocation can therefore replace metadata on a live
+     mounted filesystem, or interleave destructive writes with another device
+     manager. A caller requesting `--check` is also falsely assured that bad
+     blocks were excluded. Refuse mounted targets, acquire and hold the chosen
+     lock, and implement or reject the scan before any filesystem write. Oracle
+     evidence: util-linux-2.42.4 disk-utils/mkfs.minix.c:813-826 records the
+     check and lock requests; :848-864 refuses a mounted device, opens and locks
+     it, and scans blocks before building metadata; :866-872 writes and checks
+     close-time finalization.
+
+N49  Medium | mkfs.minix allocates memory equal to the complete filesystem
+     crates/rustbox-applets/src/mkfs_minix.rs:203-268,294-399
+
+     The device or requested block count determines `total_bytes`, after which
+     the applet creates one zero-filled vector of that full size. It builds the
+     superblock, maps, inode table, root directory, and every unused data block
+     in this vector before opening the target. A one-terabyte device therefore
+     requests roughly one terabyte of process memory; on narrower platforms the
+     saturating size conversion can instead request the maximum addressable
+     vector. Allocation failure in this runtime is not converted into the
+     applet's documented error status.
+
+     Formatting a normal large target can exhaust system memory or abort the
+     multicall process before any useful work occurs. Allocate only bounded
+     metadata structures and write or zero required ranges incrementally.
+     Oracle evidence: util-linux-2.42.4 disk-utils/mkfs.minix.c:510-579
+     allocates the 1 KiB superblock, inode/zone maps, and inode table rather
+     than the filesystem capacity; :187-221 writes those bounded structures
+     and the root directory to their offsets.
+
+N50  High | mkfs.cramfs deduplicates distinct files on a CRC32 collision
+     crates/rustbox-applets/src/mkfs_cramfs.rs:239-311,471-482
+
+     The deduplication key contains only file length and an unkeyed 32-bit CRC.
+     A later regular file or symlink with the same length and CRC immediately
+     receives the earlier object's data offset; the bytes are never compared.
+     CRC32 collisions are practical to construct, so equality of this key does
+     not establish equality of content.
+
+     A crafted input tree can therefore make a pathname in the generated image
+     expose another colliding file's bytes while the formatter returns success
+     and emits a valid whole-image checksum. This breaks image-content
+     integrity and can substitute configuration or executable data in build
+     pipelines that accept partly untrusted trees. Keep candidate hashing as a
+     lookup optimization only and byte-compare before reusing an offset. Oracle
+     evidence: util-linux-2.42.4 disk-utils/mkfs.cramfs.c:210-223 computes an
+     MD5 prefilter, but :226-267 still maps and compares every byte before
+     marking files identical.
+
+N51  Medium | mkfs.cramfs ignores its requested output lock and close failure
+     crates/rustbox-applets/src/mkfs_cramfs.rs:314-433,525-556
+
+     `-l[=mode]` is recognized by the custom option scanner but no mode is
+     stored and no lock is acquired. The output is then opened with truncation
+     and written in chunks, after which the close result is discarded. Two
+     image writers relying on the advertised exclusive lock can race on the
+     same output, and delayed allocation or device errors reported at close are
+     converted to success.
+
+     Honor the requested lock for the entire output transaction and treat
+     close-time failure as an image-write failure. Oracle evidence:
+     util-linux-2.42.4 disk-utils/mkfs.cramfs.c:738-772 records the lock mode;
+     :815-820 locks the opened output; :909-914 requires the full write and a
+     successful checked close.
+
+N52  Medium | mkfs.cramfs silently omits or narrows input despite -E
+     crates/rustbox-applets/src/mkfs_cramfs.rs:70-183,314-433
+
+     Directory components longer than 252 bytes are skipped with no diagnostic
+     rather than represented or reported. File and symlink sizes are silently
+     capped to 24 bits, while UIDs and GIDs are narrowed to 16 and 8 bits.
+     Although `-E` is advertised to turn every warning into an error, its event
+     shares an empty handler with the obsolete `-s` option; the applet always
+     returns success after creating the lossy image.
+
+     Automated image builds can omit a required file or assign it unintended
+     ownership while treating the artifact as complete. Track every truncation
+     or skip, emit the corresponding warning, and make any such condition fatal
+     under `-E`. Oracle evidence: util-linux-2.42.4 disk-utils/mkfs.cramfs.c:
+     333-367 records filename, skip, owner, and size loss; :920-945 reports all
+     losses and returns `MKFS_EX_ERROR` when `-E` was selected.
+
+N53  High | mke2fs formats mounted filesystems without requiring force
+     crates/rustbox-applets/src/e2fsprogs.rs:5701-5943,5972-6024
+     crates/rustbox-applets/src/e2fsprogs.rs:4263-4269,5341-5394
+
+     The front end parses `-F` into `FormatOpts.force`, but no formatting path
+     reads that field. It performs no mount, busy-device, or exclusive-use
+     check before opening or creating the operand read-write. The formatter
+     then zeros the beginning and end of the target and writes new ext-family
+     allocation metadata regardless of whether the device backs a mounted
+     filesystem.
+
+     A mistaken invocation can therefore destroy a live filesystem without the
+     explicit force acknowledgement expected by mke2fs, potentially racing
+     kernel writes and producing immediate corruption or data loss. Determine
+     mount/busy state before the writable open and refuse unless the exact
+     upstream force policy permits proceeding. Oracle evidence:
+     e2fsprogs-1.47.4 misc/mke2fs.c:2150-2162 calls `check_mount` before sizing
+     or opening the device; :3596-3617 performs destructive zeroing only after
+     that gate. The oracle separately applies the same check to a journal
+     device at :3633-3648.
+
+N54  High | writable e2fsck repairs mounted filesystems without a safety gate
+     crates/rustbox-applets/src/e2fsprogs.rs:6799-6971
+     crates/rustbox-applets/src/e2fsprogs.rs:6136-6164
+
+     Unless `-n` is selected, the front end opens each operand read-write and
+     enters the repair engine. There is no mountpoint, mounted-device, or busy-
+     use check before that open or before metadata repairs. `-y` and preen mode
+     can therefore approve and write fixes noninteractively while the kernel is
+     simultaneously updating the mounted filesystem.
+
+     Concurrent offline-style repair and live filesystem operation can produce
+     severe metadata corruption and data loss. Permit mounted filesystems only
+     under the narrow read-only policy, and reject writable or busy checks
+     before opening for modification. Oracle evidence: e2fsprogs-1.47.4
+     e2fsck/unix.c:232-287 distinguishes unmounted, read-only-root, read-only
+     check, busy, and writable cases, warning or aborting as required;
+     :1489-1497 invokes that gate before opening and checking the filesystem.
+
+N55  High | tune2fs substitutes test environment variables for mount detection
+     crates/rustbox-applets/src/e2fsprogs.rs:7792-7963
+     crates/rustbox-applets/src/e2fsprogs.rs:8344-8541,8613-8667
+
+     The `mounted` and read-only-mount booleans are derived exclusively from
+     `EXT2FS_PRETEND_RW_MOUNT` and `EXT2FS_PRETEND_RO_MOUNT`. The applet never
+     inspects the actual mount table or device-use state. In normal production
+     environments both values are therefore false. Subsequent guards that are
+     intended to prohibit online changes to MMP, metadata checksums, uninit-bg,
+     quota/project state, UUID checksums, and inode size are silently bypassed.
+
+     Applying these offline metadata transformations to a mounted filesystem
+     can race the kernel's cached metadata and cause corruption or inconsistent
+     feature interpretation. Determine real mounted, read-only, root, and busy
+     state; retain pretend state only inside tests. Oracle evidence:
+     e2fsprogs-1.47.4 misc/tune2fs.c:3338-3364 calls
+     `ext2fs_check_mount_point` and uses the resulting flags when selecting
+     writable/exclusive access; :1198-1655 applies those real flags to feature-
+     transition restrictions.
+
+N56  High | resize2fs runs its offline mutation engine on mounted filesystems
+     crates/rustbox-applets/src/e2fsprogs.rs:13050-13164
+     crates/rustbox-applets/src/e2fsprogs.rs:13166-13422
+
+     resize2fs opens every non-query target read-write but never determines
+     whether it is mounted or where. After only superblock consistency and size
+     checks, it calls the same raw offline resize engine for all targets. This
+     also leaves mounted shrink and 32/64-bit conversion requests without their
+     required prohibition. The `-F` flush result and successful-path truncate
+     and close results are discarded as well.
+
+     Offline relocation and accounting updates can race live kernel metadata,
+     corrupting a mounted filesystem. Detect actual mount state before choosing
+     an algorithm; use the kernel-backed online resize path only for supported
+     mounted growth, and reject mounted shrink or feature-width conversion.
+     Oracle evidence: e2fsprogs-1.47.4 resize/main.c:343-365 resolves mount
+     state and mountpoint; :408-425 selects exclusive offline versus direct-I/O
+     mounted access; :619-623 rejects mounted 64-bit conversion; :652-673
+     dispatches mounted targets to `online_resize_fs` and unmounted targets to
+     the offline engine.
+
+N57  High | badblocks non-destructive mode conceals failed data restoration
+     crates/rustbox-applets/src/e2fsprogs.rs:14567-14685
+
+     For each chunk, `badblocks -n` reads the original bytes, overwrites them
+     with a test pattern, and then attempts to restore the saved bytes. The
+     restoration result is explicitly discarded. A short write or I/O error
+     during that final step is neither added to the bad-block list nor reflected
+     in the exit status, so the command can return success while some of the
+     caller's original data remains replaced by the test pattern.
+
+     Treat any incomplete restoration as an immediate, prominent failure and
+     preserve its error status through final synchronization and close. The
+     pinned e2fsprogs implementation also fails to check the return from its
+     restoration `do_write` at misc/badblocks.c:958-961, so this is an
+     independent data-integrity requirement rather than a claimed semantic
+     difference from that oracle.
+
+N58  High | badblocks write tests run on mounted devices without the -f gate
+     crates/rustbox-applets/src/e2fsprogs.rs:14688-14787
+
+     The option parser accepts `-f` but discards it. Both destructive `-w` and
+     non-destructive `-n` then open the operand read-write and begin replacing
+     block contents without determining whether the device is mounted or busy.
+     In particular, `-w` writes four patterns over every selected block. An
+     accidental invocation against a live filesystem can therefore destroy
+     data immediately, without the force acknowledgement the interface is
+     expected to require.
+
+     Query real mounted and busy state before the writable open, refuse unsafe
+     targets unless `-f` was explicitly selected, and retain the force choice
+     rather than treating it as a no-op. Oracle evidence: e2fsprogs-1.47.4
+     misc/badblocks.c:993-1026 rejects mounted or busy targets unless forced;
+     :1101-1132 records `-f` and the two write-test modes; :1266-1271 invokes
+     the safety check before opening a write-test target.
+
+N59  High | e2undo replays onto mounted filesystems in normal environments
+     crates/rustbox-applets/src/e2fsprogs.rs:14253-14282
+
+     The sole mounted-filesystem test is whether either
+     `EXT2FS_PRETEND_RW_MOUNT` or `EXT2FS_PRETEND_RO_MOUNT` exists and is
+     nonzero. No real mount-table or device-use query is made. In production,
+     those test variables will normally be absent, after which e2undo opens the
+     target read-write and directly replays saved filesystem blocks while the
+     kernel may still be modifying and caching the mounted filesystem.
+
+     Offline metadata replay against a live filesystem can cause severe
+     corruption and data loss. Determine the actual mounted/busy state and fail
+     closed if it cannot be established before opening the target. Oracle
+     evidence: e2fsprogs-1.47.4 misc/e2undo.c:436-448 calls
+     `ext2fs_check_if_mounted` and rejects every mounted target; :456-462 then
+     requests exclusive access before replay.
+
+N60  High | e2undo reports success after incomplete or failed replay I/O
+     crates/rustbox-applets/src/e2fsprogs.rs:14379-14561
+
+     Read and write failures encountered while loading or replaying undo extents
+     set `io_error` and the applet continues. It prints a warning and attempts
+     to mark the filesystem erroneous, but the final return value tests only
+     `csum_error`. Therefore a failed undo-file read, a failed target-device
+     write, failure to mark the filesystem, undo-recorder finalization failure,
+     or target close failure can still produce exit status zero. An unfinished
+     undo record likewise sets `force` and warns but does not make the status
+     fail.
+
+     Recovery automation can continue as if the filesystem was restored even
+     though it is a mixture of old and new metadata. Preserve every replay,
+     error-marking, synchronization, undo-finalization, and close failure in a
+     nonzero final status. The pinned implementation also returns only its
+     checksum-error flag at misc/e2undo.c:599-659 despite recording I/O errors,
+     so the status portion is an independent integrity requirement rather than
+     a claimed semantic difference from that oracle.
+
+N61  High | e2image -I claims restoration after writing only one superblock
+     crates/rustbox-applets/src/e2fsprogs.rs:13739-13767
+
+     Install mode validates only the image magic and superblock offset, reads
+     1024 bytes from that offset, and writes those bytes to offset 1024 of the
+     target. It does not restore the image's group descriptors, allocation
+     bitmaps, or inode tables. It nevertheless returns zero if that single
+     write succeeds, even though the option promises to install saved metadata
+     for emergency recovery.
+
+     Applying a historical superblock without its corresponding metadata can
+     leave the filesystem internally inconsistent and make subsequent recovery
+     more destructive. Parse and validate the complete image structure, restore
+     every required metadata class with checked I/O, and return success only
+     after durable finalization. Oracle evidence: e2fsprogs-1.47.4
+     misc/e2image.c:1420-1483 opens the metadata image, reads its bitmaps,
+     redirects the filesystem object to the target, restores every inode-table
+     block, and closes the dirty object so the superblock, group descriptors,
+     and bitmaps are written. lib/ext2fs/imager.c:149-195 performs and checks the
+     per-group inode-table restoration.
+
+N62  Medium | e4defrag returns success without defragmenting anything
+     crates/rustbox-applets/src/e2fsprogs.rs:15171-15223
+
+     Normal mode opens each operand read-only, requests FIEMAP extents, prints
+     only when verbose, and exits zero. It never creates a donor file and never
+     issues an extent-move operation. FIEMAP failure is also converted into an
+     empty extent list and success. Directory and block-device operands are not
+     traversed or resolved to their mounted filesystems, yet may still count as
+     successfully processed.
+
+     Maintenance scripts can therefore believe fragmentation was repaired when
+     no filesystem state changed. Either implement the complete online move and
+     verification workflow or reject non-check mode. Oracle evidence:
+     e2fsprogs-1.47.4 misc/e4defrag.c:1302-1388 repeatedly invokes
+     `EXT4_IOC_MOVE_EXT`, checks each result, and advances by the number of
+     extents actually moved; :1738-1860 validates and traverses file,
+     directory, and mounted-device operands.
+
+N63  High | e4crypt fabricates key installation and does not set fscrypt policy
+     crates/rustbox-applets/src/e2fsprogs.rs:15225-15308
+
+     `add_key` ignores passphrase, salt, keyring, and path semantics. It merely
+     generates eight random bytes, prints them as an “Added key” descriptor,
+     and returns zero without deriving or installing secret key material.
+     `new_session` is an unconditional successful no-op. `set_policy` writes the
+     caller's descriptor text to an ordinary pathname xattr named
+     `encryption.policy` instead of constructing and applying a kernel fscrypt
+     policy, while `get_policy` reads that same surrogate xattr.
+
+     A caller can receive explicit success while no encryption key is available
+     and no kernel-enforced encryption policy was established. This invalidates
+     a security boundary and can also make encrypted data unexpectedly
+     inaccessible. Reject these commands until real keyring/fscrypt support is
+     present, and never print success before the kernel confirms the operation.
+     Oracle evidence: e2fsprogs-1.47.4 misc/e4crypt.c:394-439 derives the key;
+     :549-590 searches and inserts it in the requested keyring; :336-391 applies
+     `EXT4_IOC_SET_ENCRYPTION_POLICY`; and :798-819 creates and propagates a new
+     session keyring with checked `keyctl` calls.
+
+N64  High | Recursive chattr can apply flags outside a raced directory tree
+     crates/rustbox-applets/src/e2fsprogs.rs:14816-14823
+     crates/rustbox-applets/src/e2fsprogs.rs:14943-14992
+
+     The recursive path lstat-checks whether a pathname is a directory, opens
+     that pathname separately to issue flag ioctls, later opens it again for
+     enumeration, and constructs child pathnames textually. No directory
+     descriptor pins the object between those steps. An actor able to rename
+     entries in the traversed tree can replace a checked directory with a
+     symlink, causing immutable, append-only, or other flags to be queried or
+     set on an external target with the administrator's authority.
+
+     Use a descriptor-relative, no-follow traversal and issue the attribute
+     ioctl only on the exact object reached through its pinned parent. The
+     pinned chattr implementation also uses lstat followed by pathname-based
+     flag operations and recursion at misc/chattr.c:213-284, so this is an
+     independent privileged-tree hardening requirement, analogous to N09,
+     rather than a claimed divergence from the oracle.
+
+N65  Medium | fuse2fs is replaced by a privileged kernel ext4 mount
+     crates/rustbox-applets/src/e2fsprogs.rs:15355-15391
+     crates/rustbox-sys/src/linux_x86_64.rs:7031-7053
+
+     After a read-only superblock probe, the applet calls the raw mount syscall
+     with filesystem type `ext4`; it never opens `/dev/fuse`, serves FUSE
+     requests, or implements the documented user-space permission model.
+     Unprivileged users therefore receive a failure instead of a FUSE mount,
+     while a privileged invocation creates a kernel ext4 mount. All options are
+     passed as one ext4 data string with mount flags fixed at zero, so generic
+     FUSE and VFS choices such as read-only, nosuid, nodev, allow_other,
+     default_permissions, offset, and fakeroot are not implemented as promised.
+
+     Do not expose this substitution as fuse2fs. Implement the FUSE request
+     loop and option/security model, or fail explicitly. Oracle evidence:
+     e2fsprogs-1.47.4 misc/fuse2fs.c:4680-4795 opens the filesystem exclusively
+     through libext2fs with read-only fallback; :4915-4953 builds the FUSE
+     security options and enters `fuse_main` with the filesystem operations.
+
+N66  Medium | mklost+found suppresses creation failure and omits preallocation
+     crates/rustbox-applets/src/e2fsprogs.rs:15420-15430
+
+     With no arguments the applet discards both mkdir and chmod results, prints
+     a version line, and returns zero. It creates no temporary directory entries
+     to grow and preallocate the lost+found directory. Thus permission denial,
+     an existing conflicting object, or chmod failure is reported as success;
+     even successful creation lacks the reserved directory blocks that are the
+     utility's purpose for emergency inode reconnection.
+
+     Propagate creation and mode failures and perform checked preallocation
+     before success. Oracle evidence: e2fsprogs-1.47.4
+     misc/mklost+found.c:53-84 requires mkdir, grows the directory beyond the
+     direct-block threshold with temporary maximum-length entries, and requires
+     every cleanup unlink to succeed.
+
+N67  Medium | logsave silently loses the requested execution log
+     crates/rustbox-applets/src/e2fsprogs.rs:15432-15455
+
+     The child command's captured output is emitted to the terminal, but failure
+     to open the log is ignored. If opening succeeds, a short/failed write and
+     close failure are also discarded. The applet returns only the child status,
+     so a successful child produces status zero even when none of its output was
+     saved. This defeats the applet's audit and post-crash diagnostic purpose.
+
+     Make unrecoverable log publication failures visible in the final status,
+     or retain and retry the complete captured stream under an explicit policy.
+     Oracle evidence: e2fsprogs-1.47.4 misc/logsave.c:283-333 buffers output if
+     the log cannot initially be opened, backgrounds a retry loop, and performs
+     a complete write once the destination becomes available.
+
+N68  High | wipefs ignores its requested device lock and durable finalization
+     crates/rustbox-applets/src/wipefs.rs:151-292
+     crates/rustbox-applets/src/wipefs.rs:370-460
+
+     `--lock[=mode]` has an option specification but no event handler, so every
+     requested lock mode is discarded. Signature probing, optional backup, and
+     erasure then proceed without the advisory exclusion the caller requested.
+     Final fsync and close results are discarded, and a backup file's close is
+     likewise unchecked. The applet can therefore return zero after a
+     concurrent device manager raced its probe/write sequence or after modified
+     signatures failed to reach stable storage.
+
+     Acquire and retain the selected lock before probing, and propagate backup
+     finalization, target fsync, and target close failures. Oracle evidence:
+     util-linux-2.42.4 misc-utils/wipefs.c:517-535 locks the probe descriptor;
+     :593-616 requires fsync and close success; :703-759 records the requested
+     lock mode rather than discarding it.
+
+N69  High | fdisk ignores explicit locking and does not report an in-use disk
+     crates/rustbox-applets/src/fdisk.rs:25-40
+     crates/rustbox-applets/src/fdisk.rs:3210-3355,3453-3492
+
+     The parser advertises `--lock[=mode]`, but its event falls through the
+     default empty handler. Interactive mode opens the disk read-write without
+     acquiring a lock or checking whether partitions on it are mounted, active
+     swap, or otherwise in use. A caller who explicitly requested exclusion can
+     therefore edit a table concurrently with another fdisk, udev process, or
+     storage manager, and receives none of the expected live-use warning.
+
+     Apply the requested lock to the opened descriptor for the whole session
+     and determine device-use state before edits. Oracle evidence:
+     util-linux-2.42.4 disk-utils/fdisk.c:1308-1312 records the lock mode;
+     :1388-1401 warns when the disk is in use and obtains the lock before
+     entering the menu.
+
+N70  High | fdisk fabricates sync and kernel partition-table reread success
+     crates/rustbox-applets/src/fdisk.rs:1708-1789
+     crates/rustbox-applets/src/fdisk.rs:2924-2959,3112-3118
+
+     After writing label sectors, fdisk discards the fsync result. For a block
+     device it then prints “Calling ioctl() to re-read partition table” and
+     “Syncing disks” without issuing either an ioctl or a system sync. A close
+     error is also discarded by the caller. If the initial read-write open was
+     denied and fell back to read-only, `write_label` merely warns and returns
+     success, and the normal `w` command exits zero despite writing nothing.
+
+     Automation can proceed while the kernel still exposes the old partition
+     geometry, while writes are not durable, or while no table changed at all.
+     This creates a realistic wrong-partition formatting and data-loss hazard.
+     Require writable state and checked fsync/close, actually request the
+     appropriate full or per-partition kernel reread, and fail if it cannot be
+     completed. Oracle evidence: util-linux-2.42.4
+     disk-utils/fdisk-menu.c:604-627 writes, invokes `fdisk_reread_changes` or
+     `fdisk_reread_partition_table`, deassigns the device, and converts any
+     failure to a nonzero exit. libfdisk/src/context.c:763-809 checks fsync and
+     close; :855-892 performs and checks `BLKRRPART`.
+
+N71  Medium | fdisk accepts --wipe controls but leaves stale signatures intact
+     crates/rustbox-applets/src/fdisk.rs:25-40
+     crates/rustbox-applets/src/fdisk.rs:3210-3355
+
+     `--wipe` and `--wipe-partitions` are both parsed, but neither value is
+     validated, stored, or consulted by table creation and partition writes.
+     Even `--wipe always` therefore leaves old filesystem, RAID, or partition-
+     table signatures in affected regions while returning normal success.
+     Subsequent probing can identify the stale structure or present ambiguous
+     ownership, contrary to an explicit destructive-cleanup request.
+
+     Implement all advertised wipe modes or reject them before opening the
+     disk. Oracle evidence: util-linux-2.42.4 disk-utils/fdisk.c:1056-1085
+     selects and explains whole-device wiping; :1293-1300 validates both modes;
+     libfdisk/src/wipe.c:102-145 performs the scheduled signature erasures.
+
+N72  High | sccs -r continues with elevated authority after a failed UID drop
+     crates/rustbox-applets/src/posix_sccs_uucp.rs:4694-4755
+
+     When `-r` is requested and the effective and real UIDs differ, the applet
+     calls `setuid(getuid())` but discards its result. It then dispatches the
+     selected SCCS command to Rustbox's in-process implementation. Those
+     commands create, replace, chmod, and unlink SCCS working and history files,
+     so a failed credential transition leaves the entire operation running with
+     the effective identity that `-r` was explicitly meant to remove.
+
+     This is fail-open privilege handling when the multicall binary is launched
+     setuid or under an equivalent elevated wrapper. Require the UID transition
+     to succeed before resolving or touching any operand, and terminate on
+     failure. Standards evidence: work/spec-tests/posix-xcu/items.jsonl:8076
+     records the POSIX requirement that `-r` invoke the command with the real
+     user ID rather than any effective ID to which sccs is set.
+
+N73  Medium | zramctl ignores algorithm parameters and stream-setting failures
+     crates/rustbox-applets/src/zramctl.rs:153-220
+     crates/rustbox-applets/src/zramctl.rs:430-458
+
+     `--algorithm-params` is parsed and participates in option validation, but
+     the create path never writes it to the device's `algorithm_params` sysfs
+     attribute. A requested `--streams` value is written, but the result is
+     discarded. The applet can then set the disk size and return zero even
+     though the requested compression configuration was wholly or partly
+     omitted.
+
+     Workloads can consequently run with materially different memory use,
+     compression behavior, and concurrency than the administrator requested.
+     Apply each requested attribute before publishing the disk size and fail if
+     any required write fails. Oracle evidence: util-linux-2.42.4
+     sys-utils/zramctl.c:976-989 checks `max_comp_streams`, `comp_algorithm`,
+     `algorithm_params`, and `disksize` writes in sequence.
+
+N74  High | rtcwake reports success for power modes that never suspend or power off
+     crates/rustbox-applets/src/rtcwake.rs:140-163
+     crates/rustbox-applets/src/rtcwake.rs:298-349
+
+     The parser accepts `freeze`, `off`, and `on`, but only `standby`, `mem`, and
+     `disk` are ever written to `/sys/power/state`. Thus `freeze` and `off` set
+     an RTC alarm and immediately return zero without entering the requested
+     state; `on` returns instead of waiting for the RTC alarm. Even for the three
+     handled modes, failure to open or write `/sys/power/state` is silently
+     discarded, and the alarm is not disabled after a successful wake.
+
+     An unattended shutdown, suspend, or maintenance workflow can proceed on
+     the assumption that the machine slept or powered off while it remains
+     fully running, with an armed alarm left behind. Dispatch every accepted
+     mode to its required operation, check the state write through close, and
+     clear the alarm after wake. Oracle evidence: util-linux-2.42.4
+     sys-utils/rtcwake.c:296-314 checks stream finalization, :602-640 executes
+     the poweroff command for `off`, :642-659 waits for an alarm in `on` mode,
+     and :673-690 suspends and then disables the RTC alarm.
+
+N75  High | swapon -a overrides noauto and discards per-device swap policy
+     crates/rustbox-applets/src/swapon.rs:162-216
+     crates/rustbox-applets/src/swapon.rs:339-371
+
+     The `--options` and `--fixpgsz` handlers are empty. In `--all` mode the
+     applet treats every fstab row whose third field is `swap` as activatable,
+     including entries marked `noauto`, and ignores each row's `pri`, `discard`,
+     and `nofail` settings. It also converts an unreadable fstab into an empty
+     list and status zero. `-L` and `-U` construct literal `LABEL=`/`UUID=`
+     strings and pass those strings directly to the swapon syscall instead of
+     resolving a device.
+
+     Boot and recovery scripts can activate swap explicitly excluded from
+     automatic use, activate it with the wrong priority or discard policy, or
+     receive success after activating nothing. Parse fstab with escape and
+     option handling, honor `noauto`, resolve tags, and make source/repair
+     failures visible. Oracle evidence: util-linux-2.42.4
+     sys-utils/swapon.c:727-754 parses `nofail`, discard, and priority; :758-813
+     rejects `noauto`, resolves specifications, skips active swap, and applies
+     per-entry properties; :1047-1060 also resolves explicit label and UUID
+     selectors and processes `-o` options.
+
+Verification notes and limitations
+----------------------------------
+
+* Findings N01-N09, N11-N22, and N24-N75 are source findings validated against the
+  current Rustbox call paths and, where listed, pinned release sources. N10 and
+  N23 have additional contained local execution probes; no privileged exploit
+  was attempted.
+* No network daemon was exposed on a public interface, no privileged account
+  database was modified, and no destructive archive/recursive-operation race
+  was run. The report states the required deployment or attacker preconditions
+  instead of claiming an observed compromise.
+* This is a focused audit, not proof that the remaining roughly half-million
+  source lines are free of defects. Protocol state machines, filesystem races,
+  resource limits, and ignored syscall results remain productive areas for
+  continued review.
+* Existing untracked evidence and cfindings.txt were left untouched.
+
+
+Delta re-audit after security phases 0-7
+-----------------------------------------
+
+Reviewed commit 3d9c2fbee2e91052a57de512cb7230a95956445a, with the
+worktree as presented on 8 December 2026. This delta review concentrated on the
+new central privilege gate, generated security manifest, Seccomp/Landlock
+profiles, resource-budget layer, safe-filesystem helpers, release attestation,
+and the remaining privileged mount paths. The earlier findings above describe
+the older snapshot and are not a statement that every removed or rewritten
+applet is still vulnerable.
+
+No Rustbox source was changed. Only this report was appended. The delta adds
+10 findings: 6 High and 4 Medium.
+
+N76  High | Capability-only elevation bypasses the central privilege drop
+     crates/rustbox-applets/src/security_gate.rs:118-133
+     crates/rustbox-applets/src/security_gate.rs:150-240
+     crates/rustbox-applets/src/security_gate.rs:825-845
+
+     CredentialSnapshot correctly detects nonzero effective, permitted, and
+     inheritable capability words, and the drop routine knows how to clear
+     them. However, is_unexpectedly_elevated() considers only differing IDs and
+     AT_SECURE. The dispatcher calls the drop routine and selects elevated
+     environment/descriptor handling only when that narrower predicate is
+     true. A process launched with ambient or inherited capabilities, equal
+     real/effective/saved IDs, and AT_SECURE unset therefore retains those
+     capabilities while running an applet classified UnprivilegedOnly.
+
+     This is especially dangerous for the multicall shell and for mount:
+     capability-only mount execution also evades mount.rs's similarly
+     ID/AT_SECURE-based restricted-caller policy. File capabilities commonly
+     trigger secure execution, but ambient capabilities are explicitly meant
+     to survive exec and do not make differing IDs a prerequisite. Include
+     has_nonzero_caps() in the elevation decision, sanitize and close inherited
+     state on that path, and clear all capability sets before any applet that
+     is not explicitly authorized to retain them.
+
+N77  High | Read-only sandbox profiles permit write opens and arbitrary ioctls
+     crates/rustbox-core/src/sandbox.rs:54-69
+     crates/rustbox-core/src/sandbox.rs:87-187
+     crates/rustbox-core/src/sandbox.rs:360-404
+     crates/rustbox-applets/src/security_gate.rs:741-789
+
+     The FilesystemReader and BlockInspector Seccomp profiles include the base
+     write/writev calls plus unrestricted ioctl, openat, and openat2. Unlike the
+     PureFilter special case, their BPF checks only syscall numbers; it does not
+     restrict open flags, target descriptors, or ioctl request numbers.
+     Landlock usually blocks filesystem mutations for ReadOnlyInputs, but it is
+     explicitly skipped for less, more, stty, and blkid, can degrade open in
+     auto mode, and its handled-access mask stops at ABI-3 TRUNCATE. It omits
+     ABI-5 LANDLOCK_ACCESS_FS_IOCTL_DEV, so even successful Landlock setup does
+     not make device ioctls read-only.
+
+     Consequently, a memory-safety or parser compromise in a nominal reader
+     can mutate any already-open or newly opened object allowed by the caller,
+     and a root-run BlockInspector can issue destructive device ioctls. Split
+     terminal and block inspection into request-level ioctl allowlists, filter
+     openat/openat2 write flags, handle IOCTL_DEV when the running Landlock ABI
+     supports it, and do not claim read-only confinement when those controls
+     cannot be installed.
+
+N78  High | Manifest input limits are disconnected from every applet
+     crates/rustbox-applets/src/security_gate.rs:706-715
+     crates/rustbox-core/src/limits.rs:47-194
+     scripts/test_security_manifest.py:140-156
+
+     Each registry entry now declares max_item_bytes, max_nesting,
+     max_entries, and max_expansion_ratio, and ResourceBudget implements checks
+     for those fields. But resource_budget_for() is the only non-test caller of
+     ResourceBudget and is itself never called. The allocation helpers and
+     record_entry/nesting/expansion methods occur only in limits.rs and its unit
+     tests. The manifest test checks for the existence of expected symbols and
+     source strings rather than tracing or exercising budget consumption.
+
+     All advertised ceilings are therefore inert metadata. Applets that buffer
+     complete input or decompressed output remain exposed to memory exhaustion,
+     expansion bombs, excessive nesting, and entry-count abuse despite the
+     Phase-6 policy fields. Thread a budget through parser, archive, compression,
+     and recursive traversal entry points, use checked/try allocation before
+     growth, and add over-limit integration tests for each effect family.
+
+N79  Medium | Linux-before-5.6 openat2 fallback violates beneath/no-symlink/no-xdev guarantees
+     crates/rustbox-sys/src/linux_x86_64.rs:10318-10444
+     crates/rustbox-applets/src/safe_fs.rs:45-123
+
+     When openat2 returns ENOSYS, the Linux backend lexically rejects an
+     absolute path or leading .. escape and then calls openat. O_NOFOLLOW
+     protects only the final component. Intermediate symlinks remain usable to
+     escape the directory, and RESOLVE_NO_XDEV is ignored entirely. Because
+     this backend returns the openat result instead of ENOSYS, safe_fs's stated
+     fallback behavior cannot substitute its own stricter traversal.
+
+     Current production uses of these helpers are limited, so this is presently
+     a latent security-primitive defect rather than evidence of a reachable
+     exploit in every applet. Still, future migrations can silently lose the
+     confinement the API name promises on older kernels. Fail closed or walk
+     and pin every directory component with no-follow opens, checking device
+     identity when NO_XDEV was requested.
+
+N80  High | The central policy makes install -s fail after creating its output
+     crates/rustbox-applets/src/generated_registry.rs:670
+     crates/rustbox-applets/src/install.rs:777-829
+     crates/rustbox-core/src/sandbox.rs:189-244,300-345
+
+     The generated policy classifies install as FilesystemWriter with
+     ChildClass::NoChild. Yet install -s invokes the selected strip program with
+     spawn_exec and waits for it. The FilesystemWriter Seccomp profile does not
+     permit the child-creation/exec syscall set, so the documented install
+     feature is incompatible with the enforced policy.
+
+     A live probe of the attested Linux ELF confirmed both automatic and strict
+     sandbox modes return status 1 with “cannot run 'strip': Operation not
+     permitted”; the implementation then removes the newly copied destination.
+     This directly breaks normal kernel/module installation workflows. Either
+     give install a tightly constrained, tested strip-child policy or implement
+     stripping in-process, and add a generated-policy test that exercises each
+     applet path which actually spawns.
+
+N81  High | Release attestation is not bound to its source or evidence and hides known failures
+     evidence/release-attestation.json:1-90
+     scripts/gen_release_attestation.py:45-93
+     scripts/gen_release_attestation.py:143-220
+     evidence/external-rbox-suites.json
+
+     The checked-in attestation names source commit 10477fc37431111a6d9e83bfb98e48b5944f588f,
+     while the reviewed tree is 3d9c2fbee2e91052a57de512cb7230a95956445a.
+     More importantly, the attested manifest hash is ca5e4cd5..., which matches
+     the current tree but not the named commit's manifest (43b78959...). This is
+     a mixed-source attestation, not a reproducible statement about one commit.
+
+     The generator hashes whatever pre-existing candidate ELF occupies a fixed
+     path but records the current git revision without proving that revision
+     produced it. It hardcodes static_freestanding_elf and
+     reproducible_two_pass_sha256_verified to true, loads old evidence without
+     hashing or freshness checks, and never rejects nonzero failed counts. It
+     reports only the 63/63 rboxc subset although the same external evidence
+     records rbox at 666 passed/27 failed and rboxv at 803 passed/71 failed;
+     applet_completeness is null while all 278 entries are declared releasable.
+
+     A release consumer can therefore receive a PASS-looking document for an
+     artifact not derived from the named source and with omitted known semantic
+     failures. Build the artifact inside the attestation pipeline from a clean,
+     recorded tree; hash every input and evidence file; compute rather than
+     assert reproducibility/static properties; require complete, fresh gates;
+     and fail generation on any required suite failure.
+
+N82  High | Privileged mount verifies one pathname then mounts a replaceable one
+     crates/rustbox-applets/src/mount.rs:297-361
+     crates/rustbox-applets/src/mount.rs:528-612
+     crates/rustbox-applets/src/safe_fs.rs:272-290
+
+     Restricted setuid-style mounting correctly limits a user to an authorized
+     fstab entry, but execute_mount_call verifies the target with stat and then
+     passes the original byte pathname to mount_fs. It deliberately asks stat
+     to follow the final symlink, does not reject intermediate symlinks, and
+     retains no descriptor or identity to connect the checked object to the
+     mount syscall. The same pathname is resolved again for a bind remount and
+     cleanup.
+
+     If any target component is writable or replaceable by the authorized user,
+     that user can redirect the privileged mount between verification and use,
+     or supply an already redirected final symlink. The result can overlay an
+     unintended system directory and create a system-wide denial of service or
+     expose attacker-controlled filesystem content at a privileged location.
+     Treat root-controlled parent components as a policy prerequisite now, and
+     move to descriptor-pinned, no-symlink resolution plus the fd-based mount
+     API before claiming target verification prevents races.
+
+N83  Medium | The strict recursion ceiling is resettable through the child environment
+     crates/rustbox-applets/src/security_gate.rs:608-677
+     crates/rustbox-applets/src/posix_shell.rs:6344-6358
+
+     Recursion state is held only in the caller-controlled
+     RUSTBOX_EXEC_DEPTH environment variable. Propagation increments it for
+     recognized wrappers, but env -u, a shell assignment/unset, an unrecognized
+     wrapper, or any external child can delete or replace it before the next
+     Rustbox exec. A live Linux probe launched sh at depth 63, removed the
+     marker with /usr/bin/env, and then ran Rustbox true successfully with
+     inner_rc=0.
+
+     The direct propagation unit test therefore does not establish a hard
+     recursion or resource bound. Describe this as a cooperative loop guard, or
+     carry state through a non-user-controlled supervisor/descriptor mechanism
+     and enforce an actual process/resource limit when a security boundary is
+     required.
+
+N84  Medium | Descriptor-closing fallback reports success with high descriptors still open
+     crates/rustbox-sys/src/linux_x86_64.rs:10229-10314
+     crates/rustbox-applets/src/security_gate.rs:500-514
+
+     If close_range is unavailable and /proc/self/fd cannot be opened, the last
+     fallback closes only descriptors below min(RLIMIT_NOFILE, 4096), then
+     returns Ok. A process with a limit above 4096 can therefore pass arbitrary
+     descriptors at 4096 or higher through a gate that believes inherited state
+     was normalized. This applies on older Linux kernels and in proc-less or
+     deliberately restricted environments.
+
+     Leaked descriptors can confer access that path policy, privilege dropping,
+     and Landlock cannot revoke. Iterate to the real soft limit in bounded
+     chunks, use closefrom where available, or fail closed when complete closure
+     cannot be proven; do not convert a partial close into success.
+
+N85  Medium | mount never records the user needed by its own umount authorization
+     crates/rustbox-applets/src/mount.rs:162-196
+     crates/rustbox-applets/src/mount.rs:528-612
+     crates/rustbox-applets/src/umount.rs:260-309
+
+     A restricted fstab mount with the user option is authorized and executed,
+     but mount strips user/users from the kernel option data and never creates
+     or updates /run/mount/utab. Later, restricted umount permits a user mount
+     only if that file contains the target and user=<caller>; a missing file or
+     record is an unconditional mismatch. Thus the same user who successfully
+     mounted an fstab `user` entry cannot unmount it with Rustbox. (`users`
+     bypasses the identity check and does not expose this exact failure.)
+
+     Atomically record the successful mount and caller identity in the same
+     compatible utab format consumed by umount, remove/update it on unmount,
+     and add an end-to-end restricted user mount/unmount test.
+
+
+Recommended anti-slop gate
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Replace family membership as the release criterion with scenario manifests.
+Every included applet/module should name at least one executable scenario:
+boot-to-shell, clean kernel build for a pinned config, Mesa build for a pinned
+driver, or rescue-storage test. CI should build each profile independently,
+record applet names, source modules, ELF size, and peak build memory, and reject
+unexplained growth. Aliases should be data-only and opt-in. Generated catalogs
+and databases should be charged to the feature that consumes them. Public
+publish=false modules with no non-test caller should fail the gate unless they
+are explicitly marked as quarantined future work.

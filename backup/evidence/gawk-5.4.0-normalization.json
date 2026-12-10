@@ -1,0 +1,130 @@
+{
+  "behavior": {
+    "canonical_differentials": {
+      "clang": {
+        "cases": 26,
+        "passed": 26,
+        "sha256": "751f47a2e40c49551fe5142aeddbd387534baf55f66efae69ba0c65c53d30f6f"
+      },
+      "gcc": {
+        "cases": 26,
+        "passed": 26,
+        "sha256": "0f3b011876766431aa83985630cd1f8d2b278c07c1efc427a431a55f9d55543b"
+      }
+    },
+    "sanitizer": {
+      "address_errors": 0,
+      "canonical_readdir_bounds_defect_removed": true,
+      "undefined_behavior_diagnostics": 0
+    },
+    "valgrind": {
+      "help": {
+        "errors": 0,
+        "log_sha256": "dabcd837e4656671d0baa7b33495b883d1846a086ab280503bcba3f63ea1333f"
+      },
+      "version": {
+        "errors": 0,
+        "log_sha256": "3f4907eb070bb573b02ae506526d566aab5d59ca3b0ad27d2efea17f4f7d5655"
+      }
+    }
+  },
+  "compilers": {
+    "clang": {
+      "compile_actions": 55,
+      "compile_database_sha256": "719c800fc319ebf3365e193f7e8c3ae71e8fbad7a2bb37c252dcfb2fc0b2ad88",
+      "production_sources": 55,
+      "suite": {
+        "log_sha256": "2b1f43b974e36f2549c49d8ff7b3b72e76b758070a18deabbd2faca3b62734b7",
+        "output_differences": 0,
+        "pma_virtualization_failures": 1,
+        "runtime_diagnostics": 0
+      }
+    },
+    "gcc": {
+      "compile_actions": 55,
+      "compile_database_sha256": "0ccf6208d52c48b51006942416ab57d08241e08dfb82355a48515007f9942486",
+      "production_sources": 55,
+      "suite": {
+        "log_sha256": "1dde04ebc7e74c587368a7596a0155122d6cbc8ea14fddbc0e820117560de888",
+        "output_differences": 0,
+        "pma_virtualization_failures": 1,
+        "runtime_diagnostics": 0
+      }
+    },
+    "sanitizer": {
+      "compile_actions": 55,
+      "compile_database_sha256": "d26119ed54c82c5e63cf636e0681e6a6d83d1fd7613ee39b64208dbd9da2b044",
+      "production_sources": 55,
+      "suite": {
+        "log_sha256": "d8049cf92040bfe5b1442db594a5b79870393ab0c64e1d5b23c1ae7833a057ba",
+        "output_differences": 0,
+        "pma_virtualization_failures": 1,
+        "runtime_diagnostics": 0
+      }
+    }
+  },
+  "entrypoint": {
+    "standalone_wrapper": true,
+    "symbol": "rustbox_gawk_main"
+  },
+  "manifest": {
+    "canonical_archive_sha256": "3dd430f0cd3b4428c6c3f6afc021b9cd3c1f8c93f7a688dc268ca428a90b4ac1",
+    "canonical_tree_sha256": "e78751ba83fed1c1fd01c42cb5d2e4f3db68754fc5354ac4a09e4233958a1321",
+    "changed_sources": [
+      "extension/readdir.c",
+      "main.c",
+      "support/pma.c"
+    ],
+    "conditional": "RUSTBOX_MULTICALL",
+    "engine": "exact deterministic source rewrite",
+    "entrypoints": 1,
+    "normalized_tree_sha256": "d569e180f0ab268ba43d54c32a40397e9c27b0fdd5168485ed50e4d7ddfd06cc",
+    "release": "5.4.0",
+    "schema": 1,
+    "transformations": [
+      {
+        "canonical_sha256": "399b7663cbc7a1b62371516a1fe1e76fa9fbeca27b74e33b607069d74e1b3d62",
+        "normalized_sha256": "ffab04201ef665b5a2b6e13c04def56040810d6c12166b757ac09e8b3a1b5b9c",
+        "operation": "store fields two and three in declared trailing awk_field_info objects",
+        "semantic_basis": "the API allocation remains exactly awk_fieldwidth_info_size(3); only accesses beyond the public one-element compatibility member are redirected to declared adjacent objects",
+        "source": "extension/readdir.c"
+      },
+      {
+        "canonical_sha256": "b1d2c721f98cb60bc82b937481a8880a8da07e65af979b6c28762005ab271499",
+        "normalized_sha256": "079fc92d4ef05494b13fd4cb69b93e6fdfaeb517b1358bd2bf14aea54ca77707",
+        "operation": "export rustbox_gawk_main and retain a conditional standalone wrapper",
+        "source": "main.c"
+      },
+      {
+        "canonical_sha256": "18f7ec3de02a482497a4329ca88553de466ff9379021afde8fd7f9896169bd07",
+        "normalized_sha256": "b6cef8fedb815de812a0ddf0cf52f60f155c8341cece79e9381b1c14e511cdca",
+        "operation": "spell the long-double conversion through unsigned long when it is the size_t underlying range",
+        "semantic_basis": "SIZE_MAX == ULONG_MAX proves identical representable values and C conversion semantics; other targets retain the canonical size_t cast",
+        "source": "support/pma.c"
+      }
+    ]
+  },
+  "manifest_sha256": "56053b0aa7d7bb3e40327f2adf39fc09184e674dc323ed93c73d249e855c437f",
+  "next_gate": "probe the exact production closure with C2Rust",
+  "recorded_at": "2026-11-22",
+  "release": "5.4.0",
+  "schema": 1,
+  "scope": {
+    "changed_sources": [
+      "extension/readdir.c",
+      "main.c",
+      "support/pma.c"
+    ],
+    "extensions": 12,
+    "production_sources": 55,
+    "public_names": [
+      "gawk",
+      "awk",
+      "gawkbug"
+    ],
+    "translated_entrypoints": [
+      "gawk"
+    ]
+  },
+  "status": "complete deterministic defined-storage and multicall normalization"
+}

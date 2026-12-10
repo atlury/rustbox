@@ -1,0 +1,17 @@
+{
+  "additional_pointer_occurrences": 273,
+  "archive_commands": {
+    "archive_sha256": "f7cf2acb8b015cde847cd15f5ce1e54979ca3fa21e5e8b74b2a23bfef1c80dcb",
+    "bridge_sha256": "71953a62b5cceb13b248bdf164bcbcbe79dd2c4675568387f2840a0bf18ef06b",
+    "canonical_baseline_sha256": "ce4903062c201373a9026c115b0b1f0dbb9daa31921c052020febc5ef81eb470",
+    "cases": 271,
+    "commands_per_case": 1,
+    "outcome_sha256": "b638f42c10a7921c689f82e81f4ff3b52ddf2324891ca9175c2aaf3dae5316d7"
+  },
+  "archive_compiler_receipt_sha256": "8c36910a3ba9d3afb536414c68552acc44e96573447efb228d43c776fe6b54db",
+  "by_pass": {
+    "foreign-pointer-statics": 29,
+    "shared-layout-ffi": 244
+  },
+  "candidate_sources_sha256": "8afa71c2c04c26fc3599145d1a0299a61714e9082abae74fb1c8248287d40cdf"
+}

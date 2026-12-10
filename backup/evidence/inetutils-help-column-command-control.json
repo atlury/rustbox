@@ -1,0 +1,555 @@
+{
+  "binary_sha256": "035e70952fe26b3e7b4ac87a242a86a8f30d5bb3f1451dabac170fdf1ec1381f",
+  "canonical_sha256": {
+    "clang/dnsdomainname": "83ce19c01a9f9afb1581c591c5162f09b85508165c71cceed0036b4625071540",
+    "clang/ifconfig": "5bef020b1bf4d58e86a2b30b9ba8765847f4cde66582d28bca18bc4449354a58",
+    "clang/ping": "73992de68c356b13cc14708087cb8bc922b774397d7af853ac2002a94ef42e86",
+    "gcc/dnsdomainname": "666a4b4a6452715e83fa7597e2228f961aaa133e37b2864b98b22233a9e09911",
+    "gcc/ifconfig": "bc176a7257405a1342d4b0ec1849453938e5f2a31600beb07069c30f72de49df",
+    "gcc/ping": "ed469e0ceffdc299b83f4e355b6c258d7f08cbca8771c89fdc76bc545ad775f1"
+  },
+  "cases": {
+    "dnsdomainname/clang/defaults/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/clang/defaults/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/clang/doc-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+    ],
+    "dnsdomainname/clang/doc-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+    ],
+    "dnsdomainname/clang/first-error/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/clang/first-error/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/clang/header-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+    ],
+    "dnsdomainname/clang/header-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+    ],
+    "dnsdomainname/clang/last-valid/subcommand": [
+      0,
+      "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/clang/last-valid/symlink": [
+      0,
+      "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/clang/long-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+    ],
+    "dnsdomainname/clang/long-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+    ],
+    "dnsdomainname/clang/opt-doc-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+    ],
+    "dnsdomainname/clang/opt-doc-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+    ],
+    "dnsdomainname/clang/short-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/clang/short-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/clang/usage-indent/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+    ],
+    "dnsdomainname/clang/usage-indent/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+    ],
+    "dnsdomainname/gcc/defaults/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/gcc/defaults/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/gcc/doc-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+    ],
+    "dnsdomainname/gcc/doc-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "fec083c7fc3fbc0d598fd8ab378830b83654ce96b8a54ecee95faea5a6ae6d6a"
+    ],
+    "dnsdomainname/gcc/first-error/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/gcc/first-error/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/gcc/header-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+    ],
+    "dnsdomainname/gcc/header-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "c0e286eab23de04d39dea22d61af1a9f5590689826d78efd5595f37a24d79734"
+    ],
+    "dnsdomainname/gcc/last-valid/subcommand": [
+      0,
+      "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/gcc/last-valid/symlink": [
+      0,
+      "0577067367e0e0f10fba13e9fafd9be89ca1ecf886eedc2b1a1f2183333129c0",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "dnsdomainname/gcc/long-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+    ],
+    "dnsdomainname/gcc/long-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "b6ca2342ed5f817c9caa03d665f60355a77968567ba74e38b50bd02a46b9f8a3"
+    ],
+    "dnsdomainname/gcc/opt-doc-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+    ],
+    "dnsdomainname/gcc/opt-doc-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "0a5efe0ea1bd6798817d1f6d4a8179d55e1f126ecf85bd8f95b16c912426fd50"
+    ],
+    "dnsdomainname/gcc/short-opt-col/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/gcc/short-opt-col/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "864d55f03d1cb94e45d949a72958656851db1cf49802b1a3983bed1b9c07bd2d"
+    ],
+    "dnsdomainname/gcc/usage-indent/subcommand": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+    ],
+    "dnsdomainname/gcc/usage-indent/symlink": [
+      0,
+      "963fbabcf4fbed4b3dd899f087fff6e3322dcd4e91b5e3ea7bb5481679bf58e1",
+      "237de2da0bc139b7b291c9f3bf2ec7d57531201d80b2f9f19c37b7ca8d53bfb6"
+    ],
+    "ifconfig/clang/defaults/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/clang/defaults/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/clang/doc-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+    ],
+    "ifconfig/clang/doc-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+    ],
+    "ifconfig/clang/first-error/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/clang/first-error/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/clang/header-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+    ],
+    "ifconfig/clang/header-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+    ],
+    "ifconfig/clang/last-valid/subcommand": [
+      0,
+      "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/clang/last-valid/symlink": [
+      0,
+      "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/clang/long-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+    ],
+    "ifconfig/clang/long-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+    ],
+    "ifconfig/clang/opt-doc-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+    ],
+    "ifconfig/clang/opt-doc-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+    ],
+    "ifconfig/clang/short-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/clang/short-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/clang/usage-indent/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+    ],
+    "ifconfig/clang/usage-indent/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+    ],
+    "ifconfig/gcc/defaults/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/gcc/defaults/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/gcc/doc-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+    ],
+    "ifconfig/gcc/doc-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "3beaaad4fc2528a226445be82b845cd55172dc339c0a9ec5528876412e4b1ee2"
+    ],
+    "ifconfig/gcc/first-error/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/gcc/first-error/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/gcc/header-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+    ],
+    "ifconfig/gcc/header-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "9f78d6e91731c3e364157a9efcfe07a0118d4a3cfecfbfbd172ce06c22b344da"
+    ],
+    "ifconfig/gcc/last-valid/subcommand": [
+      0,
+      "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/gcc/last-valid/symlink": [
+      0,
+      "7ef7eda27ee7934dbf8afbc653594d91266cfad61cc3ceba0db9683c13936519",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ifconfig/gcc/long-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+    ],
+    "ifconfig/gcc/long-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "7d051339a47ac850c018cb871d9d57b60e1cdf4397e22495a0191b1fffc55eee"
+    ],
+    "ifconfig/gcc/opt-doc-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+    ],
+    "ifconfig/gcc/opt-doc-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "d2fc0e289bdfb028f4ce9faffde521d88d70a104440181374e172236845b05ff"
+    ],
+    "ifconfig/gcc/short-opt-col/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/gcc/short-opt-col/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "f2acddb1b53e966419fb82ad7f4eb76aac9ee58fd9927324df7d1d8d1829f253"
+    ],
+    "ifconfig/gcc/usage-indent/subcommand": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+    ],
+    "ifconfig/gcc/usage-indent/symlink": [
+      0,
+      "bb126ca1a7b6d35ca5e8328afbb89706c22fe2d2e27fcf1f89cb157184cd9df5",
+      "163b7a379953ca970877eb43c5d329aa069699b3c2e479367800f8840bca0f67"
+    ],
+    "ping/clang/defaults/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/clang/defaults/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/clang/doc-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+    ],
+    "ping/clang/doc-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+    ],
+    "ping/clang/first-error/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/clang/first-error/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/clang/header-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+    ],
+    "ping/clang/header-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+    ],
+    "ping/clang/last-valid/subcommand": [
+      0,
+      "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/clang/last-valid/symlink": [
+      0,
+      "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/clang/long-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+    ],
+    "ping/clang/long-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+    ],
+    "ping/clang/opt-doc-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+    ],
+    "ping/clang/opt-doc-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+    ],
+    "ping/clang/short-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/clang/short-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/clang/usage-indent/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+    ],
+    "ping/clang/usage-indent/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+    ],
+    "ping/gcc/defaults/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/gcc/defaults/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/gcc/doc-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+    ],
+    "ping/gcc/doc-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "41c52944c329ccb7e685ac0d592bff4c344134851f4df9a436b4205947cebe5b"
+    ],
+    "ping/gcc/first-error/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/gcc/first-error/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/gcc/header-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+    ],
+    "ping/gcc/header-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "500d8b7ff44cfb8ac769e2e33eb4f8ecc455e02c2f5470b46e258c8f27cb3789"
+    ],
+    "ping/gcc/last-valid/subcommand": [
+      0,
+      "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/gcc/last-valid/symlink": [
+      0,
+      "b6edd610f86c0d4022e0a81cdda86d782bf28fb531560960535d09ecb20db95b",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    ],
+    "ping/gcc/long-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+    ],
+    "ping/gcc/long-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "371bf1e506e52a852adfdd304f41fcfd3d842aeb49a1a1c5911b8560aac5e728"
+    ],
+    "ping/gcc/opt-doc-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+    ],
+    "ping/gcc/opt-doc-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "85b34791442b33a8c65aff3a796112a2d8244a1b932124bfbbd66a6cabe788c8"
+    ],
+    "ping/gcc/short-opt-col/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/gcc/short-opt-col/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "29e7be6aa68298ed48c4cc1c7f9496d150d151d0e4ea2f560086161f35095f90"
+    ],
+    "ping/gcc/usage-indent/subcommand": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+    ],
+    "ping/gcc/usage-indent/symlink": [
+      0,
+      "de9b3c6a9f8aee13312cced3abaf220556fa17e435666a9afa3e9ad39481a2f7",
+      "9fefab73b6b485aed7fe0801275d83c9b6c349df044d4a69135ccdaa083eb4c3"
+    ]
+  },
+  "comparisons": 108,
+  "driver_sha256": "3209ceec35db2db1b9eb0e25b23312e74c9d8f9a3326bbedb36027a1a11fea00"
+}

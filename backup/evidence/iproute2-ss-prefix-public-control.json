@@ -1,0 +1,31 @@
+{
+  "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "canonical_sha256": {
+    "clang-18": "10e211503d6a5dd937d831bc4917f074c1efd019c7c5231c7441a9bd50e55f55",
+    "gcc": "610beec244c2cbeaa3fdb7b22d65ba2d6be863866152dac8340cf922bb73ec6d"
+  },
+  "comparisons": 352,
+  "driver_sha256": "217517349f75c08d4cd9f492e50efe5262122414c5d8587d8879c52afd55a9f0",
+  "profiles": {
+    "tcp/dst": {
+      "included": 4,
+      "observations_sha256": "e45e37e139e2b45a00dabe3137ae04c42d7a35b27dc62b0245dc4ec245fe8228",
+      "queries": 11
+    },
+    "tcp/src": {
+      "included": 4,
+      "observations_sha256": "0090f198f88db401fa6f1ed3b2dc428cfb86fe6ef8adc31a1f51f00b66700384",
+      "queries": 11
+    },
+    "tcp6/dst": {
+      "included": 11,
+      "observations_sha256": "9c683a0005b4eee332f80249a95b47280f444b5553a7b4e15f5142f7b653e146",
+      "queries": 33
+    },
+    "tcp6/src": {
+      "included": 11,
+      "observations_sha256": "9c683a0005b4eee332f80249a95b47280f444b5553a7b4e15f5142f7b653e146",
+      "queries": 33
+    }
+  }
+}

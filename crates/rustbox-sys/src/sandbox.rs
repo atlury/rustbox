@@ -5,6 +5,8 @@ use core::mem::size_of;
 use libc::{sock_filter, sock_fprog};
 
 const WRITE: u64 = 1 << 1;
+const READ_FILE: u64 = 1 << 2;
+const READ_DIR: u64 = 1 << 3;
 const MAKE_REG: u64 = 1 << 8;
 const TRUNCATE: u64 = 1 << 14;
 
@@ -16,7 +18,35 @@ struct PathBeneath {
 
 /// Landlock ABI 3 covers truncation. Only the pinned directories holding the
 /// requested outputs acquire file creation and write access.
-pub(super) fn confine(dirs: &[Fd]) -> Result<(), String> {
+pub(super) fn confine(
+    dirs: &[Fd],
+    proc_fds: Option<&Fd>,
+    build_root: Option<&Fd>,
+) -> Result<(), String> {
+    restrict(dirs, proc_fds, build_root, None, None)
+}
+
+pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Result<(), String> {
+    restrict(
+        core::slice::from_ref(dir),
+        None,
+        member_dir,
+        Some(temp),
+        None,
+    )
+}
+
+pub(super) fn for_streams(inputs: &[Fd]) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(inputs))
+}
+
+fn restrict(
+    dirs: &[Fd],
+    proc_fds: Option<&Fd>,
+    build_root: Option<&Fd>,
+    temp: Option<i32>,
+    inputs: Option<&[Fd]>,
+) -> Result<(), String> {
     let handled = (TRUNCATE << 1) - 1;
     let fd = unsafe {
         libc::syscall(
@@ -30,9 +60,41 @@ pub(super) fn confine(dirs: &[Fd]) -> Result<(), String> {
         return Err(failure("landlock_create_ruleset"));
     }
     let rules = Fd(fd as i32);
+    let read_root = if proc_fds.is_some() && build_root.is_none() {
+        let fd = unsafe {
+            libc::open(
+                c"/".as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(failure("pin read root"));
+        }
+        Some(Fd(fd))
+    } else {
+        None
+    };
+    if let Some(root) = build_root.or(read_root.as_ref()) {
+        let rule = PathBeneath {
+            access: READ_FILE | READ_DIR,
+            parent: root.0,
+        };
+        if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
+            return Err(failure("landlock_add_read_rule"));
+        }
+    }
+    for input in inputs.unwrap_or_default() {
+        let rule = PathBeneath {
+            access: READ_FILE,
+            parent: input.0,
+        };
+        if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
+            return Err(failure("landlock_add_stream_rule"));
+        }
+    }
     for dir in dirs {
         let rule = PathBeneath {
-            access: WRITE | MAKE_REG | TRUNCATE,
+            access: WRITE | MAKE_REG | TRUNCATE | (if temp.is_some() { 1 << 5 } else { 0 }),
             parent: dir.0,
         };
         if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
@@ -43,14 +105,26 @@ pub(super) fn confine(dirs: &[Fd]) -> Result<(), String> {
         return Err(failure("landlock_restrict_self"));
     }
     drop(rules);
-    filter(dirs)
+    filter(
+        dirs,
+        proc_fds,
+        proc_fds.is_some() || build_root.is_some(),
+        temp,
+        inputs.is_some(),
+    )
 }
 
 fn ins(code: u16, jt: u8, jf: u8, k: u32) -> sock_filter {
     sock_filter { code, jt, jf, k }
 }
 
-fn filter(dirs: &[Fd]) -> Result<(), String> {
+fn filter(
+    dirs: &[Fd],
+    proc_fds: Option<&Fd>,
+    allow_input: bool,
+    temp: Option<i32>,
+    streams: bool,
+) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
     const EQUAL: u16 = 0x15;
@@ -67,6 +141,49 @@ fn filter(dirs: &[Fd]) -> Result<(), String> {
     ];
     let deny = ins(RET, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32);
     let allow = ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW);
+    if let Some(temp) = temp {
+        // renameat must use the pinned directory for both names.
+        let dir = dirs[0].0 as u32;
+        code.extend([
+            ins(EQUAL, 0, 4, libc::SYS_fchmod as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, temp as u32),
+            deny,
+            allow,
+            ins(EQUAL, 0, 7, libc::SYS_renameat as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, dir),
+            deny,
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 1, 0, dir),
+            deny,
+            allow,
+            ins(EQUAL, 0, 4, libc::SYS_unlinkat as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, dir),
+            deny,
+            allow,
+        ]);
+    }
+    if let Some(fd) = proc_fds {
+        code.extend([
+            ins(EQUAL, 0, 4, libc::SYS_readlinkat as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, fd.0 as u32),
+            deny,
+            allow,
+        ]);
+    }
+    if streams {
+        // Only stdin's shared offset needs restoring after buffered read-ahead.
+        code.extend([
+            ins(EQUAL, 0, 4, libc::SYS_lseek as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, 0),
+            deny,
+            allow,
+        ]);
+    }
     if dirs.is_empty() {
         // Empty output set: inherited stdout/stderr and anonymous allocator mappings only.
         code.extend([
@@ -87,6 +204,7 @@ fn filter(dirs: &[Fd]) -> Result<(), String> {
             libc::SYS_write,
             libc::SYS_ftruncate,
             libc::SYS_flock,
+            libc::SYS_lseek,
             libc::SYS_mmap,
         ] {
             code.extend([ins(EQUAL, 0, 1, nr as u32), allow]);
@@ -108,16 +226,35 @@ fn filter(dirs: &[Fd]) -> Result<(), String> {
         code.push(ins(EQUAL, 0, 1, nr as u32));
         code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));
     }
-    // The only path lookup after confinement is openat with the exact
-    // write-only flags and a descriptor pinned before reading the grammar.
-    code.extend([
-        ins(EQUAL, 1, 0, libc::SYS_openat as u32),
-        deny,
-        ins(LOAD, 0, 0, 32),
-        ins(EQUAL, 1, 0, super::OUTPUT_FLAGS as u32),
-        deny,
-        ins(LOAD, 0, 0, 16),
-    ]);
+    // Generators only open their pinned outputs. Archive construction may
+    // additionally open regular inputs read-only after confinement.
+    code.extend([ins(EQUAL, 1, 0, libc::SYS_openat as u32), deny]);
+    if streams {
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 0, 1, libc::O_CLOEXEC as u32),
+            allow,
+        ]);
+    }
+    if allow_input {
+        code.extend([
+            ins(LOAD, 0, 0, 32),
+            ins(EQUAL, 0, 1, super::INPUT_FLAGS as u32),
+            allow,
+        ]);
+    }
+    code.push(ins(LOAD, 0, 0, 32));
+    if proc_fds.is_some() {
+        code.extend([
+            ins(EQUAL, 3, 0, super::OUTPUT_FLAGS as u32),
+            ins(EQUAL, 2, 0, super::ARCHIVE_FLAGS as u32),
+            ins(EQUAL, 1, 0, super::ARCHIVE_CREATE_FLAGS as u32),
+            deny,
+        ]);
+    } else {
+        code.extend([ins(EQUAL, 1, 0, super::OUTPUT_FLAGS as u32), deny]);
+    }
+    code.push(ins(LOAD, 0, 0, 16));
     for dir in dirs {
         code.push(ins(EQUAL, 0, 1, dir.0 as u32));
         code.push(ins(RET, 0, 0, libc::SECCOMP_RET_ALLOW));

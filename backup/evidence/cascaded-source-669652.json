@@ -1,0 +1,20 @@
+{
+  "archive_count": 23,
+  "byte_changing_archives": 11,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 669652,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 599394,
+      "before": 607303
+    }
+  },
+  "foreign_selection_sha256": "3dba4369772f6d278f0caf83d50fe5ee53ba3c69433e05d189ee81f54c6689df",
+  "linked_selection_pending_sha256": "690b308c2c24b9806dddf74f391e2cb7eb0cd200c7e4dbb797e883649ad3bf5a",
+  "physical_link_pending": true,
+  "projected_control_evidence_sha256": "2ac10f6b953fd2a199af49a15e0a9327357d4ab9f33b525bc42effd38cade29a",
+  "selection_sha256": "1c7ea41ab0ebb552165ab1644bd1ba95f2ffdd974209c5862a3930d8888a1457"
+}

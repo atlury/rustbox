@@ -1,0 +1,29 @@
+{
+  "archive_count": 23,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 668466,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 598714,
+      "before": 607303
+    }
+  },
+  "physical_link_pending": true,
+  "previous_selection_sha256": "1c7ea41ab0ebb552165ab1644bd1ba95f2ffdd974209c5862a3930d8888a1457",
+  "selection_sha256": "ff5e7543e61bfd2c83f6e9780e98266130b810cab30ba23ea493c11f993c067b",
+  "updated_archives": {
+    "libfindutils_4_10_0_combined.a": {
+      "candidate_archive_sha256": "f80686017c634981d218e76d1f5c038cdd0c65ffae51c3e3feef15ea31b1b981",
+      "previous": 344,
+      "selected": 1358
+    },
+    "libmke2fs_audit.a": {
+      "candidate_archive_sha256": "5036ec6c9483c3b225eca065601b695febba86308b080c884907dccaac1a182e",
+      "previous": 506,
+      "selected": 678
+    }
+  }
+}

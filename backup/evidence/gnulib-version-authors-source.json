@@ -1,0 +1,696 @@
+{
+  "archives": {
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "src/normalized_source/lib/version_etc.rs": {
+        "after": "0cb64f603f36421cfb66f9ba1d3ac0c6a4eef6c385a508b1b5e481e9e9e31a72",
+        "before": "dcfa9640b0c2c21deb861bef0e8a280b3bc7cedf830953c7d3960b4401953f00",
+        "functions": {
+          "version_etc_arn": {
+            "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+            "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/findutils-4.10.0/translations/c2rust-0.22.1/findutils-4.10.0-stable/target/release/libfindutils_4_10_0_combined.a": {
+      "src/version_etc.rs": {
+        "after": "bfba0e2de88fbf172ffcef234f9c3d9d00a0fa96b62a5a3f4f8a22aa9aecf5e0",
+        "before": "de5f5d130035a1cb37828a2723586de63d92d2d7c70b43bfa47e58ac72407ce9",
+        "functions": {
+          "version_etc_arn": {
+            "after": "32474046ebe8ee525aa772b75ba2f970db973e5f1c00b72793cbe5536d2eeee4",
+            "before": "ade923cab83080a0d7c9c4406cfe9ecdb876eb0236089486804e551406a3aa33",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/grep-3.12/translations/c2rust-0.22.1/grep-3.12-stable/target/release/libgrep_3_12_normalized_audit.a": {
+      "src/normalized_source/lib/version_etc.rs": {
+        "after": "336dc410dd6fd73f01462c174498170e6611462a5177f4fb922e02ddb32bf9b3",
+        "before": "504b0126e43409e971385d4a04116c5af3ceaf7343f87b616a87447dc1bc9213",
+        "functions": {
+          "version_etc_arn": {
+            "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+            "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libdnsdomainname_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "06bb977d1928ee2efdc4abef09d6f29be72c0cecb4e88ff63f7d24543b2897ec",
+        "before": "74a30e331567ae4a3e5235d817175dc3b71514833b7258f15b5f6b61a7b4fd4d",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftp_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "bb823d5baf7b373bb10c965d41027435ff13b42d06a689ac2f045ba61f04ba9c",
+        "before": "259babc80fb1c2254f650c0678e61f9e33562918b5f25a3a76aa6c7b335b83c7",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "f5fce46c0d31d71da3b1ef64e21525ee608ab053ef2b5fd447e5b800a7315512",
+        "before": "e4d03b86351fb301336dc0941cb2e4a8435e3a332c197a45a110b871f462f906",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libhostname_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "06bb977d1928ee2efdc4abef09d6f29be72c0cecb4e88ff63f7d24543b2897ec",
+        "before": "74a30e331567ae4a3e5235d817175dc3b71514833b7258f15b5f6b61a7b4fd4d",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libifconfig_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "6ec23087eb8fc675f779f0eef62163b152116444a6361230a2e9b40eed6c37dd",
+        "before": "c36068492d93db5546297e5499bfb6708f5d7433a7a441932fb1a9bbceb85920",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libinetd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "06bb977d1928ee2efdc4abef09d6f29be72c0cecb4e88ff63f7d24543b2897ec",
+        "before": "74a30e331567ae4a3e5235d817175dc3b71514833b7258f15b5f6b61a7b4fd4d",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/liblogger_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "06bb977d1928ee2efdc4abef09d6f29be72c0cecb4e88ff63f7d24543b2897ec",
+        "before": "74a30e331567ae4a3e5235d817175dc3b71514833b7258f15b5f6b61a7b4fd4d",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping6_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "06bb977d1928ee2efdc4abef09d6f29be72c0cecb4e88ff63f7d24543b2897ec",
+        "before": "74a30e331567ae4a3e5235d817175dc3b71514833b7258f15b5f6b61a7b4fd4d",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "10c564b9431a5317114de7cd03a30ccfbd7668c62cea4674da77a6b40b014468",
+        "before": "8470c011e03f7cb86032a17b63c099b1b900a70a332fd56aaa57084cb3050b34",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librcp_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexec_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librexecd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogin_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librlogind_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librsh_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/librshd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libsyslogd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalk_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "10c564b9431a5317114de7cd03a30ccfbd7668c62cea4674da77a6b40b014468",
+        "before": "8470c011e03f7cb86032a17b63c099b1b900a70a332fd56aaa57084cb3050b34",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnet_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "10c564b9431a5317114de7cd03a30ccfbd7668c62cea4674da77a6b40b014468",
+        "before": "8470c011e03f7cb86032a17b63c099b1b900a70a332fd56aaa57084cb3050b34",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftp_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtftpd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtraceroute_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libuucpd_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "c734b43a962001f963d3cbfd422e4d1fb691966424585318d155ee1840219a6d",
+        "before": "ff116123a1323c82ed821f78d2570b75e3aec1b1faf3249588cf31e076d26a1f",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libwhois_audit.a": {
+      "src/lib/version_etc.rs": {
+        "after": "10c564b9431a5317114de7cd03a30ccfbd7668c62cea4674da77a6b40b014468",
+        "before": "8470c011e03f7cb86032a17b63c099b1b900a70a332fd56aaa57084cb3050b34",
+        "functions": {
+          "version_etc_arn": {
+            "after": "daef4ed661c856f639af9154f76c180c71c1d0968b96fbe6284e2ba5ba15eeb9",
+            "before": "ea1e7381c1fb6906e7560118b40f34117a704acf21a636257e467beffd580ffc",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/sed-4.10/translations/c2rust-0.22.1/sed-4.10-stable/target/release/libsed_4_10_normalized_audit.a": {
+      "src/normalized_source/lib/version_etc.rs": {
+        "after": "0a33f588f6b9763e6af4c32238f2ae110c0a01ba3eb2990311db18d71f597502",
+        "before": "6326b92b1db4554ff9b7a9366d78744dc8e680a4fe0e04bc8d8c175224e57bb3",
+        "functions": {
+          "version_etc_arn": {
+            "after": "0abba8b00c34e054695bcd55d278255af8039145bf705b913cdf01992ad05d22",
+            "before": "6e4dfebfa3b2d7eda1e9076d9fd043fb4f20283a39b520357dba3614d2a332c0",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    },
+    "work/analysis/tar-1.35/translations/c2rust-0.22.1/tar-1.35-stable/target/borrowed-timestamps/30ac31a37c96970ff8b030c8e71981914d4d117fd78b4a8bec8283628a69a2f3/libtar_1_35_normalized_audit.a": {
+      "src/gnu/version_etc.rs": {
+        "after": "d1befb124a3a2c6788044a005457f3f9cb6b247e6022b6859f7921d3c6b855f6",
+        "before": "ccdb96640bdaa07944395a984183b18102c39c57b556046a9646854119790826",
+        "functions": {
+          "version_etc_arn": {
+            "after": "bb277bb5c75af91e8b00a40cc65365fa7c3e0b346f817ff37e92be1e2740f05c",
+            "before": "93bd952dda2b63e9d3966c30f2c288cc729feebde87c86672d4327fb6bcf2c10",
+            "dereferences_removed": 54,
+            "offsets_removed": 54,
+            "raw_pointer_types_removed": 0
+          },
+          "version_etc_va": {
+            "after": "d5dfc36f9148cdd8968e9827287dbc00e4cf005aba42bd858c5008e22c938fbd",
+            "before": "31043521010f620869d5fe69c17ad287a7de6f60ce8522701e3f640b28c21fec",
+            "dereferences_removed": 0,
+            "offsets_removed": 0,
+            "raw_pointer_types_removed": 3
+          }
+        }
+      }
+    }
+  },
+  "canonical": {
+    "diffutils-3.12": "7f071f98bcec8b6588ff598095d39e93a1c8c2c9f8faae191e3774a443ba6b44",
+    "findutils-4.10.0": "4f5182e32cba81adaf8d5af35cf119c4939a5689b1b14bed247399c99fa48933",
+    "grep-3.12": "7f071f98bcec8b6588ff598095d39e93a1c8c2c9f8faae191e3774a443ba6b44",
+    "inetutils-2.8": "96b564095990f5fcc3b210da5c2bde5338e087f32e09829f4ffe500ec9fd3e1a",
+    "sed-4.10": "96b564095990f5fcc3b210da5c2bde5338e087f32e09829f4ffe500ec9fd3e1a",
+    "tar-1.35": "7244e43ad2f2cd48cb155e536b3366d79a51bad4c116de438337a6d201da3308"
+  },
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "selection_sha256": "9c00390f1e3a0cbd31892208cbb9782f369664f893f91d3621a185bfa0bc936b"
+}

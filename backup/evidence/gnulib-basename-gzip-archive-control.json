@@ -1,0 +1,22 @@
+{
+  "result": {
+    "archives": {
+      "work/analysis/gzip-1.14/translations/c2rust-0.22.1/gzip-1.14-stable/target/release/libgzip_1_14_reachable_audit.a": {
+        "archive_sha256": "8cd96bf73956165a926563b194eba0ce04d989a3b8dfb8ae6c26612109ef41fd",
+        "cases": 18957,
+        "filename_header_sha256": "52c6025ecdb87d180b67dd47784aa31fe01949215af8b8c1af8cab5f30ec0884",
+        "fixture_sha256": "0c385fa638c584e1590968571990999b15290b5f616601914754ffa6732d8cb0",
+        "memcheck": 18957,
+        "objects": {
+          "base_len": "gzip_1_14_reachable_audit-e64d58d1856b5be0.gzip_1_14_reachable_audit.a780f6f31169a0a2-cgu.4.rcgu.o",
+          "last_component": "gzip_1_14_reachable_audit-e64d58d1856b5be0.gzip_1_14_reachable_audit.a780f6f31169a0a2-cgu.4.rcgu.o"
+        },
+        "source_sha256": "c1945d7938eb8b1c8b8d4a86e6d9038c4d4c99d97fa191c6f3dc03483e85715d",
+        "wrapper_sha256": "1fd948e7b08e594c77ac7de335383ab3fbafd837af0ae6b73d3787fd7111421a"
+      }
+    },
+    "driver_sha256": "d47ff7777daa9ed01a11ca9923d6f63af9a78ede72e4bf3dc8d10e97da7df284",
+    "selection_sha256": "67a27fc8209e345f3582270cf208dd8bd1f11337f409807b6861161e072bc9be"
+  },
+  "verified_cache_reuse": true
+}

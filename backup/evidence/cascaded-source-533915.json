@@ -1,0 +1,25 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 533915,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 486695,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "archive_sha256": "cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11",
+      "gain": 24,
+      "pilot_sha256": "c05dff42b34c5a982c2d2ce363d8231e805dde35e6091aa1024eb8b011000368"
+    }
+  },
+  "previous_selection_sha256": "4036b9093f1fda908997e44d621c77c319659bcaf3ce26ac32cae0f6428837eb",
+  "previous_source_receipt_sha256": "0677e9986109cbd59ab8990c7b3553c33e761bab76ee6d3d5f634d3397480a20",
+  "prior_ffi_pass_facts_preserved": true,
+  "selection_delta_sha256": "8d12ce8f196bebf55e4ce4092448bb997744ee6f98dfa1ca88e6b5848469527b",
+  "selection_sha256": "d6eb2efe4787a01c751355e87adba05a9c12ed4a791ed10553b1bf8f6ffff1e0"
+}

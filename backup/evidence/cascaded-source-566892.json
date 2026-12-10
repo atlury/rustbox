@@ -1,0 +1,49 @@
+{
+  "closed_inline_scanner_sha256": "74e8393122c399359f208509fb81fbe911b75b3d6f9f34edcc7084b88331f2ae",
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 566892,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 512232,
+      "before": 607303
+    }
+  },
+  "previous_selection_sha256": "d186be8229d583c8f21dfc058b97b5c5714499da1ebe4153c00d3dbc660d6c4a",
+  "replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/e2fsck/564070b0067cd4e797dee933e5c58fc24672f31d990f62c023dc767091b048cd/libe2fsck_audit.a": {
+      "candidate_sha256": "cb36adf8137eee8201ae54ed9719514046ff3f47bf1e5dc49f103bd4a38ccde3",
+      "gain": 791,
+      "pilot_sha256": "c1683fcd6e0fb0832920d8187c0c936597e67f2bbe779532f945fc8df18a65ea",
+      "private_helpers_removed": 276
+    },
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "candidate_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+      "gain": 63,
+      "pilot_sha256": "83b17ea15a7d1a143192238e24c92aaa140b1b28500a3c609c4d0188b428c48c",
+      "private_helpers_removed": 21
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libping_audit.a": {
+      "candidate_sha256": "dd4752e0d4fded8c526feb5f9984ae1b9b3ec7ab297bcd0a62a79cc6c09ee16e",
+      "gain": 102,
+      "pilot_sha256": "947f567f90d333b2130b7aec0529269d861250c23e3ffb222223bc4f004db359",
+      "private_helpers_removed": 22
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtalkd_audit.a": {
+      "candidate_sha256": "4b2162f86a5d1bb30f69a8edcf872f3d9af113539bdb0035a9a0811d9740a1af",
+      "gain": 33,
+      "pilot_sha256": "a4230e9a9d0ea1a158bf1d05b4a65cf9d50dc9e7b552f407635620a960db91ee",
+      "private_helpers_removed": 19
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libtelnetd_audit.a": {
+      "candidate_sha256": "5e04d152ceca91f2d9f353f71b3bb2563e9ba114bbc7e0d01300a26f2a2c06c0",
+      "gain": 84,
+      "pilot_sha256": "fa1281adad1041acad68fb39f7571e6fc86f269256f7d7c2c844ff7d4dce9c87",
+      "private_helpers_removed": 20
+    }
+  },
+  "selection_delta_sha256": "f8bdad4db7589637c0fc60fb80099b3c304496fb7bc814a65ccb3e60797a9378",
+  "selection_sha256": "0ac106554ec14e95368813b987ec6c5b698856f78f2ef4f753c2d59ac9954800"
+}

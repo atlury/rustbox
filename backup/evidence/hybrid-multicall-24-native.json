@@ -1,0 +1,205 @@
+{
+  "baseline_stripped_bytes": 24975248,
+  "batch_01_clang": {
+    "applets": [
+      "basename",
+      "dirname",
+      "hostid",
+      "logname",
+      "printenv",
+      "tty",
+      "whoami",
+      "link",
+      "unlink",
+      "yes"
+    ],
+    "cases": 990,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 990,
+    "schema": 1
+  },
+  "batch_01_gcc": {
+    "applets": [
+      "basename",
+      "dirname",
+      "hostid",
+      "logname",
+      "printenv",
+      "tty",
+      "whoami",
+      "link",
+      "unlink",
+      "yes"
+    ],
+    "cases": 990,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 990,
+    "schema": 1
+  },
+  "batch_02_clang": {
+    "applets": [
+      "arch",
+      "echo",
+      "hostname",
+      "nice",
+      "nproc",
+      "sleep",
+      "readlink",
+      "sync",
+      "uptime",
+      "users"
+    ],
+    "cases": 710,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 710,
+    "schema": 1
+  },
+  "batch_02_gcc": {
+    "applets": [
+      "arch",
+      "echo",
+      "hostname",
+      "nice",
+      "nproc",
+      "sleep",
+      "readlink",
+      "sync",
+      "uptime",
+      "users"
+    ],
+    "cases": 710,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 710,
+    "schema": 1
+  },
+  "batch_12_clang": {
+    "applets": [
+      "mkfifo"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_12_gcc": {
+    "applets": [
+      "mkfifo"
+    ],
+    "cases": 160,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 160,
+    "schema": 1
+  },
+  "batch_13_clang": {
+    "applets": [
+      "mknod"
+    ],
+    "cases": 180,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 180,
+    "schema": 1
+  },
+  "batch_13_gcc": {
+    "applets": [
+      "mknod"
+    ],
+    "cases": 180,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 180,
+    "schema": 1
+  },
+  "bytes_saved": -63712,
+  "c2rust_raw_pointers_eliminated": 5755,
+  "cross_package_smoke": [
+    "rev",
+    "sed",
+    "grep",
+    "m4",
+    "ip",
+    "mke2fs",
+    "gzip",
+    "xz",
+    "tar"
+  ],
+  "dropped_archives": [
+    "libtrue_false_reachable.a",
+    "libcoreutils_small_02_normalized_reachable.a",
+    "libcoreutils_small_12_reachable.a",
+    "libcoreutils_small_13_reachable.a"
+  ],
+  "dropped_c2rust_objects_small_01": 3,
+  "hybrid_stripped_bytes": 25038960,
+  "native_applets_in_multicall": 24,
+  "true_false_clang": {
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  },
+  "true_false_gcc": {
+    "cases": 200,
+    "locales": [
+      "C",
+      "en_US.UTF-8",
+      "fr_FR",
+      "tr_TR.UTF-8",
+      "ja_JP.EUC-JP"
+    ],
+    "passed": 200,
+    "schema": 1
+  }
+}

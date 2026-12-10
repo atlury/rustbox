@@ -2,6 +2,21 @@
 
 Rustbox is a single freestanding static Linux x86-64 multicall executable. Run `rustbox APPLET [ARGS...]` or install links under the applet names. Each applet uses the same shared runtime and enters through its manifest policy. The [implementation plan](docs/implementation-plan.md) tracks the seven engineering requirements.
 
+## Restricted mount operation
+
+Elevated Rustbox user mounts require a kernel that returns both mount IDs from
+`statx`, including `STATX_MNT_ID_UNIQUE`. The parent directories must be
+root-owned and writable only by root. Mount ownership records in
+`/run/mount/utab` carry the unique ID. An administrator must unmount older
+user mounts whose records lack that ID.
+
+Restricted Rustbox callers serialize changes with `/run/mount/rustbox-mount.lock`.
+Other privileged mount managers operating concurrently on those same targets
+must coordinate with that lock. Linux resolves the final `umount2` by pathname,
+so an out-of-band replacement between identity verification and the syscall is
+outside the lock's protection. If ownership registration fails after a mount,
+administrator cleanup may be required.
+
 ## Repository Layout
 
 | Path | Role |

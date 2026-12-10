@@ -6,3 +6,7 @@ publish = false
 
 [dependencies]
 elf = { version = "=0.8.0", default-features = false }
+
+[[example]]
+name = "elf_diff"
+path = "../../tests/elf-diff.rs"

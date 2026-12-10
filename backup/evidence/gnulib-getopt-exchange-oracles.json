@@ -1,0 +1,98 @@
+{
+  "gawk-5.4.0": {
+    "compilers": {
+      "1.99.0/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "1.99.0/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      }
+    },
+    "fixture_sha256": {
+      "compare.c": "1c3163dce0462036f190ff9786ecfc53fa7481822d0faeb68dc831673a6cfbcc",
+      "probe.rs": "a69148f6888525deb0e0432eaf3dc29cee3baab954c5e6326c9807f6df2b2491"
+    },
+    "function_sha256": "2a6f33c53b2a2c8b017b03be0154a857bd66230d5130fb9057b272cb1160c707",
+    "header_sha256": "728c394b52d85467897068420089ed7bb543ccc469c8573dcd753b2ab0ab9320",
+    "helper_sha256": "0e93e9e9fc5aea1c87235bdbfbed74d9b59de584c06fabe55a13da0b91dece86",
+    "source_sha256": "4a97033af3a1914c8effc3871a723c04f94b0d632a99922b89b4c0fb2a11e22a"
+  },
+  "inetutils-2.8": {
+    "compilers": {
+      "1.99.0/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "1.99.0/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      }
+    },
+    "fixture_sha256": {
+      "compare.c": "1c3163dce0462036f190ff9786ecfc53fa7481822d0faeb68dc831673a6cfbcc",
+      "probe.rs": "a69148f6888525deb0e0432eaf3dc29cee3baab954c5e6326c9807f6df2b2491"
+    },
+    "function_sha256": "a057c2e947145db4712bc18c81d8e0340fb2978d3fb3d4379bf559c90506988c",
+    "header_sha256": "423af7ee274d007c560eed582cee2e3a0a55311351fc82299cc56e19b366ce00",
+    "helper_sha256": "1ec45531ff1fb6ac4331be134074a997fb1991b3f4b51a7132c04664186e78a6",
+    "source_sha256": "f3cc915d7d4d18e77a3889db0aa05f2d77510177a297208c3d3780d5ac540ab9"
+  },
+  "tar-1.35": {
+    "compilers": {
+      "1.99.0/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "1.99.0/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/clang-18": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      },
+      "nightly-2023-04-15/gcc": {
+        "idle": 133280,
+        "memcheck": 157216,
+        "rotated": 23936
+      }
+    },
+    "fixture_sha256": {
+      "compare.c": "1c3163dce0462036f190ff9786ecfc53fa7481822d0faeb68dc831673a6cfbcc",
+      "probe.rs": "a69148f6888525deb0e0432eaf3dc29cee3baab954c5e6326c9807f6df2b2491"
+    },
+    "function_sha256": "b53eba0aceb6e46f0b39f77d47333318d09c46264ec096fa1c4e1df83f0ebfb8",
+    "header_sha256": "a184423250a10f75f1a71945f428e1134ee239e32206a4186c50a5440e88f454",
+    "helper_sha256": "1ec45531ff1fb6ac4331be134074a997fb1991b3f4b51a7132c04664186e78a6",
+    "source_sha256": "406c47d13af17559a238d75577301677cd0dd7a8a4bc77116cf3a94c58ba5afa"
+  }
+}

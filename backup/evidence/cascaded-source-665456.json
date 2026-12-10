@@ -1,0 +1,47 @@
+{
+  "archives": {
+    "work/analysis/curl-8.23.0/translations/c2rust-0.22.1/curl-8.23.0-stable/target/packed-manual/5215a7cfdd56f7c3942e3d2035cb71c2bda9b9884b81777c5834bf27dca228b7/libcurl_8_23_0_normalized_audit.a": {
+      "additional": 45,
+      "candidate_sha256": "b6576211de9debfb5ee132ad2934948912026dcb08b2378ab1361f8adcf1c5a2",
+      "previous_candidate_sha256": "ea74b8a8e4ae539f5a001d21982ebd15e796299b1701da738d98f931107b87e7"
+    },
+    "work/analysis/diffutils-3.12/translations/c2rust-0.22.1/diffutils-3.12-stable/target/release/libdiffutils_3_12_normalized_audit.a": {
+      "additional": 273,
+      "candidate_sha256": "f7cf2acb8b015cde847cd15f5ce1e54979ca3fa21e5e8b74b2a23bfef1c80dcb",
+      "passes": {
+        "foreign-pointer-statics": 29,
+        "shared-layout-ffi": 244
+      },
+      "previous_candidate_sha256": "f7cf2acb8b015cde847cd15f5ce1e54979ca3fa21e5e8b74b2a23bfef1c80dcb"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/tune2fs/03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966/libtune2fs_audit.a": {
+      "additional": 190,
+      "candidate_sha256": "dde64f2c77c31eda8079c975ce225caca1dc8b9ac0dd6c3ab79c01626f342570",
+      "previous_candidate_sha256": "03b3c3bbb137b9c9cd157d7bf9664a19194192a1c6f65cc4e011d7d1d5317966"
+    },
+    "work/analysis/patch-2.8/translations/c2rust-0.22.1/patch-2.8-stable/target/release/libpatch_2_8_normalized_audit.a": {
+      "additional": 46,
+      "candidate_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516",
+      "passes": {
+        "foreign-pointer-statics": 17,
+        "scalar-alias-chains": 1,
+        "shared-layout-ffi": 31
+      },
+      "previous_candidate_sha256": "f1e490fe25bd6115ddaf22e699b49094d1f505f2e0d039abb233309f41108516"
+    }
+  },
+  "counts": {
+    "all": {
+      "after": 665456,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 600923,
+      "before": 607303
+    }
+  },
+  "physical_link_pending": true,
+  "previous_delta": "batches/cascaded-source-666010.delta.json",
+  "selection_delta_sha256": "681e54655823f9fb5789d6db4b6fbf16ea70ce6db707ff7e0a3c0364ef9c1c0c",
+  "selection_sha256": "dde635174a88d1ea0270a1e5381cf8e15a1393f9c145de99a56ab0b51dbad294"
+}

@@ -1,0 +1,90 @@
+{
+  "additional_to_isolated": 7,
+  "archives": {
+    "work/analysis/flex-2.6.4/translations/c2rust-0.22.1/flex-2.6.4-stable/target/release/libflex_2_6_4_normalized_audit.a": {
+      "additional_to_isolated": 7,
+      "archive_sha256": "7a468b597abc0259a4455b84f0bcdac0793b69b0de5b5736cd73f6f6359737d4",
+      "compiler_sources_sha256": "873e629bc1464ef6fd75524b12513ca1353ddde5f37a45e49405dc39e06cc5aa",
+      "engine": "flex",
+      "family": "flex",
+      "functions": {
+        "buf_concat": {
+          "function_sha256": "d8e4550276a35bbe20eb697bfe4e6c6daae4495141b08f52be475704d781ff55",
+          "group_references": {
+            "buf_concat": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/normalized_source/src/buf.rs",
+          "pointer_types": 3
+        },
+        "out_str3": {
+          "function_sha256": "a3a11b063bc323b14d83e3d56ae2e4d4b41e9d870a33adf9f28deb6e7570ad35",
+          "group_references": {
+            "out_str3": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/normalized_source/src/misc.rs",
+          "pointer_types": 4
+        },
+        "regmatch_cpy": {
+          "function_sha256": "6e868e824a9ea1f4274a26948cbe5c96924eb3ffdcaa284f72b1e4187e7bb266",
+          "group_references": {
+            "regmatch_cpy": 1,
+            "regmatch_len": 1
+          },
+          "identifier_uses": 2,
+          "module": "src/normalized_source/src/regex.rs",
+          "pointer_types": 4
+        },
+        "regmatch_empty": {
+          "function_sha256": "ad28a8a82f8763bedd316e48082ffa4da009ea6094ec3960c34347e2442dffdb",
+          "group_references": {
+            "regmatch_empty": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/normalized_source/src/regex.rs",
+          "pointer_types": 1
+        },
+        "regmatch_len": {
+          "function_sha256": "0d12949a3aa6c85388ffa35267198f137626292351ff0abf0ed86b5b69947ded",
+          "group_references": {
+            "regmatch_len": 1
+          },
+          "identifier_uses": 3,
+          "module": "src/normalized_source/src/regex.rs",
+          "pointer_types": 1
+        },
+        "regmatch_strtol": {
+          "function_sha256": "f8424edc4af7a4769a55001744a703cef332685959bfc326f8dbc4caf2a4f770",
+          "group_references": {
+            "regmatch_cpy": 1,
+            "regmatch_len": 1,
+            "regmatch_strtol": 1
+          },
+          "identifier_uses": 1,
+          "module": "src/normalized_source/src/regex.rs",
+          "pointer_types": 8
+        },
+        "yy_flex_xmalloc": {
+          "function_sha256": "3055c35d8199043367c56f830796132549d5db88594e7459f059ac99c707b1f7",
+          "group_references": {
+            "yy_flex_xmalloc": 2
+          },
+          "identifier_uses": 2,
+          "module": "src/normalized_source/src/misc.rs",
+          "pointer_types": 2
+        }
+      },
+      "pointer_types": 23
+    }
+  },
+  "complete_ranking_sha256": "3a644fbf2a7359e0e08af5c4e670c56a3fb4b8d23ebe97663a146e5f9bd0974f",
+  "confirmed_symbol_addresses": 10212,
+  "control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "elf_sha256": "e63cc930287049132994075b57c773e1123f25c6d1dee8d100013f5fa8e42eb0",
+  "link_selection_sha256": "a75fae8be07565b1cfd04c7680c1f66aba973bfb633e9ebb6e7d146aea86efb3",
+  "map_sha256": "b72174dc16a5878e1f46f34a4adf970873273cd404f325bc5cd6459259f874a8",
+  "pointer_types": 23,
+  "selection_sha256": "01a88e857f5108bde399d93c95e7b19f4b2cbd4e29539305605e8a015d0f4ae0",
+  "tested_group_sha256": "bba894030f21db103b25aad24981d8210e0942fd266e7d3f7f4fb920ab3bf3c5"
+}

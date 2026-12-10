@@ -1,0 +1,30 @@
+{
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 524568,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 485198,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/bc-1.08.2/translations/c2rust-0.22.1/bc-1.08.2-stable/target/release/libbc_1_08_2_normalized_audit.a": {
+      "archive_sha256": "680d2ac1f89b928561fe802da797746d2ea98d2bb30531625b1cc6c2941b9e8d",
+      "gain": 6,
+      "pilot_sha256": "6d350277a1dc24314581254e5b0fa558d0d4a7374db39742991d4b7aa54458f5"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/rustbox-dirhash-arrays/debugfs/0b1483e5fe35bab542de5f9285e9f2df6edd6c215a6d1481e2a004cdc203958a/libdebugfs_audit.a": {
+      "archive_sha256": "ed0165ef5825ef4f8ec5b567491fac9d7608aedd09c8bf707fb9cd7bd2fe947a",
+      "gain": 1636,
+      "pilot_sha256": "883b0b3c799c72803183b225151cdd1dfac482738dd050b7fadc524a4a99bb2c"
+    }
+  },
+  "previous_selection_sha256": "b4533c758567b7b6717c4c634667e5dc5306b638983410b5c0dd298266e0ce62",
+  "previous_source_receipt_sha256": "d3f2ad79d09536387441ddbef95b2beea2e130dca0ae3a3817dccdd599fedf90",
+  "prior_ffi_pass_facts_preserved": true,
+  "selection_delta_sha256": "7ead91c7650e79bddd6503656345f089ae1a7af06ef5570c1ae65ecfc60b22f1",
+  "selection_sha256": "39d666df60663bbe0786799ff60909bd02a780874c76eb77b9472bc8a5b2227d"
+}

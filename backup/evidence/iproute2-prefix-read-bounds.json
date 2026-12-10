@@ -1,0 +1,18 @@
+{
+  "canonical_header_sha256": "16b597b9688d9d9438800262e65f8f489e318fd5e847f4d9cdc1ff2218039fd4",
+  "driver_sha256": "85aa78c30712c95d7e0fecf339d94e2ebe74eb70f03e42980eb21979dfb92040",
+  "fixture_sha256": "5291b27ad341e7d9541a44ecc52895940c4fd71e8a4ebce76ff61b199c7ae73e",
+  "helper_sha256": "8a913910064369c2eb72a476805c02089592a52549ccd45620e8e1988ee43dfb",
+  "profiles": {
+    "1.99.0": {
+      "cases": 5894,
+      "executable_sha256": "5b39759d7496263f84d14ca17348a2bf9700ef872be4d274e41127c0d442c7d7",
+      "input_sha256": "62e166283a690ee4f49f1a09c44cd88791f60fad1536e87457a4a1321105aa47"
+    },
+    "nightly-2023-04-15": {
+      "cases": 5894,
+      "executable_sha256": "5eb7404a66cd9f5dc32a64727487ca793ba7c290190d33d0b7e94bfab73b9c53",
+      "input_sha256": "960b0bec64d22d22b7b727fe6fb0327b25f061a849c5ac4ea0a94afa0544241d"
+    }
+  }
+}

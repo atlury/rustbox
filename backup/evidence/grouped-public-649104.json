@@ -1,0 +1,71 @@
+{
+  "canonical_comparisons": 2850,
+  "compiler_control_sha256": "13ee4f34de91e61da07532300772ce92af3df712a24a2f6804692557c257ceea",
+  "counts": {
+    "all": {
+      "after": 649104,
+      "before": 688901
+    },
+    "counting_identical_files_once": {
+      "after": 586193,
+      "before": 607303
+    }
+  },
+  "identical_replacements": {
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/chattr/release/libchattr_audit.a": {
+      "archive_sha256": "36b039f2a9ae0c6b9237580cb2ee86bbfcf33ba4e973520ab3c064dd48d336cb",
+      "gain": 54,
+      "pilot_sha256": "0a964a8fc77e4308e75944739b3c4e3a39b0d484ea027e8ab8c5b25c8b112193"
+    },
+    "work/analysis/e2fsprogs-1.47.4/program-translations/cargo-target/lsattr/release/liblsattr_audit.a": {
+      "archive_sha256": "5ccea8b5de5c4da29e48c9efcbca1457d7dcb9b67c4ba10469ed5c62a60df965",
+      "gain": 48,
+      "pilot_sha256": "4392172a8ff2e9a29a9ee54ca4175b2aa3a2e6c6cbabcd38157044dddb38e75e"
+    },
+    "work/analysis/inetutils-2.8/program-translations/cargo-target/release/libftpd_audit.a": {
+      "archive_sha256": "6df26f3b6d65a40953a17f3886d0cd86878550b248f67f820e0a406c3fe8592e",
+      "gain": 95,
+      "pilot_sha256": "14adb8653b99ce07bc8192f255c94ead115adaa2c80c095bfee3765c1b7977d7"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/netshaper/dsfield-names/cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11/libnetshaper_audit.a": {
+      "archive_sha256": "cc23393eef92065060ca5399f4e276926ec4bcc386a6311e72ad6b1e37d5ec11",
+      "gain": 50,
+      "pilot_sha256": "7165ea3511482887afc9294f578dff03d5616e5161de0d40598edbb1c0186280"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/rtacct/dsfield-names/3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296/librtacct_audit.a": {
+      "archive_sha256": "3031a37a4319869eedcd86b6411af66881a702f8a82edb4eb06ef1ebdbf69296",
+      "gain": 4,
+      "pilot_sha256": "24a6e0f933ec9c81d90cdbd9e3b61553d90ab8e813e9888860f16a3bb0995677"
+    },
+    "work/analysis/iproute2-7.3.0/program-translations/cargo-target/vdpa/dsfield-names/5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11/libvdpa_audit.a": {
+      "archive_sha256": "5782386a1b8b427eaf11d988d966719d89569e5538881f72618e282faa6e1f11",
+      "gain": 4,
+      "pilot_sha256": "efedac2d3f3da5b063676c8b65143faacdbc707c3476b9025cc8397547447a33"
+    },
+    "work/analysis/lz4-1.11.1/translations/c2rust-0.22.1/lz4-1.11.1-stable/target/packed-dictionary/f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f/liblz4_1_11_1_normalized_audit.a": {
+      "archive_sha256": "f3e4435913115dfc9c3550deae4e8cc06abcb910d56fb5da98627b5ff4a3f91f",
+      "gain": 36,
+      "pilot_sha256": "2b409402ddf95f0c8e0a28c6c0ece9b8de6463fc331e0c11ac09361ebb21fbbc"
+    }
+  },
+  "physical_selection_sha256": "964604fb3d917700b8fc5c7b034e5d725f34c0f5eecc424c233235f8bd56de48",
+  "previous_attestation_sha256": "3239da2264cf7ae0fbd10270aa388e5d9a91d91e8a0f7376c905908fc1325cb0",
+  "previous_selection_sha256": "50d04eee275a2db54e0c070e4d018ec825b1c7815bfb86eeaa07cf3d5c0af099",
+  "public": {
+    "binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+    "suites": {
+      "batch": {
+        "passed": 14022,
+        "report_sha256": "ed919dd8c0a50a1abe2b125d4f188b6297b9a001e64b60c91cea861de61b39a0"
+      },
+      "dispatch": {
+        "passed": 884,
+        "report_sha256": "b1e9cc76fa1e86387f851528e616a7d579f6b758f3e335adfe8592758e04c98c"
+      }
+    }
+  },
+  "selection_delta_sha256": "d8f212f8248bc8c82e8257939548b4c666dc5bc8791616e4886c3945b41459ec",
+  "selection_sha256": "061c4dd90880359773b4c0715b235dd10c79cdb581971b994bb206f4655c4928",
+  "tested_binary_sha256": "0728454a318d9c342fa06e4c7ffe97e1ec8d8591feb225eb53c6c57cb9bfdfd9",
+  "tested_evidence_sha256": "a7be8d177832641a3302b2485f768b142d1bb9bd27964b42ca4785544b1fc563"
+}
