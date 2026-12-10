@@ -76,6 +76,7 @@ impl<'a> Spec<'a> {
             if s.is_empty() {
                 return Err("missing %% before scanner rules".into());
             }
+            let input = s;
             let (raw, rest) = line(s);
             let t = raw.trim();
             s = rest;
@@ -92,10 +93,17 @@ impl<'a> Spec<'a> {
                 continue;
             }
             if t.starts_with("/*") {
-                let start = raw.trim_start();
-                if !start.contains("*/") {
-                    let (_, tail) = s.split_once("*/").ok_or("unclosed comment")?;
-                    s = tail
+                let mut comment = input.trim_start();
+                loop {
+                    let (_, tail) = comment.split_once("*/").ok_or("unclosed comment")?;
+                    comment = tail.trim_start_matches([' ', '\t', '\r']);
+                    if comment.is_empty() || comment.starts_with('\n') {
+                        s = comment.strip_prefix('\n').unwrap_or(comment);
+                        break;
+                    }
+                    if !comment.starts_with("/*") {
+                        return Err("unexpected text after scanner declaration comment".into());
+                    }
                 }
                 continue;
             }

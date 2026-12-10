@@ -50,7 +50,99 @@ for input in aabb aaabbbb aaab b abaabbb; do
   cmp oracle.out rustbox.out
 done
 
-for pattern in 'x{0}' 'x{0,0}' 'x{0,}' 'x{3,2}'; do
-    printf '%%%%\n%s ;\n' "$pattern" > invalid.l
-    if "$flex" -o invalid.c invalid.l 2>/dev/null; then exit 1; fi
+# Flex 2.6.4 requires a positive lower bound for an open-ended repetition.
+for p in 'x{3,2}' 'x{0,}' 'x{0}' 'x{0,0}' 'x{0,2}' 'x{1,}'; do
+    printf '%%%%\n%s ;\n' "$p" > range.l
+    oracle=0; flex -o oracle.c range.l 2>/dev/null || oracle=$?
+    actual=0; "$flex" -o candidate.c range.l 2>/dev/null || actual=$?
+    test "$oracle" -eq "$actual"
+done
+for comment in '/* note */ %option noyywrap' '/* note */%option reentrant'; do
+    printf '%s\n%%%%\nx ;\n' "$comment" > comment.l
+    for f in flex "$flex"; do
+        if "$f" -o candidate.c comment.l 2>/dev/null; then exit 1; fi
+    done
+done
+cat > comment.l <<'L'
+/* first */ /* second
+ends here */
+%option noyywrap
+%%
+x return 0;
+%%
+int main(void) { return yylex(); }
+L
+"$flex" -o candidate.c comment.l
+${CC:-cc} ${CFLAGS:--O1} candidate.c -o candidate
+printf x | ./candidate
+
+cat > escape.y <<'Y'
+%{
+#include <stdio.h>
+int yylex(void) { return getchar(); }
+void yyerror(const char *s) { puts(s); }
+%}
+%token '\012'
+%left '\x0a'
+%%
+start: '\n' '\040' '\xFf' '\a' '\v' '\?' '\'' '\\' %prec '\12' { puts("escaped"); };
+%%
+int main(void) { return yyparse(); }
+Y
+for b in bison "$bison"; do
+    "$b" -o escape.c escape.y
+    ${CC:-cc} ${CFLAGS:--O1} escape.c -o escape
+    printf '\012\040\377\007\013\077\047\134' | ./escape >actual
+    grep -qx escaped actual
+done
+for lit in '\0' '\000' '\x00' '\400' '\x100' '\x' '\q' '\1234'; do
+    printf "%%%%\ns: '%s';\n" "$lit" >bad.y
+    for b in bison "$bison"; do
+        if "$b" -o bad.c bad.y 2>/dev/null; then exit 1; fi
+    done
+done
+
+# The action owns its current RHS on YYERROR. Recovery still destroys other popped frames.
+cat > ownership.y <<'Y'
+%{
+#include <stdio.h>
+#include <stdlib.h>
+int yylex(void);
+void yyerror(const char *s) { puts(s); }
+%}
+%union { int *ptr; }
+%token <ptr> OUTER INNER
+%destructor { printf("destroy %d\n", *$$); free($$); } OUTER INNER
+%%
+start: OUTER item | error { puts("recovered"); };
+item: INNER { printf("action %d\n", *$1); free($1); YYERROR; };
+%%
+int yylex(void) {
+    static int n;
+    if (++n > 2) return 0;
+    yylval.ptr = malloc(sizeof *yylval.ptr);
+    if (!yylval.ptr) exit(2);
+    *yylval.ptr = n;
+    return n == 1 ? OUTER : INNER;
+}
+int main(void) { return yyparse(); }
+Y
+printf 'action 2\ndestroy 1\nrecovered\n' >expected
+for b in bison "$bison"; do
+    "$b" -o ownership.c ownership.y
+    ${CC:-cc} ${CFLAGS:--O1} ownership.c -o ownership
+    ./ownership >actual
+    cmp expected actual
+done
+
+for directive in '%define api.pure full' '%parse-param {int x}' '%lex-param {int x}' \
+                 '%code requires {typedef int x;}' '%code provides {int f(void);}'; do
+    printf '%s\n%%%%\ns: ;\n' "$directive" >feature.y
+    if "$bison" -o feature.c feature.y 2>err; then exit 1; fi
+    grep -q 'unsupported' err
+done
+for opt in 'prefix="rb"' 'reentrant' 'bison-bridge'; do
+    printf '%%option %s\n%%%%\nx ;\n' "$opt" >feature.l
+    if "$flex" -o feature.c feature.l 2>err; then exit 1; fi
+    grep -q 'unsupported scanner option' err
 done

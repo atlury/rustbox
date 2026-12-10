@@ -80,7 +80,7 @@ impl Spec {
                 "%destructor" => {
                     let c = token(&mut s)?;
                     while let Some(n) = next_decl(&mut s)? {
-                        self.destruct.insert(n.into(), c.into());
+                        self.destruct.insert(symbol(n)?, c.into());
                     }
                 }
                 "%token" | "%type" | "%nterm" | "%left" | "%right" | "%nonassoc"
@@ -103,6 +103,8 @@ impl Spec {
                         if n.starts_with('"') {
                             return Err("token string aliases are unsupported".into());
                         }
+                        let n = symbol(n)?;
+                        let n = n.as_str();
                         if !ty.is_empty() {
                             self.types.insert(n.into(), ty.into());
                         }
@@ -160,7 +162,7 @@ impl Spec {
                         break ":";
                     }
                     if t == "%prec" {
-                        rule.precedence = Some(token(&mut s)?.into());
+                        rule.precedence = Some(symbol(token(&mut s)?)?);
                         continue;
                     }
                     if t == "%empty" {
@@ -180,7 +182,7 @@ impl Spec {
                     if t.starts_with('{') {
                         rule.action = Some(t.into());
                     } else {
-                        rule.rhs.push(t.into())
+                        rule.rhs.push(symbol(t)?)
                     }
                 };
                 self.rules.push(rule);
@@ -301,18 +303,38 @@ impl Spec {
         Ok(out)
     }
 }
-fn char_code(t: &str) -> Option<i32> {
+fn char_code(t: &str) -> Option<u8> {
     let lit = t.strip_prefix('\'')?.strip_suffix('\'')?;
-    match lit.as_bytes() {
-        [c] => Some((*c).into()),
-        [b'\\', c] => Some(match c {
-            b'n' => 10,
-            b'r' => 13,
-            b't' => 9,
-            b'0' => 0,
-            _ => *c as i32,
-        }),
-        _ => None,
+    let value = match lit.as_bytes() {
+        [c] if c.is_ascii() => *c,
+        [b'\\', c] if b"'\"\\?".contains(c) => *c,
+        [b'\\', b'a'] => 7,
+        [b'\\', b'b'] => 8,
+        [b'\\', b'f'] => 12,
+        [b'\\', b'n'] => 10,
+        [b'\\', b'r'] => 13,
+        [b'\\', b't'] => 9,
+        [b'\\', b'v'] => 11,
+        [b'\\', b'x', digits @ ..] if digits.iter().all(u8::is_ascii_hexdigit) => {
+            u8::from_str_radix(&lit[2..], 16).ok()?
+        }
+        [b'\\', digits @ ..]
+            if digits.len() <= 3 && digits.iter().all(|b| matches!(b, b'0'..=b'7')) =>
+        {
+            u8::from_str_radix(&lit[1..], 8).ok()?
+        }
+        _ => return None,
+    };
+    (value != 0).then_some(value)
+}
+
+fn symbol(t: &str) -> Result<String, String> {
+    if t.starts_with('\'') {
+        let code = char_code(t).ok_or_else(|| format!("invalid or unsupported byte token {t}"))?;
+        // Give equivalent RHS, precedence, type and destructor spellings one terminal.
+        Ok(format!("'\\x{code:02x}'"))
+    } else {
+        Ok(t.into())
     }
 }
 fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
@@ -370,7 +392,7 @@ fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
         let num = codes
             .get(name)
             .copied()
-            .or_else(|| char_code(name))
+            .or_else(|| char_code(name).map(i32::from))
             .ok_or_else(|| format!("undefined token {name}"))?;
         writeln!(c, "case {num}:return {i};").unwrap()
     }
