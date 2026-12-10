@@ -517,15 +517,14 @@ fn reorder_entries(entries: &mut [u8], stride: usize, start: fn(&[u8]) -> Option
     free.fill(0);
 }
 
-fn modify_gpt_table<F>(
+type GptEdit<'a> = dyn FnMut(&mut [u8], &mut [u8], usize, usize) -> Result<(), &'static str> + 'a;
+
+fn modify_gpt_table(
     sys: &mut dyn Sys,
     fd: i32,
     sector_size: u64,
-    mut edit: F,
-) -> Result<(), &'static str>
-where
-    F: FnMut(&mut [u8], &mut [u8], usize, usize) -> Result<(), &'static str>,
-{
+    edit: &mut GptEdit<'_>,
+) -> Result<(), &'static str> {
     let mut pri_hdr = vec![0u8; sector_size.max(512) as usize];
     if read_fd_slice(sys, fd, sector_size, &mut pri_hdr) < 92 || &pri_hdr[0..8] != b"EFI PART" {
         return Err("missing primary GPT header");
@@ -1105,7 +1104,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = sys.close_fd(fd);
                         return 1;
                     }
-                    let res = modify_gpt_table(sys, fd, sector_size, |hdr, _ents, _n, _esz| {
+                    let res = modify_gpt_table(sys, fd, sector_size, &mut |hdr, _ents, _n, _esz| {
                         hdr[56..72].copy_from_slice(&guid);
                         Ok(())
                     });
@@ -1196,7 +1195,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                         let _ = sys.close_fd(fd);
                         return 1;
                     }
-                    let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                    let res = modify_gpt_table(sys, fd, sector_size, &mut |_hdr, ents, num_ent, ent_sz| {
                         let idx = (pno as usize).saturating_sub(1);
                         if idx >= num_ent {
                             return Err("partition number out of range");
@@ -1377,7 +1376,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     let _ = sys.close_fd(fd);
                     return 1;
                 }
-                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                let res = modify_gpt_table(sys, fd, sector_size, &mut |_hdr, ents, num_ent, ent_sz| {
                     for &nr in &targets {
                         let idx = (nr as usize).saturating_sub(1);
                         if idx >= num_ent {
@@ -1495,7 +1494,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             } else if pt.scheme == b"gpt" {
-                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, num_ent, ent_sz| {
+                let res = modify_gpt_table(sys, fd, sector_size, &mut |_hdr, ents, num_ent, ent_sz| {
                     for i in 0..num_ent {
                         let off = i * ent_sz;
                         if ents[off..off + 16].iter().all(|&b| b == 0) {
@@ -1577,7 +1576,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     return 1;
                 }
             } else if pt.scheme == b"gpt" {
-                let res = modify_gpt_table(sys, fd, sector_size, |_hdr, ents, _, ent_sz| {
+                let res = modify_gpt_table(sys, fd, sector_size, &mut |_hdr, ents, _, ent_sz| {
                     reorder_entries(ents, ent_sz, |entry| {
                         entry[..16].iter().any(|&b| b != 0).then(|| read_u64_le(entry, 32))
                     });
