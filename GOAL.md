@@ -3,14 +3,18 @@
 ## Part 1 — Architecture and delivery
 
 1. Build modern, lightweight Linux tools from first principles. Use an event-driven architecture to deliver BeOS-inspired responsiveness, reliable multitasking, and a clean interface.
-2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the allocation exception below. Keep the code as small as possible while meeting these requirements.
+2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the exceptions below. Keep the code as small as possible while meeting these requirements.
 3. Design for multithreaded execution, compact code, and high performance.
 4. Support both ARM64 (AArch64) and x86_64 Linux.
 5. Package applets according to the engine they use. Ship applets with different engines as standalone executables. Ship applets that share an engine together in a multicall binary.
 
 ### Allocation exception
 
-Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary. Keep `#![forbid(unsafe_code)]` in every applet and engine. Process startup, argument collection, file I/O, and other Linux calls remain subject to the original zero-unsafe requirement.
+Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary.
+
+### Linux ABI exception for Flex and Bison
+
+The two standalone generators may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. Keep the ABI and its unsafe contracts isolated from both generators. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
 
 ## Part 2 — Formal verification and testing
 
@@ -24,3 +28,9 @@ Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `
 3. Evaluate maintained Rust implementations before writing a new engine. For core utilities, compare uutils and its shared `uucore` components. Search crates.io for the specific algorithm or format. Pin the candidate version and features, check its license and full dependency chain, compare behavior on real workloads, and measure installed size, peak memory, and runtime on both architectures. Adopt the smallest suitable implementation that meets Parts 1 and 2. A mature implementation can also serve as a differential test reference. [uutils](https://github.com/uutils/coreutils) · [crates.io categories](https://crates.io/categories?sort=alpha)
 4. Use `rust-init` for PID 1 and service supervision and `zpk-rs` as the sole package manager. Route service and package operations through their existing interfaces. Exclude systemd, SELinux, and other package managers from the rootfs and the implementation roadmap.
 5. Track support by verified workload. Record the owning engine or external provider, command aliases, tested behavior, and remaining gaps. A catalog entry is a discovery target. Count it as supported only when its actual consumer passes on both architectures.
+
+### Flex and Bison qualification
+
+Build the standalone test executables with `cargo build --locked --release -p rustbox-generator-abi --bins --target <triple>`. Both `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` use the static musl startup and POSIX allocator supplied by the Rust target. The qualified compiler is Rust 1.99.0. Generation requires Linux with Landlock ABI 3 or newer and seccomp filters. Each process is limited to 64 MiB of grammar input, 512 MiB of address space and 120 seconds of CPU time. Flex also limits the generated automata to 65,536 states in total.
+
+Run `sh tests/kconfig-generators.sh LINUX_SOURCE BISON_EXE FLEX_EXE` on each target. Linux 6.12 Kconfig passed the GNU defconfig comparison and all 16 upstream tests on both. The `dtc` and `genksyms` grammar pairs remain open, including Bison locations and midrule actions. The output-lock proof and TLC model under `proofs/` cover lock ordering. Full generator proof and GNU compatibility remain open.

@@ -1,0 +1,23 @@
+[package]
+name = "rustbox-generator-abi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rustbox-sys = { path = "../rustbox-sys" }
+rustbox-flex = { path = "../../applets/flex" }
+rustbox-bison = { path = "../../applets/bison" }
+libc = { version = "=0.2.191", default-features = false }
+
+[[bin]]
+name = "flex"
+path = "src/bin/flex.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "bison"
+path = "src/bin/bison.rs"
+test = false
+bench = false

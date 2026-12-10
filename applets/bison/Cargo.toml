@@ -1,0 +1,10 @@
+[package]
+name = "rustbox-bison"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lilytub-lalr = { path = "../../engines/lilytub-lalr" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+generator-source = { path = "../../crates/generator-source" }

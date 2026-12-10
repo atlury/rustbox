@@ -1,0 +1,86 @@
+#define YY_BUF_SIZE 16384
+typedef struct yybuffer {
+  FILE *file;
+  unsigned char *pushed;
+  size_t count, capacity;
+  int bol;
+} *YY_BUFFER_STATE;
+YY_BUFFER_STATE yy_create_buffer(FILE *, int);
+void yy_delete_buffer(YY_BUFFER_STATE);
+void yy_switch_to_buffer(YY_BUFFER_STATE);
+void yyrestart(FILE *);
+static YY_BUFFER_STATE yy_current;
+static int yy_buffer_switched;
+#define YY_CURRENT_BUFFER yy_current
+FILE *yyin, *yyout;
+int yylineno = 1, yyleng;
+char *yytext;
+static size_t yytext_cap;
+static int yy_mode;
+#define BEGIN(state) (yy_mode = (state))
+#define YY_START yy_mode
+#define yyterminate() return 0
+#define ECHO                                                                   \
+  do {                                                                         \
+    if (fwrite(yytext, 1, (size_t)yyleng, yyout) != (size_t)yyleng)            \
+      yyfatal("output error");                                                 \
+  } while (0)
+static void yyfatal(const char *message) {
+  fprintf(stderr, "scanner: %s\n", message);
+  exit(2);
+}
+static void *yygrow(void *mem, size_t *cap, size_t need) {
+  if (*cap >= need)
+    return mem;
+  size_t sz = *cap ? *cap : 128;
+  while (sz < need) {
+    if (sz > SIZE_MAX / 2)
+      yyfatal("token too long");
+    sz *= 2;
+  }
+  void *p = realloc(mem, sz);
+  if (!p)
+    yyfatal("out of memory");
+  *cap = sz;
+  return p;
+}
+YY_BUFFER_STATE yy_create_buffer(FILE *file, int size) {
+  (void)size;
+  YY_BUFFER_STATE b = calloc(1, sizeof(*b));
+  if (!b)
+    yyfatal("out of memory");
+  b->file = file;
+  b->bol = 1;
+  return b;
+}
+void yy_delete_buffer(YY_BUFFER_STATE b) {
+  if (b) {
+    if (yy_current == b)
+      yy_current = NULL;
+    free(b->pushed);
+    free(b);
+  }
+}
+void yy_switch_to_buffer(YY_BUFFER_STATE b) {
+  yy_buffer_switched = 1;
+  yy_current = b;
+  if (b)
+    yyin = b->file;
+}
+void yyrestart(FILE *f) {
+  yy_delete_buffer(yy_current);
+  yy_switch_to_buffer(yy_create_buffer(f, YY_BUF_SIZE));
+}
+static int yyget(void) {
+  if (yy_current->count)
+    return yy_current->pushed[--yy_current->count];
+  int b = fgetc(yy_current->file);
+  if (b == EOF && ferror(yy_current->file))
+    yyfatal("input error");
+  return b;
+}
+static void yyput(unsigned char b) {
+  yy_current->pushed =
+      yygrow(yy_current->pushed, &yy_current->capacity, yy_current->count + 1);
+  yy_current->pushed[yy_current->count++] = b;
+}

@@ -1,0 +1,246 @@
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec, vec::Vec};
+use redfa::Regex;
+type R = Regex<u8>;
+fn byte(b: u8) -> R {
+    Regex::Alt(vec![b], vec![])
+}
+fn plus(r: R) -> R {
+    Regex::Cat(vec![r.clone(), Regex::Kleene(Box::new(r))])
+}
+struct Parser<'a> {
+    s: &'a [u8],
+    defs: &'a BTreeMap<String, String>,
+    depth: usize,
+}
+impl Parser<'_> {
+    fn pop(&mut self) -> Result<u8, String> {
+        let (&c, s) = self.s.split_first().ok_or("incomplete scanner pattern")?;
+        self.s = s;
+        Ok(c)
+    }
+    fn eat(&mut self, b: u8) -> bool {
+        if self.s.first() == Some(&b) {
+            self.s = &self.s[1..];
+            true
+        } else {
+            false
+        }
+    }
+    fn escape(&mut self) -> Result<u8, String> {
+        let c = self.pop()?;
+        Ok(match c {
+            b'n' => 10,
+            b'r' => 13,
+            b't' => 9,
+            b'f' => 12,
+            b'v' => 11,
+            b'a' => 7,
+            b'b' => 8,
+            b'x' => {
+                let mut v = 0u8;
+                let mut count = 0;
+                for _ in 0..2 {
+                    if let Some(n) = self.s.first().and_then(|b| char::from(*b).to_digit(16)) {
+                        v = (v << 4) | n as u8;
+                        self.pop()?;
+                        count += 1
+                    } else {
+                        break;
+                    }
+                }
+                if count == 0 {
+                    return Err("bad hex escape".into());
+                }
+                v
+            }
+            b'0'..=b'7' => {
+                let mut v = (c - b'0') as u16;
+                for _ in 0..2 {
+                    if let Some(n @ b'0'..=b'7') = self.s.first().copied() {
+                        v = v * 8 + (n - b'0') as u16;
+                        self.pop()?;
+                    } else {
+                        break;
+                    }
+                }
+                u8::try_from(v).map_err(|_| "octal escape exceeds byte range")?
+            }
+            _ => c,
+        })
+    }
+    fn class_byte(&mut self) -> Result<u8, String> {
+        if self.eat(b'\\') {
+            self.escape()
+        } else {
+            self.pop()
+        }
+    }
+    fn class(&mut self) -> Result<R, String> {
+        let negate = self.eat(b'^');
+        let mut bits = [false; 256];
+        let mut first = true;
+        while first || !self.eat(b']') {
+            first = false;
+            if self.s.starts_with(b"[:") {
+                let end = self
+                    .s
+                    .windows(2)
+                    .position(|w| w == b":]")
+                    .ok_or("unclosed POSIX class")?;
+                let kind = &self.s[2..end];
+                self.s = &self.s[end + 2..];
+                for b in 0..=255u8 {
+                    bits[b as usize] |= match kind {
+                        b"blank" => b == b' ' || b == 9,
+                        b"space" => b.is_ascii_whitespace() || b == 11,
+                        b"digit" => b.is_ascii_digit(),
+                        b"alpha" => b.is_ascii_alphabetic(),
+                        b"alnum" => b.is_ascii_alphanumeric(),
+                        b"xdigit" => b.is_ascii_hexdigit(),
+                        b"upper" => b.is_ascii_uppercase(),
+                        b"lower" => b.is_ascii_lowercase(),
+                        b"punct" => b.is_ascii_punctuation(),
+                        b"cntrl" => b.is_ascii_control(),
+                        b"graph" => b.is_ascii_graphic(),
+                        b"print" => b.is_ascii_graphic() || b == b' ',
+                        _ => return Err("unsupported POSIX class".into()),
+                    };
+                }
+                continue;
+            }
+            let start = self.class_byte()?;
+            let end = if self.s.first() == Some(&b'-') && self.s.get(1) != Some(&b']') {
+                self.pop()?;
+                self.class_byte()?
+            } else {
+                start
+            };
+            if end < start {
+                return Err("reversed scanner range".into());
+            }
+            for b in start..=end {
+                bits[b as usize] = true
+            }
+        }
+        Ok(Regex::Alt(
+            (0..=255u8)
+                .filter(|b| bits[*b as usize] != negate)
+                .collect(),
+            vec![],
+        ))
+    }
+    fn group(&mut self) -> Result<R, String> {
+        if self.depth >= 128 {
+            return Err("scanner pattern nesting exceeds 128".into());
+        }
+        self.depth += 1;
+        let mut branches = Vec::new();
+        loop {
+            let mut parts = Vec::new();
+            while let Some(&c) = self.s.first() {
+                if matches!(c, b'|' | b')' | b'/') || (self.s == b"$" && self.depth == 1) {
+                    break;
+                }
+                self.pop()?;
+                let mut r = match c {
+                    b'[' => self.class()?,
+                    b'.' => Regex::Except(vec![b'\n']),
+                    b'\\' => byte(self.escape()?),
+                    b'(' => {
+                        let r = self.group()?;
+                        if !self.eat(b')') {
+                            return Err("unmatched parenthesis".into());
+                        }
+                        r
+                    }
+                    b'"' => {
+                        let mut bytes = Vec::new();
+                        while !self.eat(b'"') {
+                            bytes.push(byte(self.class_byte()?))
+                        }
+                        Regex::Cat(bytes)
+                    }
+                    b'{' => {
+                        let end = self
+                            .s
+                            .iter()
+                            .position(|c| *c == b'}')
+                            .ok_or("unterminated definition")?;
+                        let name = core::str::from_utf8(&self.s[..end])
+                            .map_err(|_| "invalid definition")?;
+                        self.s = &self.s[end + 1..];
+                        let def = self.defs.get(name).ok_or("unknown scanner definition")?;
+                        let mut child = Parser {
+                            s: def.as_bytes(),
+                            defs: self.defs,
+                            depth: self.depth,
+                        };
+                        let r = child.group()?;
+                        if !child.s.is_empty() {
+                            return Err("invalid scanner definition".into());
+                        }
+                        r
+                    }
+                    b'*' | b'+' | b'?' => {
+                        return Err("repetition without preceding expression".into());
+                    }
+                    _ => byte(c),
+                };
+                if self.eat(b'*') {
+                    r = Regex::Kleene(Box::new(r))
+                } else if self.eat(b'+') {
+                    r = plus(r)
+                } else if self.eat(b'?') {
+                    r = Regex::Alt(vec![], vec![Regex::Empty, r])
+                }
+                parts.push(r);
+            }
+            branches.push(Regex::Cat(parts));
+            if !self.eat(b'|') {
+                break;
+            }
+        }
+        self.depth -= 1;
+        Ok(Regex::Alt(vec![], branches))
+    }
+}
+fn width(r: &R) -> Option<usize> {
+    match r {
+        Regex::Empty => Some(0),
+        Regex::Except(_) => Some(1),
+        Regex::Cat(v) => v.iter().try_fold(0usize, |a, r| a.checked_add(width(r)?)),
+        Regex::Alt(chars, v) => {
+            let mut w = if chars.is_empty() { None } else { Some(1) };
+            for r in v {
+                let n = width(r)?;
+                if w.is_some_and(|w| w != n) {
+                    return None;
+                }
+                w = Some(n)
+            }
+            w
+        }
+        _ => None,
+    }
+}
+pub(crate) fn parse(text: &str, defs: &BTreeMap<String, String>) -> Result<(R, usize), String> {
+    let mut p = Parser {
+        s: text.as_bytes(),
+        defs,
+        depth: 0,
+    };
+    let head = p.group()?;
+    let result = if p.eat(b'$') {
+        (Regex::Cat(vec![head, byte(b'\n')]), 1)
+    } else if p.eat(b'/') {
+        let tail = p.group()?;
+        let n = width(&tail).ok_or("variable trailing context is unsupported")?;
+        (Regex::Cat(vec![head, tail]), n)
+    } else {
+        (head, 0)
+    };
+    if !p.s.is_empty() {
+        return Err("unexpected character in scanner pattern".into());
+    }
+    Ok(result)
+}

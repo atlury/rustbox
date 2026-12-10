@@ -1,0 +1,466 @@
+#![no_std]
+#![forbid(unsafe_code)]
+extern crate alloc;
+use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use core::fmt::Write;
+use generator_source::{block, quoted, trim};
+use lilytub_lalr::{Action, Grammar};
+
+#[derive(Default)]
+struct Spec {
+    prologue: String,
+    union: Option<String>,
+    types: BTreeMap<String, String>,
+    names: Vec<(String, Option<i32>)>,
+    precedence: String,
+    start: Option<String>,
+    destruct: BTreeMap<String, String>,
+    rules: Vec<Rule>,
+}
+struct Rule {
+    lhs: String,
+    rhs: Vec<String>,
+    action: Option<String>,
+    precedence: Option<String>,
+}
+fn token<'a>(s: &mut &'a str) -> Result<&'a str, String> {
+    *s = trim(s)?;
+    let n = if let Some(n) = quoted(s)? {
+        n
+    } else if s.starts_with('{') {
+        block(s)?
+    } else if s.starts_with('<') {
+        s.find('>').ok_or("unterminated value type")? + 1
+    } else if let Some(c) = s.chars().next() {
+        if c.is_ascii_alphanumeric() || "_%.@$".contains(c) {
+            s.bytes()
+                .take_while(|b| b.is_ascii_alphanumeric() || b"_%.@$-".contains(b))
+                .count()
+        } else {
+            c.len_utf8()
+        }
+    } else {
+        return Ok("");
+    };
+    let (word, rest) = s.split_at(n);
+    *s = rest;
+    Ok(word)
+}
+fn next_decl<'a>(s: &mut &'a str) -> Result<Option<&'a str>, String> {
+    *s = trim(s)?;
+    if s.is_empty() || s.starts_with('%') {
+        Ok(None)
+    } else {
+        token(s).map(Some)
+    }
+}
+impl Spec {
+    fn read<'a>(&mut self, mut s: &'a str) -> Result<&'a str, String> {
+        loop {
+            s = trim(s)?;
+            if let Some(rest) = s.strip_prefix("%%") {
+                s = rest;
+                break;
+            }
+            if let Some(rest) = s.strip_prefix("%{") {
+                let (c, tail) = rest.split_once("%}").ok_or("unterminated prologue")?;
+                self.prologue += c;
+                self.prologue.push('\n');
+                s = tail;
+                continue;
+            }
+            let directive = token(&mut s)?;
+            match directive {
+                "%union" => self.union = Some(token(&mut s)?.into()),
+                "%start" => self.start = Some(token(&mut s)?.into()),
+                "%destructor" => {
+                    let c = token(&mut s)?;
+                    while let Some(n) = next_decl(&mut s)? {
+                        self.destruct.insert(n.into(), c.into());
+                    }
+                }
+                "%token" | "%type" | "%nterm" | "%left" | "%right" | "%nonassoc"
+                | "%precedence" => {
+                    let is_prec =
+                        matches!(directive, "%left" | "%right" | "%nonassoc" | "%precedence");
+                    let mut ty = "";
+                    let mut last = None;
+                    let mut line = String::from(directive);
+                    while let Some(n) = next_decl(&mut s)? {
+                        if n.starts_with('<') {
+                            ty = &n[1..n.len() - 1];
+                            continue;
+                        }
+                        if let Ok(val) = n.parse::<i32>() {
+                            let i: usize = last.ok_or("unexpected token number")?;
+                            self.names[i].1 = Some(val);
+                            continue;
+                        }
+                        if n.starts_with('"') {
+                            return Err("token string aliases are unsupported".into());
+                        }
+                        if !ty.is_empty() {
+                            self.types.insert(n.into(), ty.into());
+                        }
+                        if directive == "%token" || is_prec {
+                            if !n.starts_with('\'') && !self.names.iter().any(|(x, _)| x == n) {
+                                last = Some(self.names.len());
+                                self.names.push((n.into(), None));
+                            }
+                        }
+                        if is_prec {
+                            write!(line, " {n}").unwrap()
+                        }
+                    }
+                    if is_prec {
+                        writeln!(self.precedence, "{line}").unwrap()
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "unsupported or missing grammar declaration {directive:?}"
+                    ));
+                }
+            }
+        }
+        let mut pending = None;
+        loop {
+            let lhs = match pending.take() {
+                Some(x) => x,
+                None => token(&mut s)?,
+            };
+            if lhs == "%%" || lhs.is_empty() {
+                return Ok(s);
+            }
+            if token(&mut s)? != ":" {
+                return Err(format!("expected ':' after {lhs}"));
+            }
+            loop {
+                let mut rule = Rule {
+                    lhs: lhs.into(),
+                    rhs: Vec::new(),
+                    action: None,
+                    precedence: None,
+                };
+                let end = loop {
+                    let t = token(&mut s)?;
+                    if matches!(t, "|" | ";" | "%%" | "") {
+                        break t;
+                    }
+                    if trim(s)?.starts_with(':') {
+                        pending = Some(t);
+                        break ":";
+                    }
+                    if t == "%prec" {
+                        rule.precedence = Some(token(&mut s)?.into());
+                        continue;
+                    }
+                    if t == "%empty" {
+                        continue;
+                    }
+                    if t.starts_with('{') {
+                        if rule.action.replace(t.into()).is_some() {
+                            return Err("multiple actions require a midrule production".into());
+                        }
+                    } else {
+                        if rule.action.is_some() {
+                            return Err("midrule action requires a separate production".into());
+                        }
+                        rule.rhs.push(t.into())
+                    }
+                };
+                self.rules.push(rule);
+                if matches!(end, "%%" | "") {
+                    return Ok(s);
+                }
+                if end == ";" {
+                    s = trim(s)?;
+                    if let Some(rest) = s.strip_prefix('|') {
+                        s = rest;
+                        continue;
+                    }
+                }
+                if end != "|" {
+                    break;
+                }
+            }
+        }
+    }
+    fn normalized(&self) -> String {
+        let mut text = String::new();
+        for (name, _) in &self.names {
+            writeln!(text, "%token {name}").unwrap()
+        }
+        text += &self.precedence;
+        if let Some(s) = &self.start {
+            writeln!(text, "%start {s}").unwrap()
+        }
+        for (i, r) in self.rules.iter().enumerate() {
+            write!(text, "{} {}: {}", i + 1, r.lhs, r.rhs.join(" ")).unwrap();
+            if let Some(p) = &r.precedence {
+                write!(text, " %prec {p}").unwrap()
+            }
+            text.push('\n');
+        }
+        text
+    }
+    fn action(&self, mut s: &str, rule: &Rule) -> Result<String, String> {
+        let mut out = String::new();
+        while !s.is_empty() {
+            if let Some(n) = quoted(s)? {
+                out += &s[..n];
+                s = &s[n..];
+                continue;
+            }
+            if !s.starts_with('$') {
+                let c = s.chars().next().unwrap();
+                out.push(c);
+                s = &s[c.len_utf8()..];
+                continue;
+            }
+            s = &s[1..];
+            let mut ty = None;
+            if s.starts_with('<') {
+                let end = s.find('>').ok_or("invalid semantic reference")?;
+                ty = Some(&s[1..end]);
+                s = &s[end + 1..]
+            }
+            let sym = if let Some(rest) = s.strip_prefix('$') {
+                s = rest;
+                out += "yyval";
+                &rule.lhs
+            } else {
+                let n = s.bytes().take_while(u8::is_ascii_digit).count();
+                let pos = s[..n]
+                    .parse::<usize>()
+                    .map_err(|_| "bad semantic reference")?;
+                s = &s[n..];
+                let sym = pos
+                    .checked_sub(1)
+                    .and_then(|i| rule.rhs.get(i))
+                    .ok_or("semantic reference outside rule")?;
+                write!(out, "stack[top-{}].value", rule.rhs.len() - pos).unwrap();
+                sym
+            };
+            if let Some(tag) = ty.or_else(|| self.types.get(sym).map(String::as_str)) {
+                write!(out, ".{tag}").unwrap()
+            }
+        }
+        Ok(out)
+    }
+}
+fn char_code(t: &str) -> Option<i32> {
+    let lit = t.strip_prefix('\'')?.strip_suffix('\'')?;
+    match lit.as_bytes() {
+        [c] => Some((*c).into()),
+        [b'\\', c] => Some(match c {
+            b'n' => 10,
+            b'r' => 13,
+            b't' => 9,
+            b'0' => 0,
+            _ => *c as i32,
+        }),
+        _ => None,
+    }
+}
+fn emit(src: &str, debug: bool) -> Result<(String, String), String> {
+    let mut spec = Spec::default();
+    let epilogue = spec.read(src)?;
+    let grammar = Grammar::parse_with_eof(&spec.normalized(), None)?;
+    let tables = lilytub_lalr::build(&grammar);
+    let mut hdr = String::from(
+        "#ifndef RUSTBOX_YYTOKENTYPE\n#define RUSTBOX_YYTOKENTYPE\nenum yytokentype { YYEMPTY=-2, YYEOF=0, YYerror=256, YYUNDEF=257",
+    );
+    let mut codes = BTreeMap::new();
+    let mut external = 258;
+    for (name, explicit) in &spec.names {
+        if let Some(n) = explicit {
+            if *n < 258 || codes.values().any(|c| c == n) {
+                return Err("invalid or duplicate external token code".into());
+            }
+            codes.insert(name.clone(), *n);
+        }
+    }
+    for (name, _) in &spec.names {
+        if !name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()) {
+            return Err(format!("invalid token name {name}"));
+        }
+        if !codes.contains_key(name) {
+            while codes.values().any(|n| *n == external) {
+                external += 1
+            }
+            codes.insert(name.clone(), external);
+            external += 1
+        }
+        write!(hdr, ", {name}={}", codes[name]).unwrap()
+    }
+    hdr += " };\n";
+    if let Some(body) = &spec.union {
+        writeln!(hdr, "typedef union YYSTYPE {body} YYSTYPE;").unwrap()
+    } else {
+        hdr += "#ifndef YYSTYPE\ntypedef int YYSTYPE;\n#endif\n"
+    }
+    hdr += "extern YYSTYPE yylval;\nint yyparse(void);\n#endif\n";
+    let mut c = spec.prologue.clone();
+    c += "\n#include <stdlib.h>\n#include <stdint.h>\n";
+    c += &hdr;
+    writeln!(
+        c,
+        "#ifndef YYDEBUG\n#define YYDEBUG {}\n#endif\nint yydebug, yynerrs; YYSTYPE yylval;",
+        u8::from(debug)
+    )
+    .unwrap();
+    c += "static int yytranslate(int token){switch(token){case 0:return 0; case 256:return 1;";
+    for (i, name) in grammar.terminals.iter().enumerate().skip(3) {
+        let num = codes
+            .get(name)
+            .copied()
+            .or_else(|| char_code(name))
+            .ok_or_else(|| format!("undefined token {name}"))?;
+        writeln!(c, "case {num}:return {i};").unwrap()
+    }
+    c += "default:return 2;}}\n";
+    let mut a = Vec::new();
+    let mut g = Vec::new();
+    let mut offsets = vec![0];
+    let mut goff = vec![0];
+    let mut defaults = Vec::new();
+    for state in &tables.states {
+        defaults.push(state.default_reduction.map_or(0, |r| -(r as i64) - 1));
+        for (t, entry) in &state.actions {
+            let v = match entry {
+                Action::Shift(n) => *n as i64 + 1,
+                Action::Reduce(r) => -(*r as i64) - 1,
+                Action::Error => 0,
+            };
+            a.push((*t, v));
+        }
+        offsets.push(a.len());
+        for &(n, to) in &state.gotos {
+            g.push((n, i64::from(to)))
+        }
+        goff.push(g.len());
+    }
+    fn ints<T: core::fmt::Display>(
+        out: &mut String,
+        name: &str,
+        values: impl IntoIterator<Item = T>,
+    ) {
+        write!(out, "static const int {name}[]={{").unwrap();
+        for v in values {
+            write!(out, "{v},").unwrap()
+        }
+        out.push_str("};\n")
+    }
+    fn pairs(out: &mut String, name: &str, p: &[(u16, i64)]) {
+        write!(out, "static const struct yyentry {name}[]={{").unwrap();
+        for (k, v) in p {
+            write!(out, "{{{k},{v}}},").unwrap()
+        }
+        out.push_str("{0,0}};\n");
+    }
+    c += "struct yyentry {int key,v;};\n";
+    pairs(&mut c, "yyact", &a);
+    pairs(&mut c, "yygoto", &g);
+    ints(&mut c, "yyaoff", offsets);
+    ints(&mut c, "yygoff", goff);
+    ints(&mut c, "yydef", defaults);
+    ints(&mut c, "yylen", grammar.rules.iter().map(|r| r.rhs.len()));
+    ints(&mut c, "yylhs", grammar.rules.iter().map(|r| r.lhs));
+    c += "struct yyframe {int state,symbol; YYSTYPE value;};\nstatic void yydestroy(int sym, YYSTYPE yyval) {switch(sym){\n";
+    for (name, code) in &spec.destruct {
+        let sym = if let Some(i) = grammar.terminals.iter().position(|s| s == name) {
+            i
+        } else {
+            grammar.terminals.len()
+                + grammar
+                    .nonterminals
+                    .iter()
+                    .position(|s| s == name)
+                    .ok_or("unknown destructor symbol")?
+        };
+        let rule = Rule {
+            lhs: name.clone(),
+            rhs: Vec::new(),
+            precedence: None,
+            action: None,
+        };
+        writeln!(c, "case {sym}: {} break;", spec.action(code, &rule)?).unwrap()
+    }
+    c += "}}\n";
+    writeln!(c, "#define YYNTOKENS {}", grammar.terminals.len()).unwrap();
+    let (before, after) = include_str!("parser.c.in")
+        .split_once("/* YY_RULE_ACTIONS */")
+        .expect("parser template requires the actions marker");
+    c += before;
+    for (i, r) in spec.rules.iter().enumerate() {
+        if let Some(act) = &r.action {
+            writeln!(c, "case {}: {} break;", i + 1, spec.action(act, r)?).unwrap()
+        }
+    }
+    c += after;
+    c += epilogue;
+    Ok((c, hdr))
+}
+
+pub fn run(args: &[&[u8]]) -> Result<(), String> {
+    let mut it = args.iter().copied();
+    let mut input = None;
+    let mut output = None;
+    let mut header = None;
+    let mut defines = false;
+    let mut debug = false;
+    while let Some(arg) = it.next() {
+        match arg {
+            b"--help" | b"-h" => {
+                return rustbox_sys::write_fd(
+                    1,
+                    b"Usage: bison [-dlt] [-o FILE] [--defines=HEADER] GRAMMAR\n",
+                );
+            }
+            b"--version" | b"-V" => {
+                return rustbox_sys::write_fd(1, b"bison (Rustbox LALR generator) 0.1.0\n");
+            }
+            b"-o" | b"--output" => output = Some(it.next().ok_or("missing output filename")?),
+            b"-d" | b"--defines" | b"--header" => defines = true,
+            b"-l" | b"--no-lines" => {}
+            b"-t" | b"--debug" => debug = true,
+            a if a.starts_with(b"--defines=") || a.starts_with(b"--header=") => {
+                defines = true;
+                header = Some(a.split_at(a.iter().position(|b| *b == b'=').unwrap() + 1).1)
+            }
+            a if a.starts_with(b"--output=") => output = Some(&a[9..]),
+            a if a.starts_with(b"-o") => output = Some(&a[2..]),
+            a if a.starts_with(b"-") && a != b"-" => {
+                return Err(format!(
+                    "bison: unknown option {}",
+                    String::from_utf8_lossy(a)
+                ));
+            }
+            a => {
+                if input.replace(a).is_some() {
+                    return Err("bison: expected one input grammar".into());
+                }
+            }
+        }
+    }
+    let name = input.ok_or("bison: missing grammar")?;
+    let base = name.rsplit(|b| *b == b'/').next().unwrap_or(name);
+    let default_out = [base.strip_suffix(b".y").unwrap_or(base), b".tab.c"].concat();
+    let out = output.unwrap_or(&default_out);
+    let default_header = [out.strip_suffix(b".c").unwrap_or(out), b".h"].concat();
+    let mut destinations = vec![out];
+    if defines {
+        destinations.push(header.unwrap_or(&default_header));
+    }
+    let src = rustbox_sys::source(name, &destinations)?;
+    let (c, h) = emit(
+        core::str::from_utf8(&src.bytes).map_err(|_| "grammar must be UTF-8")?,
+        debug,
+    )?;
+    let mut files = vec![c.as_bytes()];
+    if defines {
+        files.push(h.as_bytes())
+    }
+    rustbox_sys::outputs(src, &files)
+}

@@ -1,7 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["engines/redfa", "engines/lilytub-lalr"]
+members = ["engines/redfa", "engines/lilytub-lalr", "applets/*", "crates/*"]
 exclude = ["backup"]
+
+[profile.dev]
+panic = "abort"
 
 [profile.release]
 opt-level = "z"

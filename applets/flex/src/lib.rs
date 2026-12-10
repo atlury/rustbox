@@ -1,0 +1,404 @@
+#![no_std]
+#![forbid(unsafe_code)]
+extern crate alloc;
+use alloc::{collections::BTreeMap, format, string::String, vec, vec::Vec};
+use core::fmt::Write;
+use redfa::{Dfa, Regex};
+mod pattern;
+
+struct Rule<'a> {
+    active: Vec<usize>,
+    bol: bool,
+    re: Option<Regex<u8>>,
+    back: usize,
+    action: &'a str,
+}
+struct Spec<'a> {
+    defs: BTreeMap<String, String>,
+    modes: Vec<(&'a str, bool)>,
+    rules: Vec<Rule<'a>>,
+    prologue: String,
+    local: String,
+    tail: &'a str,
+    nodefault: bool,
+    noyywrap: bool,
+    lines: bool,
+}
+fn line(s: &str) -> (&str, &str) {
+    s.split_once('\n').unwrap_or((s, ""))
+}
+fn pattern_end(s: &str) -> usize {
+    let mut quote = false;
+    let mut class = false;
+    let mut escaped = false;
+    for (i, c) in s.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if c == '\\' {
+            escaped = true;
+            continue;
+        }
+        if c == '"' && !class {
+            quote = !quote
+        } else if !quote {
+            match c {
+                '[' => class = true,
+                ']' => class = false,
+                _ => {}
+            }
+        }
+        if c.is_ascii_whitespace() && !class && !quote {
+            return i;
+        }
+    }
+    s.len()
+}
+impl<'a> Spec<'a> {
+    fn parse(mut s: &'a str) -> Result<Self, String> {
+        let mut spec = Self {
+            defs: BTreeMap::new(),
+            modes: vec![("INITIAL", true)],
+            rules: Vec::new(),
+            prologue: String::new(),
+            local: String::new(),
+            tail: "",
+            nodefault: false,
+            noyywrap: false,
+            lines: false,
+        };
+        loop {
+            if s.is_empty() {
+                return Err("missing %% before scanner rules".into());
+            }
+            let (raw, rest) = line(s);
+            let t = raw.trim();
+            s = rest;
+            if t.is_empty() {
+                continue;
+            }
+            if t == "%%" {
+                break;
+            }
+            if t == "%{" {
+                let (c, tail) = s.split_once("%}").ok_or("unclosed scanner prologue")?;
+                spec.prologue += c;
+                s = tail;
+                continue;
+            }
+            if t.starts_with("/*") {
+                let start = raw.trim_start();
+                if !start.contains("*/") {
+                    let (_, tail) = s.split_once("*/").ok_or("unclosed comment")?;
+                    s = tail
+                }
+                continue;
+            }
+            if let Some(opts) = t.strip_prefix("%option ") {
+                for o in opts.split_ascii_whitespace() {
+                    match o {
+                        "noyywrap" => spec.noyywrap = true,
+                        "nodefault" => spec.nodefault = true,
+                        "yylineno" => spec.lines = true,
+                        "8bit" | "nostdinit" | "never-interactive" | "full" | "ecs" => {}
+                        _ => return Err(format!("unsupported scanner option {o}")),
+                    }
+                }
+                continue;
+            }
+            if let Some((kind, names)) = t.split_once(char::is_whitespace) {
+                if matches!(kind, "%x" | "%s") {
+                    for name in names.split_ascii_whitespace() {
+                        if spec.modes.iter().any(|m| m.0 == name) {
+                            return Err("duplicate start condition".into());
+                        }
+                        spec.modes.push((name, kind == "%s"))
+                    }
+                } else if !kind.starts_with('%') {
+                    spec.defs.insert(kind.into(), names.trim().into());
+                } else {
+                    return Err(format!("unsupported scanner declaration {kind}"));
+                }
+            } else {
+                return Err(format!("invalid scanner declaration {t}"));
+            }
+        }
+        let mut scopes: Vec<Vec<usize>> = Vec::new();
+        while !s.is_empty() {
+            let (raw, next) = line(s);
+            let t = raw.trim_start();
+            if t.trim_end() == "%%" {
+                spec.tail = next;
+                break;
+            }
+            if t.is_empty() {
+                s = next;
+                continue;
+            }
+            if t == "}" {
+                scopes.pop().ok_or("unexpected scanner scope end")?;
+                s = next;
+                continue;
+            }
+            if scopes.is_empty() && raw.len() != t.len() && spec.rules.is_empty() {
+                spec.local += raw;
+                spec.local.push('\n');
+                s = next;
+                continue;
+            }
+            if t.starts_with("/*") {
+                let c = s.trim_start();
+                let n = generator_source::quoted(c)?.ok_or("expected comment")?;
+                s = &c[n..];
+                continue;
+            }
+            let mut rule = t;
+            let active = if rule.starts_with('<') && !rule.starts_with("<<") {
+                let (prefix, rest) = rule[1..]
+                    .split_once('>')
+                    .ok_or("unclosed start condition")?;
+                rule = rest;
+                if prefix == "*" {
+                    (0..spec.modes.len()).collect()
+                } else {
+                    prefix
+                        .split(',')
+                        .map(|n| {
+                            spec.modes
+                                .iter()
+                                .position(|m| m.0 == n)
+                                .ok_or_else(|| format!("unknown start condition {n}"))
+                        })
+                        .collect::<Result<Vec<_>, _>>()?
+                }
+            } else if let Some(group) = scopes.last() {
+                group.clone()
+            } else if rule.starts_with("<<EOF>>") {
+                (0..spec.modes.len()).collect()
+            } else {
+                spec.modes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, m)| m.1.then_some(i))
+                    .collect()
+            };
+            if rule.trim() == "{" {
+                scopes.push(active);
+                s = next;
+                continue;
+            }
+            let n = pattern_end(rule);
+            let pat = &rule[..n];
+            let rest = rule[n..].trim_start();
+            let action = if rest.starts_with('{') {
+                let all = &s[raw.len() - rest.len()..];
+                let n = generator_source::block(all)?;
+                s = line(&all[n..]).1;
+                &all[..n]
+            } else {
+                s = next;
+                rest
+            };
+            let bol = pat.starts_with('^');
+            let (re, back) = if pat == "<<EOF>>" {
+                (None, 0)
+            } else {
+                let (r, n) = pattern::parse(pat.strip_prefix('^').unwrap_or(pat), &spec.defs)?;
+                (Some(r), n)
+            };
+            spec.rules.push(Rule {
+                active,
+                bol,
+                re,
+                back,
+                action,
+            });
+        }
+        if !scopes.is_empty() {
+            return Err("unclosed scanner scope".into());
+        }
+        Ok(spec)
+    }
+    fn emit(&self) -> Result<String, String> {
+        let mut c = String::from(
+            "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#include <limits.h>\n#include <stdint.h>\n",
+        );
+        c += include_str!("buffer.c.in");
+        c += &self.prologue;
+        for (i, (name, _)) in self.modes.iter().enumerate() {
+            writeln!(c, "#define {name} {i}").unwrap()
+        }
+        let mut eof = vec![0; self.modes.len()];
+        for (i, r) in self.rules.iter().enumerate() {
+            if r.re.is_none() {
+                for &m in &r.active {
+                    if eof[m] == 0 {
+                        eof[m] = i + 1
+                    }
+                }
+            }
+        }
+        let mut entries = Vec::new();
+        let mut rule_ids = Vec::new();
+        let mut starts = Vec::new();
+        for (mode, _) in self.modes.iter().enumerate() {
+            for bol in [false, true] {
+                if bol && !self.rules.iter().any(|r| r.bol && r.active.contains(&mode)) {
+                    starts.push(*starts.last().unwrap());
+                    continue;
+                }
+                let selected: Vec<_> = self
+                    .rules
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| {
+                        r.re.as_ref()
+                            .filter(|_| r.active.contains(&mode) && (bol || !r.bol))
+                            .map(|re| (i + 1, re.clone()))
+                    })
+                    .collect();
+                let limit = 65536u32 - entries.len() as u32;
+                let dfa = Dfa::from_derivatives_bounded(
+                    vec![selected.iter().map(|r| r.1.clone()).collect::<Vec<_>>()],
+                    limit,
+                )
+                .ok_or("scanner exceeds 65536 DFA states")?
+                .0
+                .map(|v| {
+                    (
+                        v.iter().all(|r| *r == Regex::Null),
+                        v.iter()
+                            .position(Regex::nullable)
+                            .map_or(0, |i| selected[i].0),
+                    )
+                });
+                let base = entries.len();
+                starts.push(base);
+                for st in &dfa.states {
+                    rule_ids.push(st.value.1);
+                    let mut row = [0u32; 256];
+                    for (b, k) in row.iter_mut().enumerate() {
+                        let n = *st.by_char.get(&(b as u8)).unwrap_or(&st.default) as usize;
+                        if !dfa.states[n].value.0 {
+                            *k = u32::try_from(base + n + 1)
+                                .map_err(|_| "scanner table too large")?
+                        }
+                    }
+                    entries.push(row)
+                }
+            }
+        }
+        let mut classes = BTreeMap::new();
+        let mut representatives = Vec::new();
+        let mut ec = Vec::new();
+        for b in 0..256 {
+            let col: Vec<_> = entries.iter().map(|r| r[b]).collect();
+            let new = classes.len();
+            let id = *classes.entry(col).or_insert(new);
+            if id == new {
+                representatives.push(b)
+            }
+            ec.push(id)
+        }
+        fn array(c: &mut String, name: &str, v: impl IntoIterator<Item = usize>) {
+            write!(c, "static const unsigned {name}[]={{").unwrap();
+            for n in v {
+                write!(c, "{n},").unwrap()
+            }
+            c.push_str("};\n")
+        }
+        array(&mut c, "yyclass", ec);
+        array(&mut c, "yystart", starts);
+        array(&mut c, "yyaccept", rule_ids);
+        array(&mut c, "yyeofrule", eof);
+        array(
+            &mut c,
+            "yyback",
+            core::iter::once(0).chain(self.rules.iter().map(|r| r.back)),
+        );
+        writeln!(
+            c,
+            "static const unsigned yystep[][{}]={{",
+            representatives.len()
+        )
+        .unwrap();
+        for row in entries {
+            c += "{";
+            for b in &representatives {
+                write!(c, "{},", row[*b]).unwrap()
+            }
+            c += "},\n"
+        }
+        c += "};\n";
+        if self.noyywrap {
+            c += "#define yywrap() 1\n"
+        } else {
+            c += "extern int yywrap(void);\n"
+        }
+        writeln!(
+            c,
+            "#define YY_TRACK_LINES {}\n#define YY_NODEFAULT {}",
+            u8::from(self.lines),
+            u8::from(self.nodefault)
+        )
+        .unwrap();
+        c += "static inline int input(void){int c=yyget();if(c==EOF)return 0;if(YY_TRACK_LINES && c=='\\n')++yylineno;yy_current->bol=c=='\\n';return c;}\nstatic inline void unput(int c){yyput((unsigned char)c);if(YY_TRACK_LINES && c=='\\n')--yylineno;}\n";
+        c += "#ifndef YY_DECL\n#define YY_DECL int yylex(void)\n#endif\nYY_DECL {\n";
+        c += &self.local;
+        c += include_str!("scanner.c.in");
+        for (i, r) in self.rules.iter().enumerate() {
+            writeln!(c, "case {}:", i + 1).unwrap();
+            if r.action != "|" {
+                c += r.action;
+                c += "\nbreak;\n"
+            }
+        }
+        c += "}\n}}\n";
+        c += self.tail;
+        Ok(c)
+    }
+}
+pub fn run(args: &[&[u8]]) -> Result<(), String> {
+    let mut it = args.iter().copied();
+    let mut out = b"lex.yy.c".as_slice();
+    let mut input = None;
+    let mut stdout = false;
+    while let Some(a) = it.next() {
+        match a {
+            b"--version" | b"-V" => {
+                return rustbox_sys::write_fd(1, b"flex (Rustbox scanner generator) 0.1.0\n");
+            }
+            b"--help" | b"-h" => {
+                return rustbox_sys::write_fd(1, b"Usage: flex [-Lt] [-o FILE] [SCANNER]\n");
+            }
+            b"-o" => out = it.next().ok_or("missing output filename")?,
+            b"-t" | b"--stdout" => stdout = true,
+            b"-L" | b"--noline" => {}
+            b if b.starts_with(b"--outfile=") => out = &b[10..],
+            b if b.starts_with(b"-o") => out = &b[2..],
+            b if b.starts_with(b"-") && b != b"-" => {
+                return Err(format!(
+                    "flex: unknown option {}",
+                    String::from_utf8_lossy(b)
+                ));
+            }
+            b => {
+                if input.replace(b).is_some() {
+                    return Err("flex: expected one scanner source".into());
+                }
+            }
+        }
+    }
+    let paths = [out];
+    let src = rustbox_sys::source(input.unwrap_or(b"-"), if stdout { &[] } else { &paths })?;
+    let c = Spec::parse(
+        core::str::from_utf8(&src.bytes).map_err(|_| "scanner specification must be UTF-8")?,
+    )?
+    .emit()?;
+    if stdout {
+        rustbox_sys::write_fd(1, c.as_bytes())
+    } else {
+        rustbox_sys::outputs(src, &[c.as_bytes()])
+    }
+}

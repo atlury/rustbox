@@ -1,0 +1,10 @@
+[package]
+name = "rustbox-flex"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+redfa = { path = "../../engines/redfa" }
+rustbox-sys = { path = "../../crates/rustbox-sys" }
+generator-source = { path = "../../crates/generator-source" }

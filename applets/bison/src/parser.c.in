@@ -1,0 +1,102 @@
+#if YYDEBUG
+#include <stdio.h>
+#define YYTRACE(...) do { if (yydebug) fprintf(stderr, __VA_ARGS__); } while (0)
+#else
+#define YYTRACE(...) ((void)0)
+#endif
+static int yylookup(const struct yyentry *entries, const int *offsets,
+                    int state, int key, int fallback) {
+  for (int i = offsets[state]; i < offsets[state + 1]; ++i)
+    if (entries[i].key == key)
+      return entries[i].v;
+  return fallback;
+}
+int yyparse(void) {
+  size_t top = 0, cap = 128;
+  struct yyframe *stack = calloc(cap, sizeof(*stack)), next;
+  int tok = -1, recovering = 0, result = 1;
+  yynerrs = 0;
+  if (!stack) {
+    yyerror("memory exhausted");
+    return 2;
+  }
+  for (;;) {
+    int state = stack[top].state, action = yydef[state], to;
+    YYTRACE("Entering state %d\n", state);
+    if (yyaoff[state] != yyaoff[state + 1] || !action) {
+      if (tok < 0) {
+        int c = yylex();
+        tok = yytranslate(c <= 0 ? 0 : c);
+      }
+      action = yylookup(yyact, yyaoff, state, tok, action);
+    }
+    if (action > 0) {
+      YYTRACE("Shifting token %d\n", tok);
+      next = (struct yyframe){action - 1, tok, yylval};
+      tok = -1;
+      if (recovering)
+        --recovering;
+      goto push;
+    }
+    if (!action) {
+      if (!recovering) {
+        ++yynerrs;
+        yyerror("syntax error");
+      }
+      if (recovering == 3) {
+        if (tok == 0)
+          goto cleanup;
+        yydestroy(tok, yylval);
+        tok = -1;
+      }
+      recovering = 3;
+      while ((to = yylookup(yyact, yyaoff, stack[top].state, 1, 0)) <= 0) {
+        if (!top)
+          goto cleanup;
+        yydestroy(stack[top].symbol, stack[top].value);
+        --top;
+      }
+      next = (struct yyframe){to - 1, 1, yylval};
+      goto push;
+    }
+    int rule = -action - 1;
+    if (!rule) {
+      result = 0;
+      goto cleanup;
+    }
+    YYTRACE("Reducing by rule %d\n", rule);
+    YYSTYPE yyval = {0};
+    if (yylen[rule])
+      yyval = stack[top + 1 - yylen[rule]].value;
+    switch (rule) { /* YY_RULE_ACTIONS */ }
+    top -= yylen[rule];
+    int lhs = yylhs[rule];
+    to = yylookup(yygoto, yygoff, stack[top].state, lhs, -1);
+    if (to < 0)
+      goto cleanup;
+    next = (struct yyframe){to, lhs + YYNTOKENS, yyval};
+  push:
+    if (top + 1 == cap) {
+      if (cap > SIZE_MAX / 2 / sizeof(*stack))
+        goto exhausted;
+      cap *= 2;
+      void *p = realloc(stack, cap * sizeof(*stack));
+      if (!p)
+        goto exhausted;
+      stack = p;
+    }
+    stack[++top] = next;
+  }
+exhausted:
+  yyerror("memory exhausted");
+  result = 2;
+cleanup:
+  if (tok >= 0)
+    yydestroy(tok, yylval);
+  while (top) {
+    yydestroy(stack[top].symbol, stack[top].value);
+    --top;
+  }
+  free(stack);
+  return result;
+}
