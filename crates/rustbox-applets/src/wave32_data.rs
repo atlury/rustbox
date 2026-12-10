@@ -49,6 +49,10 @@ macro_rules! template {
 }
 
 #[cfg(feature = "fam-storage")]
+pub static FDISK_HELP: Template = template!("help/fdisk.txt");
+#[cfg(feature = "fam-storage")]
+pub static SFDISK_HELP: Template = template!("help/sfdisk.txt");
+#[cfg(feature = "fam-storage")]
 pub static FINDMNT_HELP: Template = template!("help/findmnt.txt");
 #[cfg(feature = "fam-storage")]
 pub static FINDMNT_COLUMNS: Template = template!("help/findmnt-columns.txt");

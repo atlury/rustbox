@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::borrow::Cow;
+use crate::storage_help::StorageHelp;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -100,42 +101,6 @@ mount_columns! {
     Source => "SOURCE", Sources => "SOURCES", Tid => "TID",
     UniqId => "UNIQ-ID", Used => "USED", UsePercent => "USE%",
     Uuid => "UUID", VfsOptions => "VFS-OPTIONS",
-}
-
-fn emit_page(sys: &mut dyn Sys, prog: &[u8], columns: bool) -> i32 {
-    #[cfg(feature = "fam-kernel-build")]
-    let page = {
-        use crate::wave32_data::{FINDMNT_COLUMNS, FINDMNT_HELP};
-        let template = if columns { &FINDMNT_COLUMNS } else { &FINDMNT_HELP };
-        match template.read() {
-            Ok(text) => text,
-            Err(errno) => {
-                emit_stderr(sys, &format_ul_warn(prog, b"cannot read help text", errno));
-                return 1;
-            }
-        }
-    };
-    #[cfg(not(feature = "fam-kernel-build"))]
-    let page: &[u8] = if columns {
-        include_bytes!("../assets/help/findmnt-columns.txt")
-    } else {
-        include_bytes!("../assets/help/findmnt.txt")
-    };
-    if columns || prog == b"findmnt" {
-        return emit_out(sys, prog, &page);
-    }
-    let mut out = Vec::new();
-    for line in page.split_inclusive(|&b| b == b'\n') {
-        if let Some(usage) = line.strip_prefix(b" findmnt ") {
-            out.push(b' ');
-            out.extend_from_slice(prog);
-            out.push(b' ');
-            out.extend_from_slice(usage);
-        } else {
-            out.extend_from_slice(line);
-        }
-    }
-    emit_out(sys, prog, &out)
 }
 
 #[derive(Clone)]
@@ -686,15 +651,15 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         }
         match ev {
             OptEvent::Help => {
-                return emit_page(sys, prog, false);
+                return StorageHelp::Findmnt.write(sys, prog);
             }
             OptEvent::Version => {
                 return emit_out(sys, prog, &format_ul_version(prog));
             }
             OptEvent::Option { val, arg } => match val {
-                72 => return emit_page(sys, prog, true),
+                72 => return StorageHelp::FindmntColumns.write(sys, prog),
                 104 => {
-                    return emit_page(sys, prog, false);
+                    return StorageHelp::Findmnt.write(sys, prog);
                 }
                 86 => {
                     return emit_out(sys, prog, &format_ul_version(prog));

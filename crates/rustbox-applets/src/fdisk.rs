@@ -111,14 +111,7 @@ const SUN_PARTTYPES: &[(u16, &str)] = &[
 ];
 
 use crate::common::emit_out;
-
-fn format_help(prog: &[u8]) -> Vec<u8> {
-    let p = String::from_utf8_lossy(prog);
-    format!(
-        "\nUsage:\n {p} [options] <disk>         change partition table\n {p} [options] -l [<disk>...] list partition table(s)\n\nDisplay or manipulate a disk partition table.\n\nOptions:\n -b, --sector-size <size>      physical and logical sector size\n -B, --protect-boot            don't erase bootbits when creating a new label\n -c, --compatibility[=<mode>]  mode is 'dos' or 'nondos' (default)\n -L, --color[=<when>]          colorize output (auto, always or never)\n                                 colors are enabled by default\n -l, --list                    display partitions and exit\n -x, --list-details            like --list but with more details\n -n, --noauto-pt               don't create default partition table on empty devices\n -o, --output <list>           output columns\n -t, --type <type>             recognize specified partition table type only\n -u, --units[=<unit>]          display units: 'cylinders' or 'sectors' (default)\n -s, --getsz                   display device size in 512-byte sectors [DEPRECATED]\n     --bytes                   print SIZE in bytes rather than in human readable format\n     --lock[=<mode>]           use exclusive device lock (yes, no or nonblock)\n -w, --wipe <mode>             wipe signatures (auto, always or never)\n -W, --wipe-partitions <mode>  wipe signatures from new partitions (auto, always or never)\n\n -C, --cylinders <number>      specify the number of cylinders\n -H, --heads <number>          specify the number of heads\n -S, --sectors <number>        specify the number of sectors per track\n\n -h, --help                    display this help\n -V, --version                 display version\n\nAvailable output columns:\n gpt: Device Start End Sectors Size Type Type-UUID Attrs Name UUID\n dos: Device Start End Sectors Cylinders Size Type Id Attrs Boot End-C/H/S\n      Start-C/H/S\n bsd: Slice Start End Sectors Cylinders Size Type Bsize Cpg Fsize\n sgi: Device Start End Sectors Cylinders Size Type Id Attrs\n sun: Device Start End Sectors Cylinders Size Type Id Flags\n\nFor more details see fdisk(8).\n"
-    )
-    .into_bytes()
-}
+use crate::storage_help::StorageHelp;
 
 #[derive(Clone)]
 struct DosLogical {
@@ -3107,7 +3100,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     for ev in parsed.events {
         match ev {
             OptEvent::Help => {
-                return emit_out(sys, prog, &format_help(prog));
+                return StorageHelp::Fdisk.write(sys, prog);
             }
             OptEvent::Version => {
                 return emit_out(sys, prog, &format_ul_version(prog));
@@ -3230,7 +3223,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                     }
                 }
                 104 => {
-                    return emit_out(sys, prog, &format_help(prog));
+                    return StorageHelp::Fdisk.write(sys, prog);
                 }
                 86 | 118 => {
                     return emit_out(sys, prog, &format_ul_version(prog));
