@@ -85,6 +85,11 @@ fn unquote(alias: &str) -> String {
 
 impl Grammar {
   pub fn parse(text: &str) -> Result<Grammar, String> {
+    Self::parse_with_eof(text, Some("END_OF_FILE"))
+  }
+
+  /// Parse the numbered grammar, optionally binding a named token to code zero.
+  pub fn parse_with_eof(text: &str, eof: Option<&str>) -> Result<Grammar, String> {
     let mut terminals = vec![
       "$end".to_owned(),
       "error".to_owned(),
@@ -114,12 +119,12 @@ impl Grammar {
           Some(_) => return Err(err("expected one token per %token line")),
           None => (rest, None),
         };
-        // The end-of-input token is declared with number 0 upstream.
-        if name == "END_OF_FILE" {
+        if Some(name) == eof {
           term_index.insert(name.to_owned(), T_END);
           continue;
         }
-        term_index.insert(name.to_owned(), terminals.len() as u16);
+        let index = u16::try_from(terminals.len()).map_err(|_| err("too many terminals"))?;
+        term_index.insert(name.to_owned(), index);
         terminals.push(name.to_owned());
         display.push(alias.map_or_else(|| name.to_owned(), unquote));
       } else if let Some(rest) = line.strip_prefix("%start ") {
@@ -169,22 +174,22 @@ impl Grammar {
     let mut nt_index: BTreeMap<String, u16> = BTreeMap::new();
     for (_, lhs, _, _) in &raw_rules {
       if !nt_index.contains_key(lhs) {
-        nt_index.insert(lhs.clone(), nonterminals.len() as u16);
+        nt_index.insert(lhs.clone(), u16::try_from(nonterminals.len()).map_err(|_| "too many nonterminals")?);
         nonterminals.push(lhs.clone());
       }
     }
     // Any other symbol is a terminal: a character literal, or a token
     // that only appears in precedence declarations.
-    let mut terminal = |name: &str| -> u16 {
+    let mut terminal = |name: &str| -> Result<u16, String> {
       if let Some(&t) = term_index.get(name) {
-        return t;
+        return Ok(t);
       }
-      let t = terminals.len() as u16;
+      let t = u16::try_from(terminals.len()).map_err(|_| "too many terminals")?;
       term_index.insert(name.to_owned(), t);
       terminals.push(name.to_owned());
       // Character tokens are displayed with their quotes, as bison does.
       display.push(name.to_owned());
-      t
+      Ok(t)
     };
 
     let start = start
@@ -210,13 +215,13 @@ impl Grammar {
       }
       let rhs: Vec<Sym> = rhs
         .iter()
-        .map(|name| match nt_index.get(name) {
+        .map(|name| Ok::<_, String>(match nt_index.get(name) {
           Some(&n) => Sym::N(n),
-          None => Sym::T(terminal(name)),
-        })
-        .collect();
+          None => Sym::T(terminal(name)?),
+        }))
+        .collect::<Result<_, _>>()?;
       let prec = match prec {
-        Some(name) => Some(terminal(name)),
+        Some(name) => Some(terminal(name)?),
         // The last terminal of the rule, whether or not it has a
         // declared precedence.
         None => rhs.iter().rev().find_map(|s| match s {
@@ -233,11 +238,11 @@ impl Grammar {
     let mut prec_table: Vec<(String, u16, Assoc)> = Vec::new();
     for (level, (assoc, names)) in prec_decls.iter().enumerate() {
       for name in names {
-        prec_table.push((name.clone(), level as u16 + 1, *assoc));
+        prec_table.push((name.clone(), u16::try_from(level + 1).map_err(|_| "too many precedence levels")?, *assoc));
       }
     }
     for (name, _, _) in &prec_table {
-      terminal(name);
+      terminal(name)?;
     }
     let mut prec = vec![(0u16, Assoc::Precedence); terminals.len()];
     for (name, level, assoc) in prec_table {
