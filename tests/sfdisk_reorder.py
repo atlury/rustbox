@@ -115,3 +115,11 @@ with tempfile.TemporaryDirectory() as directory:
         assert path.read_bytes() == damaged
         subprocess.run([binary, "fdisk", path], input=b"w\n", check=True, capture_output=True)
         assert path.read_bytes() == healthy
+
+    for start in (0, 1, 5):
+        empty = bytearray(entry(0, start, 16))
+        struct.pack_into("<I", empty, 12, 0)
+        path.write_bytes(disk(16, empty + bytes(48)))
+        result = subprocess.run([binary, "fdisk", "-l", path], check=True, capture_output=True)
+        assert result.stdout.splitlines()[-1].split()[1:4] == [
+            str(start).encode(), str(start).encode(), b"0"]

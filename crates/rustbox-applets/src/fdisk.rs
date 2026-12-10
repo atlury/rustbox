@@ -1043,7 +1043,7 @@ impl DiskCtx {
                 let mut wrong_order = false;
                 let mut prev_pri_start = None;
                 let mut push_dos_row = |nr: u32, start: u64, nr_sec: u64, e: &[u8]| {
-                    let end = start + nr_sec - 1;
+                    let end = start + nr_sec.saturating_sub(1);
                     let boot = if e[0] == 0x80 { "*" } else { "" };
                     let mut row = vec![
                         fdisk_partname(&dev_s, nr),
