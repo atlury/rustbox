@@ -186,6 +186,14 @@ The compression regression checks five display aliases against their expansion-r
 | Share fstab and mountinfo line decoders across callers | 3,791,048 |
 | Stream typed findmnt JSON and share byte-preserving column renderers | 3,790,168 |
 | Store GPT partition type identifiers in 16 bytes and share UUID formatting | 3,782,856 |
+| Scan the complete bounded GPT entry array in sfdisk | 3,784,232 |
+| Share the GPT modification engine across five sfdisk operations | 3,777,672 |
+
+At `b910973d` clean builds reproduced both stripped static executables, each listing all 190 manifest names. x86_64 is **3,777,672 bytes**, down 5,184, and AArch64 is **4,194,008 bytes**, down 2,608 from the previous release. The strict scanner alone measured 3,784,232 and 4,199,192 bytes respectively. Sharing the writer then saved 6,560 and 5,184 bytes. Another 2,777,673 and 3,194,009 bytes respectively must be removed to reach 999,999.
+
+The sfdisk reader now includes occupied slots through 4,096 and rejects over-budget or incomplete GPT entry arrays before returning rows. Size and geometry queries work independently of the entry budget. Wipefs and blkid still identify readable labels on truncated images. On 33 images per architecture, all 1,201 partition numbers, starting sectors, sizes and types matched the generated fixtures and the native AArch64 util-linux reference. On a 2,048-partition image the AArch64 release emitted all rows in 2.283 ms at the median across 14 runs. The previous release emitted 256. On a 256-partition image the median fell from 0.823 to 0.724 ms. Both architectures passed 54 complete-image comparisons of GPT edits, including both copies and their checksums. Geometry limits for edits remain operation-specific. A damaged primary array with a readable primary signature still requires separate backup recovery.
+
+Lean proved block bounds and the correspondence between a slot number and its index within a block. AFL++ ran the extracted production GPT reader against a UBSan-instrumented slot oracle for 3,168 executions with zero saved crashes or hangs. Valgrind reported zero errors on the x86_64 listing and warned about unsupported sandbox syscalls. The 272 workspace tests, 255 hosted ASan tests, ASan command regression, 53 POSIX probes and four isolation profiles passed. TLC returned the expected results for 15 existing configurations. The broad differential suite passed 2,656 of 2,846 cases, with 190 failures in four utilities outside the manifest.
 
 At `d1bc3593` the installed x86_64 release is **3,782,856 bytes**, down 7,312 bytes. AArch64 is **4,196,616 bytes**, down 6,656 bytes. Clean builds reproduced both stripped static executables, each listing all 190 manifest names. The remaining reductions to reach 999,999 bytes are 2,782,857 and 3,196,617 bytes respectively.
 
