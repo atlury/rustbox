@@ -1162,11 +1162,13 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let create_thin = opts.truncate_names && matches!(op, ArOp::Replace | ArOp::QuickAppend)
         && !opts.verbose && !opts.update_newer
         && opts.pos_mode == ArPosMode::None;
-    if opts.truncate_names && !create_thin && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
+    // GNU validates the archive without rebuilding its index when no member moves.
+    let empty_move = opts.truncate_names && op == ArOp::Move && file_operands.is_empty();
+    if opts.truncate_names && !create_thin && !empty_move && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
         emit_diag(sys, program_name, None, b"writing thin archives is not supported");
         return 1;
     }
-    if op == ArOp::Table || create_thin {
+    if op == ArOp::Table || create_thin || empty_move {
         let split = archive_path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
         let (prefix, leaf) = archive_path.split_at(split);
         let parent = if prefix.is_empty() { b"." } else { prefix };
@@ -1177,7 +1179,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let budget = crate::security_gate::resource_budget_for_env(b"ar", sys);
         let root = match root {
             Ok(root) => root,
-            Err(38) if !create_thin => {
+            Err(38) if !create_thin && !empty_move => {
                 // Without a pinned parent, only inline regular archives can be read.
                 let bytes = read_ar_table(sys, rustbox_sys::AT_FDCWD, archive_path, budget.max_item_bytes);
                 return ar_operation(sys, program_name, archive_path, file_operands, posname, opts, op, bytes, None);
@@ -1187,7 +1189,8 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         };
-        if create_thin {
+        let bytes = if create_thin { Err(ENOENT) } else { read_ar_table(sys, root, leaf, budget.max_item_bytes) };
+        if create_thin || (empty_move && matches!(bytes, Err(ENOENT))) {
             let created = create_thin_archive(sys, root, leaf, parent, file_operands, &opts, budget);
             let _ = sys.close_fd(root);
             if let Err(e) = created {
@@ -1201,7 +1204,6 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             }
             return 0;
         }
-        let bytes = read_ar_table(sys, root, leaf, budget.max_item_bytes);
         let status = ar_operation(
             sys, program_name, archive_path, file_operands, posname, opts, op, bytes,
             Some((root, prefix, budget)),
@@ -1266,6 +1268,9 @@ fn ar_operation(
             emit_diag(sys, program_name, Some(errno), archive_path);
             return 1;
         }
+    }
+    if op == ArOp::Move && opts.truncate_names && file_operands.is_empty() {
+        return 0;
     }
     let mut exit_code = 0i32;
 

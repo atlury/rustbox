@@ -126,3 +126,13 @@ with tempfile.TemporaryDirectory() as directory:
     (obj / "x").write_bytes(b"x" * 2048)
     reject(["cDPrST", "wrapped.a", "sub/dated.a"], RUSTBOX_MAX_ITEM_BYTES="1024")
     assert not (root / "wrapped.a").exists()
+    for flags in ["mPiT", "miST", "misT"]:
+        before = (root / os.fsdecode(archive)).read_bytes()
+        compare(flags, "unused-position", archive)
+        assert (root / os.fsdecode(archive)).read_bytes() == before
+        assert run([binary, "ar"], [flags, "unused-position", "new.a"]) == (0, b"", b"ar: creating new.a\n")
+        assert (root / "new.a").read_bytes() == b"!<arch>\n"
+        (root / "new.a").unlink()
+    (obj / "x").unlink()
+    reject(["mPiT", "unused-position", archive])
+    assert (root / os.fsdecode(archive)).read_bytes() == before
