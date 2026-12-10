@@ -24,6 +24,8 @@ Work through the following workloads in order. An applet shared by several workl
 | 4 | binutils | Build from clean source and use the resulting programs to assemble, archive, link and inspect an independent binary. |
 | 5 | Everyday server, desktop and workstation commands | Add process inspection (`ps`, `top`, `pgrep`), networking (`ip`, `ss`, `ping`) and remote access (`ssh`, `scp`). Verify them against real processes, network namespaces and an interoperable SSH server. Use measured workflow coverage to order subsequent applets. |
 
+Share the process snapshot reader across `ps`, `top` and `pgrep`. Share netlink message framing between `ip` and `ss`, with separate routing and socket-diagnostic requests. Exercise `scp` file transfers and `ssh` sessions against an independent SSH implementation.
+
 The eight additions are planned. The release currently ships the original 190 manifest names. Count a new applet only after its production dispatch, policy, real command behavior and release tests are in place. Score the 99% target using a published workflow corpus with failures and skips retained. Measure direct interactive use and script dependencies separately.
 
 ## Applet verification record
@@ -197,7 +199,7 @@ The compression regression checks five display aliases against their expansion-r
 
 At `b66d755b` the stripped static multicalls measured **3,774,040 bytes on x86_64** and **4,190,072 bytes on AArch64**, down 528 and 1,184 bytes. Both list all 190 manifest names. On both releases, sfdisk recovered read-only queries from a checksummed backup, including a backup relocated by Rustbox, and rejected edits when the primary copy was invalid. Tests used 512- and 4,096-byte sectors and headers of 92, 500 and 1,536 bytes. Eight storage help invocations retained byte-identical output on each architecture.
 
-Linux 6.12 x86_64 `defconfig` and `make -j8 prepare` passed from a fresh object directory at this revision. The trace recorded 422 executions of 30 managed command names, all resolving to the tested multicall. One build helper outside the manifest was `getconf`. Kbuild requested `LFS_CFLAGS`, `LFS_LDFLAGS` and `LFS_LIBS` twice each from the host tool. These ABI queries are kernel-priority inputs.
+Linux 6.12 x86_64 `defconfig` and `make -j8 prepare` passed from a fresh object directory at this revision. The trace recorded 422 executions of 31 managed command names, all resolving to the tested multicall. Native AArch64 also completed `defconfig` and `prepare` using GCC 14.2. Its trace recorded 354 executions of 27 managed names, all resolving to the AArch64 multicall. One build helper outside the manifest was `getconf`. Kbuild requested `LFS_CFLAGS`, `LFS_LDFLAGS` and `LFS_LIBS` twice each from the host tool. These ABI queries are kernel-priority inputs. In the earlier Linux 6.12 x86_64 tiny image trace, the most frequent managed commands were `rm` (1,056), `sed` (1,014), `mkdir` (503), `wc` (391), `ar` (374) and `tr` (360). Exercise their recorded options first when measuring process startup and pipeline overhead. Launch counts describe this build configuration.
 
 At `12f382bc` clean builds reproduced both stripped static executables with all 190 manifest names. The installed x86_64 executable measures **3,774,568 bytes**, down 3,104. AArch64 measures **4,191,256 bytes**, down 2,752, and still links Rust std and musl statically. Reaching 999,999 bytes requires a further 2,774,569 and 3,191,257 bytes respectively.
 
