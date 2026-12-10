@@ -729,7 +729,28 @@ fn read_partition_table(
     Ok(None)
 }
 
-const GPT_PART_TYPES: &[(u128, &str)] = &[
+// Keep sequence order while avoiding a pointer and length for every type name.
+macro_rules! gpt_part_types {
+    ($(($guid:literal, $name:literal)),+ $(,)?) => {
+        const GPT_TYPE_IDS: &[u128] = &[$($guid),+];
+        const GPT_TYPE_NAMES: &[u8] = concat!($($name),+).as_bytes();
+        const GPT_NAME_OFFSETS: [u16; GPT_TYPE_IDS.len() + 1] = {
+            assert!(GPT_TYPE_NAMES.len() <= u16::MAX as usize);
+            let lengths = [$($name.len() as u16),+];
+            let mut offsets = [0; GPT_TYPE_IDS.len() + 1];
+            let mut i = 0;
+            while i < lengths.len() {
+                offsets[i + 1] = offsets[i] + lengths[i];
+                i += 1;
+            }
+            offsets
+        };
+        #[cfg(test)]
+        const EXPECTED_GPT_NAMES: &[&str] = &[$($name),+];
+    };
+}
+
+gpt_part_types! {
     (0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b, "EFI System"),
     (0x024dee41_33e7_11d3_9d69_0008c781f39f, "MBR partition scheme"),
     (0xd3bfe2de_3daf_11df_ba40_e3a556d89593, "Intel Fast Flash"),
@@ -914,18 +935,18 @@ const GPT_PART_TYPES: &[(u128, &str)] = &[
     (0x734e5afe_f61a_11e6_bc64_92361f002671, "Atari TOS basic data"),
     (0x35540011_b055_499f_842d_c69aeca357b7, "Atari TOS raw data (XHDI)"),
     (0x481b2a38_0561_420b_b72a_f1c4988efc16, "Minix filesystem"),
-];
+}
 
 pub fn gpt_part_type_guid_by_seq(seq: usize) -> Option<[u8; 16]> {
-    let (guid, _) = GPT_PART_TYPES.get(seq.checked_sub(1)?)?;
+    let guid = GPT_TYPE_IDS.get(seq.checked_sub(1)?)?;
     Some(gpt_guid_byte_order(&guid.to_be_bytes()))
 }
 
 pub fn gpt_part_type_name(guid: &[u8]) -> &[u8] {
     if let Some(bytes) = uuid_parse(guid) {
         let key = u128::from_be_bytes(bytes);
-        if let Some((_, name)) = GPT_PART_TYPES.iter().find(|(id, _)| *id == key) {
-            return name.as_bytes();
+        if let Some(i) = GPT_TYPE_IDS.iter().position(|&id| id == key) {
+            return &GPT_TYPE_NAMES[GPT_NAME_OFFSETS[i] as usize..GPT_NAME_OFFSETS[i + 1] as usize];
         }
     }
     guid
@@ -978,12 +999,12 @@ fn gpt_type_numbers_and_byte_order() {
     assert_eq!(resolve_gpt_part_type_guid(b"uEfI"), Some(efi));
     assert_eq!(gpt_part_type_name(compact), compact);
     assert_eq!(gpt_part_type_name(b"\xff"), b"\xff");
-    for (i, (_, name)) in GPT_PART_TYPES.iter().enumerate() {
+    for (i, name) in EXPECTED_GPT_NAMES.iter().enumerate() {
         let guid = gpt_part_type_guid_by_seq(i + 1).unwrap();
         let text = format_gpt_guid_upper(&guid);
         assert_eq!(parse_gpt_guid(&text), Some(guid));
         assert_eq!(gpt_part_type_name(&text), name.as_bytes());
         assert_eq!(gpt_part_type_name(&format_guid_le(&guid)), name.as_bytes());
     }
-    assert_eq!(gpt_part_type_guid_by_seq(GPT_PART_TYPES.len() + 1), None);
+    assert_eq!(gpt_part_type_guid_by_seq(GPT_TYPE_IDS.len() + 1), None);
 }
