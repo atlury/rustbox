@@ -743,22 +743,20 @@ impl DiagState {
             return;
         }
         if self.update_flag {
-            let mut sorted = self.fixits.clone();
-            sorted.sort_by(|a, b| {
-                a.loc
-                    .start
-                    .line
-                    .cmp(&b.loc.start.line)
-                    .then_with(|| a.loc.start.byte.cmp(&b.loc.start.byte))
+            let mut order: Vec<usize> = (0..self.fixits.len()).collect();
+            rustbox_core::sort_indices_by_key(&mut order, |i| {
+                let start = &self.fixits[i].loc.start;
+                (start.line, start.byte)
             });
-            let file = sorted[0].loc.start.file.clone();
-            if let Ok(orig) = sys.read_file(&file) {
+            let file = &self.fixits[order[0]].loc.start.file;
+            if let Ok(orig) = sys.read_file(file) {
                 let mut out = Vec::with_capacity(orig.len() + 64);
                 let mut pos = 0usize;
                 let mut line = 1usize;
                 let mut byte_col = 1usize;
-                for f in &sorted {
-                    if f.loc.start.file != file || f.loc.start.line == 0 {
+                for i in order {
+                    let f = &self.fixits[i];
+                    if &f.loc.start.file != file || f.loc.start.line == 0 {
                         continue;
                     }
                     while pos < orig.len() && line < f.loc.start.line {
@@ -824,7 +822,7 @@ impl DiagState {
                 }
                 let mut backup = file.clone();
                 backup.extend_from_slice(b"~");
-                let Ok((parent, leaf)) = crate::safe_fs::split_parent_and_leaf(&file) else {
+                let Ok((parent, leaf)) = crate::safe_fs::split_parent_and_leaf(file) else {
                     return;
                 };
                 if leaf.is_empty() || leaf == b"." || leaf == b".." {
@@ -847,12 +845,12 @@ impl DiagState {
                     let _ = sys.rename_at(dir_fd, leaf, dir_fd, &backup_leaf);
                 }
                 let _ = sys.close_fd(dir_fd);
-                if crate::bison_cmd::write_bison_target_nofollow(sys, &file, &out).is_err() {
+                if crate::bison_cmd::write_bison_target_nofollow(sys, file, &out).is_err() {
                     return;
                 }
                 let mut msg = self.prog_name.clone();
                 push_bytes!(msg,
-                    b": file ", &shell_quote(&file), b" was updated (backup: ",
+                    b": file ", &shell_quote(file), b" was updated (backup: ",
                     &shell_quote(&backup), b")\n"
                 );
                 emit_stderr(sys, &msg);
