@@ -28,6 +28,8 @@ Share the process snapshot reader across `ps`, `top` and `pgrep`. Share netlink 
 
 The eight additions are planned. The release currently ships the original 190 manifest names. Count a new applet only after its production dispatch, policy, real command behavior and release tests are in place. Score the 99% target using a published workflow corpus with failures and skips retained. Measure direct interactive use and script dependencies separately.
 
+Use command inventories to discover workflows. Group related operations under a small user-facing vocabulary while preserving the names, options, output, exit status and sandbox policy that existing scripts require. For example, a proposed `text` command could expose `tail`, `fold` and `page` operations. Share byte-stream I/O where the contracts agree. Test log following on growing files, wrapping on pipes and interactive paging on a terminal. The existing `less` copies input to stdout and the manifest has no `more` entry. Qualify those pager behaviors before counting them toward coverage.
+
 ## Applet verification record
 
 The manifest supplies the queue of 190 applets. The inventory at `1c116837` classifies 20 as Tier 1 by module and 170 as partial engines. All 190 have dispatch entries. Zero have passed every requirement on both release architectures. The separate `ginstall` dispatch alias uses the `install` policy.
