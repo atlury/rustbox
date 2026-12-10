@@ -105,6 +105,28 @@ impl Default for UnixStdSys {
 
 impl Sys for UnixStdSys {
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn open_path_cloexec(&self, path: &[u8]) -> Result<i32, i32> {
+        const O_PATH: usize = 0o10000000;
+        let fd = crate::linux_abi::openat_path(crate::AT_FDCWD as isize, path, O_PATH | crate::linux_abi::O_CLOEXEC, 0)?;
+        // The kernel transferred ownership of the new descriptor.
+        Ok(self.register_file(unsafe { std::fs::File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+    fn openat2_resolve(
+        &mut self, dirfd: i32, path: &[u8], dd_flags: u32, write: bool,
+        rdwr: bool, mode: u32, resolve: u64,
+    ) -> Result<i32, i32> {
+        use crate::linux_abi::{O_CLOEXEC, O_RDONLY, O_RDWR, O_WRONLY, dd_flags_to_linux, openat2_path};
+        let access = if rdwr { O_RDWR } else if write { O_WRONLY } else { O_RDONLY };
+        let flags = access | O_CLOEXEC | dd_flags_to_linux(dd_flags);
+        let mode = if dd_flags & crate::DD_O_CREAT != 0 { (mode & 0o7777) as usize } else { 0 };
+        let fd = openat2_path(dirfd, path, flags, mode, resolve)?;
+        // The kernel transferred ownership of the new descriptor.
+        Ok(self.register_file(unsafe { std::fs::File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     crate::linux_abi::linux_archive_fd_ops!();
 
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]

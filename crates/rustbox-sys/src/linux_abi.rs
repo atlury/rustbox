@@ -388,6 +388,19 @@ pub(super) fn openat_path(
         .map(|fd| fd as i32)
 }
 
+pub(super) fn openat2_path(
+    dirfd: i32, path: &[u8], flags: usize, mode: usize, resolve: u64,
+) -> Result<i32, i32> {
+    const SYS_OPENAT2: usize = 437;
+    let name = to_c_path(path)?;
+    // Linux struct open_how contains three consecutive native-endian u64 fields.
+    let how = [flags as u64, mode as u64, resolve];
+    cvt(unsafe {
+        syscall4(SYS_OPENAT2, dirfd as usize, name.as_ptr() as usize,
+            how.as_ptr() as usize, core::mem::size_of_val(&how))
+    }).map(|fd| fd as i32)
+}
+
 pub(super) fn openat_flags(
     dirfd: i32,
     path: &[u8],

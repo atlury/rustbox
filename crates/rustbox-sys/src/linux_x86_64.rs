@@ -14,12 +14,11 @@ use crate::linux_abi::{
     read_dir_from_raw_fd, read_dir_entries_from_raw_fd, SYS_GETDENTS64, SYS_FCHMODAT, SYS_UNLINKAT, AT_REMOVEDIR, syscall3,
     decode_file_stat, SYS_FSTAT, SYS_FSYNC, SYS_FDATASYNC, F_GETFL, F_SETFL,
     cvt, openat_path, syscall1, syscall4, to_c_path,
-    O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, O_NONBLOCK, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
+    O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_EXCL, O_NOCTTY, O_APPEND, O_NONBLOCK, O_DIRECTORY, O_NOFOLLOW, O_CLOEXEC,
 };
 use crate::{
     cstr_field,
-    DD_O_APPEND, DD_O_CREAT, DD_O_DIRECT, DD_O_DIRECTORY, DD_O_DSYNC, DD_O_EXCL,
-    DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK, DD_O_SYNC, DD_O_TRUNC, FileKind, FileStat,
+    DD_O_CREAT, FileKind, FileStat,
     InotifyEvent, SchedUclampAttr, SockAddrIn4,
     SockAddrIn6, StatFsInfo, SyncMode, SyncStep, Sys, TermiosState, TimeoutOutcome, UtsName,
 };
@@ -4350,72 +4349,13 @@ impl Sys for LinuxX86_64Sys {
         mode: u32,
         resolve_flags: u64,
     ) -> Result<i32, i32> {
-        const SYS_OPENAT2: usize = 437;
         const EXDEV: i32 = 18;
         const ELOOP: i32 = 40;
-
-        let c_path = to_c_path(path)?;
-        let mut flags: u64 = if rdwr {
-            O_RDWR as u64
-        } else if write {
-            O_WRONLY as u64
-        } else {
-            O_RDONLY as u64
-        };
-        flags |= O_CLOEXEC as u64;
-        if (dd_flags & DD_O_APPEND) != 0 {
-            flags |= O_APPEND as u64;
-        }
-        if (dd_flags & DD_O_CREAT) != 0 {
-            flags |= O_CREAT as u64;
-        }
-        if (dd_flags & DD_O_DIRECTORY) != 0 {
-            flags |= O_DIRECTORY as u64;
-        }
-        if (dd_flags & DD_O_EXCL) != 0 {
-            flags |= O_EXCL as u64;
-        }
-        if (dd_flags & DD_O_NOCTTY) != 0 {
-            flags |= O_NOCTTY as u64;
-        }
-        if (dd_flags & DD_O_NOFOLLOW) != 0 {
-            flags |= O_NOFOLLOW as u64;
-        }
-        if (dd_flags & DD_O_NONBLOCK) != 0 {
-            flags |= O_NONBLOCK as u64;
-        }
-        if (dd_flags & DD_O_TRUNC) != 0 {
-            flags |= O_TRUNC as u64;
-        }
-        if (dd_flags & DD_O_SYNC) != 0 {
-            flags |= 0o4010000;
-        }
-        if (dd_flags & DD_O_DSYNC) != 0 {
-            flags |= 0o0010000;
-        }
-        if (dd_flags & DD_O_DIRECT) != 0 {
-            flags |= 0o0040000;
-        }
-
-        let open_mode = if (dd_flags & DD_O_CREAT) != 0 {
-            (mode & 0o7777) as u64
-        } else {
-            0u64
-        };
-
-        #[repr(C)]
-        struct OpenHow {
-            flags: u64,
-            mode: u64,
-            resolve: u64,
-        }
-        let how = OpenHow {
-            flags,
-            mode: open_mode,
-            resolve: resolve_flags,
-        };
-        match sys_cvt!(SYS_OPENAT2, dirfd as isize, c_path.as_ptr(), (&how as *const OpenHow), core::mem::size_of::<OpenHow>()) {
-            Ok(fd) => return Ok(move_fd_above_stdio(fd as i32)),
+        let access = if rdwr { O_RDWR } else if write { O_WRONLY } else { O_RDONLY };
+        let flags = access | O_CLOEXEC | crate::linux_abi::dd_flags_to_linux(dd_flags & !crate::DD_O_NOATIME);
+        let open_mode = if dd_flags & DD_O_CREAT != 0 { (mode & 0o7777) as usize } else { 0 };
+        match crate::linux_abi::openat2_path(dirfd, path, flags, open_mode, resolve_flags) {
+            Ok(fd) => return Ok(move_fd_above_stdio(fd)),
             Err(38) => {}
             Err(e) => return Err(e),
         }
