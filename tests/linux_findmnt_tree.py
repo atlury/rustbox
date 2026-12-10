@@ -122,6 +122,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert [r["target"] for r in json_rows("-lo", "TARGET")] == ["/", "/proc", "/proc/sub", "/tmp"]
     doc = json_rows("-o", "TARGET", "-Q", "ID != 12")
     assert doc == [{"target": "/", "children": [{"target": "/proc/sub"}, {"target": "/tmp"}]}]
+    all_cols = json_rows("-f", "--output-all")[0]
+    assert len(all_cols) == 29 and all_cols["sources"] == ["dev"] and all_cols["label"] is None
+    assert query("-o", "") == (1, b"", b"")
+    assert query("-o", "ID,bad,FREQ") == (1, b"", b"findmnt: unknown column: bad,FREQ\n")
+    assert query("-Q", "missing == 9") == (1, b"", b"findmnt: unknown column: missing\n")
     fstab_result = subprocess.check_output([binary, "findmnt", "-sJF", fstab, "-o", "FREQ,PASSNO,ID,FSROOT"])
     assert json.loads(fstab_result)["filesystems"] == [{"freq": 0, "passno": 0, "id": None, "fsroot": None}]
 
