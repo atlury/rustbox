@@ -76,4 +76,26 @@ theorem table_bytes_fit (limit used first second : Nat) (within : used ≤ limit
       used + first + second ≤ limit := by
   omega
 
+/-- Count children arrays opened and closed between visible preorder rows.
+    The document closes all remaining arrays after the last row. -/
+def jsonArrays (depth : Nat) : List Nat → Nat × Nat
+  | [] => (0, depth)
+  | requested :: rest =>
+    let nextDepth := min requested (depth + 1)
+    let (opened, closed) := jsonArrays nextDepth rest
+    ((if nextDepth > depth then 1 else 0) + opened, (depth - nextDepth) + closed)
+
+theorem jsonArrays_balanced (depths : List Nat) (depth : Nat) :
+    depth + (jsonArrays depth depths).1 = (jsonArrays depth depths).2 := by
+  induction depths generalizing depth with
+  | nil => simp [jsonArrays]
+  | cons requested rest ih =>
+    let d := min requested (depth + 1)
+    have bound : d ≤ depth + 1 := Nat.min_le_right _ _
+    have balance := ih d
+    simp only [jsonArrays]
+    change depth + ((if d > depth then 1 else 0) + (jsonArrays d rest).1) =
+      depth - d + (jsonArrays d rest).2
+    split <;> omega
+
 end RustboxCore.MountTree
