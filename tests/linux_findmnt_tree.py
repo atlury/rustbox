@@ -70,6 +70,15 @@ with tempfile.TemporaryDirectory() as directory:
                             capture_output=True)
     assert (result.returncode, result.stdout, result.stderr) == (1, b"", b"")
 
+    fstab.write_bytes(b'LABEL="a"b"c"suffix /a ext4 rw 0 0\n'
+                      b"PARTLABEL='two\\040words' /b xfs rw 0 0\n"
+                      b'UUID="open /c ext4 rw 0 0\n')
+    tags = json.loads(subprocess.check_output(
+        [binary, "findmnt", "-sJF", fstab, "-o", "LABEL,PARTLABEL,UUID"]))["filesystems"]
+    assert [(r["label"], r["partlabel"], r["uuid"]) for r in tags] == [
+        ('a"b"c', None, None), (None, "two words", None), (None, None, None)]
+    fstab.write_text("dev /a ext4 rw 0 0\n")
+
     # Repeated tables preserve input order, duplicate rows and raw-byte filenames.
     second = os.fsencode(directory) + (b"/mount-\xff" if sys.platform.startswith("linux") else b"/second")
     with open(second, "wb") as stream:
@@ -141,6 +150,16 @@ with tempfile.TemporaryDirectory() as directory:
     table.write_text("11 0 0:1 /bind /t rw - tmpfs none rw\n")
     assert json_rows("-o", "SOURCE,SOURCES") == [{"source": "none[/bind]", "sources": ["none[/bind]"]}]
     assert json_rows("-v", "-o", "SOURCE,SOURCES") == [{"source": "none", "sources": ["none"]}]
+
+    # Distinct byte paths must stay distinct during both matching and display.
+    table.write_bytes(b"11 0 0:0 / /m\xff rw - tmpfs dev\xfe rw\n"
+                      b"12 11 0:1 / /m\xef\xbf\xbd rw - tmpfs child rw\n")
+    for opt, key in [("-M", b"/m\xff"), ("-T", b"/m\xff"), ("-S", b"dev\xfe")]:
+        assert query(opt, key, "-nro", "TARGET,SOURCE") == (0, b"/m\\xff dev\\xfe\n", b"")
+    assert query("-M", b"/m\xff", "-nPo", "TARGET") == (0, b'TARGET="/m\\xff"\n', b"")
+    doc = json_rows("-o", "TARGET,SOURCE,MAJ:MIN")
+    assert doc[0]["target"] == "/m\u00ff" and doc[0]["source"] == "dev\u00fe"
+    assert doc[0]["maj:min"] is None and doc[0]["children"][0]["target"] == "/m\ufffd"
 
     # Only the leaf is visible when the intermediate filesystems are filtered.
     depth = 4096

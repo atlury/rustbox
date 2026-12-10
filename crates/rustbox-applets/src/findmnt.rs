@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -10,7 +11,7 @@ use rustbox_core::scols_filter::{Filter, ScolsCell, ScolsDataType};
 use rustbox_core::util_linux::{
     format_ul_version, format_ul_warn, format_ul_warnx, matches_fstype_filter, fstab_entries,
     mountinfo_records, parse_ul_pid_or_err, parse_ul_s32_or_err, JsonColumn, JsonKind, scols_write_json,
-    scols_render_pairs, scols_render_table, scols_shellvar_name, ul_size_to_human,
+    scols_render_cells, TableFormat, scols_shellvar_name, ul_size_to_human,
 };
 use rustbox_sys::Sys;
 
@@ -139,23 +140,31 @@ fn emit_page(sys: &mut dyn Sys, prog: &[u8], columns: bool) -> i32 {
 
 #[derive(Clone)]
 struct MntRow {
-    id_num: Option<u32>,
-    parent_num: Option<u32>,
-    id: String,
-    parent: String,
+    id: Option<u64>,
+    parent: Option<u64>,
     maj_min: String,
-    fsroot: String,
-    target: String,
-    source: String,
+    fsroot: Vec<u8>,
+    target: Vec<u8>,
+    source: Vec<u8>,
     fstype: String,
     vfs_opts: String,
     fs_opts: String,
     options: String,
     opt_fields: String,
-    propagation: String,
-    freq: String,
-    passno: String,
+    propagation: &'static str,
+    freq: Option<i32>,
+    passno: Option<i32>,
     tid: Option<i32>,
+}
+
+impl MntRow {
+    fn id_num(&self) -> Option<u32> { self.id.and_then(|n| u32::try_from(n).ok()) }
+    fn parent_num(&self) -> Option<u32> { self.parent.and_then(|n| u32::try_from(n).ok()) }
+
+    fn contains_target(&self, path: &[u8]) -> bool {
+        self.target == b"/" || path == self.target ||
+            path.strip_prefix(self.target.as_slice()).is_some_and(|tail| tail.starts_with(b"/"))
+    }
 }
 
 fn merge_options(vfs: &str, fs: &str) -> String {
@@ -184,7 +193,7 @@ fn merge_options(vfs: &str, fs: &str) -> String {
     out.join(",")
 }
 
-fn propagation_from_opt_fields(opt_fields: &str) -> String {
+fn propagation_from_opt_fields(opt_fields: &str) -> &'static str {
     let mut has_shared = false;
     let mut has_slave = false;
     let mut has_unbindable = false;
@@ -198,15 +207,15 @@ fn propagation_from_opt_fields(opt_fields: &str) -> String {
         }
     }
     if has_unbindable {
-        String::from("unbindable")
+        "unbindable"
     } else if has_shared && has_slave {
-        String::from("shared,slave")
+        "shared,slave"
     } else if has_shared {
-        String::from("shared")
+        "shared"
     } else if has_slave {
-        String::from("slave")
+        "slave"
     } else {
-        String::from("private")
+        "private"
     }
 }
 
@@ -224,22 +233,21 @@ fn parse_mountinfo(data: &[u8], tid: Option<i32>) -> impl Iterator<Item = MntRow
             let propagation = propagation_from_opt_fields(&opt_fields);
             let options = merge_options(&vfs_opts, &fs_opts);
             MntRow {
-                id_num: u32::try_from(rec.id).ok(),
-                parent_num: u32::try_from(rec.parent_id).ok(),
-                id: if rec.id == 0 { String::new() } else { format!("{}", rec.id) },
-                parent: if rec.parent_id == 0 { String::new() } else { format!("{}", rec.parent_id) },
-                maj_min: String::from_utf8_lossy(&rec.maj_min_raw).into_owned(),
-                fsroot: String::from_utf8_lossy(&rec.fsroot).into_owned(),
-                target: String::from_utf8_lossy(&rec.target).into_owned(),
-                source: String::from_utf8_lossy(&rec.source).into_owned(),
+                id: Some(rec.id),
+                parent: Some(rec.parent_id),
+                maj_min: if rec.dev_maj_min == Some((0, 0)) { String::new() }
+                    else { String::from_utf8_lossy(&rec.maj_min_raw).into_owned() },
+                fsroot: rec.fsroot,
+                target: rec.target,
+                source: rec.source,
                 fstype: String::from_utf8_lossy(&rec.fstype).into_owned(),
                 vfs_opts,
                 fs_opts,
                 options,
                 opt_fields,
                 propagation,
-                freq: String::new(),
-                passno: String::new(),
+                freq: None,
+                passno: None,
                 tid,
             }
         })
@@ -250,22 +258,20 @@ fn parse_fstab(data: &[u8]) -> impl Iterator<Item = MntRow> {
         .map(|ent| {
             let opts = String::from_utf8_lossy(&ent.options).into_owned();
             MntRow {
-                id_num: None,
-                parent_num: None,
-                id: String::new(),
-                parent: String::new(),
+                id: None,
+                parent: None,
                 maj_min: String::new(),
-                fsroot: String::new(),
-                source: String::from_utf8_lossy(&ent.spec).into_owned(),
-                target: String::from_utf8_lossy(&ent.mountpoint).into_owned(),
+                fsroot: Vec::new(),
+                source: ent.spec,
+                target: ent.mountpoint,
                 fstype: String::from_utf8_lossy(&ent.fstype).into_owned(),
                 vfs_opts: opts.clone(),
                 fs_opts: String::new(),
                 options: opts,
                 opt_fields: String::new(),
-                propagation: String::new(),
-                freq: format!("{}", ent.freq),
-                passno: format!("{}", ent.passno),
+                propagation: "",
+                freq: Some(ent.freq),
+                passno: Some(ent.passno),
                 tid: None,
             }
         })
@@ -408,123 +414,90 @@ fn needs_statfs(col: Column) -> bool {
     )
 }
 
-fn format_mnt_cell(
-    r: &MntRow,
-    col: Column,
-    nofsroot: bool,
-    bytes: bool,
-    sfs: Option<&rustbox_sys::StatFsInfo>,
-) -> String {
-    match col {
-        Column::Target => r.target.clone(),
-        Column::Source | Column::Sources => {
-            if !nofsroot
-                && !r.fsroot.is_empty()
-                && r.fsroot != "/"
-            {
-                format!("{}[{}]", r.source, r.fsroot)
-            } else {
-                r.source.clone()
-            }
-        }
-        Column::FsType => r.fstype.clone(),
-        Column::Options => r.options.clone(),
-        Column::VfsOptions => r.vfs_opts.clone(),
-        Column::FsOptions => r.fs_opts.clone(),
-        Column::FsRoot => r.fsroot.clone(),
-        Column::Id => r.id.clone(),
-        Column::Parent => r.parent.clone(),
-        Column::MajMin => r.maj_min.clone(),
-        Column::OptFields => r.opt_fields.clone(),
-        Column::Propagation => r.propagation.clone(),
-        Column::Freq => r.freq.clone(),
-        Column::PassNo => r.passno.clone(),
-        Column::Tid => r.tid.map(|id| format!("{id}")).unwrap_or_default(),
-        Column::Size | Column::Used | Column::Avail | Column::UsePercent => {
-            let Some(info) = sfs else {
-                return String::new();
-            };
-            let bsz = if info.frsize > 0 { info.frsize } else { info.bsize };
-            let total = info.blocks.saturating_mul(bsz);
-            let avail = info.bavail.saturating_mul(bsz);
-            let used = info.blocks.saturating_sub(info.bfree).saturating_mul(bsz);
-            match col {
-                Column::Size => {
-                    if bytes {
-                        format!("{total}")
-                    } else {
-                        String::from_utf8_lossy(&ul_size_to_human(total, false, false, false))
-                            .into_owned()
-                    }
-                }
-                Column::Used => {
-                    if bytes {
-                        format!("{used}")
-                    } else {
-                        String::from_utf8_lossy(&ul_size_to_human(used, false, false, false))
-                            .into_owned()
-                    }
-                }
-                Column::Avail => {
-                    if bytes {
-                        format!("{avail}")
-                    } else {
-                        String::from_utf8_lossy(&ul_size_to_human(avail, false, false, false))
-                            .into_owned()
-                    }
-                }
-                Column::UsePercent => {
-                    let denom = used.saturating_add(avail);
-                    if denom == 0 {
-                        String::from("0%")
-                    } else {
-                        let pct = (used as u128 * 100 + (denom as u128 - 1)) / denom as u128;
-                        format!("{pct}%")
-                    }
-                }
-                _ => String::new(),
-            }
-        }
-        Column::InoTotal | Column::InoUsed | Column::InoAvail | Column::InoPercent => {
-            let Some(info) = sfs else {
-                return String::new();
-            };
-            let total = info.files;
-            let avail = info.ffree;
-            let used = total.saturating_sub(avail);
-            match col {
-                Column::InoTotal => format!("{total}"),
-                Column::InoUsed => format!("{used}"),
-                Column::InoAvail => format!("{avail}"),
-                Column::InoPercent => {
-                    if total == 0 {
-                        String::from("-")
-                    } else {
-                        let pct = (used as u128 * 100) / total as u128;
-                        format!("{pct}%")
-                    }
-                }
-                _ => String::new(),
-            }
-        }
-        _ => String::new(),
+fn stat_cell(col: Column, bytes: bool, info: &rustbox_sys::StatFsInfo) -> Vec<u8> {
+    use Column::*;
+    let used = info.blocks.saturating_sub(info.bfree);
+    let inodes_used = info.files.saturating_sub(info.ffree);
+    if matches!(col, UsePercent | InoPercent) {
+        let (n, total) = if col == UsePercent { (used, info.blocks) } else { (inodes_used, info.files) };
+        if total == 0 { return b"-".to_vec(); }
+        let ratio = n as f64 / total as f64 * 100.0;
+        let lower = ratio as u64;
+        let frac = ratio - lower as f64;
+        let percent = lower + u64::from(frac > 0.5 || (frac == 0.5 && lower % 2 == 1));
+        return format!("{percent}%").into_bytes();
+    }
+    let value = match col {
+        Size => info.blocks,
+        Avail => info.bavail,
+        Used => used,
+        InoTotal => info.files,
+        InoUsed => inodes_used,
+        InoAvail => info.ffree,
+        _ => return Vec::new(),
+    };
+    let is_size = matches!(col, Size | Avail | Used);
+    let value = if is_size { value.saturating_mul(info.frsize) } else { value };
+    if is_size && !bytes && value != 0 {
+        ul_size_to_human(value, false, false, false)
+    } else {
+        format!("{value}").into_bytes()
     }
 }
 
-fn eval_filter_cell(
-    col_name: &str,
-    row: &MntRow,
-    nofsroot: bool,
-    sfs: Option<&rustbox_sys::StatFsInfo>,
-) -> ScolsCell {
-    let Some(col) = Column::parse(col_name.as_bytes()) else {
-        return ScolsCell::Empty(ScolsDataType::String);
+fn format_mnt_cell<'a>(
+    r: &'a MntRow, col: Column, nofsroot: bool, bytes: bool, sfs: Option<&rustbox_sys::StatFsInfo>,
+) -> Cow<'a, [u8]> {
+    use Column::*;
+    let text: &[u8] = match col {
+        Target => &r.target,
+        Source | Sources => {
+            if !nofsroot && !r.fsroot.is_empty() && r.fsroot != b"/" {
+                return [r.source.as_slice(), b"[", r.fsroot.as_slice(), b"]"].concat().into();
+            }
+            &r.source
+        }
+        FsType => r.fstype.as_bytes(),
+        Options => r.options.as_bytes(),
+        VfsOptions => r.vfs_opts.as_bytes(),
+        FsOptions => r.fs_opts.as_bytes(),
+        FsRoot => &r.fsroot,
+        Id | Parent => {
+            let n = if col == Id { r.id } else { r.parent };
+            return n.filter(|&n| n != 0).map(|n| format!("{n}").into_bytes()).unwrap_or_default().into();
+        }
+        MajMin => r.maj_min.as_bytes(),
+        OptFields => r.opt_fields.as_bytes(),
+        Propagation => r.propagation.as_bytes(),
+        Freq | PassNo | Tid => {
+            let n = match col { Freq => r.freq, PassNo => r.passno, _ => r.tid };
+            return n.map(|n| format!("{n}").into_bytes()).unwrap_or_default().into();
+        }
+        Label | Uuid | PartLabel | PartUuid => {
+            let name = col.name().as_bytes();
+            let value = r.source.strip_prefix(name).and_then(|v| v.strip_prefix(b"=")).unwrap_or_default();
+            match value.split_first() {
+                Some((&quote @ (b'\'' | b'"'), rest)) => rest.iter().rposition(|&b| b == quote)
+                    .map_or(&[][..], |end| &rest[..end]),
+                _ => value,
+            }
+        }
+        _ if needs_statfs(col) => return sfs.map(|info| stat_cell(col, bytes, info)).unwrap_or_default().into(),
+        _ => &[],
     };
+    Cow::Borrowed(text)
+}
+
+fn eval_filter_cell(
+    name: &str, row: &MntRow, nofsroot: bool, sfs: Option<&rustbox_sys::StatFsInfo>,
+) -> ScolsCell {
+    let Some(col) = Column::parse(name.as_bytes()) else { return ScolsCell::Empty(ScolsDataType::String) };
     let value = format_mnt_cell(row, col, nofsroot, true, sfs);
     if json_kind(col, true) == JsonKind::Literal {
-        value.parse::<u64>().map_or(ScolsCell::Empty(ScolsDataType::U64), ScolsCell::U64)
+        core::str::from_utf8(&value).ok().and_then(|s| s.parse().ok())
+            .map_or(ScolsCell::Empty(ScolsDataType::U64), ScolsCell::U64)
     } else {
-        ScolsCell::Str(value.into_bytes())
+        ScolsCell::Str(value.into_owned())
     }
 }
 
@@ -541,7 +514,7 @@ fn find_root_idx(rows: &[MntRow]) -> Option<usize> {
     let (mut best_i, mut cur_pid) = (0usize, u32::MAX);
     let mut any = false;
     for (i, r) in rows.iter().enumerate() {
-        if let Some(pid) = r.parent_num {
+        if let Some(pid) = r.parent_num() {
             if !any || pid < cur_pid {
                 any = true;
                 best_i = i;
@@ -554,12 +527,12 @@ fn find_root_idx(rows: &[MntRow]) -> Option<usize> {
     }
     let mut hops = 0usize;
     while hops < rows.len() {
-        let Some(p) = rows[best_i].parent_num else {
+        let Some(p) = rows[best_i].parent_num() else {
             break;
         };
         if let Some(parent_i) = rows
             .iter()
-            .position(|r| r.id_num == Some(p) && r.id_num != Some(rows[best_i].id_num.unwrap_or(u32::MAX)))
+            .position(|r| r.id_num() == Some(p) && r.id_num() != Some(rows[best_i].id_num().unwrap_or(u32::MAX)))
         {
             best_i = parent_i;
             hops += 1;
@@ -571,16 +544,16 @@ fn find_root_idx(rows: &[MntRow]) -> Option<usize> {
 }
 
 fn mount_children(rows: &[MntRow]) -> Vec<usize> {
-    let mut order: Vec<_> = (0..rows.len()).filter(|&i| rows[i].parent_num.is_some()).collect();
-    rustbox_core::sort_indices_by_key(&mut order, |i| (rows[i].parent_num, rows[i].id_num.unwrap_or(u32::MAX)));
+    let mut order: Vec<_> = (0..rows.len()).filter(|&i| rows[i].parent_num().is_some()).collect();
+    rustbox_core::sort_indices_by_key(&mut order, |i| (rows[i].parent_num(), rows[i].id_num().unwrap_or(u32::MAX)));
     order
 }
 
 fn children_of<'a>(parent: &MntRow, rows: &'a [MntRow], order: &'a [usize]) -> &'a [usize] {
-    let Some(id) = parent.id_num else { return &[] };
-    let start = order.partition_point(|&i| rows[i].parent_num < Some(id));
+    let Some(id) = parent.id_num() else { return &[] };
+    let start = order.partition_point(|&i| rows[i].parent_num() < Some(id));
     let children = &order[start..];
-    &children[..children.partition_point(|&i| rows[i].parent_num == Some(id))]
+    &children[..children.partition_point(|&i| rows[i].parent_num() == Some(id))]
 }
 
 struct VisibleMount {
@@ -663,9 +636,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut real = false;
     let mut df = false;
     let mut all = false;
-    let mut target_filter: Option<String> = None;
-    let mut mountpoint_filter: Option<String> = None;
-    let mut src_filter: Option<String> = None;
+    let mut target_filter: Option<&[u8]> = None;
+    let mut mountpoint_filter: Option<&[u8]> = None;
+    let mut src_filter: Option<&[u8]> = None;
     let mut type_filter: Option<String> = None;
     let mut opt_filter: Option<String> = None;
     let mut expr_filter: Option<Filter> = None;
@@ -760,9 +733,9 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 74 => json = true,
                 118 => nofsroot = true,
                 82 => submounts = true,
-                77 => mountpoint_filter = Some(String::from(String::from_utf8_lossy(arg.unwrap_or(b"")).trim())),
-                84 => target_filter = Some(String::from(String::from_utf8_lossy(arg.unwrap_or(b"")).trim())),
-                83 => src_filter = Some(String::from(String::from_utf8_lossy(arg.unwrap_or(b"")).trim())),
+                77 => mountpoint_filter = arg,
+                84 => target_filter = arg,
+                83 => src_filter = arg,
                 116 => type_filter = Some(String::from(String::from_utf8_lossy(arg.unwrap_or(b"")).trim())),
                 79 => opt_filter = Some(String::from(String::from_utf8_lossy(arg.unwrap_or(b"")).trim())),
                 81 => {
@@ -836,11 +809,11 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if target_filter.is_none() && mountpoint_filter.is_none() && src_filter.is_none() {
         if let Some(op) = parsed.operands.first() {
-            let s = String::from(String::from_utf8_lossy(op).as_ref());
+            let s = *op;
             if parsed.operands.len() >= 2 {
                 src_filter = Some(s);
-                mountpoint_filter = Some(String::from_utf8_lossy(parsed.operands[1]).into_owned());
-            } else if s.starts_with('/') {
+                mountpoint_filter = Some(parsed.operands[1]);
+            } else if s.starts_with(b"/") {
                 target_filter = Some(s);
             } else {
                 src_filter = Some(s);
@@ -884,22 +857,12 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         || expr_filter.as_ref().is_some_and(|f|
             f.holders().iter().any(|h| Column::parse(h.as_bytes()).is_some_and(needs_statfs)));
     let statfs: Vec<_> = if want_statfs {
-        rows.iter().map(|r| sys.statfs_info(r.target.as_bytes()).ok()).collect()
+        rows.iter().map(|r| sys.statfs_info(&r.target).ok()).collect()
     } else { Vec::new() };
     let stat = |i: usize| statfs.get(i).and_then(Option::as_ref);
 
-    let best_target_len = target_filter.as_ref().and_then(|tgt| {
-        rows.iter()
-            .filter(|r| {
-                r.target == "/"
-                    || tgt == &r.target
-                    || tgt
-                        .strip_prefix(&r.target)
-                        .is_some_and(|rest| rest.starts_with('/'))
-            })
-            .map(|r| r.target.len())
-            .max()
-    });
+    let best_target_len = target_filter.and_then(|t| rows.iter()
+        .filter(|r| r.contains_target(t)).map(|r| r.target.len()).max());
 
     let addressed = target_filter.is_some() || mountpoint_filter.is_some() || src_filter.is_some();
     let filtered = addressed || type_filter.is_some() || opt_filter.is_some() || filter_id.is_some()
@@ -921,10 +884,8 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     };
     let mut matched = alloc::vec![false; rows.len()];
     for (i, r) in rows.iter().enumerate() {
-        let target_matches = target_filter.as_ref().is_none_or(|tgt| {
-            best_target_len == Some(r.target.len()) && (r.target == "/" || tgt == &r.target
-                || tgt.strip_prefix(&r.target).is_some_and(|rest| rest.starts_with('/')))
-        });
+        let target_matches = target_filter.is_none_or(|t|
+            best_target_len == Some(r.target.len()) && r.contains_target(t));
         let class_matches = || {
             if (!real && !pseudo && (!df || all)) || (df && !all && r.fstype.contains("tmpfs")) {
                 return true;
@@ -932,16 +893,16 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let is_pseudo = is_pseudo_fstype(&r.fstype);
             (!real || !is_pseudo) && (!pseudo || is_pseudo) && (!df || all || !is_pseudo)
         };
-        let source_matches = src_filter.as_ref().is_none_or(|sf| &r.source == sf);
+        let source_matches = src_filter.is_none_or(|sf| r.source == sf);
         let mut ok = if lookup_source {
             source_matches
         } else if !filtered && !whole_tree {
             true
         } else {
             invert != (target_matches
-                && mountpoint_filter.as_ref().is_none_or(|mp| &r.target == mp)
+                && mountpoint_filter.is_none_or(|mp| r.target == mp)
                 && source_matches
-                && filter_id.is_none_or(|fid| r.id_num == Some(fid))
+                && filter_id.is_none_or(|fid| r.id_num() == Some(fid))
                 && type_filter.as_ref().is_none_or(|tf| match_mnt_fstype(&r.fstype, tf))
                 && opt_filter.as_ref().is_none_or(|of| match_mnt_options(&r.options, of))
                 && class_matches())
@@ -989,8 +950,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let result = scols_write_json("filesystems", &columns, ordered_nodes.len(),
             &|i| ordered_nodes[i].depth, true, &mut |i, c| {
                 let idx = ordered_nodes[i].row_idx;
-                let value = format_mnt_cell(&rows[idx], cols[c], nofsroot, bytes, stat(idx));
-                value.into_bytes().into()
+                format_mnt_cell(&rows[idx], cols[c], nofsroot, bytes, stat(idx))
             }, &mut |chunk| sys.write_stdout(chunk)).and_then(|()| sys.flush_stdout());
         if let Err(errno) = result {
             emit_stderr(sys, &rustbox_core::diag::format_error(prog, Some(errno), b"write error"));
@@ -1004,24 +964,36 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         ("├─", "└─", "│ ")
     };
     let mut levels = Vec::new();
-    let table: Vec<Vec<String>> = ordered_nodes.iter().map(|node| {
-        if node.depth > 0 {
-            levels.truncate(node.depth - 1);
-            levels.push(if node.has_sibling { branch } else { last });
-        }
-        let row = cols.iter().copied().map(|col| {
-            let value = format_mnt_cell(&rows[node.row_idx], col, nofsroot, bytes, stat(node.row_idx));
-            if col == Column::Target && node.depth > 0 { levels.concat() + &value } else { value }
-        }).collect();
-        if node.depth > 0 { levels[node.depth - 1] = if node.has_sibling { vertical } else { "  " }; }
-        row
-    }).collect();
-
-    if pairs {
-        let out = scols_render_pairs(&headers, &table);
-        return emit_out(sys, prog, out.as_bytes());
-    }
+    let mode = if pairs { TableFormat::Pairs } else if raw { TableFormat::Raw } else { TableFormat::Aligned };
     let right: Vec<bool> = cols.iter().copied().map(is_right_col).collect();
-    let out = scols_render_table(&headers, &right, &[], &table, noheadings, raw);
+    let out = scols_render_cells(&headers, &right, &[], ordered_nodes.len(), noheadings, mode, &mut |i, c| {
+        let node = &ordered_nodes[i];
+        let value = format_mnt_cell(&rows[node.row_idx], cols[c], nofsroot, bytes, stat(node.row_idx));
+        if cols[c] != Column::Target || node.depth == 0 { return Some(value); }
+        levels.truncate(node.depth - 1);
+        levels.push(if node.has_sibling { branch } else { last });
+        let mut prefixed = levels.concat().into_bytes();
+        prefixed.extend_from_slice(&value);
+        levels[node.depth - 1] = if node.has_sibling { vertical } else { "  " };
+        Some(prefixed.into())
+    });
     emit_out(sys, prog, out.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stat_cells_use_total_blocks_and_round_half_to_even() {
+        let info = rustbox_sys::StatFsInfo {
+            blocks: 8, bfree: 7, bavail: 3, frsize: 1024, files: 8, ffree: 5,
+            ..Default::default()
+        };
+        assert_eq!(stat_cell(Column::UsePercent, false, &info), b"12%");
+        assert_eq!(stat_cell(Column::InoPercent, true, &info), b"38%");
+        assert_eq!(stat_cell(Column::Avail, true, &info), b"3072");
+        assert_eq!(stat_cell(Column::UsePercent, false, &Default::default()), b"-");
+        assert_eq!(stat_cell(Column::Size, false, &Default::default()), b"0");
+    }
 }
