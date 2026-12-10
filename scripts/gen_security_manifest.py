@@ -1167,7 +1167,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
         "    pub env: EnvClass,",
         "    pub close_extra_fds: bool,",
         "    pub cloexec_internal: bool,",
-        "    pub limits: InputLimitsPolicy,",
+        "    pub limits: &'static InputLimitsPolicy,",
         "}",
         "",
         "pub type NativeAppletFn = fn(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32;",
@@ -1223,7 +1223,7 @@ def render_generated_registry_rs(manifest: dict[str, Any]) -> str:
             f'env: {_rust_env(a["environment_policy"])}, '
             f'close_extra_fds: {"true" if fdp["close_extra_fds"] else "false"}, '
             f'cloexec_internal: {"true" if fdp["cloexec_internal"] else "false"}, '
-            f'limits: InputLimitsPolicy {{ '
+            f'limits: &InputLimitsPolicy {{ '
             f'max_item_bytes: {lim["max_item_bytes"]}, '
             f'max_nesting: {lim["max_nesting"]}, '
             f'max_entries: {lim["max_entries"]}, '
