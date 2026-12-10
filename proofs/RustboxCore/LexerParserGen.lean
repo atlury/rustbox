@@ -300,4 +300,42 @@ theorem bison_grammar_read (used limit wordMax chunk n : Nat) (ok : used ≤ lim
   have := Nat.le_trans this (Nat.min_le_right _ _)
   omega
 
+/-- Byte columns restart at one after LF, including in CRLF source files. -/
+def fixitStep (p : Nat × Nat) (b : UInt8) : Nat × Nat :=
+  if b = 10 then (p.1 + 1, 1) else (p.1, p.2 + 1)
+
+def fixitBefore (p q : Nat × Nat) : Bool :=
+  decide (p.1 < q.1 ∨ (p.1 = q.1 ∧ p.2 < q.2))
+
+def skipFixit (stop pos : Nat × Nat) : List UInt8 → List UInt8
+  | [] => []
+  | b :: bs => if fixitBefore pos stop then skipFixit stop (fixitStep pos b) bs else b :: bs
+
+private theorem before_fold (bs : List UInt8) (p q : Nat × Nat) (h : fixitBefore p q) :
+    fixitBefore p (bs.foldl fixitStep q) := by
+  induction bs generalizing q with
+  | nil => exact h
+  | cons b bs ih =>
+    apply ih
+    simp [fixitBefore] at h ⊢
+    unfold fixitStep
+    split <;> simp <;> omega
+
+/-- The byte cursor removes precisely the half-open span, regardless of the
+    final column's relation to the starting column. -/
+theorem skipFixit_suffix (span suffix : List UInt8) (pos : Nat × Nat) :
+    skipFixit (span.foldl fixitStep pos) pos (span ++ suffix) = suffix := by
+  induction span generalizing pos with
+  | nil => cases suffix <;> simp [skipFixit, fixitBefore]
+  | cons b bs ih =>
+    have h : fixitBefore pos (bs.foldl fixitStep (fixitStep pos b)) := by
+      apply before_fold
+      unfold fixitBefore fixitStep
+      split <;> simp
+    simpa [skipFixit, h] using ih (fixitStep pos b)
+
+-- The installed-app regression in tests/bison_update.py starts at byte 9.
+example : skipFixit (2, 4) (1, 9) ("%name-prefix\n\"x\" %token A".toUTF8.data.toList) =
+    " %token A".toUTF8.data.toList := by decide
+
 end RustboxCore.LexerParserGen
