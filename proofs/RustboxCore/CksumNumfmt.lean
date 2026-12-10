@@ -60,10 +60,15 @@ def crc32Posix (xs : List UInt8) : UInt32 :=
   let c2 := appendPosixLengthAux 16 xs.length c1
   (crc32Finalize c2).toNat.toUInt32
 
+def crc32IeeeUpdate (crc : BitVec 32) (xs : List UInt8) : BitVec 32 :=
+  crc32Finalize (xs.foldl (fun acc b => crc32IeeeByteStep acc b.toBitVec) (crc32Finalize crc))
+
+theorem crc32IeeeUpdate_append (crc : BitVec 32) (a b : List UInt8) :
+    crc32IeeeUpdate crc (a ++ b) = crc32IeeeUpdate (crc32IeeeUpdate crc a) b := by
+  simp only [crc32IeeeUpdate, List.foldl_append, crc32Finalize_involutive]
+
 def crc32Ieee (xs : List UInt8) : UInt32 :=
-  let init : BitVec 32 := 0xFFFFFFFF#32
-  let c1 := xs.foldl (fun acc b => crc32IeeeByteStep acc b.toBitVec) init
-  (crc32Finalize c1).toNat.toUInt32
+  (crc32IeeeUpdate 0 xs).toNat.toUInt32
 
 def numfmtScaleTenthsDown (val base : Nat) : Nat :=
   (val * 10) / base
