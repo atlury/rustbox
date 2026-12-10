@@ -181,6 +181,18 @@ The compression regression checks five display aliases against their expansion-r
 | Traverse and render findmnt trees without recursion | 3,791,160 |
 | Select the first matching mount before expanding descendants | 3,790,632 |
 | Apply expression filters to displayed subtree rows | 3,791,192 |
+| Bound repeated findmnt tables and correct tree selection | 3,795,496 |
+| Pack the two findmnt help pages in the full profile | 3,792,952 |
+| Share fstab and mountinfo line decoders across callers | 3,791,048 |
+
+At `4f10f3aa` the stripped static multicalls measure **3,791,048 bytes on x86_64** and **4,203,512 bytes on AArch64**. Clean builds from the commit reproduced both executables byte for byte. Each lists all 190 manifest names and holds 11 immutable limit records matching the manifest. Across these changes x86_64 saved 144 bytes and AArch64 saved 32 bytes. AArch64 still uses Rust std and static musl. Full seven-point qualification remains open for all 190 applets.
+
+Findmnt reads repeated mount tables in order, charges them against the same input-byte and row allowances, and reports a read error before emitting partial output. Tests cover raw-byte table names, repeated task inputs, descriptor-resolved TIDs, exact limits and one-unit excesses. A Lean theorem proves the two successive remaining-byte checks are equivalent to checking the combined length. It covers the arithmetic model. The two previously open empty-output cases now pass. On x86_64, 295 targeted queries matched util-linux 2.42.4 on status and both streams, up from 141. Both architectures also matched 630 first-only/subtree queries and the AArch64 release matched another 840 expression queries. Nonempty JSON trees still need nested children and numeric fields. Plain `-F` still needs fstab format detection.
+
+The release matched a UBSan-built fstab reader using glibc’s `getmntent_r` in 320 cases. AFL++ compared both production line decoders with the previous parsers for 8,403 executions, with zero saved crashes or hangs. Valgrind reported zero memory errors on the x86_64 subtree query and warned about unsupported sandbox syscalls. All 270 workspace tests, 253 hosted ASan tests, 53 POSIX probes and four isolated profile gates passed. TLC produced the expected results for its 15 configurations. The broad differential suite passed 2,656 of 2,846 cases. The 190 failures exercise four utilities outside the manifest.
+
+The installed release retains the normal library sorting algorithms. In a separate size experiment, the compiler's size-oriented library algorithms saved 45,224 bytes on x86_64 and 271,800 bytes on AArch64 against the same source built with stock libraries. On native AArch64, six interleaved runs per binary on 50,000 presorted lines took 3.74 ms at the median with the stock libraries and 9.00 ms with the smaller algorithms. All outputs matched GNU sort.
+
 
 At `c4d0b748`, the installed stripped static x86_64 multicall measures **3,791,192 bytes** (SHA-256 `cf161cda7fff415d406ac5f8a9cb4f92e8b701493ac8c44169f1c75ebe8a1127`). AArch64 measures **4,203,544 bytes** (SHA-256 `e25ca87ba3257ba3de26daca2b9ffdccdd3f21ec19cea30abca292ae106ad663`). Clean builds from a git archive reproduced both executables byte for byte, and both list all 190 applets. The three changes removed 90 net lines from findmnt and saved 720 bytes on x86_64 and 1,168 on AArch64.
 
