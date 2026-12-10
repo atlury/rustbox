@@ -32,6 +32,7 @@ mod native {
     pub(crate) const SYS_OPENAT: usize = 257;
     pub(crate) const SYS_PPOLL: usize = 271;
     pub(crate) const SYS_READ: usize = 0;
+    pub(crate) const SYS_RENAMEAT2: usize = 316;
     pub(crate) const SYS_RT_SIGACTION: usize = 13;
     pub(crate) const SYS_SYMLINKAT: usize = 266;
     pub(crate) const SYS_UNLINKAT: usize = 263;
@@ -62,6 +63,7 @@ mod native {
     pub(crate) const SYS_OPENAT: usize = 56;
     pub(crate) const SYS_PPOLL: usize = 73;
     pub(crate) const SYS_READ: usize = 63;
+    pub(crate) const SYS_RENAMEAT2: usize = 276;
     pub(crate) const SYS_RT_SIGACTION: usize = 134;
     pub(crate) const SYS_SYMLINKAT: usize = 36;
     pub(crate) const SYS_UNLINKAT: usize = 35;
@@ -153,9 +155,28 @@ pub(super) fn uname() -> Result<UtsName, i32> {
 pub(super) const AT_SYMLINK_FOLLOW: usize = 0x400;
 pub(super) const AT_SYMLINK_NOFOLLOW: usize = 0x100;
 
+pub(super) fn renameat2(old_dir: i32, old: &[u8], new_dir: i32, new: &[u8], flags: usize) -> Result<(), i32> {
+    let old = to_c_path(old)?;
+    let new = to_c_path(new)?;
+    cvt(unsafe {
+        syscall5(SYS_RENAMEAT2, old_dir as usize, old.as_ptr() as usize,
+                 new_dir as usize, new.as_ptr() as usize, flags)
+    }).map(|_| ())
+}
+
 // Both Linux backends operate on kernel-owned directory descriptors.
 macro_rules! linux_archive_fd_ops {
     () => {
+        fn rename_at(&mut self, old_dir: i32, old: &[u8], new_dir: i32, new: &[u8]) -> Result<(), i32> {
+            $crate::linux_abi::renameat2(old_dir, old, new_dir, new, 0)
+        }
+        fn rename_noreplace(&mut self, old: &[u8], new: &[u8], noreplace: bool) -> Result<(), i32> {
+            $crate::linux_abi::renameat2($crate::AT_FDCWD, old, $crate::AT_FDCWD, new, usize::from(noreplace))
+        }
+        fn rename_exchange(&mut self, old: &[u8], new: &[u8]) -> Result<(), i32> {
+            const RENAME_EXCHANGE: usize = 2;
+            $crate::linux_abi::renameat2($crate::AT_FDCWD, old, $crate::AT_FDCWD, new, RENAME_EXCHANGE)
+        }
         fn mkdir_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
             use $crate::linux_abi as abi;
             let path = abi::to_c_path(name)?;

@@ -703,6 +703,7 @@ impl Sys for UnixStdSys {
         let lnk = Path::new(OsStr::from_bytes(linkpath));
         std::os::unix::fs::symlink(tgt, lnk).map_err(|e| e.raw_os_error().unwrap_or(5))
     }
+    #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
     fn rename_noreplace(
         &mut self,
         oldpath: &[u8],

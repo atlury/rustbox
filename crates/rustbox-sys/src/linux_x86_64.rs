@@ -111,7 +111,6 @@ const IN_CLOEXEC: usize = 0o2000000;
 const SYS_SYNCFS: usize = 306;
 const SYS_SCHED_SETATTR: usize = 314;
 const SYS_SCHED_GETATTR: usize = 315;
-const SYS_RENAMEAT2: usize = 316;
 const SYS_STATX: usize = 332;
 const SYS_PIDFD_OPEN: usize = 434;
 const SYS_FACCESSAT2: usize = 439;
@@ -120,7 +119,6 @@ const AT_FDCWD: isize = -100;
 const AT_EACCESS: usize = 0x200;
 const STATX_BASIC_STATS: usize = 0x07ff;
 const STATX_BTIME: usize = 0x0800;
-const RENAME_NOREPLACE: usize = 1;
 const F_DUPFD_CLOEXEC: usize = 1030;
 const TCGETS: usize = 0x5401;
 const TCSETS: usize = 0x5402;
@@ -1418,18 +1416,6 @@ impl Sys for LinuxX86_64Sys {
     fn symlink(&mut self, target: &[u8], linkpath: &[u8]) -> Result<(), i32> {
         self.symlink_at(target, crate::AT_FDCWD, linkpath)
     }
-    fn rename_noreplace(
-        &mut self,
-        oldpath: &[u8],
-        newpath: &[u8],
-        noreplace: bool,
-    ) -> Result<(), i32> {
-        let old_c = to_c_path(oldpath)?;
-        let new_c = to_c_path(newpath)?;
-        let flags = if noreplace { RENAME_NOREPLACE } else { 0 };
-        sys_cvt!(SYS_RENAMEAT2, AT_FDCWD, old_c.as_ptr(), AT_FDCWD, new_c.as_ptr(), flags)
-        .map(|_| ())
-    }
     fn euidaccess(&self, path: &[u8], mode: u32) -> Result<(), i32> {
         let c_path = to_c_path(path)?;
         match sys_cvt!(SYS_FACCESSAT2, AT_FDCWD, c_path.as_ptr(), mode, AT_EACCESS) {
@@ -2080,21 +2066,6 @@ impl Sys for LinuxX86_64Sys {
             }
         }
         (avx2, avx512)
-    }
-    fn rename_exchange(&mut self, oldpath: &[u8], newpath: &[u8]) -> Result<(), i32> {
-        let c_old = to_c_path(oldpath)?;
-        let c_new = to_c_path(newpath)?;
-        cvt(unsafe {
-            syscall5(
-                SYS_RENAMEAT2,
-                AT_FDCWD as usize,
-                c_old.as_ptr() as usize,
-                AT_FDCWD as usize,
-                c_new.as_ptr() as usize,
-                2, // RENAME_EXCHANGE
-            )
-        })?;
-        Ok(())
     }
     fn execvp_env_full(
         &mut self,
@@ -4226,18 +4197,6 @@ impl Sys for LinuxX86_64Sys {
             return true;
         }
         self.getuid() != self.geteuid() || self.getgid() != self.getegid()
-    }
-    fn rename_at(
-        &mut self,
-        olddirfd: i32,
-        oldname: &[u8],
-        newdirfd: i32,
-        newname: &[u8],
-    ) -> Result<(), i32> {
-        let c_old = to_c_path(oldname)?;
-        let c_new = to_c_path(newname)?;
-        sys_cvt!(SYS_RENAMEAT2, olddirfd as isize, c_old.as_ptr(), newdirfd as isize, c_new.as_ptr(), 0)?;
-        Ok(())
     }
     fn mkfifo_at(&mut self, dirfd: i32, name: &[u8], mode: u32) -> Result<(), i32> {
         let c_name = to_c_path(name)?;
