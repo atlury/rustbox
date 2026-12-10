@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -523,6 +522,19 @@ fn find_root_idx(rows: &[MntRow]) -> Option<usize> {
     Some(best_i)
 }
 
+fn mount_children(rows: &[MntRow]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..rows.len()).filter(|&i| rows[i].parent_num.is_some()).collect();
+    rustbox_core::sort_indices_by_key(&mut order, |i| (rows[i].parent_num, rows[i].id_num.unwrap_or(u32::MAX)));
+    order
+}
+
+fn children_of<'a>(parent: &MntRow, rows: &'a [MntRow], order: &'a [usize]) -> &'a [usize] {
+    let Some(id) = parent.id_num else { return &[] };
+    let start = order.partition_point(|&i| rows[i].parent_num < Some(id));
+    let children = &order[start..];
+    &children[..children.partition_point(|&i| rows[i].parent_num == Some(id))]
+}
+
 #[derive(Clone)]
 struct BuildNode {
     row_idx: usize,
@@ -540,6 +552,7 @@ fn build_tree_order(
     let sym_vert = if ascii_tree { "| " } else { "│ " };
     let sym_space = "  ";
 
+    let child_order = mount_children(rows);
     let mut nodes: Vec<BuildNode> = Vec::new();
     let mut roots: Vec<usize> = Vec::new();
     let mut visited = alloc::vec![false; rows.len()];
@@ -548,6 +561,7 @@ fn build_tree_order(
     fn collect_subtree(
         idx: usize,
         rows: &[MntRow],
+        child_order: &[usize],
         matched: &[bool],
         force_include_subtree: bool,
         parent_node_idx: Option<usize>,
@@ -575,47 +589,24 @@ fn build_tree_order(
             parent_node_idx
         };
 
-        if let Some(my_id) = rows[idx].id_num {
-            let mut ch_indices: Vec<(u32, usize)> = rows
-                .iter()
-                .enumerate()
-                .filter_map(|(ci, cr)| {
-                    if ci != idx && cr.parent_num == Some(my_id) {
-                        Some((cr.id_num.unwrap_or(u32::MAX), ci))
-                    } else {
-                        None
-                    }
-                })
-                .collect();
-            ch_indices.sort_by_key(|&(cid, ci)| (cid, ci));
-            for &(_, ci) in &ch_indices {
-                collect_subtree(
-                    ci,
-                    rows,
-                    matched,
-                    force_include_subtree,
-                    cur_parent,
-                    visited,
-                    nodes,
-                    roots,
-                );
-            }
+        for &ci in children_of(&rows[idx], rows, child_order) {
+            collect_subtree(ci, rows, child_order, matched, force_include_subtree, cur_parent, visited, nodes, roots);
         }
     }
 
     if !submounts {
         if let Some(root_i) = find_root_idx(rows) {
-            collect_subtree(root_i, rows, matched, false, None, &mut visited, &mut nodes, &mut roots);
+            collect_subtree(root_i, rows, &child_order, matched, false, None, &mut visited, &mut nodes, &mut roots);
         }
         for i in 0..rows.len() {
             if !visited[i] {
-                collect_subtree(i, rows, matched, false, None, &mut visited, &mut nodes, &mut roots);
+                collect_subtree(i, rows, &child_order, matched, false, None, &mut visited, &mut nodes, &mut roots);
             }
         }
     } else {
         for i in 0..rows.len() {
             if matched[i] && !visited[i] {
-                collect_subtree(i, rows, matched, true, None, &mut visited, &mut nodes, &mut roots);
+                collect_subtree(i, rows, &child_order, matched, true, None, &mut visited, &mut nodes, &mut roots);
             }
         }
     }
@@ -987,6 +978,10 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         matched[i] = ok;
     }
 
+    if !matched.contains(&true) {
+        return 1;
+    }
+
     let use_tree = (force_tree || source_kind == 0)
         && !list_mode
         && !raw
@@ -997,33 +992,19 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let mut ordered_nodes: Vec<TreeNodeOut> = if use_tree {
         let ascii_tree = ascii || locale != LocaleKind::Utf8;
         build_tree_order(&rows, &matched, submounts, ascii_tree)
-    } else if submounts {
-        let mut selected = BTreeSet::new();
-        let mut queue: Vec<usize> = matched
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &m)| if m { Some(i) } else { None })
-            .collect();
-        while let Some(idx) = queue.pop() {
-            if !selected.insert(idx) {
-                continue;
-            }
-            if let Some(id) = rows[idx].id_num {
-                for (ci, cr) in rows.iter().enumerate() {
-                    if cr.parent_num == Some(id) && !selected.contains(&ci) {
-                        queue.push(ci);
+    } else {
+        if submounts && matched.contains(&false) {
+            let child_order = mount_children(&rows);
+            let mut queue: Vec<_> = (0..rows.len()).filter(|&i| matched[i]).collect();
+            while let Some(i) = queue.pop() {
+                for &child in children_of(&rows[i], &rows, &child_order) {
+                    if !matched[child] {
+                        matched[child] = true;
+                        queue.push(child);
                     }
                 }
             }
         }
-        selected
-            .into_iter()
-            .map(|row_idx| TreeNodeOut {
-                row_idx,
-                prefix: String::new(),
-            })
-            .collect()
-    } else {
         matched
             .iter()
             .enumerate()
@@ -1042,10 +1023,6 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
 
     if first_only && ordered_nodes.len() > 1 {
         ordered_nodes.truncate(1);
-    }
-
-    if ordered_nodes.is_empty() {
-        return 1;
     }
 
     let disp_cols: Vec<String> = if shellvar {

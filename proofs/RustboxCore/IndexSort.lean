@@ -101,4 +101,46 @@ theorem partition_slots {α : Type} (record : Nat → α) (zero : α)
     simp only [List.length_append, List.length_map, List.length_replicate, perm.length_eq]
     omega
 
+private theorem take_parent (parent : α → Nat) (p : Nat) (xs : List α)
+    (ordered : xs.Pairwise (fun a b => parent a ≤ parent b))
+    (lower : ∀ a ∈ xs, p ≤ parent a) :
+    xs.takeWhile (fun a => parent a == p) = xs.filter (fun a => parent a == p) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp ordered
+    by_cases eq : parent x = p
+    · simp [eq, ih tail (fun a ha => lower a (List.mem_cons_of_mem _ ha))]
+    · have gt : p < parent x := by
+        have := lower x (List.mem_cons_self ..)
+        omega
+      have empty : xs.filter (fun a => parent a == p) = [] := by
+        apply List.filter_eq_nil_iff.mpr
+        intro a ha
+        have := head a ha
+        simp; omega
+      simp [eq, empty]
+
+/-- In a mount index ordered by parent, the contiguous equal-parent range
+    contains exactly the requested children in their original index order. -/
+theorem parent_range (parent : α → Nat) (p : Nat) (xs : List α)
+    (ordered : xs.Pairwise (fun a b => parent a ≤ parent b)) :
+    ((xs.dropWhile (fun a => decide (parent a < p))).takeWhile (fun a => parent a == p)) =
+      xs.filter (fun a => parent a == p) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨head, tail⟩ := List.pairwise_cons.mp ordered
+    by_cases lt : parent x < p
+    · have ne := Nat.ne_of_lt lt
+      simp [lt, ne, ih tail]
+    · have lower : ∀ a ∈ x :: xs, p ≤ parent a := by
+        intro a ha
+        rcases List.mem_cons.mp ha with rfl | mem
+        · omega
+        · have := head a mem
+          omega
+      simpa [List.dropWhile_cons, lt] using
+        take_parent parent p (x :: xs) ordered lower
+
 end RustboxCore.IndexSort

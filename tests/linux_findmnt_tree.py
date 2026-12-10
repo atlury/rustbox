@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Check findmnt sibling ordering, filtered ancestors and flat submount order."""
+
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+binary = Path(sys.argv[1]).resolve()
+rows = [
+    (10, 0, "/", "tmpfs"),
+    (24, 12, "/a/z", "tmpfs"),
+    (12, 10, "/a", "ext4"),
+    (11, 10, "/b", "ext4"),
+    (17, 12, "/a/d", "ext4"),
+    (12, 10, "/c", "tmpfs"),
+    (90, 90, "/self", "tmpfs"),
+]
+cases = [
+    ([], "/\n|-/b\n|-/a\n| |-/a/d\n| `-/a/z\n`-/c\n/self\n"),
+    (["-R", "--id", "12"], "/a\n|-/a/d\n`-/a/z\n/c\n"),
+    (["-t", "ext4"], "/b\n/a\n`-/a/d\n"),
+    (["-l", "-R", "--id", "12"], "/a/z\n/a\n/a/d\n/c\n"),
+    (["-R", "--id", "222"], ""),
+]
+with tempfile.TemporaryDirectory() as directory:
+    table = Path(directory, "mountinfo")
+    table.write_text("".join(f"{i} {parent} 0:1 / {target} rw - {fs} dev rw\n"
+                             for i, parent, target, fs in rows))
+    for options, expected in cases:
+        result = subprocess.run([binary, "findmnt", "--tab-file", table, "-ano", "TARGET", *options],
+                                capture_output=True)
+        assert (result.returncode, result.stdout, result.stderr) == (
+            0 if expected else 1, expected.encode(), b""
+        ), (options, result)
