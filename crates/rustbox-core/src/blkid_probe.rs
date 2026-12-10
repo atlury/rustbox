@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use crate::blkid_superblocks::{UlEncoding, ul_encode_to_utf8};
 use crate::byte_io::{read_u16_be, read_u16_le, read_u32_be, read_u32_le, read_u64_le};
 use crate::disklabel::{is_bsd_dos_type, is_extended_dos_type};
+use crate::util_linux::{hex_nibble_val, uuid_parse, uuid_unparse_lower};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SuperblockSig {
@@ -43,13 +44,17 @@ pub struct PartTable {
     pub parts: Vec<PartEntry>,
 }
 
-fn format_guid_le(u: &[u8; 16]) -> Vec<u8> {
-    format!(
-        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+// The first three GUID fields use little-endian order on GPT media.
+// The same permutation converts between on-disk and UUID display order.
+fn gpt_guid_byte_order(u: &[u8; 16]) -> [u8; 16] {
+    [
         u[3], u[2], u[1], u[0], u[5], u[4], u[7], u[6],
-        u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
-    )
-    .into_bytes()
+        u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15],
+    ]
+}
+
+fn format_guid_le(u: &[u8; 16]) -> Vec<u8> {
+    uuid_unparse_lower(&gpt_guid_byte_order(u)).to_vec()
 }
 
 fn is_hidden(hidden: &[(u64, u64)], off: u64, len: u64) -> bool {
@@ -680,235 +685,223 @@ fn read_partition_table(
     None
 }
 
-const GPT_PART_TYPES: &[(&str, &str)] = &[
-    ("C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "EFI System"),
-    ("024DEE41-33E7-11D3-9D69-0008C781F39F", "MBR partition scheme"),
-    ("D3BFE2DE-3DAF-11DF-BA40-E3A556D89593", "Intel Fast Flash"),
-    ("21686148-6449-6E6F-744E-656564454649", "BIOS boot"),
-    ("F4019732-066E-4E12-8273-346C5641494F", "Sony boot partition"),
-    ("BFBFAFE7-A34F-448A-9A5B-6213EB736C22", "Lenovo boot partition"),
-    ("9E1A2D38-C612-4316-AA26-8B49521E5A8B", "PowerPC PReP boot"),
-    ("7412F7D5-A156-4B13-81DC-867174929325", "ONIE boot"),
-    ("D4E6E2CD-4469-46F3-B5CB-1BFF57AFC149", "ONIE config"),
-    ("E3C9E316-0B5C-4DB8-817D-F92DF00215AE", "Microsoft reserved"),
-    ("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "Microsoft basic data"),
-    ("5808C8AA-7E8F-42E0-85D2-E1E90434CFB3", "Microsoft LDM metadata"),
-    ("AF9B60A0-1431-4F62-BC68-3311714A69AD", "Microsoft LDM data"),
-    ("DE94BBA4-06D1-4D40-A16A-BFD50179D6AC", "Windows recovery environment"),
-    ("37AFFC90-EF7D-4E96-91C3-2D7AE055B174", "IBM General Parallel Fs"),
-    ("E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D", "Microsoft Storage Spaces"),
-    ("75894C1E-3AEB-11D3-B7C1-7B03A0000000", "HP-UX data"),
-    ("E2A1E728-32E3-11D6-A682-7B03A0000000", "HP-UX service"),
-    ("0657FD6D-A4AB-43C4-84E5-0933C84B4F4F", "Linux swap"),
-    ("0FC63DAF-8483-4772-8E79-3D69D8477DE4", "Linux filesystem"),
-    ("3B8F8425-20E0-4F3B-907F-1A25A76F98E8", "Linux server data"),
-    ("44479540-F297-41B2-9AF7-D131D5F0458A", "Linux root (x86)"),
-    ("4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "Linux root (x86-64)"),
-    ("6523F8AE-3EB1-4E2A-A05A-18B695AE656F", "Linux root (Alpha)"),
-    ("D27F46ED-2919-4CB8-BD25-9531F3C16534", "Linux root (ARC)"),
-    ("69DAD710-2CE4-4E3C-B16C-21A1D49ABED3", "Linux root (ARM)"),
-    ("B921B045-1DF0-41C3-AF44-4C6F280D3FAE", "Linux root (ARM-64)"),
-    ("993D8D3D-F80E-4225-855A-9DAF8ED7EA97", "Linux root (IA-64)"),
-    ("77055800-792C-4F94-B39A-98C91B762BB6", "Linux root (LoongArch-64)"),
-    ("37C58C8A-D913-4156-A25F-48B1B64E07F0", "Linux root (MIPS-32 LE)"),
-    ("700BDA43-7A34-4507-B179-EEB93D7A7CA3", "Linux root (MIPS-64 LE)"),
-    ("1AACDB3B-5444-4138-BD9E-E5C2239B2346", "Linux root (HPPA/PARISC)"),
-    ("1DE3F1EF-FA98-47B5-8DCD-4A860A654D78", "Linux root (PPC)"),
-    ("912ADE1D-A839-4913-8964-A10EEE08FBD2", "Linux root (PPC64)"),
-    ("C31C45E6-3F39-412E-80FB-4809C4980599", "Linux root (PPC64LE)"),
-    ("60D5A7FE-8E7D-435C-B714-3DD8162144E1", "Linux root (RISC-V-32)"),
-    ("72EC70A6-CF74-40E6-BD49-4BDA08E8F224", "Linux root (RISC-V-64)"),
-    ("08A7ACEA-624C-4A20-91E8-6E0FA67D23F9", "Linux root (S390)"),
-    ("5EEAD9A9-FE09-4A1E-A1D7-520D00531306", "Linux root (S390X)"),
-    ("C50CDD70-3862-4CC3-90E1-809A8C93EE2C", "Linux root (TILE-Gx)"),
-    ("8DA63339-0007-60C0-C436-083AC8230908", "Linux reserved"),
-    ("933AC7E1-2EB4-4F13-B844-0E14E2AEF915", "Linux home"),
-    ("A19D880F-05FC-4D3B-A006-743F0F84911E", "Linux RAID"),
-    ("E6D6D379-F507-44C2-A23C-238F2A3DF928", "Linux LVM"),
-    ("4D21B016-B534-45C2-A9FB-5C16E091FD2D", "Linux variable data"),
-    ("7EC6F557-3BC5-4ACA-B293-16EF5DF639D1", "Linux temporary data"),
-    ("75250D76-8CC6-458E-BD66-BD47CC81A812", "Linux /usr (x86)"),
-    ("8484680C-9521-48C6-9C11-B0720656F69E", "Linux /usr (x86-64)"),
-    ("E18CF08C-33EC-4C0D-8246-C6C6FB3DA024", "Linux /usr (Alpha)"),
-    ("7978A683-6316-4922-BBEE-38BFF5A2FECC", "Linux /usr (ARC)"),
-    ("7D0359A3-02B3-4F0A-865C-654403E70625", "Linux /usr (ARM)"),
-    ("B0E01050-EE5F-4390-949A-9101B17104E9", "Linux /usr (ARM-64)"),
-    ("4301D2A6-4E3B-4B2A-BB94-9E0B2C4225EA", "Linux /usr (IA-64)"),
-    ("E611C702-575C-4CBE-9A46-434FA0BF7E3F", "Linux /usr (LoongArch-64)"),
-    ("0F4868E9-9952-4706-979F-3ED3A473E947", "Linux /usr (MIPS-32 LE)"),
-    ("C97C1F32-BA06-40B4-9F22-236061B08AA8", "Linux /usr (MIPS-64 LE)"),
-    ("DC4A4480-6917-4262-A4EC-DB9384949F25", "Linux /usr (HPPA/PARISC)"),
-    ("7D14FEC5-CC71-415D-9D6C-06BF0B3C3EAF", "Linux /usr (PPC)"),
-    ("2C9739E2-F068-46B3-9FD0-01C5A9AFBCCA", "Linux /usr (PPC64)"),
-    ("15BB03AF-77E7-4D4A-B12B-C0D084F7491C", "Linux /usr (PPC64LE)"),
-    ("B933FB22-5C3F-4F91-AF90-E2BB0FA50702", "Linux /usr (RISC-V-32)"),
-    ("BEAEC34B-8442-439B-A40B-984381ED097D", "Linux /usr (RISC-V-64)"),
-    ("CD0F869B-D0FB-4CA0-B141-9EA87CC78D66", "Linux /usr (S390)"),
-    ("8A4F5770-50AA-4ED3-874A-99B710DB6FEA", "Linux /usr (S390X)"),
-    ("55497029-C7C1-44CC-AA39-815ED1558630", "Linux /usr (TILE-Gx)"),
-    ("D13C5D3B-B5D1-422A-B29F-9454FDC89D76", "Linux root verity (x86)"),
-    ("2C7357ED-EBD2-46D9-AEC1-23D437EC2BF5", "Linux root verity (x86-64)"),
-    ("FC56D9E9-E6E5-4C06-BE32-E74407CE09A5", "Linux root verity (Alpha)"),
-    ("24B2D975-0F97-4521-AFA1-CD531E421B8D", "Linux root verity (ARC)"),
-    ("7386CDF2-203C-47A9-A498-F2ECCE45A2D6", "Linux root verity (ARM)"),
-    ("DF3300CE-D69F-4C92-978C-9BFB0F38D820", "Linux root verity (ARM-64)"),
-    ("86ED10D5-B607-45BB-8957-D350F23D0571", "Linux root verity (IA-64)"),
-    ("F3393B22-E9AF-4613-A948-9D3BFBD0C535", "Linux root verity (LoongArch-64)"),
-    ("D7D150D2-2A04-4A33-8F12-16651205FF7B", "Linux root verity (MIPS-32 LE)"),
-    ("16B417F8-3E06-4F57-8DD2-9B5232F41AA6", "Linux root verity (MIPS-64 LE)"),
-    ("D212A430-FBC5-49F9-A983-A7FEEF2B8D0E", "Linux root verity (HPPA/PARISC)"),
-    ("98CFE649-1588-46DC-B2F0-ADD147424925", "Linux root verity (PPC)"),
-    ("9225A9A3-3C19-4D89-B4F6-EEFF88F17631", "Linux root verity (PPC64)"),
-    ("906BD944-4589-4AAE-A4E4-DD983917446A", "Linux root verity (PPC64LE)"),
-    ("AE0253BE-1167-4007-AC68-43926C14C5DE", "Linux root verity (RISC-V-32)"),
-    ("B6ED5582-440B-4209-B8DA-5FF7C419EA3D", "Linux root verity (RISC-V-64)"),
-    ("7AC63B47-B25C-463B-8DF8-B4A94E6C90E1", "Linux root verity (S390)"),
-    ("B325BFBE-C7BE-4AB8-8357-139E652D2F6B", "Linux root verity (S390X)"),
-    ("966061EC-28E4-4B2E-B4A5-1F0A825A1D84", "Linux root verity (TILE-Gx)"),
-    ("8F461B0D-14EE-4E81-9AA9-049B6FB97ABD", "Linux /usr verity (x86)"),
-    ("77FF5F63-E7B6-4633-ACF4-1565B864C0E6", "Linux /usr verity (x86-64)"),
-    ("8CCE0D25-C0D0-4A44-BD87-46331BF1DF67", "Linux /usr verity (Alpha)"),
-    ("FCA0598C-D880-4591-8C16-4EDA05C7347C", "Linux /usr verity (ARC)"),
-    ("C215D751-7BCD-4649-BE90-6627490A4C05", "Linux /usr verity (ARM)"),
-    ("6E11A4E7-FBCA-4DED-B9E9-E1A512BB664E", "Linux /usr verity (ARM-64)"),
-    ("6A491E03-3BE7-4545-8E38-83320E0EA880", "Linux /usr verity (IA-64)"),
-    ("F46B2C26-59AE-48F0-9106-C50ED47F673D", "Linux /usr verity (LoongArch-64)"),
-    ("46B98D8D-B55C-4E8F-AAB3-37FCA7F80752", "Linux /usr verity (MIPS-32 LE)"),
-    ("3C3D61FE-B5F3-414D-BB71-8739A694A4EF", "Linux /usr verity (MIPS-64 LE)"),
-    ("5843D618-EC37-48D7-9F12-CEA8E08768B2", "Linux /usr verity (HPPA/PARISC)"),
-    ("DF765D00-270E-49E5-BC75-F47BB2118B09", "Linux /usr verity (PPC)"),
-    ("BDB528A5-A259-475F-A87D-DA53FA736A07", "Linux /usr verity (PPC64)"),
-    ("EE2B9983-21E8-4153-86D9-B6901A54D1CE", "Linux /usr verity (PPC64LE)"),
-    ("CB1EE4E3-8CD0-4136-A0A4-AA61A32E8730", "Linux /usr verity (RISC-V-32)"),
-    ("8F1056BE-9B05-47C4-81D6-BE53128E5B54", "Linux /usr verity (RISC-V-64)"),
-    ("B663C618-E7BC-4D6D-90AA-11B756BB1797", "Linux /usr verity (S390)"),
-    ("31741CC4-1A2A-4111-A581-E00B447D2D06", "Linux /usr verity (S390X)"),
-    ("2FB4BF56-07FA-42DA-8132-6B139F2026AE", "Linux /usr verity (TILE-Gx)"),
-    ("BC13C2FF-59E6-4262-A352-B275FD6F7172", "Linux extended boot"),
-    ("773F91EF-66D4-49B5-BD83-D683BF40AD16", "Linux user's home"),
-    ("516E7CB4-6ECF-11D6-8FF8-00022D09712B", "FreeBSD data"),
-    ("83BD6B9D-7F41-11DC-BE0B-001560B84F0F", "FreeBSD boot"),
-    ("516E7CB5-6ECF-11D6-8FF8-00022D09712B", "FreeBSD swap"),
-    ("516E7CB6-6ECF-11D6-8FF8-00022D09712B", "FreeBSD UFS"),
-    ("516E7CBA-6ECF-11D6-8FF8-00022D09712B", "FreeBSD ZFS"),
-    ("516E7CB8-6ECF-11D6-8FF8-00022D09712B", "FreeBSD Vinum"),
-    ("48465300-0000-11AA-AA11-00306543ECAC", "Apple HFS/HFS+"),
-    ("7C3457EF-0000-11AA-AA11-00306543ECAC", "Apple APFS"),
-    ("55465300-0000-11AA-AA11-00306543ECAC", "Apple UFS"),
-    ("52414944-0000-11AA-AA11-00306543ECAC", "Apple RAID"),
-    ("52414944-5F4F-11AA-AA11-00306543ECAC", "Apple RAID offline"),
-    ("426F6F74-0000-11AA-AA11-00306543ECAC", "Apple boot"),
-    ("4C616265-6C00-11AA-AA11-00306543ECAC", "Apple label"),
-    ("5265636F-7665-11AA-AA11-00306543ECAC", "Apple TV recovery"),
-    ("53746F72-6167-11AA-AA11-00306543ECAC", "Apple Core storage"),
-    ("69646961-6700-11AA-AA11-00306543ECAC", "Apple Silicon boot"),
-    ("52637672-7900-11AA-AA11-00306543ECAC", "Apple Silicon recovery"),
-    ("6A82CB45-1DD2-11B2-99A6-080020736631", "Solaris boot"),
-    ("6A85CF4D-1DD2-11B2-99A6-080020736631", "Solaris root"),
-    ("6A898CC3-1DD2-11B2-99A6-080020736631", "ZFS pool member"),
-    ("6A87C46F-1DD2-11B2-99A6-080020736631", "Solaris swap"),
-    ("6A8B642B-1DD2-11B2-99A6-080020736631", "Solaris backup"),
-    ("6A8EF2E9-1DD2-11B2-99A6-080020736631", "Solaris /var"),
-    ("6A90BA39-1DD2-11B2-99A6-080020736631", "Solaris /home"),
-    ("6A9283A5-1DD2-11B2-99A6-080020736631", "Solaris alternate sector"),
-    ("6A945A3B-1DD2-11B2-99A6-080020736631", "Solaris reserved 1"),
-    ("6A9630D1-1DD2-11B2-99A6-080020736631", "Solaris reserved 2"),
-    ("6A980767-1DD2-11B2-99A6-080020736631", "Solaris reserved 3"),
-    ("6A96237F-1DD2-11B2-99A6-080020736631", "Solaris reserved 4"),
-    ("6A8D2AC7-1DD2-11B2-99A6-080020736631", "Solaris reserved 5"),
-    ("49F48D32-B10E-11DC-B99B-0019D1879648", "NetBSD swap"),
-    ("49F48D5A-B10E-11DC-B99B-0019D1879648", "NetBSD FFS"),
-    ("49F48D82-B10E-11DC-B99B-0019D1879648", "NetBSD LFS"),
-    ("2DB519C4-B10F-11DC-B99B-0019D1879648", "NetBSD concatenated"),
-    ("2DB519EC-B10F-11DC-B99B-0019D1879648", "NetBSD encrypted"),
-    ("49F48DAA-B10E-11DC-B99B-0019D1879648", "NetBSD RAID"),
-    ("FE3A2A5D-4F32-41A7-B725-ACCC3285A309", "ChromeOS kernel"),
-    ("3CB8E202-3B7E-47DD-8A3C-7FF2A13CFCEC", "ChromeOS root fs"),
-    ("2E0A753D-9E48-43B0-8337-B15192CB1B5E", "ChromeOS reserved"),
-    ("CAB6E88E-ABF3-4102-A07A-D4BB9BE3C1D3", "ChromeOS firmware"),
-    ("09845860-705F-4BB5-B16C-8A8A099CAF52", "ChromeOS miniOS"),
-    ("3F0F8318-F146-4E6B-8222-C28C8F02E0D5", "ChromeOS hibernate"),
-    ("85D5E45A-237C-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD data"),
-    ("85D5E45E-237C-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD boot"),
-    ("85D5E45B-237C-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD swap"),
-    ("0394EF8B-237E-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD UFS"),
-    ("85D5E45D-237C-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD ZFS"),
-    ("85D5E45C-237C-11E1-B4B3-E89A8F7FC3A7", "MidnightBSD Vinum"),
-    ("45B0969E-9B03-4F30-B4C6-B4B80CEFF106", "Ceph Journal"),
-    ("45B0969E-9B03-4F30-B4C6-5EC00CEFF106", "Ceph Encrypted Journal"),
-    ("4FBD7E29-9D25-41B8-AFD0-062C0CEFF05D", "Ceph OSD"),
-    ("4FBD7E29-9D25-41B8-AFD0-5EC00CEFF05D", "Ceph crypt OSD"),
-    ("89C57F98-2FE5-4DC0-89C1-F3AD0CEFF2BE", "Ceph disk in creation"),
-    ("89C57F98-2FE5-4DC0-89C1-5EC00CEFF2BE", "Ceph crypt disk in creation"),
-    ("AA31E02A-400F-11DB-9590-000C2911D1B8", "VMware VMFS"),
-    ("9D275380-40AD-11DB-BF97-000C2911D1B8", "VMware Diagnostic"),
-    ("381CFCCC-7288-11E0-92EE-000C2911D0B2", "VMware Virtual SAN"),
-    ("77719A0C-A4A0-11E3-A47E-000C29745A24", "VMware Virsto"),
-    ("9198EFFC-31C0-11DB-8F78-000C2911D1B8", "VMware Reserved"),
-    ("824CC7A0-36A8-11E3-890A-952519AD3F61", "OpenBSD data"),
-    ("CEF5A9AD-73BC-4601-89F3-CDEEEEE321A1", "QNX6 file system"),
-    ("C91818F9-8025-47AF-89D2-F030D7000C2C", "Plan 9 partition"),
-    ("5B193300-FC78-40CD-8002-E86C45580B47", "HiFive FSBL"),
-    ("2E54B353-1271-4842-806F-E436D6AF6985", "HiFive BBL"),
-    ("42465331-3BA3-10F1-802A-4861696B7521", "Haiku BFS"),
-    ("6828311A-BA55-42A4-BCDE-A89BB5EDECAE", "Marvell Armada 3700 Boot partition"),
-    ("9D087404-1CA5-11DC-8817-01301BB8A9F5", "DragonFlyBSD Label32"),
-    ("9D58FDBD-1CA5-11DC-8817-01301BB8A9F5", "DragonFlyBSD Swap"),
-    ("9D94CE7C-1CA5-11DC-8817-01301BB8A9F5", "DragonFlyBSD UFS1"),
-    ("9DD4478F-1CA5-11DC-8817-01301BB8A9F5", "DragonFlyBSD Vinum"),
-    ("DBD5211B-1CA5-11DC-8817-01301BB8A9F5", "DragonFlyBSD CCD"),
-    ("3D48CE54-1D16-11DC-8696-01301BB8A9F5", "DragonFlyBSD Label64"),
-    ("BD215AB2-1D16-11DC-8696-01301BB8A9F5", "DragonFlyBSD Legacy"),
-    ("61DC63AC-6E38-11DC-8513-01301BB8A9F5", "DragonFlyBSD HAMMER"),
-    ("5CBB9AD1-862D-11DC-A94D-01301BB8A9F5", "DragonFlyBSD HAMMER2"),
-    ("3DE21764-95BD-54BD-A5C3-4ABE786F38A8", "U-Boot environment"),
-    ("734E5AFE-F61A-11E6-BC64-92361F002671", "Atari TOS basic data"),
-    ("35540011-B055-499F-842D-C69AECA357B7", "Atari TOS raw data (XHDI)"),
-    ("481B2A38-0561-420B-B72A-F1C4988EFC16", "Minix filesystem"),
+const GPT_PART_TYPES: &[(u128, &str)] = &[
+    (0xc12a7328_f81f_11d2_ba4b_00a0c93ec93b, "EFI System"),
+    (0x024dee41_33e7_11d3_9d69_0008c781f39f, "MBR partition scheme"),
+    (0xd3bfe2de_3daf_11df_ba40_e3a556d89593, "Intel Fast Flash"),
+    (0x21686148_6449_6e6f_744e_656564454649, "BIOS boot"),
+    (0xf4019732_066e_4e12_8273_346c5641494f, "Sony boot partition"),
+    (0xbfbfafe7_a34f_448a_9a5b_6213eb736c22, "Lenovo boot partition"),
+    (0x9e1a2d38_c612_4316_aa26_8b49521e5a8b, "PowerPC PReP boot"),
+    (0x7412f7d5_a156_4b13_81dc_867174929325, "ONIE boot"),
+    (0xd4e6e2cd_4469_46f3_b5cb_1bff57afc149, "ONIE config"),
+    (0xe3c9e316_0b5c_4db8_817d_f92df00215ae, "Microsoft reserved"),
+    (0xebd0a0a2_b9e5_4433_87c0_68b6b72699c7, "Microsoft basic data"),
+    (0x5808c8aa_7e8f_42e0_85d2_e1e90434cfb3, "Microsoft LDM metadata"),
+    (0xaf9b60a0_1431_4f62_bc68_3311714a69ad, "Microsoft LDM data"),
+    (0xde94bba4_06d1_4d40_a16a_bfd50179d6ac, "Windows recovery environment"),
+    (0x37affc90_ef7d_4e96_91c3_2d7ae055b174, "IBM General Parallel Fs"),
+    (0xe75caf8f_f680_4cee_afa3_b001e56efc2d, "Microsoft Storage Spaces"),
+    (0x75894c1e_3aeb_11d3_b7c1_7b03a0000000, "HP-UX data"),
+    (0xe2a1e728_32e3_11d6_a682_7b03a0000000, "HP-UX service"),
+    (0x0657fd6d_a4ab_43c4_84e5_0933c84b4f4f, "Linux swap"),
+    (0x0fc63daf_8483_4772_8e79_3d69d8477de4, "Linux filesystem"),
+    (0x3b8f8425_20e0_4f3b_907f_1a25a76f98e8, "Linux server data"),
+    (0x44479540_f297_41b2_9af7_d131d5f0458a, "Linux root (x86)"),
+    (0x4f68bce3_e8cd_4db1_96e7_fbcaf984b709, "Linux root (x86-64)"),
+    (0x6523f8ae_3eb1_4e2a_a05a_18b695ae656f, "Linux root (Alpha)"),
+    (0xd27f46ed_2919_4cb8_bd25_9531f3c16534, "Linux root (ARC)"),
+    (0x69dad710_2ce4_4e3c_b16c_21a1d49abed3, "Linux root (ARM)"),
+    (0xb921b045_1df0_41c3_af44_4c6f280d3fae, "Linux root (ARM-64)"),
+    (0x993d8d3d_f80e_4225_855a_9daf8ed7ea97, "Linux root (IA-64)"),
+    (0x77055800_792c_4f94_b39a_98c91b762bb6, "Linux root (LoongArch-64)"),
+    (0x37c58c8a_d913_4156_a25f_48b1b64e07f0, "Linux root (MIPS-32 LE)"),
+    (0x700bda43_7a34_4507_b179_eeb93d7a7ca3, "Linux root (MIPS-64 LE)"),
+    (0x1aacdb3b_5444_4138_bd9e_e5c2239b2346, "Linux root (HPPA/PARISC)"),
+    (0x1de3f1ef_fa98_47b5_8dcd_4a860a654d78, "Linux root (PPC)"),
+    (0x912ade1d_a839_4913_8964_a10eee08fbd2, "Linux root (PPC64)"),
+    (0xc31c45e6_3f39_412e_80fb_4809c4980599, "Linux root (PPC64LE)"),
+    (0x60d5a7fe_8e7d_435c_b714_3dd8162144e1, "Linux root (RISC-V-32)"),
+    (0x72ec70a6_cf74_40e6_bd49_4bda08e8f224, "Linux root (RISC-V-64)"),
+    (0x08a7acea_624c_4a20_91e8_6e0fa67d23f9, "Linux root (S390)"),
+    (0x5eead9a9_fe09_4a1e_a1d7_520d00531306, "Linux root (S390X)"),
+    (0xc50cdd70_3862_4cc3_90e1_809a8c93ee2c, "Linux root (TILE-Gx)"),
+    (0x8da63339_0007_60c0_c436_083ac8230908, "Linux reserved"),
+    (0x933ac7e1_2eb4_4f13_b844_0e14e2aef915, "Linux home"),
+    (0xa19d880f_05fc_4d3b_a006_743f0f84911e, "Linux RAID"),
+    (0xe6d6d379_f507_44c2_a23c_238f2a3df928, "Linux LVM"),
+    (0x4d21b016_b534_45c2_a9fb_5c16e091fd2d, "Linux variable data"),
+    (0x7ec6f557_3bc5_4aca_b293_16ef5df639d1, "Linux temporary data"),
+    (0x75250d76_8cc6_458e_bd66_bd47cc81a812, "Linux /usr (x86)"),
+    (0x8484680c_9521_48c6_9c11_b0720656f69e, "Linux /usr (x86-64)"),
+    (0xe18cf08c_33ec_4c0d_8246_c6c6fb3da024, "Linux /usr (Alpha)"),
+    (0x7978a683_6316_4922_bbee_38bff5a2fecc, "Linux /usr (ARC)"),
+    (0x7d0359a3_02b3_4f0a_865c_654403e70625, "Linux /usr (ARM)"),
+    (0xb0e01050_ee5f_4390_949a_9101b17104e9, "Linux /usr (ARM-64)"),
+    (0x4301d2a6_4e3b_4b2a_bb94_9e0b2c4225ea, "Linux /usr (IA-64)"),
+    (0xe611c702_575c_4cbe_9a46_434fa0bf7e3f, "Linux /usr (LoongArch-64)"),
+    (0x0f4868e9_9952_4706_979f_3ed3a473e947, "Linux /usr (MIPS-32 LE)"),
+    (0xc97c1f32_ba06_40b4_9f22_236061b08aa8, "Linux /usr (MIPS-64 LE)"),
+    (0xdc4a4480_6917_4262_a4ec_db9384949f25, "Linux /usr (HPPA/PARISC)"),
+    (0x7d14fec5_cc71_415d_9d6c_06bf0b3c3eaf, "Linux /usr (PPC)"),
+    (0x2c9739e2_f068_46b3_9fd0_01c5a9afbcca, "Linux /usr (PPC64)"),
+    (0x15bb03af_77e7_4d4a_b12b_c0d084f7491c, "Linux /usr (PPC64LE)"),
+    (0xb933fb22_5c3f_4f91_af90_e2bb0fa50702, "Linux /usr (RISC-V-32)"),
+    (0xbeaec34b_8442_439b_a40b_984381ed097d, "Linux /usr (RISC-V-64)"),
+    (0xcd0f869b_d0fb_4ca0_b141_9ea87cc78d66, "Linux /usr (S390)"),
+    (0x8a4f5770_50aa_4ed3_874a_99b710db6fea, "Linux /usr (S390X)"),
+    (0x55497029_c7c1_44cc_aa39_815ed1558630, "Linux /usr (TILE-Gx)"),
+    (0xd13c5d3b_b5d1_422a_b29f_9454fdc89d76, "Linux root verity (x86)"),
+    (0x2c7357ed_ebd2_46d9_aec1_23d437ec2bf5, "Linux root verity (x86-64)"),
+    (0xfc56d9e9_e6e5_4c06_be32_e74407ce09a5, "Linux root verity (Alpha)"),
+    (0x24b2d975_0f97_4521_afa1_cd531e421b8d, "Linux root verity (ARC)"),
+    (0x7386cdf2_203c_47a9_a498_f2ecce45a2d6, "Linux root verity (ARM)"),
+    (0xdf3300ce_d69f_4c92_978c_9bfb0f38d820, "Linux root verity (ARM-64)"),
+    (0x86ed10d5_b607_45bb_8957_d350f23d0571, "Linux root verity (IA-64)"),
+    (0xf3393b22_e9af_4613_a948_9d3bfbd0c535, "Linux root verity (LoongArch-64)"),
+    (0xd7d150d2_2a04_4a33_8f12_16651205ff7b, "Linux root verity (MIPS-32 LE)"),
+    (0x16b417f8_3e06_4f57_8dd2_9b5232f41aa6, "Linux root verity (MIPS-64 LE)"),
+    (0xd212a430_fbc5_49f9_a983_a7feef2b8d0e, "Linux root verity (HPPA/PARISC)"),
+    (0x98cfe649_1588_46dc_b2f0_add147424925, "Linux root verity (PPC)"),
+    (0x9225a9a3_3c19_4d89_b4f6_eeff88f17631, "Linux root verity (PPC64)"),
+    (0x906bd944_4589_4aae_a4e4_dd983917446a, "Linux root verity (PPC64LE)"),
+    (0xae0253be_1167_4007_ac68_43926c14c5de, "Linux root verity (RISC-V-32)"),
+    (0xb6ed5582_440b_4209_b8da_5ff7c419ea3d, "Linux root verity (RISC-V-64)"),
+    (0x7ac63b47_b25c_463b_8df8_b4a94e6c90e1, "Linux root verity (S390)"),
+    (0xb325bfbe_c7be_4ab8_8357_139e652d2f6b, "Linux root verity (S390X)"),
+    (0x966061ec_28e4_4b2e_b4a5_1f0a825a1d84, "Linux root verity (TILE-Gx)"),
+    (0x8f461b0d_14ee_4e81_9aa9_049b6fb97abd, "Linux /usr verity (x86)"),
+    (0x77ff5f63_e7b6_4633_acf4_1565b864c0e6, "Linux /usr verity (x86-64)"),
+    (0x8cce0d25_c0d0_4a44_bd87_46331bf1df67, "Linux /usr verity (Alpha)"),
+    (0xfca0598c_d880_4591_8c16_4eda05c7347c, "Linux /usr verity (ARC)"),
+    (0xc215d751_7bcd_4649_be90_6627490a4c05, "Linux /usr verity (ARM)"),
+    (0x6e11a4e7_fbca_4ded_b9e9_e1a512bb664e, "Linux /usr verity (ARM-64)"),
+    (0x6a491e03_3be7_4545_8e38_83320e0ea880, "Linux /usr verity (IA-64)"),
+    (0xf46b2c26_59ae_48f0_9106_c50ed47f673d, "Linux /usr verity (LoongArch-64)"),
+    (0x46b98d8d_b55c_4e8f_aab3_37fca7f80752, "Linux /usr verity (MIPS-32 LE)"),
+    (0x3c3d61fe_b5f3_414d_bb71_8739a694a4ef, "Linux /usr verity (MIPS-64 LE)"),
+    (0x5843d618_ec37_48d7_9f12_cea8e08768b2, "Linux /usr verity (HPPA/PARISC)"),
+    (0xdf765d00_270e_49e5_bc75_f47bb2118b09, "Linux /usr verity (PPC)"),
+    (0xbdb528a5_a259_475f_a87d_da53fa736a07, "Linux /usr verity (PPC64)"),
+    (0xee2b9983_21e8_4153_86d9_b6901a54d1ce, "Linux /usr verity (PPC64LE)"),
+    (0xcb1ee4e3_8cd0_4136_a0a4_aa61a32e8730, "Linux /usr verity (RISC-V-32)"),
+    (0x8f1056be_9b05_47c4_81d6_be53128e5b54, "Linux /usr verity (RISC-V-64)"),
+    (0xb663c618_e7bc_4d6d_90aa_11b756bb1797, "Linux /usr verity (S390)"),
+    (0x31741cc4_1a2a_4111_a581_e00b447d2d06, "Linux /usr verity (S390X)"),
+    (0x2fb4bf56_07fa_42da_8132_6b139f2026ae, "Linux /usr verity (TILE-Gx)"),
+    (0xbc13c2ff_59e6_4262_a352_b275fd6f7172, "Linux extended boot"),
+    (0x773f91ef_66d4_49b5_bd83_d683bf40ad16, "Linux user's home"),
+    (0x516e7cb4_6ecf_11d6_8ff8_00022d09712b, "FreeBSD data"),
+    (0x83bd6b9d_7f41_11dc_be0b_001560b84f0f, "FreeBSD boot"),
+    (0x516e7cb5_6ecf_11d6_8ff8_00022d09712b, "FreeBSD swap"),
+    (0x516e7cb6_6ecf_11d6_8ff8_00022d09712b, "FreeBSD UFS"),
+    (0x516e7cba_6ecf_11d6_8ff8_00022d09712b, "FreeBSD ZFS"),
+    (0x516e7cb8_6ecf_11d6_8ff8_00022d09712b, "FreeBSD Vinum"),
+    (0x48465300_0000_11aa_aa11_00306543ecac, "Apple HFS/HFS+"),
+    (0x7c3457ef_0000_11aa_aa11_00306543ecac, "Apple APFS"),
+    (0x55465300_0000_11aa_aa11_00306543ecac, "Apple UFS"),
+    (0x52414944_0000_11aa_aa11_00306543ecac, "Apple RAID"),
+    (0x52414944_5f4f_11aa_aa11_00306543ecac, "Apple RAID offline"),
+    (0x426f6f74_0000_11aa_aa11_00306543ecac, "Apple boot"),
+    (0x4c616265_6c00_11aa_aa11_00306543ecac, "Apple label"),
+    (0x5265636f_7665_11aa_aa11_00306543ecac, "Apple TV recovery"),
+    (0x53746f72_6167_11aa_aa11_00306543ecac, "Apple Core storage"),
+    (0x69646961_6700_11aa_aa11_00306543ecac, "Apple Silicon boot"),
+    (0x52637672_7900_11aa_aa11_00306543ecac, "Apple Silicon recovery"),
+    (0x6a82cb45_1dd2_11b2_99a6_080020736631, "Solaris boot"),
+    (0x6a85cf4d_1dd2_11b2_99a6_080020736631, "Solaris root"),
+    (0x6a898cc3_1dd2_11b2_99a6_080020736631, "ZFS pool member"),
+    (0x6a87c46f_1dd2_11b2_99a6_080020736631, "Solaris swap"),
+    (0x6a8b642b_1dd2_11b2_99a6_080020736631, "Solaris backup"),
+    (0x6a8ef2e9_1dd2_11b2_99a6_080020736631, "Solaris /var"),
+    (0x6a90ba39_1dd2_11b2_99a6_080020736631, "Solaris /home"),
+    (0x6a9283a5_1dd2_11b2_99a6_080020736631, "Solaris alternate sector"),
+    (0x6a945a3b_1dd2_11b2_99a6_080020736631, "Solaris reserved 1"),
+    (0x6a9630d1_1dd2_11b2_99a6_080020736631, "Solaris reserved 2"),
+    (0x6a980767_1dd2_11b2_99a6_080020736631, "Solaris reserved 3"),
+    (0x6a96237f_1dd2_11b2_99a6_080020736631, "Solaris reserved 4"),
+    (0x6a8d2ac7_1dd2_11b2_99a6_080020736631, "Solaris reserved 5"),
+    (0x49f48d32_b10e_11dc_b99b_0019d1879648, "NetBSD swap"),
+    (0x49f48d5a_b10e_11dc_b99b_0019d1879648, "NetBSD FFS"),
+    (0x49f48d82_b10e_11dc_b99b_0019d1879648, "NetBSD LFS"),
+    (0x2db519c4_b10f_11dc_b99b_0019d1879648, "NetBSD concatenated"),
+    (0x2db519ec_b10f_11dc_b99b_0019d1879648, "NetBSD encrypted"),
+    (0x49f48daa_b10e_11dc_b99b_0019d1879648, "NetBSD RAID"),
+    (0xfe3a2a5d_4f32_41a7_b725_accc3285a309, "ChromeOS kernel"),
+    (0x3cb8e202_3b7e_47dd_8a3c_7ff2a13cfcec, "ChromeOS root fs"),
+    (0x2e0a753d_9e48_43b0_8337_b15192cb1b5e, "ChromeOS reserved"),
+    (0xcab6e88e_abf3_4102_a07a_d4bb9be3c1d3, "ChromeOS firmware"),
+    (0x09845860_705f_4bb5_b16c_8a8a099caf52, "ChromeOS miniOS"),
+    (0x3f0f8318_f146_4e6b_8222_c28c8f02e0d5, "ChromeOS hibernate"),
+    (0x85d5e45a_237c_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD data"),
+    (0x85d5e45e_237c_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD boot"),
+    (0x85d5e45b_237c_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD swap"),
+    (0x0394ef8b_237e_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD UFS"),
+    (0x85d5e45d_237c_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD ZFS"),
+    (0x85d5e45c_237c_11e1_b4b3_e89a8f7fc3a7, "MidnightBSD Vinum"),
+    (0x45b0969e_9b03_4f30_b4c6_b4b80ceff106, "Ceph Journal"),
+    (0x45b0969e_9b03_4f30_b4c6_5ec00ceff106, "Ceph Encrypted Journal"),
+    (0x4fbd7e29_9d25_41b8_afd0_062c0ceff05d, "Ceph OSD"),
+    (0x4fbd7e29_9d25_41b8_afd0_5ec00ceff05d, "Ceph crypt OSD"),
+    (0x89c57f98_2fe5_4dc0_89c1_f3ad0ceff2be, "Ceph disk in creation"),
+    (0x89c57f98_2fe5_4dc0_89c1_5ec00ceff2be, "Ceph crypt disk in creation"),
+    (0xaa31e02a_400f_11db_9590_000c2911d1b8, "VMware VMFS"),
+    (0x9d275380_40ad_11db_bf97_000c2911d1b8, "VMware Diagnostic"),
+    (0x381cfccc_7288_11e0_92ee_000c2911d0b2, "VMware Virtual SAN"),
+    (0x77719a0c_a4a0_11e3_a47e_000c29745a24, "VMware Virsto"),
+    (0x9198effc_31c0_11db_8f78_000c2911d1b8, "VMware Reserved"),
+    (0x824cc7a0_36a8_11e3_890a_952519ad3f61, "OpenBSD data"),
+    (0xcef5a9ad_73bc_4601_89f3_cdeeeee321a1, "QNX6 file system"),
+    (0xc91818f9_8025_47af_89d2_f030d7000c2c, "Plan 9 partition"),
+    (0x5b193300_fc78_40cd_8002_e86c45580b47, "HiFive FSBL"),
+    (0x2e54b353_1271_4842_806f_e436d6af6985, "HiFive BBL"),
+    (0x42465331_3ba3_10f1_802a_4861696b7521, "Haiku BFS"),
+    (0x6828311a_ba55_42a4_bcde_a89bb5edecae, "Marvell Armada 3700 Boot partition"),
+    (0x9d087404_1ca5_11dc_8817_01301bb8a9f5, "DragonFlyBSD Label32"),
+    (0x9d58fdbd_1ca5_11dc_8817_01301bb8a9f5, "DragonFlyBSD Swap"),
+    (0x9d94ce7c_1ca5_11dc_8817_01301bb8a9f5, "DragonFlyBSD UFS1"),
+    (0x9dd4478f_1ca5_11dc_8817_01301bb8a9f5, "DragonFlyBSD Vinum"),
+    (0xdbd5211b_1ca5_11dc_8817_01301bb8a9f5, "DragonFlyBSD CCD"),
+    (0x3d48ce54_1d16_11dc_8696_01301bb8a9f5, "DragonFlyBSD Label64"),
+    (0xbd215ab2_1d16_11dc_8696_01301bb8a9f5, "DragonFlyBSD Legacy"),
+    (0x61dc63ac_6e38_11dc_8513_01301bb8a9f5, "DragonFlyBSD HAMMER"),
+    (0x5cbb9ad1_862d_11dc_a94d_01301bb8a9f5, "DragonFlyBSD HAMMER2"),
+    (0x3de21764_95bd_54bd_a5c3_4abe786f38a8, "U-Boot environment"),
+    (0x734e5afe_f61a_11e6_bc64_92361f002671, "Atari TOS basic data"),
+    (0x35540011_b055_499f_842d_c69aeca357b7, "Atari TOS raw data (XHDI)"),
+    (0x481b2a38_0561_420b_b72a_f1c4988efc16, "Minix filesystem"),
 ];
 
 pub fn gpt_part_type_guid_by_seq(seq: usize) -> Option<[u8; 16]> {
-    let idx = seq.checked_sub(1)?;
-    let (guid, _) = GPT_PART_TYPES.get(idx)?;
-    parse_gpt_guid(guid.as_bytes())
+    let (guid, _) = GPT_PART_TYPES.get(seq.checked_sub(1)?)?;
+    Some(gpt_guid_byte_order(&guid.to_be_bytes()))
 }
 
 pub fn gpt_part_type_name(guid: &[u8]) -> &[u8] {
-    if let Ok(s) = core::str::from_utf8(guid) {
-        let up = s.to_ascii_uppercase();
-        for &(g, name) in GPT_PART_TYPES {
-            if g == up {
-                return name.as_bytes();
-            }
+    if let Some(bytes) = uuid_parse(guid) {
+        let key = u128::from_be_bytes(bytes);
+        if let Some((_, name)) = GPT_PART_TYPES.iter().find(|(id, _)| *id == key) {
+            return name.as_bytes();
         }
     }
     guid
 }
 
 pub fn parse_gpt_guid(text: &[u8]) -> Option<[u8; 16]> {
-    let hex: Vec<u8> = text.iter().copied().filter(|&b| b != b'-').collect();
-    if hex.len() != 32 {
-        return None;
+    let mut digits = text.iter().copied().filter(|&b| b != b'-');
+    let mut uuid = [0; 16];
+    for byte in &mut uuid {
+        let hi = hex_nibble_val(digits.next()?)?;
+        let lo = hex_nibble_val(digits.next()?)?;
+        *byte = (hi << 4) | lo;
     }
-    let mut raw = [0u8; 16];
-    for (i, ch) in hex.chunks_exact(2).enumerate() {
-        let hi = (ch[0] as char).to_digit(16)? as u8;
-        let lo = (ch[1] as char).to_digit(16)? as u8;
-        raw[i] = (hi << 4) | lo;
-    }
-    Some([
-        raw[3], raw[2], raw[1], raw[0], raw[5], raw[4], raw[7], raw[6],
-        raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
-    ])
+    digits.next().is_none().then(|| gpt_guid_byte_order(&uuid))
 }
 
 pub fn format_gpt_guid_upper(u: &[u8; 16]) -> Vec<u8> {
-    format!(
-        "{:02X}{:02X}{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}",
-        u[3], u[2], u[1], u[0], u[5], u[4], u[7], u[6],
-        u[8], u[9], u[10], u[11], u[12], u[13], u[14], u[15]
-    )
-    .into_bytes()
+    let mut text = format_guid_le(u);
+    text.make_ascii_uppercase();
+    text
 }
 
 pub fn resolve_gpt_part_type_guid(spec: &[u8]) -> Option<[u8; 16]> {
@@ -928,4 +921,25 @@ pub fn resolve_gpt_part_type_guid(spec: &[u8]) -> Option<[u8; 16]> {
         }
     }
     parse_gpt_guid(s.as_bytes())
+}
+
+#[test]
+fn gpt_type_numbers_and_byte_order() {
+    let efi = [0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11,
+               0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b];
+    let compact = b"c12a7328f81f11d2ba4b00a0c93ec93b";
+    assert_eq!(gpt_part_type_guid_by_seq(0), None);
+    assert_eq!(gpt_part_type_guid_by_seq(1), Some(efi));
+    assert_eq!(parse_gpt_guid(compact), Some(efi));
+    assert_eq!(resolve_gpt_part_type_guid(b"uEfI"), Some(efi));
+    assert_eq!(gpt_part_type_name(compact), compact);
+    assert_eq!(gpt_part_type_name(b"\xff"), b"\xff");
+    for (i, (_, name)) in GPT_PART_TYPES.iter().enumerate() {
+        let guid = gpt_part_type_guid_by_seq(i + 1).unwrap();
+        let text = format_gpt_guid_upper(&guid);
+        assert_eq!(parse_gpt_guid(&text), Some(guid));
+        assert_eq!(gpt_part_type_name(&text), name.as_bytes());
+        assert_eq!(gpt_part_type_name(&format_guid_le(&guid)), name.as_bytes());
+    }
+    assert_eq!(gpt_part_type_guid_by_seq(GPT_PART_TYPES.len() + 1), None);
 }

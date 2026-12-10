@@ -362,7 +362,7 @@ pub const UUID_NS_X500: [u8; 16] = [
     0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8,
 ];
 
-fn hex_nibble_val(b: u8) -> Option<u8> {
+pub(crate) fn hex_nibble_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),
