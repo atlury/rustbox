@@ -369,15 +369,21 @@ fn stream_cut_bytes(
             }
             break;
         }
-        let data: Vec<u8> = if carry.is_empty() {
-            read_buf[..n_read].to_vec()
+        let joined;
+        let data = if carry.is_empty() {
+            &read_buf[..n_read]
         } else {
-            let mut v = core::mem::take(&mut carry);
-            if !eof {
-                v.extend_from_slice(&read_buf[..n_read]);
-            }
-            v
+            carry.extend_from_slice(&read_buf[..n_read]);
+            joined = core::mem::take(&mut carry);
+            &joined
         };
+        let pending = if !eof && (chars_mode || no_partial) {
+            incomplete_mb_tail(data, locale)
+        } else {
+            0
+        };
+        let (data, tail) = data.split_at(data.len() - pending);
+        carry.extend_from_slice(tail);
 
         let mut i = 0usize;
         while i < data.len() {
@@ -406,16 +412,8 @@ fn stream_cut_bytes(
                 item += 1;
                 i += 1;
             } else {
-                // Carry only an incomplete multi-byte prefix across reads so short pipe lines stream immediately.
-                if !eof
-                    && !data[i..].contains(&line_delim)
-                    && incomplete_mb_tail(&data[i..], locale) > 0
-                {
-                    carry.extend_from_slice(&data[i..]);
-                    break;
-                }
-                let stop_rel = data[i..].iter().position(|&b| b == line_delim).unwrap_or(data.len() - i);
-                let g = scan_mcel(&data[i..i + stop_rel], locale);
+                // LF and NUL cannot occur inside a valid UTF-8 character.
+                let g = scan_mcel(&data[i..], locale);
                 in_line_nonempty = true;
                 if chars_mode {
                     if is_pos_selected(ranges, item) {
