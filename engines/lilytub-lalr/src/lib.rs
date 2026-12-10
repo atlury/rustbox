@@ -193,14 +193,21 @@ impl Grammar {
     let start_nt = *nt_index
       .get(&start)
       .ok_or_else(|| format!("start symbol `{start}' has no rules"))?;
-    let max_number = raw_rules.iter().map(|r| r.0).max().unwrap_or(0);
-    let mut rules: Vec<Option<Rule>> = vec![None; max_number + 1];
+    // A complete grammar supplies each rule from 1 through raw_rules.len().
+    // Size the table from the actual input, even for invalid rule numbers.
+    let mut rules: Vec<Option<Rule>> = vec![None; raw_rules.len() + 1];
     rules[0] = Some(Rule {
       lhs: 0,
       rhs: vec![Sym::N(start_nt), Sym::T(T_END)],
       prec: None,
     });
     for (number, lhs, rhs, prec) in &raw_rules {
+      let slot = rules
+        .get_mut(*number)
+        .ok_or_else(|| format!("rule number {number} exceeds the number of supplied rules"))?;
+      if slot.is_some() {
+        return Err(format!("duplicate rule number {number}"));
+      }
       let rhs: Vec<Sym> = rhs
         .iter()
         .map(|name| match nt_index.get(name) {
@@ -217,10 +224,7 @@ impl Grammar {
           Sym::N(_) => None,
         }),
       };
-      if rules[*number].is_some() {
-        return Err(format!("duplicate rule number {number}"));
-      }
-      rules[*number] = Some(Rule {
+      *slot = Some(Rule {
         lhs: nt_index[lhs],
         rhs,
         prec,
@@ -903,6 +907,14 @@ mod tests {
 8 expr: '(' expr ')'
 9 expr: expr '<' expr
 ";
+
+  #[test]
+  fn sparse_rule_numbers_do_not_determine_allocation_size() {
+    for number in [2, usize::MAX] {
+      assert!(Grammar::parse(&format!("{number} expr: NUM")).is_err());
+    }
+    assert!(Grammar::parse("2 expr: NUM\n1 expr: VAL").is_ok());
+  }
 
   #[test]
   fn precedence_and_associativity() {
