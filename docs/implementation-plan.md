@@ -184,6 +184,13 @@ The compression regression checks five display aliases against their expansion-r
 | Bound repeated findmnt tables and correct tree selection | 3,795,496 |
 | Pack the two findmnt help pages in the full profile | 3,792,952 |
 | Share fstab and mountinfo line decoders across callers | 3,791,048 |
+| Stream typed findmnt JSON and share byte-preserving column renderers | 3,790,168 |
+
+At `c74e588a` clean builds reproduced both stripped static executables byte for byte. Both list all 190 manifest names. The installed x86_64 executable is **3,790,168 bytes**, down 880 bytes from `4f10f3aa`. AArch64 is **4,203,272 bytes**, down 240 bytes, and still uses Rust std with static musl. Reaching 999,999 bytes requires another 2,790,169 and 3,203,273 bytes respectively.
+
+On each architecture, findmnt matched util-linux on status, stdout and stderr for 240 of 240 JSON queries, up from 40. A 1,200-level JSON tree matched all 26,001,792 reference bytes with a 256 KiB stack. For 20,000 mounts on native AArch64, flat JSON output stayed byte-identical. Across six interleaved runs per binary, median elapsed time fell from 26.11 to 17.69 ms and median peak RSS from 21,652 to 17,308 KiB. Source and mountpoint selection now distinguish raw filename bytes from a literal Unicode replacement character. Raw bytes in overlay options and automatic fstab detection for plain `-F` remain open.
+
+Lean proves child-array opens and closes balance for the mount traversal's depth sequence. AFL++ ran the Rust JSON writer and escaper against a UBSan-instrumented C oracle for 2,764 executions with zero saved crashes or hangs. Valgrind reported zero errors on an x86_64 JSON query and warned about unsupported sandbox syscalls. All 271 workspace tests, 254 hosted ASan tests, 53 POSIX probes and four isolation profiles passed. TLC returned the expected outcomes for its existing 15 configurations. The broad differential result remained 2,656 of 2,846, with 190 failures across four utilities outside the manifest. Full seven-point qualification remains open for all 190 applets.
 
 At `4f10f3aa` the stripped static multicalls measure **3,791,048 bytes on x86_64** and **4,203,512 bytes on AArch64**. Clean builds from the commit reproduced both executables byte for byte. Each lists all 190 manifest names and holds 11 immutable limit records matching the manifest. Across these changes x86_64 saved 144 bytes and AArch64 saved 32 bytes. AArch64 still uses Rust std and static musl. Full seven-point qualification remains open for all 190 applets.
 
