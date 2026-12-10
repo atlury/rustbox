@@ -2,6 +2,7 @@
 //! management for `bison` (`complain.c`, `location.c`, `fixits.c`, `files.c`, `scan-skel.l`).
 
 use alloc::format;
+use alloc::sync::Arc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use rustbox_sys::Sys;
@@ -71,7 +72,7 @@ fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], original: &[u8], 
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Boundary {
-    pub file: Vec<u8>,
+    pub file: Arc<[u8]>,
     pub line: usize,
     pub column: usize,
     pub byte: usize,
@@ -788,9 +789,9 @@ impl DiagState {
                 let start = &self.fixits[i].loc.start;
                 (start.line, start.byte)
             });
-            let file = &self.fixits[order[0]].loc.start.file;
+            let file = self.fixits[order[0]].loc.start.file.as_ref();
             let loaded;
-            let input = if file == &self.grammar_file {
+            let input = if file == self.grammar_file {
                 grammar_id.map(|id| (&self.source, id))
             } else {
                 loaded = crate::bison_cmd::open_bison_input(sys, file)
@@ -814,7 +815,7 @@ impl DiagState {
             let mut byte_col = 1usize;
             for i in order {
                 let f = &self.fixits[i];
-                if &f.loc.start.file != file || f.loc.start.line == 0 {
+                if f.loc.start.file.as_ref() != file || f.loc.start.line == 0 {
                     continue;
                 }
                 while pos < orig.len() && line < f.loc.start.line {
@@ -879,7 +880,7 @@ impl DiagState {
             }
             match publish_fixits(sys, file, &out, orig, identity) {
                 Ok(()) => {
-                    let mut backup = file.clone();
+                    let mut backup = file.to_vec();
                     backup.push(b'~');
                     let mut msg = self.prog_name.clone();
                     push_bytes!(msg,
@@ -906,7 +907,7 @@ impl DiagState {
     }
 
     fn quotable_line(&self, sys: &dyn Sys, loc: &Loc) -> Option<&[u8]> {
-        let file = loc.start.file.as_slice();
+        let file = loc.start.file.as_ref();
         if file != self.grammar_file || matches!(file, b"" | b"-" | b"<command line>" | b"<skeleton default value>")
             || sys.stat(file, true).is_ok_and(|st| st.mode & 0o170000 != 0o100000)
         {
@@ -1201,7 +1202,7 @@ pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     };
     let Some(dot) = before_at.iter().rposition(|&b| b == b'.') else {
         return Some(Boundary {
-            file: before_at.to_vec(),
+            file: Arc::from(before_at),
             line: 0,
             column: 0,
             byte: 0,
@@ -1210,7 +1211,7 @@ pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     let col_raw = &before_at[dot + 1..];
     let Some(colon) = before_at[..dot].iter().rposition(|&b| b == b':') else {
         return Some(Boundary {
-            file: before_at.to_vec(),
+            file: Arc::from(before_at),
             line: 0,
             column: 0,
             byte: 0,
@@ -1222,7 +1223,7 @@ pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     let col = core::str::from_utf8(col_raw).ok()?.parse::<isize>().ok()?;
     if line < 0 {
         return Some(Boundary {
-            file: file.to_vec(),
+            file: Arc::from(file),
             line: 0,
             column: 0,
             byte: 0,
@@ -1231,7 +1232,7 @@ pub fn parse_boundary_string(raw: &[u8]) -> Option<Boundary> {
     let col_u = col.max(0) as usize;
     let byte_u = byte_val.unwrap_or(col_u);
     Some(Boundary {
-        file: file.to_vec(),
+        file: Arc::from(file),
         line: line as usize,
         column: col_u,
         byte: byte_u,

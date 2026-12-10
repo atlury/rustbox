@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use alloc::collections::{BTreeMap, VecDeque};
+use alloc::sync::Arc;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -1408,13 +1409,13 @@ impl BisonState {
         let stored_loc = if how != 2 && loc.start.file.is_empty() {
             Loc {
                 start: Boundary {
-                    file: b"<command line>".to_vec(),
+                    file: Arc::from(b"<command line>".as_slice()),
                     line: 0,
                     column: 0,
                     byte: 0,
                 },
                 end: Boundary {
-                    file: b"<command line>".to_vec(),
+                    file: Arc::from(b"<command line>".as_slice()),
                     line: 0,
                     column: 0,
                     byte: 0,
@@ -1669,7 +1670,7 @@ struct GramScanner<'a> {
     line: usize,
     col: usize,
     line_byte: usize,
-    file: Vec<u8>,
+    file: Arc<[u8]>,
     saw_second_pct_pct: bool,
     eof_loc: Loc,
     diags: Vec<QueuedDiag>,
@@ -1684,7 +1685,7 @@ impl<'a> GramScanner<'a> {
             line: 1,
             col: 1,
             line_byte: 1,
-            file: file.to_vec(),
+            file: Arc::from(file),
             saw_second_pct_pct: false,
             eof_loc: Loc::default(),
             diags: Vec::new(),
@@ -1803,7 +1804,7 @@ impl<'a> GramScanner<'a> {
                                 p += 1;
                             }
                             if self.src.get(p) == Some(&b'"') {
-                                self.file = unquote_c_literal(&self.src[fstart - 1..p + 1]);
+                                self.file = unquote_c_literal(&self.src[fstart - 1..p + 1]).into();
                             }
                         }
                     }
@@ -2904,9 +2905,9 @@ impl ActionCursor {
         }
     }
 
-    fn bound(&self, file: &[u8]) -> Boundary {
+    fn bound(&self, file: &Arc<[u8]>) -> Boundary {
         Boundary {
-            file: file.to_vec(),
+            file: Arc::clone(file),
             line: self.file_ptr_line,
             column: self.col,
             byte: self.byte,
@@ -2959,7 +2960,7 @@ impl ActionCursor {
 fn translate_symbol_action(st: &mut BisonState, code: &[u8], action_loc: &Loc) -> Vec<u8> {
     let mut out = Vec::with_capacity(code.len() + 16);
     let mut cur = ActionCursor::at_boundary(&action_loc.start);
-    let file = action_loc.start.file.clone();
+    let file = &action_loc.start.file;
     let mut i = 0usize;
     while i < code.len() {
         let b = code[i];
@@ -3021,9 +3022,9 @@ fn translate_symbol_action(st: &mut BisonState, code: &[u8], action_loc: &Loc) -
                     cur.advance_slice(code, i, after_tag + 1);
                     i = after_tag + 1;
                 } else {
-                    let sb = cur.bound(&file);
+                    let sb = cur.bound(file);
                     cur.step_byte(b'$');
-                    let eb = cur.bound(&file);
+                    let eb = cur.bound(file);
                     if !file.is_empty() {
                         st.warn(&Loc { start: sb, end: eb }, WarnCat::Other, b"stray '$'");
                     }
@@ -3033,9 +3034,9 @@ fn translate_symbol_action(st: &mut BisonState, code: &[u8], action_loc: &Loc) -
             }
             b'@' => {
                 if code.get(i + 1) == Some(&b'$') {
-                    let sb = cur.bound(&file);
+                    let sb = cur.bound(file);
                     cur.advance_slice(code, i, i + 2);
-                    let eb = cur.bound(&file);
+                    let eb = cur.bound(file);
                     st.muscle_percent_define_ensure(
                         b"locations",
                         &Loc { start: sb, end: eb },
@@ -3044,9 +3045,9 @@ fn translate_symbol_action(st: &mut BisonState, code: &[u8], action_loc: &Loc) -
                     out.extend_from_slice(b"]b4_at_dollar[");
                     i += 2;
                 } else {
-                    let sb = cur.bound(&file);
+                    let sb = cur.bound(file);
                     cur.step_byte(b'@');
-                    let eb = cur.bound(&file);
+                    let eb = cur.bound(file);
                     if !file.is_empty() {
                         st.warn(&Loc { start: sb, end: eb }, WarnCat::Other, b"stray '@'");
                     }
@@ -3490,7 +3491,7 @@ fn translate_rule_action(
     if is_predicate && raw_code.starts_with(b"{") {
         cur.step_byte(b'{');
     }
-    let file = action_loc.start.file.clone();
+    let file = &action_loc.start.file;
     let mut out = Vec::with_capacity(code.len() + 32);
     let mut lhs_used = false;
     let automove = st.muscle_find(b"percent_define(api.value.automove)").is_some();
@@ -3545,9 +3546,9 @@ fn translate_rule_action(
             b'$' => {
                 let (ty, after_tag) = parse_optional_dollar_tag(code, i + 1);
                 if let Some(ref_end) = match_action_ref(code, after_tag) {
-                    let sb = cur.bound(&file);
+                    let sb = cur.bound(file);
                     cur.advance_slice(code, i, ref_end);
-                    let eb = cur.bound(&file);
+                    let eb = cur.bound(file);
                     let dloc = Loc { start: sb, end: eb };
                     if ty.is_some() {
                         if st.untyped_var_seen {
@@ -3672,9 +3673,9 @@ fn translate_rule_action(
                     i = ref_end;
                     continue;
                 }
-                let sb = cur.bound(&file);
+                let sb = cur.bound(file);
                 cur.step_byte(b'$');
-                let eb = cur.bound(&file);
+                let eb = cur.bound(file);
                 if !file.is_empty() {
                     st.warn(&Loc { start: sb, end: eb }, WarnCat::Other, b"stray '$'");
                 }
@@ -3683,9 +3684,9 @@ fn translate_rule_action(
             }
             b'@' => {
                 if let Some(ref_end) = match_action_ref(code, i + 1) {
-                    let sb = cur.bound(&file);
+                    let sb = cur.bound(file);
                     cur.advance_slice(code, i, ref_end);
-                    let eb = cur.bound(&file);
+                    let eb = cur.bound(file);
                     let aloc = Loc { start: sb, end: eb };
                     st.muscle_percent_define_ensure(b"locations", &aloc, false);
                     let full_text = &code[i..ref_end];
@@ -3716,9 +3717,9 @@ fn translate_rule_action(
                     i = ref_end;
                     continue;
                 }
-                let sb = cur.bound(&file);
+                let sb = cur.bound(file);
                 cur.step_byte(b'@');
-                let eb = cur.bound(&file);
+                let eb = cur.bound(file);
                 if !file.is_empty() {
                     st.warn(&Loc { start: sb, end: eb }, WarnCat::Other, b"stray '@'");
                 }
@@ -5283,11 +5284,11 @@ fn parse_declaration(
                     let escaped = m4_escape_bytes(inner);
                     if matches!(k, TokKind::PercentParam | TokKind::PercentParseParam) {
                         st.parse_params
-                            .push((escaped.clone(), tokens[pos].loc.start.file.clone()));
+                            .push((escaped.clone(), tokens[pos].loc.start.file.to_vec()));
                     }
                     if matches!(k, TokKind::PercentParam | TokKind::PercentLexParam) {
                         st.lex_params
-                            .push((escaped, tokens[pos].loc.start.file.clone()));
+                            .push((escaped, tokens[pos].loc.start.file.to_vec()));
                     }
                 }
                 pos += 1;
@@ -9646,7 +9647,7 @@ fn emit_cli_try_help(sys: &mut dyn Sys, prog: &[u8], msg: &[u8]) -> i32 {
 
 fn cli_loc_at(argv_idx: usize) -> Loc {
     let b = Boundary {
-        file: b"<command line>".to_vec(),
+        file: Arc::from(b"<command line>".as_slice()),
         line: argv_idx,
         column: 0,
         byte: 0,
