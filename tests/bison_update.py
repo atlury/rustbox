@@ -2,6 +2,7 @@
 """Exercise source and backup publication through the installed Bison applet."""
 import os
 from pathlib import Path
+import resource
 import subprocess
 import sys
 import tempfile
@@ -41,7 +42,21 @@ with tempfile.TemporaryDirectory() as work:
     alias.unlink()
 
     src.write_bytes(original)
-    backup.unlink()
+    def limit_writes():
+        resource.setrlimit(resource.RLIMIT_FSIZE, (8, 8))
+
+    for keep_backup in [True, False]:
+        if not keep_backup:
+            backup.unlink()
+        result = subprocess.run([binary, "bison", "--update", src], capture_output=True,
+                                preexec_fn=limit_writes)
+        assert result.returncode == 1 and b"was updated" not in result.stderr
+        assert src.read_bytes() == original
+        if keep_backup:
+            assert backup.read_bytes() == b"previous backup"
+        else:
+            assert not backup.exists()
+
     backup.mkdir()
     update(src, False)
     assert src.read_bytes() == original and backup.is_dir()

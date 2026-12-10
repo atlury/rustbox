@@ -9,9 +9,12 @@ use rustbox_sys::Sys;
 
 use crate::common::emit_stderr;
 
-fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], identity: (u64, u64)) -> Result<(), i32> {
+fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], original: &[u8], identity: (u64, u64)) -> Result<(), i32> {
     use crate::safe_fs::{create_temp_excl_in_dir, split_parent_and_leaf};
     use rustbox_sys::{DD_O_NOCTTY, DD_O_NOFOLLOW, DD_O_NONBLOCK};
+    const RLIMIT_FSIZE: i32 = 1;
+    let (max_size, _) = sys.prlimit64_call(0, RLIMIT_FSIZE, None)?;
+    if data.len() as u64 > max_size { return Err(27); }
     let (parent, leaf) = split_parent_and_leaf(path)?;
     let dir = crate::net_fetch::open_explicit_parent_dir(sys, parent, false)?;
     let result = (|| {
@@ -28,7 +31,7 @@ fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], identity: (u64, u
                     .and(sys.close_fd(fd)).and_then(|()| {
                         sys.rename_noreplace_at(dir, leaf, dir, &backup, true)?;
                         if let Err(errno) = sys.rename_noreplace_at(dir, &temp, dir, leaf, true) {
-                            let _ = sys.rename_noreplace_at(dir, &backup, dir, leaf, true);
+                            sys.rename_noreplace_at(dir, &backup, dir, leaf, true)?;
                             return Err(errno);
                         }
                         Ok(())
@@ -44,8 +47,19 @@ fn publish_fixits(sys: &mut dyn Sys, path: &[u8], data: &[u8], identity: (u64, u
                 let result = (|| {
                     let opened = sys.fstat_fd(fd)?;
                     if (opened.dev, opened.ino) != (source.dev, source.ino) { return Err(116); }
-                    sys.ftruncate_fd(fd, 0)?;
-                    sys.write_fd(fd, data)
+                    // Keep the old tail until the full replacement has been written.
+                    let write = sys.write_fd(fd, data)
+                        .and_then(|()| sys.ftruncate_fd(fd, data.len() as i64));
+                    if let Err(errno) = write {
+                        let written = usize::try_from(sys.lseek_cur(fd)?).map_err(|_| 5)?;
+                        if written != 0 {
+                            sys.lseek_set(fd, 0)?;
+                            sys.write_fd(fd, &original[..written.min(original.len())])?;
+                            if written > original.len() { sys.ftruncate_fd(fd, original.len() as i64)?; }
+                        }
+                        return Err(errno);
+                    }
+                    Ok(())
                 })();
                 result.and(sys.close_fd(fd))
             }
@@ -885,7 +899,7 @@ impl DiagState {
             if pos < orig.len() {
                 out.extend_from_slice(&orig[pos..]);
             }
-            match publish_fixits(sys, file, &out, identity) {
+            match publish_fixits(sys, file, &out, orig, identity) {
                 Ok(()) => {
                     let mut backup = file.clone();
                     backup.push(b'~');

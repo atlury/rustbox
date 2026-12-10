@@ -3002,25 +3002,6 @@ impl Sys for LinuxX86_64Sys {
         sys_cvt!(SYS_IOCTL, fd as isize, FITRIM, range.as_mut_ptr())?;
         Ok(range[1])
     }
-    fn prlimit64_call(
-        &mut self,
-        pid: i32,
-        resource: i32,
-        new_lim: Option<(u64, u64)>,
-    ) -> Result<(u64, u64), i32> {
-        const SYS_PRLIMIT64: usize = 302;
-        let new_arr: [u64; 2];
-        let new_ptr = match new_lim {
-            Some((cur, max)) => {
-                new_arr = [cur, max];
-                new_arr.as_ptr() as usize
-            }
-            None => 0,
-        };
-        let mut old_arr = [0u64; 2];
-        sys_cvt!(SYS_PRLIMIT64, pid as isize, resource as isize, new_ptr, old_arr.as_mut_ptr())?;
-        Ok((old_arr[0], old_arr[1]))
-    }
     fn kill_sigqueue(&mut self, pid: i32, sig: i32, value: i32) -> Result<(), i32> {
         const SYS_RT_SIGQUEUEINFO: usize = 129;
         let mut si = [0u8; 128];

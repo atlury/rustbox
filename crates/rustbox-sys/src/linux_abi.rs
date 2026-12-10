@@ -31,6 +31,7 @@ mod native {
     pub(crate) const SYS_MKDIRAT: usize = 258;
     pub(crate) const SYS_OPENAT: usize = 257;
     pub(crate) const SYS_PPOLL: usize = 271;
+    pub(crate) const SYS_PRLIMIT64: usize = 302;
     pub(crate) const SYS_READ: usize = 0;
     pub(crate) const SYS_RENAMEAT2: usize = 316;
     pub(crate) const SYS_RT_SIGACTION: usize = 13;
@@ -62,6 +63,7 @@ mod native {
     pub(crate) const SYS_MKDIRAT: usize = 34;
     pub(crate) const SYS_OPENAT: usize = 56;
     pub(crate) const SYS_PPOLL: usize = 73;
+    pub(crate) const SYS_PRLIMIT64: usize = 261;
     pub(crate) const SYS_READ: usize = 63;
     pub(crate) const SYS_RENAMEAT2: usize = 276;
     pub(crate) const SYS_RT_SIGACTION: usize = 134;
@@ -167,6 +169,17 @@ pub(super) fn renameat2(old_dir: i32, old: &[u8], new_dir: i32, new: &[u8], flag
 // Both Linux backends operate on kernel-owned directory descriptors.
 macro_rules! linux_archive_fd_ops {
     () => {
+        fn prlimit64_call(&mut self, pid: i32, resource: i32, new: Option<(u64, u64)>) -> Result<(u64, u64), i32> {
+            use $crate::linux_abi as abi;
+            let new = new.map(|(soft, hard)| [soft, hard]);
+            let mut old = [0u64; 2];
+            abi::cvt(unsafe {
+                abi::syscall4(abi::SYS_PRLIMIT64, pid as usize, resource as usize,
+                    new.as_ref().map_or(0, |limits| limits.as_ptr() as usize),
+                    old.as_mut_ptr() as usize)
+            })?;
+            Ok((old[0], old[1]))
+        }
         fn rename_noreplace_at(&mut self, old_dir: i32, old: &[u8], new_dir: i32, new: &[u8], noreplace: bool) -> Result<(), i32> {
             $crate::linux_abi::renameat2(old_dir, old, new_dir, new, usize::from(noreplace))
         }
