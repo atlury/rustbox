@@ -34,6 +34,16 @@ theorem thin_member_layout (limit offset declared : Nat) (external : Bool) :
   | true =>
     by_cases h : offset + 60 ≤ limit <;> simp [checked_layout, nextHeader, checkedAdd, h]
 
+/-- The thin writer stores every external header directly after its predecessor. -/
+theorem external_headers (base : Nat) (sizes : List Nat) :
+    sizes.foldl (fun p _ => nextHeader p 0) base = base + 60 * sizes.length := by
+  induction sizes generalizing base with
+  | nil => simp
+  | cons _ rest ih =>
+    rw [List.foldl_cons, ih]
+    simp only [List.length_cons, Nat.mul_succ, nextHeader]
+    omega
+
 /-- Adding the index and name-table prefix preserves every member header offset. -/
 theorem rebase_members (base offset : Nat) (sizes : List Nat) :
     sizes.foldl nextHeader (base + offset) = base + sizes.foldl nextHeader offset := by

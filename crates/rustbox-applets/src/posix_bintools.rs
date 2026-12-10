@@ -370,7 +370,7 @@ fn append_ar_symbols<'a>(
 #[derive(Clone, Debug)]
 struct ArMember<'a> {
     size: usize,
-    name: &'a [u8],
+    name: Cow<'a, [u8]>,
     mtime: i64,
     uid: u32,
     gid: u32,
@@ -600,7 +600,7 @@ fn parse_ar_members(data: &[u8], table_limits: Option<ResourceBudget>) -> Result
 
         members.push(ArMember {
             size: if external { size } else { data_slice.len() },
-            name: name_slice,
+            name: Cow::Borrowed(name_slice),
             mtime,
             uid,
             gid,
@@ -647,7 +647,7 @@ fn needs_gnu_longname(name: &[u8]) -> bool {
     name.len() > 15 || name.contains(&b'/') || name.contains(&b' ')
 }
 
-fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8>, &'static [u8]> {
+fn build_ar_archive(members: &[ArMember], include_symtab: bool, thin: bool) -> Result<Vec<u8>, &'static [u8]> {
     let mut longnames_len = 0usize;
     let mut member_area_len = 0usize;
     let mut total_member_bytes = 0usize;
@@ -655,10 +655,10 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     let mut write_symtab = false;
     for m in members {
         let relative_header = member_area_len;
-        member_area_len = next_member_offset(relative_header, m.data.len())
+        member_area_len = next_member_offset(relative_header, if thin { 0 } else { m.data.len() })
             .ok_or(b"archive size overflow".as_slice())?;
         total_member_bytes += m.data.len();
-        if needs_gnu_longname(m.name) {
+        if thin || needs_gnu_longname(&m.name) {
             longnames_len = longnames_len.checked_add(m.name.len() + 2)
                 .ok_or(b"archive name table overflow".as_slice())?;
         }
@@ -705,8 +705,9 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     }
     let archive_len = first_member.checked_add(member_area_len)
         .ok_or(b"archive size overflow".as_slice())?;
-    let mut out = Vec::with_capacity(archive_len);
-    out.extend_from_slice(AR_MAGIC);
+    let mut out = Vec::new();
+    out.try_reserve_exact(archive_len).map_err(|_| b"archive allocation failed".as_slice())?;
+    out.extend_from_slice(if thin && !members.is_empty() { AR_THIN_MAGIC } else { AR_MAGIC });
 
     if write_symtab {
         push_ar_header(&mut out, b"/", 0, 0, 0, 0, symtab_body_size);
@@ -728,10 +729,18 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     }
 
     if longnames_len != 0 {
-        push_ar_header(&mut out, b"//", 0, 0, 0, 0, longnames_len);
+        if thin {
+            // GNU counts the filename table's final newline in the stored length.
+            out.extend_from_slice(b"//");
+            out.resize(out.len() + 46, b' ');
+            push_ar_hdr_field(&mut out, (longnames_len + longnames_len % 2) as u64, NumRadix::Dec, 10);
+            out.extend_from_slice(AR_FMAG);
+        } else {
+            push_ar_header(&mut out, b"//", 0, 0, 0, 0, longnames_len);
+        }
         for m in members {
-            if needs_gnu_longname(m.name) {
-                push_bytes!(out, m.name, b"/\n");
+            if thin || needs_gnu_longname(&m.name) {
+                push_bytes!(out, m.name.as_ref(), b"/\n");
             }
         }
         if longnames_len % 2 == 1 {
@@ -742,7 +751,7 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
     let mut name_offset = 0usize;
     for m in members {
         let mut tag = [b' '; 16];
-        if needs_gnu_longname(m.name) {
+        if thin || needs_gnu_longname(&m.name) {
             tag[0] = b'/';
             let mut buf = [0; 22];
             let digits = NumRadix::Dec.digits(name_offset as u64, &mut buf);
@@ -750,7 +759,7 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
                 .copy_from_slice(digits);
             name_offset += m.name.len() + 2;
         } else {
-            tag[..m.name.len()].copy_from_slice(m.name);
+            tag[..m.name.len()].copy_from_slice(&m.name);
             tag[m.name.len()] = b'/';
         }
         push_ar_header(
@@ -760,11 +769,13 @@ fn build_ar_archive(members: &[ArMember], include_symtab: bool) -> Result<Vec<u8
             m.uid,
             m.gid,
             m.mode,
-            m.data.len(),
+            if thin { m.size } else { m.data.len() },
         );
-        out.extend_from_slice(&m.data);
-        if m.data.len() % 2 == 1 {
-            out.push(b'\n');
+        if !thin {
+            out.extend_from_slice(&m.data);
+            if m.data.len() % 2 == 1 {
+                out.push(b'\n');
+            }
         }
     }
 
@@ -805,7 +816,7 @@ struct ArOpts {
     symtab: Option<bool>,
     update_newer: bool,
     verbose: bool,
-    deterministic: bool,
+    deterministic: Option<bool>,
 }
 
 impl Default for ArPosMode {
@@ -839,8 +850,8 @@ fn apply_ar_flag(opts: &mut ArOpts, ch: u8) -> Result<(), Vec<u8>> {
         b'C' => opts.no_overwrite = true,
         b'l' => {}
         b'P' => opts.full_paths = true,
-        b'D' => opts.deterministic = true,
-        b'U' => opts.deterministic = false,
+        b'D' => opts.deterministic = Some(true),
+        b'U' => opts.deterministic = Some(false),
         b's' => opts.symtab = Some(true),
         b'S' => opts.symtab = Some(false),
         b'T' => opts.truncate_names = true,
@@ -911,18 +922,114 @@ fn read_ar_table(sys: &mut dyn Sys, root: i32, leaf: &[u8], limit: u64) -> Resul
     result.and_then(|data| closed.map(|()| data))
 }
 
-fn check_thin_members(sys: &mut dyn Sys, root: i32, members: &[ArMember]) -> Result<(), i32> {
-    for member in members {
-        let fd = crate::safe_fs::open_beneath_nofollow(
-            sys, root, member.name, false, false, crate::safe_fs::STRICT_BENEATH_FLAGS,
-        )?;
-        let stat = sys.fstat_fd(fd);
-        sys.close_fd(fd)?;
-        if stat?.mode & 0o170000 != 0o100000 {
+/// Inspect an external object using the same confined descriptor for metadata and I/O.
+fn with_ar_object<T>(
+    sys: &mut dyn Sys, root: i32, name: &[u8],
+    inspect: impl FnOnce(&mut dyn Sys, i32, rustbox_sys::FileStat) -> Result<T, i32>,
+) -> Result<T, i32> {
+    let fd = crate::safe_fs::open_beneath_nofollow(sys, root, name, false, false, crate::safe_fs::STRICT_BENEATH_FLAGS)?;
+    let result = sys.fstat_fd(fd).and_then(|st| {
+        if st.mode & 0o170000 != 0o100000 { return Err(22); }
+        inspect(sys, fd, st)
+    });
+    let closed = sys.close_fd(fd);
+    result.and_then(|value| closed.map(|()| value))
+}
+
+struct ThinArchive {
+    members: Vec<ArMember<'static>>,
+    limits: ResourceBudget,
+    name_bytes: usize,
+}
+
+impl ThinArchive {
+    fn add(&mut self, name: Vec<u8>, size: usize, metadata: (i64, u32, u32, u32)) -> Result<(), i32> {
+        if name.len() > MAX_PATH_BYTES || name.contains(&b'\n') { return Err(22); }
+        if self.members.is_empty() { self.limits.record_entry().map_err(|_| 27)?; } // GNU filename table
+        self.limits.record_entry().map_err(|_| 27)?;
+        self.limits.check_item_size(size as u64).map_err(|_| 27)?;
+        self.name_bytes += name.len() + 2;
+        let encoded = 8 + AR_HEADER_BYTES * (self.members.len() + 2) + self.name_bytes + self.name_bytes % 2;
+        if self.name_bytes > MAX_AR_DECODED_NAME_BYTES || encoded as u64 > self.limits.max_item_bytes { return Err(27); }
+        self.members.try_reserve(1).map_err(|_| 12)?;
+        let (mtime, uid, gid, mode) = metadata;
+        self.members.push(ArMember { name: Cow::Owned(name), size, mtime, uid, gid, mode, data: Cow::Borrowed(&[]) });
+        Ok(())
+    }
+
+    fn append(&mut self, sys: &mut dyn Sys, root: i32, name: &[u8], deterministic: bool) -> Result<(), i32> {
+        with_ar_object(sys, root, name, |sys, fd, st| {
+            let size = usize::try_from(st.size).map_err(|_| 27)?;
+            self.limits.check_item_size(size as u64).map_err(|_| 27)?;
+            let mut magic = [0u8; 8];
+            if size >= magic.len() {
+                let mut offset = 0;
+                while offset < magic.len() {
+                    match sys.pread_fd(fd, &mut magic[offset..], offset as i64) {
+                        Ok(n) if n != 0 && n <= magic.len() - offset => offset += n,
+                        Ok(_) => return Err(5),
+                        Err(4) => continue,
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
+            if &magic == AR_MAGIC {
+                // References into nonempty regular archives require a member-header offset.
+                return if size == AR_MAGIC.len() { Ok(()) } else { Err(95) };
+            }
+            if &magic != AR_THIN_MAGIC {
+                let metadata = if deterministic { (0, 0, 0, 0o644) } else { (st.mtime_sec, st.uid, st.gid, st.mode) };
+                return self.add(name.to_vec(), size, metadata);
+            }
+            let remaining = self.limits.max_item_bytes - self.limits.total_in_bytes;
+            if size as u64 > remaining { return Err(27); }
+            let bytes = crate::common::read_fd_bounded(sys, fd, remaining as usize)?;
+            if !bytes.starts_with(AR_THIN_MAGIC) { return Err(116); }
+            self.limits.total_in_bytes += bytes.len() as u64;
+            let nested = parse_ar_members(&bytes, Some(self.limits)).map_err(|_| 22)?;
+            let prefix = name.iter().rposition(|&b| b == b'/').map_or(&[][..], |i| &name[..=i]);
+            for m in nested.members {
+                crate::safe_fs::validate_relative_beneath_path(&m.name)?;
+                let mut path = prefix.to_vec();
+                path.extend_from_slice(&m.name);
+                with_ar_object(sys, root, &path, |_, _, stat| {
+                    self.limits.check_item_size(stat.size as u64).map_err(|_| 27)
+                })?;
+                self.add(path, m.size, (m.mtime, m.uid, m.gid, m.mode))?;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn create_thin_archive(
+    sys: &mut dyn Sys, root: i32, leaf: &[u8], parent: &[u8], files: &[&[u8]],
+    opts: &ArOpts, limits: ResourceBudget,
+) -> Result<(), i32> {
+    use crate::common::{canonicalize_path, CanMode};
+    match sys.fstat_at(root, leaf, false) {
+        Err(ENOENT) => {}
+        Err(e) => return Err(e),
+        Ok(_) => return Err(17),
+    }
+    if parent.split(|&b| b == b'/').any(|c| c == b"..") { return Err(22); }
+    limits.check_item_size(8).map_err(|_| 27)?;
+    let mut archive = ThinArchive { members: Vec::new(), limits, name_bytes: 0 };
+    let base = canonicalize_path(parent, CanMode::Missing, true, sys)?;
+    for &file in files {
+        if file.starts_with(b"/") || file.ends_with(b"/") || file.ends_with(b"/.") || file.split(|&b| b == b'/').any(|c| c == b"..") {
             return Err(22);
         }
+        let path = canonicalize_path(file, CanMode::Missing, true, sys)?;
+        let name = rustbox_core::relpath::compute_relpath(&path, &base).ok_or(22)?;
+        archive.append(sys, root, &name, opts.deterministic.unwrap_or(true))?;
     }
-    Ok(())
+    let data = build_ar_archive(&archive.members, false, true).map_err(|_| 12)?;
+    let (fd, temp) = crate::safe_fs::create_temp_excl_in_dir(sys, root, b".ar", 0o666)?;
+    let publish = sys.write_fd(fd, &data).and(sys.close_fd(fd))
+        .and_then(|()| sys.rename_noreplace_at(root, &temp, root, leaf, true));
+    if publish.is_err() { let _ = sys.unlink_at(root, &temp, false); }
+    publish
 }
 
 /// POSIX `ar` utility.
@@ -1027,11 +1134,14 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     let archive_path = operands[op_idx];
     let file_operands = &operands[op_idx + 1..];
 
-    if opts.truncate_names && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
+    let create_thin = opts.truncate_names && matches!(op, ArOp::Replace | ArOp::QuickAppend)
+        && (opts.symtab == Some(false) || file_operands.is_empty()) && !opts.verbose && !opts.update_newer
+        && opts.pos_mode == ArPosMode::None;
+    if opts.truncate_names && !create_thin && matches!(op, ArOp::Replace | ArOp::QuickAppend | ArOp::Move) {
         emit_diag(sys, program_name, None, b"writing thin archives is not supported");
         return 1;
     }
-    if op == ArOp::Table {
+    if op == ArOp::Table || create_thin {
         let split = archive_path.iter().rposition(|&b| b == b'/').map_or(0, |i| i + 1);
         let (prefix, leaf) = archive_path.split_at(split);
         let parent = if prefix.is_empty() { b"." } else { prefix };
@@ -1042,7 +1152,7 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let budget = crate::security_gate::resource_budget_for_env(b"ar", sys);
         let root = match root {
             Ok(root) => root,
-            Err(38) => {
+            Err(38) if !create_thin => {
                 // Without a pinned parent, only inline regular archives can be read.
                 let bytes = read_ar_table(sys, rustbox_sys::AT_FDCWD, archive_path, budget.max_item_bytes);
                 return ar_operation(sys, program_name, archive_path, file_operands, posname, opts, op, bytes, None);
@@ -1052,6 +1162,20 @@ pub fn run_ar(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                 return 1;
             }
         };
+        if create_thin {
+            let created = create_thin_archive(sys, root, leaf, parent, file_operands, &opts, budget);
+            let _ = sys.close_fd(root);
+            if let Err(e) = created {
+                emit_diag(sys, program_name, Some(e), archive_path);
+                return 1;
+            }
+            if !opts.create_quiet {
+                let mut msg = b"creating ".to_vec();
+                msg.extend_from_slice(archive_path);
+                emit_diag(sys, program_name, None, &msg);
+            }
+            return 0;
+        }
         let bytes = read_ar_table(sys, root, leaf, budget.max_item_bytes);
         let status = ar_operation(
             sys, program_name, archive_path, file_operands, posname, opts, op, bytes,
@@ -1113,7 +1237,7 @@ fn ar_operation(
                 return 1;
             }
         }
-        if let Err(errno) = check_thin_members(sys, root, &archive.members) {
+        if let Err(errno) = archive.members.iter().try_for_each(|m| with_ar_object(sys, root, &m.name, |_, _, _| Ok(()))) {
             emit_diag(sys, program_name, Some(errno), archive_path);
             return 1;
         }
@@ -1126,7 +1250,7 @@ fn ar_operation(
             let mut out = Vec::new();
             let mut render = |member: &ArMember, name: &[u8]| {
                 if table {
-                    let name = if thin { member.name } else { name };
+                    let name = if thin { &member.name } else { name };
                     if opts.verbose {
                         out.extend_from_slice(&format_ar_verbose_prefix(member));
                     }
@@ -1140,7 +1264,7 @@ fn ar_operation(
             };
             if file_operands.is_empty() {
                 for member in &archive.members {
-                    render(member, member.name);
+                    render(member, &member.name);
                 }
             } else {
                 // Listing consumes successive matches. Printing always selects the first.
@@ -1150,9 +1274,9 @@ fn ar_operation(
                     if let Some((i, member)) = archive.members.iter().enumerate()
                         .find(|(i, m)| {
                             let selected = if thin && opts.full_paths {
-                                req.strip_prefix(prefix) == Some(m.name)
+                                req.strip_prefix(prefix) == Some(&*m.name)
                             } else if thin {
-                                basename_bytes(m.name) == needle
+                                basename_bytes(&m.name) == needle
                             } else {
                                 m.name == needle
                             };
@@ -1174,7 +1298,7 @@ fn ar_operation(
             let mut to_extract: Vec<(&ArMember, &[u8])> = Vec::new();
             if file_operands.is_empty() {
                 for m in &archive.members {
-                    to_extract.push((m, m.name));
+                    to_extract.push((m, &m.name));
                 }
             } else {
                 for &req in file_operands {
@@ -1190,7 +1314,7 @@ fn ar_operation(
 
             let mut out = Vec::new();
             for (m, display_name) in to_extract {
-                let mut target_name = m.name;
+                let mut target_name = &*m.name;
                 if target_name.is_empty()
                     || target_name == b"."
                     || target_name == b".."
@@ -1268,14 +1392,14 @@ fn ar_operation(
                 };
                 let st = sys.stat(req, true).unwrap_or_default();
                 let raw_mode = if st.mode == 0 { 0o100644 } else { st.mode };
-                let (mtime, uid, gid, mode) = if opts.deterministic {
+                let (mtime, uid, gid, mode) = if opts.deterministic.unwrap_or(false) {
                     (0, 0, 0, if raw_mode & 0o111 != 0 { 0o100755 } else { 0o100644 })
                 } else {
                     (st.mtime_sec, st.uid, st.gid, raw_mode)
                 };
                 let member = ArMember {
                     size: data.len(),
-                    name: basename_bytes(req),
+                    name: Cow::Borrowed(basename_bytes(req)),
                     mtime,
                     uid,
                     gid,
@@ -1335,7 +1459,7 @@ fn ar_operation(
         ArOp::SymtabOnly => {} // The common writer below rebuilds the index.
     }
 
-    let encoded = match build_ar_archive(&archive.members, opts.symtab != Some(false)) {
+    let encoded = match build_ar_archive(&archive.members, opts.symtab != Some(false), false) {
         Ok(bytes) => bytes,
         Err(msg) => {
             emit_diag(sys, program_name, None, msg);
@@ -1955,7 +2079,7 @@ pub fn run_nm(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
                             if !format_nm_object(
                                 &m.data,
                                 path,
-                                Some(m.name),
+                                Some(&*m.name),
                                 true,
                                 &opts,
                                 &mut out,
@@ -2805,7 +2929,7 @@ pub fn run_strip(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 
                         exit_code = 1;
                         continue;
                     }
-                    match build_ar_archive(&ar.members, mode != StripMode::All) {
+                    match build_ar_archive(&ar.members, mode != StripMode::All, false) {
                         Ok(out) => out,
                         Err(msg) => {
                             emit_diag(sys, program_name, None, msg);
@@ -3061,8 +3185,8 @@ mod tests {
         let ar_bytes = sys.mock.files.get(b"libtest.a".as_slice()).unwrap().clone();
         let parsed = parse_ar_archive(&ar_bytes).unwrap();
         assert_eq!(parsed.members.len(), 2);
-        assert_eq!(parsed.members[0].name, b"alpha.o");
-        assert_eq!(parsed.members[1].name, b"very_long_member_name_beta.o");
+        assert_eq!(parsed.members[0].name.as_ref(), b"alpha.o");
+        assert_eq!(parsed.members[1].name.as_ref(), b"very_long_member_name_beta.o");
         assert!(parsed.symtab.iter().any(|e| e.name == b"alpha_func"));
         assert!(parsed
             .symtab
@@ -3164,7 +3288,7 @@ mod tests {
 
         let parsed = parse_ar_archive(&bsd_ar).unwrap();
         assert_eq!(parsed.members.len(), 1);
-        assert_eq!(parsed.members[0].name, fname);
+        assert_eq!(parsed.members[0].name.as_ref(), fname);
         assert_eq!(parsed.members[0].data.as_ref(), content);
 
         sys.mock.files.insert(b"bsd.a".to_vec(), bsd_ar);

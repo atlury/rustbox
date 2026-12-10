@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Check public ar listing using ordinary files and GNU-generated thin archives."""
+"""Compare thin archive creation and listing with GNU ar through the executable."""
 import os
 from pathlib import Path
 import subprocess
@@ -78,6 +78,51 @@ with tempfile.TemporaryDirectory() as directory:
     (obj / "x").unlink()
     os.mkfifo(obj / "x")
     reject(["t", archive])
-    assert not (root / "wrong.a").exists()
-    reject(["cDPrST", "wrong.a", paths[1]])
-    assert not (root / "wrong.a").exists()
+    for member in [paths[0], b"sub/absent", b"sub/obj", b"../outside"]:
+        reject(["cDPrST", "wrong.a", member])
+        assert not (root / "wrong.a").exists()
+    (obj / "x").unlink()
+    (obj / "x").write_bytes(b"abc")
+    for flags in ["cDPrST", "qcST", "rcUST"]:
+        for members in [[], paths, [archive], [archive, archive]]:
+            output = b"sub/out.a" if members == paths else b"out.a"
+            target = root / os.fsdecode(output)
+            args = [flags, output, *members]
+            assert run([binary, "ar"], args) == (0, b"", b""), args
+            actual = target.read_bytes()
+            listing = run(["ar"], ["t", output])
+            assert listing[0] == 0, listing
+            target.unlink()
+            assert run(["ar"], args) == (0, b"", b""), args
+            assert listing == run(["ar"], ["t", output])
+            if members != [archive, archive]:
+                assert actual == target.read_bytes(), args
+            target.unlink()
+    for limits in [dict(RUSTBOX_MAX_ENTRIES="1"), dict(RUSTBOX_MAX_ITEM_BYTES="8")]:
+        reject(["cDPrST", "out.a", *paths], **limits)
+        assert not (root / "out.a").exists()
+    target = root / "out.a"
+    target.write_bytes(b"preserve this destination")
+    reject(["cDPrST", "out.a", *paths])
+    assert target.read_bytes() == b"preserve this destination"
+    target.unlink()
+    target.symlink_to(obj / "x")
+    reject(["cDPrST", "out.a", *paths])
+    assert target.is_symlink() and (obj / "x").read_bytes() == b"abc"
+    (sub / "alias").symlink_to(obj)
+    reject(["cDPrST", "sub/alias/../bad.a", paths[1]])
+    assert not (sub / "bad.a").exists()
+    assert run(["ar"], ["crUST", "sub/dated.a", *paths]) == (0, b"", b"")
+    (obj / "x").write_bytes(b"new contents")
+    for command in [["ar"], [binary, "ar"]]:
+        args = ["cDPrST", "wrapped.a", "sub/dated.a"]
+        assert run(command, args) == (0, b"", b"")
+        data = (root / "wrapped.a").read_bytes()
+        if command == ["ar"]:
+            expected = data
+        else:
+            assert data == expected
+        (root / "wrapped.a").unlink()
+    (obj / "x").write_bytes(b"x" * 2048)
+    reject(["cDPrST", "wrapped.a", "sub/dated.a"], RUSTBOX_MAX_ITEM_BYTES="1024")
+    assert not (root / "wrapped.a").exists()
