@@ -76,11 +76,21 @@ impl Spec {
             match directive {
                 "%locations" => self.locations = true,
                 "%union" => self.union = Some(token(&mut s)?.into()),
-                "%start" => self.start = Some(token(&mut s)?.into()),
+                "%start" => {
+                    if self.start.is_some() {
+                        return Err("duplicate %start declaration".into());
+                    }
+                    self.start = Some(nonterminal(token(&mut s)?)?);
+                }
                 "%destructor" => {
                     let c = token(&mut s)?;
+                    let mut targets = 0;
                     while let Some(n) = next_decl(&mut s)? {
                         self.destruct.insert(symbol(n)?, c.into());
+                        targets += 1;
+                    }
+                    if targets == 0 {
+                        return Err("%destructor requires at least one symbol".into());
                     }
                 }
                 "%token" | "%type" | "%nterm" | "%left" | "%right" | "%nonassoc"
@@ -96,8 +106,12 @@ impl Spec {
                             continue;
                         }
                         if let Ok(val) = n.parse::<i32>() {
+                            if directive != "%token" {
+                                return Err("token numbers are only valid in %token".into());
+                            }
                             let i: usize = last.ok_or("unexpected token number")?;
                             self.names[i].1 = Some(val);
+                            last = None;
                             continue;
                         }
                         if n.starts_with('"') {
@@ -105,6 +119,7 @@ impl Spec {
                         }
                         let n = symbol(n)?;
                         let n = n.as_str();
+                        last = None;
                         if !ty.is_empty() {
                             self.types.insert(n.into(), ty.into());
                         }
@@ -138,15 +153,16 @@ impl Spec {
             if lhs == "%%" || lhs.is_empty() {
                 return Ok(s);
             }
+            let lhs = nonterminal(lhs)?;
             if token(&mut s)? != ":" {
                 return Err(format!("expected ':' after {lhs}"));
             }
             if self.start.is_none() {
-                self.start = Some(lhs.into());
+                self.start = Some(lhs.clone());
             }
             loop {
                 let mut rule = Rule {
-                    lhs: lhs.into(),
+                    lhs: lhs.clone(),
                     rhs: Vec::new(),
                     prefix: None,
                     action: None,
@@ -291,7 +307,11 @@ impl Spec {
             if location {
                 continue;
             }
-            if let Some(tag) = ty.or_else(|| self.types.get(sym).map(String::as_str)) {
+            let tag = ty.or_else(|| self.types.get(sym).map(String::as_str));
+            if self.union.is_some() && tag.is_none() {
+                return Err(format!("semantic value for {sym} has no declared type"));
+            }
+            if let Some(tag) = tag {
                 write!(out, ".{tag}").unwrap()
             }
         }
@@ -333,8 +353,26 @@ fn symbol(t: &str) -> Result<String, String> {
         let code = char_code(t).ok_or_else(|| format!("invalid or unsupported byte token {t}"))?;
         // Give equivalent RHS, precedence, type and destructor spellings one terminal.
         Ok(format!("'\\x{code:02x}'"))
-    } else {
+    } else if t
+        .as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && t.as_bytes()
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(b))
+    {
         Ok(t.into())
+    } else {
+        Err(format!("invalid grammar symbol {t}"))
+    }
+}
+
+fn nonterminal(t: &str) -> Result<String, String> {
+    let name = symbol(t)?;
+    if name == "error" || name.starts_with('\'') {
+        Err(format!("invalid nonterminal {t}"))
+    } else {
+        Ok(name)
     }
 }
 fn emit(src: &str, debug: bool) -> Result<(String, String), String> {

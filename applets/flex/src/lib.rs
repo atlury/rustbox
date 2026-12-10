@@ -32,30 +32,99 @@ fn line(s: &str) -> (&str, &str) {
 fn pattern_end(s: &str) -> usize {
     let mut quote = false;
     let mut class = false;
+    let mut class_first = false;
+    let mut named_class = None;
     let mut escaped = false;
+    let mut previous = '\0';
     for (i, c) in s.char_indices() {
         if escaped {
             escaped = false;
+            if class {
+                class_first = false;
+            }
+            previous = c;
             continue;
         }
         if c == '\\' {
             escaped = true;
+            previous = c;
             continue;
         }
         if c == '"' && !class {
             quote = !quote
         } else if !quote {
-            match c {
-                '[' => class = true,
-                ']' => class = false,
-                _ => {}
+            if !class && c == '[' {
+                class = true;
+                class_first = true;
+            } else if class {
+                if named_class.is_some() {
+                    if c == ']' && Some(previous) == named_class {
+                        named_class = None;
+                    }
+                } else if c == '['
+                    && s.as_bytes()
+                        .get(i + 1)
+                        .is_some_and(|b| matches!(*b, b':' | b'.' | b'='))
+                {
+                    named_class = s.as_bytes().get(i + 1).map(|b| char::from(*b));
+                    class_first = false;
+                } else if c == '^' && class_first {
+                    // A leading '^' does not consume the class's first literal slot.
+                } else if c == ']' && !class_first {
+                    class = false;
+                } else {
+                    class_first = false;
+                }
             }
         }
         if c.is_ascii_whitespace() && !class && !quote {
             return i;
         }
+        previous = c;
     }
     s.len()
+}
+
+fn action_end(s: &str) -> Result<usize, String> {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    let mut comment = false;
+    let mut quote = None;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if comment {
+            if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                comment = false;
+                i += 2;
+                continue;
+            }
+        } else if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if c == b'\\' {
+                escaped = true;
+            } else if c == q {
+                quote = None;
+            } else if c == b'\n' {
+                return Ok(i);
+            }
+        } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            comment = true;
+            i += 2;
+            continue;
+        } else if matches!(c, b'\'' | b'"') {
+            quote = Some(c);
+        } else if c == b'\n' {
+            return Ok(i);
+        }
+        i += 1;
+    }
+    if comment {
+        Err("unclosed comment in scanner action".into())
+    } else {
+        Ok(i)
+    }
 }
 impl<'a> Spec<'a> {
     fn parse(mut s: &'a str) -> Result<Self, String> {
@@ -107,7 +176,10 @@ impl<'a> Spec<'a> {
                 }
                 continue;
             }
-            if let Some(opts) = t.strip_prefix("%option ") {
+            if let Some(opts) = t
+                .strip_prefix("%option")
+                .filter(|tail| tail.starts_with(char::is_whitespace))
+            {
                 for o in opts.split_ascii_whitespace() {
                     match o {
                         "noinput" => spec.noinput = true,
@@ -211,8 +283,10 @@ impl<'a> Spec<'a> {
                 s = line(&all[n..]).1;
                 &all[..n]
             } else {
-                s = next;
-                rest
+                let all = &s[raw.len() - rest.len()..];
+                let n = action_end(all)?;
+                s = all[n..].strip_prefix('\n').unwrap_or(&all[n..]);
+                &all[..n]
             };
             let bol = pat.starts_with('^');
             let (re, back) = if pat == "<<EOF>>" {
