@@ -721,10 +721,10 @@ fn read_gpt_label(sys: &mut dyn Sys, fd: i32, sec0: &[u8], sector_size: u64, tot
         }
         let meta = gpt_header_geometry(header, lba)?;
         let (count, stride, _, _) = meta;
-        let len = count * stride;
-        if count > max_entries || stride > 1024 || len > max_bytes {
+        if count > max_entries || stride > 1024 {
             return None;
         }
+        let len = rustbox_core::limits::checked_alloc_bytes(count, stride, max_bytes).ok()?;
         let offset = read_u64_le(header, 72).checked_mul(sector_size)?;
         if offset.checked_add(len as u64)? > total_bytes {
             return None;
