@@ -872,10 +872,9 @@ impl DiagState {
                 if need_eol {
                     out.push(b'\n');
                 }
-                // Skip bad span [start..end)
-                let end_line = f.loc.end.line.max(f.loc.start.line);
-                let end_byte = f.loc.end.byte.max(f.loc.start.byte);
-                while pos < orig.len() && (line < end_line || (line == end_line && byte_col < end_byte)) {
+                // The half-open span ends at a byte column on its own line.
+                let end = (f.loc.end.line, f.loc.end.byte);
+                while pos < orig.len() && (line, byte_col) < end {
                     let b = orig[pos];
                     pos += 1;
                     if b == b'\n' {

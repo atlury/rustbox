@@ -4918,11 +4918,12 @@ fn parse_declaration(
                         st.cfg.spec_name_prefix = Some(val.clone());
                     }
                     let new_s = format!("%define api.prefix {{{}}}", String::from_utf8_lossy(&val));
-                    let msg = format!("deprecated directive: '{old_s}', use '{new_s}'");
+                    let mut msg = b"deprecated directive: ".to_vec();
+                    push_bytes!(msg, &escape_quote_mem(old_s.as_bytes()), b", use ", &escape_quote_mem(new_s.as_bytes()));
                     st.warn_with_fixit(
                         &full_loc,
                         WarnCat::Deprecated,
-                        msg.as_bytes(),
+                        &msg,
                         new_s.as_bytes(),
                         &full_loc,
                         new_s.as_bytes(),

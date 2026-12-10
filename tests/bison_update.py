@@ -16,6 +16,7 @@ def update(source, success):
     result = subprocess.run([binary, "bison", "--update", source], capture_output=True)
     assert (result.returncode == 0) == success, (result.returncode, result.stderr)
     assert (b"was updated" in result.stderr) == success, result.stderr
+    return result.stderr
 
 
 with tempfile.TemporaryDirectory() as work:
@@ -67,3 +68,11 @@ with tempfile.TemporaryDirectory() as work:
     src.rename(long_name)
     update(long_name, False)
     assert long_name.read_bytes() == original and os.listdir() == [long_name.name]
+
+    # The closing quote ends at column 4 on line two, before column 9 on line one.
+    multiline = b'        %name-prefix\n"x" %token A\n%%\ns: A;\n'
+    src.write_bytes(multiline)
+    stderr = update(src, True)
+    assert b"%name-prefix\\n" in stderr
+    assert src.read_bytes() == b'        %define api.prefix {x} %token A\n%%\ns: A;\n'
+    assert backup.read_bytes() == multiline
