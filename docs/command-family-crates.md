@@ -4,11 +4,33 @@ The 1,786-entry inventory includes Linux executables, shell syntax, distribution
 
 One binary can expose familiar command names while several applets call the same engine. An engine can also serve more than one family. For example, a pager and a process monitor can share terminal handling, while process selection can serve both a monitor and a signaling command. Select the security policy from the invoked operation. A text search has no reason to acquire the privileges of a command that updates account records.
 
-## How to read the options
+## Rootfs ownership and reuse
 
-**Core** identifies an operation with an existing Rustbox implementation or a proposed shared implementation. **Compare** identifies a third-party library worth testing against Rustbox. **Host** identifies a library useful in a separate test or desktop integration, including libraries that use `std`, native bindings, or OS services. **External** identifies the program or service that owns the behavior. These are design recommendations. A row contributes to workload coverage only when its real command, options, results and effects pass the workload.
+Rustbox supplies the user-facing system tools. **rust-init** owns PID 1, service supervision, boot ordering and service logs. **zpk** owns package transactions and tracks package service definitions under `/etc/rust-init/package/services/`. Enablement is explicit. Bash and GNU Make are the two permitted preinstalled non-Rust programs. Use the projects' service-definition and package interfaces to integrate with them. Shared library code belongs in a consumer only after reviewing its license, feature graph, safety, behavior and linked size. [rust-init](https://github.com/atlury/rust-init/tree/28db74c) · [zpk service packaging](https://github.com/atlury/zpk-rs/blob/ec54237/RUST_INIT_SERVICES.md)
+
+Start with existing first-party implementations. The sibling rbox project already has `getconf`, `ps`, `pgrep`, `top`, `ip`, `ss`, `ping`, hardware probes and module tools. Its process matcher and test vectors are candidates for reuse. Its getconf and IP front ends use libc and raw pointers. Port suitable parsing and selection logic through Rustbox's byte-oriented interfaces and quarantined OS boundary. A source match is evidence of a candidate, not of a qualified applet. [rbox sources](https://github.com/atlury/rbox/tree/d5ab9ee/src/applets)
+
+**Core** identifies an existing or proposed Rustbox engine. **Compare** identifies a crate worth evaluating for reuse. **Host** identifies an independent reference or test integration outside the target image. A named upstream daemon, command or desktop stack describes an interface or oracle. Count a workflow only after its Rust implementation passes in the target rootfs. A missing Rust provider stays an explicit gap. Some features belong in separately packaged Rust services or in firmware rather than a multicall process.
 
 Using `std` permits standard-library APIs. Applet and engine source must still use safe Rust and avoid raw pointers. Apply the same review to code added through a dependency. A safe public API or a crate-level `forbid(unsafe_code)` says nothing about the internals of its dependencies. The compiler, allocator, standard library when enabled, and quarantined OS/entry ABI are separate trust boundaries. Keep evidence for each selected target and Cargo feature set. The survey below adds no Rustbox runtime dependency.
+
+## Finding engines in the crates.io categories
+
+The registry returned 58 top-level categories. Search by capability first, then by format or protocol name. Some relevant libraries have no category tags: the API returned none for `object`, `tar`, `ipp` and `regex-lite`. A category hit alone says nothing about Linux CLI compatibility or whether the selected dependency graph meets the safety contract. [Alphabetical directory](https://crates.io/categories?sort=alpha) · [Registry category API](https://crates.io/api/v1/categories?sort=alpha&per_page=100)
+
+| Registry categories to search | Shared operation and consumers |
+| --- | --- |
+| `command-line-utilities`, `filesystem`, `os::unix-apis` | Compare uutils' `uucore` with Rustbox's path, mode and byte-I/O code for cp, mv, install and filesystem inspection. Preserve descriptor pinning and error behavior. |
+| `text-processing`, `parsing`, `parser-implementations`, `encoding` | Line scanning, pattern search and field decoding can serve text filters, roff and logs. Query ELF, font and package formats by name too. |
+| `compression`, `cryptography`, `security`, `authentication` | Archive streams, bounded decoding, digest verification and key formats serve packaging, downloads and boot artifacts. A signer and a checksum reader have different trust requirements. |
+| `asynchronous`, `concurrency`, `os`, `network-programming` | Readiness, deadlines and cancellation serve tail-following, a pager, a process monitor and network clients. Polling and Mio are hosted comparison options. Rustbox already uses inotify for tail and exposes polling through its OS boundary. |
+| `hardware-support`, `date-and-time`, `config`, `filesystem` | Reuse sysfs and procfs snapshots for devices, power and processes. Configuration readers can serve package metadata and init services where the formats agree. |
+| `multimedia`, `graphics`, `rendering`, `gui`, `game-development` | Discover input, audio, display and font components. Search printing and clipboard protocols separately. Check whether each backend requires a native library or daemon. |
+| `virtualization`, `emulators`, `compilers`, `development-tools`, `no-std` | Discover disk-image, object and boot-format components. Distinguish parsing a format from emulating a device or compiling C/C++. Check the selected Cargo features on both release targets. |
+
+Use BeOS-inspired responsiveness as a measurable property. A pager should accept quit while input is idle. A slow output pipe should stop the producer from accumulating data. A process monitor should refresh from a bounded snapshot while accepting keyboard events. Test time to first output, cancellation, memory and idle CPU under concurrent load. A finite stream filter can keep reading and writing directly. Add an event loop or worker only when waiting on multiple sources or doing measured independent work warrants it.
+
+In six `tail -f` trials per Linux target, a line appended after 500 ms of idle time reached stdout in a median 2.51 ms on the x86_64 test VM and 500.11 ms on the AArch64 test VM. The x86_64 syscall trace shows an inotify watch and a blocking poll. The AArch64 trace shows one-second sleeps. On each target the process consumed zero measured user/system clock ticks in all six idle windows. This identifies a specific operation to share across Linux backends before adding a general async runtime. The timings describe these guests and their filesystems.
 
 ## Everyday files, text and administration
 
@@ -24,19 +46,19 @@ Using `std` permits standard-library APIs. Applet and engine source must still u
 | Terminal and shell | `tty`, `stty`, `less`. Bash owns shell evaluation. | **Core.** Share terminal state restoration and event handling. **Host.** [vte](https://docs.rs/vte/0.15.0/vte/) parses terminal escape sequences. It does not supply pager navigation or shell semantics. |
 | Process info and management | `kill`, `nice`, `taskset`, `prlimit`. `ps`, `top`, `pgrep` are planned. | **Core.** Share a process snapshot and selector. Signals and scheduler changes have separate permission checks. **Host.** [procfs-core](https://docs.rs/procfs-core/0.18.0/procfs_core/) parses Linux process records and uses `std`. |
 | Hardware info and management | `lscpu`, `lsmem`, `lsblk` | **Core.** Share sysfs reads and numeric parsing. Firmware changes and device-specific commands belong to their drivers or vendor tools. |
-| Power management | Battery and AC status can use sysfs | **Host.** A UPower client can use [zbus](https://docs.rs/zbus/6.6.0/zbus/). The daemon owns policy and device changes. |
+| Power management | Read AC, battery and thermal state through sysfs. | **Core.** Evaluate the rbox ACPI and rfkill readers. Host comparisons may use UPower through D-Bus. Power policy belongs to a Rust service when a workload requires it. |
 | System info and management | `uname`, `arch`, `hostname`, `uptime` | **Core.** Reuse kernel identity and proc readers. **Host.** Compare memory and uptime records with [procfs-core](https://docs.rs/procfs-core/0.18.0/procfs_core/). |
 | Time and date | `date`, `touch`, timestamp conversion | **Core.** Share conversion, timezone and formatting code. **Host.** Compare civil-time arithmetic with [time](https://docs.rs/time/0.3.55/time/). Clock synchronization is a daemon workload. |
-| Logs | `dmesg`, file following via `tail` | **Core.** Share display and following. Kernel logs, journal cursors and ordinary file offsets have distinct read contracts. **External.** Use journald as the journal reference. |
-| Init / PID 1 | Boot handoff, signal handling, reaping orphaned children, orderly shutdown | **External** for the current four-build contract. Use an actual init system for service supervision. A small Rustbox init, if pursued, needs its own lifecycle tests under QEMU on both architectures. A hosted comparison can use the wait and signal APIs in [rustix](https://docs.rs/rustix/1.1.6/rustix/process/index.html). |
-| systemd | Service and unit state | **Host.** A systemd client can use [zbus](https://docs.rs/zbus/6.6.0/zbus/). systemd owns the unit and job lifecycle. |
-| systemd-container | Container and machine registration | **External.** machine management belongs to systemd-machined. Reuse D-Bus transport only if a client workflow requires it. |
-| systemd-cryptsetup | Volume activation and boot-time policy | **External.** Keep systemd activation and cryptsetup interoperability. An encryption primitive alone cannot implement the activation contract. |
-| systemd-repart | Declarative disk layout and provisioning | **External.** Use systemd-repart for its rules. Rustbox partition discovery can independently verify the disk layout. |
-| Package management | Fetch, verify, extract and transact | **Core.** Reuse HTTPS, digest and bounded archive readers. **External.** APT/dpkg and RPM-family tools own dependency solving, transactions and maintainer scripts. |
-| Package configuration | Debian configuration records and package-specific changes | **Host.** [deb822-lossless](https://docs.rs/deb822-lossless/0.5.21/deb822_lossless/) handles Debian control syntax. Debconf state and configuration scripts are separate. |
-| Package development | Control files, archives and build recipes | **Host.** Compare Debian control-file round trips with the same parser. **Core.** Share existing ar/tar primitives when a measured recipe uses them. |
-| Module management | Kernel modules contain ELF objects and can be compressed | **Compare.** [object](https://docs.rs/object/0.41.1/object/) can check ELF metadata. kmod remains the reference for dependency resolution and module loading. |
+| Logs | Kernel messages, service logs and rotated files | **Core.** Share bounded reading, filtering and following across `dmesg`, `tail` and rust-init service logs. Use the existing rust-init logging and rotation contracts. |
+| Init / PID 1 | Boot and supervise the rootfs | **rust-init.** Boot rust-init as PID 1, enable a package-layout oneshot and verify the Rustbox command output on the guest console. |
+| systemd | Service state and control | Map the underlying use cases to rust-init service definitions and supervision. |
+| systemd-container | Namespaces, cgroups and supervised processes | Reuse Rustbox namespace tools and rust-init cgroup handling. A complete container manager is a separate capability. |
+| systemd-cryptsetup | Unlock a configured volume during boot | rust-init orders the service. Key handling and device-mapper activation need a qualified Rust provider. |
+| systemd-repart | Partition discovery and provisioning | Start with Rustbox disklabel and fdisk engines. zpk handles image assembly. Declarative repartitioning is a separate gap. |
+| Package management | Fetch, verify, install, upgrade and recover | **zpk.** Keep dependency solving, package records and transaction policy in the existing package manager. Evaluate shared digest, TLS and archive logic at its interfaces. |
+| Package configuration | Package payloads and administrator overrides | zpk tracks files. rust-init interprets service definitions and enablement. Exercise install, upgrade and removal with a native package. |
+| Package development | Package recipes, signatures and archives | Use the zpk build and verification workflow. Reuse ar/tar, checksum and text engines for helpers that recipes invoke. |
+| Module management | Module metadata, dependencies and loading | Reuse ELF, compression and dependency ordering. rust-init already invokes modprobe and depmod. Evaluate rbox module applets and their OS interfaces. kmod is a host oracle. |
 | Archives | `ar`, `tar`, `cpio`, gzip, bzip2, XZ, LZ4, Zstandard | **Core.** Share codecs across archives and display aliases. **Compare.** [miniz_oxide](https://docs.rs/miniz_oxide/0.9.1/miniz_oxide/) implements DEFLATE/zlib. Require streaming output ceilings and retained archive confinement. |
 
 ## Desktop, networks, boot and security
@@ -47,17 +69,17 @@ Using `std` permits standard-library APIs. Applet and engine source must still u
 | Keyboard | Linux input events, console keymaps, desktop keyboard layout | **Host.** [evdev](https://docs.rs/evdev/0.13.2/evdev/) covers the event interface. Console keymap loading and XKB layout evaluation need their own contracts. |
 | Clipboard | Interact with the active graphical session | **Host.** [arboard](https://docs.rs/arboard/3.7.0/arboard/) is a desktop clipboard client. Check each display backend, ownership lifetime and selection. [x11rb](https://docs.rs/x11rb/0.14.0/x11rb/) is an X11-specific reference. |
 | Audio | Device streaming and session policy | **Host.** [cpal](https://docs.rs/cpal/0.18.2/cpal/) provides audio I/O. PipeWire and ALSA control tools have additional responsibilities. |
-| Graphics and gaming | GPU enumeration and rendering | **Host.** [wgpu](https://docs.rs/wgpu/31.0.1/wgpu/) can exercise rendering adapters. Driver and compositor utilities remain external. |
+| Graphics and gaming | GPU enumeration and rendering | **Host.** [wgpu](https://docs.rs/wgpu/31.0.1/wgpu/) can exercise rendering adapters. A Rust GPU or compositor utility still needs a supported driver interface. |
 | Printing | Submit jobs and inspect queues over IPP | **Host.** Compare protocol behavior with [ipp](https://docs.rs/ipp/8.0.0/ipp/). The spooler owns scheduling, filters and device drivers. |
 | Networking | Planned `ip`, `ss`, `ping` | **Core.** Share netlink framing. Route messages, socket diagnostics and ICMP have distinct payloads. **Host.** [route messages](https://docs.rs/netlink-packet-route/0.34.0/netlink_packet_route/) and [socket diagnostics](https://docs.rs/netlink-packet-sock-diag/0.5.0/netlink_packet_sock_diag/). |
-| Wireless / Wi-Fi | List radios and interfaces, inspect link state, associate with a configured network | **Host.** [wl-nl80211](https://docs.rs/wl-nl80211/0.9.0/wl_nl80211/) speaks the Linux wireless netlink protocol. Route and wireless clients can share message framing. NetworkManager, iwd or wpa_supplicant owns credentials and connection policy in a managed desktop workflow. [Kernel interface](https://docs.kernel.org/networking/netlink_spec/nl80211.html) |
-| Bluetooth | Discovery and device state through BlueZ | **Host.** [bluer](https://docs.rs/bluer/0.17.4/bluer/) integrates with BlueZ. The daemon owns adapters and pairing state. |
+| Wireless / Wi-Fi | List radios and interfaces, inspect link state, associate with a configured network | **Host.** [wl-nl80211](https://docs.rs/wl-nl80211/0.9.0/wl_nl80211/) speaks the Linux wireless netlink protocol. Route and wireless clients can share message framing. Pairing credentials and managing connections need a Rust provider. NetworkManager and iwd can serve as host interoperability references. [Kernel interface](https://docs.kernel.org/networking/netlink_spec/nl80211.html) |
+| Bluetooth | Controller discovery, adapter state and pairing | **Host.** [bluer](https://docs.rs/bluer/0.17.4/bluer/) integrates with BlueZ. A Rustbox guest requires a Rust service for pairing and controller policy, or a separately identified remote endpoint. |
 | mDNS | DNS record parsing, multicast discovery and registration | **Core.** Share DNS record logic where semantics agree. **Host.** [mdns-sd](https://docs.rs/mdns-sd/0.22.1/mdns_sd/) is an independent service-discovery implementation. |
 | Remoting and file transfer | `curl`, `wget`, planned `ssh` and `scp` | **Core.** Share bounded transport I/O and host identity verification within each protocol. **Host.** Use [rustls](https://docs.rs/rustls/0.23.48/rustls/) for TLS comparisons and [russh](https://docs.rs/russh/0.66.1/russh/) for SSH interoperability. |
-| Boot management | Initramfs via cpio and a codec, EFI boot entries via firmware | **Core.** Reuse archive and codec engines for initramfs. **External.** Compare firmware variables and boot order with efibootmgr. |
-| Secure boot | Verify signed boot artifacts and manage enrollment | **External.** Use firmware and signing tools as independent verifiers. Reading executable metadata does not authenticate it. The [uefi](https://docs.rs/uefi/0.42.0/uefi/) crate targets a firmware execution environment. |
-| GRUB | Host tools that install and configure GRUB | **External.** Treat GRUB installation and configuration as a bootloader-specific workload. |
-| Security | `setpriv`, permissions, namespaces, capability and sandbox handling | **Core.** Retain per-operation policies and kernel enforcement. Require each subcommand to retain its operation-specific privileges. |
+| Boot management | Initramfs, root discovery and handoff | Share cpio, codecs, mount and switch_root. The sibling rust-init mkinitramfs.sh currently stages BusyBox, including its sh and module commands. Replacing that tooling is an open image-build task. |
+| Secure boot | Sign and verify boot artifacts | Inspect the secure-boot lifecycle in zpk and its UEFI fallback. Qualify the signer, trust roots and firmware verification separately. [zpk lifecycle](https://github.com/atlury/zpk-rs/blob/ec54237/src/os/lifecycle/secure_boot.rs) |
+| GRUB | Generate or inspect boot artifacts and configuration | Reuse the zpk image lifecycle, filesystem readers and digest engines. Compare boot compatibility with GRUB in a disposable VM. |
+| Security | Permissions, namespaces, capabilities and process confinement | **Core.** Preserve descriptor-pinned access, privilege dropping, budgets, seccomp and Landlock where applicable. Systemd and SELinux are outside the target. |
 | Cryptography | Digests and authenticated transport | **Core.** Reuse vetted primitives across compatible formats. **Host.** Compare TLS handshakes and certificate validation with [rustls](https://docs.rs/rustls/0.23.48/rustls/), including its selected provider. |
 | ssh | SSH keys, transport, authentication, sessions | **Host.** [ssh-key](https://docs.rs/ssh-key/0.7.0/ssh_key/) parses keys and [russh](https://docs.rs/russh/0.66.1/russh/) implements the protocol. Verify both against OpenSSH before qualifying a client. |
 | gpg | OpenPGP packets, verification, keyrings and agent operations | **Host.** [sequoia-openpgp](https://docs.rs/sequoia-openpgp/2.6.0/sequoia_openpgp/) can verify artifacts independently. GnuPG agent and trust database behavior are separate. |
@@ -65,43 +87,43 @@ Using `std` permits standard-library APIs. Applet and engine source must still u
 | Storage and file system | `lsblk`, `blkid`, `findmnt`, `mount`, `fdisk`, `sfdisk` | **Core.** Reuse signature probes, partition readers and mount-table parsing. Separate read-only inspection from mutation and ioctl privileges. |
 | fuse3 | Userspace filesystem server protocol | **Host.** [fuser](https://docs.rs/fuser/0.19.0/fuser/) provides a filesystem implementation interface. Mount helpers and daemon lifetime need separate tests. |
 | NTFS | Volume metadata and files | **Compare.** [ntfs](https://docs.rs/ntfs/0.4.0/ntfs/) is a read-only parser. Volume repair, resizing and writes remain separate workloads. |
-| LVM and cryptsetup | Device mapper, volume metadata, encrypted mappings | **External.** Use LVM2 and cryptsetup for transaction, recovery and key management. Rustbox topology readers can inspect the result. |
+| LVM and cryptsetup | Device-mapper metadata, mappings and encrypted storage | Reuse topology and block inspection. Rust transaction, key-management and recovery providers remain gaps. Validate formats and resulting volumes against upstream tools on the host. |
 
 ## Virtualization, development and specialist environments
 
 | Inventory heading | Rustbox operation or boundary | Crate choice and limits |
 | --- | --- | --- |
-| Virtual machine | Run the Rustbox kernel and userspace under a real machine model | **External.** Use QEMU/KVM for the boot gate. Reuse the same multicall inside the guest. |
-| qemu-system-x86 | Machine emulation and firmware | **External.** The emulator is an independent consumer of the built kernel. |
+| Virtual machine | Guest lifecycle, disk and network configuration | **Host.** Use QEMU/KVM for the boot gate. For a Rust virtualization tool inside the rootfs, first evaluate Linux KVM, image and network components against the required guest workloads. |
+| qemu-system-x86 | Machine emulation and firmware | Use QEMU outside the image to boot independent kernels. Shipping a Rust VMM for an in-rootfs virtualization workflow requires separate device and guest coverage. |
 | libvirt-clients | Manage domains through libvirt | **Host.** [quick-xml](https://docs.rs/quick-xml/0.42.0/quick_xml/) can compare domain XML. libvirt owns domain state, access and lifecycle. |
-| virt-install | Guest installation planning and provisioning | **External.** Use virt-install for provisioning. Share archive and file inspection only for guest artifacts. |
-| qemu-utils | Disk image metadata, conversion and snapshots | **External.** Use qemu-img as the format reference. A GPT parser covers partitions within a disk, independently of its image container. |
-| swtpm-tools | TPM emulator state and provisioning | **External.** Verify a consuming workflow against swtpm and its state format. |
-| openvswitch-switch | Open vSwitch database and flow programming | **External.** OVSDB and OpenFlow semantics belong to Open vSwitch. Linux route-netlink support covers a different interface. |
-| libguestfs-tools | Offline guest filesystem inspection and edits | **External.** Keep appliance isolation and filesystem drivers in libguestfs. Guest-side Rustbox commands can exercise the resulting image. |
-| virt-p2v | Physical-to-virtual machine conversion | **External.** Test disk, network and boot compatibility with the conversion suite when a workload calls for it. |
-| Build and development | `bison`, `flex`, `m4`, `ar`, `nm`, `readelf`, `pkg-config` | **Core.** Prioritize actual build traces. **Compare.** [object](https://docs.rs/object/0.41.1/object/) reads ELF and ar for independent artifact checks. Bash, Make and the declared bootstrap compiler remain explicit external inputs. |
-| GNU roff utilities | Manual page processing and typesetting | **External.** groff owns macros, layout and device output. A text reader can consume rendered output. |
-| Miscellaneous | Mixed independent utilities | **Core or external per workflow.** Match each operation to an existing engine after observing its inputs and effects. A miscellaneous category needs no common crate. |
-| Fun | Interactive recreational programs | **External by default.** Terminal input and rendering may be shared if a named desktop workload justifies a program. |
+| virt-install | Guest provisioning | Compose zpk image creation, boot artifacts and validated domain descriptions. Guest installation compatibility needs a real guest lifecycle test. |
+| qemu-utils | Disk image metadata, conversion and snapshots | Share partition and block readers below the image format. Compare an evaluated Rust image reader with qemu-img. QCOW2 snapshots and writes require separate evidence. |
+| swtpm-tools | TPM emulator state and provisioning | Use a host TPM emulator for measured-boot tests. A Rust TPM service for an in-rootfs workload remains an independent gap. |
+| openvswitch-switch | Virtual network inventory and switch administration | Reuse netlink for links, bridges and namespaces. OVSDB and OpenFlow require their own protocol logic. Compare results against a host switch. |
+| libguestfs-tools | Offline guest filesystem inspection | Reuse image, partition, filesystem and archive readers for qualified formats. Compare offline results with libguestfs outside the image. |
+| virt-p2v | Physical-to-virtual conversion | Combine image, storage and network operations. Test a converted system by booting it. Full conversion coverage remains open. |
+| Build and development | Kernel, glibc, GCC and binutils | Qualify traced helpers first. Reuse one ELF and ar reader across module metadata, nm and readelf. Host object parsers and the distro compiler supply comparison data. Account for the compiler and linker needed before GCC can bootstrap. |
+| GNU roff utilities | Render or search manuals | Start with roff input actually present in zpk packages. Reuse text input, terminal layout and paging. Compare rendered output with host groff. Full typesetting is a separate workload. |
+| Miscellaneous | Mixed independent utilities | Match each observed operation to an existing Rust engine and test its public entry point. |
+| Fun | Interactive recreational programs | Reuse Rust terminal input and rendering if a named desktop workload justifies an entry. |
 | Shell scripting | External commands called by scripts and builtins that change shell state | **Core** for external utility invocations. **External Bash** owns variables, functions, redirection and job control in the parent shell. |
 | Scripting keywords | Parser syntax and control flow | **External Bash.** A multicall alias cannot implement shell grammar or change a parent shell's control flow. |
 | Deprecated | Historical names and interfaces | Preserve an alias when an observed script needs it and semantics agree. Record required differences in tests before adding an adapter. |
-| iptables | Legacy and nft-backed firewall rule interfaces | **External.** netfilter transactions, matching and compatibility translation are distinct from route-netlink messages. Use the distribution firewall for interoperability. |
+| iptables | Firewall state and rule transactions | Share netlink framing. Netfilter transactions and legacy rule semantics need a Rust provider. Use a distribution firewall as the host comparison. |
 | Obsolete | Retired userland operations | Keep a compatibility entry only with a named consumer, an observable contract and measured size. |
-| Pentesting | Specialist assessment suites | **External.** These are not required by the four source builds. Count legitimate defensive workflows separately if measured. |
-| cowpatty | Specialist wireless assessment | **External.** No Rustbox engine or runtime crate proposed. |
-| nmap | Network assessment suite | **External.** Keep the suite separate. Rustbox interface and socket inspection cover local administration. |
-| hydra | Specialist credential assessment | **External.** No Rustbox engine or runtime crate proposed. |
-| aircrack-ng | Specialist wireless suite | **External.** Keep separate from ordinary interface configuration and Bluetooth management. |
-| metasploit-framework | Specialist security framework | **External.** No Rustbox engine or runtime crate proposed. |
-| john | Specialist credential assessment | **External.** Routine file checksums and account lookup have separate contracts. |
-| GRUB CLI | Commands evaluated by GRUB before Linux starts | **External GRUB.** Linux and GRUB commands that share a spelling run in different environments. |
-| Loader commands | Load a kernel or chainload another environment | **External GRUB.** A Linux userspace ELF cannot be a preboot command. |
-| General commands | GRUB console, serial and terminal configuration | **External GRUB.** Linux termios operates after the kernel boots. |
-| Command-line commands | GRUB scripting, file and environment operations | **External GRUB.** Compare boot behavior in a VM when a Rustbox-generated artifact is consumed by GRUB. |
-| Networking commands | GRUB network and boot protocols | **External GRUB.** Linux netlink becomes available after boot. |
-| Undocumented commands | GRUB implementation-specific interfaces | **External GRUB.** Test a concrete consuming boot recipe before assigning any Rustbox work. |
+| Pentesting | Specialist assessment suites | Limit shared system-tool work to defensive inventory, local audit and artifact verification. Specialist suite names carry no build or coverage credit. |
+| cowpatty | Specialist wireless assessment | Local radio status and diagnostics belong to the wireless engine. |
+| nmap | Network inventory | Share local interface, route and socket inspection. Count only those verified observation workflows. |
+| hydra | Specialist credential assessment | Account configuration inspection belongs with the local identity and permission engines. |
+| aircrack-ng | Specialist wireless suite | Share ordinary radio inventory and link diagnostics through the Linux wireless interface. |
+| metasploit-framework | Specialist assessment framework | Defensive package and version inventory belongs to zpk and ELF inspection. |
+| john | Specialist credential assessment | Local password-policy and record-format checks belong to the account engine. |
+| GRUB CLI | Commands evaluated by GRUB before Linux starts | **Preboot.** Linux and GRUB commands that share a spelling run in different environments. |
+| Loader commands | Load a kernel or chainload another environment | **Preboot.** A Linux userspace ELF cannot be a preboot command. |
+| General commands | GRUB console, serial and terminal configuration | **Preboot.** Linux termios operates after the kernel boots. |
+| Command-line commands | GRUB scripting, file and environment operations | **Preboot.** Compare boot behavior in a VM when a Rustbox-generated artifact is consumed by GRUB. |
+| Networking commands | GRUB network and boot protocols | **Preboot.** Linux netlink becomes available after boot. |
+| Undocumented commands | GRUB implementation-specific interfaces | **Preboot.** Test a concrete consuming boot recipe before assigning any Rustbox work. |
 | Reference | Source bibliography | Discovery evidence only. |
 
 ## Source and feature screening
