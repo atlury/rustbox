@@ -294,6 +294,12 @@ pub fn gpt_sync_headers(
     gpt_sign_header(bak_hdr, hsz, ent_crc);
 }
 
+/// Compute the header CRC with the on-disk checksum field treated as zero.
+pub(crate) fn gpt_header_crc(header: &[u8]) -> u32 {
+    let prefix_crc = crc32_ieee_update(crc32b_ieee(&header[..16]), &[0; 4]);
+    crc32_ieee_update(prefix_crc, &header[20..])
+}
+
 /// Validate the header and bound the entry geometry before reading the array.
 pub fn gpt_header_geometry(
     hdr: &[u8],
@@ -307,8 +313,7 @@ pub fn gpt_header_geometry(
         return None;
     }
     let stored_crc = read_u32_le(hdr, 16);
-    let prefix_crc = crc32_ieee_update(crc32b_ieee(&hdr[..16]), &[0; 4]);
-    if crc32_ieee_update(prefix_crc, &hdr[20..hsz]) != stored_crc {
+    if gpt_header_crc(&hdr[..hsz]) != stored_crc {
         return None;
     }
     let nents = read_u32_le(hdr, 80) as usize;

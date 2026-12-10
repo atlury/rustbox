@@ -116,6 +116,55 @@ with tempfile.TemporaryDirectory() as directory:
         subprocess.run([binary, "fdisk", path], input=b"w\n", check=True, capture_output=True)
         assert path.read_bytes() == healthy
 
+    # Queries may use an intact backup. Writes require a valid primary.
+    queries = [("--json",), ("--dump",), ("--list",), ("--list-free",),
+               ("--disk-id",), ("--part-type", "1"), ("--activate",)]
+    for sector, header_size in [(512, 92), (512, 500), (4096, 1536)]:
+        healthy = disk(128, entry(0, 100, 128))
+        for here in (1, 255):
+            pos = here * sector
+            struct.pack_into("<II", healthy, pos + 12, header_size, 0)
+            struct.pack_into("<I", healthy, pos + 16, zlib.crc32(healthy[pos:pos + header_size]))
+
+        def run(args, env=None):
+            opt, *operands = args
+            return subprocess.run([binary, "sfdisk", "--sector-size", str(sector), opt, path,
+                                   *operands], capture_output=True, env=env, timeout=10)
+
+        path.write_bytes(healthy)
+        outputs = [run(args) for args in queries]
+        assert all(r.returncode == 0 for r in outputs), outputs
+        if header_size > 128:
+            limited = run(("--list",), dict(os.environ, RUSTBOX_MAX_ITEM_BYTES="128"))
+            assert limited.returncode == 1 and b"limit" in limited.stderr and not limited.stdout
+        for damage in (sector, sector + header_size - 1, 2 * sector + 32):
+            damaged = bytearray(healthy)
+            damaged[damage] ^= 1
+            path.write_bytes(damaged)
+            for args, good in zip(queries, outputs):
+                result = run(args)
+                assert (result.returncode, result.stdout, result.stderr) == (0, good.stdout, good.stderr), args
+            for args in [("--reorder",), ("--delete", "1"), ("--part-label", "1", "changed"),
+                         ("--activate", "1"), ("--verify",), ("--backup-pt-sectors",)]:
+                refusal = run(args)
+                assert refusal.returncode == 1 and not refusal.stdout and b"primary" in refusal.stderr, args
+            assert path.read_bytes() == damaged
+            damaged[254 * sector + 32] ^= 1
+            path.write_bytes(damaged)
+            rejected = run(("--json",))
+            assert rejected.returncode == 1 and not rejected.stdout and rejected.stderr
+
+        path.write_bytes(healthy)
+        subprocess.run([binary, "sfdisk", "--sector-size", str(sector), "--relocate",
+                        "gpt-bak-mini", path], check=True, capture_output=True)
+        moved = bytearray(path.read_bytes())
+        assert struct.unpack_from("<Q", moved, sector + 32)[0] < 255
+        moved[2 * sector + 32] ^= 1
+        path.write_bytes(moved)
+        recovered = run(("--json",))
+        assert (recovered.returncode, recovered.stdout) == (0, outputs[0].stdout), recovered
+
+    sector = 512
     for start in (0, 1, 5):
         empty = bytearray(entry(0, start, 16))
         struct.pack_into("<I", empty, 12, 0)

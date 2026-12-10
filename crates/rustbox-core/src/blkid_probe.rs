@@ -7,7 +7,8 @@ use alloc::vec::Vec;
 
 use crate::blkid_superblocks::{UlEncoding, ul_encode_to_utf8};
 use crate::byte_io::{read_u16_be, read_u16_le, read_u32_be, read_u32_le, read_u64_le};
-use crate::disklabel::{is_bsd_dos_type, is_extended_dos_type};
+use crate::digest::crc32_ieee_update;
+use crate::disklabel::{gpt_header_crc, is_bsd_dos_type, is_extended_dos_type};
 use crate::limits::{MAX_PART_ENTRIES, ResourceBudget};
 use crate::util_linux::{hex_nibble_val, uuid_parse, uuid_unparse_lower};
 
@@ -160,8 +161,8 @@ pub fn probe_partition_table<F>(
 where
     F: FnMut(u64, &mut [u8]) -> usize,
 {
-    probe_partition_table_with_budget(size, sector_size, hidden, filter_type,
-        &ResourceBudget::archive_default(), &mut read_at).ok().flatten()
+    read_partition_table(size, sector_size, hidden, filter_type,
+        Some(&ResourceBudget::archive_default()), false, &mut read_at).ok().flatten()
 }
 
 type ReadAt<'a> = dyn FnMut(u64, &mut [u8]) -> usize + 'a;
@@ -173,7 +174,7 @@ pub fn probe_partition_signature(
     hidden: &[(u64, u64)],
     read_at: &mut ReadAt<'_>,
 ) -> Option<PartTable> {
-    read_partition_table(size, sector_size, hidden, None, None, read_at).ok().flatten()
+    read_partition_table(size, sector_size, hidden, None, None, false, read_at).ok().flatten()
 }
 
 /// A recognized GPT whose entry array cannot be read within the budget is an error.
@@ -185,46 +186,89 @@ pub fn probe_partition_table_with_budget(
     budget: &ResourceBudget,
     read_at: &mut ReadAt<'_>,
 ) -> Result<Option<PartTable>, &'static str> {
-    read_partition_table(size, sector_size, hidden, filter_type, Some(budget), read_at)
+    read_partition_table(size, sector_size, hidden, filter_type, Some(budget), true, read_at)
+}
+
+enum GptReadError {
+    Invalid(&'static str),
+    Limit(&'static str),
 }
 
 fn read_gpt_table(
-    hdr: &[u8; 512],
+    hdr: &[u8],
     magic_off: u64,
     size: u64,
     ssz: u64,
     gpt_budget: Option<&ResourceBudget>,
+    verify_crc: bool,
     read_at: &mut ReadAt<'_>,
-) -> Result<PartTable, &'static str> {
+    next_lba: &mut Option<u64>,
+) -> Result<PartTable, GptReadError> {
+    use GptReadError::{Invalid, Limit};
+
     let mut dguid = [0u8; 16];
     dguid.copy_from_slice(&hdr[56..72]);
     let ent_lba = read_u64_le(hdr, 72);
     let count = read_u32_le(hdr, 80);
     let stride = read_u32_le(hdr, 84) as usize;
     if count == 0 || !(128..=512).contains(&stride) {
-        return Err("invalid GPT entry geometry");
+        return Err(Invalid("invalid GPT entry geometry"));
     }
     let mut parts = Vec::new();
     if u64::from(count) > gpt_budget.map_or(MAX_PART_ENTRIES, |b| b.max_entries.min(MAX_PART_ENTRIES)) {
-        return Err("GPT partition table exceeds entry limit");
+        return Err(Limit("GPT partition table exceeds entry limit"));
     }
     if let Some(budget) = gpt_budget {
         let bytes = u64::from(count) * stride as u64;
         if bytes > budget.max_item_bytes {
-            return Err("GPT partition table exceeds byte limit");
+            return Err(Limit("GPT partition table exceeds byte limit"));
         }
-        let mut offset = ent_lba.checked_mul(ssz).ok_or("invalid GPT entry offset")?;
+        let mut block = [0; 4096];
+        if verify_crc {
+            let header_len = read_u32_le(hdr, 12) as usize;
+            if header_len < 92 || header_len as u64 > ssz || read_u64_le(hdr, 24) != magic_off / ssz {
+                return Err(Invalid("invalid GPT header"));
+            }
+            let mut consumed = header_len.min(hdr.len());
+            let mut crc = gpt_header_crc(&hdr[..consumed]);
+            if header_len as u64 > budget.max_item_bytes {
+                return Err(Limit("GPT header exceeds byte limit"));
+            }
+            while consumed < header_len {
+                let len = block.len().min(header_len - consumed);
+                if read_at(magic_off + consumed as u64, &mut block[..len]) != len {
+                    return Err(Invalid("failed to read GPT header"));
+                }
+                crc = crc32_ieee_update(crc, &block[..len]);
+                consumed += len;
+            }
+            if crc != read_u32_le(hdr, 16) {
+                return Err(Invalid("invalid GPT header checksum"));
+            }
+            let alternate = read_u64_le(hdr, 32);
+            if magic_off == ssz {
+                if alternate > 1 && alternate < size / ssz {
+                    *next_lba = Some(alternate);
+                }
+            } else if alternate != 1 {
+                return Err(Invalid("invalid GPT alternate LBA"));
+            }
+        }
+        let mut offset = ent_lba.checked_mul(ssz).ok_or(Invalid("invalid GPT entry offset"))?;
         if offset > size || bytes > size - offset {
-            return Err("GPT partition table extends beyond device");
+            return Err(Invalid("GPT partition table extends beyond device"));
         }
 
-        let mut block = [0; 4096];
+        let mut array_crc = 0;
         let per_block = (block.len() / stride) as u32;
         for first in (0..count).step_by(per_block as usize) {
             let slots = (count - first).min(per_block) as usize;
             let data = &mut block[..slots * stride];
             if read_at(offset, data) != data.len() {
-                return Err("failed to read GPT partition entries");
+                return Err(Invalid("failed to read GPT partition entries"));
+            }
+            if verify_crc {
+                array_crc = crc32_ieee_update(array_crc, data);
             }
             offset += data.len() as u64;
             for (idx, ebuf) in data.chunks_exact(stride).enumerate() {
@@ -238,7 +282,7 @@ fn read_gpt_table(
                 let first_lba = read_u64_le(ebuf, 32);
                 let last_lba = read_u64_le(ebuf, 40);
                 if last_lba == u64::MAX {
-                    return Err("invalid GPT partition end");
+                    return Err(Invalid("invalid GPT partition end"));
                 }
                 if last_lba < first_lba {
                     continue;
@@ -254,6 +298,9 @@ fn read_gpt_table(
                     flags: format!("0x{attr:x}").into_bytes(),
                 });
             }
+        }
+        if verify_crc && array_crc != read_u32_le(hdr, 88) {
+            return Err(Invalid("invalid GPT entry checksum"));
         }
     }
     Ok(PartTable {
@@ -271,6 +318,7 @@ fn read_partition_table(
     hidden: &[(u64, u64)],
     filter_type: Option<&[u8]>,
     gpt_budget: Option<&ResourceBudget>,
+    verify_crc: bool,
     read_at: &mut ReadAt<'_>,
 ) -> Result<Option<PartTable>, &'static str> {
     let ssz = if sector_size >= 512 && sector_size.is_power_of_two() {
@@ -289,27 +337,34 @@ fn read_partition_table(
         }
     };
 
-    // Check GPT at LBA 1, falling back to backup GPT header at last LBA
     if allow(b"gpt") {
         let mut hdr = [0u8; 512];
-        let mut gpt_off = None;
-        if !is_hidden(hidden, ssz, 8)
-            && read_exact_at(read_at, ssz, &mut hdr) >= 92
-            && &hdr[0..8] == b"EFI PART"
-        {
-            gpt_off = Some(ssz);
-        } else if size / ssz >= 34 {
-            let bak_off = (size / ssz).saturating_sub(1).saturating_mul(ssz);
-            if bak_off > ssz
-                && !is_hidden(hidden, bak_off, 8)
-                && read_exact_at(read_at, bak_off, &mut hdr) >= 92
-                && &hdr[0..8] == b"EFI PART"
-            {
-                gpt_off = Some(bak_off);
+        let mut primary_error = None;
+        let last = size / ssz - 1;
+        let mut candidate = Some(1);
+        while let Some(lba) = candidate {
+            candidate = (lba == 1 && last > 1).then_some(last);
+            let off = lba * ssz;
+            if is_hidden(hidden, off, 8) {
+                continue;
+            }
+            let len = read_exact_at(read_at, off, &mut hdr).min(hdr.len());
+            if len < 8 || &hdr[..8] != b"EFI PART" {
+                continue;
+            }
+            if len < 92 {
+                primary_error.get_or_insert("failed to read GPT header");
+                continue;
+            }
+            match read_gpt_table(&hdr[..len], off, size, ssz, gpt_budget, verify_crc, read_at, &mut candidate) {
+                Ok(table) => return Ok(Some(table)),
+                Err(GptReadError::Invalid(reason)) if !verify_crc => return Err(reason),
+                Err(GptReadError::Limit(reason)) => return Err(reason),
+                Err(GptReadError::Invalid(reason)) => { primary_error.get_or_insert(reason); }
             }
         }
-        if let Some(magic_off) = gpt_off {
-            return read_gpt_table(&hdr, magic_off, size, ssz, gpt_budget, read_at).map(Some);
+        if let Some(reason) = primary_error {
+            return Err(reason);
         }
     }
 
@@ -1007,4 +1062,24 @@ fn gpt_type_numbers_and_byte_order() {
         assert_eq!(gpt_part_type_name(&format_guid_le(&guid)), name.as_bytes());
     }
     assert_eq!(gpt_part_type_guid_by_seq(GPT_TYPE_IDS.len() + 1), None);
+}
+
+#[test]
+fn short_gpt_header_does_not_expose_protective_mbr_as_dos() {
+    let mut primary = [0u8; 48];
+    primary[..8].copy_from_slice(b"EFI PART");
+    let mbr = crate::disklabel::build_protective_mbr(128);
+    let result = probe_partition_table_with_budget(
+        128 * 512, 512, &[], None, &ResourceBudget::archive_default(), &mut |off, dst| {
+            let data: &[u8] = match off {
+                0 => &mbr,
+                512 => &primary,
+                _ => &[],
+            };
+            let len = data.len().min(dst.len());
+            dst[..len].copy_from_slice(&data[..len]);
+            len
+        },
+    );
+    assert_eq!(result, Err("failed to read GPT header"));
 }

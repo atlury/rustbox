@@ -84,13 +84,20 @@ fn format_help(prog: &[u8]) -> Vec<u8> {
     .into_bytes()
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum DiskRead {
+    Geometry,
+    Inspect,
+    Primary,
+}
+
 fn read_disk_opt(
     sys: &mut dyn Sys,
     prog: &[u8],
     dev: &[u8],
     sector_size: u64,
     label_filter: Option<&[u8]>,
-    read_table: bool,
+    mode: DiskRead,
 ) -> Option<(u64, Option<PartTable>)> {
     let fd = match sys.open_file_read(dev) {
         Ok(fd) => fd,
@@ -105,7 +112,7 @@ fn read_disk_opt(
         Ok(st) if st.size > 0 => st.size as u64,
         _ => sys.blkdev_get_size_bytes(fd).unwrap_or(0),
     };
-    if !read_table {
+    if mode == DiskRead::Geometry {
         let _ = sys.close_fd(fd);
         return Some((total, None));
     }
@@ -113,6 +120,11 @@ fn read_disk_opt(
     let pt = probe_partition_table_with_budget(total, sector_size, &[], label_filter, &budget,
         &mut |off, dst| read_fd_slice(sys, fd, off, dst));
     let _ = sys.close_fd(fd);
+    let pt = pt.and_then(|table| match &table {
+        Some(pt) if mode == DiskRead::Primary && pt.scheme == b"gpt" && pt.magic_offset != sector_size =>
+            Err("operation requires a valid primary GPT copy"),
+        _ => Ok(table),
+    });
     match pt {
         Ok(table) => Some((total, table)),
         Err(reason) => {
@@ -128,8 +140,9 @@ fn read_disk_info(
     dev: &[u8],
     sector_size: u64,
     label_filter: Option<&[u8]>,
+    mode: DiskRead,
 ) -> Option<(u64, PartTable)> {
-    let (total, opt) = read_disk_opt(sys, prog, dev, sector_size, label_filter, true)?;
+    let (total, opt) = read_disk_opt(sys, prog, dev, sector_size, label_filter, mode)?;
     if let Some(pt) = opt {
         Some((total, pt))
     } else {
@@ -892,13 +905,24 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
     }
 
     let filter_ref = label_filter.as_deref();
+    let read_mode = match cmd {
+        SfdiskCmd::ShowGeometry | SfdiskCmd::ShowSize => DiskRead::Geometry,
+        SfdiskCmd::Dump | SfdiskCmd::Json | SfdiskCmd::List | SfdiskCmd::ListFree => DiskRead::Inspect,
+        SfdiskCmd::DiskId | SfdiskCmd::Activate if parsed.operands.len() == 1 => DiskRead::Inspect,
+        SfdiskCmd::PartAttrs | SfdiskCmd::PartType | SfdiskCmd::PartUuid | SfdiskCmd::PartLabel
+            if parsed.operands.len() == 2 => DiskRead::Inspect,
+        _ => DiskRead::Primary,
+    };
+    let read_info = |sys: &mut dyn Sys, dev: &[u8]| {
+        read_disk_info(sys, prog, dev, sector_size, filter_ref, read_mode)
+    };
 
     if cmd == SfdiskCmd::Dump || cmd == SfdiskCmd::Json {
         let Some(dev) = parsed.operands.first() else {
             emit_stderr(sys, format!("{}: no disk device specified\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         };
-        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((_total, pt)) = read_info(sys, dev) else {
             return 1;
         };
         let dev_s = String::from_utf8_lossy(dev);
@@ -958,8 +982,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let mut total_kb = 0u64;
         for &dev in &parsed.operands {
             let dev_s = String::from_utf8_lossy(dev);
-            let read_table = !matches!(cmd, SfdiskCmd::ShowSize | SfdiskCmd::ShowGeometry);
-            let Some((bytes, pt_opt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, read_table) else {
+            let Some((bytes, pt_opt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, read_mode) else {
                 return 1;
             };
             if cmd == SfdiskCmd::ShowSize {
@@ -1037,7 +1060,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             emit_stderr(sys, format!("{}: no disk device specified\n", String::from_utf8_lossy(prog)).as_bytes());
             return 1;
         };
-        let Some((total, _pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total, _pt)) = read_info(sys, dev) else {
             return 1;
         };
         if no_act {
@@ -1062,7 +1085,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((_total, pt)) = read_info(sys, dev) else {
             return 1;
         };
         if let Some(&new_id) = parsed.operands.get(1) {
@@ -1147,7 +1170,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(pno) = core::str::from_utf8(pno_b).ok().and_then(|s| s.parse::<u32>().ok()).filter(|&n| n > 0) else {
             return 1;
         };
-        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((_total, pt)) = read_info(sys, dev) else {
             return 1;
         };
         if let Some(&new_val) = parsed.operands.get(2) {
@@ -1305,7 +1328,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, pt)) = read_info(sys, dev) else {
             return 1;
         };
         let mut targets: Vec<u32> = Vec::new();
@@ -1415,7 +1438,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((_total, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((_total, pt)) = read_info(sys, dev) else {
             return 1;
         };
         let dev_s = String::from_utf8_lossy(dev);
@@ -1531,7 +1554,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, pt)) = read_info(sys, dev) else {
             return 1;
         };
         if !no_act {
@@ -1601,7 +1624,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
         let Some(&dev) = parsed.operands.first() else {
             return 1;
         };
-        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, pt)) = read_info(sys, dev) else {
             return 1;
         };
         let total_sectors = total_bytes / sector_size;
@@ -1688,7 +1711,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             let _ = emit_stderr(sys, msg.as_bytes());
             return 1;
         }
-        let Some((total_bytes, pt)) = read_disk_info(sys, prog, dev, sector_size, filter_ref) else {
+        let Some((total_bytes, pt)) = read_info(sys, dev) else {
             return 1;
         };
         if pt.scheme != b"gpt" {
@@ -1796,7 +1819,7 @@ pub fn run(program_name: &[u8], args: &[&[u8]], sys: &mut dyn Sys) -> i32 {
             return 0;
         };
         let dev_s = String::from_utf8_lossy(dev).into_owned();
-        let Some((total_bytes, existing_pt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, true) else {
+        let Some((total_bytes, existing_pt)) = read_disk_opt(sys, prog, dev, sector_size, filter_ref, read_mode) else {
             return 1;
         };
         let mut stdin_buf = Vec::new();
