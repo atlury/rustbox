@@ -276,9 +276,12 @@ class NewcCpioBuilder:
     def add_chr(self, path: str, major: int, minor: int, mode: int = 0o666) -> None:
         self._emit_entry(path.strip("/"), stat.S_IFCHR | mode, rdevmajor=major, rdevminor=minor)
 
-    def build_gzipped(self) -> bytes:
+    def build(self) -> bytes:
         self._emit_entry("TRAILER!!!", 0)
-        return gzip.compress(self._buf.getvalue(), compresslevel=1)
+        return self._buf.getvalue()
+
+    def build_gzipped(self) -> bytes:
+        return gzip.compress(self.build(), compresslevel=1)
 
 
 def make_init_script() -> str:
