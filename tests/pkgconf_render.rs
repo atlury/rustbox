@@ -174,6 +174,86 @@ pub(super) fn fuzz(bin: &Path, dir: &Path, bytes: &[u8]) {
     assert_eq!(flags(bin, dir, &["--libs", "render-fuzz"]), expected);
 }
 
+// Feed the same raw files and ordered request to the installed program and
+// the Lean parser, lookup, traversal and flag renderer. Failed lookups and
+// malformed fields must produce a nonzero status and no compiler arguments.
+fn library_queries(bin: &Path, base: &Path, cert: &mut fs::File) -> usize {
+    use std::io::Write;
+    let db = base.join("query");
+    fs::create_dir(&db).unwrap();
+    writeln!(cert, r#"private def cliLibs (files : List (String × Option String)) : Option String := do
+  let args ← PkgDirectory.publicLibraries [⟨"/pc",files,true⟩] [] 1048576 64 false false [⟨"root",.any,""⟩]
+  return PkgDirectory.libraryLine args"#).unwrap();
+    let mut count = 0;
+    for edges in [
+        "",
+        "Requires: dep >= 1",
+        "Requires: dep, dep",
+        "Requires: absent",
+        "Requires: dep\nConflicts: dep",
+    ] {
+        for (lib, child, back) in [
+            ("-la -lb -la", "-lb -lc", ""),
+            ("-l first -lsecond -l first", "-l -lsecond", ""),
+            ("-Xlinker", "-lchild", ""),
+            ("-Wl,--start-group -la -la", "-la -Wl,--end-group -la", ""),
+            (
+                "-Xlinker --push-state -la -Xlinker --pop-state -la",
+                "-la",
+                "",
+            ),
+            (
+                "-lalpha -l'b eta' -lib:special",
+                "-l'b eta'",
+                "Requires: root",
+            ),
+            ("-lprivate -la", "-la -lb", "Requires.private: absent"),
+            ("-lbad'", "-lc", ""),
+            ("-lok", "-lbad'", ""),
+            ("-l文 -lβ", "-l文", ""),
+            ("-lone\0two", "-lchild", ""),
+            ("-Dignore\0here -lvisible", "-lchild", ""),
+        ] {
+            fixture(
+                &db,
+                "root",
+                &format!("{edges}\narg={lib}\nLibs: ${{arg}}\nLibs.private: -lprivate"),
+            );
+            fixture(&db, "dep", &format!("{back}\nLibs: {child}"));
+            let root = fs::read_to_string(db.join("root.pc")).unwrap();
+            let dep = fs::read_to_string(db.join("dep.pc")).unwrap();
+            let out = run(
+                bin,
+                &["--no-uninstalled", "--no-provides", "--libs-only-l", "root"],
+                &db,
+                &[],
+            );
+            let observed = if out.status.success() {
+                format!("some {:?}", std::str::from_utf8(&out.stdout).unwrap())
+            } else {
+                assert_eq!(out.status.code(), Some(1));
+                assert!(out.stdout.is_empty());
+                "none".into()
+            };
+            let literal = |s: &str| {
+                format!(
+                    "(String.ofList (chars {:?}))",
+                    s.chars().map(u32::from).collect::<Vec<_>>()
+                )
+            };
+            writeln!(
+                cert,
+                "#guard cliLibs [(\"root.pc\",some {}),(\"dep.pc\",some {})] == {observed}",
+                literal(&root),
+                literal(&dep)
+            )
+            .unwrap();
+            count += 1;
+        }
+    }
+    count
+}
+
 // Emit the installed binary's spelling so Lean can independently check each
 // argument against its encoder. Code points avoid host-language escape rules.
 pub(super) fn certificate(bin: &Path, output: &Path) {
@@ -181,23 +261,41 @@ pub(super) fn certificate(bin: &Path, output: &Path) {
     let dir = env::temp_dir().join(format!("pkgconf-render-{}", std::process::id()));
     fs::create_dir(&dir).unwrap();
     fixture(&dir, "literal", "Cflags: ${arg}");
+    fixture(&dir, "response", "Cflags: -D${arg}\nLibs: -l${arg}");
     let mut cert = fs::File::create(output).unwrap();
-    writeln!(cert, "import PkgFragment\nopen PkgFragment\nprivate def chars (xs : List Nat) := xs.map Char.ofNat").unwrap();
+    writeln!(cert, "import PkgFragment\nimport PkgResponse\nimport PkgDirectory\nopen PkgFragment\nprivate def chars (xs : List Nat) := xs.map Char.ofNat").unwrap();
     let chars = (1..=127)
         .map(|n| char::from_u32(n).unwrap())
         .chain(['é', '文', '🦀']);
     let mut count = 0;
-    for ch in chars {
-        for word in [format!("{ch}x"), format!("x{ch}y")] {
-            let opt = format!(
-                "--define-variable=arg=\"{}\"",
-                word.replace('\\', "\\\\").replace('"', "\\\"")
-            );
-            let rendered = flags(bin, &dir, &["--cflags", &opt, "literal"]);
-            let points = |s: &str| s.chars().map(u32::from).collect::<Vec<_>>();
+    let single = chars.flat_map(|ch| [format!("{ch}x"), format!("x{ch}y")]);
+    let trailing = (0..=8).flat_map(|n| {
+        let slashes = "\\".repeat(n);
+        [
+            format!("two words{slashes}"),
+            format!("q{slashes}\"{slashes}"),
+        ]
+    });
+    for word in single.chain(trailing) {
+        let opt = format!(
+            "--define-variable=arg=\"{}\"",
+            word.replace('\\', "\\\\").replace('"', "\\\"")
+        );
+        let rendered = flags(bin, &dir, &["--cflags", &opt, "literal"]);
+        let points = |s: &str| s.chars().map(u32::from).collect::<Vec<_>>();
+        writeln!(
+            cert,
+            "#guard shellWord (chars {:?}) == chars {:?}",
+            points(&word),
+            points(&rendered)
+        )
+        .unwrap();
+        count += 1;
+        for (ty, mode) in [('D', "--cflags"), ('l', "--libs")] {
+            let rendered = flags(bin, &dir, &["--msvc-syntax", mode, &opt, "response"]);
             writeln!(
                 cert,
-                "#guard shellWord (chars {:?}) == chars {:?}",
+                "#guard PkgResponse.word '{ty}' (chars {:?}) == chars {:?}",
                 points(&word),
                 points(&rendered)
             )
@@ -205,6 +303,39 @@ pub(super) fn certificate(bin: &Path, output: &Path) {
             count += 1;
         }
     }
+    // Selectors expose whether an option consumed its following word. Keep
+    // library names distinct so duplicate elimination cannot mask a grouping error.
+    for option in [
+        "-I",
+        "-L",
+        "-l",
+        "-framework",
+        "-isystem",
+        "-idirafter",
+        "-include",
+        "-imacros",
+        "-iquote",
+        "-Xlinker",
+        "-Xassembler",
+        "-Xpreprocessor",
+        "-lib:alpha",
+        "-lalpha",
+        "-pthread",
+        "-Wl,--as-needed",
+        "-λ",
+        "plain",
+    ] {
+        for operand in [None, Some("lib"), Some("-lsecond")] {
+            let mut words = vec![option];
+            words.extend(operand);
+            fixture(&dir, "selector", &format!("Libs: {}", words.join(" ")));
+            let observed = flags(bin, &dir, &["--libs-only-l", "selector"]);
+            let names: Vec<_> = observed.split_ascii_whitespace().collect();
+            writeln!(cert, "#guard libraryArguments {words:?} == {names:?}").unwrap();
+            count += 1;
+        }
+    }
+    count += library_queries(bin, &dir, &mut cert);
     fs::remove_dir_all(dir).unwrap();
-    println!("{count} installed flag encodings recorded");
+    println!("{count} installed flag encodings, selectors and package queries recorded");
 }

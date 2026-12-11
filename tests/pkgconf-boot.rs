@@ -1,0 +1,189 @@
+//! Boot a Linux 6.12 image with the system's rust-init and the installed pkgconf.
+//! Compile this driver for the host and the guest's static Linux target.
+#![forbid(unsafe_code)]
+use std::{
+    env, fs,
+    io::{self, Write},
+    os::unix::fs::symlink,
+    path::Path,
+    process::{Command, Stdio},
+    thread::sleep,
+    time::{Duration, Instant},
+};
+
+const PASS: &str = "RUSTBOX_BOOT_PASS";
+const FAIL: &str = "RUSTBOX_BOOT_FAIL";
+
+fn probe() -> Result<String, Box<dyn std::error::Error>> {
+    let release = fs::read_to_string("/proc/sys/kernel/osrelease")?;
+    let release = release.trim();
+    assert!(release == "6.12" || release.starts_with("6.12."));
+    assert_eq!(fs::read_link("/proc/1/exe")?, Path::new("/init"));
+    let query = |name: &str, args: &[&str]| {
+        Command::new(format!("/bin/{name}"))
+            .env_clear()
+            .env("PKG_CONFIG_LIBDIR", "/pc")
+            .args(args)
+            .output()
+    };
+    let version = query("pkgconf", &["--version"])?;
+    assert!(version.status.success());
+    assert_eq!(version.stdout, b"1.8.1\n");
+    let flags = query("pkg-config", &["--static", "--libs", "root"])?;
+    let profile = if Path::new("/expect-enosys").exists() {
+        assert_eq!(flags.status.code(), Some(1));
+        assert!(flags.stdout.is_empty());
+        let diagnostic = String::from_utf8(flags.stderr)?;
+        assert!(
+            diagnostic.contains("landlock_create_ruleset: Linux errno 38"),
+            "{diagnostic}"
+        );
+        "missing-landlock-rejected"
+    } else {
+        assert!(
+            flags.status.success(),
+            "{}",
+            String::from_utf8_lossy(&flags.stderr)
+        );
+        assert_eq!(flags.stdout, b"-lroot -lleaf \n");
+        let missing = query("pkgconf", &["--exists", "absent"])?;
+        assert_eq!(missing.status.code(), Some(1));
+        let outside = query("pkgconf", &["--modversion", "outside"])?;
+        assert_eq!(outside.status.code(), Some(1));
+        assert!(outside.stdout.is_empty());
+        "confined-query"
+    };
+    Ok(format!("{release} {} {profile}", env::consts::ARCH))
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args.is_empty() && cfg!(target_os = "linux") {
+        let mut console = fs::OpenOptions::new().write(true).open("/dev/console")?;
+        let result = std::panic::catch_unwind(probe);
+        match result {
+            Ok(Ok(detail)) => writeln!(console, "{PASS} {detail}")?,
+            Ok(Err(error)) => writeln!(console, "{FAIL} {error}")?,
+            Err(error) => writeln!(console, "{FAIL} {:?}", error.downcast_ref::<String>())?,
+        }
+        return Ok(());
+    }
+    let [arch, kernel, init, pkgconf, guest, work, mode] = args.as_slice() else {
+        return Err(
+            "ARCH KERNEL RUST_INIT PKGCONF GUEST_DRIVER NEW_DIRECTORY confined|enosys".into(),
+        );
+    };
+    let kernel = fs::canonicalize(kernel)?;
+    fs::create_dir(work)?;
+    let work = fs::canonicalize(work)?;
+    let root = work.join("root");
+    for dir in ["bin", "etc", "proc", "sys", "run", "tmp", "pc"] {
+        fs::create_dir_all(root.join(dir))?;
+    }
+    fs::copy(init, root.join("init"))?;
+    fs::copy(guest, root.join("bin/probe"))?;
+    fs::copy(pkgconf, root.join("bin/pkgconf"))?;
+    symlink("pkgconf", root.join("bin/pkg-config"))?;
+    fs::write(
+        root.join("etc/init.toml"),
+        "[system]\nboot_mode = \"sys\"\n[[service]]\nname = \"pkgconf-probe\"\nexec = \"/bin/probe\"\nrunlevel = \"sysinit\"\noneshot = true\n",
+    )?;
+    for (name, requires) in [("root", "Requires.private: leaf >= 2\n"), ("leaf", "")] {
+        fs::write(
+            root.join(format!("pc/{name}.pc")),
+            format!(
+                "Name: {name}\nDescription: boot check\nVersion: 2\nLibs: -l{name}\n{requires}"
+            ),
+        )?;
+    }
+    fs::copy(root.join("pc/leaf.pc"), root.join("outside.pc"))?;
+    symlink("/outside.pc", root.join("pc/outside.pc"))?;
+    let profile = match mode.as_str() {
+        "enosys" => {
+            fs::write(root.join("expect-enosys"), [])?;
+            "missing-landlock-rejected"
+        }
+        "confined" => "confined-query",
+        _ => return Err("unknown Landlock expectation".into()),
+    };
+    fs::write(
+        work.join("console.mtree"),
+        "#mtree\ndev type=dir mode=0755 uid=0 gid=0\ndev/console type=char mode=0600 uid=0 gid=0 device=native,5,1\n",
+    )?;
+    let archive = work.join("initramfs.cpio");
+    let status = Command::new("bsdtar")
+        .current_dir(&work)
+        .args(["--format=newc", "--uid", "0", "--gid", "0", "-cf"])
+        .arg(&archive)
+        .args(["@console.mtree", "-C", "root", "."])
+        .status()?;
+    assert!(status.success());
+    let mut qemu = Command::new(format!("qemu-system-{arch}"));
+    let console = match arch.as_str() {
+        "aarch64" => {
+            qemu.args(["-machine", "virt", "-cpu", "cortex-a72"]);
+            "ttyAMA0"
+        }
+        "x86_64" => {
+            qemu.args(["-machine", "q35", "-cpu", "max"]);
+            "ttyS0"
+        }
+        _ => return Err("unknown target architecture".into()),
+    };
+    let serial = work.join("serial.log");
+    let mut child = qemu
+        .args([
+            "-accel",
+            "tcg",
+            "-m",
+            "768",
+            "-nic",
+            "none",
+            "-display",
+            "none",
+            "-monitor",
+            "none",
+            "-serial",
+            "stdio",
+            "-no-reboot",
+            "-kernel",
+        ])
+        .arg(kernel)
+        .arg("-initrd")
+        .arg(archive)
+        .arg("-append")
+        .arg(format!(
+            "console={console} rdinit=/init lsm=landlock panic=1"
+        ))
+        .stdin(Stdio::null())
+        .stdout(fs::File::create(&serial)?)
+        .spawn()?;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let expected = format!(" {arch} {profile}");
+    let result = loop {
+        let bytes = fs::read(&serial)?;
+        let log = String::from_utf8_lossy(&bytes);
+        if let Some(line) = log
+            .lines()
+            .find(|l| l.starts_with(PASS) && l.ends_with(&expected))
+        {
+            println!("{line}");
+            break Ok(());
+        }
+        if log.lines().any(|l| l.starts_with(FAIL))
+            || child.try_wait()?.is_some()
+            || Instant::now() >= deadline
+        {
+            break Err(io::Error::other(format!(
+                "boot probe failed; see {}",
+                serial.display()
+            )));
+        }
+        sleep(Duration::from_millis(200));
+    };
+    if child.try_wait()?.is_none() {
+        child.kill()?;
+    }
+    child.wait()?;
+    Ok(result?)
+}

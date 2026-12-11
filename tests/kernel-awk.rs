@@ -68,10 +68,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = env::join_paths(std::iter::once(bin.clone()).chain(env::split_paths(
         &env::var_os("PATH").ok_or("missing PATH")?,
     )))?;
+    let integrated = env::var_os("RUSTBOX_TEST_INTEGRATED").is_some();
     let build = |target: &str| -> Result<(), Box<dyn std::error::Error>> {
         let mut make = Command::new("make");
         if let Some(tool) = env::var_os("RUSTBOX_TEST_HOSTPKG_CONFIG") {
             make.arg(format!("HOSTPKG_CONFIG={}", Path::new(&tool).display()));
+        }
+        if integrated {
+            make.arg(format!(
+                "AR={} --build-root {}",
+                bin.join("ar").display(),
+                out.display()
+            ));
+            for name in ["nm", "readelf", "strip", "objcopy", "objdump"] {
+                make.arg(format!(
+                    "{}={}",
+                    name.to_ascii_uppercase(),
+                    bin.join(name).display()
+                ));
+            }
         }
         let mut child = make
             .arg("-C")
@@ -99,6 +114,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("{line}");
             if line.starts_with("awk:")
                 || line.starts_with("bc:")
+                || (integrated
+                    && [
+                        "ar:", "nm:", "objcopy:", "objdump:", "readelf:", "strip:", "sed:", "grep:",
+                    ]
+                    .iter()
+                    .any(|prefix| line.starts_with(prefix)))
                 || line.contains("version generation failed")
                 || line.contains("has no CRC!")
             {
@@ -127,16 +148,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if env::var_os("RUSTBOX_TEST_HOSTPKG_CONFIG").is_some() {
         config_tool.args(["-e", "MODULE_SIG"]);
     }
+    if integrated {
+        config_tool.args(["-e", "SECURITY", "-e", "SECURITY_LANDLOCK"]);
+    }
     let st = config_tool.status()?;
     if !st.success() {
         return Err("scripts/config failed".into());
     }
     build("olddefconfig")?;
     let configuration = fs::read_to_string(out.join(".config"))?;
+    if integrated {
+        assert!(
+            configuration
+                .lines()
+                .any(|l| l == "CONFIG_SECURITY_LANDLOCK=y")
+        );
+    }
     for setting in ["CONFIG_OF=y", "CONFIG_MODULES=y", "CONFIG_MODVERSIONS=y"] {
         assert!(configuration.lines().any(|l| l == setting), "{setting}");
     }
     build("all")?;
+    if integrated {
+        let recipe = fs::read_to_string(out.join("drivers/firmware/efi/libstub/.gop.stub.o.cmd"))?;
+        let check = format!(
+            "{} -r drivers/firmware/efi/libstub/gop.stub.o | grep ",
+            bin.join("objdump").display()
+        );
+        assert!(
+            recipe.contains(&check),
+            "missing Rustbox EFI relocation check"
+        );
+    }
     if let Some(reference) = bc_oracle {
         let hz = configuration
             .lines()

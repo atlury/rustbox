@@ -2,6 +2,30 @@ import Std
 
 namespace PkgFragment
 
+/-- Split one expanded .pc flag field. The reverse buffer contains only the
+current word. A dangling escape or quote fails the entire field. -/
+private def finishWord (rev : List Char) : List String :=
+  if rev.isEmpty then [] else [String.ofList rev.reverse]
+
+private def splitFlags (q : Option Char) (rev : List Char) : List Char → Option (List String)
+  | [] => if q.isSome then none else some (finishWord rev)
+  | c :: cs =>
+    if q == some c then splitFlags none rev cs
+    else if q.isNone && (c == '\'' || c == '"') then splitFlags (some c) rev cs
+    else if c == '\\' && q != some '\'' then
+      match _h : cs with
+      | [] => none
+      | next :: tail =>
+        if q == some '"' && !['"', '\\', '$', '`'].contains next then splitFlags q (c :: rev) cs
+        else splitFlags q (next :: rev) tail
+    else if q.isNone && [' ', '\t', '\n', '\x0c', '\r'].contains c then
+      (finishWord rev ++ ·) <$> splitFlags none [] cs
+    else splitFlags q (c :: rev) cs
+termination_by input => input.length
+decreasing_by all_goals simp_all <;> omega
+
+def tokenize (s : String) := splitFlags none [] s.toList
+
 /-- A field is parsed independently, so the final option cannot take an
 argument from the next package or from Libs.private. -/
 def group (paired : String → String → Bool) : List String → List (String × Option String)
@@ -152,5 +176,233 @@ theorem protected_order (initial : List Entry) (steps : List (Entry × Option Na
   | cons s rest ih =>
     simp only [List.foldl_cons, List.map_cons, ih, List.filter_append, protected_step]
     cases h : s.1.keepOrder <;> simp [h]
+
+/-- The supported operand-taking options. Forwarding consumes the next token
+even when it starts with a dash. Input fields are grouped independently. -/
+private def joined := ["-I", "-L", "-l"]
+private def paired := joined ++ ["-framework", "-isystem", "-idirafter", "-include",
+  "-imacros", "-iquote", "-Xlinker", "-Xassembler", "-Xpreprocessor"]
+private def special := ["-framework", "-isystem", "-idirafter", "-pthread", "-Wa,", "-Wl,",
+  "-Wp,", "-trigraphs", "-pedantic", "-ansi", "-std=", "-stdlib=", "-include", "-nostdinc",
+  "-nostdlibinc", "-nobuiltininc", "-lib:"]
+
+def takesOperand (w a : String) : Bool :=
+  paired.contains w && (w.startsWith "-X" || !a.startsWith "-")
+
+/-- A legal grouping consumes the longest permitted prefix at each position. -/
+inductive Grouping : List String → List (String × Option String) → Prop
+  | nil : Grouping [] []
+  | last (w) : Grouping [w] [(w, none)]
+  | pair {w a rest fs} : takesOperand w a = true → Grouping rest fs →
+      Grouping (w :: a :: rest) ((w, some a) :: fs)
+  | single {w a rest fs} : takesOperand w a = false → Grouping (a :: rest) fs →
+      Grouping (w :: a :: rest) ((w, none) :: fs)
+
+theorem grouping_iff (xs fs) : Grouping xs fs ↔ group takesOperand xs = fs := by
+  constructor
+  · intro h
+    induction h with
+    | nil => rfl
+    | last w => rfl
+    | pair h _ ih => simp [group, h, ih]
+    | single h _ ih => simp [group, h, ih]
+  · rintro rfl
+    induction xs using group.induct takesOperand with
+    | case1 => exact .nil
+    | case2 w => exact .last w
+    | case3 w a rest h ih => simpa [group, h] using Grouping.pair h ih
+    | case4 w a rest h ih => simpa [group, h] using Grouping.single (by simpa using h) ih
+
+/-- A class byte of zero denotes an ordinary untyped fragment. Rust examines
+the first byte after the dash only when it is ASCII. Non-ASCII UTF-8 scalars
+start with a byte above 127 and therefore also yield zero. -/
+def kind (w : String) (argument : Option String) : Nat :=
+  if (argument.isSome && !joined.contains w) || special.any (fun p => w.startsWith p)
+  then 0 else match w.toList with
+    | '-' :: c :: _ => if c.toNat < 128 then c.toNat else 0
+    | _ => 0
+
+def selectorBit (libs : Bool) (k : Nat) : Nat :=
+  if libs then (if k = 76 then 1 else if k = 108 then 2 else 4)
+  else if k = 73 then 1 else 2
+
+/-- A missing key denotes a position-sensitive fragment. The list is stored
+in reverse command-line order, so the tail after an old entry starts at the
+previous surviving fragment in the production ordered map. -/
+private abbrev Fragment := String × Option String
+private structure Item where
+  flag : Fragment
+  key : Option Nat
+  ty : Nat
+private structure Order where
+  scope : Nat := 0
+  groups : Nat := 0
+  newest : List Item := []
+
+private def protectedFlags (xs : List Item) : List Fragment :=
+  xs.filterMap (fun x => if x.key.isNone then some x.flag else none)
+
+private def mergePublic (f : Item) (search : Bool) (xs : List Item) : List Item :=
+  let differs := fun (old : Item) => old.key != f.key || old.flag != f.flag
+  let before := xs.takeWhile differs
+  match xs.dropWhile differs with
+  | [] => f :: xs
+  | old :: older =>
+    if search then xs
+    else if older.head?.all (fun prev => f.ty == 0 || [108,76,73].contains prev.ty || prev.ty == f.ty)
+      then f :: (before ++ older)
+      else f :: (before ++ old :: older)
+
+private theorem merge_public_keeps_order (f : Item) (key : Nat) (hf : f.key = some key)
+    (search : Bool) (xs : List Item) :
+    protectedFlags (mergePublic f search xs) = protectedFlags xs := by
+  let differs := fun (old : Item) => old.key != f.key || old.flag != f.flag
+  have joined := List.takeWhile_append_dropWhile (p := differs) (l := xs)
+  have found := List.head?_dropWhile_not differs xs
+  unfold mergePublic
+  change protectedFlags (match xs.dropWhile differs with
+    | [] => f :: xs
+    | old :: older => if search then xs else
+        if older.head?.all (fun prev => f.ty == 0 || [108,76,73].contains prev.ty || prev.ty == f.ty)
+        then f :: (xs.takeWhile differs ++ older)
+        else f :: (xs.takeWhile differs ++ old :: older)) = _
+  cases ht : xs.dropWhile differs with
+  | nil => simp [protectedFlags,hf]
+  | cons old older =>
+    rw [ht] at joined found
+    simp [differs,hf] at found
+    have orig := congrArg protectedFlags joined
+    simp [protectedFlags, found.1] at orig
+    dsimp only
+    split
+    · rfl
+    · split <;> simpa [protectedFlags,hf,found.1] using orig
+
+private def classifyPosition (scope groups : Nat) (f : Fragment) : Nat × Nat × Bool × Item := Id.run do
+  let ty := kind f.1 f.2
+  let search := [73,76,70].contains ty
+  let control := if f.1 == "-Xlinker" then f.2
+    else (f.1.dropPrefix? "-Wl,").map String.Slice.toString
+  let scope := scope + control.isSome.toNat
+  let ops := control.toList.flatMap fun c => if f.1 == "-Xlinker" then [c] else c.splitOn ","
+  let groups := ops.foldl (fun n opt =>
+    if ["--start-group","-("].contains opt then n+1
+    else if ["--end-group","-)"].contains opt then n-1 else n) groups
+  let key := if control.isSome || (groups != 0 && !search) then none else some (if search then 0 else scope)
+  return (scope,groups,search,⟨f,key,ty⟩)
+
+private def advance (s : Order) (f : Fragment) : Order :=
+  let (scope, groups, search, item) := classifyPosition s.scope s.groups f
+  ⟨scope, groups, if item.key.isNone then item :: s.newest else mergePublic item search s.newest⟩
+
+/-- Compute the expected subsequence directly from the scope and group depth,
+without a duplicate map or any ordinary arguments. -/
+private def controlTrace (scope groups : Nat) : List Fragment → List Fragment
+  | [] => []
+  | f :: fs =>
+    let (scope', groups', _, item) := classifyPosition scope groups f
+    (if item.key.isNone then [item.flag] else []) ++ controlTrace scope' groups' fs
+
+private theorem ordered_trace (s : Order) (fs : List Fragment) :
+    (protectedFlags ((fs.foldl advance s).newest)).reverse =
+      (protectedFlags s.newest).reverse ++ controlTrace s.scope s.groups fs := by
+  induction fs generalizing s with
+  | nil => simp [controlTrace]
+  | cons f fs ih =>
+    simp only [List.foldl_cons, ih, advance, controlTrace]
+    obtain ⟨scope,groups,search,item⟩ := classifyPosition s.scope s.groups f
+    cases hk : item.key with
+    | none => simp [hk,protectedFlags,List.append_assoc]
+    | some k => simp [merge_public_keeps_order item k hk]
+
+theorem public_linker_order (fs : List (String × Option String)) :
+    (protectedFlags ((fs.foldl advance {}).newest)).reverse = controlTrace 0 0 fs := by
+  simpa [protectedFlags] using ordered_trace {} fs
+
+def publicLibraryNames (fields : List (List String)) : List String :=
+  let s := (fields.flatMap (group takesOperand)).foldl advance {}
+  s.newest.reverse.filterMap fun item =>
+    if selectorBit true item.ty = 2 then some (item.flag.1 ++ item.flag.2.getD "") else none
+
+/-- Expected library-name arguments for a single field prior to duplicate removal. -/
+def libraryArguments (xs : List String) : List String :=
+  (group takesOperand xs).filterMap fun (w, a) =>
+    if selectorBit true (kind w a) = 2 then some (w ++ a.getD "") else none
+
+private theorem libname_bit (k : Nat) : selectorBit true k = 2 ↔ k = 108 := by
+  by_cases h : k = 76 <;> by_cases l : k = 108 <;> simp_all [selectorBit]
+
+theorem libname_iff (w : String) (a : Option String) :
+    selectorBit true (kind w a) = 2 ↔
+      (a.isSome && !joined.contains w || special.any (fun p => w.startsWith p)) = false ∧
+      ∃ rest, w.toList = '-' :: 'l' :: rest := by
+  rw [libname_bit]
+  unfold kind
+  split
+  · rename_i rejected; simp only [rejected]; simp
+  · rename_i h
+    simp only [Bool.not_eq_true] at h
+    simp only [h, true_and]
+    cases hw : w.toList with
+    | nil => simp
+    | cons d ds =>
+      cases ds with
+      | nil => cases hd : d == '-' <;> split <;> simp_all
+      | cons c cs =>
+        by_cases dash : d = '-'
+        · subst d
+          have code : c.toNat = 108 ↔ c = 'l' := by
+            constructor
+            · intro hc; exact Char.ext (UInt32.toNat_inj.mp hc)
+            · rintro rfl; decide
+          by_cases small : c.toNat < 128
+          · simp [small, code]
+          · have ne : c ≠ 'l' := by rintro rfl; contradiction
+            simp [small, ne]
+        · split <;> simp_all
+
+private def rustStrings (items : List String) (sep : String) :=
+  String.intercalate sep (items.map (fun s => "\"" ++ s ++ "\""))
+
+-- Check the tables, predicate order, byte selection and pairing rule against
+-- the production functions. The interpretation trusts Rust's UTF-8 and
+-- iterator contracts. The source check also detects intervening code changes.
+private def kindSource :=
+  "fn kind(self) -> u8 {\n        if self.argument.is_some() && !matches!(self.word, " ++
+  rustStrings (joined.take 1 ++ (joined.drop 1).reverse) " | " ++ ")\n            || [\n                " ++
+  rustStrings special ",\n                " ++ r#",
+            ]
+            .iter()
+            .any(|s| self.word.starts_with(s))
+        {
+            return 0;
+        }
+        self.word
+            .strip_prefix('-')
+            .and_then(|s| s.bytes().next())
+            .filter(u8::is_ascii)
+            .unwrap_or(0)
+    }"#
+
+private def pairSource :=
+  "let paired = matches!(\n            word,\n            " ++ rustStrings (paired.take 2) " | " ++
+  "\n                | " ++ rustStrings (paired.drop 2) "\n                | " ++ r#"
+        );
+        let argument = if paired
+            && (word.starts_with("-X") || words.peek().is_some_and(|s| !s.starts_with('-')))
+        {
+            words.next()
+        } else {
+            None
+        };
+        Some(Flag { word, argument })"#
+
+#guard (include_str "../applets/pkgconf/src/fragment.rs").contains kindSource
+#guard (include_str "../applets/pkgconf/src/fragment.rs").contains pairSource
+#guard (include_str "../applets/pkgconf/src/fragment.rs").contains r#"let kind = match (libs, ty) {
+                (true, b'L') | (false, b'I') => 1,
+                (true, b'l') | (false, _) => 2,
+                (true, _) => 4,
+            };"#
 
 end PkgFragment

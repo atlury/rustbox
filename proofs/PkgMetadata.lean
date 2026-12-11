@@ -1,6 +1,7 @@
 import PkgTraversal
 import PkgVersion
 import PkgProvides
+import PkgFragment
 
 namespace PkgMetadata
 
@@ -366,6 +367,10 @@ structure Package where
   privateDeps : List (Request × Bool) := []
   provides : List Request := []
   conflicts : List Request := []
+  cflags : List String := []
+  privateCflags : List String := []
+  libs : List String := []
+  privateLibs : List String := []
 
 inductive EdgeField | publicDeps | privateDeps (internal : Bool) | provides | conflicts
 
@@ -386,11 +391,15 @@ def EdgeField.add (kind : EdgeField) (p : Package) (ds : List Request) : Package
 private def field (p : Package) (name val : String) : Option Package :=
   match edgeField name with
   | some kind => (kind.add p) <$> requests (words val.toList)
-  | none => some <| match name.toLower with
-    | "name" => {p with title := val}
-    | "description" => {p with description := true}
-    | "version" => {p with version := (val.takeWhile (fun c => c != ' ' && c != '\t')).toString}
-    | _ => p
+  | none => match name.toLower with
+    | "name" => some {p with title := val}
+    | "description" => some {p with description := true}
+    | "version" => some {p with version := (val.takeWhile (fun c => c != ' ' && c != '\t')).toString}
+    | "cflags" => (PkgFragment.tokenize val).map fun ws => {p with cflags := p.cflags ++ ws}
+    | "cflags.private" => (PkgFragment.tokenize val).map fun ws => {p with privateCflags := p.privateCflags ++ ws}
+    | "libs" => (PkgFragment.tokenize val).map fun ws => {p with libs := p.libs ++ ws}
+    | "libs.private" => (PkgFragment.tokenize val).map fun ws => {p with privateLibs := p.privateLibs ++ ws}
+    | _ => some p
 
 theorem edge_field_iff {p q : Package} {name val : String} {kind : EdgeField}
     (hk : edgeField name = some kind) : field p name val = some q ↔

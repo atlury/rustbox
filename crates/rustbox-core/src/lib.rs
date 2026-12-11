@@ -3,6 +3,7 @@
 extern crate alloc;
 pub mod archive;
 pub mod edit;
+pub mod reloc;
 pub mod symbols;
 
 use alloc::string::{String, ToString};

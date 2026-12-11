@@ -9,6 +9,7 @@ use elf::{
     endian::{AnyEndian, EndianParse},
     file::Class,
     section::{SectionHeader, SectionHeaderTable},
+    symbol::SymbolTable,
 };
 
 fn extended_indices<'a>(
@@ -330,4 +331,41 @@ pub fn read(data: &[u8], options: Options) -> Result<Option<Vec<Symbol<'_>>>, St
         });
     }
     Ok(Some(rows))
+}
+
+pub fn table<'a>(
+    file: &ElfBytes<'a, AnyEndian>,
+    s: &SectionHeader,
+) -> Result<
+    (
+        SymbolTable<'a, AnyEndian>,
+        elf::string_table::StringTable<'a>,
+    ),
+    String,
+> {
+    if !matches!(s.sh_type, SHT_SYMTAB | SHT_DYNSYM) {
+        return Err("invalid symbol table link".into());
+    }
+    let width = if file.ehdr.class == Class::ELF64 {
+        24
+    } else {
+        16
+    };
+    if s.sh_entsize != width || s.sh_size % width != 0 {
+        return Err("invalid symbol entry size".into());
+    }
+    let linked = file
+        .section_headers()
+        .ok_or("missing sections")?
+        .get(s.sh_link as usize)
+        .map_err(|e| e.to_string())?;
+    let (bytes, comp) = file.section_data(s).map_err(|e| e.to_string())?;
+    if comp.is_some() {
+        return Err("compressed symbol table".into());
+    }
+    Ok((
+        SymbolTable::new(file.ehdr.endianness, file.ehdr.class, bytes),
+        file.section_data_as_strtab(&linked)
+            .map_err(|e| e.to_string())?,
+    ))
 }

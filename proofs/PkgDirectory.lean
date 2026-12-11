@@ -196,4 +196,94 @@ theorem directory_graph (dirs seed budget uninstalled providers priv skip depth 
          (∀ q, PkgTraversal.Selected c.database depth roots q → c.conflicts p q = false))) ∧
         out = PkgTraversal.visited c.database depth roots := PkgTraversal.catalog_correct _ _ _ _
 
+/-- Render the public library-name selector in graph visit order. A missing
+field contributes no words. Repeated visits participate in command-wide
+duplicate handling and cannot supply an operand to the preceding package. -/
+private def publicFields (files : List File) (ids : List Nat) : List (List String) :=
+  ids.map fun i => ((files[i]?.bind File.parsed).getD {}).libs
+
+private def publicArgs (files : List File) (ids : List Nat) : List String :=
+  PkgFragment.publicLibraryNames (publicFields files ids)
+
+private def encoded (ss : List String) : List (List Char) :=
+  ss.map (fun s => PkgFragment.shellWord s.toList)
+
+/-- Linux x86_64 and AArch64 both store two 16-byte string references per
+fragment. The resolver charges all inputs before selection. On output each
+word has a following space, and even an empty successful line has a newline. -/
+def fitsPublicLine (fields : List (List String)) (ss : List String) (limit : Nat) : Bool :=
+  let fragments := fields.flatMap (PkgFragment.group PkgFragment.takesOperand)
+  let charged := fragments.foldl (fun n (w,a) =>
+    n + 32 + w.utf8ByteSize + (a.getD "").utf8ByteSize) 0
+  let output := (encoded ss).foldl (fun n w => n + (String.ofList w).utf8ByteSize + 1) 1
+  charged ≤ limit && ss.all (fun s => !s.toList.contains (Char.ofNat 0)) && output ≤ limit
+
+def libraryLine (words : List (List Char)) : String :=
+  String.join (words.map fun w => String.ofList w ++ " ") ++ "\n"
+
+theorem line_bytes (words : List (List Char)) :
+    (libraryLine words).utf8ByteSize =
+    words.foldl (fun n w => n + (String.ofList w).utf8ByteSize + 1) 1 := by
+  have add (ws : List (List Char)) (n : Nat) :
+      ws.foldl (fun k w => k + (String.ofList w).utf8ByteSize + 1) n =
+      n + (ws.map (fun w => (String.ofList w).utf8ByteSize + 1)).sum := by
+    induction ws generalizing n with
+    | nil => simp
+    | cons w ws ih => simp [ih]; omega
+  rw [add]
+  induction words with
+  | nil => decide
+  | cons w ws ih =>
+    simp only [libraryLine, List.map_cons, String.join_cons,
+      String.utf8ByteSize_append, List.sum_cons] at *
+    have space : " ".utf8ByteSize = 1 := rfl
+    omega
+
+def publicLibraries (dirs : List Dir) (seed : Bindings) (budget depth : Nat)
+    (uninstalled providers : Bool) (roots : List Request) : Option (List (List Char)) := do
+  let files := snapshot dirs seed budget
+  let catalog := catalogAt dirs files uninstalled providers false false
+  let ids ← PkgTraversal.resolve catalog.database depth roots
+  let args := publicArgs files ids
+  if fitsPublicLine (publicFields files ids) args (16 * 1024 * 1024)
+    then some (encoded args) else none
+
+/-- The decoded result agrees with independent graph traversal. Resolving
+dependencies, charging fragments, rejecting NUL in emitted flags and fitting
+the serialized line are all necessary for this selector to succeed. -/
+theorem public_libraries_correct (dirs seed budget depth uninstalled providers roots args) :
+    let files := snapshot dirs seed budget
+    let c := catalogAt dirs files uninstalled providers false false
+    let ids := PkgTraversal.visited c.database depth roots
+    ((publicLibraries dirs seed budget depth uninstalled providers roots).bind
+      (List.mapM PkgFragment.readWord)) = some args ↔
+      PkgTraversal.acceptsGraph c.database depth roots = true ∧
+      fitsPublicLine (publicFields files ids) (publicArgs files ids) (16 * 1024 * 1024) = true ∧
+      args = (publicArgs files ids).map String.toList := by
+  dsimp only
+  let files := snapshot dirs seed budget
+  let db := (catalogAt dirs files uninstalled providers false false).database
+  have decode (ss : List String) :
+      (encoded ss).mapM PkgFragment.readWord = some (ss.map String.toList) := by
+    unfold encoded
+    induction ss with
+    | nil => rfl
+    | cons s ss ih => simp [List.mapM_cons, PkgFragment.shell_word_roundtrip, ih]
+  unfold publicLibraries
+  cases hr : PkgTraversal.resolve db depth roots with
+  | none =>
+    have bad : PkgTraversal.acceptsGraph db depth roots ≠ true := by
+      intro ok
+      have := (PkgTraversal.resolver_correct db depth roots _).mpr ⟨ok,rfl⟩
+      simp [hr] at this
+    simp [files,db] at bad hr
+    simp [hr,bad]
+  | some ids =>
+    obtain ⟨ok,rfl⟩ := (PkgTraversal.resolver_correct db depth roots ids).mp hr
+    simp [files,db] at hr ok
+    simp [hr,ok]
+    split
+    next h => simp [h, decode, eq_comm]
+    next h => simp [h]
+
 end PkgDirectory

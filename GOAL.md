@@ -91,16 +91,16 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 
 | Static ELF, bytes | x86_64 | AArch64 |
 | --- | ---: | ---: |
-| rustbox-elf (eight command links) | 276,000 | 247,696 |
+| rustbox-elf (eight command links) | 276,096 | 247,584 |
 | flex | 213,536 | 194,528 |
 | bison | 229,184 | 208,304 |
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
 | pkgconf and pkg-config (one executable) | 240,736 | 214,464 |
-| objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,563,136 | 4,693,800 |
-| Total executable bytes without objdump | 1,908,672 | 1,708,784 |
+| objdump | 4,673,152 | 3,001,160 |
+| Total executable bytes with objdump | 6,581,920 | 4,709,832 |
+| Total executable bytes without objdump | 1,908,768 | 1,708,672 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -325,7 +325,23 @@ The x86_64 black-box AFL++ run executed 273 cases in 120 seconds and saved zero 
 | x86_64 | 240,736 | 1,440 | `d2965a5495894e9b58d51400700ea96bba7d8dd204fa1f385072bf5f2a3110f8` |
 | AArch64 | 214,464 | 1,200 | `0ab3c411b368d1bccd5f02ab4c2ce50cf22e3fc7b8956085c0377a95f0be59b9` |
 
-The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild queries, produced 1,309 modules and 1,191 device trees, and emitted an `Image` with SHA-256 `226cd54063d87cb7d85fee46911807c7f0836b7c1a37fed23badd7ff32d4429e`. Both architectures passed the previous six resolver certificate suites. The unmodified x86_64 ATF suites passed 116/123 with the original search roots. Four more passed with explicitly pinned directories. The remaining three check parenthesis quoting, malformed quoting and the expansion limit. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild queries, produced 1,309 modules and 1,191 device trees, and emitted an `Image` with SHA-256 `226cd54063d87cb7d85fee46911807c7f0836b7c1a37fed23badd7ff32d4429e`. Both architectures passed the previous six resolver certificate suites. The unmodified x86_64 ATF suites passed 116/123 with the original search roots. Four more passed with explicitly pinned directories. The remaining three check parenthesis quoting, malformed quoting and the expansion limit. This run used the earlier kernel configuration.
+
+#### Resolver proof and kernel boot
+
+For the default dynamic `--libs-only-l` query, Lean follows raw metadata from a fixed snapshot of pinned directories through tokenization, dependency and conflict checks, linker group ordering, duplicate handling and shell quoting. The result theorem accounts for NUL rejection, the 16 MiB fragment charge and the UTF-8 size of the complete output line, including its final space and newline. It assumes prepared variable bindings, a per-file expansion budget and a fixed filesystem snapshot. The Windows response-file proof checks the pending-backslash loop, quoting and the library suffix. [Directory and flag theorem](proofs/PkgDirectory.lean) · [Fragment proof](proofs/PkgFragment.lean) · [Response-file proof](proofs/PkgResponse.lean)
+
+Lean checked 948 observations from each installed executable: 278 POSIX and 556 Windows encodings, 54 classification results and 60 complete public-library queries. The query checks include exact success bytes, failure status and empty stdout, malformed fields, cycles, missing dependencies, conflicts, repeated archives, Unicode and embedded NUL. The six earlier certificate suites also passed on both architectures. TLC checked the audit (286 states), discovery (130), cache (180) and search (9,728) models without invariant or liveness violations. The complete Rust refinement remains open. Charon's full-entry extraction ended with SIGKILL. A focused extraction of the two Rust renderers succeeded, but Aeneas stopped at the string-pattern trait in Rust core. An isolated experiment replaced the two string-pattern calls with equivalent byte and character checks. Aeneas then failed to translate the bodies of both renderers at control-flow branches. [Executable certificate driver](tests/pkgconf_render.rs)
+
+The boot test uses a small initramfs with `rust-init` as PID 1. Its guest probe checks a transitive static-library query, a missing package and an attempted lookup through a symlink outside the pinned directory. The previous kernel images on both architectures booted and rejected the query with the expected Landlock error. [Rust boot driver](tests/pkgconf-boot.rs)
+
+The integrated profile enables Landlock and selects Rustbox's ELF tools as Kbuild make variables. It also checks stderr for diagnostics that a successful shell pipeline could otherwise hide. During qualification this detected a missing `objdump -r` in the EFI stub check. The standalone objdump now reads static REL and RELA records using the symbol-table reader and relocation names shared with readelf. On both architectures, Linux's own stubcopy recipe accepted a relative reference and rejected a forbidden absolute reference. [Kernel build driver](tests/kernel-awk.rs) · [EFI and GNU relocation comparisons](tests/kernel-objdump.rs)
+
+The Landlock-enabled ARM64 kernel passed all 16 recorded Kbuild queries, produced 1,309 modules and 1,191 device trees, and booted the confined package probe under `rust-init`. Its `Image` SHA-256 was `0f050bcb3a04db8b3a8c951070068fd6ad48f69de574c74b359b865bdbdd3518`. The product checker compared the entire `System.map` with GNU nm. Replaying the kernel recipe with the final relocation-column formatting reproduced all 33 EFI stub objects byte for byte. [Product checks](tests/kernel-products.rs)
+
+The clean x86_64 build passed 18 recorded Kbuild package queries and produced nine modules. Its `bzImage` (`aa208c5420e6dca7fc41a095401df41b172817bd8732ef3cb94e4de72a476487`) booted the confined query. The ELF tools were updated while that build was compiling. Kbuild subsequently reran all 154 earlier ELF command records and dependent targets on a private tmpfs copy with the final binaries. The replay passed the product and GNU comparisons, reproduced all 19 EFI stub objects byte for byte, and retained the clean build’s `System.map`, `Module.symvers` and configuration. Its `bzImage` (`dc2b30b744126d2c67c0a5c024fb0e4f76da83b971a694ab85c19c836df9850e`) also booted and passed the confined query. An initial scratch-overlay replay had stopped at the existing output-xattr check.
+
+The installed relocation reader matched GNU on a UBSan-linked consumer on both architectures. The fixture executed successfully. Native tests also checked invalid symbol-table links, incorrect entry sizes and out-of-range relocation symbol indices. A two-minute black-box AFL++ run on x86_64 compared complete relocation output with GNU for 743 generated inputs and saved zero crashes or hangs. The malformed-table test passed AddressSanitizer on x86_64. Valgrind reported zero errors and zero definitely lost bytes, with 48 possibly lost bytes allocated by the Rust test runner’s thread initialization.
 
 ### Archive indexing, ELF inspection and rewriting
 
