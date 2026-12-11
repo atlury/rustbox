@@ -83,6 +83,13 @@ name = "rustbox-awk-syntax"
 version = "0.1.2"
 
 [[package]]
+name = "rustbox-bc"
+version = "0.1.0"
+dependencies = [
+ "rustbox-sys",
+]
+
+[[package]]
 name = "rustbox-bison"
 version = "0.1.0"
 dependencies = [
@@ -123,6 +130,7 @@ dependencies = [
  "libc",
  "rustbox-ar",
  "rustbox-awk",
+ "rustbox-bc",
  "rustbox-bison",
  "rustbox-elfedit",
  "rustbox-flex",

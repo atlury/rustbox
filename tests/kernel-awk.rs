@@ -1,5 +1,6 @@
-//! On a Linux build host, run: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR.
+//! On a Linux build host, run: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR [GNU_BC].
 //! Install the candidate as /usr/bin/awk as well to cover absolute shebangs.
+//! When qualifying bc, install it as /usr/bin/bc and save the GNU oracle separately.
 #![forbid(unsafe_code)]
 use std::{
     env, fs, io,
@@ -20,14 +21,32 @@ fn output(cmd: &mut Command) -> io::Result<Output> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.len() != 3 {
-        return Err("usage: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR".into());
+    if !(3..=4).contains(&args.len()) {
+        return Err("usage: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR [GNU_BC]".into());
     }
     let src = fs::canonicalize(&args[0])?;
     fs::create_dir(&args[1])?;
     let out = fs::canonicalize(&args[1])?;
     let bin = fs::canonicalize(&args[2])?;
     let awk = bin.join("awk");
+    let bc_oracle = args.get(3).map(fs::canonicalize).transpose()?;
+    if let Some(reference) = &bc_oracle {
+        let bc = bin.join("bc");
+        assert!(
+            output(Command::new(&bc).arg("--version"))?
+                .stdout
+                .starts_with(b"bc (Rustbox) ")
+        );
+        let candidate = fs::read(&bc)?;
+        assert!(
+            fs::read(reference)? != candidate,
+            "bc oracle is the candidate"
+        );
+        assert!(
+            fs::read("/usr/bin/bc")? == candidate,
+            "/usr/bin/bc resolves to another calculator"
+        );
+    }
     let version = output(Command::new(&awk).arg("--version"))?;
     assert!(version.stdout.starts_with(b"awk (Rustbox) "));
     // The kernel also uses literal awk commands and #!/bin/awk scripts.
@@ -75,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let line = line?;
             eprintln!("{line}");
             if line.starts_with("awk:")
+                || line.starts_with("bc:")
                 || line.contains("version generation failed")
                 || line.contains("has no CRC!")
             {
@@ -105,6 +125,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(configuration.lines().any(|l| l == setting), "{setting}");
     }
     build("all")?;
+    if let Some(reference) = bc_oracle {
+        let hz = configuration
+            .lines()
+            .find_map(|l| l.strip_prefix("CONFIG_HZ="))
+            .ok_or("missing CONFIG_HZ")?;
+        let mut child = Command::new(reference)
+            .args(["-q"])
+            .arg(src.join("kernel/time/timeconst.bc"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        writeln!(child.stdin.take().unwrap(), "{hz}")?;
+        let result = child.wait_with_output()?;
+        assert!(result.status.success() && !result.stdout.is_empty());
+        assert_eq!(
+            fs::read(out.join("include/generated/timeconst.h"))?,
+            result.stdout
+        );
+        assert!(
+            Command::new("sha256sum")
+                .arg(bin.join("bc"))
+                .status()?
+                .success()
+        );
+        println!("Kbuild timeconst.h matched GNU bc at CONFIG_HZ={hz}");
+    }
     let release = fs::read_to_string(out.join("include/config/kernel.release"))?;
     assert!(release.trim() == "6.12" || release.starts_with("6.12."));
     println!("Linux {}", release.trim());

@@ -6,25 +6,27 @@
 2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the exceptions below. Keep the code as small as possible while meeting these requirements.
 3. Design for multithreaded execution, compact code, and high performance.
 4. Support both ARM64 (AArch64) and x86_64 Linux.
-5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`, and `strings`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family.
+5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`, and `strings`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family. The standalone batch calculator uses its own decimal engine.
 
 Stage the current executables with `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>`. All eight ELF commands are relative links to `rustbox-elf`.
 
 The `strings` link reads C-locale printable runs from stdin or named inputs through the confined stream interface. The default scans all bytes. The `-d` path shares the ELF section reader for initialized allocated sections. The tested options cover minimum length, decimal/octal/hexadecimal offsets and file prefixes. The Rust driver `tests/strings.rs` compares both the installed link and `rustbox-elf strings` with GNU strings on each architecture. With VMLINUX set to a linked kernel, the driver also compares the complete raw and allocated-section output with GNU. Both modes matched on a 52,395,592-byte x86_64 kernel and a 154,833,840-byte AArch64 kernel. Wide-character encodings and Unicode rendering remain outside this profile.
 
-The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk,bc` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
 ### Allocation exception
 
 Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary.
 
-### Linux ABI exception for the generators, ELF tools and text tools
+### Linux ABI exception for the generators, ELF tools, text tools and bc
 
 The standalone generators and the archive/ELF group may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. The generators use confined grammar I/O, `nm`, `size`, and standalone `objdump` use the same read-only ELF input interface, and `ar` uses confined archive I/O. The three rewriting commands share a pinned output directory, a cooperating directory lock and same-directory atomic rename. Thin-member reads in `ranlib` are restricted to the archive directory. Existing symlink, multiply linked, special-mode and xattr-bearing output inodes are rejected by the replacement path. Keep these ABI contracts inside the platform crates. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
 
 The `sed` and `grep` applets share a static executable and the existing read-only stream interface. The installer links `grep` to `sed`. Grep reads named pattern and data operands or stdin and writes only to stdout and stderr.
 
 Standalone AWK may reuse the startup, allocator and confined stream ABI for named scripts, input operands, stdin, stdout and stderr. With an explicit `--build-root DIR`, AWK may also read regular files resolved beneath that pinned directory for script-directed `getline`. Shell execution and script-directed filesystem writes stay outside this grant.
+
+Standalone `bc` may reuse the same Linux startup, allocator and confined stream interface on both architectures. It reads program text from explicitly named inputs and stdin. The program and its `read()` builtin share the stdin cursor. Its only outputs are stdout and stderr. This reuses the existing syscall permissions.
 
 The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. The approved scope excludes in-place edits, file I/O requested by scripts, and shell execution. The applet and matching engine must both forbid unsafe code.
 
@@ -90,9 +92,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | bison | 229,152 | 208,256 |
 | sed and grep (one executable) | 282,720 | 254,752 |
 | awk | 471,200 | 408,608 |
-| objdump | 4,654,496 | 2,984,936 |
-| Total executable bytes with objdump | 6,126,208 | 4,298,248 |
-| Total executable bytes without objdump | 1,471,712 | 1,313,312 |
+| bc | 194,560 | 180,064 |
+| objdump | 4,654,528 | 2,984,936 |
+| Total executable bytes with objdump | 6,320,800 | 4,478,312 |
+| Total executable bytes without objdump | 1,666,272 | 1,493,376 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -118,6 +121,27 @@ The array, bitwise, paragraph and `gensub` revision passed 33 executable compari
 | AArch64, Debian GCC 14.2.0, `defconfig` | Image, 1,309 modules, 1,191 device trees | `2d4f2be0ad1bdb52f11f624407587a9ede9b10fb1bdfd6342971c1e2d701e0d2` | `b88e3ddf5c6f46a2cf48d3f15bb254d03f2824d5c0d343363359b9eaff5e8b08` |
 
 On both targets the revised interpreter reproduced the preceding clean build’s `System.map` and `Module.symvers` byte for byte. The qualification covers compilation and artifact checks. Boot testing and a build using only Rustbox rootfs tools remain open.
+
+### Standalone bc qualification
+
+Linux Kbuild pipes the configured tick frequency to `bc -q kernel/time/timeconst.bc`. The standalone calculator executes the named file, reads that frequency through `read()`, and emits the C header used by the kernel. It uses the target's static musl startup and allocator with Rust 1.99.0. The decimal engine, parser and evaluator use safe Rust with `core` and `alloc`.
+
+The Rust executable test compares the complete generated header with GNU bc 1.07.1 for nine frequencies from 1 to 1,024 Hz. It also checks thirteen language fixtures, 512 seeded arithmetic cases and six rejected inputs, ordered program files, and denial of missing and unsupported device inputs. Run `tests/bc.rs` as a compiled driver with arguments `BC GNU_BC LINUX_SOURCE/kernel/time/timeconst.bc`. Set `UBSAN_CC` to a native C compiler to exercise the generated header in the two generic Linux jiffies conversion expressions. Each native target passed 200,000 conversions. The three x86_64 glibc-hosted Rust arithmetic tests passed ASan and Valgrind. Memcheck reported zero errors, zero definitely lost bytes and 48 possibly lost bytes. UBSan covered the C header consumer. The Linux executable itself was exercised by the differential driver.
+
+The supported profile is batch computation, including `-q`, `-l`, decimal arithmetic, bases, functions, arrays, loops and `read()`. The calculator bounds a program unit at 16 MiB and parser and evaluator nesting at 64. Interactive editing, GNU bytecode output, environment-controlled line length and complete GNU compatibility remain open. Lean checks the quotient and remainder invariant of the long-division algorithm. TLC explored 27 distinct states of a model in which the program reader and `read()` consume a buffered input in arbitrary chunks. A proof connecting the full Rust interpreter to a language specification remains open. [Division proof](proofs/BcDivision.lean) · [Input model](proofs/BcInput.tla) · [Rust executable tests](tests/bc.rs)
+
+A black-box AFL++ differential run found that square roots of zero and one retained a fractional scale. All 54 saved inputs passed after correcting this. The bounded rerun logged 1,058 executions with zero saved mismatches or hangs. One stream behavior differs from GNU bc 1.07.1: when a named program calls `read()` and stdin contains additional program lines, Rustbox executes those remaining lines in order. The reference discarded them in the piped fixture. The Linux time-constant program calls `halt` after reading its one value.
+
+During the clean builds, three runs generating a 300 Hz header on each VM took 0.07–0.27 seconds on x86_64 and less than 0.02 seconds on AArch64. The measured peak resident sets were 256 KiB and 400 KiB respectively. These measurements include startup and confinement under concurrent compiler load.
+
+For native kernel qualification, compile `tests/kernel-awk.rs` and pass `SOURCE FRESH_OUTPUT BIN_DIR GNU_BC`. Install the Rustbox calculator at both `BIN_DIR/bc` and `/usr/bin/bc` in the build environment. Keep the GNU executable at a separate path for the independent header comparison. The driver also uses Rustbox AWK, Flex and Bison.
+
+| Clean Linux 6.12.0 build | CONFIG_HZ | Products | Installed bc SHA-256 | Kernel image SHA-256 |
+| --- | ---: | --- | --- | --- |
+| x86_64 | 1000 | bzImage and 9 modules | `f3f3fef02d066d9997d6c52d4ed49b4398a9d76871a0a8e43a19119ebc954751` | `53c01dd414a930066adae38a43a28df0a9841b0d0d04bf48e851285cd36831d9` |
+| AArch64 | 250 | Image, 1,309 modules and 1,191 device trees | `b1d7667f877e03ad11cfdf4f645334c64aad9e386c034f36432385e18fd10ff6` | `4a6a0cbaffff63ead108d068bde9b749ec8eefd1796a64b403088d1c7628b687` |
+
+Both builds reproduced the preceding AWK qualification’s `System.map` and `Module.symvers` byte for byte. Each build used the host compiler and remaining host utilities. Kernel boot testing and a complete Rustbox-only userspace build remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 
