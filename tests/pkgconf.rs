@@ -1,0 +1,397 @@
+//! Rust driver for installed pkgconf, its pkg-config link, GNU-style queries and Kbuild consumers.
+#![forbid(unsafe_code)]
+use std::{
+    env, fs,
+    io::Write,
+    os::unix::fs::symlink,
+    path::Path,
+    process::{Command, Output},
+};
+
+fn normalized(out: &Output) -> Vec<u8> {
+    // pkgconf 1.8 appends a blank before the newline of flag lists.
+    let s = std::str::from_utf8(&out.stdout).unwrap();
+    s.trim_end_matches([' ', '\n']).as_bytes().to_vec()
+}
+fn run(bin: &Path, args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Output {
+    let mut c = Command::new(bin);
+    for (k, _) in env::vars_os() {
+        if k.to_string_lossy().starts_with("PKG_CONFIG_") {
+            c.env_remove(k);
+        }
+    }
+    c.env("PKG_CONFIG_LIBDIR", dir)
+        .env("LC_ALL", "C")
+        .args(args);
+    for &(k, v) in settings {
+        c.env(k, v);
+    }
+    c.output().unwrap()
+}
+fn fixture(dir: &Path, name: &str, tail: &str) {
+    fs::write(
+        dir.join(format!("{name}.pc")),
+        format!("Name: {name}\nDescription: test {name}\nVersion: 1.2\n{tail}\n"),
+    )
+    .unwrap();
+}
+fn compare(bin: &Path, oracle: &Path, dir: &Path, args: &[&str], settings: &[(&str, &str)]) {
+    let a = run(bin, args, dir, settings);
+    let b = run(oracle, args, dir, settings);
+    assert_eq!(
+        (a.status.code(), normalized(&a)),
+        (b.status.code(), normalized(&b)),
+        "{args:?}: candidate {} reference {}",
+        String::from_utf8_lossy(&a.stderr),
+        String::from_utf8_lossy(&b.stderr)
+    );
+}
+
+// Compile a real libelf + libcrypto consumer using only the flags under test.
+// The Linux C dependencies exercise their normal ABI under UBSan.
+fn consumer(bin: &Path, db: &Path, temp: &Path, cc: &std::ffi::OsStr) {
+    let output = run(bin, &["--cflags", "--libs", "libelf", "libcrypto"], db, &[]);
+    assert!(output.status.success());
+    let source = temp.join("consumer.c");
+    fs::write(&source, b"#include <libelf.h>\n#include <openssl/evp.h>\nint main(void){return elf_version(EV_CURRENT)==EV_NONE || EVP_sha256()==0;}\n").unwrap();
+    let executable = temp.join("consumer");
+    let build = Command::new(cc)
+        .arg(&source)
+        .args(["-fsanitize=undefined", "-fno-sanitize-recover=all"])
+        .args(
+            std::str::from_utf8(&output.stdout)
+                .unwrap()
+                .split_ascii_whitespace(),
+        )
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "{}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    assert!(Command::new(executable).status().unwrap().success());
+    println!("UBSan libelf and libcrypto consumer passed");
+}
+
+fn kconfig(bin: &Path, oracle: &Path, source: &Path, dir: &Path) {
+    let pc = dir.join("kconfig-db");
+    fs::create_dir(&pc).unwrap();
+    for name in [
+        "ncursesw",
+        "menuw",
+        "panelw",
+        "gtk+-2.0",
+        "gmodule-2.0",
+        "libglade-2.0",
+        "Qt6Core",
+        "Qt6Widgets",
+        "Qt6Gui",
+    ] {
+        fs::write(pc.join(format!("{name}.pc")),format!("Name: {name}\nDescription: fixture\nVersion: 6.1\nlibexecdir=/fixture/qt/libexec\nCflags: -I/fixture/include/{name}\nLibs: -L/fixture/lib -l{name}\n")).unwrap();
+    }
+    for script in ["mconf", "nconf", "gconf", "qconf"] {
+        let mut results = Vec::new();
+        for tool in [oracle, bin] {
+            let files = [dir.join("cflags"), dir.join("libs"), dir.join("bins")];
+            for f in &files {
+                fs::write(f, b"untouched").unwrap();
+            }
+            let output = Command::new("sh")
+                .arg(source.join(format!("scripts/kconfig/{script}-cfg.sh")))
+                .args(&files)
+                .env("HOSTPKG_CONFIG", tool)
+                .env_remove("PKG_CONFIG_PATH")
+                .env("PKG_CONFIG_LIBDIR", &pc)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{script}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let values: Vec<_> = files
+                .iter()
+                .map(|f| {
+                    fs::read_to_string(f)
+                        .unwrap()
+                        .lines()
+                        .map(str::trim_end)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .collect();
+            assert!(
+                values[0].contains("/fixture/include/") && values[1].contains("/fixture/lib"),
+                "{script}: {values:?}"
+            );
+            results.push(values);
+        }
+        assert_eq!(results[0], results[1], "{script}");
+    }
+    println!("four Linux Kconfig scripts agreed on compiler, linker and tool paths");
+}
+
+fn record() {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let out = Command::new(env::var_os("RUSTBOX_TEST_PKGCONF").unwrap())
+        .args(&args)
+        .output()
+        .unwrap();
+    let words: Vec<_> = args.iter().map(|s| s.to_str().unwrap()).collect();
+    let line = format!(
+        "{}\t{}\t{}\n",
+        out.status.success(),
+        words.join(" "),
+        String::from_utf8_lossy(&out.stdout).trim_end()
+    );
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(env::var_os("RUSTBOX_TEST_PKG_LOG").unwrap())
+        .unwrap()
+        .write_all(line.as_bytes())
+        .unwrap();
+    std::io::stdout().write_all(&out.stdout).unwrap();
+    std::io::stderr().write_all(&out.stderr).unwrap();
+    std::process::exit(out.status.code().unwrap_or(1));
+}
+
+fn kernel(args: &[String]) {
+    let [driver, source, out, bin, bc] = args else {
+        panic!("--kernel KERNEL_DRIVER SOURCE FRESH_OUTPUT BIN_DIR GNU_BC")
+    };
+    let bin = fs::canonicalize(bin).unwrap();
+    let record_dir = env::temp_dir().join(format!("pkgconf-kbuild-{}", std::process::id()));
+    fs::create_dir(&record_dir).unwrap();
+    let wrapper = record_dir.join("record-host-pkg-config");
+    symlink(env::current_exe().unwrap(), &wrapper).unwrap();
+    let log = record_dir.join("queries");
+    let status = Command::new(driver)
+        .args([source, out])
+        .arg(&bin)
+        .arg(bc)
+        .env("RUSTBOX_TEST_HOSTPKG_CONFIG", &wrapper)
+        .env("RUSTBOX_TEST_PKGCONF", bin.join("pkg-config"))
+        .env("RUSTBOX_TEST_PKG_LOG", &log)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let queries = fs::read_to_string(&log).unwrap();
+    for (pkg, flag) in [("libcrypto", "-lcrypto"), ("libelf", "-lelf")] {
+        if pkg == "libelf" && cfg!(target_arch = "aarch64") {
+            continue;
+        }
+        let mut compile = false;
+        let mut link = false;
+        for line in queries.lines() {
+            let mut fields = line.split('\t');
+            let (status, args, output) = (
+                fields.next().unwrap(),
+                fields.next().unwrap(),
+                fields.next().unwrap(),
+            );
+            let words: Vec<_> = args.split_ascii_whitespace().collect();
+            if !words.contains(&pkg) {
+                continue;
+            }
+            assert_eq!(status, "true", "{line}");
+            compile |= words.contains(&"--cflags");
+            link |= words.contains(&"--libs") && output.split_ascii_whitespace().any(|s| s == flag);
+        }
+        assert!(
+            compile && link,
+            "missing Kbuild queries for {pkg}: {queries}"
+        );
+    }
+    println!(
+        "{} recorded Kbuild package queries; required compiler and linker queries passed",
+        queries.lines().count()
+    );
+    fs::remove_dir_all(record_dir).unwrap();
+}
+
+fn main() {
+    if env::args()
+        .next()
+        .unwrap()
+        .ends_with("/record-host-pkg-config")
+    {
+        record();
+    }
+    let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--kernel") {
+        kernel(&args[1..]);
+        return;
+    }
+    let [bin, oracle, db, rest @ ..] = args.as_slice() else {
+        panic!("pkgconf-test PKGCONF ORACLE NATIVE_PC_DIR [AFL_SEED]")
+    };
+    let bin = fs::canonicalize(bin).unwrap();
+    let oracle = fs::canonicalize(oracle).unwrap();
+    let alias = bin.with_file_name("pkg-config");
+    let dir = env::temp_dir().join(format!("pkgconf-test-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    if let [seed] = rest {
+        let bytes = fs::read(seed).unwrap();
+        let parts = |v: &[u8]| {
+            v.iter()
+                .take(20)
+                .map(|b| ["1", "0", "a", ".", "~", "-", "9", "b"][(b % 8) as usize])
+                .collect::<String>()
+        };
+        let (a, b) = bytes.split_at(bytes.len() / 2);
+        let (a, b) = (format!("1{}", parts(a)), format!("1{}", parts(b)));
+        fs::write(
+            dir.join("a.pc"),
+            format!("Name: a\nDescription: a\nVersion: {a}\n"),
+        )
+        .unwrap();
+        let flags = ["--exists", &format!("a >= {b}")];
+        let x = run(&bin, &flags, &dir, &[]);
+        let y = run(&oracle, &flags, &dir, &[]);
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(x.status.code(), y.status.code(), "{a} >= {b}");
+        return;
+    }
+    assert!(rest.is_empty());
+    if let Some(cc) = env::var_os("UBSAN_CC") {
+        consumer(&alias, Path::new(db), &dir, &cc);
+    }
+    if let Some(src) = env::var_os("LINUX_SOURCE") {
+        kconfig(&alias, &oracle, Path::new(&src), &dir);
+    }
+
+    for tool in [&bin, &alias] {
+        for pkg in ["libelf", "libcrypto"] {
+            for flag in ["--exists", "--cflags", "--libs", "--modversion", "--static"] {
+                compare(tool, &oracle, Path::new(db), &[flag, pkg], &[]);
+            }
+        }
+    }
+    fixture(&dir, "base", "Libs: -lbase\nCflags: -DBASE");
+    fixture(
+        &dir,
+        "util",
+        "Requires: base >= 1.01\nLibs: -lutil\nCflags: -DUTIL",
+    );
+    fixture(&dir, "private", "Libs: -lpriv\nCflags: -DPRIV");
+    fixture(
+        &dir,
+        "root",
+        "prefix=/opt/sdk\ninc=${prefix}/include\nRequires: util, base\nRequires.private: private\nCflags: -I${inc} -DROOT\nLibs: -L${prefix}/lib -lroot\nLibs.private: -lm",
+    );
+    for args in [
+        &["--exists", "root >= 1.2"][..],
+        &["--exists", "root > 1.2"],
+        &["--exists", "absent"],
+        &["--modversion", "root", "base"],
+        &["--cflags", "root"],
+        &["--libs", "root"],
+        &["--libs", "--cflags", "root"],
+        &["--static", "--libs", "root"],
+        &["--variable=inc", "root"],
+        &["--libs-only-L", "root"],
+        &["--libs-only-l", "root"],
+        &["--atleast-version=1.1", "root"],
+        &["--max-version", "1.1", "root"],
+        &["--define-variable=prefix=/other", "--variable=inc", "root"],
+    ] {
+        compare(&bin, &oracle, &dir, args, &[]);
+    }
+    compare(
+        &bin,
+        &oracle,
+        &dir,
+        &["--cflags", "--libs", "root"],
+        &[("PKG_CONFIG_SYSROOT_DIR", "/cross")],
+    );
+    compare(
+        &bin,
+        &oracle,
+        &dir,
+        &["--variable=inc", "root"],
+        &[("PKG_CONFIG_SYSROOT_DIR", "/cross")],
+    );
+    fixture(&dir, "cycle-a", "Requires: cycle-b\nLibs: -la");
+    fixture(&dir, "cycle-b", "Requires: cycle-a\nLibs: -lb");
+    compare(&bin, &oracle, &dir, &["--libs", "cycle-a"], &[]);
+    fixture(&dir, "incompatible", "Requires: base >= 2");
+    compare(
+        &bin,
+        &oracle,
+        &dir,
+        &["--exists", "util", "incompatible"],
+        &[],
+    );
+    fixture(&dir, "conflict", "Requires: base\nConflicts: base >= 1");
+    compare(&bin, &oracle, &dir, &["--exists", "conflict"], &[]);
+    symlink("base.pc", dir.join("alias.pc")).unwrap();
+    compare(&bin, &oracle, &dir, &["--libs", "alias"], &[]);
+    let high = dir.join("other");
+    fs::create_dir(&high).unwrap();
+    fixture(&high, "base", "Libs: -loverride");
+    compare(
+        &bin,
+        &oracle,
+        &dir,
+        &["--libs", "base"],
+        &[("PKG_CONFIG_PATH", high.to_str().unwrap())],
+    );
+    for op in [
+        "--atleast-pkgconfig-version=0.9.0",
+        "--atleast-pkgconfig-version=99",
+    ] {
+        compare(&bin, &oracle, &dir, &[op], &[]);
+    }
+    // Exhaust the 64 forward-edge graphs on four ordered packages.
+    for mask in 0..64 {
+        let mut edge = 0;
+        let ids = ["node0", "node1", "node2", "node3"];
+        for (i, id) in ids.iter().enumerate() {
+            let mut deps = Vec::new();
+            for child in &ids[i + 1..] {
+                if mask & (1 << edge) != 0 {
+                    deps.push(*child);
+                }
+                edge += 1;
+            }
+            fixture(
+                &dir,
+                id,
+                &format!("Requires: {}\nCflags: -D{id}\nLibs: -l{id}", deps.join(" ")),
+            );
+        }
+        compare(
+            &bin,
+            &oracle,
+            &dir,
+            &["--static", "--cflags", "--libs", "node0"],
+            &[],
+        );
+    }
+    let restricted = dir.join("restricted");
+    fs::create_dir(&restricted).unwrap();
+    symlink("../base.pc", restricted.join("escape.pc")).unwrap();
+    symlink("/dev/zero", restricted.join("device.pc")).unwrap();
+    fixture(&restricted, "bad", "Requires: ../base");
+    fixture(&restricted, "loop", "x=${x}\nCflags: ${x}");
+    for name in ["escape", "device", "../base", "bad", "loop"] {
+        let a = run(&bin, &["--cflags", name], &restricted, &[]);
+        assert!(
+            !a.status.success() && a.stdout.is_empty() && !a.stderr.is_empty(),
+            "{name}"
+        );
+    }
+    assert!(
+        !run(&alias, &["--exists", "libelf"], Path::new(""), &[])
+            .status
+            .success()
+    );
+    fs::remove_dir_all(dir).unwrap();
+    println!(
+        "both entry points, native metadata, query fixtures, 64 dependency graphs, cross sysroot and confinement passed"
+    );
+}

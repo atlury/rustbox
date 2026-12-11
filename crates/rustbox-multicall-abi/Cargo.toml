@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rustbox-pkgconf = { path = "../../applets/pkgconf", optional = true }
 rustbox-bc = { path = "../../applets/bc", optional = true }
 rustbox-awk = { path = "../../applets/awk", optional = true }
 rustbox-grep = { path = "../../applets/grep", optional = true }
@@ -22,10 +23,11 @@ rustbox-bison = { path = "../../applets/bison", optional = true }
 libc = { version = "=0.2.191", default-features = false }
 
 [features]
+pkgconf = ["dep:rustbox-pkgconf"]
 bc = ["dep:rustbox-bc"]
 awk = ["dep:rustbox-awk"]
 sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
-default = ["elf-tools", "bison", "flex", "objdump", "sed", "awk", "bc"]
+default = ["elf-tools", "bison", "flex", "objdump", "sed", "awk", "bc", "pkgconf"]
 objdump = ["dep:rustbox-objdump"]
 elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-strings", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
 flex = ["dep:rustbox-flex"]
@@ -77,5 +79,12 @@ bench = false
 name = "bc"
 required-features = ["bc"]
 path = "src/bin/bc.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "pkgconf"
+required-features = ["pkgconf"]
+path = "src/bin/pkgconf.rs"
 test = false
 bench = false

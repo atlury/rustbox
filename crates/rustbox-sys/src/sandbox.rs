@@ -23,7 +23,7 @@ pub(super) fn confine(
     proc_fds: Option<&Fd>,
     build_root: Option<&Fd>,
 ) -> Result<(), String> {
-    restrict(dirs, proc_fds, build_root, None, None)
+    restrict(dirs, proc_fds, build_root, None, None, &[])
 }
 
 pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Result<(), String> {
@@ -33,11 +33,23 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
         member_dir,
         Some(temp),
         None,
+        &[],
     )
 }
 
 pub(super) fn for_streams(inputs: &[Fd], root: Option<&Fd>) -> Result<(), String> {
-    restrict(&[], None, root, None, Some(inputs))
+    restrict(
+        &[],
+        None,
+        root,
+        None,
+        Some(inputs),
+        root.map_or(&[], core::slice::from_ref),
+    )
+}
+
+pub(super) fn for_metadata(dirs: &[Fd]) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(dirs), dirs)
 }
 
 fn restrict(
@@ -46,6 +58,7 @@ fn restrict(
     build_root: Option<&Fd>,
     temp: Option<i32>,
     inputs: Option<&[Fd]>,
+    lookup_dirs: &[Fd],
 ) -> Result<(), String> {
     let handled = (TRUNCATE << 1) - 1;
     let fd = unsafe {
@@ -111,7 +124,7 @@ fn restrict(
         proc_fds.is_some() || build_root.is_some(),
         temp,
         inputs.is_some(),
-        build_root.filter(|_| inputs.is_some()),
+        lookup_dirs,
     )
 }
 
@@ -125,7 +138,7 @@ fn filter(
     allow_input: bool,
     temp: Option<i32>,
     streams: bool,
-    stream_root: Option<&Fd>,
+    lookup_dirs: &[Fd],
 ) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
@@ -176,14 +189,17 @@ fn filter(
             allow,
         ]);
     }
-    if let Some(root) = stream_root {
+    if !lookup_dirs.is_empty() {
+        let skip =
+            u8::try_from(lookup_dirs.len() + 3).map_err(|_| "too many lookup directories")?;
         code.extend([
-            ins(EQUAL, 0, 4, libc::SYS_openat2 as u32),
+            ins(EQUAL, 0, skip, libc::SYS_openat2 as u32),
             ins(LOAD, 0, 0, 16),
-            ins(EQUAL, 1, 0, root.0 as u32),
-            deny,
-            allow,
         ]);
+        for (idx, dir) in lookup_dirs.iter().enumerate() {
+            code.push(ins(EQUAL, (lookup_dirs.len() - idx) as u8, 0, dir.0 as u32));
+        }
+        code.extend([deny, allow]);
     }
     if streams {
         // Only stdin's shared offset needs restoring after buffered read-ahead.

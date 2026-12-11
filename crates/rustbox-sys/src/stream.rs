@@ -117,31 +117,39 @@ pub fn exit(status: i32) -> ! {
 
 impl BuildRoot {
     pub fn open(&self, name: &[u8]) -> Result<Reader, String> {
-        // Pin without opening a device or FIFO. Resolve the entire lookup under
-        // the selected root even when a directory is concurrently renamed.
-        let mut how: libc::open_how = unsafe { core::mem::zeroed() };
-        how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
-        how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS | libc::RESOLVE_NO_XDEV;
-        let raw = unsafe {
-            libc::syscall(
-                libc::SYS_openat2,
-                self.0.0,
-                path(name)?.as_ptr(),
-                &how,
-                core::mem::size_of_val(&how),
-            )
-        };
-        if raw < 0 {
-            return Err(failure("pin build input"));
-        }
-        let pin = Fd(raw as i32);
-        if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
-            return Err("expected a regular build input".into());
-        }
-        // Reopen the verified inode while its descriptor is still owned.
-        Operand(Ok(Some(path(
-            alloc::format!("/proc/self/fd/{}", pin.0).as_bytes(),
-        )?)))
-        .open()
+        rooted_reader(&self.0, name)?.ok_or_else(|| "pin build input: Linux errno 2".into())
     }
+}
+
+pub(super) fn rooted_reader(dir: &Fd, name: &[u8]) -> Result<Option<Reader>, String> {
+    // Pin without opening a device or FIFO. Resolve the entire lookup under
+    // the selected root even when a directory is concurrently renamed.
+    let mut how: libc::open_how = unsafe { core::mem::zeroed() };
+    how.flags = (libc::O_PATH | libc::O_CLOEXEC) as u64;
+    how.resolve = libc::RESOLVE_BENEATH | libc::RESOLVE_NO_MAGICLINKS | libc::RESOLVE_NO_XDEV;
+    let raw = unsafe {
+        libc::syscall(
+            libc::SYS_openat2,
+            dir.0,
+            path(name)?.as_ptr(),
+            &how,
+            core::mem::size_of_val(&how),
+        )
+    };
+    if raw < 0 {
+        if errno() == libc::ENOENT {
+            return Ok(None);
+        }
+        return Err(failure("pin build input"));
+    }
+    let pin = Fd(raw as i32);
+    if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return Err("expected a regular build input".into());
+    }
+    // Reopen the verified inode while its descriptor is still owned.
+    Operand(Ok(Some(path(
+        alloc::format!("/proc/self/fd/{}", pin.0).as_bytes(),
+    )?)))
+    .open()
+    .map(Some)
 }

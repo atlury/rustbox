@@ -69,7 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &env::var_os("PATH").ok_or("missing PATH")?,
     )))?;
     let build = |target: &str| -> Result<(), Box<dyn std::error::Error>> {
-        let mut child = Command::new("make")
+        let mut make = Command::new("make");
+        if let Some(tool) = env::var_os("RUSTBOX_TEST_HOSTPKG_CONFIG") {
+            make.arg(format!("HOSTPKG_CONFIG={}", Path::new(&tool).display()));
+        }
+        let mut child = make
             .arg("-C")
             .arg(&src)
             .arg(format!("O={}", out.display()))
@@ -111,11 +115,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
     };
     build(config)?;
-    let st = Command::new(src.join("scripts/config"))
-        .arg("--file")
-        .arg(out.join(".config"))
-        .args(["-e", "OF", "-e", "MODULES", "-e", "MODVERSIONS"])
-        .status()?;
+    let mut config_tool = Command::new(src.join("scripts/config"));
+    config_tool.arg("--file").arg(out.join(".config")).args([
+        "-e",
+        "OF",
+        "-e",
+        "MODULES",
+        "-e",
+        "MODVERSIONS",
+    ]);
+    if env::var_os("RUSTBOX_TEST_HOSTPKG_CONFIG").is_some() {
+        config_tool.args(["-e", "MODULE_SIG"]);
+    }
+    let st = config_tool.status()?;
     if !st.success() {
         return Err("scripts/config failed".into());
     }

@@ -12,13 +12,13 @@ Stage the current executables with `make install BIN_DIR=target/<triple>/release
 
 The `strings` link reads C-locale printable runs from stdin or named inputs through the confined stream interface. The default scans all bytes. The `-d` path shares the ELF section reader for initialized allocated sections. The tested options cover minimum length, decimal/octal/hexadecimal offsets and file prefixes. The Rust driver `tests/strings.rs` compares both the installed link and `rustbox-elf strings` with GNU strings on each architecture. With VMLINUX set to a linked kernel, the driver also compares the complete raw and allocated-section output with GNU. Both modes matched on a 52,395,592-byte x86_64 kernel and a 154,833,840-byte AArch64 kernel. Wide-character encodings and Unicode rendering remain outside this profile.
 
-The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk,bc` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk,bc,pkgconf` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
 ### Allocation exception
 
 Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `Vec`, `Box`, `String`, and `BTreeMap`. The exception covers their underlying `core` and `alloc` implementations and the global allocator operations needed to obtain, resize, and release memory. Identify the allocator backend and toolchain version when qualifying a shipped binary.
 
-### Linux ABI exception for the generators, ELF tools, text tools and bc
+### Linux ABI exceptions for installed tools
 
 The standalone generators and the archive/ELF group may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. The generators use confined grammar I/O, `nm`, `size`, and standalone `objdump` use the same read-only ELF input interface, and `ar` uses confined archive I/O. The three rewriting commands share a pinned output directory, a cooperating directory lock and same-directory atomic rename. Thin-member reads in `ranlib` are restricted to the archive directory. Existing symlink, multiply linked, special-mode and xattr-bearing output inodes are rejected by the replacement path. Keep these ABI contracts inside the platform crates. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
 
@@ -27,6 +27,8 @@ The `sed` and `grep` applets share a static executable and the existing read-onl
 Standalone AWK may reuse the startup, allocator and confined stream ABI for named scripts, input operands, stdin, stdout and stderr. With an explicit `--build-root DIR`, AWK may also read regular files resolved beneath that pinned directory for script-directed `getline`. Shell execution and script-directed filesystem writes stay outside this grant.
 
 Standalone `bc` may reuse the same Linux startup, allocator and confined stream interface on both architectures. It reads program text from explicitly named inputs and stdin. The program and its `read()` builtin share the stdin cursor. Its only outputs are stdout and stderr. This reuses the existing syscall permissions.
+
+Standalone `pkgconf` and the `pkg-config` link may reuse the Linux startup, allocator and confined read interface. The applet reads its supported `PKG_CONFIG_*` settings, pins the selected search directories, and resolves single-component `.pc` names beneath them. It inspects the pinned inode before opening a regular file for reading. Results go to stdout and diagnostics to stderr. Directory enumeration and filesystem writes are outside this grant.
 
 The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. The approved scope excludes in-place edits, file I/O requested by scripts, and shell execution. The applet and matching engine must both forbid unsafe code.
 
@@ -87,15 +89,16 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 
 | Static ELF, bytes | x86_64 | AArch64 |
 | --- | ---: | ---: |
-| rustbox-elf (eight command links) | 275,264 | 247,360 |
-| flex | 213,376 | 194,336 |
+| rustbox-elf (eight command links) | 275,872 | 247,376 |
+| flex | 213,504 | 194,464 |
 | bison | 229,152 | 208,256 |
-| sed and grep (one executable) | 282,720 | 254,752 |
-| awk | 471,200 | 408,608 |
-| bc | 194,560 | 180,064 |
+| sed and grep (one executable) | 282,848 | 254,672 |
+| awk | 471,616 | 408,896 |
+| bc | 194,528 | 180,000 |
+| pkgconf and pkg-config (one executable) | 161,664 | 149,200 |
 | objdump | 4,654,528 | 2,984,936 |
-| Total executable bytes with objdump | 6,320,800 | 4,478,312 |
-| Total executable bytes without objdump | 1,666,272 | 1,493,376 |
+| Total executable bytes with objdump | 6,483,712 | 4,627,800 |
+| Total executable bytes without objdump | 1,829,184 | 1,642,864 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -142,6 +145,29 @@ For native kernel qualification, compile `tests/kernel-awk.rs` and pass `SOURCE 
 | AArch64 | 250 | Image, 1,309 modules and 1,191 device trees | `b1d7667f877e03ad11cfdf4f645334c64aad9e386c034f36432385e18fd10ff6` | `4a6a0cbaffff63ead108d068bde9b749ec8eefd1796a64b403088d1c7628b687` |
 
 Both builds reproduced the preceding AWK qualification’s `System.map` and `Module.symvers` byte for byte. Each build used the host compiler and remaining host utilities. Kernel boot testing and a complete Rustbox-only userspace build remain open.
+
+### pkgconf and pkg-config qualification
+
+Both names use one stripped static ELF built with Rust 1.99.0 and the target musl allocator. The safe `no_std` resolver checks constraints and conflicts, expands variables, and emits ordered compiler and linker flags for public and private dependencies. The default metadata directories include the native multiarch path. For cross builds, set `PKG_CONFIG_LIBDIR` to the target metadata directories and `PKG_CONFIG_SYSROOT_DIR` to the target sysroot. An explicitly empty `PKG_CONFIG_LIBDIR` suppresses the native defaults.
+
+Run the compiled Rust test driver with `PKGCONF REFERENCE NATIVE_PC_DIR`. Set `LINUX_SOURCE` for the four Linux 6.12 Kconfig scripts and `UBSAN_CC` for the native C library consumer. The flags comparison discounts pkgconf 1.8.1’s trailing space on each line. [Rust test driver](tests/pkgconf.rs)
+
+| Check | Result |
+| --- | --- |
+| Installed commands | Both architectures agreed with pkgconf 1.8.1 on the query fixtures, all 64 forward-edge graphs on four packages, and all four Kconfig scripts with fixture metadata. Autoconf’s `PKG_CHECK_MODULES([CRYPTO],[libcrypto >= 1])` accepted the 0.9.0 interface probe and obtained `-lcrypto`. |
+| Fuzzing and instrumentation | AFL++ logged 3,389 executable version comparisons with zero saved mismatches or hangs. Two x86_64 parser tests passed ASan and Valgrind with zero errors, zero definitely lost bytes and 48 possibly lost bytes. A UBSan-linked libelf/libcrypto consumer ran on both architectures. |
+| Lean and TLC | Lean checked decimal version-segment ordering, seccomp jump offsets, descriptor membership and pinned inode identity. TLC checked 40 states of the inode rename model and 208 of the two-directory search model, including lookup order and termination. [Version proof](proofs/PkgVersion.lean) · [Seccomp proof](proofs/PkgLookup.lean) · [Inode proof](proofs/AwkRoot.lean) · [Search model](proofs/PkgSearch.tla) |
+| Shared I/O regressions | Each target passed 33 AWK comparisons plus confined input checks, 114 grep comparisons and 13 strings comparisons through each entry point. The x86_64 AWK shift tests used the qualified GNU awk 5.4.1 oracle. The distribution’s 5.2.1 differs for shifts of 64 or more. |
+| Time and memory | Three `--libs libcrypto libelf` runs during kernel compilation took 0.02–0.07 seconds with 256 KiB peak RSS on x86_64 and at most 0.01 seconds with 400 KiB on AArch64. |
+
+For a clean build, run the same driver with `--kernel KERNEL_AWK_DRIVER SOURCE FRESH_OUTPUT BIN_DIR GNU_BC`. It enables module signing, forwards Kbuild’s `HOSTPKG_CONFIG` calls to `BIN_DIR/pkg-config`, and checks their exit status and linker flags. This catches Kbuild’s silent fallback to `-lelf` or `-lcrypto`. The environment supplies the compiler and OpenSSL command for key generation. [Build environment](#standalone-bc-qualification)
+
+| Clean Linux 6.12.0 build | Recorded package queries | Products | Installed pkgconf SHA-256 | Kernel image SHA-256 |
+| --- | ---: | --- | --- | --- |
+| x86_64, Ubuntu GCC 13.3.0 | 18 | bzImage and 9 modules | `f4f835c3eb4327256502ce925be5d65314b94877f074e59a3c9bea6a35ed9660` | `2f1f6074d9bf2d82c6c9ac2c62f6267f0f65329ac1969a1398bc347339db1e4e` |
+| AArch64, Debian GCC 14.2.0 | 16 | Image, 1,309 modules and 1,191 device trees | `542082b4fe00027e6e08da4224eb34296da8e245e87db06ff0a54395a60a744f` | `a19322c5947a9fda983ebf91182340eaa0c26ce728b83a8bd6cee991aa62f77b` |
+
+The current build-tool profile uses UTF-8 metadata and named module queries. Full pkgconf compatibility and a source-level proof of the resolver remain open. Package enumeration, virtual providers, explicit file paths, prefix relocation and pkgconf’s full fragment grammar require further work. Limits are 64 search directories, 1 MiB per file, 1,024 loaded modules, 64 dependency levels and a 16 MiB combined input and expansion budget.
 
 ### Archive indexing, ELF inspection and rewriting
 

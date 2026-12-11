@@ -137,6 +137,7 @@ dependencies = [
  "rustbox-grep",
  "rustbox-nm",
  "rustbox-objdump",
+ "rustbox-pkgconf",
  "rustbox-readelf",
  "rustbox-sed",
  "rustbox-size",
@@ -167,6 +168,13 @@ dependencies = [
  "binbun-disasm",
  "elf",
  "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-pkgconf"
+version = "0.1.0"
+dependencies = [
  "rustbox-sys",
 ]
 

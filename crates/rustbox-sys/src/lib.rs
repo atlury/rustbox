@@ -1,6 +1,7 @@
 //! Linux descriptors shared by the two generators. Paths retain their Unix bytes.
 #![no_std]
 extern crate alloc;
+pub mod metadata;
 pub mod rewrite;
 pub mod stream;
 mod sandbox;
