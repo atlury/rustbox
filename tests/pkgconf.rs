@@ -134,6 +134,92 @@ fn kconfig(bin: &Path, oracle: &Path, source: &Path, dir: &Path) {
     println!("four Linux Kconfig scripts agreed on compiler, linker and tool paths");
 }
 
+fn flags_and_relocation(bin: &Path, oracle: &Path, dir: &Path) {
+    let sdk = dir.join("sdk");
+    let db = sdk.join("lib/pkgconfig");
+    fs::create_dir_all(&db).unwrap();
+    fixture(
+        &db,
+        "flags",
+        r#"prefix=/original
+inc=${prefix}/include
+Cflags: -I'${inc}/two words' -DVALUE="a\qb" -isystem /a -isystem /b -include first.h -include second.h
+Libs: -L${prefix}/lib -framework Core -framework Audio -Wl,--start-group -lx -ly -lx -Wl,--end-group"#,
+    );
+    let file = db.join("flags.pc");
+    let file = file.to_str().unwrap();
+    for flag in [
+        "--cflags",
+        "--libs",
+        "--libs-only-l",
+        "--libs-only-other",
+        "--cflags-only-I",
+        "--cflags-only-other",
+    ] {
+        compare(bin, oracle, &db, &[flag, "flags"], &[]);
+        compare(bin, oracle, &db, &["--define-prefix", flag, file], &[]);
+    }
+    for args in [
+        &["--define-prefix", "--variable=prefix", "flags"][..],
+        &["--define-prefix", "--variable=inc", "flags"],
+        &["--dont-define-prefix", "--variable=inc", "flags"],
+        &["--exists", file, ">=", "2"],
+    ] {
+        compare(bin, oracle, &db, args, &[]);
+    }
+    fixture(dir, "flags-uninstalled", "Libs: -lwrong");
+    compare(
+        bin,
+        oracle,
+        dir,
+        &["--libs", file],
+        &[("PKG_CONFIG_PATH", db.to_str().unwrap())],
+    );
+    for blocked in [
+        file.to_owned(),
+        format!("{}/../lib/pkgconfig/flags.pc", sdk.join("lib").display()),
+    ] {
+        let out = run(bin, &["--libs", &blocked], dir, &[]);
+        assert!(!out.status.success() && out.stdout.is_empty(), "{blocked}");
+    }
+    fixture(
+        &db,
+        "split-flags",
+        "Cflags: -I /a -I /b\nLibs: -L /one -l alpha -l beta",
+    );
+    let split = run(bin, &["--cflags", "--libs", "split-flags"], &db, &[]);
+    assert!(split.status.success());
+    assert_eq!(normalized(&split), b"-I/a -I/b -L/one -lalpha -lbeta");
+
+    if let Some(cc) = env::var_os("UBSAN_CC") {
+        // Each header is a separate operand. Dropping either -include breaks compilation.
+        fs::write(db.join("first.h"), "#define FIRST 19\n").unwrap();
+        fs::write(db.join("second.h"), "#define SECOND 23\n").unwrap();
+        fs::write(
+            db.join("paired.c"),
+            "int main(void){return FIRST+SECOND!=42;}\n",
+        )
+        .unwrap();
+        fixture(&db, "headers", "Cflags: -include first.h -include second.h");
+        let flags = run(bin, &["--cflags", "headers"], &db, &[]);
+        assert!(flags.status.success());
+        assert!(
+            Command::new(cc)
+                .current_dir(&db)
+                .args(
+                    std::str::from_utf8(&flags.stdout)
+                        .unwrap()
+                        .split_ascii_whitespace()
+                )
+                .args(["-fsanitize=undefined", "paired.c", "-o", "paired"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(Command::new(db.join("paired")).status().unwrap().success());
+    }
+}
+
 fn record() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let out = Command::new(env::var_os("RUSTBOX_TEST_PKGCONF").unwrap())
@@ -252,8 +338,20 @@ fn main() {
         let flags = ["--exists", &format!("a >= {b}")];
         let x = run(&bin, &flags, &dir, &[]);
         let y = run(&oracle, &flags, &dir, &[]);
-        fs::remove_dir_all(&dir).unwrap();
         assert_eq!(x.status.code(), y.status.code(), "{a} >= {b}");
+        let mut flags = String::new();
+        for (i, &byte) in bytes.iter().take(32).enumerate() {
+            let flag = match byte % 4 {
+                0 => format!(" -I'/sdk/inc {}'", byte % 7),
+                1 => format!(" -DOPT{i}=\"x\\q{byte}\""),
+                2 => format!(" -include hdr{i}.h"),
+                _ => format!(" -isystem /sdk/sys{i}"),
+            };
+            flags.push_str(&flag);
+        }
+        fixture(&dir, "flags", &format!("Cflags:{flags}"));
+        compare(&bin, &oracle, &dir, &["--cflags", "flags"], &[]);
+        fs::remove_dir_all(&dir).unwrap();
         return;
     }
     assert!(rest.is_empty());
@@ -271,6 +369,7 @@ fn main() {
             }
         }
     }
+    flags_and_relocation(&alias, &oracle, &dir);
     fixture(&dir, "base", "Libs: -lbase\nCflags: -DBASE");
     fixture(
         &dir,

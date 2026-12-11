@@ -3,13 +3,16 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod fragment;
 mod pc;
+use alloc::borrow::Cow;
 use alloc::{
     collections::{BTreeMap, BTreeSet},
     format,
     string::{String, ToString},
     vec::Vec,
 };
+use fragment::Flags;
 use pc::{Dep, Package, check_ver};
 use rustbox_sys::{
     metadata::{SearchDirs, setting},
@@ -36,6 +39,7 @@ struct Options {
     dirs: Vec<String>,
     definitions: BTreeMap<String, String>,
     roots: Vec<Dep>,
+    define_prefix: bool,
     keep_i: bool,
     keep_l: bool,
 }
@@ -80,6 +84,8 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             None
         };
         match (key, value) {
+            ("--define-prefix", _) => o.define_prefix = true,
+            ("--dont-define-prefix", _) => o.define_prefix = false,
             ("--exists", _) => o.exists = true,
             ("--static", _) => o.static_link = true,
             ("--shared", _) => o.static_link = false,
@@ -112,7 +118,7 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             _ => return Err(format!("unsupported pkg-config option {arg}")),
         }
     }
-    o.roots = pc::dependencies(&names.join(" "))?;
+    o.roots = pc::requirements(names.into_iter(), true)?;
     if o.roots.is_empty() {
         return Err("no packages specified".into());
     }
@@ -137,6 +143,7 @@ struct Graph<'a> {
     packages: BTreeMap<String, Package>,
     budget: usize,
     uninstalled: bool,
+    define_prefix: bool,
 }
 impl Graph<'_> {
     fn load(&mut self, name: &str) -> Result<(), String> {
@@ -146,19 +153,47 @@ impl Graph<'_> {
         if self.packages.len() >= 1024 {
             return Err("package graph exceeds 1024 entries".into());
         }
+        let explicit = name.rsplit_once('/');
         for (idx, dir) in self.roots.iter().enumerate() {
-            for suffix in ["-uninstalled.pc", ".pc"] {
-                if suffix.starts_with('-') && (!self.uninstalled || name.ends_with("-uninstalled"))
+            if let Some((parent, _)) = explicit {
+                // Compare only against already pinned search directories. Discard
+                // redundant separators and dots, preserving absolute vs relative.
+                let components = |c: &&str| !c.is_empty() && *c != ".";
+                if name.starts_with('/') != dir.starts_with('/')
+                    || !parent
+                        .split('/')
+                        .filter(components)
+                        .eq(dir.split('/').filter(components))
                 {
                     continue;
                 }
-                if let Some(data) = self.files.read(idx, &format!("{name}{suffix}"))? {
+            }
+            for suffix in ["-uninstalled.pc", ".pc"] {
+                if suffix.starts_with('-')
+                    && (explicit.is_some() || !self.uninstalled || name.ends_with("-uninstalled"))
+                {
+                    continue;
+                }
+                let filename;
+                let file = if let Some((_, file)) = explicit {
+                    file
+                } else {
+                    filename = format!("{name}{suffix}");
+                    &filename
+                };
+                if let Some(data) = self.files.read(idx, file)? {
                     self.budget = self
                         .budget
                         .checked_sub(data.len())
                         .ok_or("package graph byte limit exceeded")?;
-                    let pkg = pc::parse(&data, dir, self.definitions, &mut self.budget)
-                        .map_err(|e| format!("{name}: {e}"))?;
+                    let pkg = pc::parse(
+                        &data,
+                        dir,
+                        self.definitions,
+                        self.define_prefix,
+                        &mut self.budget,
+                    )
+                    .map_err(|e| format!("{name}: {e}"))?;
                     self.packages.insert(name.into(), pkg);
                     return Ok(());
                 }
@@ -225,48 +260,16 @@ impl Graph<'_> {
     }
 }
 
-fn rooted(path: &str, root: &str) -> String {
+fn rooted<'a>(path: &'a str, root: &str) -> Cow<'a, str> {
     let root = root.trim_end_matches('/');
     if !path.starts_with('/')
         || root.is_empty()
         || path == root
         || path.strip_prefix(root).is_some_and(|p| p.starts_with('/'))
     {
-        return path.into();
+        return Cow::Borrowed(path);
     }
-    format!("{root}{path}")
-}
-
-fn fragment(f: &str, prefix: &str, system: &[String], keep: bool, root: &str) -> Option<String> {
-    if let Some(path) = f.strip_prefix(prefix) {
-        let p = rooted(path, root);
-        if !keep
-            && system
-                .iter()
-                .any(|s| s.trim_end_matches('/') == p.trim_end_matches('/'))
-        {
-            return None;
-        }
-        Some(format!("{prefix}{p}"))
-    } else {
-        Some(f.into())
-    }
-}
-fn flags_line(flags: Vec<String>) -> String {
-    let mut out = String::new();
-    for f in flags {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        for c in f.chars() {
-            if !c.is_ascii_alphanumeric() && !"_+-=.,/:@%".contains(c) {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-    }
-    out.push('\n');
-    out
+    Cow::Owned(format!("{root}{path}"))
 }
 
 fn query(o: &mut Options) -> Result<String, String> {
@@ -310,6 +313,7 @@ fn query(o: &mut Options) -> Result<String, String> {
         packages: BTreeMap::new(),
         budget: 16 << 20,
         uninstalled,
+        define_prefix: o.define_prefix,
     };
     let private = o.static_link || o.flags != 0 || o.libs == 0;
     let order = g.order(&o.roots, private)?;
@@ -324,7 +328,7 @@ fn query(o: &mut Options) -> Result<String, String> {
                 let p = &g.packages[&d.name];
                 match &o.variable {
                     None => p.version.clone(),
-                    Some(k) => rooted(p.vars.get(k).map_or("", String::as_str), &root),
+                    Some(k) => rooted(p.vars.get(k).map_or("", String::as_str), &root).into_owned(),
                 }
             })
             .collect();
@@ -333,72 +337,37 @@ fn query(o: &mut Options) -> Result<String, String> {
             vals.join(if o.version { "\n" } else { " " })
         ));
     }
-    let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
-    if o.flags != 0 {
-        for name in &order {
-            let p = &g.packages[name];
-            for f in p
-                .cflags
-                .iter()
-                .chain(p.private_cflags.iter().filter(|_| o.static_link))
-            {
-                let kind = if f.starts_with("-I") { 1 } else { 2 };
-                if kind & o.flags != 0
-                    && let Some(f) = fragment(f, "-I", &sys_i, o.keep_i, &root)
-                    && seen.insert(f.clone())
-                {
-                    out.push(f);
-                }
-            }
+    let mut out = String::new();
+    for (libs, mask, system) in [(false, o.flags, &sys_i), (true, o.libs, &sys_l)] {
+        if mask == 0 {
+            continue;
         }
-    }
-    if o.libs != 0 {
-        let order = if private && !o.static_link {
-            g.order(&o.roots, false)?
+        let public_order;
+        let names = if libs && private && !o.static_link {
+            public_order = g.order(&o.roots, false)?;
+            &public_order
         } else {
-            order
+            &order
         };
-        let mut libs = Vec::new();
-        for name in &order {
+        let mut flags = Flags::default();
+        for name in names {
             let p = &g.packages[name];
-            for f in p
-                .libs
-                .iter()
-                .chain(p.private_libs.iter().filter(|_| o.static_link))
-            {
-                let kind = if f.starts_with("-L") {
-                    1
-                } else if f.starts_with("-l") {
-                    2
-                } else {
-                    4
-                };
-                if kind & o.libs != 0
-                    && let Some(f) = fragment(f, "-L", &sys_l, o.keep_l, &root)
-                {
-                    libs.push(f);
-                }
+            let (public, private) = if libs {
+                (&p.libs, &p.private_libs)
+            } else {
+                (&p.cflags, &p.private_cflags)
+            };
+            flags.extend(public);
+            if o.static_link {
+                flags.extend(private);
             }
         }
-        // Keep the last copy of a shared library. Static link fragments may need repeats.
-        if !o.static_link {
-            let mut seen_lib = BTreeSet::new();
-            libs.reverse();
-            libs.retain(|f| !f.starts_with("-l") || seen_lib.insert(f.clone()));
-            libs.reverse();
-        }
-        seen.clear();
-        out.extend(
-            libs.into_iter()
-                .filter(|f| !f.starts_with("-L") || seen.insert(f.clone())),
-        );
+        flags.render(&mut out, libs, o, system, &root)?;
     }
-    Ok(if o.flags | o.libs == 0 {
-        String::new()
-    } else {
-        flags_line(out)
-    })
+    if o.flags | o.libs != 0 {
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 pub fn run(args: &[&[u8]]) -> Result<(), String> {

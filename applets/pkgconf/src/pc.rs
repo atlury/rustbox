@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::fragment::words;
 use core::cmp::Ordering;
 pub(super) fn vercmp(a: &str, b: &str) -> Ordering {
     let (ab, bb) = (a.as_bytes(), b.as_bytes());
@@ -85,39 +86,62 @@ pub(super) struct Dep {
 }
 
 pub(super) fn dependencies(text: &str) -> Result<Vec<Dep>, String> {
-    let mut rest = text;
-    let mut deps = Vec::new();
+    requirements(core::iter::once(text), false)
+}
+
+pub(super) fn requirements<'a>(
+    inputs: impl Iterator<Item = &'a str>,
+    explicit_files: bool,
+) -> Result<Vec<Dep>, String> {
     let op = |c| matches!(c, '<' | '>' | '=' | '!');
-    loop {
-        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
-        if rest.is_empty() {
-            break;
+    let mut words = inputs
+        .flat_map(|mut rest| {
+            let whole_path = explicit_files && rest.contains('/') && rest.ends_with(".pc");
+            core::iter::from_fn(move || {
+                rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace());
+                if rest.is_empty() {
+                    return None;
+                }
+                let n = if whole_path {
+                    rest.len()
+                } else if rest.starts_with(',') {
+                    1
+                } else if rest.starts_with(op) {
+                    rest.find(|c| !op(c)).unwrap_or(rest.len())
+                } else {
+                    rest.find(|c: char| op(c) || c.is_ascii_whitespace() || c == ',')
+                        .unwrap_or(rest.len())
+                };
+                let (word, next) = rest.split_at(n);
+                rest = next;
+                Some(word)
+            })
+        })
+        .peekable();
+    let mut deps = Vec::new();
+    while let Some(name) = words.next() {
+        if name == "," {
+            continue;
         }
-        let end = rest
-            .find(|c: char| op(c) || c.is_ascii_whitespace() || c == ',')
-            .unwrap_or(rest.len());
-        let name = &rest[..end];
-        if !valid_name(name) {
+        let file = explicit_files
+            && name.rsplit_once('/').is_some_and(|(_, file)| {
+                file.ends_with(".pc") && file.len() > 3 && !name.split('/').any(|c| c == "..")
+            });
+        if !file && !valid_name(name) {
             return Err(format!("invalid package name: {name}"));
         }
-        rest = rest[end..].trim_start();
-        let mut constraint = None;
-        if rest.starts_with(op) {
-            let n = rest.find(|c| !op(c)).unwrap_or(rest.len());
-            let operator = &rest[..n];
+        let constraint = if let Some(operator) = words.next_if(|w| w.starts_with(op)) {
             if !matches!(operator, "<" | ">" | "=" | "<=" | ">=" | "!=") {
                 return Err("invalid version operator".into());
             }
-            rest = rest[n..].trim_start();
-            let end = rest
-                .find(|c: char| c.is_ascii_whitespace() || c == ',' || op(c))
-                .unwrap_or(rest.len());
-            if end == 0 {
-                return Err("missing package version".into());
-            }
-            constraint = Some((operator.into(), rest[..end].into()));
-            rest = &rest[end..];
-        }
+            let version = words
+                .next()
+                .filter(|w| *w != "," && !w.starts_with(op))
+                .ok_or("missing package version")?;
+            Some((operator.into(), version.into()))
+        } else {
+            None
+        };
         deps.push(Dep {
             name: name.into(),
             constraint,
@@ -132,33 +156,6 @@ fn valid_name(s: &str) -> bool {
         && s != ".."
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"_+.-".contains(&c))
-}
-
-fn words(s: &str) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quote = None;
-    let mut it = s.chars();
-    while let Some(ch) = it.next() {
-        match ch {
-            '\'' | '"' if quote.is_none() => quote = Some(ch),
-            ch if quote == Some(ch) => quote = None,
-            '\\' if quote != Some('\'') => cur.push(it.next().ok_or("incomplete flag escape")?),
-            ch if quote.is_none() && ch.is_ascii_whitespace() => {
-                if !cur.is_empty() {
-                    out.push(core::mem::take(&mut cur));
-                }
-            }
-            _ => cur.push(ch),
-        }
-    }
-    if quote.is_some() {
-        return Err("unterminated flag quote".into());
-    }
-    if !cur.is_empty() {
-        out.push(cur);
-    }
-    Ok(out)
 }
 
 #[derive(Default)]
@@ -227,6 +224,7 @@ pub(super) fn parse(
     bytes: &[u8],
     dir: &str,
     definitions: &BTreeMap<String, String>,
+    define_prefix: bool,
     budget: &mut usize,
 ) -> Result<Package, String> {
     let source = core::str::from_utf8(bytes).map_err(|_| "non-UTF-8 .pc metadata")?;
@@ -251,6 +249,18 @@ pub(super) fn parse(
     let mut p = Package::default();
     p.vars.insert("pcfiledir".into(), dir.into());
     p.vars.extend(definitions.clone());
+    if define_prefix && vars.contains_key("prefix") {
+        // Linux pkgconf 1.8 derives the prefix two directories above pkgconfig.
+        let dir = dir.trim_end_matches('/');
+        if let Some(parent) = dir.strip_suffix("/pkgconfig")
+            && let Some((prefix, _)) = parent.rsplit_once('/')
+        {
+            p.vars.insert(
+                "prefix".into(),
+                if prefix.is_empty() { "/" } else { prefix }.into(),
+            );
+        }
+    }
     let mut stack = Vec::new();
     let mut name = false;
     let mut description = false;
@@ -302,11 +312,11 @@ mod tests {
     fn expansions_and_flag_boundaries() {
         let vars = BTreeMap::from([("root".into(), "/override".into())]);
         let input = b"Name: pkg\nDescription: x\nVersion: 1\nroot=/old\ninc=${root}/sub dir\nCflags: -I'${inc}'\n";
-        let p = parse(input, "/pc", &vars, &mut 2048).unwrap();
+        let p = parse(input, "/pc", &vars, false, &mut 2048).unwrap();
         assert_eq!(p.cflags.as_slice(), ["-I/override/sub dir"]);
         assert_eq!(p.vars["inc"], "/override/sub dir");
-        assert!(parse(input, "/pc", &vars, &mut 8).is_err());
+        assert!(parse(input, "/pc", &vars, false, &mut 8).is_err());
         let recursive = b"Name: p\nDescription: x\nVersion: 1\nx=${y}\ny=${x}\n";
-        assert!(parse(recursive, "/pc", &vars, &mut 2048).is_err());
+        assert!(parse(recursive, "/pc", &vars, false, &mut 2048).is_err());
     }
 }

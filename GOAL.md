@@ -95,10 +95,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,848 | 254,672 |
 | awk | 471,616 | 408,896 |
 | bc | 194,528 | 180,000 |
-| pkgconf and pkg-config (one executable) | 161,664 | 149,200 |
+| pkgconf and pkg-config (one executable) | 173,120 | 158,720 |
 | objdump | 4,654,528 | 2,984,936 |
-| Total executable bytes with objdump | 6,483,712 | 4,627,800 |
-| Total executable bytes without objdump | 1,829,184 | 1,642,864 |
+| Total executable bytes with objdump | 6,495,168 | 4,637,320 |
+| Total executable bytes without objdump | 1,840,640 | 1,652,384 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -167,7 +167,13 @@ For a clean build, run the same driver with `--kernel KERNEL_AWK_DRIVER SOURCE F
 | x86_64, Ubuntu GCC 13.3.0 | 18 | bzImage and 9 modules | `f4f835c3eb4327256502ce925be5d65314b94877f074e59a3c9bea6a35ed9660` | `2f1f6074d9bf2d82c6c9ac2c62f6267f0f65329ac1969a1398bc347339db1e4e` |
 | AArch64, Debian GCC 14.2.0 | 16 | Image, 1,309 modules and 1,191 device trees | `542082b4fe00027e6e08da4224eb34296da8e245e87db06ff0a54395a60a744f` | `a19322c5947a9fda983ebf91182340eaa0c26ce728b83a8bd6cee991aa62f77b` |
 
-The current build-tool profile uses UTF-8 metadata and named module queries. Full pkgconf compatibility and a source-level proof of the resolver remain open. Package enumeration, virtual providers, explicit file paths, prefix relocation and pkgconf’s full fragment grammar require further work. Limits are 64 search directories, 1 MiB per file, 1,024 loaded modules, 64 dependency levels and a 16 MiB combined input and expansion budget.
+The clean kernel builds above used the recorded binaries before fragment integration. The updated executable passed the four Kconfig scripts, the 64 dependency graphs, and UBSan C consumers for libelf/libcrypto and paired forced includes on each architecture. Its stripped size grew by 11,456 bytes on x86_64 and 9,520 bytes on AArch64. The updated SHA-256 digests are `55147a07fa1fab8d8d501b0eebd62a61e754dead4c62ff746ef1ed28ad22db6a` and `2e3d0fcd39910adf76d9d4c4713760fcdaa5ff1ee6f7c95462bbdda4db96b25e` respectively.
+
+The fragment parser handles quoted flags, paired compiler options and repeated archives in linker groups. Detached `-I`, `-L` and `-l` operands render in joined form. The `--define-prefix` profile follows Linux pkgconf 1.8.1 for absolute SDK search directories ending in `/pkgconfig`. An explicit operand such as `/sdk/lib/pkgconfig/zlib.pc` selects that file when its parent matches a pinned directory. Relative operands require a matching relative search directory. Package-supplied dependency names still require a single component. Lean verifies that grouping option operands preserves the order and multiplicity of the tokens in one field. [Grouping proof](proofs/PkgFragment.lean)
+
+On x86_64, a 40-second black-box AFL++ run recorded 1,039 executions of the version and quoted-flag differential driver with zero saved mismatches or hangs. The harness required a timeout to stop its idle forkserver after the measurement. All four parser and fragment unit tests passed AddressSanitizer and Valgrind. Valgrind reported zero errors, zero definitely lost bytes and 64 possibly lost bytes. TLC rechecked all 208 distinct states of the pinned-directory search model.
+
+Package enumeration, virtual providers, full flag compatibility and a source-level proof of the resolver remain open. The profile accepts UTF-8 metadata. Limits are 64 search directories, 1 MiB per file, 1,024 loaded modules, 64 dependency levels and a 16 MiB combined input and expansion budget.
 
 ### Archive indexing, ELF inspection and rewriting
 
