@@ -16,13 +16,15 @@ pub struct Matcher {
     occ: Option<Occ>,
 }
 impl Matcher {
-    fn span(
+    fn matches(
         &mut self,
         pattern: &str,
         buf: &[u8],
         icase: bool,
         from: usize,
-    ) -> Result<Option<(usize, usize)>, String> {
+        mode: Mode,
+        regs: &mut Regs,
+    ) -> Result<bool, String> {
         let key = (icase, pattern.into());
         if !self.cache.contains_key(&key) {
             if self.cache.len() >= 128 {
@@ -54,12 +56,22 @@ impl Matcher {
         }
         let occ = self.occ.get_or_insert_with(Occ::new);
         occ.changed();
-        let mut regs = Regs::new();
         Ok(self
             .cache
             .get_mut(&key)
             .unwrap()
-            .exec(buf, from, Mode::Span, &mut regs, occ)
+            .exec(buf, from, mode, regs, occ))
+    }
+    fn span(
+        &mut self,
+        p: &str,
+        bytes: &[u8],
+        icase: bool,
+        from: usize,
+    ) -> Result<Option<(usize, usize)>, String> {
+        let mut regs = Regs::new();
+        Ok(self
+            .matches(p, bytes, icase, from, Mode::Span, &mut regs)?
             .then(|| (regs[0].0 as usize, regs[0].1 as usize)))
     }
     pub fn find(
@@ -113,19 +125,25 @@ impl Matcher {
         s: &str,
         r: &str,
         i: bool,
-        all: bool,
+        occurrence: Option<usize>,
+        groups: bool,
     ) -> Result<(String, usize), String> {
         let bytes = encode(s)?;
         let mut out = String::new();
         let mut start = 0;
         let mut from = 0;
         let mut count = 0;
-        while from <= bytes.len() {
-            let Some((lo, hi)) = self.span(p, &bytes, i, from)? else {
-                break;
-            };
-            if lo == hi && count > 0 && lo == start {
-                from = hi + 1;
+        let mut seen = 0;
+        let mut regs = Regs::new();
+        let mode = if groups { Mode::Caps } else { Mode::Span };
+        while from <= bytes.len() && self.matches(p, &bytes, i, from, mode, &mut regs)? {
+            let (lo, hi) = (regs[0].0 as usize, regs[0].1 as usize);
+            from = if lo == hi { hi + 1 } else { hi };
+            if lo == hi && count != 0 && start == lo {
+                continue;
+            }
+            seen += 1;
+            if occurrence.is_some_and(|n| n != seen) {
                 continue;
             }
             out.push_str(&decode(&bytes[start..lo]));
@@ -133,6 +151,16 @@ impl Matcher {
             while let Some(c) = chars.next() {
                 match c {
                     '&' => out.push_str(&decode(&bytes[lo..hi])),
+                    '\\' if groups => match chars.next() {
+                        Some(d @ '0'..='9') => {
+                            if let Some(&(a, b)) = regs.get((d as u8 - b'0') as usize)
+                                && a >= 0
+                            {
+                                out.push_str(&decode(&bytes[a as usize..b as usize]));
+                            }
+                        }
+                        other => out.push(other.unwrap_or('\\')),
+                    },
                     '\\' if matches!(chars.peek(), Some('&' | '\\')) => {
                         out.push(chars.next().unwrap())
                     }
@@ -141,8 +169,7 @@ impl Matcher {
             }
             count += 1;
             start = hi;
-            from = if lo == hi { hi + 1 } else { hi };
-            if !all {
+            if occurrence.is_some() {
                 break;
             }
         }

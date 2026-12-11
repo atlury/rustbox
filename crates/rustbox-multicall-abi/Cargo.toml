@@ -12,6 +12,7 @@ rustbox-ar = { path = "../../applets/ar", optional = true }
 rustbox-nm = { path = "../../applets/nm", optional = true }
 rustbox-readelf = { path = "../../applets/readelf", optional = true }
 rustbox-elfedit = { path = "../../applets/elfedit", optional = true }
+rustbox-strings = { path = "../../applets/strings", optional = true }
 rustbox-size = { path = "../../applets/size", optional = true }
 rustbox-objdump = { path = "../../applets/objdump", optional = true }
 rustbox-sys = { path = "../rustbox-sys" }
@@ -24,7 +25,7 @@ awk = ["dep:rustbox-awk"]
 sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
 default = ["elf-tools", "bison", "flex", "objdump", "sed", "awk"]
 objdump = ["dep:rustbox-objdump"]
-elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
+elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-strings", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
 flex = ["dep:rustbox-flex"]
 bison = ["dep:rustbox-bison"]
 

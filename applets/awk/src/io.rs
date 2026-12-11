@@ -40,25 +40,65 @@ pub struct Lines {
     end: usize,
 }
 impl Lines {
-    pub fn record(&mut self, separator: u8) -> Result<Option<String>, String> {
-        let mut record = Vec::new();
-        loop {
-            if self.start == self.end {
-                self.end = self.reader.read(&mut *self.buf)?;
-                self.start = 0;
-                if self.end == 0 {
-                    return Ok((!record.is_empty()).then(|| decode(&record)));
-                }
-            }
-            let unread = &self.buf[self.start..self.end];
-            let newline = unread.iter().position(|&b| b == separator);
-            let n = newline.unwrap_or(unread.len());
-            record.extend_from_slice(&unread[..n]);
+    fn fill(&mut self) -> Result<bool, String> {
+        if self.start == self.end {
+            self.end = self.reader.read(&mut *self.buf)?;
+            self.start = 0;
+        }
+        Ok(self.start < self.end)
+    }
+
+    fn newlines(&mut self) -> Result<usize, String> {
+        let mut count = 0;
+        while self.fill()? {
+            let n = self.buf[self.start..self.end]
+                .iter()
+                .take_while(|&&b| b == b'\n')
+                .count();
+            count += n;
             self.start += n;
-            if newline.is_some() {
+            if self.start < self.end {
+                break;
+            }
+        }
+        Ok(count)
+    }
+
+    pub fn record(
+        &mut self,
+        separator: Option<u8>,
+        rt: &mut String,
+    ) -> Result<Option<String>, String> {
+        if separator.is_none() {
+            self.newlines()?;
+        }
+        let delimiter = separator.unwrap_or(b'\n');
+        let mut record = Vec::new();
+        while self.fill()? {
+            let bytes = &self.buf[self.start..self.end];
+            let found = bytes.iter().position(|&b| b == delimiter);
+            let n = found.unwrap_or(bytes.len());
+            record.extend_from_slice(&bytes[..n]);
+            self.start += n;
+            if found.is_some() {
                 self.start += 1;
+                let mut count = 1;
+                if separator.is_none() {
+                    count += self.newlines()?;
+                    if count == 1 && self.start < self.end {
+                        record.push(b'\n');
+                        continue;
+                    }
+                }
+                rt.clear();
+                rt.extend(core::iter::repeat_n(char::from(delimiter), count));
                 return Ok(Some(decode(&record)));
             }
         }
+        if record.is_empty() {
+            return Ok(None);
+        }
+        rt.clear();
+        Ok(Some(decode(&record)))
     }
 }

@@ -13,6 +13,7 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
     let usage: &[u8] = match *command {
         b"ar" => b"ar [--build-root DIR] {r|t|m}[cDPisST] [POSITION] ARCHIVE [MEMBER...]\n",
         b"nm" => b"nm [-npgDu] [--defined-only] [FILE...]\n",
+        b"strings" => b"strings [-adf] [-n LENGTH] [-t d|o|x] [FILE...]\n",
         b"size" => b"size [-Bdt] [FILE...]\n",
         b"readelf" => b"readelf [-hSlserdW] [--dyn-syms] [-x SECTION] [-p SECTION] FILE...\n",
         b"ranlib" => b"ranlib [-D|-U] [-t] ARCHIVE...\n",
@@ -38,6 +39,7 @@ fn dispatch(argv: &[&[u8]]) -> Result<(), alloc::string::String> {
         b"strip" => rustbox_elfedit::run(args, true),
         b"objcopy" => rustbox_elfedit::run(args, false),
         b"nm" => rustbox_nm::run(args),
+        b"strings" => rustbox_strings::run(args),
         b"size" => rustbox_size::run(args),
         _ => Err("rustbox-elf: unknown archive or ELF tool".into()),
     }

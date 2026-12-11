@@ -209,6 +209,14 @@ pub(super) fn do_printf(args: &[Value], convfmt: &str) -> Result<String, String>
     Ok(out)
 }
 
+fn unsigned(number: f64) -> u64 {
+    if number < 0.0 {
+        number as i64 as u64
+    } else {
+        number as u64
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn format_conv(
     conv: u8,
@@ -264,7 +272,7 @@ fn format_conv(
             pad_num(sign, &body, width, left, zero)
         }
         b'u' => {
-            let v = number as i64 as u64;
+            let v = unsigned(number);
             let zero = zero && prec.is_none();
             let body = match prec {
                 Some(p) => pad_prec(&v.to_string(), p),
@@ -273,7 +281,7 @@ fn format_conv(
             pad_num("", &body, width, left, zero)
         }
         b'x' | b'X' | b'o' => {
-            let v = number as i64 as u64;
+            let v = unsigned(number);
             let zero = zero && prec.is_none();
             let mut body = if conv == b'x' {
                 format!("{:x}", v)

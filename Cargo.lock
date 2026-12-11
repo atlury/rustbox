@@ -132,6 +132,7 @@ dependencies = [
  "rustbox-readelf",
  "rustbox-sed",
  "rustbox-size",
+ "rustbox-strings",
  "rustbox-sys",
 ]
 
@@ -184,6 +185,15 @@ version = "0.3.0"
 
 [[package]]
 name = "rustbox-size"
+version = "0.1.0"
+dependencies = [
+ "elf",
+ "rustbox-core",
+ "rustbox-sys",
+]
+
+[[package]]
+name = "rustbox-strings"
 version = "0.1.0"
 dependencies = [
  "elf",

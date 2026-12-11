@@ -5,7 +5,7 @@ use alloc::{
     string::{String, ToString},
     vec::Vec,
 };
-use core::cell::RefCell;
+use core::cell::OnceCell;
 
 use crate::{
     format::*,
@@ -23,9 +23,15 @@ pub enum Flow {
     Return(Option<Value>),
 }
 
+enum ArgumentKind {
+    Scalar,
+    Array(ArrayRef),
+}
+
 pub struct Interp {
     pub globals: BTreeMap<String, Value>,
-    pub arrays: BTreeMap<String, ArrayRef>,
+    // Unbound variable arguments share a slot until an array operation initializes it.
+    arrays: BTreeMap<String, Rc<OnceCell<ArgumentKind>>>,
     pub funcs: BTreeMap<String, FuncDef>,
     pub rules: Rc<[Rule]>,
     // awk specials
@@ -33,7 +39,8 @@ pub struct Interp {
     pub fnr: f64,
     pub nf: f64,
     pub fs: String,
-    rs: u8,
+    rs: Option<u8>,
+    rt: String,
     pub ofs: String,
     pub ors: String,
     pub filename: String,
@@ -72,7 +79,8 @@ impl Interp {
             fnr: 0.0,
             nf: 0.0,
             fs: " ".into(),
-            rs: b'\n',
+            rs: Some(b'\n'),
+            rt: String::new(),
             ofs: " ".into(),
             ors: "\n".into(),
             filename: String::new(),
@@ -94,7 +102,7 @@ impl Interp {
             depth: 0,
             nextfile: false,
             match_start: 0,
-            match_len: -1,
+            match_len: 0,
             getline_files: BTreeMap::new(),
         }
     }
@@ -107,15 +115,16 @@ impl Interp {
 
     /// Seed ARGV and ARGC from the command line. ARGV[0] is the basename of
     /// the program name, as gawk reports it.
-    pub fn set_args(&mut self, argv0: &str, operands: &[String]) {
+    pub fn set_args(&mut self, argv0: &str, operands: &[String]) -> Result<(), String> {
         self.argc = (operands.len() + 1) as f64;
         let base = argv0.rsplit('/').next().unwrap_or(argv0);
-        let a = self.ensure_array("ARGV");
+        let a = self.ensure_array("ARGV")?;
         let mut a = a.borrow_mut();
         a.insert("0".into(), Value::str(base.to_string()));
         for (i, o) in operands.iter().enumerate() {
             a.insert((i + 1).to_string(), Value::str(o.clone()));
         }
+        Ok(())
     }
 
     pub fn run(&mut self) -> Result<i32, String> {
@@ -162,7 +171,7 @@ impl Interp {
     fn main_record(&mut self) -> Result<Option<String>, String> {
         loop {
             if let Some(input) = self.input.as_mut() {
-                if let Some(rec) = input.record(self.rs)? {
+                if let Some(rec) = input.record(self.rs, &mut self.rt)? {
                     self.nr += 1.0;
                     self.fnr += 1.0;
                     return Ok(Some(rec));
@@ -173,7 +182,7 @@ impl Interp {
                 let i = self.next_arg;
                 self.next_arg += 1;
                 let Some(v) = self
-                    .ensure_array("ARGV")
+                    .ensure_array("ARGV")?
                     .borrow()
                     .get(&i.to_string())
                     .cloned()
@@ -236,7 +245,13 @@ impl Interp {
     fn set_record(&mut self, rec: &str) -> Result<(), String> {
         // store $0
         self.set_field_str(0, rec);
-        let fields = self.matcher.split(rec, &self.fs, self.ignorecase)?;
+        let fields = if self.rs.is_none() && self.fs != " " && self.fs.chars().count() == 1 {
+            rec.split(['\n', self.fs.chars().next().unwrap()])
+                .map(String::from)
+                .collect()
+        } else {
+            self.matcher.split(rec, &self.fs, self.ignorecase)?
+        };
         let old_nf = self.nf as usize;
         self.nf = fields.len() as f64;
         for (i, f) in fields.iter().enumerate() {
@@ -424,10 +439,7 @@ impl Interp {
                 Ok(Flow::Normal)
             }
             Stmt::ForIn(vars, arr, body) => {
-                let arr = self.arrays.get(arr).cloned().unwrap_or_else(|| {
-                    let a: ArrayRef = Rc::new(RefCell::new(BTreeMap::new()));
-                    a
-                });
+                let arr = self.ensure_array(arr)?;
                 let mut keys: Vec<String> = arr.borrow().keys().cloned().collect();
                 keys.sort();
                 for k in keys {
@@ -475,12 +487,12 @@ impl Interp {
                 }
                 if let Some(idx) = idx {
                     let k = self.subscript_key(idx)?;
-                    let a = self.ensure_array(name);
+                    let a = self.ensure_array(name)?;
                     a.borrow_mut().remove(&k);
-                } else if let Some(a) = self.arrays.get(name) {
+                } else if let Some(a) = self.array(name) {
                     a.borrow_mut().clear();
                 } else {
-                    self.ensure_array(name);
+                    self.ensure_array(name)?;
                 }
                 Ok(Flow::Normal)
             }
@@ -569,7 +581,7 @@ impl Interp {
                     }
                 };
                 let k = self.subscript_key(idx)?;
-                let a = self.ensure_array(&arr_name);
+                let a = self.ensure_array(&arr_name)?;
                 // any reference to an element creates it, like gawk does
                 let mut b = a.borrow_mut();
                 if !b.contains_key(&k) {
@@ -747,7 +759,7 @@ impl Interp {
             Expr::InArray(idx, arr) => {
                 let iv = self.eval(idx)?;
                 let k = self.conv_str(&iv);
-                let a = self.ensure_array(arr);
+                let a = self.ensure_array(arr)?;
                 Ok(Value::num(if a.borrow().contains_key(&k) {
                     1.0
                 } else {
@@ -841,8 +853,25 @@ impl Interp {
         Ok(self.conv_str(&v))
     }
 
-    fn ensure_array(&mut self, name: &str) -> ArrayRef {
-        self.arrays.entry(name.into()).or_default().clone()
+    fn array(&self, name: &str) -> Option<&ArrayRef> {
+        match self.arrays.get(name)?.get()? {
+            ArgumentKind::Array(a) => Some(a),
+            ArgumentKind::Scalar => None,
+        }
+    }
+    fn ensure_array(&mut self, name: &str) -> Result<ArrayRef, String> {
+        if self.globals.contains_key(name) {
+            return Err(format!("used scalar {name} as array"));
+        }
+        match self
+            .arrays
+            .entry(name.into())
+            .or_default()
+            .get_or_init(|| ArgumentKind::Array(ArrayRef::default()))
+        {
+            ArgumentKind::Array(a) => Ok(a.clone()),
+            ArgumentKind::Scalar => Err(format!("used scalar {name} as array")),
+        }
     }
     fn get_var(&mut self, name: &str) -> Result<Value, String> {
         if name == "length" {
@@ -854,7 +883,12 @@ impl Interp {
             "NF" => return Ok(Value::num(self.nf)),
             "FNR" => return Ok(Value::num(self.fnr)),
             "FS" => return Ok(Value::str(self.fs.clone())),
-            "RS" => return Ok(Value::str(String::from(char::from(self.rs)))),
+            "RT" => return Ok(Value::str(self.rt.clone())),
+            "RS" => {
+                return Ok(Value::str(
+                    self.rs.map(char::from).into_iter().collect::<String>(),
+                ));
+            }
             "OFS" => return Ok(Value::str(self.ofs.clone())),
             "ORS" => return Ok(Value::str(self.ors.clone())),
             "FILENAME" => return Ok(Value::str(self.filename.clone())),
@@ -871,11 +905,11 @@ impl Interp {
             }
             "ARGIND" => return Ok(Value::num(self.argind)),
             "ARGC" => return Ok(Value::num(self.argc)),
-            "ARGV" => return Ok(Value::Array(self.ensure_array("ARGV"))),
+            "ARGV" => return Ok(Value::Array(self.ensure_array("ARGV")?)),
             "ENVIRON" => return Err("environment access is unavailable".into()),
             _ => {}
         }
-        if let Some(a) = self.arrays.get(name) {
+        if let Some(a) = self.array(name) {
             return Ok(Value::Array(a.clone()));
         }
         if let Some(v) = self.globals.get(name) {
@@ -900,12 +934,18 @@ impl Interp {
                 }
                 "FNR" => self.fnr = v.to_num()?,
                 "FS" => self.fs = self.conv_str(&v),
+                "RT" => self.rt = self.conv_str(&v),
                 "RS" => {
                     let value = encode(&self.conv_str(&v))?;
-                    let [sep] = value.as_slice() else {
-                        return Err("expected a single-byte record separator".into());
+                    self.rs = match value.as_slice() {
+                        [] => None,
+                        [sep] => Some(*sep),
+                        _ => {
+                            return Err(
+                                "regular-expression record separators are unsupported".into()
+                            );
+                        }
                     };
-                    self.rs = *sep;
                 }
                 "OFS" => self.ofs = self.conv_str(&v),
                 "ORS" => self.ors = self.conv_str(&v),
@@ -925,18 +965,13 @@ impl Interp {
                 "ARGIND" => self.argind = v.to_num()?,
                 "ARGC" => self.argc = v.to_num()?,
                 _ => {
-                    if v.is_array() {
-                        self.arrays.insert(
-                            name.clone(),
-                            match v {
-                                Value::Array(a) => a,
-                                _ => unreachable!(),
-                            },
-                        );
-                    } else {
-                        self.arrays.remove(name);
-                        self.globals.insert(name.clone(), v);
+                    if self.array(name).is_some() {
+                        return Err(format!("used array {name} as scalar"));
                     }
+                    if let Some(slot) = self.arrays.remove(name) {
+                        slot.get_or_init(|| ArgumentKind::Scalar);
+                    }
+                    self.globals.insert(name.clone(), v);
                 }
             },
             Expr::Field(idx) => {
@@ -961,7 +996,7 @@ impl Interp {
                     _ => return Err("bad array assign".into()),
                 };
                 let k = self.subscript_key(sub)?;
-                let a = self.ensure_array(&arr_name);
+                let a = self.ensure_array(&arr_name)?;
                 v.as_scalar()?;
                 a.borrow_mut().insert(k, v);
             }
@@ -982,22 +1017,33 @@ impl Interp {
     fn call_inner(&mut self, name: &str, args: &[Expr]) -> Result<Value, String> {
         // user functions
         if let Some(fd) = self.funcs.get(name).cloned() {
-            // extra arguments are ignored, missing ones stay uninitialized
-            let mut vals = Vec::new();
-            for a in args {
-                vals.push(self.eval(a)?);
+            // Evaluate all arguments in caller scope before shadowing any parameter.
+            let mut bindings = Vec::new();
+            for arg in args {
+                let value = self.eval(arg)?;
+                let slot = match (&value, arg) {
+                    (Value::Array(array), _) => {
+                        Some(Rc::new(OnceCell::from(ArgumentKind::Array(array.clone()))))
+                    }
+                    (Value::Scalar(s), Expr::Var(n))
+                        if s.uninit && !self.globals.contains_key(n) =>
+                    {
+                        Some(self.arrays.entry(n.clone()).or_default().clone())
+                    }
+                    _ => None,
+                };
+                bindings.push((value, slot));
             }
-            // local scope: save globals for params
             let mut saved = Vec::new();
-            for (i, p) in fd.params.iter().enumerate() {
-                let v = vals.get(i).cloned().unwrap_or_else(Value::uninit);
+            let mut bindings = bindings.into_iter();
+            for p in &fd.params {
                 saved.push((p.clone(), self.globals.remove(p), self.arrays.remove(p)));
-                // arrays passed by reference: if Value::Array, put in arrays map too
-                if let Value::Array(a) = v {
-                    self.arrays.insert(p.clone(), a);
-                } else if !v.as_scalar()?.uninit {
-                    self.arrays.remove(p);
-                    self.globals.insert(p.clone(), v);
+                if let Some((value, slot)) = bindings.next() {
+                    if let Some(slot) = slot {
+                        self.arrays.insert(p.clone(), slot);
+                    } else {
+                        self.globals.insert(p.clone(), value);
+                    }
                 }
             }
             let result = self.exec_stmt(&fd.body);
@@ -1096,7 +1142,7 @@ impl Interp {
                 } else {
                     self.fs.clone()
                 };
-                let a = self.ensure_array(&arr_name);
+                let a = self.ensure_array(&arr_name)?;
                 a.borrow_mut().clear();
                 let parts = self.matcher.split(&s, &fs, self.ignorecase)?;
                 for (i, p) in parts.iter().enumerate() {
@@ -1108,26 +1154,47 @@ impl Interp {
                 Ok(Value::num(parts.len() as f64))
             }
 
-            "sub" | "gsub" => {
-                if !(2..=3).contains(&args.len()) {
-                    return Err("substitution expects 2 or 3 arguments".into());
+            "sub" | "gsub" | "gensub" => {
+                let groups = name == "gensub";
+                let required = if groups { 3 } else { 2 };
+                if !(required..=required + 1).contains(&args.len()) {
+                    return Err(format!("{name}: invalid argument count"));
                 }
                 let re = self.regex_of(&args[0])?;
                 let repl = self.eval(&args[1])?.to_str()?;
-                let target = args
-                    .get(2)
-                    .cloned()
-                    .unwrap_or_else(|| Expr::Field(Box::new(Expr::Num(0.0))));
-                let text = self.eval(&target)?.to_str()?;
+                let occurrence = if groups {
+                    let how = self.eval(&args[2])?;
+                    if self.conv_str(&how).starts_with(['g', 'G']) {
+                        None
+                    } else {
+                        let n = how.to_num()?;
+                        if n <= 0.0 {
+                            let message = format!(
+                                "awk: warning: gensub: third argument `{}' treated as 1\n",
+                                self.conv_str(&how)
+                            );
+                            rustbox_sys::write_fd(2, &encode(&message)?)?;
+                        }
+                        Some((n as usize).max(1))
+                    }
+                } else {
+                    (name == "sub").then_some(1)
+                };
+                let record = Expr::Field(Box::new(Expr::Num(0.0)));
+                let target = args.get(required).unwrap_or(&record);
+                let value = self.eval(target)?;
+                let text = self.conv_str(&value);
                 let (out, count) =
                     self.matcher
-                        .replace(&re, &text, &repl, self.ignorecase, name == "gsub")?;
+                        .replace(&re, &text, &repl, self.ignorecase, occurrence, groups)?;
+                if groups {
+                    return Ok(Value::str(out));
+                }
                 if count != 0 {
-                    self.assign(&target, Value::str(out))?
+                    self.assign(target, Value::str(out))?;
                 }
                 Ok(Value::num(count as f64))
             }
-
             "sprintf" => {
                 let vals: Result<Vec<_>, _> = args.iter().map(|a| self.eval(a)).collect();
                 let vals = vals?;
@@ -1164,55 +1231,36 @@ impl Interp {
             }
             "asort" | "asorti" => self.builtin_asort(name, args),
             "and" | "or" | "xor" | "lshift" | "rshift" | "compl" => {
-                if name == "compl" {
-                    if args.len() != 1 {
-                        return Err(format!("compl: expected 1 argument, got {}", args.len()));
-                    }
-                    let x = self.eval(&args[0])?.to_num()?;
-                    if x < 0.0 {
-                        return Err("compl: negative value not allowed".into());
-                    }
-                    let a = x as u64;
-                    let t = a.wrapping_add(1).trailing_zeros();
-                    let k = (53 + t).min(63);
-                    let r = ((1u64 << k) - 1u64).wrapping_sub(a) as i64;
-                    return Ok(Value::num(r as f64));
-                }
-                if args.len() != 2 {
-                    return Err(format!(
-                        "{}: expected 2 arguments, got {}",
-                        name,
-                        args.len()
-                    ));
-                }
-                let x = self.eval(&args[0])?.to_num()?;
-                let y = self.eval(&args[1])?.to_num()?;
-                if (name == "rshift" || name == "lshift") && (x < 0.0 || y < 0.0) {
-                    return Err(format!("{}: negative value not allowed", name));
-                }
-                let a = x as i64;
-                let b = y as i64;
-                let r = match name {
-                    "and" => a & b,
-                    "or" => a | b,
-                    "xor" => a ^ b,
-                    "lshift" => {
-                        if b >= 64 {
-                            0
-                        } else {
-                            a << b
-                        }
-                    }
-                    "rshift" => {
-                        if b >= 64 {
-                            0
-                        } else {
-                            a >> b
-                        }
-                    }
-                    _ => unreachable!(),
+                let valid = match name {
+                    "compl" => args.len() == 1,
+                    "lshift" | "rshift" => args.len() == 2,
+                    _ => args.len() >= 2,
                 };
-                Ok(Value::num(r as f64))
+                if !valid {
+                    return Err(format!("{name}: invalid argument count"));
+                }
+                let mut bits = 0;
+                for (i, arg) in args.iter().enumerate() {
+                    let n = self.eval(arg)?.to_num()?;
+                    if n < 0.0 {
+                        return Err(format!("{name}: negative value not allowed"));
+                    }
+                    let v = n as u64;
+                    bits = match (name, i) {
+                        ("compl", _) => !v,
+                        (_, 0) => v,
+                        ("and", _) => bits & v,
+                        ("or", _) => bits | v,
+                        ("xor", _) => bits ^ v,
+                        ("lshift", _) if v < 64 => bits << v,
+                        ("rshift", _) if v < 64 => bits >> v,
+                        _ => 0,
+                    };
+                }
+                // gawk clears high bits until the result is exactly representable.
+                let shift = bits.trailing_zeros().min(64 - f64::MANTISSA_DIGITS);
+                let mask = ((1u64 << f64::MANTISSA_DIGITS) - 1) << shift;
+                Ok(Value::num((bits & mask) as f64))
             }
             "strtonum" => {
                 if args.len() != 1 {
@@ -1229,11 +1277,9 @@ impl Interp {
                 // a subscript that already holds a slot reports "unassigned"
                 let existed = match &args[0] {
                     Expr::Index(arr, sub) => match &**arr {
-                        Expr::Var(n) if self.arrays.contains_key(n) => {
+                        Expr::Var(n) if self.array(n).is_some() => {
                             let k = self.subscript_key(sub).unwrap_or_default();
-                            self.arrays
-                                .get(n)
-                                .is_some_and(|a| a.borrow().contains_key(&k))
+                            self.array(n).is_some_and(|a| a.borrow().contains_key(&k))
                         }
                         _ => false,
                     },
@@ -1244,6 +1290,14 @@ impl Interp {
                     Value::Array(_) => "array",
                     Value::Scalar(sc) if sc.uninit => match &args[0] {
                         Expr::Field(_) => "unassigned",
+                        Expr::Var(n)
+                            if matches!(
+                                self.arrays.get(n).and_then(|s| s.get()),
+                                Some(ArgumentKind::Scalar)
+                            ) =>
+                        {
+                            "unassigned"
+                        }
                         Expr::Index(..) if existed => "unassigned",
                         _ => "untyped",
                     },
@@ -1288,7 +1342,10 @@ impl Interp {
                 };
                 self.getline_files.insert(path.clone(), reader);
             }
-            self.getline_files.get_mut(&path).unwrap().record(self.rs)?
+            self.getline_files
+                .get_mut(&path)
+                .unwrap()
+                .record(self.rs, &mut self.rt)?
         } else {
             self.main_record()?
         };
@@ -1322,7 +1379,7 @@ impl Interp {
         } else {
             src_name.clone()
         };
-        let src = self.ensure_array(&src_name);
+        let src = self.ensure_array(&src_name)?;
         let mut entries: Vec<(String, Value)> = src
             .borrow()
             .iter()
@@ -1338,7 +1395,7 @@ impl Interp {
             // asorti: the index strings become the values of the result
             entries.sort_by(|a, b| a.0.cmp(&b.0));
         }
-        let dst = self.ensure_array(&dst_name);
+        let dst = self.ensure_array(&dst_name)?;
         dst.borrow_mut().clear();
         for (i, (k, v)) in entries.into_iter().enumerate() {
             let out = if name == "asort" { v } else { Value::str(k) };

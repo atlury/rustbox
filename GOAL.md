@@ -6,9 +6,11 @@
 2. Implement all required behavior with zero gaps and zero stubs. Use `no_std` and forbid unsafe code in applets and engines. Extend that rule to dependencies and the platform runtime, subject to the exceptions below. Keep the code as small as possible while meeting these requirements.
 3. Design for multithreaded execution, compact code, and high performance.
 4. Support both ARM64 (AArch64) and x86_64 Linux.
-5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, and `objcopy`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family.
+5. Package applets by engine. The archive/ELF group uses one static executable, `rustbox-elf`, with command links for its qualified applets. Its command links are `ar`, `nm`, `size`, `ranlib`, `readelf`, `strip`, `objcopy`, and `strings`. Install `flex` and `bison` as separate static executables. All three reuse the Linux ABI in source. Each installed executable dispatches only the operations in its own family.
 
-Stage the current executables with `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>`. All seven ELF commands are relative links to `rustbox-elf`.
+Stage the current executables with `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>`. All eight ELF commands are relative links to `rustbox-elf`.
+
+The `strings` link reads C-locale printable runs from stdin or named inputs through the confined stream interface. The default scans all bytes. The `-d` path shares the ELF section reader for initialized allocated sections. The tested options cover minimum length, decimal/octal/hexadecimal offsets and file prefixes. The Rust driver `tests/strings.rs` compares both the installed link and `rustbox-elf strings` with GNU strings on each architecture. With VMLINUX set to a linked kernel, the driver also compares the complete raw and allocated-section output with GNU. Both modes matched on a 52,395,592-byte x86_64 kernel and a 154,833,840-byte AArch64 kernel. Wide-character encodings and Unicode rendering remain outside this profile.
 
 The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
@@ -83,14 +85,14 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 
 | Static ELF, bytes | x86_64 | AArch64 |
 | --- | ---: | ---: |
-| rustbox-elf (seven command links) | 265,376 | 237,840 |
+| rustbox-elf (eight command links) | 275,264 | 247,360 |
 | flex | 213,376 | 194,336 |
 | bison | 229,152 | 208,256 |
 | sed and grep (one executable) | 282,720 | 254,752 |
-| awk | 458,720 | 398,912 |
+| awk | 471,200 | 408,608 |
 | objdump | 4,654,496 | 2,984,936 |
-| Total executable bytes with objdump | 6,103,840 | 4,279,032 |
-| Total executable bytes without objdump | 1,449,344 | 1,294,096 |
+| Total executable bytes with objdump | 6,126,208 | 4,298,248 |
+| Total executable bytes without objdump | 1,471,712 | 1,313,312 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -100,7 +102,7 @@ The Rust driver `tests/sed.rs` checks the twelve published regex behavior profil
 
 The Kbuild profile uses a stripped static Linux executable built with Rust 1.99.0 and the target's musl allocator. The interpreter, parser and C-locale regular-expression engine use safe Rust with `core` and `alloc`. The authorized Linux ABI supplies startup, allocation and confined I/O.
 
-Run `tests/awk.rs` with the installed candidate and GNU awk in a Linux test environment. Set `LINUX_SOURCE` to a Linux 6.12.0 source tree to include the six kernel programs. On both targets the candidate matched GNU awk on all six, including the two linker-map scripts on a one-module fixture, and on 16 differential cases. The driver also checks denied file access, failed shell operations, exit status and diagnostics.
+Run `tests/awk.rs` with the installed candidate and GNU awk in a Linux test environment. Set `LINUX_SOURCE` to a Linux 6.12.0 source tree to include the six kernel programs. The original field-separator revision matched GNU awk on all six scripts and 16 differential cases, including the two linker-map scripts on a one-module fixture. The driver also checks denied file access, failed shell operations, exit status and diagnostics.
 
 For the full build, run `tests/kernel-awk.rs SOURCE FRESH_OUTPUT BIN_DIR` in an isolated native Linux build environment with all system awk paths resolving to the candidate. The driver selects Rustbox AWK, Flex and Bison, uses the host compiler and remaining build tools, enables OF, modules and module versioning, and builds the default kernel and modules. It checks every listed module, the version section of the first module, and the presence of a nonzero symbol CRC. On AArch64 it also builds device trees. On x86_64 it independently reconstructs the ORC unwind header hash. This caught a misparsed literal brace even though the kernel shell pipeline succeeded.
 
@@ -108,12 +110,14 @@ The executable-level AFL++ differential harness found a default-field-separator 
 
 The x86_64 evaluator passed ASan and Valgrind in two glibc-hosted Rust tests. Memcheck reported zero errors, zero definitely lost bytes and 48 possibly lost bytes. The installed Valgrind cannot run the confined executable through Landlock. A separate UBSan run compiled Linux's `insn_decoder_test.c` against the instruction table generated by Rustbox AWK. It checked 2,499 instructions in the disassembly reformatted by Rustbox AWK.
 
+The array, bitwise, paragraph and `gensub` revision passed 33 executable comparisons, twelve upstream GNU awk fixtures and six Linux 6.12 scripts on each target. The GCC 15.2 option generator preserved all 1,006 input records after sorting. Lean checked that the evaluator's 53-bit mask agrees with sequentially trimming the high bits for all 64-bit words. TLC rechecked the 40-state input model. The three in-process evaluator tests passed ASan and Valgrind. Memcheck reported zero errors, zero definitely lost bytes and 48 possibly lost bytes. A timed black-box AFL++ differential run logged at least 828 executions with zero saved mismatches or hangs. The x86_64 UBSan decoder consumed a fresh Rustbox-generated opcode table and checked 2,755 instructions. [Bit-mask proof](proofs/AwkBitwise.lean) · [Rust test driver](tests/awk.rs) · [GNU awk oracle difference](engines/CATALOG.md#bootstrap-engine-review)
+
 | Clean Linux 6.12.0 build | Products | Installed AWK SHA-256 | Kernel image SHA-256 |
 | --- | --- | --- | --- |
-| x86_64, Ubuntu GCC 13.3.0, `x86_64_defconfig` | bzImage, 9 modules | `c1e64ff2759fa7241a3db84f06369c85a607cb4a61f50ae72fbda5248e9227ce` | `973ccb3e4659d3e49bbcce76cebb9729b753bd246e23d3eaf5bf0ce01c583440` |
-| AArch64, Debian GCC 14.2.0, `defconfig` | Image, 1,309 modules, 1,191 device trees | `d7153893d637fa8f1c8cab7ec7e3a466380465dbc2d462723d83ddeb720e6a7e` | `5a1cc4e1ddbc1ff0348f3f7bdf84b38fad69b68b643332feebe851f19ff0070b` |
+| x86_64, Ubuntu GCC 13.3.0, `x86_64_defconfig` | bzImage, 9 modules | `074ea9caba0de9792d8485603ed1b02dad455142a033ffc4e513bf80f2952de9` | `6eb02e9d9b686ba242ba8c8dd0ad075a50202f9003e8be2d8f6a705e555097f5` |
+| AArch64, Debian GCC 14.2.0, `defconfig` | Image, 1,309 modules, 1,191 device trees | `2d4f2be0ad1bdb52f11f624407587a9ede9b10fb1bdfd6342971c1e2d701e0d2` | `b88e3ddf5c6f46a2cf48d3f15bb254d03f2824d5c0d343363359b9eaff5e8b08` |
 
-On each target the final `System.map` and `Module.symvers` matched the preceding clean build byte for byte after the default field-separator fix. The qualification covers compilation and artifact checks. Boot testing and a build using only Rustbox rootfs tools remain open.
+On both targets the revised interpreter reproduced the preceding clean build’s `System.map` and `Module.symvers` byte for byte. The qualification covers compilation and artifact checks. Boot testing and a build using only Rustbox rootfs tools remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 

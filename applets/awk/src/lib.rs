@@ -86,7 +86,8 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
     };
     for file in scripts {
         let mut lines = files.open(&decode(file))?;
-        while let Some(line) = lines.record(b'\n')? {
+        let mut terminator = String::new();
+        while let Some(line) = lines.record(Some(b'\n'), &mut terminator)? {
             program.push_str(&line);
             program.push('\n')
         }
@@ -96,7 +97,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
     machine.set_args(
         "awk",
         &operands.iter().map(|s| decode(s)).collect::<Vec<_>>(),
-    );
+    )?;
     for (key, val) in assigns {
         machine.set_var(
             &key,
@@ -155,5 +156,20 @@ mod tests {
         );
         assert!(eval("BEGIN{a[0]=1;print a+1}").is_err());
         assert!(eval("function f(){return f()} BEGIN{f()}").is_err());
+    }
+
+    #[test]
+    fn promoted_array_capture_and_unsigned_address() {
+        let program = r#"
+            function fill(a, b) {
+                a[1] = gensub(/([a-z]+)([0-9]+)/, "\\2:\\1", 1, "v12")
+                b[2] = sprintf("%x", rshift(strtonum("0xffffffff81000000"), 12))
+            }
+            BEGIN {
+                fill(fresh, fresh)
+                exit !(length(fresh) == 2 && fresh[1] == "12:v" && fresh[2] == "ffffffff81000")
+            }
+        "#;
+        assert_eq!(eval(program), Ok(0));
     }
 }
