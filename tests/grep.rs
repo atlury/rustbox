@@ -76,6 +76,26 @@ fn main() {
     check(&["-n", "alpha", "a", "b"], b"");
     check(&["-c", "alpha", "empty", "b"], b"");
     check(&["-l", "alpha", "a", "b"], b"");
+    // -L changes which filenames are printed. Exit status still reports
+    // whether any line was selected, even when stdout is empty.
+    for opts in [
+        &["-L", "alpha", "a"][..],
+        &["-L", "absent", "b", "a", "empty"],
+        &["--files-without-match", "alpha", "empty", "a", "empty"],
+        &["-Ll", "alpha", "a", "empty"],
+        &["--files-with-matches", "-L", "alpha", "a", "empty"],
+        &["-vL", "alpha", "a", "-"],
+        &["-Lq", "alpha", "a", "empty"],
+        &["-qL", "absent", "a", "empty"],
+        &["-cnoL", "alpha", "empty", "a"],
+        &["-Lm0", "alpha", "a", "empty"],
+        &["-L", "-f", "empty", "a"],
+        &["-L", "alpha", "missing", "empty", "a"],
+    ] {
+        check(opts, b"alpha\n");
+    }
+    check(&["-L", "x"], b"no\0match");
+    check(&["-L", "x"], b"yes\0x");
     check(&["-F", "-f", "empty"], b"x\n");
     check(&["-v", "-f", "empty"], b"\nx");
     check(&["-q", "alpha", "missing", "b"], b"");

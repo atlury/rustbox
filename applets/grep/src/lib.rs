@@ -20,7 +20,7 @@ struct Options {
     only: bool,
     quiet: bool,
     count: bool,
-    list: bool,
+    list_if_matched: Option<bool>,
     number: bool,
     text: bool,
     filenames: Option<bool>,
@@ -187,7 +187,13 @@ fn search(
                 }
                 let Some((lo, hi)) = best else { break };
                 selected = true;
-                if !o.only || o.invert || o.quiet || o.count || o.list || binary {
+                if !o.only
+                    || o.invert
+                    || o.quiet
+                    || o.count
+                    || o.list_if_matched.is_some()
+                    || binary
+                {
                     break;
                 }
                 if hi > lo {
@@ -197,7 +203,7 @@ fn search(
             }
             if selected != o.invert {
                 count += 1;
-                if o.quiet || o.list {
+                if o.quiet || o.list_if_matched.is_some() {
                     return Ok(true);
                 }
                 if binary && !o.count {
@@ -217,8 +223,8 @@ fn search(
         })?;
     }
     if !o.quiet {
-        if o.list {
-            if count != 0 {
+        if let Some(want_match) = o.list_if_matched {
+            if (count != 0) == want_match {
                 print_line(None, None, name)?;
             }
         } else if o.count {
@@ -246,12 +252,16 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
         }
         match arg {
             b"--help" => {
-                write_fd(1,b"grep [-EFGacinovqlHhwx] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
+                write_fd(1,b"grep [-EFGacinovqlLHhwx] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
                 return Ok(0);
             }
             b"--version" => {
                 write_fd(1, b"Rustbox grep 0.1.0\n")?;
                 return Ok(0);
+            }
+            b"--files-with-matches" | b"--files-without-match" => {
+                o.list_if_matched = Some(arg == b"--files-with-matches");
+                continue;
             }
             _ => {}
         }
@@ -270,7 +280,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
                 b'o' => o.only = true,
                 b'q' => o.quiet = true,
                 b'c' => o.count = true,
-                b'l' => o.list = true,
+                b'l' | b'L' => o.list_if_matched = Some(flag == b'l'),
                 b'n' => o.number = true,
                 b'h' | b'H' => o.filenames = Some(flag == b'H'),
                 b'e' | b'f' | b'm' => {
