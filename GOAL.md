@@ -97,10 +97,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
-| pkgconf and pkg-config (one executable) | 235,616 | 210,288 |
+| pkgconf and pkg-config (one executable) | 235,648 | 210,560 |
 | objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,558,016 | 4,689,624 |
-| Total executable bytes without objdump | 1,903,552 | 1,704,608 |
+| Total executable bytes with objdump | 6,558,048 | 4,689,896 |
+| Total executable bytes without objdump | 1,903,584 | 1,704,880 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -243,12 +243,14 @@ Both installed executables passed 137 observations each. These covered 26 raw-me
 ```sh
 proofdir=$(mktemp -d)
 export LEAN_PATH="$proofdir"
-for m in PkgTraversal PkgProvides PkgVersion PkgMetadata; do
+for m in PkgTraversal PkgProvides PkgVersion PkgMetadata PkgDirectory; do
     lean -o "$proofdir/$m.olean" "proofs/$m.lean" || exit 1
 done
 rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
 "$proofdir/pkgconf-tests" --metadata-certificate "$PKGCONF" "$REFERENCE" "$proofdir/Observed.lean" &&
     lean "$proofdir/Observed.lean"
+"$proofdir/pkgconf-tests" --lookup-certificate "$PKGCONF" "$REFERENCE" "$proofdir/Lookup.lean" &&
+    lean "$proofdir/Lookup.lean"
 ```
 
 The nine original ATF suites passed 116/123 with the original search roots. Both architectures passed 608 upstream fixture checks, the four Kconfig scripts and the UBSan-linked libelf/libcrypto consumer. On x86_64 all five Rust unit tests passed ASan and Valgrind, with zero Valgrind errors or lost bytes. A 240-second black-box AFL++ run compared comments, escape parity, versions, flags and providers against pkgconf 1.8.1 in 952 executions with zero saved crashes or hangs. TLC rechecked search, discovery and audit with 208, 130 and 286 distinct states respectively.
@@ -259,6 +261,23 @@ The nine original ATF suites passed 116/123 with the original search roots. Both
 | x86_64 | 235,616 | `d7895f17366584d2d388b508401785420b4278744ac4d0497692c933d31f2ca1` |
 
 The clean AArch64 Linux 6.12.0 build passed all 16 recorded package queries and produced 1,309 modules and 1,191 device trees. The kernel `Image` SHA-256 was `08550b8f284bfa66e633c6b425e1a1aa4bc2f122cfece7a79b8a13241fed9ef9`. The configuration, `System.map` and `Module.symvers` matched the preceding build byte for byte.
+
+#### Which package file a query selects
+
+`PKG_CONFIG_PATH` has first priority. By default the resolver next searches the personality's directories, followed by each `--with-path` directory in argument order. Each such argument names one directory, including when its name contains a colon. Setting `PKG_CONFIG_LIBDIR` replaces that entire default list. An empty setting clears it. With `--env-only`, only `PKG_CONFIG_PATH` participates. Package names ending in `-uninstalled` follow the normal suffix rules too. For example, querying `x-uninstalled` prefers `x-uninstalled-uninstalled.pc` when available. These behaviors match pkgconf 1.8.1.
+
+For a fixed snapshot of pinned directories and sufficient shared resources, Lean proves that the first present direct file determines the result, including failure when its version is incompatible. When direct lookup misses, the first eligible virtual provider in directory enumeration order wins. The model connects that choice to version checks, dependencies and conflicts. A source check covers the Rust suffix loop. Refinement of the complete resolver still requires shared resource accounting, cache behavior and flag rendering. [Directory proof](proofs/PkgDirectory.lean)
+
+The Rust driver recorded 1,129 real lookup results on each architecture. Lean checked all of them against snapshots of the fixture directories. Of these, 1,126 also matched pkgconf 1.8.1 in exit status and exact output. The other three checked Rustbox policy for an invalid direct file, a directory in its place and an explicit file outside the search roots. TLC explored 9,728 distinct search states with replacements between probes and before reopening a pinned file. Both preference modes satisfied search order, inode identity and termination under weak fairness. [Executable tests](tests/pkgconf.rs) · [Search model](proofs/PkgSearch.tla)
+
+The 240-second AFL++ differential run exercised randomized search layouts in 756 executions. It saved one timeout on the three-byte input `ywy` and no crashes. That input passed all 30 direct replays in 0.22–0.31 seconds. A 120-second rerun with that seed in the isolated fuzz environment used a four-second timeout per execution and saved no crashes or hangs in 460 executions.
+
+| Installed executable | Stripped bytes | SHA-256 |
+| --- | ---: | --- |
+| AArch64 | 210,560 | `475f73131a0f9765fa8988e709bf18c6ec6315e99fcdcfdb10e1c2df5070d2d3` |
+| x86_64 | 235,648 | `885cf32ba638f1a9af54020e8ae88b41be446c3ec028da3a18b127ba32943c6b` |
+
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild package queries and produced 1,309 modules and 1,191 device trees. The `Image` SHA-256 was `c34a089b5a40f7d876e239c2be4437bf6f5e263c7c626c60d6c3a874123ee87d`. The configuration, `System.map` and `Module.symvers` matched the previous qualification. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 

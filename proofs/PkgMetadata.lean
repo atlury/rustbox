@@ -479,9 +479,9 @@ abbrev Packages := List (String × Package)
 
 /-- The input lists installed package stems in candidate search order. Filesystem
 discovery, uninstalled variants, and built-in package names are outside this model. -/
-def catalog (pkgs : Packages) (privateEdges skipInternal : Bool) : PkgTraversal.Catalog Request where
+def catalog (pkgs : Packages) (privateEdges skipInternal : Bool) (useProvides : Bool := true) : PkgTraversal.Catalog Request where
   direct r := (List.range pkgs.length).filter fun i => (pkgs[i]?).any (·.1 == r.name)
-  providers _ := List.range pkgs.length
+  providers _ := if useProvides then List.range pkgs.length else []
   versionOK r i := (pkgs[i]?).any fun (_,p) => directOK r p
   offerOK r i := (pkgs[i]?).any fun (_,p) =>
     (p.provides.find? (·.name == r.name)).any (offerOK r)
@@ -489,7 +489,7 @@ def catalog (pkgs : Packages) (privateEdges skipInternal : Bool) : PkgTraversal.
     (if privateEdges then p.privateDeps.filterMap (fun (r,hidden) =>
       if hidden && skipInternal then none else some r) else [])
   conflicts i j := (pkgs[i]?).any fun (_,p) => (pkgs[j]?).any fun (name,q) =>
-    p.conflicts.any fun r => (r.name == name && directOK r q) || q.provides.any (offerOK r)
+    p.conflicts.any fun r => (r.name == name && directOK r q) || (useProvides && q.provides.any (offerOK r))
 
 def parseFiles (files : Files) (seed : Bindings) (budget : Nat) : Option Packages :=
   match files with

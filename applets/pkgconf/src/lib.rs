@@ -215,7 +215,7 @@ fn parse_args(args: &[&[u8]]) -> Result<Options, String> {
             ("silence-errors", _) => o.errors = Some(false),
             ("print-errors", _) => o.errors = Some(true),
             ("variable", Some(v)) => o.variable = Some(v.into()),
-            ("with-path", Some(v)) => o.dirs.extend(paths(v)),
+            ("with-path", Some(v)) => o.dirs.push(v.into()),
             ("define-variable", Some(v)) => {
                 let (k, v) = v.split_once('=').ok_or("expected NAME=VALUE")?;
                 o.definitions.insert(k.into(), v.into());
@@ -399,9 +399,7 @@ impl Graph<'_> {
                 continue;
             }
             for suffix in ["-uninstalled.pc", ".pc"] {
-                if suffix.starts_with('-')
-                    && (explicit.is_some() || !self.uninstalled || name.ends_with("-uninstalled"))
-                {
+                if suffix.starts_with('-') && (explicit.is_some() || !self.uninstalled) {
                     continue;
                 }
                 let filename;
@@ -598,7 +596,8 @@ fn normalize_path(value: Cow<'_, str>) -> Cow<'_, str> {
 }
 
 fn query(o: &mut Options) -> Result<String, String> {
-    let profile = personality::Personality::load(o.personality.as_deref())?;
+    let mut profile = personality::Personality::load(o.personality.as_deref())?;
+    profile.dirs.append(&mut o.dirs);
     if o.dump_personality {
         return Ok(profile.dump());
     }
@@ -633,9 +632,6 @@ fn query(o: &mut Options) -> Result<String, String> {
             }
         })
         .collect();
-    if o.env_only {
-        o.dirs.clear();
-    }
     if let Some(p) = setting(c"PKG_CONFIG_PATH")? {
         o.dirs.extend(paths(&p));
     }

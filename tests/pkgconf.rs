@@ -14,6 +14,14 @@ fn normalized(out: &Output) -> Vec<u8> {
     s.trim_end_matches([' ', '\n']).as_bytes().to_vec()
 }
 fn run(bin: &Path, args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Output {
+    run_with_libdir(bin, args, Some(dir), settings)
+}
+fn run_with_libdir(
+    bin: &Path,
+    args: &[&str],
+    libdir: Option<&Path>,
+    settings: &[(&str, &str)],
+) -> Output {
     let mut c = Command::new(bin);
     for (k, _) in env::vars_os() {
         if k.to_string_lossy().starts_with("PKG_CONFIG_")
@@ -27,9 +35,10 @@ fn run(bin: &Path, args: &[&str], dir: &Path, settings: &[(&str, &str)]) -> Outp
             c.env_remove(k);
         }
     }
-    c.env("PKG_CONFIG_LIBDIR", dir)
-        .env("LC_ALL", "C")
-        .args(args);
+    if let Some(dir) = libdir {
+        c.env("PKG_CONFIG_LIBDIR", dir);
+    }
+    c.env("LC_ALL", "C").args(args);
     for &(k, v) in settings {
         c.env(k, v);
     }
@@ -1098,6 +1107,238 @@ fn metadata_certificate(bin: &Path, oracle: &Path, output: &Path) {
     fs::remove_dir_all(dir).unwrap();
 }
 
+// Record the order and contents of stable fixtures containing files and directories.
+fn lookup_snapshot(out: &mut fs::File, name: &str, dirs: &[&Path]) {
+    let mut roots = Vec::new();
+    for &dir in dirs {
+        let files: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let leaf = entry.file_name().into_string().unwrap();
+                let ty = entry.file_type().unwrap();
+                let raw = if ty.is_dir() {
+                    "none".into()
+                } else {
+                    assert!(ty.is_file());
+                    format!("some {:?}", fs::read_to_string(entry.path()).unwrap())
+                };
+                format!("({leaf:?}, {raw})")
+            })
+            .collect();
+        roots.push(format!(
+            "⟨{:?}, [{}], true⟩",
+            dir.to_str().unwrap(),
+            files.join(", ")
+        ));
+    }
+    writeln!(
+        out,
+        "private def {name} : List Dir := [{}]",
+        roots.join(", ")
+    )
+    .unwrap();
+}
+
+// Compare the exact physical path chosen, or the missing-package exit status.
+fn lookup_answer(out: Output, reference: Option<Output>, label: &str) -> String {
+    if let Some(other) = reference {
+        assert_eq!(
+            (out.status.code(), &out.stdout),
+            (other.status.code(), &other.stdout),
+            "{label}: {}",
+            String::from_utf8_lossy(&other.stderr)
+        );
+    }
+    match out.status.code() {
+        Some(0) => {
+            let path = std::str::from_utf8(&out.stdout)
+                .unwrap()
+                .strip_suffix('\n')
+                .unwrap();
+            assert!(!path.is_empty() && !path.contains('\n'));
+            format!("some {path:?}")
+        }
+        Some(1) => {
+            assert!(out.stdout.is_empty());
+            "none".into()
+        }
+        status => panic!("{label}: {status:?}"),
+    }
+}
+
+fn lookup_settings(bin: &Path, oracle: &Path, base: &Path, cert: &mut fs::File) {
+    let roots = ["env", "libdir", "defaults", "sdk:overlay"].map(|s| base.join(s));
+    for dir in &roots {
+        fs::create_dir(dir).unwrap();
+    }
+    let profile = base.join("test.personality");
+    fs::write(
+        &profile,
+        format!(
+            "Triplet: probe\nDefaultSearchPaths: {}\n",
+            roots[2].display()
+        ),
+    )
+    .unwrap();
+    let profile = format!("--personality={}", profile.display());
+    let extra = format!("--with-path={}", roots[3].display());
+    compare(
+        bin,
+        oracle,
+        &roots[1],
+        &[&profile, &extra, "--dump-personality"],
+        &[],
+    );
+    for mask in 0u8..16 {
+        for (bit, dir) in roots.iter().enumerate() {
+            let file = dir.join("priority.pc");
+            if mask & (1 << bit) != 0 {
+                fixture(dir, "priority", "");
+            } else if file.exists() {
+                fs::remove_file(file).unwrap();
+            }
+            lookup_snapshot(cert, &format!("root{mask}_{bit}"), &[dir]);
+        }
+        let path = [("PKG_CONFIG_PATH", roots[0].to_str().unwrap())];
+        for (value, libdir) in [
+            (None, "none".into()),
+            (Some(Path::new("")), "(some [])".into()),
+            (Some(roots[1].as_path()), format!("(some root{mask}_1)")),
+        ] {
+            for only in [false, true] {
+                let mut args = vec![profile.as_str(), extra.as_str(), "--path", "priority"];
+                if only {
+                    args.push("--env-only");
+                }
+                let run = |tool| run_with_libdir(tool, &args, value, &path);
+                let actual = lookup_answer(
+                    run(bin),
+                    Some(run(oracle)),
+                    &format!("{mask} {libdir} {args:?}"),
+                );
+                writeln!(cert, "#guard selected (searchDirs root{mask}_0 {libdir} root{mask}_2 root{mask}_3 {only}) [] 1048576 true true ⟨\"priority\",.any,\"\"⟩ == {actual}").unwrap();
+            }
+        }
+    }
+}
+
+fn lookup_certificate(bin: &Path, oracle: &Path, output: &Path) {
+    let base = env::temp_dir().join(format!("rustbox-lookup-{}", std::process::id()));
+    fs::create_dir(&base).unwrap();
+    let high = base.join("high");
+    let low = base.join("low");
+    for d in [&high, &low] {
+        fs::create_dir(d).unwrap();
+    }
+    let mut cert = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .unwrap();
+    writeln!(cert, "import PkgDirectory\nopen PkgDirectory PkgMetadata").unwrap();
+
+    let probe = |cert: &mut fs::File,
+                 tree: &str,
+                 [first, second]: [&Path; 2],
+                 request: &str,
+                 flags: &[&str],
+                 reference: bool| {
+        let mut args = vec!["--path", request];
+        args.extend_from_slice(flags);
+        let env = [("PKG_CONFIG_PATH", first.to_str().unwrap())];
+        let answer = lookup_answer(
+            run(bin, &args, second, &env),
+            reference.then(|| run(oracle, &args, second, &env)),
+            &format!("{tree} {args:?}"),
+        );
+        let (name, op) = request
+            .split_once(" >= ")
+            .map_or((request, ".any, \"\"".into()), |(name, minimum)| {
+                (name, format!(".ge, {minimum:?}"))
+            });
+        let uninstalled = !flags.contains(&"--no-uninstalled");
+        let providers = !flags.contains(&"--no-provides");
+        writeln!(cert, "#guard selected {tree} [] 1048576 {uninstalled} {providers} ⟨{name:?}, {op}⟩ == {answer}").unwrap();
+    };
+    let slots = [
+        (&high, "x-uninstalled", 1, ""),
+        (&high, "x", 3, ""),
+        (&low, "x-uninstalled", 4, ""),
+        (&low, "x", 1, ""),
+        (&high, "p", 8, "Provides: x = 2\n"),
+        (&low, "q", 9, "Provides: x = 3\n"),
+    ];
+    for mask in 0u8..64 {
+        for (bit, (dir, name, version, offer)) in slots.iter().enumerate() {
+            let file = dir.join(format!("{name}.pc"));
+            if mask & (1 << bit) != 0 {
+                fs::write(
+                    file,
+                    format!("Name: {name}\nDescription: lookup\nVersion: {version}\n{offer}"),
+                )
+                .unwrap();
+            } else if file.exists() {
+                fs::remove_file(file).unwrap();
+            }
+        }
+        for (j, (first, second)) in [(&high, &low), (&low, &high)].into_iter().enumerate() {
+            let tree = format!("layout{mask}_{j}");
+            lookup_snapshot(&mut cert, &tree, &[first, second]);
+            for request in ["x", "x >= 2"] {
+                for flags in [
+                    &[][..],
+                    &["--no-uninstalled"],
+                    &["--no-provides"],
+                    &["--no-uninstalled", "--no-provides"],
+                ] {
+                    probe(&mut cert, &tree, [first, second], request, flags, true);
+                }
+            }
+        }
+    }
+    fixture(&high, "x-uninstalled-uninstalled", "Libs: -ldouble");
+    // An otherwise valid lower candidate has to stay shadowed by a malformed or
+    // unreadable direct entry. An unrelated malformed file is skipped by discovery.
+    fs::write(high.join("bad.pc"), "Name: incomplete\n").unwrap();
+    fixture(&low, "bad", "Libs: -llower");
+    fs::create_dir(high.join("blocked.pc")).unwrap();
+    fixture(&low, "blocked", "Libs: -lblocked");
+    fixture(&high, "offer", "Provides: virtual = 1, virtual = 4");
+    fixture(&low, "other", "Provides: virtual = 4");
+    let pins = [high.as_path(), low.as_path()];
+    lookup_snapshot(&mut cert, "special", &pins);
+    for flags in [&[][..], &["--no-uninstalled"]] {
+        probe(&mut cert, "special", pins, "x-uninstalled", flags, true);
+    }
+    for name in ["bad", "blocked"] {
+        probe(&mut cert, "special", pins, name, &[], false);
+    }
+    for file in [high.join("x.pc"), low.join("x.pc"), high.join("absent.pc")] {
+        probe(
+            &mut cert,
+            "special",
+            pins,
+            file.to_str().unwrap(),
+            &[],
+            true,
+        );
+    }
+    let outside = base.join("x.pc");
+    fixture(&base, "x", "Libs: -loutside");
+    probe(
+        &mut cert,
+        "special",
+        pins,
+        outside.to_str().unwrap(),
+        &[],
+        false,
+    );
+    probe(&mut cert, "special", pins, "virtual >= 2", &[], true);
+    lookup_settings(bin, oracle, &base, &mut cert);
+    fs::remove_dir_all(base).unwrap();
+}
+
 fn main() {
     if env::args()
         .next()
@@ -1107,6 +1348,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, oracle, output] = args.as_slice()
+        && mode == "--lookup-certificate"
+    {
+        lookup_certificate(Path::new(bin), Path::new(oracle), Path::new(output));
+        return;
+    }
     if let [mode, bin, oracle, output] = args.as_slice()
         && mode == "--metadata-certificate"
     {
@@ -1139,6 +1386,32 @@ fn main() {
     fs::create_dir(&dir).unwrap();
     if let [seed] = rest {
         let bytes = fs::read(seed).unwrap();
+        let mask = bytes.first().copied().unwrap_or(0);
+        let overlay = dir.join("overlay");
+        fs::create_dir(&overlay).unwrap();
+        for (i, name) in [
+            "target",
+            "target-uninstalled",
+            "target-uninstalled-uninstalled",
+            "impl",
+        ]
+        .iter()
+        .enumerate()
+        {
+            for (shift, root) in [(0, &dir), (4, &overlay)] {
+                if mask & (1 << (i + shift)) != 0 {
+                    fixture(root, name, "Provides: target = 2");
+                }
+            }
+        }
+        let request = ["target", "target >= 2", "target-uninstalled"][bytes.len() % 3];
+        compare(
+            &bin,
+            &oracle,
+            &dir,
+            &["--path", request],
+            &[("PKG_CONFIG_PATH", overlay.to_str().unwrap())],
+        );
         let slash_run = |i| "\\".repeat(usize::from(bytes.get(i).copied().unwrap_or(0) % 6));
         fixture(&dir, "leaf", "");
         let dep = if bytes.len() % 2 == 0 {
@@ -1323,6 +1596,41 @@ fn main() {
         &["--libs", "base"],
         &[("PKG_CONFIG_PATH", high.to_str().unwrap())],
     );
+    fixture(&high, "base-uninstalled", "Libs: -lbuild");
+    fixture(&high, "base-uninstalled-uninstalled", "Libs: -ldouble");
+    fixture(&dir, "nested", "Requires: base-uninstalled");
+    let search = ("PKG_CONFIG_PATH", high.to_str().unwrap());
+    for (args, settings, flags) in [
+        (&["--libs", "nested"][..], vec![search], &b"-ldouble"[..]),
+        (
+            &["--no-uninstalled", "--libs", "nested"],
+            vec![search],
+            &b"-lbuild"[..],
+        ),
+        (
+            &["--libs", "nested"],
+            vec![search, ("PKG_CONFIG_DISABLE_UNINSTALLED", "1")],
+            &b"-lbuild"[..],
+        ),
+    ] {
+        for tool in [&bin, &oracle] {
+            let out = run(tool, args, &dir, &settings);
+            assert!(out.status.success());
+            assert_eq!(normalized(&out), flags, "{tool:?} {args:?}");
+        }
+    }
+    let priority = format!("--with-path={}", dir.display());
+    let args = [priority.as_str(), "--path", "base"];
+    for tool in [&bin, &oracle] {
+        let out = run(tool, &args, &dir, &[search]);
+        assert!(out.status.success());
+        assert_eq!(
+            normalized(&out),
+            high.join("base-uninstalled.pc")
+                .as_os_str()
+                .as_encoded_bytes()
+        );
+    }
     for op in [
         "--atleast-pkgconfig-version=0.9.0",
         "--atleast-pkgconfig-version=99",
