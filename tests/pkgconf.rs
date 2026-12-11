@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 mod pkgconf_budget;
 mod pkgconf_cache;
+mod pkgconf_render;
 use std::{
     env, fs,
     io::Write,
@@ -719,6 +720,18 @@ fn upstream_flags(bin: &Path, oracle: &Path, db: &Path) {
                         "/I" => "/I/opt/bad/include".into(),
                         _ => want,
                     };
+                } else if matches!(id, "quotes" | "fragment-quoting" | "fragment-quoting-3")
+                    && profile.contains(&"--msvc-syntax")
+                {
+                    // Windows response-file parsing consumes unescaped internal quotes.
+                    let value = if id == "quotes" {
+                        "bla"
+                    } else {
+                        "/test/share/doc"
+                    };
+                    let old = format!(r#"/D"QUOTED="{value}"""#);
+                    assert!(want.contains(&old));
+                    want = want.replace(&old, &format!(r#"/D"QUOTED=\"{value}\"""#));
                 } else if id == "paren-quoting" && !profile.contains(&"--msvc-syntax") {
                     want = want.replace("$(", r"\$\(").replace(')', r"\)");
                 }
@@ -1350,6 +1363,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, output] = args.as_slice()
+        && mode == "--render-certificate"
+    {
+        pkgconf_render::certificate(Path::new(bin), Path::new(output));
+        return;
+    }
     if let [mode, bin, oracle, output] = args.as_slice()
         && mode == "--cache-certificate"
     {
@@ -1402,6 +1421,7 @@ fn main() {
         let bytes = fs::read(seed).unwrap();
         pkgconf_budget::fuzz(&bin, &oracle, &dir, &bytes);
         pkgconf_cache::fuzz(&bin, &oracle, &dir, &bytes);
+        pkgconf_render::fuzz(&bin, &dir, &bytes);
         let mask = bytes.first().copied().unwrap_or(0);
         let overlay = dir.join("overlay");
         fs::create_dir(&overlay).unwrap();
@@ -1536,6 +1556,7 @@ fn main() {
             }
         }
     }
+    pkgconf_render::check(&alias, &oracle, &dir);
     version_profiles(&alias, &oracle, &dir);
     command_profiles(&alias, &oracle, &dir);
     discovery(&alias, &oracle, &dir);

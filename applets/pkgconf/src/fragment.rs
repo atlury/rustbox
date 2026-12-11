@@ -73,15 +73,6 @@ impl<'a> Flag<'a> {
             .filter(u8::is_ascii)
             .unwrap_or(0)
     }
-    fn value(self, prefix: &str) -> Option<&'a str> {
-        self.word.strip_prefix(prefix).map(|s| {
-            if s.is_empty() {
-                self.argument.unwrap_or("")
-            } else {
-                s
-            }
-        })
-    }
 }
 
 fn fragments(words: &[String]) -> impl Iterator<Item = Flag<'_>> {
@@ -137,7 +128,7 @@ impl<'a> Flags<'a> {
         out: &mut String,
         libs: bool,
         opts: &Options,
-        system: &[String],
+        system: [&[String]; 2],
         root: &str,
     ) -> Result<(), String> {
         let (mask, keep) = if libs {
@@ -161,7 +152,7 @@ impl<'a> Flags<'a> {
             };
             if let Some(control) = control {
                 scope += 1;
-                for opt in control.split(',') {
+                for opt in control.split(|c| c == ',' && f.word != "-Xlinker") {
                     match opt {
                         "--end-group" | "-)" => groups = groups.saturating_sub(1),
                         "--start-group" | "-(" => groups += 1,
@@ -169,11 +160,18 @@ impl<'a> Flags<'a> {
                     }
                 }
             }
-            let key = (if ty == b'l' { scope } else { 0 }, f.word, f.argument);
+            let search = matches!(ty, b'I' | b'L' | b'F');
+            // Forwarded options change linker state at this exact position.
+            // Every group member participates in the linker's archive rescan.
+            if control.is_some() || (groups != 0 && !search) {
+                ordered.insert(pos, (f, private));
+                continue;
+            }
+            let key = (if search { 0 } else { scope }, f.word, f.argument);
             if let Some(&old) = last.get(&key)
                 && !private
             {
-                if matches!(ty, b'I' | b'L' | b'F') {
+                if search {
                     continue;
                 }
                 let movable = ordered
@@ -182,7 +180,7 @@ impl<'a> Flags<'a> {
                     .is_none_or(|(_, (prev, _))| {
                         ty == 0 || matches!(prev.kind(), b'l' | b'L' | b'I') || prev.kind() == ty
                     });
-                if movable && !(ty == b'l' && groups > 0) {
+                if movable {
                     ordered.remove(&old);
                 }
             }
@@ -190,7 +188,6 @@ impl<'a> Flags<'a> {
             last.insert(key, pos);
         }
         let mut paths = BTreeSet::new();
-        let prefix = if libs { "-L" } else { "-I" };
         for (f, private) in ordered.into_values() {
             let ty = f.kind();
             if opts
@@ -200,18 +197,17 @@ impl<'a> Flags<'a> {
             {
                 continue;
             }
-            let path = f.value(prefix);
-            let kind = if path.is_some() {
-                1
-            } else if libs && !f.word.starts_with("-l") {
-                4
-            } else {
-                2
+            let kind = match (libs, ty) {
+                (true, b'L') | (false, b'I') => 1,
+                (true, b'l') | (false, _) => 2,
+                (true, _) => 4,
             };
             if mask & kind == 0 {
                 continue;
             }
-            if let Some(path) = path {
+            if matches!(ty, b'I' | b'L') {
+                let prefix = if ty == b'I' { "-I" } else { "-L" };
+                let path = f.argument.unwrap_or(&f.word[2..]);
                 let path = rooted(path, root);
                 let path = if opts.dont_relocate {
                     path
@@ -219,21 +215,22 @@ impl<'a> Flags<'a> {
                     normalize_path(path)
                 };
                 if !keep
-                    && system
+                    && system[usize::from(ty == b'L')]
                         .iter()
                         .any(|s| s.trim_end_matches('/') == path.trim_end_matches('/'))
                 {
                     continue;
                 }
-                if !private && paths.contains(&path) {
+                let key = (ty, path);
+                if !private && paths.contains(&key) {
                     continue;
                 }
                 if opts.msvc {
-                    render_msvc(out, ty, &path)?;
+                    render_msvc(out, ty, &key.1)?;
                 } else {
-                    render_word(out, prefix, &path)?;
+                    render_word(out, prefix, &key.1)?;
                 }
-                paths.insert(path);
+                paths.insert(key);
                 continue;
             } else if opts.msvc {
                 if matches!(ty, b'D' | b'I' | b'L' | b'l') {
@@ -265,6 +262,9 @@ impl<'a> Flags<'a> {
 }
 
 fn render_msvc(out: &mut String, ty: u8, value: &str) -> Result<(), String> {
+    if value.contains('\0') {
+        return Err("NUL in package flag".into());
+    }
     if !out.is_empty() {
         out.push(' ');
     }
@@ -280,7 +280,25 @@ fn render_msvc(out: &mut String, ty: u8, value: &str) -> Result<(), String> {
     if quoted {
         out.push('"');
     }
-    out.push_str(value);
+    // Backslashes are literal except immediately before a quote, including
+    // the closing delimiter. A literal quote needs one additional backslash.
+    let mut slashes = 0;
+    for ch in value.chars() {
+        if ch == '\\' {
+            slashes += 1;
+        } else {
+            let count = if ch == '"' { 2 * slashes + 1 } else { slashes };
+            out.extend(core::iter::repeat_n('\\', count));
+            out.push(ch);
+            slashes = 0;
+        }
+    }
+    let count = if quoted && ty != b'l' {
+        2 * slashes
+    } else {
+        slashes
+    };
+    out.extend(core::iter::repeat_n('\\', count));
     if ty == b'l' {
         out.push_str(".lib");
     }
@@ -295,11 +313,22 @@ fn render_word(out: &mut String, prefix: &str, word: &str) -> Result<(), String>
         out.push(' ');
     }
     out.push_str(prefix);
-    for ch in word.chars() {
-        if !ch.is_ascii_alphanumeric() && !"_+-=.,/:@~".contains(ch) {
-            out.push('\\');
+    if prefix.is_empty() && word.is_empty() {
+        out.push_str("''");
+    }
+    for (i, ch) in word.char_indices() {
+        match ch {
+            '\0' => return Err("NUL in package flag".into()),
+            '\n' => out.push_str("'\n'"),
+            _ => {
+                if (!ch.is_ascii_alphanumeric() && !"_+-=.,/:@~".contains(ch))
+                    || (i == 0 && prefix.is_empty() && ch == '~')
+                {
+                    out.push('\\');
+                }
+                out.push(ch);
+            }
         }
-        out.push(ch);
     }
     check_length(out)
 }
@@ -331,7 +360,7 @@ mod tests {
                     flags: 3,
                     ..Options::default()
                 },
-                &[],
+                [&[], &[]],
                 "/root",
             )
             .unwrap();
@@ -339,6 +368,26 @@ mod tests {
             out,
             r#"-I/root/two\ words -isystem /root/a -isystem /root/b -include first.h -include second.h -DVAL=x\\qy"#
         );
+    }
+
+    #[test]
+    fn response_file_and_posix_quoting() {
+        for (ty, value, expected) in [
+            (b'D', r#"Q="x""#, r#"/D"Q=\"x\"""#),
+            (b'I', "two words\\", r#"/I"two words\\""#),
+            (b'l', "two words\\", r#""two words\.lib""#),
+            (b'D', r#"Q=a\"b"#, r#"/D"Q=a\\\"b""#),
+        ] {
+            let mut out = String::new();
+            render_msvc(&mut out, ty, value).unwrap();
+            assert_eq!(out, expected);
+        }
+        let mut out = String::new();
+        render_word(&mut out, "", "").unwrap();
+        render_word(&mut out, "-I", "~").unwrap();
+        assert_eq!(out, "'' -I~");
+        assert!(render_word(&mut out, "", "a\0b").is_err());
+        assert!(render_msvc(&mut out, b'I', "a\0b").is_err());
     }
 
     #[test]
@@ -357,7 +406,7 @@ mod tests {
                     libs: 7,
                     ..Options::default()
                 },
-                &[],
+                [&[], &[]],
                 "",
             )
             .unwrap();

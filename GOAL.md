@@ -97,10 +97,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
-| pkgconf and pkg-config (one executable) | 239,296 | 213,264 |
+| pkgconf and pkg-config (one executable) | 240,736 | 214,464 |
 | objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,561,696 | 4,692,600 |
-| Total executable bytes without objdump | 1,907,232 | 1,707,584 |
+| Total executable bytes with objdump | 6,563,136 | 4,693,800 |
+| Total executable bytes without objdump | 1,908,672 | 1,708,784 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -309,6 +309,23 @@ Lean verifies stable physical cache hits, unique cached file keys, cold-load cha
 The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild package queries and produced 1,309 modules and 1,191 device trees. The `Image` SHA-256 was `7169cdfc1ccc291b8582df4c9522f94339d6eb62c9e7e668555538a23c656a37`. The configuration, `System.map` and `Module.symvers` matched the previous build. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
 
 Each target also matched upstream on 192 differential profiles with public, private and acyclic dependencies. The two bounded x86_64 AFL++ runs recorded 237 and 248 executions with zero saved crashes or hangs. Both targets passed the previous budget, lookup, graph, metadata and version certificates, 608 upstream fixture profiles, four Kconfig scripts and the UBSan-linked library consumer. The nine original x86_64 ATF suites reproduced the 116/123 baseline, with four additional passes under explicit search-directory pins. All five Rust unit tests passed ASan. Valgrind reported zero definitely or indirectly lost bytes and 64 possibly lost bytes in the Rust test runner’s thread and completion-channel allocation.
+
+#### Compiler and linker flag rendering
+
+Rustbox retains forwarded linker options in command-line order, including repeated `-Wl,` controls and `-Xlinker` operands. The previous executable could remove the first pair of delimiters from two consecutive archive groups. The regression links a caller against two archives with a cyclic symbol dependency and runs the executable on both architectures. Include and library search directories now use their own normalization and system-directory filters in either metadata field. The library-name selector also classifies `-lib:alpha` as an ordinary flag. [Rust consumer tests](tests/pkgconf_render.rs)
+
+The renderer preserves a leading tilde and literal newlines when a shell reads the emitted arguments. The MSVC response-file renderer escapes embedded quotes and backslashes before quotes. Three upstream fixture profiles expect unescaped embedded quotes. With the original `quotes.pc`, Clang's Windows response-file reader expands the reference macro to the identifier `bla`. It expands the Rustbox macro to the C string literal `"bla"`. Preserving forwarded state controls can also differ from upstream's duplicate removal.
+
+Each installed architecture passed 42 mixed-field selector and sysroot comparisons, 13 shell argument round trips, the 608 upstream fixture profiles with the documented exceptions, four Kconfig scripts and the UBSan-linked libelf/libcrypto consumer. Lean checked 260 argument encodings from each executable. The proof covers POSIX word round trips in the modeled quoting grammar and retention of every fragment marked order-sensitive through duplicate removal. Classification of all Rust fragments, MSVC parsing and refinement of the complete resolver remain open. Run the Rust driver's `--render-certificate BIN OUTPUT` mode and check the generated file with Lean and `PkgFragment.olean` on the search path. [Fragment proof](proofs/PkgFragment.lean)
+
+The x86_64 black-box AFL++ run executed 273 cases in 120 seconds and saved zero crashes or hangs. A watchdog terminated the idle forkserver after measurement. The six Rust unit tests passed ASan. Valgrind recorded zero errors, zero definitely or indirectly lost bytes and 64 possibly lost bytes in the Rust test runner. TLC rechecked the cache and file-replacement model across 180 distinct states.
+
+| Installed executable | Stripped bytes | Increase | SHA-256 |
+| --- | ---: | ---: | --- |
+| x86_64 | 240,736 | 1,440 | `d2965a5495894e9b58d51400700ea96bba7d8dd204fa1f385072bf5f2a3110f8` |
+| AArch64 | 214,464 | 1,200 | `0ab3c411b368d1bccd5f02ab4c2ce50cf22e3fc7b8956085c0377a95f0be59b9` |
+
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild queries, produced 1,309 modules and 1,191 device trees, and emitted an `Image` with SHA-256 `226cd54063d87cb7d85fee46911807c7f0836b7c1a37fed23badd7ff32d4429e`. Both architectures passed the previous six resolver certificate suites. The unmodified x86_64 ATF suites passed 116/123 with the original search roots. Four more passed with explicitly pinned directories. The remaining three check parenthesis quoting, malformed quoting and the expansion limit. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 

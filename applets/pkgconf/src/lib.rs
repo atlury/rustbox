@@ -865,7 +865,7 @@ fn query(o: &mut Options) -> Result<String, String> {
         return inspection(o, &mut g, &order, if fdo { "" } else { &root });
     }
     let mut out = String::new();
-    for (libs, mask, system) in [(false, o.flags, &sys_i), (true, o.libs, &sys_l)] {
+    for (libs, mask) in [(false, o.flags), (true, o.libs)] {
         if mask == 0 {
             continue;
         }
@@ -913,7 +913,7 @@ fn query(o: &mut Options) -> Result<String, String> {
         }
         if let Some(env) = &o.env {
             let mut value = String::new();
-            flags.render(&mut value, libs, o, system, &root)?;
+            flags.render(&mut value, libs, o, [&sys_i, &sys_l], &root)?;
             if !value.is_empty() {
                 let name = if libs { "LIBS" } else { "CFLAGS" };
                 let size = out.len()
@@ -936,7 +936,7 @@ fn query(o: &mut Options) -> Result<String, String> {
                 out.push_str(" '\n");
             }
         } else {
-            flags.render(&mut out, libs, o, system, &root)?;
+            flags.render(&mut out, libs, o, [&sys_i, &sys_l], &root)?;
         }
     }
     if o.env.is_none() && o.flags | o.libs != 0 {
