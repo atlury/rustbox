@@ -1,0 +1,85 @@
+[package]
+publish = false
+edition = "2024"
+rust-version = "1.99"
+name = "binbun-disasm"
+version = "0.1.0"
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Decode and inspect x86 and AArch64 instructions through one API."
+homepage = "https://binbun.org"
+readme = "README.md"
+keywords = [
+    "disassembler",
+    "x86",
+    "aarch64",
+    "decoder",
+    "instruction",
+]
+categories = [
+    "parser-implementations",
+    "development-tools::debugging",
+    "no-std",
+]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dmaivel/binbun"
+
+[features]
+aarch64 = ["dep:binbun-aarch64"]
+default = [
+    "x86",
+    "aarch64",
+]
+x86 = ["dep:binbun-x86"]
+
+[lib]
+name = "binbun_disasm"
+path = "src/lib.rs"
+
+[[test]]
+name = "decode"
+path = "tests/decode.rs"
+
+[dependencies.binbun-aarch64]
+path = "../binbun-aarch64"
+optional = true
+
+[dependencies.binbun-isa]
+path = "../binbun-isa"
+
+[dependencies.binbun-x86]
+path = "../binbun-x86"
+optional = true
+
+[dev-dependencies.object]
+version = "0.40"
+features = [
+    "read",
+    "std",
+]
+default-features = false
+
+[lints.clippy]
+clone_on_ref_ptr = "warn"
+implicit_clone = "warn"
+indexing_slicing = "warn"
+match_wildcard_for_single_variants = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+redundant_clone = "warn"
+unwrap_used = "warn"
+wildcard_enum_match_arm = "warn"
+
+[lints.clippy.pedantic]
+level = "warn"
+priority = -1
+
+[lints.rust]
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+unsafe_code = "forbid"
+unused_qualifications = "warn"

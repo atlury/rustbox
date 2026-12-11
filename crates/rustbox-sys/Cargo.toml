@@ -5,4 +5,4 @@ edition = "2024"
 publish = false
 
 [dependencies]
-libc = { version = "=0.2.191", default-features = false }
+libc = { path = "../../platform/libc", default-features = false }

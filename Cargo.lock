@@ -5,8 +5,6 @@ version = 4
 [[package]]
 name = "binbun-aarch64"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4911253437a77a5f320fffdb9517b9f892efc6bd61cd12ee073b431250f74ee1"
 dependencies = [
  "binbun-isa",
 ]
@@ -14,8 +12,6 @@ dependencies = [
 [[package]]
 name = "binbun-disasm"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44ab4312b3fb185197f1f81a23a738829f005f3601630f7dda19c10c97cd1916"
 dependencies = [
  "binbun-aarch64",
  "binbun-isa",
@@ -25,14 +21,10 @@ dependencies = [
 [[package]]
 name = "binbun-isa"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ce448e4eec4caa413adf5fd78402c52ea3136f952e7adb2f4e1aef1c983e044"
 
 [[package]]
 name = "binbun-x86"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30361516b4f17acff7a5431f7baa4165947c8c118abc702c3e079a5f1729be72"
 dependencies = [
  "binbun-isa",
 ]
@@ -40,8 +32,6 @@ dependencies = [
 [[package]]
 name = "elf"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55dd888a213fc57e957abf2aa305ee3e8a28dbe05687a251f33b637cd46b0070"
 
 [[package]]
 name = "generator-source"
@@ -50,8 +40,6 @@ version = "0.1.0"
 [[package]]
 name = "libc"
 version = "0.2.191"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "lilytub-lalr"

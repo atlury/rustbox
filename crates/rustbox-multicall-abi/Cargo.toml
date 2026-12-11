@@ -20,7 +20,7 @@ rustbox-objdump = { path = "../../applets/objdump", optional = true }
 rustbox-sys = { path = "../rustbox-sys" }
 rustbox-flex = { path = "../../applets/flex", optional = true }
 rustbox-bison = { path = "../../applets/bison", optional = true }
-libc = { version = "=0.2.191", default-features = false }
+libc = { path = "../../platform/libc", default-features = false }
 
 [features]
 pkgconf = ["dep:rustbox-pkgconf"]

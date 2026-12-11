@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["engines/redfa", "engines/lilytub-lalr", "engines/sedes", "engines/awk", "applets/*", "crates/*"]
-exclude = ["backup"]
+exclude = ["backup", "engines/binbun-aarch64", "engines/binbun-disasm", "engines/binbun-isa", "engines/binbun-x86", "engines/elf", "platform/libc"]
 
 [profile.dev]
 panic = "abort"
