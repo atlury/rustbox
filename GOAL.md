@@ -28,7 +28,7 @@ Standalone AWK may reuse the startup, allocator and confined stream ABI for name
 
 Standalone `bc` may reuse the same Linux startup, allocator and confined stream interface on both architectures. It reads program text from explicitly named inputs and stdin. The program and its `read()` builtin share the stdin cursor. Its only outputs are stdout and stderr. This reuses the existing syscall permissions.
 
-Standalone `pkgconf` and the `pkg-config` link may reuse the Linux startup, allocator and confined read interface. The applet reads its supported `PKG_CONFIG_*` settings, pins the selected search directories, and resolves single-component `.pc` names beneath them. It inspects the pinned inode before opening a regular file for reading. Results go to stdout and diagnostics to stderr. Directory enumeration and filesystem writes are outside this grant.
+Standalone `pkgconf` and the `pkg-config` link may reuse the Linux startup, allocator and confined read interface. The applet reads its supported `PKG_CONFIG_*` settings, pins the selected search directories, and resolves single-component `.pc` names beneath them. It inspects the pinned inode before opening a regular file for reading. Results go to stdout and diagnostics to stderr. For package listing and virtual provider lookup it may enumerate immediate entries of the pinned directories. The seccomp filter restricts `getdents64` to those descriptors. Search-only directories still support named lookups. The grant excludes filesystem writes.
 
 The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. The approved scope excludes in-place edits, file I/O requested by scripts, and shell execution. The applet and matching engine must both forbid unsafe code.
 
@@ -89,16 +89,16 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 
 | Static ELF, bytes | x86_64 | AArch64 |
 | --- | ---: | ---: |
-| rustbox-elf (eight command links) | 275,872 | 247,376 |
+| rustbox-elf (eight command links) | 276,000 | 247,568 |
 | flex | 213,504 | 194,464 |
 | bison | 229,152 | 208,256 |
 | sed and grep (one executable) | 282,848 | 254,672 |
-| awk | 471,616 | 408,896 |
+| awk | 471,552 | 409,056 |
 | bc | 194,528 | 180,000 |
-| pkgconf and pkg-config (one executable) | 173,120 | 158,720 |
+| pkgconf and pkg-config (one executable) | 192,160 | 174,256 |
 | objdump | 4,654,528 | 2,984,936 |
-| Total executable bytes with objdump | 6,495,168 | 4,637,320 |
-| Total executable bytes without objdump | 1,840,640 | 1,652,384 |
+| Total executable bytes with objdump | 6,514,272 | 4,653,208 |
+| Total executable bytes without objdump | 1,859,744 | 1,668,272 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -173,7 +173,11 @@ The fragment parser handles quoted flags, paired compiler options and repeated a
 
 On x86_64, a 40-second black-box AFL++ run recorded 1,039 executions of the version and quoted-flag differential driver with zero saved mismatches or hangs. The harness required a timeout to stop its idle forkserver after the measurement. All four parser and fragment unit tests passed AddressSanitizer and Valgrind. Valgrind reported zero errors, zero definitely lost bytes and 64 possibly lost bytes. TLC rechecked all 208 distinct states of the pinned-directory search model.
 
-Package enumeration, virtual providers, full flag compatibility and a source-level proof of the resolver remain open. The profile accepts UTF-8 metadata. Limits are 64 search directories, 1 MiB per file, 1,024 loaded modules, 64 dependency levels and a 16 MiB combined input and expansion budget.
+The Linux pkgconf 1.8.1 profile now supports `--list-all`, `--list-package-names`, `--print-provides` and `--no-provides`. Direct package names take precedence. Provider lookup tests the advertised version range and returns the selected package’s own version for `--modversion`. The reference requires a versioned offer to satisfy a virtual lookup. Metadata enumeration stays inside the pinned directories, and each regular file is pinned again before use. The resolver accepts UTF-8 metadata with limits of 64 directories, 1,024 entries, 64 dependency levels, 65,536 traversal steps and 16 MiB for input and expansion. Scanning caps each candidate’s expansion at 1 MiB.
+
+The flag collector handles public, private and internal dependencies, static and pure linking, MSVC output, and fragment type filters. Both targets passed 147 reference comparisons for versioned providers and 608 checks over the 76 files in upstream’s `tests/lib1`. Set `PKGCONF_UPSTREAM_TESTS` to that directory to reproduce the fixture checks. Four fixtures have explicit Rustbox expectations. Detached include operands stay attached during filtering, shell substitutions are escaped, malformed flag quoting fails, and oversized expansion fails. Full parity with other pkgconf releases and a source-level proof of the resolver remain open. [Reference fixture corpus](https://github.com/pkgconf/pkgconf/tree/5436648cd4c890fa1e99be82adc333dad4f50eff/tests/lib1)
+
+TLC explored 130 states of the discovery and replacement model. Lean checks the directory-record progress bound and the descriptor-filter jump targets. The virtual-provider decision matches the measured reference table for every pair of operators and all three possible endpoint orderings. [Provider proof](proofs/PkgProvides.lean) A 40-second black-box AFL++ run logged 158 executions comparing package versions, quoted flags and virtual providers, with zero saved mismatches or hangs. Valgrind reported zero errors, zero definitely lost bytes and 64 possibly lost bytes across four unit tests. AddressSanitizer passed all four. Both architectures passed the UBSan-linked C consumers, the 12 concurrent replacement trials, the search-only directory test, 114 GNU grep comparisons and 13 GNU strings comparisons per command entry point. The AFL harness used a timeout at shutdown. [Discovery model](proofs/PkgDiscovery.tla) · [Lookup proof](proofs/PkgLookup.lean)
 
 ### Archive indexing, ELF inspection and rewriting
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: ISC
 // Tokenization and typed flag handling adapted from oxidized-pkg-config.
 // Copyright (c) 2026 Niclas Overby. See LICENSE-ISC.
-use super::{BTreeSet, Options, String, Vec, rooted};
+use super::{BTreeMap, BTreeSet, Options, String, Vec, rooted};
 use alloc::borrow::Cow;
 
 pub(super) fn words(input: &str) -> Result<Vec<String>, String> {
@@ -41,6 +41,38 @@ struct Flag<'a> {
 }
 
 impl<'a> Flag<'a> {
+    fn kind(self) -> u8 {
+        if self.argument.is_some() && !matches!(self.word, "-I" | "-l" | "-L")
+            || [
+                "-framework",
+                "-isystem",
+                "-idirafter",
+                "-pthread",
+                "-Wa,",
+                "-Wl,",
+                "-Wp,",
+                "-trigraphs",
+                "-pedantic",
+                "-ansi",
+                "-std=",
+                "-stdlib=",
+                "-include",
+                "-nostdinc",
+                "-nostdlibinc",
+                "-nobuiltininc",
+                "-lib:",
+            ]
+            .iter()
+            .any(|s| self.word.starts_with(s))
+        {
+            return 0;
+        }
+        self.word
+            .strip_prefix('-')
+            .and_then(|s| s.bytes().next())
+            .filter(u8::is_ascii)
+            .unwrap_or(0)
+    }
     fn value(self, prefix: &str) -> Option<&'a str> {
         self.word.strip_prefix(prefix).map(|s| {
             if s.is_empty() {
@@ -53,7 +85,7 @@ impl<'a> Flag<'a> {
 }
 
 fn fragments(words: &[String]) -> impl Iterator<Item = Flag<'_>> {
-    let mut words = words.iter().map(String::as_str);
+    let mut words = words.iter().map(String::as_str).peekable();
     core::iter::from_fn(move || {
         let word = words.next()?;
         let paired = matches!(
@@ -70,21 +102,38 @@ fn fragments(words: &[String]) -> impl Iterator<Item = Flag<'_>> {
                 | "-Xassembler"
                 | "-Xpreprocessor"
         );
-        let argument = if paired { words.next() } else { None };
+        let argument = if paired
+            && (word.starts_with("-X") || words.peek().is_some_and(|s| !s.starts_with('-')))
+        {
+            words.next()
+        } else {
+            None
+        };
         Some(Flag { word, argument })
     })
 }
 
 #[derive(Default)]
-pub(super) struct Flags<'a>(Vec<Flag<'a>>);
+pub(super) struct Flags<'a> {
+    list: Vec<(Flag<'a>, bool)>,
+    bytes: usize,
+}
 
 impl<'a> Flags<'a> {
-    pub fn extend(&mut self, words: &'a [String]) {
-        self.0.extend(fragments(words));
+    pub fn extend(&mut self, words: &'a [String], private: bool) -> Result<(), String> {
+        for f in fragments(words) {
+            self.bytes +=
+                core::mem::size_of_val(&f) + f.word.len() + f.argument.map_or(0, str::len);
+            if self.bytes > 16 << 20 {
+                return Err("package flags exceed 16 MiB".into());
+            }
+            self.list.push((f, private));
+        }
+        Ok(())
     }
 
     pub fn render(
-        mut self,
+        self,
         out: &mut String,
         libs: bool,
         opts: &Options,
@@ -96,42 +145,61 @@ impl<'a> Flags<'a> {
         } else {
             (opts.flags, opts.keep_i)
         };
-        // Keep the last library in an ordinary run. Linker state changes delimit
-        // runs, and archive groups and static queries may require literal repeats.
-        let mut seen = BTreeSet::new();
+        // Keep the first public search path. Move a repeated ordinary flag
+        // only when its previous neighbour permits it. Track positions so a
+        // diamond with many duplicate flags does not require quadratic shifts.
+        let mut last = BTreeMap::new();
+        let mut ordered = BTreeMap::<usize, (Flag, bool)>::new();
         let mut groups = 0usize;
-        self.0.reverse();
-        self.0.retain(|f| {
-            if libs {
-                let control = if f.word == "-Xlinker" {
-                    f.argument
-                } else {
-                    f.word.strip_prefix("-Wl,")
-                };
-                if let Some(control) = control {
-                    for opt in control.rsplit(',') {
-                        match opt {
-                            "--end-group" | "-)" => groups += 1,
-                            "--start-group" | "-(" => groups = groups.saturating_sub(1),
-                            _ => {}
-                        }
+        let mut scope = 0usize;
+        for (pos, (f, private)) in self.list.into_iter().enumerate() {
+            let ty = f.kind();
+            let control = if f.word == "-Xlinker" {
+                f.argument
+            } else {
+                f.word.strip_prefix("-Wl,")
+            };
+            if let Some(control) = control {
+                scope += 1;
+                for opt in control.split(',') {
+                    match opt {
+                        "--end-group" | "-)" => groups = groups.saturating_sub(1),
+                        "--start-group" | "-(" => groups += 1,
+                        _ => {}
                     }
                 }
-                if let Some(lib) = f.value("-l") {
-                    return opts.static_link || groups != 0 || seen.insert(lib);
-                }
-                if !f.word.starts_with("-L") {
-                    seen.clear();
-                }
-                true
-            } else {
-                f.word.starts_with("-I") || f.argument.is_some() || seen.insert(f.word)
             }
-        });
-        drop(seen);
+            let key = (if ty == b'l' { scope } else { 0 }, f.word, f.argument);
+            if let Some(&old) = last.get(&key)
+                && !private
+            {
+                if matches!(ty, b'I' | b'L' | b'F') {
+                    continue;
+                }
+                let movable = ordered
+                    .range(..old)
+                    .next_back()
+                    .is_none_or(|(_, (prev, _))| {
+                        ty == 0 || matches!(prev.kind(), b'l' | b'L' | b'I') || prev.kind() == ty
+                    });
+                if movable && !(ty == b'l' && groups > 0) {
+                    ordered.remove(&old);
+                }
+            }
+            ordered.insert(pos, (f, private));
+            last.insert(key, pos);
+        }
         let mut paths = BTreeSet::new();
         let prefix = if libs { "-L" } else { "-I" };
-        for f in self.0.into_iter().rev() {
+        for (f, private) in ordered.into_values() {
+            let ty = f.kind();
+            if opts
+                .filter
+                .as_ref()
+                .is_some_and(|set| ty == 0 || !set.as_bytes().contains(&ty))
+            {
+                continue;
+            }
             let path = f.value(prefix);
             let kind = if path.is_some() {
                 1
@@ -152,11 +220,20 @@ impl<'a> Flags<'a> {
                 {
                     continue;
                 }
-                if paths.contains(&path) {
+                if !private && paths.contains(&path) {
                     continue;
                 }
-                render_word(out, prefix, &path)?;
+                if opts.msvc {
+                    render_msvc(out, ty, &path)?;
+                } else {
+                    render_word(out, prefix, &path)?;
+                }
                 paths.insert(path);
+                continue;
+            } else if opts.msvc {
+                if matches!(ty, b'D' | b'I' | b'L' | b'l') {
+                    render_msvc(out, ty, f.argument.unwrap_or(&f.word[2..]))?;
+                }
                 continue;
             } else if f.word == "-l"
                 && let Some(lib) = f.argument
@@ -182,17 +259,47 @@ impl<'a> Flags<'a> {
     }
 }
 
+fn render_msvc(out: &mut String, ty: u8, value: &str) -> Result<(), String> {
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out.push_str(match ty {
+        b'L' => "/libpath:",
+        b'I' => "/I",
+        b'D' => "/D",
+        _ => "",
+    });
+    let quoted = value
+        .bytes()
+        .any(|b| !b.is_ascii_alphanumeric() && !b"_+-=.,/:@$()^~".contains(&b));
+    if quoted {
+        out.push('"');
+    }
+    out.push_str(value);
+    if ty == b'l' {
+        out.push_str(".lib");
+    }
+    if quoted {
+        out.push('"');
+    }
+    check_length(out)
+}
+
 fn render_word(out: &mut String, prefix: &str, word: &str) -> Result<(), String> {
     if !out.is_empty() {
         out.push(' ');
     }
     out.push_str(prefix);
     for ch in word.chars() {
-        if !ch.is_ascii_alphanumeric() && !"_+-=.,/:@%".contains(ch) {
+        if !ch.is_ascii_alphanumeric() && !"_+-=.,/:@~".contains(ch) {
             out.push('\\');
         }
         out.push(ch);
     }
+    check_length(out)
+}
+
+fn check_length(out: &str) -> Result<(), String> {
     if out.len() > 16 << 20 {
         return Err("package flag output exceeds 16 MiB".into());
     }
@@ -209,7 +316,7 @@ mod tests {
         assert!(words("bad\\").is_err());
         let tokens = words(r#"-I "/two words" -I"/root/two words" -isystem /a -isystem /b -include first.h -include second.h -DVAL="x\qy""#).unwrap();
         let mut flags = Flags::default();
-        flags.extend(&tokens);
+        flags.extend(&tokens, false).unwrap();
         let mut out = String::new();
         flags
             .render(
@@ -235,7 +342,7 @@ mod tests {
             words("-lfirst -lsecond -lfirst -Wl,--start-group -lx -ly -lx -Wl,--end-group -lfirst")
                 .unwrap();
         let mut flags = Flags::default();
-        flags.extend(&tokens);
+        flags.extend(&tokens, false).unwrap();
         let mut out = String::new();
         flags
             .render(

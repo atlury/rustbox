@@ -85,6 +85,46 @@ pub(super) struct Dep {
     pub constraint: Option<(String, String)>,
 }
 
+impl Dep {
+    // pkgconf 1.8 tests both endpoints when the requested and advertised
+    // constraints have opposite directions. Its provider table requires a version
+    // on the offer, even for an unconstrained query.
+    pub fn accepts(&self, offer: &Dep) -> bool {
+        if self.name != offer.name {
+            return false;
+        }
+        let Some((p, have)) = &offer.constraint else {
+            return false;
+        };
+        let Some((q, want)) = &self.constraint else {
+            return true;
+        };
+        let (q, p) = (q.as_str(), p.as_str());
+        if q == "=" {
+            return check_ver(want, p, have);
+        }
+        if p == "=" {
+            return check_ver(have, q, want);
+        }
+        let complement = |op| match op {
+            "<" => ">=",
+            ">" => "<=",
+            "<=" => ">",
+            ">=" => "<",
+            "!=" => "=",
+            _ => "!=",
+        };
+        if q == "!=" {
+            return check_ver(want, complement(p), have);
+        }
+        if p == "!=" {
+            return check_ver(have, complement(q), want);
+        }
+        check_ver(want, p, have)
+            && (p.starts_with(q.as_bytes()[0] as char) || check_ver(have, q, want))
+    }
+}
+
 pub(super) fn dependencies(text: &str) -> Result<Vec<Dep>, String> {
     requirements(core::iter::once(text), false)
 }
@@ -160,10 +200,13 @@ fn valid_name(s: &str) -> bool {
 
 #[derive(Default)]
 pub(super) struct Package {
+    pub title: String,
+    pub description: String,
+    pub provides: Vec<Dep>,
     pub version: String,
     pub vars: BTreeMap<String, String>,
     pub public: Vec<Dep>,
-    pub private: Vec<Dep>,
+    pub private: Vec<(Dep, bool)>,
     pub conflicts: Vec<Dep>,
     pub cflags: Vec<String>,
     pub private_cflags: Vec<String>,
@@ -183,9 +226,10 @@ fn expand(
     let mut out = String::new();
     let mut rest = raw;
     let mut append = |s: &str, budget: &mut usize| -> Result<(), String> {
-        *budget = budget
-            .checked_sub(s.len())
-            .ok_or("metadata expansion limit exceeded")?;
+        *budget = budget.checked_sub(s.len()).ok_or_else(|| {
+            *budget = 0;
+            "metadata expansion limit exceeded"
+        })?;
         out.push_str(s);
         Ok(())
     };
@@ -232,7 +276,16 @@ pub(super) fn parse(
     let mut vars = BTreeMap::new();
     let mut fields = Vec::new();
     for line in source.lines() {
-        let line = line.split('#').next().unwrap_or("").trim();
+        let mut escaped = false;
+        let end = line
+            .bytes()
+            .position(|b| {
+                let comment = b == b'#' && !escaped;
+                escaped = b == b'\\' && !escaped;
+                comment
+            })
+            .unwrap_or(line.len());
+        let line = line[..end].trim();
         if line.is_empty() {
             continue;
         }
@@ -248,7 +301,15 @@ pub(super) fn parse(
     }
     let mut p = Package::default();
     p.vars.insert("pcfiledir".into(), dir.into());
-    p.vars.extend(definitions.clone());
+    for (key, value) in definitions {
+        *budget = budget
+            .checked_sub(key.len() + value.len() + core::mem::size_of::<(String, String)>())
+            .ok_or_else(|| {
+                *budget = 0;
+                "metadata expansion limit exceeded"
+            })?;
+        p.vars.insert(key.clone(), value.clone());
+    }
     if define_prefix && vars.contains_key("prefix") {
         // Linux pkgconf 1.8 derives the prefix two directories above pkgconfig.
         let dir = dir.trim_end_matches('/');
@@ -262,25 +323,32 @@ pub(super) fn parse(
         }
     }
     let mut stack = Vec::new();
-    let mut name = false;
     let mut description = false;
     for (key, raw) in fields {
         let val = expand(raw, &vars, &mut p.vars, &mut stack, budget)?;
-        match key {
-            "Name" => name = !val.is_empty(),
-            "Description" => description = true,
-            "Version" => p.version = val,
-            "Requires" => p.public.extend(dependencies(&val)?),
-            "Requires.private" => p.private.extend(dependencies(&val)?),
-            "Conflicts" => p.conflicts.extend(dependencies(&val)?),
-            "Cflags" => p.cflags.extend(words(&val)?),
-            "Cflags.private" => p.private_cflags.extend(words(&val)?),
-            "Libs" => p.libs.extend(words(&val)?),
-            "Libs.private" => p.private_libs.extend(words(&val)?),
+        match key.to_ascii_lowercase().as_str() {
+            "name" => p.title = val,
+            "description" => {
+                description = true;
+                p.description = val
+            }
+            "provides" => p.provides.extend(dependencies(&val)?),
+            "version" => p.version = val,
+            "requires" => p.public.extend(dependencies(&val)?),
+            "requires.internal" | "requires.private" => {
+                let internal = key.eq_ignore_ascii_case("requires.internal");
+                p.private
+                    .extend(dependencies(&val)?.into_iter().map(|d| (d, internal)));
+            }
+            "conflicts" => p.conflicts.extend(dependencies(&val)?),
+            "cflags" => p.cflags.extend(words(&val)?),
+            "cflags.private" => p.private_cflags.extend(words(&val)?),
+            "libs" => p.libs.extend(words(&val)?),
+            "libs.private" => p.private_libs.extend(words(&val)?),
             _ => {}
         }
     }
-    if !name || !description || p.version.is_empty() {
+    if p.title.is_empty() || !description || p.version.is_empty() {
         return Err("missing required .pc field".into());
     }
     for (key, raw) in &vars {

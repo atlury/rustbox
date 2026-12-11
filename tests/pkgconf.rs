@@ -3,7 +3,7 @@
 use std::{
     env, fs,
     io::Write,
-    os::unix::fs::symlink,
+    os::unix::fs::{PermissionsExt, symlink},
     path::Path,
     process::{Command, Output},
 };
@@ -220,6 +220,180 @@ Libs: -L${prefix}/lib -framework Core -framework Audio -Wl,--start-group -lx -ly
     }
 }
 
+fn discovery(bin: &Path, oracle: &Path, dir: &Path) {
+    let db = dir.join("providers");
+    fs::create_dir(&db).unwrap();
+    fixture(&db, "impl", "Provides: api = 4.2\nLibs: -limpl");
+    fixture(&db, "client", "Requires: api >= 4\nLibs: -lclient");
+    fixture(&db, "local-uninstalled", "Libs: -llocal");
+    for flag in ["--list-all", "--list-package-names"] {
+        compare(bin, oracle, &db, &[flag], &[]);
+        compare(
+            bin,
+            oracle,
+            &db,
+            &[flag],
+            &[("PKG_CONFIG_PATH", db.to_str().unwrap())],
+        );
+    }
+    for args in [
+        &["--libs", "client"][..],
+        &["--modversion", "api"],
+        &["--print-provides", "api"],
+        &["--libs", "api", "impl"],
+        &["--libs", "api >= 5"],
+        &["--no-provides", "--exists", "api"],
+        &["--no-provides", "--libs", "impl"],
+    ] {
+        compare(bin, oracle, &db, args, &[]);
+    }
+    let ops = ["", "=", "!=", "<", "<=", ">", ">="];
+    for offer in ops {
+        let rule = if offer.is_empty() {
+            "api".into()
+        } else {
+            format!("api {offer} 4")
+        };
+        fixture(&db, "impl", &format!("Provides: {rule}"));
+        for request in ops {
+            for v in ["3", "4", "5"] {
+                let dep = if request.is_empty() {
+                    "api".into()
+                } else {
+                    format!("api {request} {v}")
+                };
+                compare(bin, oracle, &db, &["--exists", &dep], &[]);
+            }
+        }
+    }
+    fixture(&db, "api", "Libs: -ldirect");
+    fixture(&db, "impl", "Provides: api = 4.2\nLibs: -limpl");
+    compare(bin, oracle, &db, &["--libs", "api"], &[]);
+    compare(bin, oracle, &db, &["--exists", "api >= 4"], &[]);
+
+    let many = (0..300)
+        .map(|i| format!("-L/{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    fixture(&db, "long", &format!("Libs: {many}"));
+    let root = format!("/{}", "r".repeat(60000));
+    let large = run(
+        bin,
+        &["--msvc-syntax", "--libs", "long"],
+        &db,
+        &[("PKG_CONFIG_SYSROOT_DIR", &root)],
+    );
+    assert!(!large.status.success() && large.stdout.is_empty());
+    // Directory discovery uses the same confined reader as a named lookup.
+    let outside = dir.join("outside");
+    fs::create_dir(&outside).unwrap();
+    fixture(&outside, "external", "Provides: forbidden = 4");
+    symlink(outside.join("external.pc"), db.join("escape.pc")).unwrap();
+    symlink("/dev/zero", db.join("device.pc")).unwrap();
+    fs::create_dir(db.join("child")).unwrap();
+    fixture(&db.join("child"), "nested", "Provides: forbidden = 4");
+    let listing = run(bin, &["--list-package-names"], &db, &[]);
+    assert!(listing.status.success());
+    assert!(
+        !String::from_utf8(listing.stdout)
+            .unwrap()
+            .lines()
+            .any(|s| matches!(s, "escape" | "device" | "nested"))
+    );
+    assert!(
+        !run(bin, &["--exists", "forbidden"], &db, &[])
+            .status
+            .success()
+    );
+    let racing = db.join("moving.pc");
+    let pending = db.join("next");
+    symlink("impl.pc", &racing).unwrap();
+    let start = std::sync::Barrier::new(2);
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            start.wait();
+            for _ in 0..128 {
+                for name in ["../outside/external.pc", "impl.pc"] {
+                    symlink(name, &pending).unwrap();
+                    fs::rename(&pending, &racing).unwrap();
+                }
+            }
+        });
+        start.wait();
+        for _ in 0..12 {
+            let result = run(bin, &["--list-all"], &db, &[]);
+            assert!(result.status.success());
+            assert!(
+                !String::from_utf8(result.stdout)
+                    .unwrap()
+                    .contains("external")
+            );
+        }
+    });
+    let search_only = dir.join("search-only");
+    fs::create_dir(&search_only).unwrap();
+    fixture(&search_only, "named", "Libs: -lnamed");
+    fs::set_permissions(&search_only, fs::Permissions::from_mode(0o111)).unwrap();
+    compare(bin, oracle, &search_only, &["--libs", "named"], &[]);
+    compare(bin, oracle, &search_only, &["--list-package-names"], &[]);
+    fs::set_permissions(&search_only, fs::Permissions::from_mode(0o700)).unwrap();
+    println!(
+        "pinned directory enumeration, confinement and 147 provider constraint combinations passed"
+    );
+}
+
+fn upstream_flags(bin: &Path, oracle: &Path, db: &Path) {
+    let profiles: &[&[&str]] = &[
+        &["--cflags"],
+        &["--libs"],
+        &["--static", "--cflags", "--libs"],
+        &["--static", "--libs"],
+        &["--static", "--pure", "--libs"],
+        &["--internal-cflags", "--cflags"],
+        &["--fragment-filter=DILl", "--cflags", "--libs"],
+        &["--msvc-syntax", "--cflags", "--libs"],
+    ];
+    let mut total = 0;
+    for file in fs::read_dir(db).unwrap() {
+        let p = file.unwrap().path();
+        if p.extension().is_none_or(|e| e != "pc") {
+            continue;
+        }
+        let id = p.file_stem().unwrap().to_str().unwrap();
+        for profile in profiles {
+            let mut args = profile.to_vec();
+            args.push(id);
+            let a = run(bin, &args, db, &[]);
+            if matches!(id, "billion-laughs" | "malformed-quoting") {
+                assert!(!a.status.success() && a.stdout.is_empty(), "{args:?}");
+            } else {
+                let b = run(oracle, &args, db, &[]);
+                assert_eq!(a.status.code(), b.status.code(), "{args:?}");
+                let mut want = String::from_utf8(normalized(&b)).unwrap();
+                // The grouped Linux CLI keeps a detached -I and its operand together,
+                // including during type filtering. Shell substitutions remain literal.
+                if id == "cflags-whitespace" {
+                    want = match want.as_str() {
+                        "-I /opt/bad/include" | "-I" => "-I/opt/bad/include".into(),
+                        "/I" => "/I/opt/bad/include".into(),
+                        _ => want,
+                    };
+                } else if id == "paren-quoting" && !profile.contains(&"--msvc-syntax") {
+                    want = want.replace("$(", r"\$\(").replace(')', r"\)");
+                }
+                assert_eq!(normalized(&a), want.as_bytes(), "{args:?}");
+            }
+            total += 1;
+        }
+    }
+    assert_eq!(
+        total,
+        76 * profiles.len(),
+        "expected pkgconf 1.8.1 tests/lib1"
+    );
+    println!("{total} upstream fixture/profile checks passed");
+}
+
 fn record() {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let out = Command::new(env::var_os("RUSTBOX_TEST_PKGCONF").unwrap())
@@ -351,6 +525,16 @@ fn main() {
         }
         fixture(&dir, "flags", &format!("Cflags:{flags}"));
         compare(&bin, &oracle, &dir, &["--cflags", "flags"], &[]);
+        let offer = bytes.first().copied().unwrap_or(0) as usize;
+        let req = bytes.last().copied().unwrap_or(1) as usize;
+        let ops = ["=", "!=", "<", "<=", ">", ">="];
+        fixture(
+            &dir,
+            "implementation",
+            &format!("Provides: virtual {} {}", ops[offer % 6], offer % 9),
+        );
+        let dep = format!("virtual {} {}", ops[req % 6], req % 9);
+        compare(&bin, &oracle, &dir, &["--exists", &dep], &[]);
         fs::remove_dir_all(&dir).unwrap();
         return;
     }
@@ -368,6 +552,10 @@ fn main() {
                 compare(tool, &oracle, Path::new(db), &[flag, pkg], &[]);
             }
         }
+    }
+    discovery(&alias, &oracle, &dir);
+    if let Some(db) = env::var_os("PKGCONF_UPSTREAM_TESTS") {
+        upstream_flags(&alias, &oracle, Path::new(&db));
     }
     flags_and_relocation(&alias, &oracle, &dir);
     fixture(&dir, "base", "Libs: -lbase\nCflags: -DBASE");

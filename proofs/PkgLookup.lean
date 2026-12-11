@@ -2,7 +2,7 @@ import Std
 
 namespace PkgLookup
 
--- Layout within the openat2 seccomp block, measured in BPF instructions:
+-- Layout within each openat2 or getdents64 seccomp block, measured in BPF instructions:
 -- 0 syscall check, 1 descriptor load, 2..(n+1) descriptor comparisons,
 -- n+2 deny, n+3 allow. BPF jumps are relative to the following instruction.
 theorem match_lands_on_allow {n i : Nat} (h : i < n) :
@@ -27,5 +27,12 @@ theorem accepts_iff_pinned (fd : Nat) (pins : List Nat) :
   | nil => simp [accepts]
   | cons head tail ih =>
     by_cases h : fd = head <;> simp [accepts, h, ih]
+
+-- Each decoded linux_dirent64 contains a 19-byte prefix and a terminating
+-- NUL. Splitting off the validated record strictly decreases the buffer.
+theorem directory_record_progress {remaining reclen : Nat}
+    (header_and_nul : 20 ≤ reclen) (within : reclen ≤ remaining) :
+    remaining - reclen < remaining ∧ reclen + (remaining - reclen) = remaining := by
+  omega
 
 end PkgLookup
