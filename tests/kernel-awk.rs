@@ -1,0 +1,199 @@
+//! On a Linux build host, run: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR.
+//! Install the candidate as /usr/bin/awk as well to cover absolute shebangs.
+#![forbid(unsafe_code)]
+use std::{
+    env, fs, io,
+    io::{BufRead, Write},
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+fn output(cmd: &mut Command) -> io::Result<Output> {
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ));
+    }
+    Ok(out)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() != 3 {
+        return Err("usage: kernel-awk SOURCE FRESH_OUTPUT RUSTBOX_BIN_DIR".into());
+    }
+    let src = fs::canonicalize(&args[0])?;
+    fs::create_dir(&args[1])?;
+    let out = fs::canonicalize(&args[1])?;
+    let bin = fs::canonicalize(&args[2])?;
+    let awk = bin.join("awk");
+    let version = output(Command::new(&awk).arg("--version"))?;
+    assert!(version.stdout.starts_with(b"awk (Rustbox) "));
+    // The kernel also uses literal awk commands and #!/bin/awk scripts.
+    let candidate = fs::read(&awk)?;
+    assert!(Path::new("/bin/awk").is_file());
+    for path in ["/bin/awk", "/usr/bin/awk", "/usr/bin/mawk", "/usr/bin/gawk"] {
+        if Path::new(path).exists() {
+            assert!(
+                fs::read(path)? == candidate,
+                "{path} resolves to another AWK"
+            )
+        }
+    }
+    let (arch, config, image) = match env::consts::ARCH {
+        "aarch64" => ("arm64", "defconfig", "arch/arm64/boot/Image"),
+        "x86_64" => ("x86", "x86_64_defconfig", "arch/x86/boot/bzImage"),
+        _ => return Err("unsupported host".into()),
+    };
+    let path = env::join_paths(std::iter::once(bin.clone()).chain(env::split_paths(
+        &env::var_os("PATH").ok_or("missing PATH")?,
+    )))?;
+    let build = |target: &str| -> Result<(), Box<dyn std::error::Error>> {
+        let mut child = Command::new("make")
+            .arg("-C")
+            .arg(&src)
+            .arg(format!("O={}", out.display()))
+            .arg(format!("ARCH={arch}"))
+            .arg(format!("AWK={}", awk.display()))
+            .arg(format!("YACC={}", bin.join("bison").display()))
+            .arg(format!("LEX={}", bin.join("flex").display()))
+            .arg(format!(
+                "-j{}",
+                env::var("JOBS").unwrap_or_else(|_| "4".into())
+            ))
+            .arg(target)
+            .env("PATH", &path)
+            .env("LC_ALL", "C")
+            .env_remove("MAKEFLAGS")
+            .env("KBUILD_BUILD_USER", "rustbox")
+            .env("KBUILD_BUILD_HOST", "qualification")
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut diagnostic = None;
+        for line in io::BufReader::new(child.stderr.take().unwrap()).lines() {
+            let line = line?;
+            eprintln!("{line}");
+            if line.starts_with("awk:")
+                || line.contains("version generation failed")
+                || line.contains("has no CRC!")
+            {
+                diagnostic.get_or_insert(line);
+            }
+        }
+        let status = child.wait()?;
+        if let Some(line) = diagnostic {
+            return Err(format!("make {target}: {line}").into());
+        }
+        if !status.success() {
+            return Err(format!("make {target} failed with {status}").into());
+        }
+        Ok(())
+    };
+    build(config)?;
+    let st = Command::new(src.join("scripts/config"))
+        .arg("--file")
+        .arg(out.join(".config"))
+        .args(["-e", "OF", "-e", "MODULES", "-e", "MODVERSIONS"])
+        .status()?;
+    if !st.success() {
+        return Err("scripts/config failed".into());
+    }
+    build("olddefconfig")?;
+    let configuration = fs::read_to_string(out.join(".config"))?;
+    for setting in ["CONFIG_OF=y", "CONFIG_MODULES=y", "CONFIG_MODVERSIONS=y"] {
+        assert!(configuration.lines().any(|l| l == setting), "{setting}");
+    }
+    build("all")?;
+    let release = fs::read_to_string(out.join("include/config/kernel.release"))?;
+    assert!(release.trim() == "6.12" || release.starts_with("6.12."));
+    println!("Linux {}", release.trim());
+    if arch == "x86" {
+        // An awk error in orc_hash.sh otherwise hashes an empty stream and
+        // the succeeding pipeline commands still return success.
+        let mut lines = Vec::new();
+        let mut entry = false;
+        for line in fs::read_to_string(src.join("arch/x86/include/asm/orc_types.h"))?.lines() {
+            if line.starts_with("#define ORC_REG_") || line.starts_with("#define ORC_TYPE_") {
+                writeln!(lines, "{line}")?
+            }
+            if line == "struct orc_entry {" {
+                entry = true
+            }
+            if entry {
+                writeln!(lines, "{line}")?
+            }
+            if line.starts_with('}') {
+                entry = false
+            }
+        }
+        assert!(!lines.is_empty());
+        let mut sha = Command::new("sha1sum")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        sha.stdin.take().unwrap().write_all(&lines)?;
+        let digest = sha.wait_with_output()?;
+        assert!(digest.status.success());
+        let hex = std::str::from_utf8(&digest.stdout)?
+            .split_ascii_whitespace()
+            .next()
+            .unwrap();
+        assert_eq!(hex.len(), 40);
+        let mut expected = String::from("#define ORC_HASH ");
+        for i in (0..40).step_by(2) {
+            expected.push_str(&format!("0x{},", &hex[i..i + 2]))
+        }
+        expected.push('\n');
+        assert_eq!(
+            fs::read_to_string(out.join("arch/x86/include/generated/asm/orc_hash.h"))?,
+            expected
+        );
+    }
+    let modules = fs::read_to_string(out.join("modules.order"))?;
+    let mut n = 0;
+    for name in modules.lines() {
+        assert!(fs::metadata(out.join(name).with_extension("ko"))?.len() > 0);
+        n += 1
+    }
+    assert!(n > 0);
+    let first = modules.lines().next().unwrap();
+    let headers = output(
+        Command::new("readelf")
+            .arg("-SW")
+            .arg(out.join(first).with_extension("ko")),
+    )?;
+    assert!(
+        String::from_utf8_lossy(&headers.stdout)
+            .split_ascii_whitespace()
+            .any(|s| s == "__versions")
+    );
+    let crc = Command::new(&awk)
+        .arg("$1 ~ /^0x[0-9a-fA-F]+$/ && $1 !~ /^0x0+$/ {found=1} END {exit !found}")
+        .arg(out.join("Module.symvers"))
+        .status()?;
+    assert!(crc.success());
+    if arch == "arm64" {
+        build("dtbs")?;
+        let dtbs = output(
+            Command::new("find")
+                .arg(out.join("arch/arm64/boot/dts"))
+                .args(["-type", "f", "-name", "*.dtb", "-size", "+0c"]),
+        )?;
+        let count = dtbs.stdout.iter().filter(|&&b| b == b'\n').count();
+        assert!(count > 0);
+        println!("{count} device trees");
+    }
+    for name in ["vmlinux", image, "System.map", "Module.symvers", ".config"] {
+        assert!(fs::metadata(out.join(name))?.len() > 0);
+        assert!(
+            Command::new("sha256sum")
+                .arg(out.join(name))
+                .status()?
+                .success()
+        );
+    }
+    assert!(Command::new("sha256sum").arg(awk).status()?.success());
+    println!("{arch} full build passed with {n} modules");
+    Ok(())
+}

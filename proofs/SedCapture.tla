@@ -63,6 +63,7 @@ Next ==
   \/ \E g \in Groups, p \in Positions : Open(g, p)
   \/ \E g \in Groups, p \in Positions : Close(g, p)
   \/ Unwind
+  \/ (steps = 6 /\ UNCHANGED vars)
 
 Spec == Init /\ [][Next]_vars
 

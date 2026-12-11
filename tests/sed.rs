@@ -50,8 +50,8 @@ fn main() {
     check(sed, &["-E", "s/a..|.b+/Q/"], b"a1abb\n", b"Qbb\n"); // 5
     check(sed, &["-E", "s/((a*|b)*)*/Q/"], b"abba\n", b"Q\n"); // 6
     check(sed, &["-E", "N;s/a$./Q/"], b"a\nb\n", b"a\nb\n"); // 7
-                                                             // 9, 10, 12, 13 and 14. Expected bytes follow the valid capture path,
-                                                             // not the known broken register results of gnulib's matcher.
+    // 9, 10, 12, 13 and 14. Expected bytes follow the valid capture path,
+    // not the known broken register results of gnulib's matcher.
     check(
         sed,
         &["-E", r"s/(a*|b)*(c)\2/[\1][\2]/"],
@@ -86,14 +86,34 @@ fn main() {
         assert_eq!(out.status.code(), Some(1));
         assert!(out.stdout.is_empty());
     }
-    assert!(!Command::new(sed)
-        .args(["-i", "s/a/b/"])
-        .arg(&target)
-        .output()
-        .unwrap()
-        .status
-        .success());
+    assert!(
+        !Command::new(sed)
+            .args(["-i", "s/a/b/"])
+            .arg(&target)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     assert_eq!(fs::read(target).unwrap(), b"original");
+    check(sed, &["", "/dev/null"], b"", b"");
+    check(sed, &["-f", "/dev/null"], b"input\n", b"input\n");
+    check(sed, &["s/h/H/", "/dev/stdin"], b"hi\n", b"Hi\n");
+    let alias = dir.join("unknown-name");
+    std::os::unix::fs::symlink(fs::canonicalize(sed).unwrap(), &alias).unwrap();
+    assert!(!run(&alias, &["--version"], b"").status.success());
+    // A regular-file /dev/stdin opens a fresh file description at offset zero.
+    let mut file = fs::File::open(&input).unwrap();
+    let mut first = [0; 4];
+    file.read_exact(&mut first).unwrap();
+    let reopened = Command::new(sed)
+        .args(["", "/dev/stdin"])
+        .stdin(file)
+        .output()
+        .unwrap();
+    assert!(reopened.status.success());
+    assert_eq!(reopened.stdout, b"abc\nxyz");
+    assert!(!run(sed, &["1q", "/dev/zero"], b"").status.success());
     let mut shared = fs::File::open(&input).unwrap();
     let out = Command::new(sed)
         .arg("q")

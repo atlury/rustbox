@@ -36,8 +36,8 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
     )
 }
 
-pub(super) fn for_streams(inputs: &[Fd]) -> Result<(), String> {
-    restrict(&[], None, None, None, Some(inputs))
+pub(super) fn for_streams(inputs: &[Fd], root: Option<&Fd>) -> Result<(), String> {
+    restrict(&[], None, root, None, Some(inputs))
 }
 
 fn restrict(
@@ -111,6 +111,7 @@ fn restrict(
         proc_fds.is_some() || build_root.is_some(),
         temp,
         inputs.is_some(),
+        build_root.filter(|_| inputs.is_some()),
     )
 }
 
@@ -124,6 +125,7 @@ fn filter(
     allow_input: bool,
     temp: Option<i32>,
     streams: bool,
+    stream_root: Option<&Fd>,
 ) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
@@ -170,6 +172,15 @@ fn filter(
             ins(EQUAL, 0, 4, libc::SYS_readlinkat as u32),
             ins(LOAD, 0, 0, 16),
             ins(EQUAL, 1, 0, fd.0 as u32),
+            deny,
+            allow,
+        ]);
+    }
+    if let Some(root) = stream_root {
+        code.extend([
+            ins(EQUAL, 0, 4, libc::SYS_openat2 as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(EQUAL, 1, 0, root.0 as u32),
             deny,
             allow,
         ]);

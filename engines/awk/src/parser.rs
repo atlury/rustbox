@@ -33,7 +33,10 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn nested<T>(&mut self, parse: fn(&mut Self) -> Result<T, String>) -> Result<T, String> {
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
         if self.depth == 32 {
             return Err(format!("line {}: nesting limit exceeded", self.line));
         }
@@ -181,6 +184,29 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_statement(&mut self) -> Result<Stmt, String> {
+        let stmt = self.statement_body()?;
+        // Compound statements terminate at their block or at the end of
+        // their already-parsed body. Other statements need a separator.
+        if !matches!(
+            stmt,
+            Stmt::Block(_)
+                | Stmt::If(..)
+                | Stmt::While(..)
+                | Stmt::For(..)
+                | Stmt::ForIn(..)
+                | Stmt::Empty
+        ) {
+            match self.cur {
+                Tok::Semicolon => self.bump()?,
+                Tok::Newline | Tok::RBrace => {}
+                _ => return Err(format!("line {}: expected statement separator", self.line)),
+            }
+        }
+        self.newlines()?;
+        Ok(stmt)
+    }
+
+    fn statement_body(&mut self) -> Result<Stmt, String> {
         match &self.cur {
             Tok::Newline | Tok::Semicolon => {
                 self.bump()?;
@@ -194,9 +220,6 @@ impl<'a> Parser<'a> {
                 self.eat(Tok::RParen)?;
                 self.newlines()?;
                 let then = Box::new(self.nested(Self::parse_statement)?);
-                while matches!(self.cur, Tok::Semicolon | Tok::Newline) {
-                    self.bump()?;
-                }
                 let els = if self.cur == Tok::Else {
                     self.bump()?;
                     self.newlines()?;
@@ -219,10 +242,6 @@ impl<'a> Parser<'a> {
                 self.bump()?;
                 self.newlines()?;
                 let body = Box::new(self.nested(Self::parse_statement)?);
-                // optional newline before while
-                while matches!(self.cur, Tok::Newline) {
-                    self.bump()?;
-                }
                 self.eat(Tok::While)?;
                 self.eat(Tok::LParen)?;
                 let cond = self.parse_expr()?;
@@ -291,8 +310,8 @@ impl<'a> Parser<'a> {
                     Ok(Stmt::Delete(name, None))
                 }
             }
-            Tok::Ident(s) if s == "print" => self.parse_print(false),
-            Tok::Ident(s) if s == "printf" => self.parse_print(true),
+            Tok::Print => self.parse_print(false),
+            Tok::Printf => self.parse_print(true),
             _ => {
                 let e = self.parse_expr()?;
                 // implicit print? no - expression statement
@@ -414,6 +433,7 @@ impl<'a> Parser<'a> {
 
     /// Right-associative assignment below ternary.
     fn parse_assign(&mut self) -> Result<Expr, String> {
+        let lvalue_start = self.lvalue_start();
         let lhs = self.parse_ternary()?;
         let op = match self.cur {
             Tok::Assign => 0,
@@ -426,6 +446,12 @@ impl<'a> Parser<'a> {
             _ => return Ok(lhs),
         };
         self.bump()?;
+        if !lvalue_start || !is_lvalue(&lhs) {
+            return Err(format!(
+                "line {}: expected assignable left operand",
+                self.line
+            ));
+        }
         let rhs = self.nested(Self::parse_assign)?;
         let e = match op {
             0 => Expr::Assign(Box::new(lhs), Box::new(rhs)),
@@ -454,43 +480,36 @@ impl<'a> Parser<'a> {
 
     fn parse_or(&mut self) -> Result<Expr, String> {
         let mut e = self.parse_and()?;
-        loop {
-            if self.cur == Tok::OrOr {
-                self.bump()?;
-                self.newlines()?;
-                let r = self.parse_and()?;
-                e = Expr::Or(Box::new(e), Box::new(r));
-            } else if self.cur == Tok::Pipe && matches!(self.peek()?, Tok::Getline) {
-                // `cmd | getline [var]`: the left side is the command
-                self.bump()?;
-                self.bump()?; // getline
-                let target = self.parse_getline_target()?;
-                e = Expr::Call(
-                    "getline".into(),
-                    vec![target, Expr::Call("|".into(), vec![e])],
-                );
-            } else {
-                break;
-            }
+        while self.cur == Tok::OrOr {
+            self.bump()?;
+            self.newlines()?;
+            let r = self.parse_and()?;
+            e = Expr::Or(Box::new(e), Box::new(r));
         }
         Ok(e)
     }
 
     /// Variable part of a getline, defaults to $0.
     fn parse_getline_target(&mut self) -> Result<Expr, String> {
-        match &self.cur {
-            Tok::Ident(name) => {
-                let n = name.clone();
-                self.bump()?;
-                Ok(Expr::Var(n))
-            }
-            Tok::Dollar => {
-                self.bump()?;
-                let f = self.nested(Self::parse_unary)?;
-                Ok(Expr::Field(Box::new(f)))
-            }
-            _ => Ok(Expr::Var("$0".into())),
+        if self.lvalue_start() {
+            self.parse_lvalue()
+        } else {
+            Ok(Expr::Var("$0".into()))
         }
+    }
+
+    fn lvalue_start(&self) -> bool {
+        matches!(self.cur, Tok::Ident(_) | Tok::Dollar)
+    }
+
+    fn parse_lvalue(&mut self) -> Result<Expr, String> {
+        if self.lvalue_start() {
+            let target = self.nested(Self::parse_operand)?;
+            if is_lvalue(&target) {
+                return Ok(target);
+            }
+        }
+        Err(format!("line {}: expected assignable operand", self.line))
     }
 
     fn parse_and(&mut self) -> Result<Expr, String> {
@@ -563,113 +582,100 @@ impl<'a> Parser<'a> {
         Ok(e)
     }
 
-    /// Concatenation: juxtaposition of additive expressions.
     fn parse_concat(&mut self) -> Result<Expr, String> {
-        let mut e = self.parse_add()?;
-        while self.concat_start() {
-            let r = self.parse_add()?;
-            e = Expr::Concat(Box::new(e), Box::new(r));
-        }
-        Ok(e)
+        self.arithmetic(0)
     }
 
-    fn concat_start(&self) -> bool {
-        matches!(
-            self.cur,
-            Tok::Num(_) | Tok::Str(_) | Tok::Dollar | Tok::LParen | Tok::LBracket
-        ) || matches!(&self.cur, Tok::Ident(_))
-    }
-
-    fn parse_add(&mut self) -> Result<Expr, String> {
-        let mut e = self.parse_mul()?;
-        loop {
-            match self.cur {
-                Tok::Plus => {
-                    self.bump()?;
-                    let r = self.parse_mul()?;
-                    e = Expr::Add(Box::new(e), Box::new(r));
+    // A pipe takes the completed command expression on its left. Its
+    // getline result can then participate in any ordinary expression.
+    fn arithmetic(&mut self, min: u8) -> Result<Expr, String> {
+        let mut left = match self.cur {
+            Tok::Plus | Tok::Minus | Tok::Not => {
+                let op = self.cur.clone();
+                self.bump()?;
+                let value = self.nested(|p| p.arithmetic(4))?;
+                match op {
+                    Tok::Minus => Expr::Neg(Box::new(value)),
+                    Tok::Not => Expr::Not(Box::new(value)),
+                    _ => value,
                 }
-                Tok::Minus => {
-                    self.bump()?;
-                    let r = self.parse_mul()?;
-                    e = Expr::Sub(Box::new(e), Box::new(r));
-                }
-                _ => break,
             }
-        }
-        Ok(e)
-    }
-
-    fn parse_mul(&mut self) -> Result<Expr, String> {
-        let mut e = self.parse_unary()?;
+            _ => self.parse_inc()?,
+        };
         loop {
-            match self.cur {
-                Tok::Star => {
-                    self.bump()?;
-                    let r = self.parse_unary()?;
-                    e = Expr::Mul(Box::new(e), Box::new(r));
-                }
-                Tok::Slash => {
-                    self.bump()?;
-                    let r = self.parse_unary()?;
-                    e = Expr::Div(Box::new(e), Box::new(r));
-                }
-                Tok::Percent => {
-                    self.bump()?;
-                    let r = self.parse_unary()?;
-                    e = Expr::Mod(Box::new(e), Box::new(r));
-                }
-                _ => break,
+            if min == 0 && self.cur == Tok::Pipe && self.peek()? == Tok::Getline {
+                self.bump()?;
+                self.bump()?;
+                let target = self.parse_getline_target()?;
+                left = Expr::Call(
+                    "getline".into(),
+                    vec![target, Expr::Call("|".into(), vec![left])],
+                );
+                continue;
             }
+            type Binary = fn(Box<Expr>, Box<Expr>) -> Expr;
+            let (prec, build): (u8, Binary) = match self.cur {
+                Tok::Caret | Tok::StarStar => (5, Expr::Pow),
+                Tok::Star => (3, Expr::Mul),
+                Tok::Slash => (3, Expr::Div),
+                Tok::Percent => (3, Expr::Mod),
+                Tok::Plus => (2, Expr::Add),
+                Tok::Minus => (2, Expr::Sub),
+                Tok::Num(_)
+                | Tok::Str(_)
+                | Tok::Dollar
+                | Tok::LParen
+                | Tok::Not
+                | Tok::Inc
+                | Tok::Dec
+                | Tok::Ident(_) => (1, Expr::Concat),
+                _ => break,
+            };
+            if prec < min {
+                break;
+            }
+            if prec != 1 {
+                self.bump()?;
+            }
+            // Exponentiation associates to the right.
+            let rhs_min = if prec == 5 { prec } else { prec + 1 };
+            let right = self.nested(|p| p.arithmetic(rhs_min))?;
+            left = build(Box::new(left), Box::new(right));
         }
-        Ok(e)
+        Ok(left)
     }
 
-    fn parse_pow(&mut self) -> Result<Expr, String> {
-        let e = self.parse_postfix()?;
-        if self.cur == Tok::Caret || self.cur == Tok::StarStar {
+    fn parse_inc(&mut self) -> Result<Expr, String> {
+        if matches!(self.cur, Tok::Inc | Tok::Dec) {
+            let inc = self.cur == Tok::Inc;
             self.bump()?;
-            // right associative
-            let r = self.nested(Self::parse_unary)?;
-            return Ok(Expr::Pow(Box::new(e), Box::new(r)));
+            let value = Box::new(self.parse_lvalue()?);
+            return Ok(if inc {
+                Expr::PreInc(value)
+            } else {
+                Expr::PreDec(value)
+            });
         }
-        Ok(e)
+        let lvalue_start = self.lvalue_start();
+        let value = self.parse_operand()?;
+        if lvalue_start && is_lvalue(&value) && matches!(self.cur, Tok::Inc | Tok::Dec) {
+            let inc = self.cur == Tok::Inc;
+            self.bump()?;
+            let value = Box::new(value);
+            return Ok(if inc {
+                Expr::PostInc(value)
+            } else {
+                Expr::PostDec(value)
+            });
+        }
+        Ok(value)
     }
 
-    fn parse_unary(&mut self) -> Result<Expr, String> {
-        match self.cur {
-            Tok::Minus => {
-                self.bump()?;
-                let e = self.nested(Self::parse_unary)?;
-                Ok(Expr::Neg(Box::new(e)))
-            }
-            Tok::Plus => {
-                self.bump()?;
-                self.nested(Self::parse_unary)
-            }
-            Tok::Inc => {
-                self.bump()?;
-                let e = self.nested(Self::parse_unary)?;
-                Ok(Expr::PreInc(Box::new(e)))
-            }
-            Tok::Dec => {
-                self.bump()?;
-                let e = self.nested(Self::parse_unary)?;
-                Ok(Expr::PreDec(Box::new(e)))
-            }
-            Tok::Not => {
-                self.bump()?;
-                Ok(Expr::Not(Box::new(self.nested(Self::parse_unary)?)))
-            }
-            _ => self.parse_pow(),
-        }
-    }
-
-    fn parse_postfix(&mut self) -> Result<Expr, String> {
+    fn parse_operand(&mut self) -> Result<Expr, String> {
         let mut e = self.parse_primary()?;
         loop {
             match &self.cur {
-                Tok::LBracket => {
+                Tok::LBracket if matches!(e, Expr::Var(_) | Expr::Index(..)) => {
                     self.bump()?;
                     let mut idx = self.parse_expr()?;
                     if self.cur == Tok::Comma {
@@ -706,14 +712,6 @@ impl<'a> Parser<'a> {
                         break;
                     }
                 }
-                Tok::Inc => {
-                    self.bump()?;
-                    e = Expr::PostInc(Box::new(e));
-                }
-                Tok::Dec => {
-                    self.bump()?;
-                    e = Expr::PostDec(Box::new(e));
-                }
                 _ => break,
             }
         }
@@ -742,8 +740,9 @@ impl<'a> Parser<'a> {
             Tok::Dollar => {
                 self.bump()?;
                 let field = match self.cur {
-                    Tok::Minus | Tok::Plus | Tok::Not => self.nested(Self::parse_unary)?,
-                    _ => self.nested(Self::parse_primary)?,
+                    Tok::Minus | Tok::Plus | Tok::Not => self.nested(|p| p.arithmetic(4))?,
+                    Tok::Inc | Tok::Dec => self.nested(Self::parse_inc)?,
+                    _ => self.nested(Self::parse_operand)?,
                 };
                 Ok(Expr::Field(Box::new(field)))
             }
@@ -783,6 +782,10 @@ impl<'a> Parser<'a> {
             other => Err(format!("line {}: unexpected token {:?}", self.line, other)),
         }
     }
+}
+
+fn is_lvalue(e: &Expr) -> bool {
+    matches!(e, Expr::Var(_) | Expr::Index(..) | Expr::Field(_))
 }
 
 fn default_print() -> Stmt {

@@ -70,6 +70,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustbox-awk"
+version = "0.1.0"
+dependencies = [
+ "rustbox-awk-syntax",
+ "rustbox-sedes",
+ "rustbox-sys",
+]
+
+[[package]]
 name = "rustbox-awk-syntax"
 version = "0.1.2"
 
@@ -113,6 +122,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "rustbox-ar",
+ "rustbox-awk",
  "rustbox-bison",
  "rustbox-elfedit",
  "rustbox-flex",

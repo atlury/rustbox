@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+rustbox-awk = { path = "../../applets/awk", optional = true }
 rustbox-grep = { path = "../../applets/grep", optional = true }
 rustbox-sed = { path = "../../applets/sed", optional = true }
 rustbox-ar = { path = "../../applets/ar", optional = true }
@@ -19,8 +20,9 @@ rustbox-bison = { path = "../../applets/bison", optional = true }
 libc = { version = "=0.2.191", default-features = false }
 
 [features]
+awk = ["dep:rustbox-awk"]
 sed = ["dep:rustbox-sed", "dep:rustbox-grep"]
-default = ["elf-tools", "bison", "flex", "objdump", "sed"]
+default = ["elf-tools", "bison", "flex", "objdump", "sed", "awk"]
 objdump = ["dep:rustbox-objdump"]
 elf-tools = ["dep:rustbox-ar", "dep:rustbox-nm", "dep:rustbox-size", "dep:rustbox-readelf", "dep:rustbox-elfedit"]
 flex = ["dep:rustbox-flex"]
@@ -58,5 +60,12 @@ bench = false
 name = "sed"
 required-features = ["sed"]
 path = "src/bin/sed.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "awk"
+required-features = ["awk"]
+path = "src/bin/awk.rs"
 test = false
 bench = false

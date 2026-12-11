@@ -82,6 +82,43 @@ fn main() {
     check(&["alpha", "missing", "b"], b"");
     check(&["-E", "["], b"x\n");
     check(&["-aFo", "x"], b"\xff\0x\n");
+    for opts in [
+        &["alpha", "a", "/dev/null"][..],
+        &["x", "/dev/null"],
+        &["-f", "/dev/null", "a"],
+        &["alpha", "/dev/stdin"],
+        &["alpha", "/proc/self/fd/0"],
+    ] {
+        check(opts, b"alpha\n");
+    }
+    for opts in [
+        &["x"][..],
+        &["-qx", "x"],
+        &["-q", "missing"],
+        &["-a", "x"],
+        &["-o", "x"],
+        &["-l", "x"],
+        &["-c", "^x$"],
+        &["-vc", "x"],
+    ] {
+        check(opts, b"before\nx\0x\nend\n");
+    }
+    fs::copy(env::current_exe().unwrap(), dir.join("probe.elf")).unwrap();
+    for opts in [
+        &["BIGenDianSyS", "probe.elf"][..],
+        &["-q", "BIGenDianSyS", "probe.elf"],
+    ] {
+        // Ensure the compiled marker actually occurs in this ELF on this target.
+        assert_eq!(run(&reference, opts, b"", &dir).0, 0);
+        check(opts, b"");
+    }
+    let absent = "Z".repeat(1031);
+    check(&["-q", &absent, "probe.elf"], b"");
+    check(&["-x", &absent, "probe.elf"], b"");
+    check(&["-w", "__versions"], b". __versions x__versions\n");
+    check(&["-Eow", "a-|a"], b"a-x\n");
+    check(&["-ow", "@"], b"@ a@ @b #@#\n");
+    check(&["-iow", r"\(a\)\1"], b"Aa aAX aaa aa\n");
     let mut long = vec![b'a'; 32767];
     long.extend_from_slice(b"needle\nnext");
     check(&["-no", "needle"], &long);
@@ -107,7 +144,7 @@ fn main() {
         "[^a]*",
         r"\<a\>",
     ] {
-        for flags in ["-E", "-Eo", "-Ex", "-Eiv", "-Enc"] {
+        for flags in ["-E", "-Eo", "-Ex", "-Eiv", "-Enc", "-Ew", "-Ewo", "-Ewx"] {
             check(&[flags, pat], &lines);
         }
     }

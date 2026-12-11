@@ -10,7 +10,7 @@
 
 Stage the current executables with `make install BIN_DIR=target/<triple>/release DESTDIR=<rootfs>`. All seven ELF commands are relative links to `rustbox-elf`.
 
-The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
+The full installation includes a standalone `objdump`. For a smaller image, build with `--no-default-features --features elf-tools,flex,bison,sed,awk` and stage into a clean root with `WITH_OBJDUMP=0`. Only `objdump` links the instruction decoders. Its initial profile supports `-d` and section selection with `-j`. It renders Intel syntax on x86 and the decoder’s A64 syntax on AArch64. GNU formatting, relocation annotations and the rest of the GNU objdump interface remain open.
 
 ### Allocation exception
 
@@ -21,6 +21,8 @@ Rustbox may use the Rust toolchain’s `alloc` crate through safe APIs such as `
 The standalone generators and the archive/ELF group may use a small, audited Linux platform layer for process entry, native byte arguments, descriptor and filesystem operations, privilege confinement, and exit. The generators use confined grammar I/O, `nm`, `size`, and standalone `objdump` use the same read-only ELF input interface, and `ar` uses confined archive I/O. The three rewriting commands share a pinned output directory, a cooperating directory lock and same-directory atomic rename. Thin-member reads in `ranlib` are restricted to the archive directory. Existing symlink, multiply linked, special-mode and xattr-bearing output inodes are rejected by the replacement path. Keep these ABI contracts inside the platform crates. Applet and engine code must remain `no_std` with `#![forbid(unsafe_code)]` on both architectures.
 
 The `sed` and `grep` applets share a static executable and the existing read-only stream interface. The installer links `grep` to `sed`. Grep reads named pattern and data operands or stdin and writes only to stdout and stderr.
+
+Standalone AWK may reuse the startup, allocator and confined stream ABI for named scripts, input operands, stdin, stdout and stderr. With an explicit `--build-root DIR`, AWK may also read regular files resolved beneath that pinned directory for script-directed `getline`. Shell execution and script-directed filesystem writes stay outside this grant.
 
 The sed applet may reuse the audited startup, allocator and Linux ABI on both architectures. Its streaming interface may read stdin, named input files and scripts named with `-f`, write results to stdout, and write diagnostics to stderr. The approved scope excludes in-place edits, file I/O requested by scripts, and shell execution. The applet and matching engine must both forbid unsafe code.
 
@@ -84,14 +86,34 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | rustbox-elf (seven command links) | 265,376 | 237,840 |
 | flex | 213,376 | 194,336 |
 | bison | 229,152 | 208,256 |
-| sed | 268,032 | 241,376 |
-| objdump | 4,654,528 | 2,984,936 |
-| Total executable bytes with objdump | 5,630,464 | 3,866,744 |
-| Total executable bytes without objdump | 975,936 | 881,808 |
+| sed and grep (one executable) | 282,720 | 254,752 |
+| awk | 458,720 | 398,912 |
+| objdump | 4,654,496 | 2,984,936 |
+| Total executable bytes with objdump | 6,103,840 | 4,279,032 |
+| Total executable bytes without objdump | 1,449,344 | 1,294,096 |
 
-These totals count each stripped executable once and exclude filesystem allocation overhead. Staging both profiles from the same release produced byte-identical ELF group and generator files on both targets. The first four-command extension measured 266,464 bytes on x86_64 and 239,024 bytes on AArch64. The table includes subsequent compatibility fixes and standalone sed. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
+These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
-The Rust driver `tests/sed.rs` checks the twelve published regex behavior profiles, confined streaming, raw input names, a GNU differential corpus, and the Linux 6.12 `scripts/mksysmap` workload. The final x86_64 and AArch64 binaries reproduced 7,773,171-byte and 7,463,429-byte System.map fixtures respectively. The engine passed its native Rust tests, ASan and Valgrind. A time-bounded AFL++ differential run entered two queue cycles and saved no crash inputs. Lean checks the capture-register transition lemmas in `proofs/SedCapture.lean`. The corresponding TLA+ model is present, but TLC execution is still pending a usable Java runtime. This evidence does not yet constitute the required proof of every implementation line.
+The Rust driver `tests/sed.rs` checks the twelve published regex behavior profiles, confined streaming, raw input names, a GNU differential corpus, and the Linux 6.12 `scripts/mksysmap` workload. The x86_64 and AArch64 binaries reproduced 7,773,171-byte and 7,463,429-byte System.map fixtures respectively. The grep link passed 114 GNU comparisons and both syscall table generation recipes on each host. The sed engine passed its native Rust tests, ASan and Valgrind. A time-bounded AFL++ differential run entered two queue cycles and saved no crash inputs. Lean checks the capture-register transition lemmas in `proofs/SedCapture.lean`. TLC checked all 238,284 distinct states of the six-step capture model.
+
+### Standalone AWK qualification
+
+The Kbuild profile uses a stripped static Linux executable built with Rust 1.99.0 and the target's musl allocator. The interpreter, parser and C-locale regular-expression engine use safe Rust with `core` and `alloc`. The authorized Linux ABI supplies startup, allocation and confined I/O.
+
+Run `tests/awk.rs` with the installed candidate and GNU awk in a Linux test environment. Set `LINUX_SOURCE` to a Linux 6.12.0 source tree to include the six kernel programs. On both targets the candidate matched GNU awk on all six, including the two linker-map scripts on a one-module fixture, and on 16 differential cases. The driver also checks denied file access, failed shell operations, exit status and diagnostics.
+
+For the full build, run `tests/kernel-awk.rs SOURCE FRESH_OUTPUT BIN_DIR` in an isolated native Linux build environment with all system awk paths resolving to the candidate. The driver selects Rustbox AWK, Flex and Bison, uses the host compiler and remaining build tools, enables OF, modules and module versioning, and builds the default kernel and modules. It checks every listed module, the version section of the first module, and the presence of a nonzero symbol CRC. On AArch64 it also builds device trees. On x86_64 it independently reconstructs the ORC unwind header hash. This caught a misparsed literal brace even though the kernel shell pipeline succeeded.
+
+The executable-level AFL++ differential harness found a default-field-separator discrepancy. The regression covers carriage return, vertical tab and form feed as data, and space, tab and newline as separators. A 75-second black-box rerun replayed the saved input, logged at least 846 executions and saved no further mismatches or hangs. The build-root Lean proof covers descriptor identity from lookup through read, assuming the specified Linux syscall semantics. TLC explored all 40 distinct states of its pinned-input model. Whole-interpreter proof, full GNU awk compatibility and UBSan coverage of the AWK executable remain open.
+
+The x86_64 evaluator passed ASan and Valgrind in two glibc-hosted Rust tests. Memcheck reported zero errors, zero definitely lost bytes and 48 possibly lost bytes. The installed Valgrind cannot run the confined executable through Landlock. A separate UBSan run compiled Linux's `insn_decoder_test.c` against the instruction table generated by Rustbox AWK. It checked 2,499 instructions in the disassembly reformatted by Rustbox AWK.
+
+| Clean Linux 6.12.0 build | Products | Installed AWK SHA-256 | Kernel image SHA-256 |
+| --- | --- | --- | --- |
+| x86_64, Ubuntu GCC 13.3.0, `x86_64_defconfig` | bzImage, 9 modules | `c1e64ff2759fa7241a3db84f06369c85a607cb4a61f50ae72fbda5248e9227ce` | `973ccb3e4659d3e49bbcce76cebb9729b753bd246e23d3eaf5bf0ce01c583440` |
+| AArch64, Debian GCC 14.2.0, `defconfig` | Image, 1,309 modules, 1,191 device trees | `d7153893d637fa8f1c8cab7ec7e3a466380465dbc2d462723d83ddeb720e6a7e` | `5a1cc4e1ddbc1ff0348f3f7bdf84b38fad69b68b643332feebe851f19ff0070b` |
+
+On each target the final `System.map` and `Module.symvers` matched the preceding clean build byte for byte after the default field-separator fix. The qualification covers compilation and artifact checks. Boot testing and a build using only Rustbox rootfs tools remain open.
 
 ### Archive indexing, ELF inspection and rewriting
 

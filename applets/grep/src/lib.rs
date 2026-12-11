@@ -34,10 +34,18 @@ enum Pattern {
 
 impl Options {
     fn compile(&self, bytes: &[u8]) -> Result<Pattern, String> {
-        if self.syntax == Some(b'F') {
+        // Plain bytes have the same meaning in BRE and ERE. Keep long
+        // literal probes off the regex compiler's syntax-tree budget.
+        if self.syntax == Some(b'F') || !bytes.iter().any(|b| b".^$[]\\*+?(){}|".contains(b)) {
             return Ok(Pattern::Fixed(bytes.to_vec()));
         }
-        let ast = parse::parse(bytes, self.syntax == Some(b'E'), self.ignore_case, false)?;
+        let ast = parse::parse_with_word_bounds(
+            bytes,
+            self.syntax == Some(b'E'),
+            self.ignore_case,
+            false,
+            self.word,
+        )?;
         Ok(Pattern::Re(Box::new(Regex::new(
             ast,
             false,
@@ -93,26 +101,33 @@ impl Options {
 // Stop at a selected record without consuming the rest of a seekable stdin.
 fn records(
     reader: &stream::Reader,
-    mut visit: impl FnMut(&[u8]) -> Result<bool, String>,
+    detect_binary: bool,
+    mut visit: impl FnMut(&[u8], bool) -> Result<bool, String>,
 ) -> Result<(), String> {
     let mut buf = [0; 16384];
     let mut partial = Vec::new();
+    let mut binary = false;
     loop {
         let n = reader.read(&mut buf)?;
         if n == 0 {
             if !partial.is_empty() {
-                visit(&partial)?;
+                visit(&partial, binary)?;
             }
             return Ok(());
         }
+        binary |= detect_binary && buf[..n].contains(&0);
         let mut start = 0;
-        for (i, _) in buf[..n].iter().enumerate().filter(|(_, b)| **b == b'\n') {
+        for (i, _) in buf[..n]
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'\n' || (binary && **b == 0))
+        {
             let part = &buf[start..i];
             let stop = if partial.is_empty() {
-                visit(part)?
+                visit(part, binary)?
             } else {
                 partial.extend_from_slice(part);
-                let stop = visit(&partial)?;
+                let stop = visit(&partial, binary)?;
                 partial.clear();
                 stop
             };
@@ -150,11 +165,8 @@ fn search(
     let mut number = 0;
     let mut count = 0;
     if o.limit != Some(0) {
-        records(reader, |line| {
+        records(reader, !o.text, |line, binary| {
             number += 1;
-            if !o.text && line.contains(&0) {
-                return Err("binary input requires -a".into());
-            }
             occ.changed();
             let mut from = 0;
             let mut selected = false;
@@ -175,7 +187,7 @@ fn search(
                 }
                 let Some((lo, hi)) = best else { break };
                 selected = true;
-                if !o.only || o.invert || o.quiet || o.count || o.list {
+                if !o.only || o.invert || o.quiet || o.count || o.list || binary {
                     break;
                 }
                 if hi > lo {
@@ -186,6 +198,12 @@ fn search(
             if selected != o.invert {
                 count += 1;
                 if o.quiet || o.list {
+                    return Ok(true);
+                }
+                if binary && !o.count {
+                    write_fd(2, b"grep: ")?;
+                    write_fd(2, name)?;
+                    write_fd(2, b": binary file matches\n")?;
                     return Ok(true);
                 }
                 if !o.only && !o.count {
@@ -228,7 +246,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
         }
         match arg {
             b"--help" => {
-                write_fd(1,b"grep [-EFGacinovqlHhx] [-F -w] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
+                write_fd(1,b"grep [-EFGacinovqlHhwx] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
                 return Ok(0);
             }
             b"--version" => {
@@ -284,9 +302,6 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
             }
         }
     }
-    if o.word && o.syntax != Some(b'F') {
-        return Err("word matching currently requires -F".into());
-    }
     if inline.is_empty() && pattern_files.is_empty() {
         if data.is_empty() {
             return Err("missing pattern".into());
@@ -310,7 +325,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
         let r = input
             .open()
             .map_err(|e| format!("{}: {e}", String::from_utf8_lossy(name)))?;
-        records(&r, |pat| {
+        records(&r, false, |pat, _| {
             patterns.push(o.compile(pat)?);
             Ok(false)
         })?;

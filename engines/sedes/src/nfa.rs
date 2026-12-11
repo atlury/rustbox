@@ -54,6 +54,8 @@ pub fn assert_ok(a: Assert, left: u8, right: u8, multiline: bool) -> bool {
         Assert::Eol => right == CTX_EDGE || (multiline && right == CTX_NL),
         Assert::BufFirst => left == CTX_EDGE,
         Assert::BufLast => right == CTX_EDGE,
+        Assert::NoWordBefore => left != CTX_WORD,
+        Assert::NoWordAfter => right != CTX_WORD,
         Assert::WordFirst => left != CTX_WORD && right == CTX_WORD,
         Assert::WordLast => left == CTX_WORD && right != CTX_WORD,
         Assert::InsideWord => left == CTX_WORD && right == CTX_WORD,

@@ -21,6 +21,8 @@ pub enum Assert {
     Eol,
     BufFirst,
     BufLast,
+    NoWordBefore,
+    NoWordAfter,
     WordFirst,
     WordLast,
     InsideWord,
@@ -87,11 +89,18 @@ pub const MAX_NODES: usize = 2048;
 const MAX_GROUP_DEPTH: usize = 64;
 const RE_DUP_MAX: i64 = 0x7fff;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Basic,
+    Extended,
+    Awk,
+}
+
 struct P<'a> {
     raw: &'a [u8],
     pos: usize, // position after the current token
     tok: Tok,
-    ere: bool,
+    dialect: Dialect,
     icase: bool,
     newline: bool,
     nsub: usize,
@@ -152,7 +161,7 @@ impl<'a> P<'a> {
                 return (Tok::BackSlash, 1);
             }
             let c2 = self.raw[pos + 1]; // peek_byte_case: not translated
-            let bre = !self.ere;
+            let bre = self.dialect == Dialect::Basic;
             let t = match c2 {
                 b'|' if bre => Tok::Alt,
                 b'1'..=b'9' => Tok::BackRef((c2 - b'1') as usize),
@@ -176,13 +185,28 @@ impl<'a> P<'a> {
             };
             return (t, 2);
         }
-        let ere = self.ere;
+        let ere = self.dialect != Dialect::Basic;
         let t = match c {
             b'|' if ere => Tok::Alt,
             b'*' => Tok::Star,
             b'+' if ere => Tok::Plus,
             b'?' if ere => Tok::Quest,
-            b'{' if ere => Tok::OpenDup,
+            b'{' if ere => {
+                // GNU awk treats an incomplete interval as ordinary text.
+                // Other ERE users retain their existing syntax diagnostics.
+                let mut rest = self.raw[pos + 1..].iter().copied().peekable();
+                if self.dialect == Dialect::Awk {
+                    while rest.next_if(u8::is_ascii_digit).is_some() {}
+                    if rest.next_if_eq(&b',').is_some() {
+                        while rest.next_if(u8::is_ascii_digit).is_some() {}
+                    }
+                }
+                if self.dialect != Dialect::Awk || rest.peek() == Some(&b'}') {
+                    Tok::OpenDup
+                } else {
+                    Tok::Char(c)
+                }
+            }
             b'}' if ere => Tok::CloseDup,
             b'(' if ere => Tok::OpenSub,
             b')' if ere => Tok::CloseSub,
@@ -314,7 +338,9 @@ impl<'a> P<'a> {
                 tree = Some(Ast::Backref(i));
             }
             Tok::OpenDup | Tok::Star | Tok::Plus | Tok::Quest => {
-                if self.ere {
+                if self.dialect != Dialect::Basic
+                    && !(self.dialect == Dialect::Awk && self.tok == Tok::OpenDup)
+                {
                     // RE_CONTEXT_INVALID_OPS
                     return Err("Invalid preceding regular expression".into());
                 }
@@ -810,7 +836,12 @@ fn has_word_assert(t: &Ast) -> bool {
         matches!(
             x,
             Ast::Assert(
-                Assert::WordFirst | Assert::WordLast | Assert::InsideWord | Assert::InsideNotWord
+                Assert::NoWordBefore
+                    | Assert::NoWordAfter
+                    | Assert::WordFirst
+                    | Assert::WordLast
+                    | Assert::InsideWord
+                    | Assert::InsideNotWord
             )
         )
     })
@@ -908,12 +939,30 @@ fn ends(t: &Ast) -> u8 {
 }
 
 pub fn parse(pat: &[u8], ere: bool, icase: bool, newline: bool) -> Result<Parsed, String> {
-    let r = parse_as(pat, ere, icase, newline, true);
+    parse_with_word_bounds(pat, ere, icase, newline, false)
+}
+
+/// Whole-word matching constrains the adjacent bytes without consuming them
+/// or adding a capture group. The automaton can therefore choose the longest
+/// alternative that satisfies both bounds.
+pub fn parse_with_word_bounds(
+    pat: &[u8],
+    ere: bool,
+    icase: bool,
+    newline: bool,
+    word: bool,
+) -> Result<Parsed, String> {
+    let dialect = if ere {
+        Dialect::Extended
+    } else {
+        Dialect::Basic
+    };
+    let r = parse_as(pat, dialect, icase, newline, word, true);
     #[cfg(debug_assertions)]
     {
         // the tree with a node for every byte says the same
         use super::nfa::Nfa;
-        let plain = parse_as(pat, ere, icase, newline, false);
+        let plain = parse_as(pat, dialect, icase, newline, word, false);
         match (&r, &plain) {
             (Ok(a), Ok(b)) => {
                 assert!(
@@ -950,18 +999,25 @@ pub fn parse(pat: &[u8], ere: bool, icase: bool, newline: bool) -> Result<Parsed
     r
 }
 
+/// The AWK interval dialect recognizes braces as repetition only for a complete interval.
+pub fn parse_awk(pat: &[u8], icase: bool) -> Result<Parsed, String> {
+    parse_as(pat, Dialect::Awk, icase, false, false, true)
+}
+
 fn parse_as(
     pat: &[u8],
-    ere: bool,
+    dialect: Dialect,
     icase: bool,
     newline: bool,
+    word: bool,
     merge: bool,
 ) -> Result<Parsed, String> {
     let mut p = P {
         raw: pat,
+
         pos: 0,
         tok: Tok::End,
-        ere,
+        dialect,
         icase,
         newline,
         nsub: 0,
@@ -977,7 +1033,18 @@ fn parse_as(
         // only an unmatched close can stop the top level, and that is an error above
         return Err("Unmatched ) or \\)".into());
     }
-    let ast = tree.unwrap_or(Ast::Empty);
+    let mut ast = tree.unwrap_or(Ast::Empty);
+    if word {
+        for _ in 0..4 {
+            p.node()?;
+        }
+        let start = Ast::Assert(Assert::NoWordBefore);
+        let end = Ast::Assert(Assert::NoWordAfter);
+        ast = Ast::Cat(
+            Box::new(Ast::Cat(Box::new(start), Box::new(ast))),
+            Box::new(end),
+        );
+    }
     let sh = shape(&ast);
     debug_assert!(
         (sh & SH_WORD != 0) == has_word_assert(&ast)
