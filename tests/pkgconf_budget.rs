@@ -69,13 +69,13 @@ fn observe(
     bin: &Path,
     dir: &Path,
     args: &[&str],
-    events: &[String],
+    prediction: String,
     expected: Option<Vec<bool>>,
     expected_output: &[u8],
     cert: &mut fs::File,
 ) {
     let output = run(bin, args, dir, &[]);
-    let label = format!("{args:?} {events:?}");
+    let label = format!("{args:?} {prediction}");
     assert_eq!(
         output.status.code(),
         Some(i32::from(expected.is_none())),
@@ -84,12 +84,7 @@ fn observe(
     );
     assert_eq!(output.stdout, expected_output, "{label}");
     let answer = expected.map_or_else(|| "none".into(), |accepted| format!("(some {accepted:?})"));
-    writeln!(
-        cert,
-        "#guard (run [{}] graphLimit).map Prod.fst == {answer}",
-        events.join(",")
-    )
-    .unwrap();
+    writeln!(cert, "#guard {prediction} == {answer}").unwrap();
 }
 
 fn direct(
@@ -104,26 +99,17 @@ fn direct(
     if !cache {
         args.push("--no-cache");
     }
-    let mut seen = std::collections::BTreeSet::new();
     let mut events = Vec::new();
     for &(name, pc) in inputs {
-        if seen.insert(name) {
-            fs::write(dir.join(format!("{name}.pc")), &pc.text).unwrap();
-            events.push(pc.event(false));
-        } else {
-            events.push(if cache {
-                ".hit".into()
-            } else {
-                pc.event(false)
-            });
-        }
+        fs::write(dir.join(format!("{name}.pc")), &pc.text).unwrap();
+        events.push(format!("((0,\"{name}.pc\"),{})", pc.event(false)));
         args.push(name);
     }
     observe(
         bin,
         dir,
         &args,
-        &events,
+        format!("(PkgCache.run {cache} [{}] {{}}).answers", events.join(",")),
         ok.then(|| vec![true; inputs.len()]),
         b"",
         cert,
@@ -158,7 +144,7 @@ fn scan(bin: &Path, base: &Path, inputs: &[(&Metadata, bool)], ok: bool, cert: &
         bin,
         &dir,
         &[DEFINE, "--list-package-names"],
-        &events,
+        format!("(run [{}] graphLimit).map Prod.fst", events.join(",")),
         ok.then_some(accepted),
         if ok { listing.as_bytes() } else { b"" },
         cert,
@@ -258,7 +244,7 @@ pub(super) fn certificate(bin: &Path, output: &Path) {
         .create_new(true)
         .open(output)
         .unwrap();
-    writeln!(cert, "import PkgBudget\nopen PkgBudget\nprivate def chunks (n : Nat) := List.replicate (n / 8192) 8192 ++ (if n % 8192 == 0 then [] else [n % 8192])").unwrap();
+    writeln!(cert, "import PkgCache\nopen PkgBudget\nprivate def chunks (n : Nat) := List.replicate (n / 8192) 8192 ++ (if n % 8192 == 0 then [] else [n % 8192])").unwrap();
     let small = Metadata::new();
     for bytes in [MIB - 1, MIB, MIB + 1] {
         provider(bin, &base, bytes, &mut cert);

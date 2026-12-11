@@ -100,7 +100,7 @@ pub(super) fn inspection(
 ) -> Result<String, String> {
     let mut ids = Vec::new();
     for d in &o.roots {
-        ids.push(g.resolve_from(d, None)?);
+        ids.push(g.resolve_from(d, None)?.0);
     }
     let mut out = Output(String::new());
     let mut render = || -> fmt::Result {

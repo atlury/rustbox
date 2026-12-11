@@ -1,6 +1,7 @@
 //! Rust driver for installed pkgconf, its pkg-config link, GNU-style queries and Kbuild consumers.
 #![forbid(unsafe_code)]
 mod pkgconf_budget;
+mod pkgconf_cache;
 use std::{
     env, fs,
     io::Write,
@@ -1349,6 +1350,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, oracle, output] = args.as_slice()
+        && mode == "--cache-certificate"
+    {
+        pkgconf_cache::certificate(Path::new(bin), Path::new(oracle), Path::new(output));
+        return;
+    }
     if let [mode, bin, output] = args.as_slice()
         && mode == "--budget-certificate"
     {
@@ -1394,6 +1401,7 @@ fn main() {
     if let [seed] = rest {
         let bytes = fs::read(seed).unwrap();
         pkgconf_budget::fuzz(&bin, &oracle, &dir, &bytes);
+        pkgconf_cache::fuzz(&bin, &oracle, &dir, &bytes);
         let mask = bytes.first().copied().unwrap_or(0);
         let overlay = dir.join("overlay");
         fs::create_dir(&overlay).unwrap();

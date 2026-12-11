@@ -97,10 +97,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
-| pkgconf and pkg-config (one executable) | 235,648 | 210,560 |
+| pkgconf and pkg-config (one executable) | 239,296 | 213,264 |
 | objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,558,048 | 4,689,896 |
-| Total executable bytes without objdump | 1,903,584 | 1,704,880 |
+| Total executable bytes with objdump | 6,561,696 | 4,692,600 |
+| Total executable bytes without objdump | 1,907,232 | 1,707,584 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -243,7 +243,7 @@ Both installed executables passed 137 observations each. These covered 26 raw-me
 ```sh
 proofdir=$(mktemp -d)
 export LEAN_PATH="$proofdir"
-for m in PkgTraversal PkgProvides PkgVersion PkgMetadata PkgDirectory PkgBudget; do
+for m in PkgTraversal PkgProvides PkgVersion PkgMetadata PkgDirectory PkgBudget PkgCache; do
     lean -o "$proofdir/$m.olean" "proofs/$m.lean" || exit 1
 done
 rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
@@ -253,6 +253,8 @@ rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
     lean "$proofdir/Lookup.lean"
 "$proofdir/pkgconf-tests" --budget-certificate "$PKGCONF" "$proofdir/Budget.lean" &&
     lean "$proofdir/Budget.lean"
+"$proofdir/pkgconf-tests" --cache-certificate "$PKGCONF" "$REFERENCE" "$proofdir/Cache.lean" &&
+    lean "$proofdir/Cache.lean"
 ```
 
 The nine original ATF suites passed 116/123 with the original search roots. Both architectures passed 608 upstream fixture checks, the four Kconfig scripts and the UBSan-linked libelf/libcrypto consumer. On x86_64 all five Rust unit tests passed ASan and Valgrind, with zero Valgrind errors or lost bytes. A 240-second black-box AFL++ run compared comments, escape parity, versions, flags and providers against pkgconf 1.8.1 in 952 executions with zero saved crashes or hangs. TLC rechecked search, discovery and audit with 208, 130 and 286 distinct states respectively.
@@ -290,6 +292,23 @@ Lean proves a necessary and sufficient condition for any sequence of valid named
 On each architecture the Rust driver exercised 35 queries against the release executable identified above. Lean checked the 35 outcomes plus three final balances from parsing the raw UTF-8 metadata. Fixtures cover exact limits and their adjacent bytes, direct and virtual queries, repeated cached and uncached loads, and malformed providers. Reducing the model's shared allowance by one byte caused three certificate checks to fail. The 137 raw-metadata observations and 1,129 directory observations per architecture also passed with the revised parser model. TLC rechecked search, discovery and audit in 9,728, 130 and 286 distinct states respectively. [Rust fixtures](tests/pkgconf_budget.rs)
 
 Both architectures exercised 68 combinations of size, query type and expansion against the upstream executable and the Rustbox limits. On x86_64, 120 seconds of black-box AFL++ recorded 722 executions with zero saved crashes or hangs. Both architectures passed 608 upstream fixture profiles, four Kconfig scripts and the UBSan-linked library consumer. All five pkgconf unit tests passed ASan. Valgrind's default Rust test-runner invocation reported zero errors and zero lost bytes. With `--test-threads=1`, Valgrind reported 64 possibly lost bytes in the Rust test runner's thread and completion-channel allocation, with zero definitely lost bytes. The installed binaries have the exact SHA-256 hashes from the directory-lookup qualification.
+
+#### Cache identity and bounded cyclic dependencies
+
+A physical cache entry belongs to a pinned directory and filename. A positive hit reuses its parsed data and byte charges. Missing files and skipped scan entries can be probed again. Provider enumeration finishes once per query, including an empty enumeration. The installed tools check ancestor identity after package lookup. Unbounded queries stop an active physical cycle. For an explicit traversal depth, pkgconf 1.8.1 distinguishes the object matched by a dependency edge from the file supplying its metadata. Direct names can reuse a registered object, uninstalled spellings can register a new one, and virtual and explicit-file lookups can match separate objects. Rustbox now preserves those identities for bounded cached traversal. With `--no-cache`, bounded traversal visits fresh objects in declaration order down to the requested depth. The 64-level, 65,536-step, 1,024-entry and byte limits still apply. The table of bounded dependency matches is also capped at 65,536 edges per query. [Resolver](applets/pkgconf/src/lib.rs) · [Upstream package lookup and traversal](https://github.com/pkgconf/pkgconf/blob/5436648cd4c890fa1e99be82adc333dad4f50eff/libpkgconf/pkg.c)
+
+The regression fixture has `a` require `b, b`, and `b` provide `v` and require `a`. For `--no-cache --maximum-traverse-depth=4 --libs a v b` the previous release returned `-lb -la`. With a caller referencing `liba` and `liba` referencing `libb`, that left an unresolved symbol on both architectures. The corrected executable returns `-la -lb` and links the two real archives. Its audit also matches upstream on all 21 visits in this mode and all nine with caching enabled. [Rust test and link fixture](tests/pkgconf_cache.rs)
+
+Lean verifies stable physical cache hits, unique cached file keys, cold-load charges, persistence of dependency-edge matches and the bounded order of fresh visits. The Rust driver checked 428 observations on each architecture, including 256 ordered read and audit traces and 162 graphs mixing installed, uninstalled and virtual names. It also exercised the depth, work and entry ceilings. The existing byte-budget certificates now derive direct cache hits from the ordered file requests. TLC checked replacement of a file between two probes and between pinning and reading in 180 distinct states. The model assumes the selected package files and their parser charges. Whole-resolver Rust refinement and flag rendering remain open. [Cache proof](proofs/PkgCache.lean) · [TLA+ model](proofs/PkgCache.tla)
+
+| Installed executable | Stripped bytes | SHA-256 |
+| --- | ---: | --- |
+| x86_64 | 239,296 | `36add9e77f9d978f806e177ddac8804d05c656533f9d7cb8509f58fc563e590a` |
+| AArch64 | 213,264 | `7f5e6c9303c509116eee6b397d09c1c3ea3c0e48e28aa8c6e547d5a0f5d25eb0` |
+
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild package queries and produced 1,309 modules and 1,191 device trees. The `Image` SHA-256 was `7169cdfc1ccc291b8582df4c9522f94339d6eb62c9e7e668555538a23c656a37`. The configuration, `System.map` and `Module.symvers` matched the previous build. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
+
+Each target also matched upstream on 192 differential profiles with public, private and acyclic dependencies. The two bounded x86_64 AFL++ runs recorded 237 and 248 executions with zero saved crashes or hangs. Both targets passed the previous budget, lookup, graph, metadata and version certificates, 608 upstream fixture profiles, four Kconfig scripts and the UBSan-linked library consumer. The nine original x86_64 ATF suites reproduced the 116/123 baseline, with four additional passes under explicit search-directory pins. All five Rust unit tests passed ASan. Valgrind reported zero definitely or indirectly lost bytes and 64 possibly lost bytes in the Rust test runner’s thread and completion-channel allocation.
 
 ### Archive indexing, ELF inspection and rewriting
 

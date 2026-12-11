@@ -257,6 +257,7 @@ fn paths(s: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 struct Entry {
+    named_object: usize,
     dir: usize,
     file: String,
     package: Package,
@@ -272,13 +273,16 @@ struct Visit {
 
 #[derive(Default)]
 struct Walk {
-    path: Vec<(usize, bool)>,
+    path: Vec<(usize, usize)>,
     skip_internal: bool,
     visits: Vec<Visit>,
     steps: usize,
     private_flags: bool,
 }
+const STEP_LIMIT: usize = 65536;
+
 struct Graph<'a> {
+    matches: BTreeMap<(usize, usize), usize>,
     roots: &'a [String],
     files: SearchDirs,
     no_cache: bool,
@@ -348,6 +352,7 @@ impl Graph<'_> {
             return Err("package graph exceeds 1024 entries".into());
         }
         self.entries.push(Entry {
+            named_object: 0,
             dir,
             file: file.into(),
             package,
@@ -368,7 +373,7 @@ impl Graph<'_> {
         Ok(())
     }
 
-    fn resolve_from(&mut self, dep: &Dep, parent: Option<usize>) -> Result<usize, String> {
+    fn resolve_from(&mut self, dep: &Dep, parent: Option<usize>) -> Result<(usize, bool), String> {
         let name = &dep.name;
         if let Some(id) = self
             .entries
@@ -380,7 +385,7 @@ impl Graph<'_> {
                 .as_ref()
                 .is_none_or(|(op, v)| check_ver(INTERFACE_VERSION, op, v))
             {
-                return Ok(id);
+                return Ok((id, true));
             }
             return Err(format!("incompatible {name} interface version"));
         }
@@ -418,7 +423,7 @@ impl Graph<'_> {
                             "Package dependency requirement '{name} {op} {v}' could not be satisfied.\nPackage '{name}' has version '{version}', required version is '{op} {v}'"
                         ));
                     }
-                    return Ok(id);
+                    return Ok((id, explicit.is_none()));
                 }
             }
         }
@@ -432,7 +437,7 @@ impl Graph<'_> {
                     .find(|offer| offer.name == dep.name)
                     .is_some_and(|offer| dep.accepts(offer))
                 {
-                    return Ok(id);
+                    return Ok((id, false));
                 }
             }
         }
@@ -453,31 +458,76 @@ impl Graph<'_> {
         Err(msg)
     }
 
-    // Visit each acyclic route, since a repeated private dependency can carry
+    // Dependency edges keep their object across visits. Metadata stays shared.
+    // Zero denotes the synthetic root. Named loads register under their file ID.
+    fn bounded_object(
+        &mut self,
+        edge: (usize, usize),
+        id: usize,
+        named: bool,
+        name: &str,
+    ) -> Result<usize, String> {
+        let fresh = self.matches.len() + 1;
+        let object = match self.matches.entry(edge) {
+            alloc::collections::btree_map::Entry::Occupied(e) => *e.get(),
+            alloc::collections::btree_map::Entry::Vacant(e) => {
+                if fresh > STEP_LIMIT {
+                    return Err("package traversal limit exceeded".into());
+                }
+                let file = &mut self.entries[id];
+                let object = if named {
+                    if file.named_object == 0 || file.file.strip_suffix(".pc") != Some(name) {
+                        file.named_object = fresh;
+                    }
+                    file.named_object
+                } else {
+                    fresh
+                };
+                *e.insert(object)
+            }
+        };
+        Ok(object)
+    }
+
+    // Visit dependencies in declaration order, since repeated routes can carry
     // necessary repeated linker inputs. Cap the work of highly connected graphs.
     fn visit(
         &mut self,
         dep: &Dep,
         private: bool,
         internal: bool,
+        edge: usize,
         walk: &mut Walk,
     ) -> Result<(), String> {
         walk.steps += 1;
-        if walk.steps > 65536 {
+        if walk.steps > STEP_LIMIT {
             return Err("package traversal limit exceeded".into());
         }
-        let id = self.resolve_from(dep, walk.path.last().map(|&(id, _)| id))?;
-        let found = &self.entries[id];
-        // A directly opened .pc operand has a distinct package identity in
-        // pkgconf. A dependency may revisit that file once by package name.
-        let explicit = dep.name.ends_with(".pc");
-        if walk.path.iter().any(|&(p, was_explicit)| {
-            explicit == was_explicit
-                && (p == id
-                    || (self.no_cache
-                        && self.entries[p].dir == found.dir
-                        && self.entries[p].file == found.file))
-        }) {
+        let parent = walk.path.last().copied();
+        let (id, named) = self.resolve_from(dep, parent.map(|p| p.0))?;
+        let (object, seen) = if self.depth.is_some() {
+            let object = if self.no_cache {
+                walk.steps
+            } else {
+                self.bounded_object((parent.map_or(0, |p| p.1), edge), id, named, &dep.name)?
+            };
+            (
+                object,
+                walk.path.iter().any(|&(_, active)| active == object),
+            )
+        } else {
+            let found = &self.entries[id];
+            let explicit = usize::from(dep.name.ends_with(".pc"));
+            let seen = walk.path.iter().any(|&(p, role)| {
+                role == explicit
+                    && (p == id
+                        || (self.no_cache
+                            && self.entries[p].dir == found.dir
+                            && self.entries[p].file == found.file))
+            });
+            (explicit, seen)
+        };
+        if seen {
             return Ok(());
         }
         if let Some(log) = &mut self.audit {
@@ -502,10 +552,10 @@ impl Graph<'_> {
             private: walk.private_flags,
             internal,
         });
-        walk.path.push((id, explicit));
+        walk.path.push((id, object));
         for i in 0..self.entries[id].package.public.len() {
             let child = self.entries[id].package.public[i].clone();
-            self.visit(&child, private, internal, walk)?;
+            self.visit(&child, private, internal, i, walk)?;
         }
         if private {
             // pkgconf starts a private list in non-merging mode and returns
@@ -514,7 +564,13 @@ impl Graph<'_> {
             for i in 0..self.entries[id].package.private.len() {
                 let (child, hidden) = self.entries[id].package.private[i].clone();
                 if !(walk.skip_internal && hidden) {
-                    self.visit(&child, private, internal || hidden, walk)?;
+                    self.visit(
+                        &child,
+                        private,
+                        internal || hidden,
+                        self.entries[id].package.public.len() + i,
+                        walk,
+                    )?;
                 }
             }
             walk.private_flags = false;
@@ -532,8 +588,8 @@ impl Graph<'_> {
             skip_internal,
             ..Walk::default()
         };
-        for d in roots {
-            self.visit(d, private, false, &mut walk)?;
+        for (i, d) in roots.iter().enumerate() {
+            self.visit(d, private, false, i, &mut walk)?;
         }
         let post = walk.visits;
         if self.ignore_conflicts {
@@ -620,6 +676,7 @@ fn query(o: &mut Options) -> Result<String, String> {
                 .collect();
             vars.extend(o.definitions.clone());
             Entry {
+                named_object: 0,
                 dir: usize::MAX,
                 file: name.into(),
                 package: Package {
@@ -697,6 +754,7 @@ fn query(o: &mut Options) -> Result<String, String> {
     )?;
     o.dont_relocate |= setting(c"PKG_CONFIG_DONT_RELOCATE_PATHS")?.is_some();
     let mut g = Graph {
+        matches: BTreeMap::new(),
         no_cache: o.no_cache,
         short_errors: o.short_errors,
         warn_fd: ((o.debug || o.validate) && o.errors != Some(false))
@@ -747,7 +805,7 @@ fn query(o: &mut Options) -> Result<String, String> {
                 name: d.name.clone(),
                 constraint: None,
             };
-            let id = g.resolve_from(&plain, None)?;
+            let (id, _) = g.resolve_from(&plain, None)?;
             if check_ver(&g.entries[id].package.version, op, want) {
                 return Ok(String::new());
             }
