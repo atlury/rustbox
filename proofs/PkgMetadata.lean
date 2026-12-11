@@ -418,9 +418,12 @@ inductive Fields (defs seed : Bindings) : Bindings → Package → Package → P
 
 private theorem readFields_sound (defs seed fs : Bindings) (p out : Package) (s t : State)
     (hs : Valid defs seed s) (h : readFields defs fs p s = some (out,t)) :
-    Fields defs seed fs p out := by
+    Fields defs seed fs p out ∧ Valid defs seed t ∧ t.left ≤ s.left := by
   induction fs generalizing p s with
-  | nil => simp [readFields] at h; exact h.1 ▸ Fields.empty
+  | nil =>
+    simp [readFields] at h
+    obtain ⟨rfl,rfl⟩ := h
+    exact ⟨.empty, hs, Nat.le_refl _⟩
   | cons entry rest ih =>
     obtain ⟨k,raw⟩ := entry
     rw [readFields] at h
@@ -428,43 +431,76 @@ private theorem readFields_sound (defs seed fs : Bindings) (p out : Package) (s 
     | none => simp [he] at h
     | some pair =>
       obtain ⟨v,u⟩ := pair
-      obtain ⟨xs, hx, hv, hu, _⟩ := expansion_good defs seed _ _ _ _ _ _ hs he
+      obtain ⟨xs, hx, hv, hu, hb⟩ := expansion_good defs seed _ _ _ _ _ _ hs he
       cases hf : field p k v with
       | none => simp [he,hf] at h
-      | some q => exact .cons hx hv hf (ih q u hu (by simpa [he,hf] using h))
+      | some q =>
+        obtain ⟨hf',ht,hl⟩ := ih q u hu (by simpa [he,hf] using h)
+        exact ⟨.cons hx hv hf hf',ht,by omega⟩
 
-private def finishVars (defs : Bindings) (s : State) : Option Bindings := do
-  let mut t := s
-  for k in ((defs.map Prod.fst).eraseDups.mergeSort) do
-    if (t.cache.lookup k).isNone then
+private def finishVars (defs : Bindings) : List String → State → Option State
+  | [], s => some s
+  | k :: ks, s => do
+    if (s.cache.lookup k).isSome then finishVars defs ks s else
       let raw ← defs.lookup k
-      let (v,u) ← expand defs 64 [] raw t
-      t := { u with cache := (k,v) :: u.cache }
-  pure t.cache
+      let (v,u) ← expand defs 64 [] raw s
+      finishVars defs ks { u with cache := (k,v) :: u.cache }
 
-/-- Graph fields only. Seed bindings and the remaining expansion budget are
-supplied after CLI definitions, pcfiledir and prefix relocation are applied. -/
-def parse (text : String) (seed : Bindings) (budget : Nat) : Option (Package × Bindings) := do
+/-- Each successful expansion can use its entry cache as its seed. This
+gives a byte bound independent of any prior variable's derivation. -/
+private theorem finish_balance {defs keys s t} (h : finishVars defs keys s = some t) :
+    t.left ≤ s.left := by
+  induction keys generalizing s with
+  | nil => simp [finishVars] at h; exact h ▸ Nat.le_refl _
+  | cons k ks ih =>
+    rw [finishVars] at h
+    split at h
+    · exact ih h
+    · cases hd : defs.lookup k with
+      | none => simp [hd] at h
+      | some raw =>
+        cases he : expand defs 64 [] raw s with
+        | none => simp [hd,he] at h
+        | some pair =>
+          obtain ⟨v,u⟩ := pair
+          have hb := (expansion_sound defs s.cache 64 s.left raw v u he)
+          obtain ⟨_,_,_,hb⟩ := hb
+          have ht := ih (by simpa [hd,he] using h)
+          exact Nat.le_trans ht (by change u.left ≤ s.left; omega)
+
+def parseCharged (text : String) (seed : Bindings) (budget : Nat) : Option (Package × State) := do
   let src := source text
   let (p,s) ← readFields src.defs src.fields {} ⟨seed,budget⟩
   if p.title.isEmpty || !p.description || p.version.isEmpty then none else
-    pure (p, ← finishVars src.defs s)
+    pure (p, ← finishVars src.defs ((src.defs.map Prod.fst).eraseDups.mergeSort) s)
 
-theorem parse_fields {text seed budget p vars} (h : parse text seed budget = some (p,vars)) :
-    Fields (source text).defs seed (source text).fields {} p := by
-  unfold parse at h
+/-- The graph uses the final bindings. The resource model also uses the
+remaining balance after fields and unreferenced variables have been expanded. -/
+def parse (text : String) (seed : Bindings) (budget : Nat) : Option (Package × Bindings) :=
+  (parseCharged text seed budget).map fun (p,s) => (p,s.cache)
+
+theorem parseCharged_sound {text seed budget p t} (h : parseCharged text seed budget = some (p,t)) :
+    Fields (source text).defs seed (source text).fields {} p ∧ t.left ≤ budget := by
+  unfold parseCharged at h
   cases he : readFields (source text).defs (source text).fields {} ⟨seed,budget⟩ with
   | none => simp [he] at h
   | some pair =>
     obtain ⟨q,u⟩ := pair
     simp [he] at h
     obtain ⟨_,h⟩ := h
-    cases hv : finishVars (source text).defs u with
+    cases hv : finishVars (source text).defs (((source text).defs.map Prod.fst).eraseDups.mergeSort) u with
     | none => simp [hv] at h
-    | some bs =>
+    | some last =>
       simp [hv] at h
-      obtain ⟨rfl,_⟩ := h
-      exact readFields_sound _ _ _ _ _ _ _ ⟨fun _ _ hk => .seeded hk, fun _ _ => id⟩ he
+      obtain ⟨rfl,rfl⟩ := h
+      obtain ⟨hf,_,hb⟩ := readFields_sound _ _ _ _ _ _ _ ⟨fun _ _ hk => .seeded hk, fun _ _ => id⟩ he
+      exact ⟨hf,Nat.le_trans (finish_balance hv) hb⟩
+
+theorem parse_fields {text seed budget p vars} (h : parse text seed budget = some (p,vars)) :
+    Fields (source text).defs seed (source text).fields {} p := by
+  obtain ⟨⟨q,t⟩,hq,e⟩ := Option.map_eq_some_iff.mp h
+  have eq : q = p := congrArg Prod.fst e
+  exact eq ▸ (parseCharged_sound hq).1
 
 private def order (actual want : String) :=
   PkgVersion.program.eval (trim actual).toUTF8.data.toList (trim want).toUTF8.data.toList

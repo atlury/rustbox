@@ -243,7 +243,7 @@ Both installed executables passed 137 observations each. These covered 26 raw-me
 ```sh
 proofdir=$(mktemp -d)
 export LEAN_PATH="$proofdir"
-for m in PkgTraversal PkgProvides PkgVersion PkgMetadata PkgDirectory; do
+for m in PkgTraversal PkgProvides PkgVersion PkgMetadata PkgDirectory PkgBudget; do
     lean -o "$proofdir/$m.olean" "proofs/$m.lean" || exit 1
 done
 rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
@@ -251,6 +251,8 @@ rustc --edition 2024 tests/pkgconf.rs -o "$proofdir/pkgconf-tests"
     lean "$proofdir/Observed.lean"
 "$proofdir/pkgconf-tests" --lookup-certificate "$PKGCONF" "$REFERENCE" "$proofdir/Lookup.lean" &&
     lean "$proofdir/Lookup.lean"
+"$proofdir/pkgconf-tests" --budget-certificate "$PKGCONF" "$proofdir/Budget.lean" &&
+    lean "$proofdir/Budget.lean"
 ```
 
 The nine original ATF suites passed 116/123 with the original search roots. Both architectures passed 608 upstream fixture checks, the four Kconfig scripts and the UBSan-linked libelf/libcrypto consumer. On x86_64 all five Rust unit tests passed ASan and Valgrind, with zero Valgrind errors or lost bytes. A 240-second black-box AFL++ run compared comments, escape parity, versions, flags and providers against pkgconf 1.8.1 in 952 executions with zero saved crashes or hangs. TLC rechecked search, discovery and audit with 208, 130 and 286 distinct states respectively.
@@ -278,6 +280,16 @@ The 240-second AFL++ differential run exercised randomized search layouts in 756
 | x86_64 | 235,648 | `885cf32ba638f1a9af54020e8ae88b41be446c3ec028da3a18b127ba32943c6b` |
 
 The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild package queries and produced 1,309 modules and 1,191 device trees. The `Image` SHA-256 was `c34a089b5a40f7d876e239c2be4437bf6f5e263c7c626c60d6c3a874123ee87d`. The configuration, `System.map` and `Module.symvers` matched the previous qualification. Kernel boot and the final integrated x86_64 kernel rebuild remain open.
+
+#### Shared metadata byte budget
+
+A query starts with 16 MiB for metadata reads, copied definitions and variable expansion. Each named file may supply up to 1 MiB of input. During virtual-provider discovery each candidate may also spend up to 1 MiB on expansion, subject to the remaining query balance. A failed candidate still consumes the bytes read and the expansion it attempted up to that ceiling. A malformed candidate with one byte left is skipped. If it exhausts the query balance, the scan returns an error. Valid metadata can succeed on the last byte. A cache hit incurs no second read or expansion. The separate limit on directory enumeration counts bytes returned by `getdents64`.
+
+Lean proves a necessary and sufficient condition for any sequence of valid named files in the accounting model. Each file must meet its input limit, and the sum of all reads and parser charges must fit the starting balance. The proof also establishes the exact debit on local scan exhaustion. The metadata parser carries the remaining allowance through graph fields and unused variables. Its raw-file theorem bounds input bytes, copied definitions and the final balance together. The load model takes the read chunks, parser charges, cache decisions and parse outcome as inputs. Heap usage, syscall implementation, cache selection and flag rendering remain outside that theorem. [Accounting proof](proofs/PkgBudget.lean) · [Metadata parser proof](proofs/PkgMetadata.lean)
+
+On each architecture the Rust driver exercised 35 queries against the release executable identified above. Lean checked the 35 outcomes plus three final balances from parsing the raw UTF-8 metadata. Fixtures cover exact limits and their adjacent bytes, direct and virtual queries, repeated cached and uncached loads, and malformed providers. Reducing the model's shared allowance by one byte caused three certificate checks to fail. The 137 raw-metadata observations and 1,129 directory observations per architecture also passed with the revised parser model. TLC rechecked search, discovery and audit in 9,728, 130 and 286 distinct states respectively. [Rust fixtures](tests/pkgconf_budget.rs)
+
+Both architectures exercised 68 combinations of size, query type and expansion against the upstream executable and the Rustbox limits. On x86_64, 120 seconds of black-box AFL++ recorded 722 executions with zero saved crashes or hangs. Both architectures passed 608 upstream fixture profiles, four Kconfig scripts and the UBSan-linked library consumer. All five pkgconf unit tests passed ASan. Valgrind's default Rust test-runner invocation reported zero errors and zero lost bytes. With `--test-threads=1`, Valgrind reported 64 possibly lost bytes in the Rust test runner's thread and completion-channel allocation, with zero definitely lost bytes. The installed binaries have the exact SHA-256 hashes from the directory-lookup qualification.
 
 ### Archive indexing, ELF inspection and rewriting
 
