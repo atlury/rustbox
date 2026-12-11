@@ -46,12 +46,7 @@ impl Drop for Temporary<'_> {
     }
 }
 
-pub fn file(
-    input: &[u8],
-    output: &[u8],
-    thin_members: bool,
-    transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
-) -> Result<(), String> {
+fn output_name(output: &[u8]) -> Result<(&[u8], CString), String> {
     let (parent, base) = match output.iter().rposition(|&b| b == b'/') {
         Some(i) => (&output[..=i], &output[i + 1..]),
         None => (&b"."[..], output),
@@ -59,10 +54,14 @@ pub fn file(
     if base.is_empty() || matches!(base, b"." | b"..") {
         return Err("invalid output name".into());
     }
-    let base = path(base)?;
+    Ok((parent, path(base)?))
+}
+
+fn locked_dir(at: i32, name: &core::ffi::CStr) -> Result<Fd, String> {
     let dir_fd = unsafe {
-        open(
-            path(parent)?.as_ptr(),
+        libc::openat(
+            at,
+            name.as_ptr(),
             libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
         )
     };
@@ -70,8 +69,68 @@ pub fn file(
         return Err(failure("pin output directory"));
     }
     let dir = Fd(dir_fd);
-    // Serialize cooperating replacements before opening the source inode.
     lock_directory(&dir)?;
+    Ok(dir)
+}
+
+fn replaceable_raw(fd: i32) -> Result<libc::stat, String> {
+    let st = stat(fd)?;
+    if st.st_mode & libc::S_IFMT != libc::S_IFREG || st.st_nlink != 1 || st.st_mode & 0o7000 != 0 {
+        return Err("cannot atomically replace this output inode".into());
+    }
+    let attrs = unsafe { libc::flistxattr(fd, core::ptr::null_mut(), 0) };
+    if attrs < 0 && errno() != libc::EOPNOTSUPP {
+        return Err(failure("list output extended attributes"));
+    }
+    if attrs > 0 {
+        return Err("cannot preserve output extended attributes".into());
+    }
+    Ok(st)
+}
+
+fn new_output(dir: &Fd) -> Result<(Fd, Temporary<'_>), String> {
+    let mut random = 0u64;
+    if unsafe { libc::getrandom((&raw mut random).cast(), size_of::<u64>(), 0) } != 8 {
+        return Err(failure("temporary filename"));
+    }
+    let name = path(format!(".rustbox-{random:016x}").as_bytes())?;
+    let tmp = unsafe {
+        libc::openat(
+            dir.0,
+            name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
+            0o600 as libc::mode_t,
+        )
+    };
+    if tmp < 0 {
+        return Err(failure("create temporary output"));
+    }
+    let tmp = Fd(tmp);
+    let temporary = Temporary {
+        dir,
+        name,
+        published: false,
+    };
+    Ok((tmp, temporary))
+}
+
+fn close_output(tmp: Fd) -> Result<(), String> {
+    let fd = tmp.0;
+    core::mem::forget(tmp);
+    if unsafe { close(fd) } != 0 {
+        return Err(failure("close temporary output"));
+    }
+    Ok(())
+}
+
+pub fn file(
+    input: &[u8],
+    output: &[u8],
+    thin_members: bool,
+    transform: impl FnOnce(&[u8], &MemberReader<'_>) -> Result<(Vec<u8>, bool), String>,
+) -> Result<(), String> {
+    let (parent, base) = output_name(output)?;
+    let dir = locked_dir(libc::AT_FDCWD, &path(parent)?)?;
     let fd = unsafe { open(path(input)?.as_ptr(), INPUT_FLAGS) };
     if fd < 0 {
         return Err(failure("open input"));
@@ -92,20 +151,7 @@ pub fn file(
         return Err(failure("open existing output"));
     };
     let existing_mode = if let Some(fd) = &existing {
-        let st = stat(fd.0)?;
-        if st.st_mode & libc::S_IFMT != libc::S_IFREG
-            || st.st_nlink != 1
-            || st.st_mode & 0o7000 != 0
-        {
-            return Err("cannot atomically replace this output inode".into());
-        }
-        let attrs = unsafe { libc::flistxattr(fd.0, core::ptr::null_mut(), 0) };
-        if attrs < 0 && errno() != libc::EOPNOTSUPP {
-            return Err(failure("list output extended attributes"));
-        }
-        if attrs > 0 {
-            return Err("cannot preserve output extended attributes".into());
-        }
+        let st = replaceable_raw(fd.0)?;
         Some(st.st_mode & 0o777)
     } else {
         None
@@ -115,28 +161,7 @@ pub fn file(
     unsafe {
         libc::umask(mask);
     }
-    let mut random = 0u64;
-    if unsafe { libc::getrandom((&raw mut random).cast(), size_of::<u64>(), 0) } != 8 {
-        return Err(failure("temporary filename"));
-    }
-    let name = path(format!(".rustbox-{random:016x}").as_bytes())?;
-    let tmp = unsafe {
-        libc::openat(
-            dir.0,
-            name.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC,
-            0o600 as libc::mode_t,
-        )
-    };
-    if tmp < 0 {
-        return Err(failure("create temporary output"));
-    }
-    let tmp = Fd(tmp);
-    let mut temporary = Temporary {
-        dir: &dir,
-        name,
-        published: false,
-    };
+    let (tmp, mut temporary) = new_output(&dir)?;
     if let Some(fd) = existing {
         let st = stat(fd.0)?;
         let ts = stat(tmp.0)?;
@@ -154,25 +179,8 @@ pub fn file(
     if unsafe { libc::fchmod(tmp.0, mode) } != 0 {
         return Err(failure("set output mode"));
     }
-    let fd = tmp.0;
-    core::mem::forget(tmp);
-    if unsafe { close(fd) } != 0 {
-        return Err(failure("close temporary output"));
-    }
-    if unsafe {
-        libc::syscall(
-            libc::SYS_renameat,
-            dir.0,
-            temporary.name.as_ptr(),
-            dir.0,
-            base.as_ptr(),
-        )
-    } != 0
-    {
-        return Err(failure("publish output"));
-    }
-    temporary.published = true;
-    Ok(())
+    close_output(tmp)?;
+    temporary.publish(&base)
 }
 
 /// Each file gets its own irreversible Landlock/seccomp scope. The parent performs no file I/O.
@@ -185,32 +193,232 @@ pub fn each(
     }
     let mut failed = false;
     for file in files {
-        let pid = unsafe { libc::fork() };
-        if pid < 0 {
-            return Err(failure("fork"));
-        }
-        if pid == 0 {
-            let status = match operation(file) {
-                Ok(()) => 0,
-                Err(e) => {
-                    let _ = write_fd(2, e.as_bytes());
-                    let _ = write_fd(2, b"\n");
-                    1
-                }
-            };
-            unsafe { libc::_exit(status) }
-        }
-        let mut status = 0;
-        while unsafe { libc::waitpid(pid, &mut status, 0) } < 0 {
-            if errno() != libc::EINTR {
-                return Err(failure("wait for file transform"));
-            }
-        }
+        let status = child(|| operation(file))?;
         failed |= status != 0;
     }
     if failed {
         Err("one or more files failed".into())
     } else {
+        Ok(())
+    }
+}
+
+fn child(work: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
+    let pid = unsafe { libc::fork() };
+    if pid < 0 {
+        return Err(failure("start file worker"));
+    }
+    if pid == 0 {
+        if let Err(e) = work() {
+            let _ = write_fd(2, format!("{e}\n").as_bytes());
+            stream::exit(1);
+        }
+        stream::exit(0);
+    }
+    let mut status = 0;
+    while unsafe { libc::waitpid(pid, &mut status, 0) } < 0 {
+        if errno() != libc::EINTR {
+            return Err(failure("wait for file worker"));
+        }
+    }
+    if libc::WIFEXITED(status) {
+        Ok(libc::WEXITSTATUS(status))
+    } else {
+        Ok(4)
+    }
+}
+
+pub fn check_edit_script(check: impl FnOnce() -> Result<(), String>) -> Result<i32, String> {
+    child(|| {
+        sandbox::for_streams(&[], None)?;
+        check()
+    })
+}
+
+/// The parent owns publication. The interpreter child can read stdin, write
+/// the private output descriptor and report completion, even for an explicit q.
+pub enum Edited {
+    Continue,
+    Quit(u8),
+    Failed(i32),
+    Unreadable(String),
+}
+
+pub struct EditTargets {
+    dirs: Vec<Fd>,
+    entries: Vec<Result<(usize, CString), String>>,
+}
+
+impl EditTargets {
+    pub fn pin(names: &[&[u8]]) -> Result<Self, String> {
+        let mut indices = alloc::collections::BTreeMap::new();
+        let mut dirs = Vec::new();
+        let entries = names
+            .iter()
+            .map(|name| {
+                let (parent, leaf) = output_name(name)?;
+                let i = match indices.entry(parent) {
+                    alloc::collections::btree_map::Entry::Occupied(e) => *e.get(),
+                    alloc::collections::btree_map::Entry::Vacant(e) => {
+                        let i = dirs.len();
+                        dirs.push(super::pin_directory(parent)?);
+                        e.insert(i);
+                        i
+                    }
+                };
+                Ok((i, leaf))
+            })
+            .collect();
+        sandbox::edit_directories(&dirs)?;
+        Ok(Self { dirs, entries })
+    }
+
+    pub fn edit(
+        &self,
+        index: usize,
+        backup: Option<&[u8]>,
+        execute: impl FnOnce(stream::Operand, i32) -> Result<Option<i32>, String>,
+    ) -> Result<Edited, String> {
+        let opened = (|| -> Result<_, String> {
+            let (i, base) = self
+                .entries
+                .get(index)
+                .ok_or("missing edit operand")?
+                .as_ref()
+                .map_err(Clone::clone)?;
+            let dir = locked_dir(self.dirs[*i].0, c".")?;
+            let pin = unsafe {
+                libc::openat(
+                    dir.0,
+                    base.as_ptr(),
+                    libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                )
+            };
+            if pin < 0 {
+                return Err(failure("pin edit source"));
+            }
+            let pin = Fd(pin);
+            if stat(pin.0)?.st_mode & libc::S_IFMT != libc::S_IFREG {
+                return Err("expected a regular edit source".into());
+            }
+            Ok((dir, base, stream::reopen(&pin)?))
+        })();
+        let (dir, base, source) = match opened {
+            Ok(v) => v,
+            Err(e) => return Ok(Edited::Unreadable(e)),
+        };
+        let fd = source.descriptor();
+        let source_stat = replaceable_raw(fd)?;
+        let backup = backup
+            .map(|leaf| {
+                if leaf.is_empty() || leaf.contains(&b'/') || matches!(leaf, b"." | b"..") {
+                    return Err("invalid backup leaf".into());
+                }
+                path(leaf)
+            })
+            .transpose()?;
+        let (tmp, mut entry) = new_output(&dir)?;
+        let tmp_stat = stat(tmp.0)?;
+        if (tmp_stat.st_uid, tmp_stat.st_gid) != (source_stat.st_uid, source_stat.st_gid)
+            && unsafe { libc::fchown(tmp.0, source_stat.st_uid, source_stat.st_gid) } != 0
+        {
+            return Err(failure("preserve edit ownership"));
+        }
+        let mut fds = [0; 2];
+        if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+            return Err(failure("edit result pipe"));
+        }
+        let (rx, tx) = (Fd(fds[0]), Fd(fds[1]));
+        let code = child(|| {
+            if unsafe { libc::dup2(fd, 0) } < 0 || unsafe { libc::dup2(tx.0, 1) } < 0 {
+                return Err(failure("connect editor"));
+            }
+            sandbox::for_metadata(&[], false, Some(tmp.0))?;
+            let quit = execute(stream::Operand::stdin(), tmp.0)?;
+            write_fd(1, &[u8::from(quit.is_some()), quit.unwrap_or(0) as u8])
+        })?;
+        drop(tx);
+        let mut bytes = [0; 2];
+        if code != 0 {
+            return Ok(Edited::Failed(code));
+        }
+        loop {
+            let n = unsafe { libc::read(rx.0, bytes.as_mut_ptr().cast(), 2) };
+            if n == 2 {
+                break;
+            }
+            if n >= 0 || errno() != libc::EINTR {
+                return Err("incomplete editor result".into());
+            }
+        }
+        if unsafe { libc::fchmod(tmp.0, source_stat.st_mode & 0o777) } != 0 {
+            return Err(failure("preserve edit mode"));
+        }
+        close_output(tmp)?;
+        let original =
+            |st: &libc::stat| (st.st_dev, st.st_ino) == (source_stat.st_dev, source_stat.st_ino);
+        let inspect = |leaf: &CString| -> Result<libc::stat, String> {
+            let mut st = MaybeUninit::uninit();
+            if unsafe {
+                libc::fstatat(
+                    dir.0,
+                    leaf.as_ptr(),
+                    st.as_mut_ptr(),
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            } != 0
+            {
+                return Err(failure("inspect edit target"));
+            }
+            Ok(unsafe { st.assume_init() })
+        };
+        if !original(&inspect(base)?) {
+            return Err("edit source changed".into());
+        }
+        if let Some(backup) = backup.filter(|b| b != base) {
+            // Link the original before publishing the edited file. The primary
+            // pathname remains present even if a backup step or final rename fails.
+            let spare_name = path([entry.name.as_bytes(), b".bak"].concat().as_slice())?;
+            if spare_name == backup || entry.name == backup {
+                return Err("temporary backup name collision".into());
+            }
+            if unsafe { libc::linkat(dir.0, base.as_ptr(), dir.0, spare_name.as_ptr(), 0) } != 0 {
+                return Err(failure("stage original as backup"));
+            }
+            let mut spare = Temporary {
+                dir: &dir,
+                name: spare_name,
+                published: false,
+            };
+            if !original(&inspect(&spare.name)?) {
+                return Err("backup source changed".into());
+            }
+            spare.publish(&backup)?;
+        }
+        entry.publish(base)?;
+        Ok(if bytes[0] == 0 {
+            Edited::Continue
+        } else {
+            Edited::Quit(bytes[1])
+        })
+    }
+}
+
+impl Temporary<'_> {
+    fn publish(&mut self, name: &CString) -> Result<(), String> {
+        if unsafe {
+            libc::syscall(
+                libc::SYS_renameat,
+                self.dir.0,
+                self.name.as_ptr(),
+                self.dir.0,
+                name.as_ptr(),
+            )
+        } != 0
+        {
+            return Err(failure("publish output"));
+        }
+        self.published = true;
         Ok(())
     }
 }

@@ -8,6 +8,8 @@ use alloc::{boxed::Box, format, string::String, string::ToString, vec::Vec};
 pub enum ParseError {
     /// GNU sed rejects this script too
     Bad(String),
+    /// Unresolved branch targets use GNU sed exit status 4.
+    MissingLabel(String),
     /// GNU sed accepts it, sedes does not (yet)
     Refused(String),
 }
@@ -845,7 +847,7 @@ impl Parser {
                 match self.labels.iter().rev().find(|(l, _)| *l == j.name) {
                     Some((_, i)) => *i,
                     None => {
-                        return Err(Bad(format!(
+                        return Err(MissingLabel(format!(
                             "can't find label for jump to '{}'",
                             String::from_utf8_lossy(&j.name)
                         )))

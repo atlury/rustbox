@@ -23,7 +23,17 @@ pub(super) fn confine(
     proc_fds: Option<&Fd>,
     build_root: Option<&Fd>,
 ) -> Result<(), String> {
-    restrict(dirs, proc_fds, build_root, None, None, &[], false, None)
+    restrict(
+        dirs,
+        proc_fds,
+        build_root,
+        None,
+        None,
+        &[],
+        false,
+        None,
+        false,
+    )
 }
 
 pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Result<(), String> {
@@ -36,10 +46,11 @@ pub(super) fn for_rewrite(dir: &Fd, member_dir: Option<&Fd>, temp: i32) -> Resul
         &[],
         false,
         None,
+        false,
     )
 }
 
-pub(super) fn for_streams(inputs: &[Fd], root: Option<&Fd>) -> Result<(), String> {
+pub(super) fn for_streams(inputs: &[&Fd], root: Option<&Fd>) -> Result<(), String> {
     restrict(
         &[],
         None,
@@ -49,23 +60,29 @@ pub(super) fn for_streams(inputs: &[Fd], root: Option<&Fd>) -> Result<(), String
         root.map_or(&[], core::slice::from_ref),
         false,
         None,
+        false,
     )
 }
 
 pub(super) fn for_metadata(dirs: &[Fd], enumerate: bool, audit: Option<i32>) -> Result<(), String> {
-    restrict(&[], None, None, None, Some(dirs), dirs, enumerate, audit)
+    restrict(
+        &[],
+        None,
+        None,
+        None,
+        Some(&dirs.iter().collect::<alloc::vec::Vec<_>>()),
+        dirs,
+        enumerate,
+        audit,
+        false,
+    )
 }
 
-fn restrict(
-    dirs: &[Fd],
-    proc_fds: Option<&Fd>,
-    build_root: Option<&Fd>,
-    temp: Option<i32>,
-    inputs: Option<&[Fd]>,
-    lookup_dirs: &[Fd],
-    enumerate: bool,
-    audit: Option<i32>,
-) -> Result<(), String> {
+pub(super) fn for_trees(inputs: &[&Fd], roots: &[Fd]) -> Result<(), String> {
+    restrict(&[], None, None, None, Some(inputs), roots, true, None, true)
+}
+
+fn ruleset() -> Result<Fd, String> {
     let handled = (TRUNCATE << 1) - 1;
     let fd = unsafe {
         libc::syscall(
@@ -78,7 +95,44 @@ fn restrict(
     if fd < 0 {
         return Err(failure("landlock_create_ruleset"));
     }
-    let rules = Fd(fd as i32);
+    Ok(Fd(fd as i32))
+}
+
+fn seal(rules: &Fd) -> Result<(), String> {
+    if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, rules.0, 0) } != 0 {
+        return Err(failure("landlock_restrict_self"));
+    }
+    Ok(())
+}
+
+/// Only the publication coordinator retains these directory rights. Script
+/// parsing and execution occur in a child with a second, empty ruleset.
+pub(super) fn edit_directories(dirs: &[Fd]) -> Result<(), String> {
+    let rules = ruleset()?;
+    for dir in dirs {
+        let rule = PathBeneath {
+            parent: dir.0,
+            access: READ_DIR | READ_FILE | WRITE | MAKE_REG | (1 << 5),
+        };
+        if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
+            return Err(failure("confine edit directory"));
+        }
+    }
+    seal(&rules)
+}
+
+fn restrict(
+    dirs: &[Fd],
+    proc_fds: Option<&Fd>,
+    build_root: Option<&Fd>,
+    temp: Option<i32>,
+    inputs: Option<&[&Fd]>,
+    lookup_dirs: &[Fd],
+    enumerate: bool,
+    audit: Option<i32>,
+    trees: bool,
+) -> Result<(), String> {
+    let rules = ruleset()?;
     let read_root = if proc_fds.is_some() && build_root.is_none() {
         let fd = unsafe {
             libc::open(
@@ -102,9 +156,18 @@ fn restrict(
             return Err(failure("landlock_add_read_rule"));
         }
     }
-    for input in inputs.unwrap_or_default() {
+    let files = inputs
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        .map(|fd| (fd, READ_FILE));
+    let roots = lookup_dirs
+        .iter()
+        .filter(|_| trees)
+        .map(|fd| (fd, READ_FILE | READ_DIR));
+    for (input, access) in files.chain(roots) {
         let rule = PathBeneath {
-            access: READ_FILE,
+            access,
             parent: input.0,
         };
         if unsafe { libc::syscall(libc::SYS_landlock_add_rule, rules.0, 1, &rule, 0) } != 0 {
@@ -120,9 +183,7 @@ fn restrict(
             return Err(failure("landlock_add_rule"));
         }
     }
-    if unsafe { libc::syscall(libc::SYS_landlock_restrict_self, rules.0, 0) } != 0 {
-        return Err(failure("landlock_restrict_self"));
-    }
+    seal(&rules)?;
     drop(rules);
     filter(
         dirs,
@@ -133,6 +194,7 @@ fn restrict(
         lookup_dirs,
         enumerate,
         audit,
+        trees,
     )
 }
 
@@ -149,6 +211,7 @@ fn filter(
     lookup_dirs: &[Fd],
     enumerate: bool,
     audit: Option<i32>,
+    trees: bool,
 ) -> Result<(), String> {
     // seccomp_data has nr at 0, arch at 4 and six 64-bit args at 16.
     const LOAD: u16 = 0x20;
@@ -204,7 +267,7 @@ fn filter(
             u8::try_from(lookup_dirs.len() + 3).map_err(|_| "too many lookup directories")?;
         for syscall in [
             Some(libc::SYS_openat2),
-            enumerate.then_some(libc::SYS_getdents64),
+            (enumerate && !trees).then_some(libc::SYS_getdents64),
         ]
         .into_iter()
         .flatten()
@@ -215,6 +278,17 @@ fn filter(
             }
             code.extend([deny, allow]);
         }
+    }
+    if trees {
+        // init closed inherited descriptors above stderr. Opening a readable
+        // directory now requires Landlock READ_DIR beneath a pinned root.
+        code.extend([
+            ins(EQUAL, 0, 4, libc::SYS_getdents64 as u32),
+            ins(LOAD, 0, 0, 16),
+            ins(0x35, 1, 0, 3),
+            deny,
+            allow,
+        ]);
     }
     if streams {
         // Only stdin's shared offset needs restoring after buffered read-ahead.

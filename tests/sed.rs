@@ -86,16 +86,98 @@ fn main() {
         assert_eq!(out.status.code(), Some(1));
         assert!(out.stdout.is_empty());
     }
-    assert!(
-        !Command::new(sed)
-            .args(["-i", "s/a/b/"])
-            .arg(&target)
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let edit = |bin: &Path, opts: &[&str]| {
+        Command::new(bin)
+            .args(opts)
+            .current_dir(&dir)
             .output()
             .unwrap()
+    };
+    let first = b"alpha\nsecond";
+    let second = b"other\nlast\n";
+    for opts in [
+        &["-i", "s/a/A/g", "first", "second"][..],
+        &["-ni.bak", "1p;$p", "first", "second"],
+        &["--in-place=.bak", "s/$/!/", "first", "first"],
+        &["-i*.bak", "1q17", "first", "second"],
+        &["-i", "Q", "first", "second"],
+        &["-i", "-f", "script", "first", "second"],
+        &["-i.bak", "p", "missing-file", "first"],
+        &["-i", "bad-command]", "first"],
+        &["-i", "?", "missing-file"],
+        &["-i", "s/a/A/"],
+    ] {
+        let snapshot = |bin: &Path| {
+            fs::write(dir.join("script"), b"F\n1d").unwrap();
+            for (name, bytes) in [("first", &first[..]), ("second", &second[..])] {
+                fs::write(dir.join(name), bytes).unwrap();
+                fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o640)).unwrap();
+                fs::write(dir.join(format!("{name}.bak")), b"previous backup").unwrap();
+            }
+            let out = edit(bin, opts);
+            let contents = ["first", "first.bak", "second", "second.bak"].map(|name| {
+                let path = dir.join(name);
+                (
+                    fs::read(&path).unwrap(),
+                    fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                )
+            });
+            (
+                out.status.code(),
+                out.stdout,
+                out.stderr.is_empty(),
+                contents,
+            )
+        };
+        assert_eq!(
+            snapshot(sed),
+            snapshot(Path::new("/usr/bin/sed")),
+            "{opts:?}"
+        );
+    }
+    symlink("target", dir.join("edit-link")).unwrap();
+    fs::hard_link(&target, dir.join("edit-hard")).unwrap();
+    for (flag, file) in [
+        ("-i", "edit-link"),
+        ("-i", "edit-hard"),
+        ("-i../outside", "first"),
+    ] {
+        assert!(!edit(sed, &[flag, "s/o/x/", file]).status.success());
+    }
+    fs::create_dir(dir.join("protected.bak")).unwrap();
+    fs::write(dir.join("protected"), b"original").unwrap();
+    assert!(
+        !edit(sed, &["-i.bak", "s/o/x/", "protected"])
             .status
             .success()
     );
+    assert_eq!(fs::read(dir.join("protected")).unwrap(), b"original");
+    // Both edits must survive lock acquisition, including separate opens of
+    // the same parent directory.
+    fs::write(dir.join("parallel"), b"x\n").unwrap();
+    let spawn = |script: &str| {
+        Command::new(sed)
+            .current_dir(&dir)
+            .args(["-i", script, "parallel"])
+            .spawn()
+            .unwrap()
+    };
+    let mut a = spawn("s/x/ax/");
+    let mut b = spawn("s/x/bx/");
+    assert!(a.wait().unwrap().success() && b.wait().unwrap().success());
+    assert!(matches!(
+        fs::read(dir.join("parallel")).unwrap().as_slice(),
+        b"abx\n" | b"bax\n"
+    ));
     assert_eq!(fs::read(target).unwrap(), b"original");
+    assert!(
+        fs::read_dir(&dir).unwrap().all(|e| !e
+            .unwrap()
+            .file_name()
+            .as_bytes()
+            .starts_with(b".rustbox-"))
+    );
     check(sed, &["", "/dev/null"], b"", b"");
     check(sed, &["-f", "/dev/null"], b"input\n", b"input\n");
     check(sed, &["s/h/H/", "/dev/stdin"], b"hi\n", b"Hi\n");

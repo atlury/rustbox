@@ -107,6 +107,19 @@ impl AuditLog {
     }
 }
 
+pub(super) fn dirent<'a>(records: &mut &'a [u8]) -> Result<(u8, &'a [u8]), String> {
+    // linux_dirent64 has d_reclen at 16 and d_name at 19 on both ABIs.
+    let length = records.get(16..18).ok_or("short directory record")?;
+    let len = u16::from_ne_bytes([length[0], length[1]]) as usize;
+    let name = records
+        .get(19..len)
+        .and_then(|s| s.iter().position(|b| *b == 0).map(|end| &s[..end]))
+        .ok_or("invalid directory record")?;
+    let ty = records[18];
+    *records = &records[len..];
+    Ok((ty, name))
+}
+
 pub struct SearchDirs {
     pins: Vec<Fd>,
     indices: Vec<usize>,
@@ -176,13 +189,7 @@ impl SearchDirs {
                     .ok_or("package directory scan exceeds 16 MiB")?;
                 let mut records = &buf[..n as usize];
                 while !records.is_empty() {
-                    // linux_dirent64 has d_reclen at 16 and d_name at 19 on both ABIs.
-                    let length = records.get(16..18).ok_or("short directory record")?;
-                    let len = u16::from_ne_bytes([length[0], length[1]]) as usize;
-                    let name = records
-                        .get(19..len)
-                        .and_then(|s| s.iter().position(|b| *b == 0).map(|end| &s[..end]))
-                        .ok_or("invalid directory record")?;
+                    let (_, name) = dirent(&mut records)?;
                     if name.ends_with(b".pc")
                         && let Ok(name) = core::str::from_utf8(name)
                     {
@@ -191,7 +198,6 @@ impl SearchDirs {
                         }
                         out.push((index, name.into()));
                     }
-                    records = &records[len..];
                 }
             }
         }

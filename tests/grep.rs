@@ -43,6 +43,33 @@ fn main() {
     fs::write(dir.join("empty"), b"").unwrap();
     fs::write(dir.join("a"), b"alpha\nbeta").unwrap();
     fs::write(dir.join("b"), b"beta\nalpha\n").unwrap();
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    fs::create_dir_all(dir.join("sub/deeper")).unwrap();
+    fs::write(dir.join("sub/deeper/Makefile"), b"LDLIBS += -lm\n").unwrap();
+    fs::write(dir.join("sub/deeper/M2"), b"LDLIBS += -lm\n").unwrap();
+    fs::write(
+        dir.join("sub/deeper")
+            .join(std::ffi::OsStr::from_bytes(b"raw-\xff")),
+        b"raw\n",
+    )
+    .unwrap();
+    symlink("deeper/Makefile", dir.join("sub/skip-link")).unwrap();
+    symlink("../sub", dir.join("sub/loop")).unwrap();
+    symlink("sub/deeper", dir.join("explicit-dir-link")).unwrap();
+    for name in ["sub/deeper/ordered", "sub/ordered", "sub/sibling/ordered"] {
+        let file = dir.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, b"order").unwrap();
+    }
+    fs::write(dir.join("outside"), b"outside-only").unwrap();
+    symlink("../outside", dir.join("sub/escape")).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(dir.join("sub/named-pipe"))
+            .status()
+            .unwrap()
+            .success()
+    );
     let mut cases = 0;
     let mut check = |opts: &[&str], data: &[u8]| {
         let expected = run(&reference, opts, data, &dir);
@@ -50,6 +77,32 @@ fn main() {
         assert_eq!(actual, expected, "{opts:?}");
         cases += 1;
     };
+    for opts in [
+        &["-r", "outside-only", "sub"][..],
+        &["-r", "--include=ordered", "order", "sub"],
+        &["-r", "--include=Makefile", "^LDLIBS", "sub"][..],
+        &["-r", "--include=Makefile", "^LDLIBS"],
+        &[
+            "--recursive",
+            "--include",
+            "M[[:digit:]]",
+            "LDLIBS",
+            "explicit-dir-link",
+        ],
+        &["-rh", "--include=Makefile", "--include=M?", "LDLIBS", "sub"],
+        &["-rl", "--include=raw-?", "raw", "sub"],
+        &["-r", "--include=*/Makefile", "LDLIBS", "sub"],
+        &["--include=deeper/M*", "LDLIBS", "sub/deeper/Makefile"],
+        &[
+            "--include=Makefile",
+            "^LDLIBS",
+            "sub/deeper/Makefile",
+            "missing",
+        ],
+        &["-r", "--include=Makefile", "-f", "patterns", "sub"],
+    ] {
+        check(opts, b"");
+    }
     check(
         &["-F", "-f", "patterns"],
         b"init/main.o\narch/x86/head_64.o\ndrivers/acpi.o\nhead.o",

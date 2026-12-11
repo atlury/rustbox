@@ -2,6 +2,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 extern crate alloc;
+mod glob;
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use rustbox_sedes::{
@@ -238,6 +239,8 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
     let mut o = Options::default();
     let mut inline = Vec::new();
     let mut pattern_files = Vec::new();
+    let mut recursive = false;
+    let mut includes = Vec::new();
     let mut data = Vec::new();
     let mut options = true;
     let mut args = args.iter().copied();
@@ -252,12 +255,24 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
         }
         match arg {
             b"--help" => {
-                write_fd(1,b"grep [-EFGacinovqlLHhwx] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
+                write_fd(1,b"grep [-EFGacinovqlLHhrwx] [--include=GLOB] [-m NUM] [-e PATTERN | -f FILE]... [PATTERN] [FILE...]\n")?;
                 return Ok(0);
             }
             b"--version" => {
                 write_fd(1, b"Rustbox grep 0.1.0\n")?;
                 return Ok(0);
+            }
+            b"--recursive" => {
+                recursive = true;
+                continue;
+            }
+            b"--include" => {
+                includes.push(args.next().ok_or("missing --include pattern")?);
+                continue;
+            }
+            _ if arg.starts_with(b"--include=") => {
+                includes.push(&arg[10..]);
+                continue;
             }
             b"--files-with-matches" | b"--files-without-match" => {
                 o.list_if_matched = Some(arg == b"--files-with-matches");
@@ -272,6 +287,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
                         return Err("conflicting matchers".into());
                     }
                 }
+                b'r' => recursive = true,
                 b'a' => o.text = true,
                 b'i' => o.ignore_case = true,
                 b'v' => o.invert = true,
@@ -318,13 +334,11 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
         }
         inline.push(data.remove(0));
     }
+    let implicit_root = recursive && data.is_empty();
     if data.is_empty() {
-        data.push(b"-");
+        data.push(if recursive { b"." } else { b"-" });
     }
-    let nfiles = pattern_files.len();
-    pattern_files.extend_from_slice(&data);
-    let mut inputs = stream::confine(&pattern_files)?;
-    let sources = inputs.split_off(nfiles);
+    let (inputs, sources, roots) = stream::search_inputs(&pattern_files, &data, recursive)?;
     let mut patterns = Vec::new();
     for expr in inline {
         for pat in expr.split(|&b| b == b'\n') {
@@ -343,13 +357,13 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
     let filenames = o.filenames.unwrap_or(data.len() > 1);
     let mut occ = Occ::new();
     let mut status = 1;
-    for (name, source) in data.into_iter().zip(sources) {
-        let name = if name == b"-" {
-            b"(standard input)"
-        } else {
-            name
-        };
-        let reader = match source.open() {
+    let include =
+        |name: &[u8]| includes.is_empty() || includes.iter().any(|pat| glob::matches(pat, name));
+    let mut visit = |name: &[u8],
+                     reader: Result<stream::Reader, String>,
+                     prefix: bool|
+     -> Result<bool, String> {
+        let reader = match reader {
             Ok(r) => r,
             Err(e) => {
                 write_fd(
@@ -357,7 +371,7 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
                     format!("grep: {}: {e}\n", String::from_utf8_lossy(name)).as_bytes(),
                 )?;
                 status = 2;
-                continue;
+                return Ok(false);
             }
         };
         if search(
@@ -366,15 +380,58 @@ fn execute(args: &[&[u8]]) -> Result<i32, String> {
             &reader,
             &mut occ,
             name,
-            filenames.then_some(name),
+            prefix.then_some(name),
         )? != 0
         {
             if o.quiet {
-                return Ok(0);
+                return Ok(true);
             }
             if status != 2 {
                 status = 0;
             }
+        }
+        Ok(false)
+    };
+    for (name, source) in data.into_iter().zip(sources) {
+        let stop = match source {
+            stream::SearchInput::File(src) => {
+                let reader = src.open();
+                if reader.is_ok()
+                    && name != b"-"
+                    && !include(name)
+                    && !name
+                        .iter()
+                        .enumerate()
+                        .any(|(i, b)| *b == b'/' && include(&name[i + 1..]))
+                {
+                    continue;
+                }
+                visit(
+                    if name == b"-" {
+                        b"(standard input)"
+                    } else {
+                        name
+                    },
+                    reader,
+                    filenames,
+                )?
+            }
+            stream::SearchInput::Directory(index) => {
+                roots.walk(index, include, |rel, reader| {
+                    if implicit_root {
+                        return visit(rel, reader, o.filenames.unwrap_or(true));
+                    }
+                    let mut full = name.to_vec();
+                    if !full.ends_with(b"/") {
+                        full.push(b'/');
+                    }
+                    full.extend_from_slice(rel);
+                    visit(&full, reader, o.filenames.unwrap_or(true))
+                })?
+            }
+        };
+        if stop {
+            return Ok(0);
         }
     }
     Ok(status)

@@ -16,6 +16,7 @@ use rustbox_sys::{
     write_fd,
 };
 
+#[derive(Clone, Copy)]
 pub struct Config {
     pub quiet: bool,
     pub separate: bool,
@@ -55,12 +56,13 @@ impl Line {
 }
 
 struct Stream {
+    fd: i32,
     buf: Vec<u8>,
     missing_newline: bool,
 }
 impl Stream {
     fn flush(&mut self) {
-        if let Err(e) = write_fd(1, &self.buf) {
+        if let Err(e) = write_fd(self.fd, &self.buf) {
             die(&e, 4);
         }
         self.buf.clear();
@@ -261,7 +263,12 @@ fn die(m: &str, code: i32) -> ! {
 }
 
 impl<'a> Exec<'a> {
-    pub fn new(sc: &'a mut Script, cfg: Config, files: Vec<(Vec<u8>, Operand)>) -> Exec<'a> {
+    pub fn new(
+        sc: &'a mut Script,
+        cfg: Config,
+        files: Vec<(Vec<u8>, Operand)>,
+        output: i32,
+    ) -> Exec<'a> {
         let n = sc.cmds.len();
         let runs = Runs::new(sc);
         let unbuffered = cfg.unbuffered;
@@ -293,6 +300,7 @@ impl<'a> Exec<'a> {
                 unbuffered,
             },
             out: Stream {
+                fd: output,
                 buf: Vec::new(),
                 missing_newline: false,
             },
@@ -948,19 +956,16 @@ impl<'a> Exec<'a> {
         None
     }
 
-    pub fn run(&mut self) -> i32 {
-        let mut status = 0;
+    pub fn run(&mut self) -> (Option<i32>, bool) {
+        let mut quit = None;
         while self.read_pattern_space(false) {
             if let Some(s) = self.execute_program() {
-                status = s;
+                quit = Some(s);
                 break;
             }
         }
         self.input.closedown();
         self.out.flush();
-        if self.input.bad_count > 0 {
-            status = 2;
-        }
-        status
+        (quit, self.input.bad_count != 0)
     }
 }

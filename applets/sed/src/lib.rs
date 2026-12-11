@@ -7,7 +7,7 @@ mod exec;
 use alloc::{format, string::String, vec::Vec};
 use exec::{Config, Exec};
 use rustbox_sedes::script::{Opts, ParseError, Parser};
-use rustbox_sys::{stream, write_fd};
+use rustbox_sys::{rewrite, stream, write_fd};
 
 enum ScriptArg<'a> {
     Text(&'a [u8]),
@@ -25,6 +25,7 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
     let mut scripts = Vec::new();
     let mut script_files = Vec::new();
     let mut inputs = Vec::new();
+    let mut suffix = None;
     let mut extended = false;
     let mut options = true;
     let mut args = args.iter().copied();
@@ -40,10 +41,10 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         let (flags, value) = if let Some(long) = arg.strip_prefix(b"--") {
             let mut parts = long.splitn(2, |&b| b == b'=');
             let flag: &[u8] = match parts.next().unwrap() {
-                b"help" if arg == b"--help" => return write_fd(1, b"usage: sed [-nErsuz] [-l WIDTH] [-e SCRIPT | -f FILE]... [SCRIPT] [FILE...]\n"),
+                b"help" if arg == b"--help" => return write_fd(1, b"usage: sed [-nErsuz] [-i[SUFFIX]] [-l WIDTH] [-e SCRIPT | -f FILE]... [SCRIPT] [FILE...]\n"),
                 b"version" if arg == b"--version" => return write_fd(1, b"rustbox sed (sedes 0.3.0)\n"),
                 b"silent" | b"quiet" => b"n", b"regexp-extended" => b"E",
-                b"expression" => b"e", b"file" => b"f", b"line-length" => b"l",
+                b"in-place" => b"i", b"expression" => b"e", b"file" => b"f", b"line-length" => b"l",
                 b"separate" => b"s", b"unbuffered" => b"u", b"null-data" | b"zero-terminated" => b"z",
                 _ => return Err(format!("sed: unsupported option {}", String::from_utf8_lossy(arg))),
             };
@@ -52,6 +53,11 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
             (&arg[1..], None)
         };
         for (i, &flag) in flags.iter().enumerate() {
+            if flag == b'i' {
+                suffix = Some(value.unwrap_or(&flags[i + 1..]));
+                cfg.separate = true;
+                break;
+            }
             if matches!(flag, b'e' | b'f' | b'l') {
                 let val = if let Some(v) = value {
                     v
@@ -95,17 +101,26 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         }
         scripts.push(ScriptArg::Text(inputs.remove(0)));
     }
-    if inputs.is_empty() {
+    if inputs.is_empty() && suffix.is_none() {
         inputs.push(b"-");
     }
+    if suffix.is_some_and(|s| s.contains(&b'/')) {
+        return Err("sed: backup must be in the input directory".into());
+    }
     let count = script_files.len();
-    script_files.extend_from_slice(&inputs);
-    let mut operands = stream::confine(&script_files)?;
-    let data = operands.split_off(count);
+    let (operands, data) = if suffix.is_none() {
+        script_files.extend_from_slice(&inputs);
+        let mut all = stream::confine(&script_files)?;
+        let data = all.split_off(count);
+        (all, data)
+    } else {
+        (Vec::new(), Vec::new())
+    };
     let mut chunks = Vec::new();
     for script in scripts {
         let chunk = match script {
             ScriptArg::Text(s) => s.to_vec(),
+            ScriptArg::File(i) if suffix.is_some() => stream::edit_script(script_files[i])?,
             ScriptArg::File(i) => {
                 let file = operands[i]
                     .open()
@@ -127,22 +142,124 @@ pub fn run(args: &[&[u8]]) -> Result<(), String> {
         };
         chunks.push(chunk);
     }
-    let mut parser = Parser::new(Opts {
-        ere: extended,
-        null_data: cfg.delim == 0,
-    });
-    let mut script = parser
-        .parse_all(&chunks)
-        .and_then(|quiet| parser.finish(quiet))
-        .map_err(|e| match e {
-            ParseError::Bad(m) => format!("sed: {m}"),
-            ParseError::Refused(m) => format!("sed: unsupported: {m}"),
-        })?;
-    cfg.quiet |= script.quiet;
+    let compile = || -> Result<_, String> {
+        let mut parser = Parser::new(Opts {
+            ere: extended,
+            null_data: cfg.delim == 0,
+        });
+        parser
+            .parse_all(&chunks)
+            .and_then(|quiet| parser.finish(quiet))
+            .map_err(|e| match e {
+                ParseError::MissingLabel(m) => {
+                    let _ = write_fd(2, format!("sed: {m}\n").as_bytes());
+                    stream::exit(4)
+                }
+                ParseError::Bad(m) => format!("sed: {m}"),
+                ParseError::Refused(m) => format!("sed: unsupported: {m}"),
+            })
+    };
+    let interpret = |files, fd| -> Result<_, String> {
+        let mut script = compile()?;
+        let mut cfg = cfg;
+        cfg.quiet |= script.quiet;
+        Ok(Exec::new(&mut script, cfg, files, fd).run())
+    };
+    if let Some(suffix) = suffix {
+        let mut status = 0;
+        let mut validated = false;
+        let validate = || -> Result<(), String> {
+            let code = rewrite::check_edit_script(|| compile().map(drop))?;
+            if code != 0 {
+                stream::exit(code);
+            }
+            Ok(())
+        };
+        if inputs.is_empty() {
+            validate()?;
+            write_fd(2, b"sed: no input files\n")?;
+            stream::exit(4);
+        }
+        let targets = rewrite::EditTargets::pin(&inputs)?;
+        for (i, name) in inputs.into_iter().enumerate() {
+            let leaf = name.rsplit(|&b| b == b'/').next().unwrap();
+            let backup = backup_name(suffix, name, leaf)?;
+            match targets.edit(i, backup.as_deref(), |src, fd| {
+                let (quit, bad) = interpret(alloc::vec![(name.to_vec(), src)], fd)?;
+                if bad {
+                    return Err("sed: edit input failed".into());
+                }
+                Ok(quit)
+            }) {
+                Ok(rewrite::Edited::Continue) => validated = true,
+                Ok(rewrite::Edited::Quit(code)) => {
+                    if status == 0 {
+                        status = i32::from(code);
+                    }
+                    break;
+                }
+                Ok(rewrite::Edited::Failed(code)) => stream::exit(code),
+                Err(e) => {
+                    if !validated {
+                        validate()?;
+                    }
+                    write_fd(
+                        2,
+                        format!("sed: {}: {e}\n", String::from_utf8_lossy(name)).as_bytes(),
+                    )?;
+                    stream::exit(4)
+                }
+                Ok(rewrite::Edited::Unreadable(e)) => {
+                    if !validated {
+                        validate()?;
+                        validated = true;
+                    }
+                    write_fd(
+                        2,
+                        format!("sed: {}: {e}\n", String::from_utf8_lossy(name)).as_bytes(),
+                    )?;
+                    status = 2;
+                }
+            }
+        }
+        if status != 0 {
+            stream::exit(status);
+        }
+        return Ok(());
+    }
     let files = inputs.into_iter().map(|s| s.to_vec()).zip(data).collect();
-    let status = Exec::new(&mut script, cfg, files).run();
+    let (quit, bad) = interpret(files, 1)?;
+    let status = if bad { 2 } else { quit.unwrap_or(0) };
     if status != 0 {
         stream::exit(status);
     }
     Ok(())
+}
+
+/// GNU suffix expansion substitutes the original operand for each star.
+/// Only expansions in the original parent are authorized.
+fn backup_name(suffix: &[u8], name: &[u8], leaf: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    if suffix.is_empty() || suffix == b"*" {
+        return Ok(None);
+    }
+    if !suffix.contains(&b'*') {
+        return Ok(Some([leaf, suffix].concat()));
+    }
+    let mut expanded = Vec::new();
+    for &byte in suffix {
+        if byte == b'*' {
+            expanded.extend_from_slice(name);
+        } else {
+            expanded.push(byte);
+        }
+        if expanded.len() > 4096 {
+            return Err("sed: backup name too long".into());
+        }
+    }
+    let parent = &name[..name.len() - leaf.len()];
+    let base = expanded
+        .strip_prefix(parent)
+        .filter(|s| !s.contains(&b'/'))
+        .ok_or("sed: backup must be in the input directory")?;
+    Ok(Some(base.to_vec()))
 }
