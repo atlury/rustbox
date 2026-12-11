@@ -97,10 +97,10 @@ The Rust driver `tests/kernel-size.rs` compares Berkeley decimal output, regular
 | sed and grep (one executable) | 282,880 | 254,720 |
 | awk | 471,712 | 409,056 |
 | bc | 194,624 | 180,016 |
-| pkgconf and pkg-config (one executable) | 235,104 | 209,824 |
+| pkgconf and pkg-config (one executable) | 235,264 | 209,952 |
 | objdump | 4,654,464 | 2,985,016 |
-| Total executable bytes with objdump | 6,557,504 | 4,689,160 |
-| Total executable bytes without objdump | 1,903,040 | 1,704,144 |
+| Total executable bytes with objdump | 6,557,664 | 4,689,288 |
+| Total executable bytes without objdump | 1,903,200 | 1,704,272 |
 
 These totals count each stripped executable once and exclude filesystem allocation overhead. Both installations exceed the 1,000,000-byte size target even with objdump omitted. The Rust driver `tests/kernel-objdump.rs` compares instruction boundaries and mnemonics on native fixtures and exercises real kernel code sections. Full generator and decoder proofs and qualification of the complete Rust rootfs remain open.
 
@@ -190,7 +190,7 @@ The final provider-aware executables passed two clean Linux 6.12.0 builds with m
 
 #### Linux pkgconf 1.8.1 CLI and resolver verification
 
-The installed executable recognizes all 58 Linux option names in the full 1.8.1 reference. The Rust differential driver covers requirement and variable queries, explicit-file cycles, dependency graphs, simulation, traversal depth, compiler environment filtering, sysroots, diagnostics, audit logs and explicit cross-compilation personalities. The stripped executable is 235,104 bytes on x86_64 (SHA-256 `c2286cc042f1378ee00590484bf77e07528092e3f0ef8d23ea4b92400346add8`) and 209,824 bytes on AArch64 (`baeaa9800bf92e58d101becbe163e9488d7711036a1ff961bf0e83f41cea500b`). [Driver](tests/pkgconf.rs) · [Upstream CLI](https://github.com/pkgconf/pkgconf/blob/5436648cd4c890fa1e99be82adc333dad4f50eff/cli/main.c)
+The installed executable recognizes all 58 Linux option names in the full 1.8.1 reference. The Rust differential driver covers requirement and variable queries, explicit-file cycles, dependency graphs, simulation, traversal depth, compiler environment filtering, sysroots, diagnostics, audit logs and explicit cross-compilation personalities. At the initial CLI qualification the stripped executable was 235,104 bytes on x86_64 (SHA-256 `c2286cc042f1378ee00590484bf77e07528092e3f0ef8d23ea4b92400346add8`) and 209,824 bytes on AArch64 (`baeaa9800bf92e58d101becbe163e9488d7711036a1ff961bf0e83f41cea500b`). [Driver](tests/pkgconf.rs) · [Upstream CLI](https://github.com/pkgconf/pkgconf/blob/5436648cd4c890fa1e99be82adc333dad4f50eff/cli/main.c)
 
 | Upstream Linux tests | Result |
 | --- | --- |
@@ -211,9 +211,24 @@ The shared Linux I/O layer passed 114 grep comparisons, 13 strings comparisons t
 
 The Rust driver ran the installed binary on all 512 directed graphs on three labeled packages. Four profiles exercise ordinary lookup, an absent package, a declared conflict and bounded depth. Lean checked each of the 2,048 observed exit outcomes and ordered node traces per architecture against the proved resolver. To reproduce, compile `tests/pkgconf.rs` on Linux and run it with `--graph-certificate PKGCONF NEW_FILE.lean`. Build `proofs/PkgTraversal.lean` with `lean -o /tmp/PkgTraversal.olean proofs/PkgTraversal.lean`, then run `LEAN_PATH=/tmp lean NEW_FILE.lean` using Lean 4.36.0.
 
-The end-to-end Rust refinement proof remains open. Charon extracted the AArch64 crate. Aeneas could not translate the complete query, parser and graph traversal because of loop exits and unsupported string-pattern and allocation-library operations. The graph theorem takes parsed packages and lookup results as inputs. Proving the Rust parser, expansion, filesystem contract and flag rendering against the specification still requires source-level refinement. A focused extraction translated the version-operator dispatcher only with its version comparison treated as an external function. Including the comparison body failed Aeneas loop-context matching. The external declaration supplies no proof of that operation. To reproduce the attempted whole-crate extraction with hax 0.5.0, run `cargo hax into lean --charon-args='--targets aarch64-unknown-linux-musl'` from `applets/pkgconf` with Charon `nightly-2026.10.31` and Aeneas `build-2b9e3ea`.
+The end-to-end Rust refinement proof remains open. Charon extracted the AArch64 crate. Aeneas could not translate the complete query, parser and graph traversal because of loop exits and unsupported string-pattern and allocation-library operations. The graph theorem takes parsed packages and lookup results as inputs. Proving the Rust parser, expansion, filesystem contract and flag rendering against the specification still requires source-level refinement. An earlier focused extraction translated the version-operator dispatcher only with its version comparison treated as an external function. Including the comparison body failed Aeneas loop-context matching. The external declaration supplies no proof of that operation. To reproduce the attempted whole-crate extraction with hax 0.5.0, run `cargo hax into lean --charon-args='--targets aarch64-unknown-linux-musl'` from `applets/pkgconf` with Charon `nightly-2026.10.31` and Aeneas `build-2b9e3ea`.
 
 The AArch64 release binary above passed a clean Linux 6.12.0 build with module signing enabled. All 16 recorded Kbuild package queries passed, producing the kernel image (SHA-256 `b0399a3d0c02867cba0bf4b27ac721d46e0fad619dbda7d40f755ccfdf306f2b`), 1,309 modules and 1,191 device trees. The configuration, `System.map` and `Module.symvers` matched the preceding qualification byte for byte. This run used the host compiler and OpenSSL. Boot testing and the final integrated x86_64 kernel rebuild remain open.
+
+#### Version comparisons and dependency constraints
+
+Under `LC_ALL=C`, pkgconf 1.8.1 treats `1a` and `1A` as equal. When the complete strings differ by more than ASCII case, it compares letter runs bytewise, so `1a` sorts after `1A.`. Rustbox implements both behaviors without allocation. It compares the full metadata version within the existing input limit. In the reference, a common prefix of 5,119 bytes can hide a differing suffix. The Rust tests cover both sides of that boundary. [Version implementation](applets/pkgconf/src/version.rs) · [Reference comparator](https://github.com/pkgconf/pkgconf/blob/5436648cd4c890fa1e99be82adc333dad4f50eff/libpkgconf/pkg.c#L805)
+
+Lean checks that a model renders the complete production comparator source and that its result equals an independent segment scanner for every pair of byte sequences. It proves that significant digit counts and unsigned byte ordering agree with arbitrary-precision decimal comparison. A build-time source check ties the direct dependency operators to the table whose accepted and rejected orderings are proved. This boundary trusts the source rendering, Rust’s ASCII, slice, iterator and ordering contracts, and the compiler. Aeneas extraction of this implementation stops at the borrowed-slice iterator. [Lean proof](proofs/PkgVersion.lean)
+
+On each architecture, the Rust driver compared the installed tool and pkgconf 1.8.1 on all 576 ordered pairs of 24 versions. Lean checked the observed results against the model. Run the driver with `--version-certificate PKGCONF REFERENCE NEW_FILE.lean`, compile the proof with `lean -o /tmp/PkgVersion.olean proofs/PkgVersion.lean` and check the observations with `LEAN_PATH=/tmp lean NEW_FILE.lean`. Additional fixtures expand variables in both a dependency and its virtual provider, then check the shared and static linker output and the failure status for an incompatible version. The 240-second black-box AFL++ run recorded 978 executions and zero saved crashes or hangs. [Rust driver](tests/pkgconf.rs)
+
+| Installed executable | Stripped bytes | SHA-256 |
+| --- | ---: | --- |
+| AArch64 | 209,952 | `b7e208cc4ba7cc7e4101feb99fa62c54f07818b1dbbcc567664c4a493069cd6b` |
+| x86_64 | 235,264 | `32b18df7b976e51ce9187c6524b49f20074eb60646599fdc9476a7de4dee3750` |
+
+The clean AArch64 Linux 6.12.0 build passed all 16 recorded Kbuild queries and produced 1,309 modules, 1,191 device trees and an `Image` with SHA-256 `cedab37be013915f9f54fe5d9d14331d97b41fd4fb3795372853c62956ab0e49`. The parser, expansion, filesystem lookup and final flag rendering remain open in the whole-resolver proof.
 
 ### Archive indexing, ELF inspection and rewriting
 

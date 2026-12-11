@@ -6,7 +6,9 @@ extern crate alloc;
 mod fragment;
 mod inspect;
 mod pc;
+mod version;
 use inspect::inspection;
+use version::vercmp;
 mod personality;
 use alloc::borrow::Cow;
 use alloc::{

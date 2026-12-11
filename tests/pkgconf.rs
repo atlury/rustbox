@@ -227,6 +227,108 @@ Libs: -L${prefix}/lib -framework Core -framework Audio -Wl,--start-group -lx -ly
     }
 }
 
+// Exercise direct version probes, dependency operators and advertised provider versions.
+fn version_profiles(bin: &Path, oracle: &Path, dir: &Path) {
+    let db = dir.join("versions");
+    fs::create_dir(&db).unwrap();
+    let cases = [
+        ("1a", "1A", 0),
+        ("1a", "1A.", 1),
+        ("1a", "1A1", 1),
+        ("1a1", "1A2", 1),
+        ("1Z", "1a", -1),
+        ("2.0007", "2.7", 0),
+        ("1.09", "1.10", -1),
+        ("1.000", "1.0", 0),
+        ("1", "1.0", -1),
+        ("1a", "1ab", -1),
+        ("1z", "1.0", -1),
+        ("1~rc", "1", -1),
+        ("1~~", "1~", -1),
+        ("1~.~", "1~~", 0),
+        ("1-..", "1", 0),
+        ("1é2", "1.2", 0),
+        ("1-1", "1.01", 0),
+        ("000", "0~", 1),
+    ];
+    for (a, b, order) in cases {
+        for (actual, want, cmp) in [(a, b, order), (b, a, -order)] {
+            fs::write(db.join("item.pc"), format!("Name: item\nDescription: version probe\nVersion: {actual}\nProvides: vitem = {actual}\n")).unwrap();
+            for (option, accept) in [
+                ("--exact-version", cmp == 0),
+                ("--max-version", cmp <= 0),
+                ("--atleast-version", cmp >= 0),
+            ] {
+                for tool in [bin, oracle] {
+                    assert_eq!(
+                        run(tool, &[option, want, "item"], &db, &[]).status.code(),
+                        Some(i32::from(!accept)),
+                        "{tool:?} {actual} {option} {want}"
+                    );
+                }
+            }
+            for name in ["item", "vitem"] {
+                compare(
+                    bin,
+                    oracle,
+                    &db,
+                    &["--exists", &format!("{name} >= {want}")],
+                    &[],
+                );
+            }
+        }
+    }
+    for (n, oracle_equal) in [(5118, false), (5119, true), (5120, true)] {
+        let prefix = "1".repeat(n);
+        fs::write(
+            db.join("item.pc"),
+            format!("Name: item\nDescription: long version\nVersion: {prefix}x\n"),
+        )
+        .unwrap();
+        let want = format!("{prefix}y");
+        for (tool, equal) in [(bin, false), (oracle, oracle_equal)] {
+            assert_eq!(
+                run(tool, &["--exact-version", &want, "item"], &db, &[])
+                    .status
+                    .code(),
+                Some(i32::from(!equal))
+            );
+        }
+    }
+    fixture(
+        &db,
+        "provider",
+        "api=1A\nProvides: vapi = ${api}\nLibs: -lprovider",
+    );
+    fixture(&db, "helper", "Libs: -lhelper");
+    fixture(
+        &db,
+        "consumer",
+        "floor=1a\nRequires: vapi = ${floor}\nRequires.private: helper\nLibs: -lconsumer",
+    );
+    for tool in [bin, oracle] {
+        for (args, flags) in [
+            (&["--libs", "consumer"][..], &b"-lconsumer -lprovider"[..]),
+            (
+                &["--static", "--libs", "consumer"][..],
+                &b"-lconsumer -lprovider -lhelper"[..],
+            ),
+        ] {
+            let out = run(tool, args, &db, &[]);
+            assert!(out.status.success(), "{tool:?} {args:?}");
+            assert_eq!(normalized(&out), flags, "{tool:?} {args:?}");
+        }
+        let out = run(
+            tool,
+            &["--define-variable=floor=2", "--libs", "consumer"],
+            &db,
+            &[],
+        );
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+    }
+}
+
 fn command_profiles(bin: &Path, oracle: &Path, dir: &Path) {
     let db = dir.join("profiles");
     fs::create_dir(&db).unwrap();
@@ -701,6 +803,73 @@ fn kernel(args: &[String]) {
     fs::remove_dir_all(record_dir).unwrap();
 }
 
+// Emit Lean equalities from the observed Linux exit codes. Byte lists keep
+// metadata out of the generated Lean syntax.
+fn version_certificate(bin: &Path, oracle: &Path, output: &Path) {
+    let db = env::temp_dir().join(format!("rustbox-version-{}", std::process::id()));
+    fs::create_dir(&db).unwrap();
+    let mut cert = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .unwrap();
+    writeln!(cert, "import PkgVersion\nopen PkgVersion").unwrap();
+    let versions = [
+        "0",
+        "00",
+        "1",
+        "1.",
+        "1a",
+        "1A",
+        "1A.",
+        "1a1",
+        "1A2",
+        "1a01",
+        "1ab",
+        "1AB",
+        "1~",
+        "1~~",
+        "1~.~",
+        "1~rc1",
+        "1~RC2",
+        "1.0",
+        "1.000",
+        "1.09",
+        "1.10",
+        "1é2",
+        "1.2",
+        "999999999999999999999",
+    ];
+    for actual in versions {
+        fs::write(
+            db.join("item.pc"),
+            format!("Name: item\nDescription: observation\nVersion: {actual}\n"),
+        )
+        .unwrap();
+        for want in versions {
+            let observe = |tool| {
+                let status = |option| run(tool, &[option, want, "item"], &db, &[]).status.code();
+                match (status("--max-version"), status("--atleast-version")) {
+                    (Some(0), Some(1)) => "lt",
+                    (Some(0), Some(0)) => "eq",
+                    (Some(1), Some(0)) => "gt",
+                    other => panic!("inconsistent bounds for {actual}, {want}: {other:?}"),
+                }
+            };
+            let observed = observe(bin);
+            assert_eq!(observed, observe(oracle), "{actual}, {want}");
+            writeln!(
+                cert,
+                "example : program.eval {:?} {:?} = .{observed} := by cbv",
+                actual.as_bytes(),
+                want.as_bytes()
+            )
+            .unwrap();
+        }
+    }
+    fs::remove_dir_all(db).unwrap();
+}
+
 // Record the order emitted by the installed executable and its failure status.
 // Lean checks each observation against resolve, which has a general correctness theorem.
 fn graph_certificate(bin: &Path, output: &Path) {
@@ -788,6 +957,12 @@ fn main() {
         record();
     }
     let args: Vec<_> = env::args().skip(1).collect();
+    if let [mode, bin, oracle, output] = args.as_slice()
+        && mode == "--version-certificate"
+    {
+        version_certificate(Path::new(bin), Path::new(oracle), Path::new(output));
+        return;
+    }
     if let [mode, bin, output] = args.as_slice()
         && mode == "--graph-certificate"
     {
@@ -811,7 +986,9 @@ fn main() {
         let parts = |v: &[u8]| {
             v.iter()
                 .take(20)
-                .map(|b| ["1", "0", "a", ".", "~", "-", "9", "b"][(b % 8) as usize])
+                .map(|b| {
+                    ["1", "0", "a", ".", "~", "-", "9", "b", "A", "B", "é", "00"][(b % 12) as usize]
+                })
                 .collect::<String>()
         };
         let (a, b) = bytes.split_at(bytes.len() / 2);
@@ -821,10 +998,19 @@ fn main() {
             format!("Name: a\nDescription: a\nVersion: {a}\n"),
         )
         .unwrap();
-        let flags = ["--exists", &format!("a >= {b}")];
-        let x = run(&bin, &flags, &dir, &[]);
-        let y = run(&oracle, &flags, &dir, &[]);
-        assert_eq!(x.status.code(), y.status.code(), "{a} >= {b}");
+        for (op, want) in [
+            (">=", b.as_str()),
+            ("<=", b.as_str()),
+            ("=", &a.to_ascii_uppercase()),
+        ] {
+            compare(
+                &bin,
+                &oracle,
+                &dir,
+                &["--exists", &format!("a {op} {want}")],
+                &[],
+            );
+        }
         let mut flags = String::new();
         for (i, &byte) in bytes.iter().take(32).enumerate() {
             let flag = match byte % 4 {
@@ -888,6 +1074,7 @@ fn main() {
             }
         }
     }
+    version_profiles(&alias, &oracle, &dir);
     command_profiles(&alias, &oracle, &dir);
     discovery(&alias, &oracle, &dir);
     if let Some(db) = env::var_os("PKGCONF_UPSTREAM_TESTS") {
