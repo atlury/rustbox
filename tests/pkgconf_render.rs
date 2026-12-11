@@ -254,6 +254,77 @@ fn library_queries(bin: &Path, base: &Path, cert: &mut fs::File) -> usize {
     count
 }
 
+// Compare complete flag lines with the indexed map model. Private fields may
+// repeat ordinary flags, and controls may open in one field and close in another.
+fn ordering_queries(bin: &Path, db: &Path, cert: &mut fs::File) -> usize {
+    use std::io::Write;
+    writeln!(
+        cert,
+        r#"private def mapLine (pub priv : String) (staticLink : Bool) : Option String := do
+  let a ← tokenize pub
+  let b ← tokenize priv
+  let fields := [(a,false)] ++ (if staticLink then [(b,true)] else [])
+  return PkgDirectory.libraryLine ((indexedFlags fields).map (fun w => shellWord w.toList))"#
+    )
+    .unwrap();
+    let mut count = 0;
+    for (open, close) in [
+        ("-Wl,--start-group", "-Wl,--end-group"),
+        ("-Xlinker --start-group", "-Xlinker --end-group"),
+        ("-Wl,-(", "-Wl,-)"),
+        (
+            "-Wl,--start-group,--start-group",
+            "-Wl,--end-group,--end-group",
+        ),
+        ("-Xlinker --push-state", "-Xlinker --pop-state"),
+    ] {
+        for flags in [
+            "-la -la",
+            "-la -pthread -la",
+            "-lx -L/sdk -lx -L/sdk",
+            "-Xlinker --as-needed -la -Xlinker --as-needed",
+            "-l first -lfirst -framework X -framework X",
+        ] {
+            for (public, private) in [
+                (
+                    format!("{flags} {open} {flags} {close} {flags}"),
+                    flags.to_owned(),
+                ),
+                (
+                    format!("{close} {open} {flags}"),
+                    format!("{flags} {close} {flags}"),
+                ),
+            ] {
+                fixture(
+                    db,
+                    "order",
+                    &format!("Libs: {public}\nLibs.private: {private}"),
+                );
+                for static_link in [false, true] {
+                    let mut args = vec!["--libs", "order"];
+                    if static_link {
+                        args.push("--static");
+                    }
+                    let out = run(bin, &args, db, &[]);
+                    assert!(
+                        out.status.success(),
+                        "{}",
+                        String::from_utf8_lossy(&out.stderr)
+                    );
+                    let actual = std::str::from_utf8(&out.stdout).unwrap();
+                    writeln!(
+                        cert,
+                        "#guard mapLine {public:?} {private:?} {static_link} == some {actual:?}"
+                    )
+                    .unwrap();
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
 // Emit the installed binary's spelling so Lean can independently check each
 // argument against its encoder. Code points avoid host-language escape rules.
 pub(super) fn certificate(bin: &Path, output: &Path) {
@@ -336,6 +407,7 @@ pub(super) fn certificate(bin: &Path, output: &Path) {
         }
     }
     count += library_queries(bin, &dir, &mut cert);
+    count += ordering_queries(bin, &dir, &mut cert);
     fs::remove_dir_all(dir).unwrap();
     println!("{count} installed flag encodings, selectors and package queries recorded");
 }

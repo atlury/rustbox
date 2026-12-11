@@ -1,4 +1,4 @@
-import Std
+import PkgOrder
 
 namespace PkgFragment
 
@@ -319,10 +319,76 @@ theorem public_linker_order (fs : List (String × Option String)) :
     (protectedFlags ((fs.foldl advance {}).newest)).reverse = controlTrace 0 0 fs := by
   simpa [protectedFlags] using ordered_trace {} fs
 
+private abbrev Key := Nat × Fragment
+
+private def inputs (scope groups : Nat) : List (Fragment × Bool) → List (PkgOrder.Input Key Fragment)
+  | [] => []
+  | (f, priv) :: fs =>
+    let (scope', groups', search, item) := classifyPosition scope groups f
+    ⟨f, item.key.map (fun k => (k,f)), priv, search⟩ :: inputs scope' groups' fs
+
+private def movable (s : PkgOrder.State Key Fragment) (e : PkgOrder.Input Key Fragment)
+    (old : Nat) : Bool :=
+  let ty := kind e.flag.1 e.flag.2
+  let prev := (List.range old).reverse.findSome? s.ordered
+  prev.all fun c =>
+    let t := kind c.flag.1 c.flag.2
+    ty == 0 || [108,76,73].contains t || t == ty
+
+/-- Enumerate surviving fragments by increasing insertion index, as the Rust
+ordered map does. Use a new group operation for each field, including private
+fields, since an option cannot borrow its operand from the following field. -/
+private def indexedFragments (fields : List (List String × Bool)) : List Fragment :=
+  let fs := fields.flatMap fun (ws,priv) => (group takesOperand ws).map (·,priv)
+  let es := inputs 0 0 fs
+  let state := PkgOrder.run movable PkgOrder.empty 0 es
+  (List.range es.length).filterMap fun i => (state.ordered i).map PkgOrder.Cell.flag
+
+/-- Argument projection for the ordering certificate's unfiltered, unrooted
+fields. Its paths are already normalized and outside the system directories. -/
+def indexedFlags (fields : List (List String × Bool)) : List String :=
+  (indexedFragments fields).flatMap fun (w,a) =>
+    if joined.contains w && a.isSome then [w ++ a.getD ""] else words (w,a)
+
+private theorem expected_positions (scope groups : Nat) (fs : List (Fragment × Bool)) :
+    (inputs scope groups fs).filterMap PkgOrder.expected =
+      controlTrace scope groups (fs.map Prod.fst) := by
+  induction fs generalizing scope groups with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨f,priv⟩ := x
+    simp only [inputs, List.map_cons, controlTrace]
+    have flag : (classifyPosition scope groups f).2.2.2.flag = f := rfl
+    generalize eq : classifyPosition scope groups f = result at flag ⊢
+    obtain ⟨sc,gr,se,item⟩ := result
+    change item.flag = f at flag
+    cases h : item.key <;> simp [PkgOrder.expected,flag,ih]
+
+private theorem indices_filter {α β : Type} (es : List α) (f : α → Option β) :
+    (List.range es.length).filterMap (fun i => es[i]?.bind f) = es.filterMap f := by
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    rw [List.length_cons,List.range_succ_eq_map]
+    cases he : f e <;> simp [List.filterMap_map, Function.comp_def,he,ih]
+
+/-- Every protected fragment occurs at its own index in the final ordered map.
+The extracted subsequence includes adjacent or nested controls, repeated flags
+inside a group, and flags originating in private dependency fields. -/
+theorem indexed_control_order (fs : List (Fragment × Bool)) :
+    let es := inputs 0 0 fs
+    (List.range es.length).filterMap (PkgOrder.pinned (PkgOrder.run movable PkgOrder.empty 0 es)) =
+      controlTrace 0 0 (fs.map Prod.fst) := by
+  let es := inputs 0 0 fs
+  have project : PkgOrder.pinned (PkgOrder.run movable PkgOrder.empty 0 es) =
+      fun i => es[i]?.bind PkgOrder.expected := funext (PkgOrder.indexed_linker_order es movable)
+  change (List.range es.length).filterMap _ = _
+  rw [project, indices_filter]
+  exact expected_positions ..
+
 def publicLibraryNames (fields : List (List String)) : List String :=
-  let s := (fields.flatMap (group takesOperand)).foldl advance {}
-  s.newest.reverse.filterMap fun item =>
-    if selectorBit true item.ty = 2 then some (item.flag.1 ++ item.flag.2.getD "") else none
+  (indexedFragments (fields.map (·,false))).filterMap fun (w,a) =>
+    if selectorBit true (kind w a) = 2 then some (w ++ a.getD "") else none
 
 /-- Expected library-name arguments for a single field prior to duplicate removal. -/
 def libraryArguments (xs : List String) : List String :=
